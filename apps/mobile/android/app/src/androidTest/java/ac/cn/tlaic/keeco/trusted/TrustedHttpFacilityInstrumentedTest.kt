@@ -3,6 +3,9 @@ package ac.cn.tlaic.keeco.trusted
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,6 +74,8 @@ class TrustedHttpFacilityInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         File(context.filesDir, "secure-storage/keeco.trusted.v1.$secretAliasSuffix")
             .deleteRecursively()
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            .deleteEntry("keeco.trusted.v1.$secretAliasSuffix")
     }
 
     /**
@@ -247,6 +252,11 @@ class TrustedHttpFacilityInstrumentedTest {
               complete(callId, { spun: true, started: started });
               return;
             }
+            if (entry === 'test.async.fail') {
+              facilities.async.setSink(function () { facilities.async.fail('unhandled_rejection'); });
+              facilities.timers.start('timeout', 20);
+              complete(callId, { armed: true }); return;
+            }
             if (entry === 'test.async.breakSink') {
               // Break the TRANSPORT sink itself — a whole-batch delivery
               // failure, deliberately NOT an ordinary user timer callback
@@ -261,6 +271,18 @@ class TrustedHttpFacilityInstrumentedTest {
               });
               try { facilities.timers.start('timeout', 20); } catch (error) {}
               complete(callId, { broken: true });
+              return;
+            }
+            if (entry === 'test.promise.brands') {
+              const native = (async () => 7)();
+              const tracked = Promise.resolve(11);
+              Promise.all([native, tracked]).then(values => complete(callId, {
+                native: native instanceof Promise,
+                tracked: tracked instanceof Promise,
+                ordinary: ({}) instanceof Promise,
+                thenable: ({ then() {} }) instanceof Promise,
+                values: values
+              }));
               return;
             }
             if (entry === 'test.events.take') {
@@ -295,7 +317,7 @@ class TrustedHttpFacilityInstrumentedTest {
 
         fun <T> invoke(entry: String, payload: String?, block: (Any?) -> T): T {
             val settlement = host.invoke(entry, payload).get(60, TimeUnit.SECONDS)
-            assertTrue("entry $entry failed: ${settlement.failureCode}", settlement.ok)
+            assertTrue("entry $entry failed: ${settlement.failureCode}; detail=${settlement.failureDetail}; native=${engine.lastAsyncFailureForTest}; heap=${engine.memoryForTest()}", settlement.ok)
             return block(settlement.result)
         }
 
@@ -320,7 +342,8 @@ class TrustedHttpFacilityInstrumentedTest {
 
     private fun open(
         file: File,
-        connectionFactory: TrustedQuickJsEngine.ConnectionFactory? = null
+        connectionFactory: TrustedQuickJsEngine.ConnectionFactory? = null,
+        bundleSource: String = testBundleSource
     ): Fixture {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dispatch = context.assets.open("keeco/trusted-dispatch.js")
@@ -328,7 +351,7 @@ class TrustedHttpFacilityInstrumentedTest {
         val binding = KeecoSqliteBinding.open(file)
         val secretBox = KeecoSecretBox(KeecoKeystore.open(context, aliasSuffix = secretAliasSuffix))
         val sink = java.util.concurrent.atomic.AtomicReference<((String, String) -> Unit)?>()
-        val engine = TrustedQuickJsEngine.create(testBundleSource, dispatch, binding, secretBox) { callId, json ->
+        val engine = TrustedQuickJsEngine.create(bundleSource, dispatch, binding, secretBox) { callId, json ->
             sink.get()?.invoke(callId, json)
         }
         if (connectionFactory != null) engine.setConnectionFactoryForTest(connectionFactory)
@@ -339,6 +362,522 @@ class TrustedHttpFacilityInstrumentedTest {
     }
 
     // -- the isolated public TLS test fixtures (androidTest res/raw) --------
+
+    @Test
+    fun largeProductionMemoryUsesItsAuthorityAndNativeFragments() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = instrumentation.targetContext.assets.open("keeco/trusted-identity.js").bufferedReader().use { it.readText() } + "\n" + instrumentation.context.assets.open("mobile-result-transfer-fixture.js").bufferedReader().use { it.readText() }
+        val file = fixture("production-large-memory.sqlite")
+        val f = open(file, bundleSource = source)
+        try {
+            val seed = f.invoke("fixture.seed-memory", "{}") { it as Map<*, *> }
+            val call = f.host.invoke("memory.document.get", TrustedWire.write(seed["scope"]), 60000).get(65, TimeUnit.SECONDS)
+            assertTrue("real memory owner read failed: ${call.failureDetail}", call.ok)
+            val descriptor = call.result as Map<*, *>
+            assertEquals("keeco.result-transfer", descriptor["kind"])
+            assertEquals(call.callId, descriptor["sourceCallId"])
+            assertEquals("memory.document.get", descriptor["sourceEntry"])
+            val length = (descriptor["byteLength"] as Number).toInt()
+            val bytes = ByteArray(length); var offset = 0
+            while (offset < length) {
+                val part = f.invoke("result.read", TrustedWire.write(mapOf("transferId" to descriptor["transferId"], "sourceCallId" to call.callId, "offset" to offset))) { it as Map<*, *> }
+                assertEquals(offset, (part["offset"] as Number).toInt())
+                val chunk = android.util.Base64.decode(part["data"] as String, android.util.Base64.NO_WRAP)
+                chunk.copyInto(bytes, offset); offset += chunk.size
+                assertEquals(offset, (part["nextOffset"] as Number).toInt())
+                assertEquals(offset == length, part["done"])
+            }
+            assertEquals(descriptor["sha256"], java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+            val document = org.json.JSONObject(String(bytes, Charsets.UTF_8))
+            assertEquals("忆".repeat(1000000), document.getJSONObject("memory").getString("text"))
+            assertEquals(1, document.getInt("revision")); assertTrue(document.getBoolean("private"))
+            f.invoke("result.release", TrustedWire.write(mapOf("transferId" to descriptor["transferId"], "sourceCallId" to call.callId))) { }
+            val frames = ac.cn.tlaic.keeco.NativeResultTransferFrames()
+            frames.advance(1)
+            repeat(2) {
+                val pending = f.host.invoke("memory.document.get", TrustedWire.write(seed["scope"]), 60000).get(65, TimeUnit.SECONDS)
+                assertTrue(pending.ok)
+                val transfer = pending.result as Map<*, *>
+                assertTrue(frames.observe(1, transfer["transferId"] as String, pending.callId) {
+                    f.host.invoke("result.release", TrustedWire.write(mapOf("transferId" to transfer["transferId"], "sourceCallId" to pending.callId)))
+                })
+            }
+            frames.advance(2)
+            val replacement = f.host.invoke("memory.document.get", TrustedWire.write(seed["scope"]), 10000).get(12, TimeUnit.SECONDS)
+            assertTrue("replacement document must read without waiting for TTL", replacement.ok)
+            val nextDescriptor = replacement.result as Map<*, *>
+            f.invoke("result.release", TrustedWire.write(mapOf("transferId" to nextDescriptor["transferId"], "sourceCallId" to replacement.callId))) { }
+            val account = f.invoke("account.current", null) { it as Map<*, *> }
+            assertTrue(account["accountId"] is String)
+            println("NATIVE_PRODUCTION_TRANSFER PASS bytes=$length private=true revision=1 subsequentAccount=true heap=${f.engine.memoryForTest(true)}")
+        } finally { f.host.close().get(30, TimeUnit.SECONDS); cleanup(file) }
+    }
+
+    @Test
+    fun boundedLargeResultsRoundTripAndReleaseNativeHeap() {
+        val source = InstrumentationRegistry.getInstrumentation().targetContext.assets.open("keeco/trusted-identity.js").bufferedReader().use { it.readText() } + "\n" + InstrumentationRegistry.getInstrumentation().context.assets.open("mobile-result-transfer-fixture.js").bufferedReader().use { it.readText() }
+        val file = fixture("large-results.sqlite")
+        val f = open(file, bundleSource = source)
+        try {
+            var executions = 0
+            for (round in 1..2) for (scenario in listOf("meeting", "memory", "near-limit")) {
+                println("NATIVE_TRANSFER before round=$round scenario=$scenario heap=${f.engine.memoryForTest(true)}")
+                val settlement = f.host.invoke("session.items", TrustedWire.write(mapOf("scenario" to scenario)), 60000).get(70, TimeUnit.SECONDS)
+                assertTrue("large source refused: ${settlement.failureDetail}", settlement.ok)
+                val descriptor = settlement.result as Map<*, *>
+                assertEquals("keeco.result-transfer", descriptor["kind"])
+                assertEquals(settlement.callId, descriptor["sourceCallId"])
+                assertEquals("session.items", descriptor["sourceEntry"])
+                val length = (descriptor["byteLength"] as Number).toInt()
+                assertTrue(length > 262144 && length <= 8 * 1024 * 1024)
+                val bytes = ByteArray(length)
+                var offset = 0
+                while (offset < length) {
+                    val chunk = f.invoke("result.read", TrustedWire.write(mapOf("transferId" to descriptor["transferId"], "sourceCallId" to settlement.callId, "offset" to offset))) { it as Map<*, *> }
+                    assertEquals(offset, (chunk["offset"] as Number).toInt())
+                    val decoded = android.util.Base64.decode(chunk["data"] as String, android.util.Base64.NO_WRAP)
+                    assertTrue(decoded.size in 1..65536)
+                    decoded.copyInto(bytes, offset)
+                    offset += decoded.size
+                    assertEquals(offset, (chunk["nextOffset"] as Number).toInt())
+                    assertEquals(offset == length, chunk["done"])
+                }
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                assertEquals(descriptor["sha256"], digest)
+                val parsed = org.json.JSONObject(String(bytes, Charsets.UTF_8))
+                if (scenario == "near-limit") assertEquals(2790000, parsed.getString("text").length)
+                else assertEquals(1, parsed.getJSONArray("items").length())
+                println("NATIVE_TRANSFER peak round=$round scenario=$scenario bytes=$length heap=${f.engine.memoryForTest()}")
+                f.invoke("result.release", TrustedWire.write(mapOf("transferId" to descriptor["transferId"], "sourceCallId" to settlement.callId))) { }
+                val usage = f.invoke("fixture.usage", "{}") { it as Map<*, *> }
+                executions++
+                assertEquals(executions, (usage["sourceExecutions"] as Number).toInt())
+                assertEquals(0, (usage["active"] as Number).toInt())
+                assertEquals(0, (usage["bytes"] as Number).toInt())
+                println("NATIVE_TRANSFER released round=$round scenario=$scenario heap=${f.engine.memoryForTest(true)}")
+            }
+        } finally { f.host.close().get(30, TimeUnit.SECONDS); cleanup(file) }
+    }
+
+    @Test
+    fun nativeAndTrackedPromisesKeepTheirBrands() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bundle = context.assets.open("keeco/trusted-identity.js").bufferedReader().use { it.readText() }
+        val file = fixture("promise-brands.sqlite")
+        val fixture = open(file, bundleSource = bundle + "\n" + testBundleSource)
+        try {
+            val result = fixture.invoke("test.promise.brands", "{}") { it as Map<*, *> }
+            assertEquals(true, result["native"]); assertEquals(true, result["tracked"])
+            assertEquals(false, result["ordinary"]); assertEquals(false, result["thenable"])
+            assertEquals(listOf(7, 11), (result["values"] as List<*>).map { (it as Number).toInt() })
+        } finally { fixture.host.close().get(30, TimeUnit.SECONDS); cleanup(file) }
+    }
+
+    private val realCursors = mutableMapOf<String, Any?>()
+    private val realPreviewSeq = mutableMapOf<String, Any?>()
+    private val realEvents = mutableMapOf<String, MutableList<Map<*, *>>>()
+    private fun pollRealEvents(f: Fixture, sessionId: Any?): Map<*, *> {
+        val id = sessionId as String
+        val input = mutableMapOf<String, Any?>("sessionId" to id)
+        realCursors[id]?.let { input["cursor"] = it }
+        realPreviewSeq[id]?.let { input["previewSeq"] = it }
+        val page = f.invoke("session.events.poll", TrustedWire.write(input)) { it as Map<*, *> }
+        realCursors[id] = page["cursor"]; realPreviewSeq[id] = page["nextPreviewSeq"]
+        val events = realEvents.getOrPut(id) { mutableListOf() }
+        events.addAll((page["events"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty())
+        return mapOf("events" to events, "cursor" to page["cursor"], "eventsPending" to page["eventsPending"])
+    }
+
+    @Test
+    fun authorizedRealAudioMeeting() {
+        val port = InstrumentationRegistry.getArguments().getString("realModelPort")?.toIntOrNull()
+        org.junit.Assume.assumeTrue("isolated real speech gateway required", port != null)
+        val config = Socket("10.0.2.2", port!!).use { socket ->
+            socket.getOutputStream().write("GET /native-asr-config HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray())
+            org.json.JSONObject(socket.getInputStream().bufferedReader().readText().substringAfter("\r\n\r\n"))
+        }
+        val pcm = android.util.Base64.decode(config.getString("pcmBase64"), android.util.Base64.NO_WRAP)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bundle = context.assets.open("keeco/trusted-identity.js").bufferedReader().use { it.readText() }
+        val audioFile = fixture("real-audio.sqlite")
+        val f = open(audioFile, bundleSource = bundle)
+        val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null); setCertificateEntry("test", java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(java.io.ByteArrayInputStream(android.util.Base64.decode(config.getString("certificateBase64"), android.util.Base64.NO_WRAP)))) }
+        val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(keyStore) }.trustManagers
+        f.engine.setSocketFactoryForTest(SSLContext.getInstance("TLS").apply { init(null, managers, null) }.socketFactory)
+        fun call(entry: String, payload: Map<String, Any?> = emptyMap()): Map<*, *> = if(entry == "session.events.poll") pollRealEvents(f, payload["sessionId"]) else f.invoke(entry, TrustedWire.write(payload)) { it as Map<*, *> }
+        try {
+            call("account.bootstrap", mapOf("userAgent" to "isolated-real-audio"))
+            call("speech.preference.save", mapOf("mode" to "stream", "provider" to "openai_compatible", "providerConfig" to mapOf("baseUrl" to config.getString("url"), "apiKey" to config.getString("apiKey"))))
+            val opened = call("speech.open")
+            val stream = opened["streamId"] as? String ?: throw AssertionError("speech open: $opened")
+            for (offset in pcm.indices step 3200) {
+                val sent = call("speech.send", mapOf("streamId" to stream, "pcmBase64" to android.util.Base64.encodeToString(pcm.copyOfRange(offset, minOf(offset + 3200, pcm.size)), android.util.Base64.NO_WRAP)))
+                assertNotEquals(false, sent["ok"]); Thread.sleep(60)
+            }
+            call("speech.finish", mapOf("streamId" to stream))
+            val transcript = StringBuilder(); var ended = false
+            for (step in 0 until 400) {
+                val events = call("speech.poll", mapOf("streamId" to stream))["events"] as List<*>
+                events.forEach { val event = it as Map<*, *>; assertNotEquals("speech: $event", "error", event["type"]); if(event["type"] == "final") transcript.append(event["text"]); if(event["type"] == "ended") ended = true }
+                if(ended) break; Thread.sleep(100)
+            }
+            assertTrue(ended); assertTrue(transcript.length > 8); android.util.Log.i("KeeCoRealAudio", transcript.toString())
+            val upload = call("attachment.begin", mapOf("name" to "meeting.pcm", "mediaType" to "audio/L16", "sizeBytes" to pcm.size))["uploadId"]
+            for(offset in pcm.indices step 65536) call("attachment.append", mapOf("uploadId" to upload, "offset" to offset, "data" to android.util.Base64.encodeToString(pcm.copyOfRange(offset, minOf(offset + 65536, pcm.size)), android.util.Base64.NO_WRAP)))
+            val attachment = call("attachment.commit", mapOf("uploadId" to upload)); val artifactId = attachment["id"] ?: throw AssertionError("attachment: $attachment")
+            val reader = call("attachment.read.open", mapOf("id" to artifactId))["readId"]
+            val restored = java.io.ByteArrayOutputStream()
+            while(restored.size() < pcm.size) {
+                val chunk = call("attachment.read", mapOf("readId" to reader, "offset" to restored.size()))
+                restored.write(android.util.Base64.decode(chunk["data"] as String, android.util.Base64.NO_WRAP))
+            }
+            assertArrayEquals(pcm, restored.toByteArray()); call("attachment.read.close", mapOf("readId" to reader))
+            val sessionId = call("session.create", mapOf("title" to "移动录音转写与附件恢复"))["sessionId"]
+            val started = call("meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "start")))["meeting"] as Map<*, *>
+            val capture = started["captureId"]
+            fun approveOwnedRead() {
+                val runId = (call("session.detail", mapOf("sessionId" to sessionId))["liveRun"] as? Map<*, *>)?.get("runId") ?: return
+                val pending = (call("run.approvals", mapOf("runId" to runId))["approvals"] as List<*>).filterIsInstance<Map<*, *>>().filter { it["status"] == "pending" }
+                pending.forEach { item ->
+                    assertEquals("only the current task's memory read is approved by this fixture", "memory.read", item["capabilityId"])
+                    val arguments = item["arguments"]
+                    assertTrue("memory read may not name an external scope", arguments is Map<*, *> && arguments.isEmpty())
+                    val decision = call("run.approval.decide", mapOf("runId" to runId, "callId" to item["callId"], "requestDigest" to item["requestDigest"], "decision" to "approved"))
+                    assertNotEquals(false, decision["ok"])
+                    android.util.Log.i("KeeCoRealAudio", "APPROVAL current-task memory.read exact call approved")
+                }
+            }
+            call("meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "append", "position" to 1, "elapsedMs" to 0, "captureId" to capture, "text" to transcript.toString())))
+            val saved = call("meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "audio", "id" to artifactId, "segment" to mapOf("captureId" to capture, "sequence" to 0, "startMs" to 0, "endMs" to pcm.size / 32, "complete" to true))))
+            assertNotEquals("meeting: $saved", false, saved["ok"])
+            call("meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "state", "status" to "ended", "durationMs" to pcm.size / 32, "captureId" to capture)))
+            val peer = TlsPeer(serverSslContext()) { socket ->
+                Socket("10.0.2.2", port).use { relay ->
+                    val request = Thread { try { socket.inputStream.copyTo(relay.getOutputStream()); relay.shutdownOutput() } catch (_: Exception) { } }
+                    request.isDaemon = true; request.start()
+                    try { relay.getInputStream().copyTo(socket.outputStream) } catch (_: Exception) { }
+                    socket.close()
+                }
+            }
+            peer.start(); f.engine.setConnectionFactoryForTest(testPinnedConnectionFactory())
+            android.util.Log.i("KeeCoNativeHeap", "before-model " + f.engine.memoryForTest())
+            try {
+                val provider = call("model.provider.save", mapOf("providerKey" to "authorized-audio-model", "name" to "Authorized model", "baseUrl" to "https://127.0.0.1:${peer.port}/v1", "apiKey" to config.getString("modelApiKey")))
+                call("model.model.save", mapOf("providerId" to (provider["provider"] as Map<*, *>)["id"], "modelId" to config.getString("modelId"), "displayName" to config.getString("modelName")))
+                call("model.settings.save", mapOf("defaultModelId" to config.getString("modelId")))
+                call("meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "analyze", "modelId" to config.getString("modelId"))))
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180); var finished = false
+                var nextSample = 0L
+                while (System.nanoTime() < deadline) {
+                    approveOwnedRead()
+                    if (System.nanoTime() >= nextSample) { android.util.Log.i("KeeCoNativeHeap", f.engine.memoryForTest()); nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(5) }
+                    val events = call("session.events.poll", mapOf("sessionId" to sessionId))["events"] as? List<*>
+                    val settled = events?.filterIsInstance<Map<*, *>>()?.firstOrNull { it["type"] == "run.settled" }
+                    if (settled != null) { assertEquals("succeeded", (settled["payload"] as Map<*, *>)["status"]); finished = true; break }; Thread.sleep(100)
+                }
+                assertTrue("real audio meeting task must settle", finished)
+                val result = call("meeting.get", mapOf("sessionId" to sessionId))["meeting"] as Map<*, *>
+                assertEquals(true, result["finalized"]); assertEquals(1, (result["processedThrough"] as Number).toInt())
+                android.util.Log.i("KeeCoRealAudio", "DIGEST " + result["digest"])
+                android.util.Log.i("KeeCoNativeHeap", "first-settled-gc " + f.engine.memoryForTest(true))
+                val followDraft = f.invoke("session.draft.create", null) { it as Map<*, *> }
+                call("session.input.submit", mapOf("sessionId" to sessionId, "submissionToken" to followDraft["submissionToken"], "kind" to "advance", "text" to "请根据刚才的会议原文，简短说明哪些职责尚未明确，下一次讨论需要确认什么。不要替会议补充决定。"))
+                val followDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180); var followFinished = false
+                while(System.nanoTime() < followDeadline) {
+                    approveOwnedRead()
+                    val followEvents = (call("session.events.poll", mapOf("sessionId" to sessionId))["events"] as List<*>).filterIsInstance<Map<*, *>>().filter { it["type"] == "run.settled" }
+                    if(followEvents.size >= 2) { assertEquals("succeeded", (followEvents.last()["payload"] as Map<*, *>)["status"]); followFinished = true; break }
+                    Thread.sleep(200)
+                }
+                assertTrue("same native realm must complete a subsequent natural turn", followFinished)
+                android.util.Log.i("KeeCoNativeHeap", "followup-settled-gc " + f.engine.memoryForTest(true))
+
+            } finally { peer.stop() }
+            f.host.close().get(30, TimeUnit.SECONDS)
+            val reopened = open(audioFile, bundleSource = bundle)
+            try {
+                reopened.invoke("account.bootstrap", null) { it }
+                val recovered = reopened.invoke("meeting.get", TrustedWire.write(mapOf("sessionId" to sessionId))) { it as Map<*, *> }["meeting"] as Map<*, *>
+                assertEquals(listOf(artifactId), recovered["audioIds"]); assertEquals(true, recovered["finalized"])
+            } finally { reopened.host.close().get(30, TimeUnit.SECONDS) }
+        } finally { f.host.close().get(30, TimeUnit.SECONDS); cleanup(audioFile) }
+    }
+
+    @Test
+    fun authorizedRealModelConversation() {
+        val port = InstrumentationRegistry.getArguments().getString("realModelPort")?.toIntOrNull()
+        org.junit.Assume.assumeTrue("explicit isolated model gateway required", port != null && port in 1..65535)
+        val config = Socket("10.0.2.2", port!!).use { socket ->
+            socket.getOutputStream().write("GET /native-config HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray())
+            val response = socket.getInputStream().bufferedReader().readText()
+            org.json.JSONObject(response.substringAfter("\r\n\r\n"))
+        }
+        val peer = TlsPeer(serverSslContext()) { socket ->
+            Socket("10.0.2.2", port).use { relay ->
+                val request = Thread {
+                    try { socket.inputStream.copyTo(relay.getOutputStream()); relay.shutdownOutput() } catch (_: Exception) { }
+                }
+                request.isDaemon = true; request.start()
+                try { relay.getInputStream().copyTo(socket.outputStream) } catch (_: Exception) { }
+                socket.close()
+            }
+        }
+        peer.start()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bundle = context.assets.open("keeco/trusted-identity.js").bufferedReader().use { it.readText() }
+        val file = fixture("authorized-real-chat.sqlite")
+        fun call(f: Fixture, entry: String, payload: Map<String, Any?>? = null): Map<*, *> =
+            if(entry == "session.events.poll") pollRealEvents(f, payload?.get("sessionId")) else f.invoke(entry, payload?.let { TrustedWire.write(it) }) { it as Map<*, *> }
+        fun boot(): Fixture = open(file, testPinnedConnectionFactory(), bundle).also { call(it, "account.bootstrap") }
+        fun awaitReply(f: Fixture, id: Any?, inputSeq: Int): String {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+            while (System.nanoTime() < deadline) {
+                val history = call(f, "session.history", mapOf("sessionId" to id))
+                val messages = (history["items"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.filter { it["kind"] == "agent_message" }.orEmpty()
+                val reply = messages.mapNotNull { it["payload"] as? Map<*, *> }.firstOrNull { (it["answeringInputSeq"] as? Number)?.toInt() == inputSeq && ((it["text"] as? String)?.length ?: 0) > 80 }
+                val events = call(f, "session.events.poll", mapOf("sessionId" to id))["events"] as? List<*>
+                val settled = events?.filterIsInstance<Map<*, *>>()?.filter { it["type"] == "run.settled" }?.mapNotNull { it["payload"] as? Map<*, *> }
+                if (reply != null && settled.orEmpty().count { it["status"] == "succeeded" } >= inputSeq) return reply["text"] as String
+                Thread.sleep(100)
+            }
+            throw AssertionError("real model reply did not settle successfully")
+        }
+        try {
+            var f = boot()
+            var id: Any? = null
+            try {
+                val provider = call(f, "model.provider.save", mapOf("providerKey" to "authorized-real", "name" to "Authorized model", "baseUrl" to "https://127.0.0.1:${peer.port}/v1", "apiKey" to config.getString("apiKey")))
+                call(f, "model.model.save", mapOf("providerId" to (provider["provider"] as Map<*, *>)["id"], "modelId" to config.getString("modelId"), "displayName" to config.getString("modelName")))
+                call(f, "model.settings.save", mapOf("defaultModelId" to config.getString("modelId")))
+                if (InstrumentationRegistry.getArguments().getString("realMeeting") == "true") {
+                    id = call(f, "session.create", mapOf("title" to "移动会议试用安排"))["sessionId"]
+                    val started = call(f, "meeting.command", mapOf("sessionId" to id, "command" to mapOf("action" to "start")))["meeting"] as Map<*, *>
+                    val capture = started["captureId"]
+                    val sources = listOf(
+                        "王晨：下周邀请五位同事试用会议助手，先测录音中断恢复和原文追溯。出现录音丢失或纪要编造事实，就先不开放试用。",
+                        "李宁：我确认负责周二上午的录音恢复检查，下午把结果发给王晨。纪要追溯由谁负责还没有确定，不能写成已分配任务。",
+                        "王晨：先按这个安排。试用时间仍待确认，等两项检查结果出来后再定。"
+                    )
+                    sources.forEachIndexed { index, text -> call(f, "meeting.command", mapOf("sessionId" to id, "command" to mapOf("action" to "append", "captureId" to capture, "position" to index + 1, "elapsedMs" to index * 10000, "text" to text))) }
+                    call(f, "meeting.command", mapOf("sessionId" to id, "command" to mapOf("action" to "state", "status" to "ended", "captureId" to capture, "durationMs" to 30000)))
+                    val cap = (call(f, "capability.authorizations.list", emptyMap())["capabilities"] as List<*>).filterIsInstance<Map<*, *>>().first { it["id"] == "session.meeting.update" }
+                    val setting = mapOf("capability" to cap["id"], "definitionDigest" to cap["definitionDigest"], "revision" to cap["settingsRevision"], "mode" to "ask")
+                    assertNotEquals(false, call(f, "capability.mode.set", setting)["ok"])
+                    call(f, "meeting.command", mapOf("sessionId" to id, "command" to mapOf("action" to "analyze", "modelId" to config.getString("modelId"))))
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+                    var finished = false; var approvalVerified = false
+                    while (System.nanoTime() < deadline) {
+                        val detail = call(f, "session.detail", mapOf("sessionId" to id))
+                        val runId = (detail["liveRun"] as? Map<*, *>)?.get("runId")
+                        if(runId != null) {
+                            val pending = (call(f, "run.approvals", mapOf("runId" to runId))["approvals"] as List<*>).filterIsInstance<Map<*, *>>().firstOrNull { it["status"] == "pending" }
+                            if(pending != null) {
+                                assertEquals("session.meeting.update", pending["capabilityId"])
+                                if(!approvalVerified) {
+                                    f.host.close().get(60, TimeUnit.SECONDS); f = boot()
+                                    val wrong = call(f, "run.approval.decide", mapOf("runId" to runId, "callId" to pending["callId"], "requestDigest" to "f".repeat(64), "decision" to "approved"))
+                                    assertEquals(409, (wrong["status"] as Number).toInt())
+                                }
+                                assertNotEquals(false, call(f, "run.approval.decide", mapOf("runId" to runId, "callId" to pending["callId"], "requestDigest" to pending["requestDigest"], "decision" to "approved"))["ok"])
+                                approvalVerified = true
+                            }
+                        }
+
+                        val events = call(f, "session.events.poll", mapOf("sessionId" to id))["events"] as? List<*>
+                        val settled = events?.filterIsInstance<Map<*, *>>()?.firstOrNull { it["type"] == "run.settled" }
+                        if (settled != null) {
+                            assertEquals("succeeded", (settled["payload"] as Map<*, *>)["status"])
+                            finished = true; break
+                        }
+                        Thread.sleep(100)
+                    }
+                    assertTrue("real meeting task must settle", finished)
+                    assertTrue("actual model write must wait for exact approval and survive restart", approvalVerified)
+                    android.util.Log.i("KeeRealModel", "APPROVAL: explicit ask, restart, stale digest refused, exact model write approved")
+                    val result = call(f, "meeting.get", mapOf("sessionId" to id))["meeting"] as Map<*, *>
+                    assertEquals(true, result["finalized"])
+                    assertEquals(3, (result["processedThrough"] as Number).toInt())
+                    val digest = result["digest"].toString()
+                    assertTrue(digest.contains("李宁"))
+                    android.util.Log.i("KeeRealModel", "MEETING_DIGEST: " + digest)
+                    return
+                }
+                val scope = (call(f, "memory.scopes", emptyMap())["scopes"] as List<*>).filterIsInstance<Map<*, *>>().first { it["kind"] == "personal" }
+                val memoryScope = mapOf("kind" to scope["kind"], "id" to scope["id"])
+                val savedMemory = call(f, "memory.document.save", mapOf("scope" to memoryScope, "commandId" to "native-real-plan-memory", "memory" to mapOf("text" to "团队验证计划偏好：每天先写发布阻断条件，再写负责人和可核验的证据；未确认的负责人必须写待确认。")))
+                assertNotEquals(false, savedMemory["ok"])
+                val humanCompletion = InstrumentationRegistry.getArguments().getString("realDecision") == "true"
+                if (humanCompletion) assertEquals("human", call(f, "decision.account.preferences.set", mapOf("completion" to "human", "recovery" to "automatic", "revision" to 0))["completion"])
+                val draft = call(f, "session.draft.create")
+                id = call(f, "session.input.submit", mapOf("submissionToken" to draft["submissionToken"], "kind" to "advance", "text" to "我下周要给五位同事试用手机会议助手。只有两名工程师和三天时间，最担心录音中断后丢失、纪要没有原文依据。请用简短方案安排每天最重要的验证，并说明什么结果应该阻止试用。"))["sessionId"]
+                if (humanCompletion) {
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+                    var pending: Map<*, *>? = null
+                    while (System.nanoTime() < deadline) {
+                        pending = (call(f, "decision.list", mapOf("sessionId" to id))["items"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.firstOrNull { it["status"] == "pending" }
+                        if (pending != null) break
+                        Thread.sleep(100)
+                    }
+                    val decision = pending ?: throw AssertionError("real model must await human completion")
+                    val events = (call(f, "session.events.poll", mapOf("sessionId" to id))["events"] as List<*>).filterIsInstance<Map<*, *>>()
+                    assertTrue(events.any { it["type"] == "decision.requested" }); assertFalse(events.any { it["type"] == "run.settled" })
+                    val refused = call(f, "decision.answer", mapOf("sessionId" to id, "decisionId" to decision["id"], "digest" to "f".repeat(64), "choice" to "complete"))
+                    assertEquals(409, (refused["status"] as Number).toInt())
+                    f.host.close().get(60, TimeUnit.SECONDS); f = boot()
+                    val preferences = call(f, "decision.account.preferences.get")
+                    assertEquals("human", preferences["completion"])
+                    val restored = (call(f, "decision.list", mapOf("sessionId" to id))["items"] as List<*>).filterIsInstance<Map<*, *>>()
+                    assertTrue(restored.any { it["id"] == decision["id"] && it["status"] == "pending" })
+                    assertEquals(true, call(f, "decision.answer", mapOf("sessionId" to id, "decisionId" to decision["id"], "digest" to decision["digest"], "choice" to "complete"))["accepted"])
+                    call(f, "decision.account.preferences.set", mapOf("completion" to "automatic", "recovery" to "automatic", "revision" to preferences["revision"]))
+                    android.util.Log.i("KeeRealModel", "DECISION: restored pending event; stale answer rejected; exact answer accepted")
+                }
+                android.util.Log.i("KeeRealModel", "FIRST: " + awaitReply(f, id, 1))
+                val memoryEvents = (call(f, "session.events.poll", mapOf("sessionId" to id))["events"] as List<*>).filterIsInstance<Map<*, *>>().filter { it["type"] == "memory.used" }
+                assertTrue("admitted memory must produce a conversation event", memoryEvents.isNotEmpty())
+                val memoryPayload = ((memoryEvents.first()["payload"] as Map<*, *>)["memory"] as Map<*, *>)
+                val memoryTrace = call(f, "memory.call", mapOf("sessionId" to id, "itemId" to memoryPayload["callItemId"]))
+                assertEquals("entered", memoryTrace["state"]); assertEquals(false, memoryTrace["restricted"])
+                assertTrue((memoryTrace["materials"] as List<*>).filterIsInstance<Map<*, *>>().any { it["reason"] == "selected" && (it["text"] as? String)?.contains("发布阻断条件") == true })
+                android.util.Log.i("KeeRealModel", "MEMORY: authoritative selected material entered, event and trace verified")
+
+            } finally { f.host.close().get(60, TimeUnit.SECONDS) }
+            val reopened = boot()
+            try {
+                val draft = call(reopened, "session.draft.create")
+                call(reopened, "session.input.submit", mapOf("sessionId" to id, "submissionToken" to draft["submissionToken"], "kind" to "advance", "text" to "补充一个限制：第二天上午只能有一名工程师，试用同事总共只能给出两个二十分钟。请据此调整刚才的安排，用三段说明保留什么、推迟什么和原因。"))
+                android.util.Log.i("KeeRealModel", "FOLLOWUP: " + awaitReply(reopened, id, 2))
+            } finally { reopened.host.close().get(60, TimeUnit.SECONDS) }
+        } finally { peer.stop(); cleanup(file) }
+    }
+
+    @Test
+    fun meetingRestoresInterruptedCapture() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bundle = context.assets.open("keeco/trusted-identity.js").bufferedReader().use { it.readText() }
+        val file = fixture("meeting-recovery.sqlite")
+        fun call(f: Fixture, entry: String, payload: Map<String, Any?>? = null): Map<*, *> =
+            f.invoke(entry, payload?.let { TrustedWire.write(it) }) { it as Map<*, *> }
+        fun boot(): Fixture = open(file, null, bundle).also { call(it, "account.bootstrap") }
+        var sessionId: Any? = null
+        var captureId: Any? = null
+        try {
+            val f = boot()
+            try {
+                sessionId = call(f, "session.create", mapOf("title" to "会议恢复验证"))["sessionId"]
+                val started = call(f, "meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "start")))
+                captureId = (started["meeting"] as Map<*, *>)["captureId"]
+                call(f, "meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "append", "position" to 1, "elapsedMs" to 1200, "captureId" to captureId, "text" to "验证原生重启后保留已落盘的会议原文。")))
+            } finally { f.host.close().get(60, TimeUnit.SECONDS) }
+            val reopened = boot()
+            try {
+                val recovered = call(reopened, "meeting.get", mapOf("sessionId" to sessionId))["meeting"] as Map<*, *>
+                assertEquals("interrupted", recovered["status"])
+                assertEquals(1, (recovered["sources"] as List<*>).size)
+                val next = call(reopened, "meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "start")))["meeting"] as Map<*, *>
+                assertNotEquals(captureId, next["captureId"])
+                val ended = call(reopened, "meeting.command", mapOf("sessionId" to sessionId, "command" to mapOf("action" to "state", "status" to "ended", "durationMs" to 2400, "captureId" to next["captureId"])))["meeting"] as Map<*, *>
+                assertEquals("ended", ended["status"])
+            } finally { reopened.host.close().get(60, TimeUnit.SECONDS) }
+        } finally { cleanup(file) }
+    }
+
+    @Test
+    fun realChatStreamsStopsRecoversAndRestarts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bundle = context.assets.open("keeco/trusted-identity.js")
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val mode = java.util.concurrent.atomic.AtomicReference("success")
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val cancelled = CountDownLatch(1)
+        val answer = "原生 Android 流式回复：" + "文".repeat(80)
+        val delta = "data: " + TrustedWire.write(mapOf("choices" to listOf(mapOf("index" to 0, "delta" to mapOf("content" to answer))))) + "\n\n"
+        val peer = TlsPeer(serverSslContext()) { socket ->
+            readRequestHead(socket.inputStream)
+            calls.incrementAndGet()
+            val output = socket.outputStream
+            when (mode.get()) {
+                "denied" -> {
+                    val body = "{\"error\":{\"message\":\"fixture credential denied\"}}".toByteArray()
+                    output.write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    output.write(body); output.flush(); socket.close()
+                }
+                "hold" -> {
+                    val bytes = delta.toByteArray(Charsets.UTF_8)
+                    output.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".toByteArray())
+                    output.write("${bytes.size.toString(16)}\r\n".toByteArray())
+                    output.write(bytes); output.write("\r\n".toByteArray()); output.flush()
+                    observeClientClose(socket, cancelled)
+                }
+                else -> {
+                    val body = (delta + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n").toByteArray(Charsets.UTF_8)
+                    output.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    output.write(body); output.flush(); socket.close()
+                }
+            }
+        }
+        peer.start()
+        val file = fixture("real-chat.sqlite")
+        fun call(f: Fixture, entry: String, payload: Map<String, Any?>? = null): Map<*, *> =
+            f.invoke(entry, payload?.let { TrustedWire.write(it) }) { it as Map<*, *> }
+        fun boot(): Fixture {
+            val f = open(file, testPinnedConnectionFactory(), bundle)
+            call(f, "account.bootstrap", mapOf("userAgent" to "isolated-android-chat"))
+            return f
+        }
+        fun submit(f: Fixture): Pair<Map<*, *>, Map<String, Any?>> {
+            val draft = call(f, "session.draft.create")
+            val input = mapOf("submissionToken" to draft["submissionToken"], "kind" to "advance", "text" to "请在 Android 模拟器中回复。")
+            val sent = call(f, "session.input.submit", input)
+            assertEquals(true, sent["ok"])
+            return sent to input
+        }
+        fun await(f: Fixture, sessionId: Any?, terminal: Boolean = true): Map<*, *> {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+            while (System.nanoTime() < deadline) {
+                val page = call(f, "session.events.poll", mapOf("sessionId" to sessionId))
+                if (!terminal && (page["previews"] as? List<*>)?.isNotEmpty() == true) return page
+                val settled = (page["events"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.firstOrNull { it["type"] == "run.settled" }
+                if (terminal && settled != null) return settled["payload"] as Map<*, *>
+                Thread.sleep(100)
+            }
+            throw AssertionError("native chat progress timed out")
+        }
+        try {
+            val f = boot()
+            var originalSessionId: Any? = null
+            try {
+                val saved = call(f, "model.provider.save", mapOf("providerKey" to "native-chat", "name" to "Native chat fixture", "baseUrl" to "https://127.0.0.1:${peer.port}/v1", "apiKey" to "isolated-test-credential"))
+                call(f, "model.model.save", mapOf("providerId" to (saved["provider"] as Map<*, *>)["id"], "modelId" to "native-chat", "displayName" to "Native chat fixture"))
+                call(f, "model.settings.save", mapOf("defaultModelId" to "native-chat"))
+                val (sent, input) = submit(f)
+                originalSessionId = sent["sessionId"]
+                assertEquals("succeeded", await(f, originalSessionId)["status"])
+                assertTrue(call(f, "session.history", mapOf("sessionId" to originalSessionId)).toString().contains(answer))
+                val replay = call(f, "session.input.submit", input)
+                assertEquals(true, replay["replayed"])
+                assertEquals(sent["inputId"], replay["inputId"])
+                assertEquals(1, calls.get())
+                mode.set("hold")
+                val (held, _) = submit(f)
+                await(f, held["sessionId"], false)
+                val stop = call(f, "session.control", mapOf("sessionId" to held["sessionId"], "controlToken" to "native-stop-00000001", "action" to "stop"))
+                assertEquals(true, stop["ok"])
+                assertEquals("canceled", await(f, held["sessionId"])["status"])
+                assertTrue("the real TLS stream must disconnect", cancelled.await(10, TimeUnit.SECONDS))
+                mode.set("denied")
+                val (denied, _) = submit(f)
+                assertEquals("failed", await(f, denied["sessionId"])["status"])
+                mode.set("success")
+                val (recovered, _) = submit(f)
+                assertEquals("succeeded", await(f, recovered["sessionId"])["status"])
+            } finally { f.host.close().get(60, TimeUnit.SECONDS) }
+            val restarted = boot()
+            try {
+                assertTrue(call(restarted, "session.history", mapOf("sessionId" to originalSessionId)).toString().contains(answer))
+            } finally { restarted.host.close().get(60, TimeUnit.SECONDS) }
+        } finally { peer.stop(); cleanup(file) }
+    }
 
     private fun pemBytes(resourceId: Int): ByteArray {
         val text = InstrumentationRegistry.getInstrumentation().context.resources
@@ -1392,6 +1931,21 @@ class TrustedHttpFacilityInstrumentedTest {
         } finally {
             cleanup(file)
         }
+    }
+
+    @Test
+    fun unhandledRejectionPortFencesAndClosesTheNativeHost() {
+        val file = fixture("unhandled-port.sqlite")
+        val f = open(file)
+        try {
+            f.invoke("test.async.fail", "{}") { it }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+            while(f.host.engineFatalCode == null && System.nanoTime() < deadline) Thread.sleep(20)
+            assertEquals("trusted_engine_fatal", f.host.engineFatalCode)
+            assertEquals("unhandled_rejection", f.engine.lastAsyncFailureForTest)
+            val refused = f.host.invoke("test.events.take", "{}").get(30, TimeUnit.SECONDS)
+            assertFalse(refused.ok); assertEquals("trusted_engine_fatal", refused.failureCode)
+        } finally { f.host.close().get(30, TimeUnit.SECONDS); cleanup(file) }
     }
 
     @Test

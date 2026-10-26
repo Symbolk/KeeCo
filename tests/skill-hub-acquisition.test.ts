@@ -330,11 +330,13 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect(preview.record.findings).toEqual([
       {
         code: 'unrelated_file',
+        details: { path: 'unrelated/README.txt' },
         message: expect.stringContaining('unrelated/README.txt'),
         severity: 'info'
       },
       {
         code: 'unsupported_asset_type',
+        details: { path: 'assets/logo.bin' },
         message: expect.stringContaining('assets/logo.bin'),
         severity: 'warning'
       }
@@ -350,7 +352,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     // The local identity: linkee.<sourceKey>.<remoteAssetId>.
     const skill = await f.skills.getSkill(TENANT, { key: SKILL_KEY });
     expect(skill.id).toBe(installed.localSkillId);
-    expect(skill.name).toEqual({ zh: 'word-processor' });
+    expect(skill.name).toEqual('word-processor');
     expect(skill.latestRevisionId).toBe(installed.localRevisionId);
 
     const revision = await f.skills.getRevision(TENANT, installed.localRevisionId!);
@@ -361,8 +363,8 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     // The sealed manifest is exactly the imported files, content-addressed.
     expect(revision.manifestDigest).toBe(
       canonicalSkillManifest({
-        name: { zh: 'word-processor' },
-        description: { zh: '文档整理技能，处理排版与批量转换任务。' },
+        name: 'word-processor',
+        description: '文档整理技能，处理排版与批量转换任务。',
         entry: 'SKILL.md',
         assets: [
           {
@@ -619,7 +621,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     });
   });
 
-  it('a root-level entry and a name that does not match its directory both refuse', async () => {
+  it('a missing entry refuses while a community repackaging directory preserves the original name', async () => {
     // Root-level SKILL.md: nothing lies inside an entry directory.
     const root = fixture({
       hub: new ScriptedHub({
@@ -631,7 +633,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect(rootPreview.record.status).toBe('failed');
     expect(rootPreview.record.failure?.code).toBe('hub_entry_invalid');
 
-    // Misspelled directory: parseAgentSkill requires name === directory.
+    // Community publication directories are not the upstream instruction identity.
     const mismatch = fixture({
       hub: new ScriptedHub({
         parts: { 'word-procesor/SKILL.md': ENTRY_BYTES },
@@ -639,9 +641,9 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
       })
     });
     const mismatchPreview = await mismatch.service.preview(PREVIEW_INPUT);
-    expect(mismatchPreview.record.status).toBe('failed');
-    expect(mismatchPreview.record.installable).toBe(false);
-    expect(mismatchPreview.record.failure?.code).toBe('hub_entry_invalid');
+    expect(mismatchPreview.record.status).toBe('previewed');
+    expect(mismatchPreview.record.installable).toBe(true);
+    expect(mismatchPreview.record.entryContentDigest).toBe(ENTRY_DIGEST);
   });
 
   it('community protocol: an ENTRY DIRECTORY declaration installs end to end (P1-02)', async () => {
@@ -664,7 +666,8 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect(installed.status).toBe('installed');
     const skill = await f.skills.getSkill(TENANT, { key: SKILL_KEY });
     expect(skill.id).toBe(installed.localSkillId);
-    expect(skill.name).toEqual({ zh: 'community-event-kit' });
+    // Catalog presentation is independent of the immutable archive's standard name.
+    expect(skill.name).toEqual('word-processor');
     expect(skill.latestRevisionId).toBe(installed.localRevisionId);
   });
 
@@ -678,7 +681,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect((await confirmBy(f, { acquisitionId: preview.record.id })).status).toBe('installed');
   });
 
-  it('community protocol: dotted or unrelated frontmatter names refuse honestly', async () => {
+  it('community protocol: invalid standard names refuse while valid original names survive repackaging', async () => {
     // A dotted name violates the standard skill name grammar outright.
     const dotted = fixture({
       hub: new ScriptedHub({
@@ -703,7 +706,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect(dottedPreview.record.status).toBe('failed');
     expect(dottedPreview.record.failure?.code).toBe('hub_entry_invalid');
 
-    // An unrelated standard name never rides a directory it did not declare.
+    // The community slug is independent of the original standard skill name.
     const unrelated = fixture({
       hub: new ScriptedHub({
         parts: { 'community.event-kit/SKILL.md': ENTRY_BYTES },
@@ -711,8 +714,8 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
       })
     });
     const unrelatedPreview = await unrelated.service.preview(PREVIEW_INPUT);
-    expect(unrelatedPreview.record.status).toBe('failed');
-    expect(unrelatedPreview.record.failure?.code).toBe('hub_entry_invalid');
+    expect(unrelatedPreview.record.status).toBe('previewed');
+    expect(unrelatedPreview.record.entryContentDigest).toBe(ENTRY_DIGEST);
 
     // A declared directory with no matching archive entry is still a miss.
     const missing = fixture({
@@ -839,7 +842,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect(rows[0]?.skill).toMatchObject({
       id: installed.localSkillId,
       key: SKILL_KEY,
-      name: { zh: 'word-processor' },
+      name: 'word-processor',
       status: 'active'
     });
     expect(rows[0]?.revision).toEqual({

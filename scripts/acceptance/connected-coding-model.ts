@@ -9,6 +9,11 @@ import { z } from 'zod';
 import type { ModelStreamDelta } from '@keeco/agent-runtime';
 import { MODEL_EXECUTION_TIMEOUT_MS } from '@keeco/agent-protocol';
 import { codingStreamRelay } from './connected-coding-stream.js';
+import { connectedCredentialDiagnostics } from './connected-credential-diagnostics.js';
+import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
+import { dialSpeechRelay } from '../../apps/api/src/speech-relay-client.js';
+import { guardSpeechStream } from '../../apps/api/src/speech-models.js';
+import type { AsrStreamClient } from '@keeco/asr';
 import { SecretsAccess } from '@keeco/secrets';
 import {
   SqliteAccountConnections,
@@ -37,7 +42,11 @@ const resourceSchema = z.object({
   inferenceBudgetProtocol: z.string().optional(),
   reasoningReplayProtocol: z.string().optional()
 });
-const catalogSchema = z.object({ accountId: z.string(), models: z.array(resourceSchema) });
+const catalogSchema = z.object({
+  accountId: z.string(),
+  models: z.array(resourceSchema),
+  speechModels: z.array(resourceSchema).default([])
+});
 const responseSchema = z.object({
   response: z.object({
     content: z.string().nullable(),
@@ -104,6 +113,7 @@ export interface CodingModelCall {
   completionTokens?: number;
   returnedTools?: string[];
   maxDurationMs?: number;
+  credentialFailure?: { phase: string; code: string };
 }
 
 export async function openConnectedCodingModel(dataRoot: string, modelId?: string) {
@@ -162,9 +172,13 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
         throw new Error('acceptance_identity_schema_mismatch');
     }
   };
+  const diagnostics = connectedCredentialDiagnostics(
+    new SecretsAccessOutboundSealer(new SecretsAccess(hostKey))
+  );
   try {
-    const sealer = new SecretsAccessOutboundSealer(new SecretsAccess(hostKey));
-    const credentials = await SqliteDeviceTrustStore.open(database, { outboundSealer: sealer });
+    const credentials = await SqliteDeviceTrustStore.open(database, {
+      outboundSealer: diagnostics.sealer
+    });
     const links = new SqliteAccountConnections(database);
     const owners = db
       .prepare(
@@ -176,7 +190,14 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
       (link) => link.state === 'connected'
     );
     const candidates = [];
+    const speech = new Map<
+      string,
+      { model: z.infer<typeof resourceSchema>; open: () => Promise<AsrStreamClient> }
+    >();
+    const speechStreams = new Set<AsrStreamClient>();
+    const speechChecks: Array<{ phase: string; code: string; at: string }> = [];
     for (const connection of connections) {
+      if (!connection.deviceId) continue;
       const read = async (
         action: 'catalog' | 'conversation',
         body: unknown,
@@ -238,6 +259,66 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
       const catalog = catalogSchema.parse(await read('catalog', {}));
       if (catalog.accountId !== connection.accountId)
         throw new Error('acceptance_connected_account_mismatch');
+      for (const model of catalog.speechModels) {
+        const identifier = [connection.id, connection.deviceId, model.source.id, model.id]
+          .map(encodeURIComponent)
+          .join('/');
+        const currentSpeech = async () => {
+          let phase = 'connection';
+          try {
+            const current = (await links.list(connection.localAccountId)).find(
+              (link) =>
+                link.id === connection.id &&
+                link.deviceId === connection.deviceId &&
+                link.state === 'connected'
+            );
+            if (!current) throw new Error('device_access_revoked');
+            phase = 'instance';
+            await verifyConnectionInstance(current, fetch);
+            phase = 'host-vault';
+            const credential = await credentials.outboundCredentialOf(current.targetScope);
+            if (
+              credential?.kind !== 'ok' ||
+              new URL(credential.baseUrl).href !== new URL(current.baseUrl).href
+            )
+              throw new Error('device_access_revoked');
+            return { current, credential };
+          } catch (error) {
+            const value = error as { code?: unknown; message?: unknown };
+            const code =
+              typeof value.code === 'string' && /^[A-Za-z_]+$/.test(value.code)
+                ? value.code
+                : typeof value.message === 'string' && /^[A-Za-z_]+$/.test(value.message)
+                  ? value.message
+                  : 'speech_authority_check_failed';
+            if (speechChecks.length < 30)
+              speechChecks.push({ phase, code, at: new Date().toISOString() });
+            throw error;
+          }
+        };
+        speech.set(identifier, {
+          model,
+          async open() {
+            const stream = await guardSpeechStream(
+              async () => {
+                const { current, credential } = await currentSpeech();
+                const url = new URL(`${current.baseUrl}/api/v1/device-resources/speech`);
+                if (url.protocol !== 'https:' || url.username || url.password)
+                  throw new Error('acceptance_https_required');
+                url.protocol = 'wss:';
+                url.searchParams.set('modelId', model.id);
+                url.searchParams.set('tenantId', model.source.id);
+                return dialSpeechRelay(url, credential.deviceKey);
+              },
+              async () => {
+                await currentSpeech();
+              }
+            );
+            speechStreams.add(stream);
+            return stream;
+          }
+        });
+      }
       for (const model of catalog.models.filter((model) => model.source.kind === 'organization'))
         candidates.push({ model, read });
     }
@@ -427,6 +508,13 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
           }
         } catch (error) {
           // Do not emit arbitrary upstream messages, request payloads or credentials.
+          const credentialFailure = diagnostics.explain(error);
+          // The diagnostics owner only returns a NEW object for a classified
+          // credential failure, carrying its fixed phase and allowlisted code.
+          if (credentialFailure !== error && credentialFailure instanceof Error) {
+            const facts = credentialFailure as Error & { phase: string; secretsCode: string };
+            record.credentialFailure = { phase: facts.phase, code: facts.secretsCode };
+          }
           const code = controller.signal.aborted
             ? 'acceptance_stopped'
             : disconnected.signal.aborted
@@ -443,7 +531,14 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
           if (!res.destroyed) {
             if (res.headersSent) res.destroy();
             else {
-              res.writeHead(502, { 'content-type': 'application/json' });
+              res.writeHead(
+                code === 'provider_authentication_failed'
+                  ? 401
+                  : code === 'provider_permission_denied'
+                    ? 403
+                    : 502,
+                { 'content-type': 'application/json' }
+              );
               res.end(JSON.stringify({ error: { code, message: code } }));
             }
           }
@@ -462,6 +557,13 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
     if (!address || typeof address === 'string') throw new Error('acceptance_relay_unavailable');
     return {
       model: selected.model,
+      speechModels: [...speech.entries()].map(([id, value]) => ({ ...value.model, id })),
+      speechChecks,
+      async openSpeech(id: string) {
+        const selectedSpeech = speech.get(id);
+        if (!selectedSpeech) throw new Error('acceptance_speech_selection_required');
+        return selectedSpeech.open();
+      },
       calls,
       baseUrl: `http://127.0.0.1:${address.port}/v1`,
       apiKey: key,
@@ -470,6 +572,7 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));
         await Promise.allSettled(pending);
+        await Promise.allSettled([...speechStreams].map((stream) => stream.close()));
         await hostKey.close();
         db.close();
       }
@@ -477,6 +580,6 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
   } catch (error) {
     await hostKey.close();
     db.close();
-    throw error;
+    throw diagnostics.explain(error);
   }
 }

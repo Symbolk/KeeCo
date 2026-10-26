@@ -28,7 +28,7 @@ export type { ConversionDiagnostic };
  * - the wire keeps the legacy shape (kind/version + one payload, AgentSpec
  *   carried as base64 canonical JSON) so persisted inputs stay
  *   ecosystem-readable;
- * - BuildSandbox/OCI inspection stay ports in the service layer — no
+ * - BuildSandbox stays a port in the service layer — no
  *   container tooling is executed here.
  */
 
@@ -113,6 +113,7 @@ function validatePersistedText(
 // Source model
 // ---------------------------------------------------------------------------
 
+// Persisted source codecs include retired OCI history; only registered adapters may execute.
 export const SOURCE_KINDS = ['native', 'git', 'oci', 'template'] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -1010,6 +1011,7 @@ export interface ArtifactRevision {
   readonly id: string;
   readonly tenantId: string;
   readonly agentId: string;
+  /** OCI is accepted only for immutable historical artifact records. */
   readonly sourceKind: 'native' | 'git' | 'oci';
   readonly nativeBundle?: string;
   readonly sourceRevision: string;
@@ -1282,7 +1284,6 @@ export function candidateEligible(conversion: SourceConversion): boolean {
 /** Legacy sourceRequiresArtifactBuild. */
 export function sourceRequiresArtifactBuild(source: ConstructionSource): boolean {
   if (source.kind === 'git') return source.git.buildPlan !== undefined;
-  if (source.kind === 'oci') return true;
   return false;
 }
 

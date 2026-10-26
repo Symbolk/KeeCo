@@ -11,7 +11,7 @@ import {
 
 describe('agentCatalogPresentation', () => {
   it('maps source / inspection / environment labels', () => {
-    expect(presentAgentSourceKind('oci')).toBe('OCI 镜像');
+    expect(presentAgentSourceKind('oci')).toBe('OCI 镜像（已停用）');
     expect(presentAgentInspectionStatus('passed')).toEqual({
       label: '检查通过',
       color: 'success'

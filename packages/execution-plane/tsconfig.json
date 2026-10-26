@@ -5,7 +5,9 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../plugins/src/builtin/credentials/service"
@@ -132,6 +134,9 @@
     },
     {
       "path": "../plugins/src/builtin/connections/service"
+    },
+    {
+      "path": "../asr"
     }
   ]
 }

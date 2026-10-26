@@ -1,0 +1,143 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Bell, CircleHelp, LogOut, Settings2, UserRound } from 'lucide-react';
+import { App, Button, NameAvatar, Popover } from '@keeco/components/basic';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAppNotifications } from '@keeco/shared/hooks';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useHostFeature } from '../../shared/host/useHostFeature';
+import './WorkspaceAccountMenu.css';
+
+export function WorkspaceAccountMenu() {
+  useInterfaceLanguage();
+  const { user, status, logout } = useAuth();
+  const { requestLogin } = useAuthChallenge();
+  const { modal } = App.useApp();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const signedIn = status === 'authenticated';
+  const hasNotifications = useHostFeature('notifications');
+  const notifications = useAppNotifications(
+    { limit: 20 },
+    { enabled: signedIn && hasNotifications, retry: false }
+  );
+  const unread = notifications.data?.data.some((item) => !item.readAt);
+  useEffect(() => setOpen(false), [location.pathname, location.search]);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(
+      () => menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(),
+      0
+    );
+    return () => window.clearTimeout(timer);
+  }, [open]);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger="click"
+      placement="rightBottom"
+      arrow={false}
+      content={
+        <div
+          ref={menu}
+          id={id}
+          className="workspace-account-menu"
+          role="menu"
+          aria-label={interfaceCopy('账户菜单')}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setOpen(false);
+              trigger.current?.focus();
+            }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              const items = [
+                ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')
+              ];
+              const index = items.indexOf(document.activeElement as HTMLElement);
+              items[
+                (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
+              ]?.focus();
+            }
+          }}
+        >
+          <Link to="/profile" role="menuitem" className="workspace-account-identity">
+            <NameAvatar fullText={user?.name} fallbackText="K" size={36} />
+            <strong>{user?.name || interfaceCopy('我的账号')}</strong>
+          </Link>
+          <Link to="/settings" role="menuitem">
+            <Settings2 size={18} />
+            <span>{interfaceCopy('设置')}</span>
+          </Link>
+          <Link to="/notifications" role="menuitem" data-control="notifications">
+            <Bell size={18} />
+            <span>{interfaceCopy('通知')}</span>
+            {unread && (
+              <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
+            )}
+          </Link>
+          <a href="/docs/app/" target="_blank" rel="noreferrer" role="menuitem">
+            <CircleHelp size={18} />
+            <span>{interfaceCopy('帮助')}</span>
+          </a>
+          {signedIn ? (
+            <Button
+              type="text"
+              danger
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                modal.confirm({
+                  title: interfaceCopy('退出登录'),
+                  content: interfaceCopy('确定退出当前账号？'),
+                  okText: interfaceCopy('退出登录'),
+                  cancelText: interfaceCopy('取消'),
+                  onOk: logout
+                });
+              }}
+            >
+              <LogOut size={18} />
+              <span>{interfaceCopy('退出登录')}</span>
+            </Button>
+          ) : (
+            <Button
+              type="text"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                requestLogin('manual');
+              }}
+            >
+              <UserRound size={18} />
+              <span>{interfaceCopy('登录 KeeCo')}</span>
+            </Button>
+          )}
+        </div>
+      }
+    >
+      <Button
+        ref={trigger}
+        type="text"
+        className="workspace-account-trigger"
+        aria-label={unread ? interfaceCopy('账户菜单，有未读通知') : interfaceCopy('账户菜单')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <NameAvatar fullText={user?.name} fallbackText="K" size={32} />
+        {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
+      </Button>
+    </Popover>
+  );
+}

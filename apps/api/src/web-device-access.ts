@@ -14,6 +14,10 @@ export function registerWebDeviceAccess(
 ) {
   const bearer = (request: FastifyRequest) =>
     /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
+  app.get('/api/v1/connection-instance', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return { protocolVersion: 1, instanceId: await deps.access.instanceId() };
+  });
   app.get('/api/v1/account/connection', async (request, reply) => {
     const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
     if (!principal) return reply.code(401).send();

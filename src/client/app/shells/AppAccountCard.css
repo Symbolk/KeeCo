@@ -61,7 +61,7 @@
 
 .app-account-card-name:hover,
 .app-account-card-name:focus-visible {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 
 .app-account-card-quota {

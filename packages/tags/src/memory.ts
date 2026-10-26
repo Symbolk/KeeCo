@@ -1,4 +1,6 @@
-import { localizedText } from '@keeco/contracts';
+import { mergeAssetLocalization } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import { randomBytes } from 'node:crypto';
 import type {
   CreateCommand,
@@ -100,7 +102,8 @@ export class InMemoryTagStore implements TagStore {
       .filter((tag) => tag.status === 'active' && wanted.has(tag.id))
       .sort(
         (a, b) =>
-          a.sortOrder - b.sortOrder || localizedText(a.label).localeCompare(localizedText(b.label))
+          a.sortOrder - b.sortOrder ||
+          localizedAssetField(a, 'label').localeCompare(localizedAssetField(b, 'label'))
       )
       .map(clone);
   }
@@ -110,6 +113,7 @@ export class InMemoryTagStore implements TagStore {
     const tag: Tag = {
       id: newTagId(this.randomBytes),
       label: command.label,
+      i18n: command.i18n,
       iconKey: command.iconKey,
       avatarUrl: command.avatarUrl,
       badge: command.badge,
@@ -140,16 +144,16 @@ export class InMemoryTagStore implements TagStore {
 
     const updated: Tag = {
       ...existing,
-      ...(command.label !== undefined ? { label: { ...existing.label, ...command.label } } : {}),
+      ...mergeAssetLocalization(existing, command),
+      label: command.label ?? existing.label,
+      description: command.description ?? existing.description,
       ...(command.iconKey !== undefined ? { iconKey: command.iconKey } : {}),
       ...(command.avatarUrl !== undefined ? { avatarUrl: command.avatarUrl } : {}),
       ...(command.badge !== undefined ? { badge: command.badge } : {}),
       ...(command.colorTheme !== undefined ? { colorTheme: command.colorTheme } : {}),
       ...(command.colorHex !== undefined ? { colorHex: command.colorHex } : {}),
       ...(command.type !== undefined ? { type: command.type } : {}),
-      ...(command.description !== undefined
-        ? { description: { ...existing.description, ...command.description } }
-        : {}),
+      ...(command.description !== undefined ? { description: command.description } : {}),
       ...(command.status !== undefined ? { status: command.status as Tag['status'] } : {}),
       ...(command.sortOrder !== undefined ? { sortOrder: command.sortOrder } : {}),
       updatedAt: this.now()
@@ -186,7 +190,7 @@ function compareTags(a: Tag, b: Tag, query: ListQuery): number {
   let primary: number;
   switch (query.sort) {
     case 'label':
-      primary = localizedText(a.label).localeCompare(localizedText(b.label));
+      primary = localizedAssetField(a, 'label').localeCompare(localizedAssetField(b, 'label'));
       break;
     case 'type':
       primary = a.type.localeCompare(b.type);
@@ -204,7 +208,7 @@ function compareTags(a: Tag, b: Tag, query: ListQuery): number {
       primary = a.sortOrder - b.sortOrder;
   }
   if (primary !== 0) return primary * direction;
-  return localizedText(a.label).localeCompare(localizedText(b.label));
+  return localizedAssetField(a, 'label').localeCompare(localizedAssetField(b, 'label'));
 }
 
 /**

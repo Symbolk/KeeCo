@@ -231,3 +231,78 @@ limit, while API and WebSocket traffic retain their separate transport. Do not
 raise or remove host admission limits to make browser startup pass. Validate
 and gracefully reload Caddy, then check repeated fresh browser loads and
 concurrent pages for failed assets; `/health/ready` alone is insufficient.
+
+## 数字分身常驻 Worker 与后台通知
+
+完整版本通过隔离验收后，可将 `worker.compose.yaml` 加入同一次 Compose 部署。
+`worker.yaml` 由部署方在私有目录准备，沿用当前 API 的数据库、附件、模型加密密钥、
+插件配置和受控 `credentialsFile`；`runtime.authority` 必须是独立且稳定的值，
+例如 `keeco-companion-worker`，不能与 API 重复。Worker 不依赖 API 容器启动，
+不开放 HTTP 端口，SIGTERM 先排空当前工作，进程退出后由 Compose 重启。
+启动前两个配置都必须通过同一版本的 schema admission，不得跳过迁移检查。
+也为 Worker 指定独立的 `runtime.workerId`；不要直接复制 API 的进程标识。
+
+API 和 Worker 同时配置以下选项才提供浏览器后台通知：
+
+```yaml
+notificationPush:
+  subject: https://testplatform.tlaic.ac.cn
+  publicKey: <VAPID 公钥，base64url>
+  privateKeyFile: /run/keeco-credentials/notification-push-private-key
+```
+
+使用 `web-push` 的 `generateVAPIDKeys()` 生成一对新密钥，将私钥交由现有操作系统
+凭据管理流程保管，运行时文件只允许所有者读取；不要输出到日志、源码或配置导出。
+API 与 Worker 使用同一对密钥。更换 VAPID 公钥后，浏览器需要通过“启用浏览器通知”
+重新登记；不要假设旧订阅自动采用新公钥。订阅内容使用既有 SecretsBox 加密，
+不能用开发固定密钥接入真实用户。
+
+用户在数字分身设置保存“系统通知”后，可为当前浏览器启用通知；该步骤会触发浏览器
+权限请求，拒绝时不会宣称成功。订阅绑定当前登录，退出、登录失效、密码版本变更、
+设备撤销或账号停用后，后台投递停止。推送仅包含通用提醒与会话定位，正文仍须登录读取。
+`accepted` 只表示推送服务接收，并不证明设备显示；系统限制及浏览器后台运行策略需实际设备验收。
+
+验收必须覆盖 API 停止后 Worker 继续唤醒、Worker 强制退出后租约恢复、无重复输入、
+撤销后无新投递、推送服务 410 清除订阅与 429 有界重试。不可将进程存活或 HTTP 健康
+检查代替上述业务验收。当前机制只消费同一云端账本的目标，不自动上传本地目标或合并账号。
+
+### 云端持续目标（2026-10-25）
+
+API 与独立 Worker 都配置 `companionWorkerAuthority: keeco-companion-test`，Worker 的
+`runtime.authority` 使用同一值，API 使用自身独立 authority。只有匹配的 Worker 唤醒分身目标；
+它在会话恢复通道中写入心跳，迁入目标前须有 90 秒以内的心跳。服务以 `unless-stopped` 重启，
+不依赖 API 容器。每次发布仍须验证源端和 API 离线、执行中强制终止及重启，不能仅看容器存活。
+
+受控凭据服务不能新增明文文件时，可在服务器进程内使用既有 `SecretsBox` 将 VAPID 私钥
+AES-256-GCM 加密，AAD 使用 `notificationPushKeyAad(publicKey)`。密文保存为 0600 的
+`notification-push.sealed`；主密钥继续由既有 `credentialsFile` 提供，不进入 YAML 或日志。
+两份配置设置 `notificationPush.privateKeyEncoding: sealed`、
+`privateKeyFile: /app/config/notification-push.sealed`，部署叠加
+`worker-sealed-push.compose.yaml`。轮换保留旧主密钥并用同一公钥验证解密；更换 VAPID 对后浏览器需重新订阅。
+
+日常本地已使用独立 SQLite；云端 schema 升级只停止实际连接此云端库的 API/Worker，
+不停止、不切换工作区的桌面服务。云端接收开关只授权同账号的已认证设备迁移显式目标；
+连接不同账号须先走认领，不能按名称合并。文本目标可迁，附件、额外执行资源或未结算调用
+须在迁移前明确拒绝，不静默遗漏。源端显示“待云端确认”时尚不能宣称关机续行准备完成。
+
+### 当前公共测试云运行位置
+
+2026-10-25 部署使用 Compose 项目 `keeco-companion-test`，不可变源码位于服务器
+`/mnt/user/zhoupeng/keeco-test/releases/companion-cloud-ae01a3e1f1e5`。
+配置、环境文件与备份在私有目录
+`/mnt/user/zhoupeng/keeco-test/shared/deployments/companion-cloud-20261025`。
+在该发布目录的 `deploy/test` 内运行：
+
+```sh
+docker compose --env-file /mnt/user/zhoupeng/keeco-test/shared/deployments/companion-cloud-20261025/compose.env \
+  -p keeco-companion-test -f compose.yaml -f worker.compose.yaml -f runtime.compose.yaml ps
+```
+
+修改已有配置后用相同参数加 `up -d` 应用；不得漏掉 `runtime.compose.yaml`，否则会挂载旧配置。
+Worker `runtime.leaseTtlMs` 为 10000，当前 CLI 按其一半（五秒）扫描；它是运行轮询节奏，
+不替代用户设置的目标检测频率，也不代表模型一直调用。不要通过复制 API 的 authority 配置 Worker。
+配置密文依赖现有系统凭据服务；不要直接打印 `compose config`、YAML 或凭据内容。
+
+旧 API/edge 已停止但保留，回退时还必须停止新 Worker，防止两个版本同时写执行账本。
+完整部署、业务验收与剩余边界见
+[`2026-10-25-companion-cloud-handover.md`](../../docs/reviews/2026-10-25-companion-cloud-handover.md)。

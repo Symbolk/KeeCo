@@ -37,9 +37,8 @@ export function DefaultModelSetup({ onClose }: { onClose(): void }) {
         if (!busy) onClose();
       }}
       closable={!busy}
-      maskClosable={!busy}
+      mask={{ closable: !busy }}
     >
-      <p>{interfaceCopy('选择已有模型作为默认，或在这里连接自己的模型服务。草稿会保留。')}</p>
       <Select
         aria-label={interfaceCopy('会话默认模型')}
         placeholder={interfaceCopy('选择可用模型')}

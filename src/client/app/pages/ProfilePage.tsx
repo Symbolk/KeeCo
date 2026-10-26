@@ -1,3 +1,4 @@
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { copyTextToClipboard } from '@keeco/components/basic';
@@ -68,6 +69,7 @@ import {
 import ProfileAPIKeysSection from './ProfileAPIKeysSection';
 import DesktopDownloadsPage from './DesktopDownloadsPage';
 import { readHostBridge } from '../../shared/host/hostBridge';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 
 const MaasPage = lazy(() => import('./MaasPage'));
 
@@ -204,6 +206,7 @@ const PROFILE_USAGE_INSIGHT_SECTIONS =
   'totals,trend_basic,by_agent,by_instance,by_model,by_api_key';
 
 export default function ProfilePage() {
+  const settings = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const section = resolveProfileSection(useLocation().pathname);
@@ -240,11 +243,11 @@ export default function ProfilePage() {
           currentSection="overview"
           sectionContent={
             <div className="profile-local-account">
-              <header className="profile-local-account-title">
-                <span>{interfaceCopy('个人中心')}</span>
-                <h1>{interfaceCopy('我的账号')}</h1>
-                <p>{interfaceCopy('查看连接的企业和获授权资源，用量与费用由对应企业服务提供。')}</p>
-              </header>
+              {!settings && (
+                <header className="profile-local-account-title">
+                  <h1>{interfaceCopy('账号与企业资源')}</h1>
+                </header>
+              )}
               <ProfileUnifiedConnection compact />
             </div>
           }
@@ -1014,13 +1017,16 @@ function ProfilePageLayout({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const embedded = useDesktopWindow()?.embedded === true;
+  const compact = useCompactViewport();
   const local = useAccountConnection().data?.mode === 'local';
+  const settings = useSettingsLayout();
+  if (settings) return <section className="profile-main-column">{sectionContent}</section>;
   return (
     <ProPageContainer scrollable>
       <main
         className={`profile-center-page${embedded ? ' profile-center-page-embedded' : ''}${currentSection === 'devices' ? ' profile-devices-page' : ''}`}
       >
-        {!embedded && (
+        {!embedded && !compact && (
           <aside className="profile-side-panel" aria-label={interfaceCopy('个人中心菜单')}>
             <nav className="profile-side-nav">
               {sideNavGroups.map((group) => (
@@ -1112,7 +1118,6 @@ function Panel({
 
 function ProfileSectionIntro({
   title,
-  description,
   meta,
   action
 }: {
@@ -1123,12 +1128,15 @@ function ProfileSectionIntro({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  const settings = useSettingsLayout();
+  if (settings && !meta && !action) return null;
   return (
     <header className="profile-section-intro">
-      <div>
-        <h1>{title}</h1>
-        {description && <p>{description}</p>}
-      </div>
+      {!settings && (
+        <div>
+          <h1>{title}</h1>
+        </div>
+      )}
       {(meta || action) && (
         <div className="profile-section-intro-aside">
           {meta && <span>{meta}</span>}

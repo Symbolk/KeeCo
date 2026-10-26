@@ -12,7 +12,8 @@ export function CatalogViewControls<Sort extends string>({
   sortOptions,
   onSortChange,
   layout,
-  onLayoutChange
+  onLayoutChange,
+  allowLayoutChange = true
 }: {
   label: string;
   sort: Sort;
@@ -20,6 +21,7 @@ export function CatalogViewControls<Sort extends string>({
   onSortChange: (sort: Sort) => void;
   layout: CatalogLayout;
   onLayoutChange: (layout: CatalogLayout) => void;
+  allowLayoutChange?: boolean;
 }) {
   useInterfaceLanguage();
   return (
@@ -35,29 +37,31 @@ export function CatalogViewControls<Sort extends string>({
           }))
         ]}
       />
-      <div
-        role="group"
-        aria-label={interfaceCopy('{{v0}}展示方式', { v0: label })}
-        className="catalog-view-controls__layout tm-option-switch"
-      >
-        {(['list', 'grid'] as const).map((value) => (
-          <TextButton
-            autoInsertSpace={false}
-            key={value}
-            htmlType="button"
-            aria-label={value === 'list' ? interfaceCopy('列表') : interfaceCopy('网格')}
-            aria-pressed={layout === value}
-            onClick={() => onLayoutChange(value)}
-            type="text"
-          >
-            {value === 'list' ? (
-              <List size={17} strokeWidth={1.8} aria-hidden="true" />
-            ) : (
-              <LayoutGrid size={17} strokeWidth={1.8} aria-hidden="true" />
-            )}
-          </TextButton>
-        ))}
-      </div>
+      {allowLayoutChange && (
+        <div
+          role="group"
+          aria-label={interfaceCopy('{{v0}}展示方式', { v0: label })}
+          className="catalog-view-controls__layout tm-option-switch"
+        >
+          {(['list', 'grid'] as const).map((value) => (
+            <TextButton
+              autoInsertSpace={false}
+              key={value}
+              htmlType="button"
+              aria-label={value === 'list' ? interfaceCopy('列表') : interfaceCopy('网格')}
+              aria-pressed={layout === value}
+              onClick={() => onLayoutChange(value)}
+              type="text"
+            >
+              {value === 'list' ? (
+                <List size={17} strokeWidth={1.8} aria-hidden="true" />
+              ) : (
+                <LayoutGrid size={17} strokeWidth={1.8} aria-hidden="true" />
+              )}
+            </TextButton>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet, ApiError } from '../api';
 import type { ExternalAgentCatalog } from '@keeco/contracts';
+import { useHostFeature } from '../host/useHostFeature';
 
 export function useExternalAgents(
   enabled = true,
   view: 'execution' | 'installation' = 'execution'
 ) {
+  const supported = useHostFeature('externalAgents');
   const [data, setData] = useState<ExternalAgentCatalog>();
   const [settled, setSettled] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -13,9 +15,11 @@ export function useExternalAgents(
   const generation = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++generation.current;
-    if (!enabled) {
+    if (!enabled || !supported) {
       setData(undefined);
       setSettled(true);
+      setLoading(false);
+      setError(undefined);
       return;
     }
     setLoading(true);
@@ -37,7 +41,7 @@ export function useExternalAgents(
         setSettled(true);
       }
     }
-  }, [enabled, view]);
+  }, [enabled, supported, view]);
   useEffect(() => {
     void refresh();
     const update = () => {
@@ -53,5 +57,12 @@ export function useExternalAgents(
       window.removeEventListener('keeco:external-agents-changed', update);
     };
   }, [refresh]);
-  return { data, loading, settled, error, refresh };
+  const active = enabled && supported;
+  return {
+    data: active ? data : undefined,
+    loading: active && loading,
+    settled: active ? settled : true,
+    error: active ? error : undefined,
+    refresh
+  };
 }

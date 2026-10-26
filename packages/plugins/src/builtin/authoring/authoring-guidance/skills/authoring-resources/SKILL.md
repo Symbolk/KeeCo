@@ -1,8 +1,12 @@
 ---
 name: authoring-resources
-description: KeeCo 会话共创的资源设计指导，在相应阶段由创建与优化插件加载。
+description: 检查可用技能与工具，选择依赖并核对权限和执行条件。
 metadata:
-  version: '1.0.0'
+  version: 1.0.0
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建资源选择","description":"检查可用技能与工具，选择依赖并核对权限和执行条件。","tags.0":"能力创建"},"en":{"name":"Authoring
+    resource selection","description":"Inspect available skills and tools,
+    select dependencies and check permissions and execution
+    conditions.","tags.0":"Capability authoring"}}}'
 ---
 
 按职责判断复用、修改或新增配套 Skill。查询实际可用资源，保持最小必要依赖。技能指令不授予工具权限；检索、知识库、沙箱和工作流只有真实可用且获授权时才能作为能力。缺少基础设施就说明限制，不能写成已接通。

@@ -13,7 +13,7 @@ export interface McpToolVariant {
 export type McpRoutedTool = ToolDefinition & {
   [mcpInstallationVariants]?: readonly McpToolVariant[];
 };
-export function mcpVariants(tool: ToolDefinition): readonly McpToolVariant[] | undefined {
+export function mcpVariants(tool: object): readonly McpToolVariant[] | undefined {
   return (tool as McpRoutedTool)[mcpInstallationVariants];
 }
 

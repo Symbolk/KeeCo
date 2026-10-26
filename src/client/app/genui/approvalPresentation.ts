@@ -1,8 +1,10 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { externalAgentNames, type ExternalAgentProvider } from '@keeco/contracts';
 /** Pending tool approvals described in the user's terms: what changes, where, and why it asks. */
 import type { SessionItemView } from '../session/types';
 import {
   hasPendingApproval,
+  officeCallReceipt,
   officeTargetName,
   presentCall,
   record
@@ -28,11 +30,11 @@ export interface ApprovalRequest {
   reason: string;
   changes: string[];
   fileChange?: { before: string | null; after: string };
+  fileContent?: string;
   /** Changes beyond the ones listed. */
   more: number;
 }
 
-const OFFICE_TOOLS = ['plugin.keeco-office', 'session.office'];
 const MAX_CHANGES = 4;
 
 function clip(text: string, max: number): string {
@@ -97,7 +99,11 @@ const FIELD_LABELS: Record<string, string> = {
   cwd: '目录',
   content: '内容',
   text: '内容',
-  message: '内容'
+  message: '内容',
+  expectedVersion: '文件版本',
+  oldString: '查找文字',
+  newString: '替换为',
+  replaceAll: '替换全部匹配内容'
 };
 
 function toolChanges(input: unknown): string[] {
@@ -127,22 +133,21 @@ function reasonOf(
   const effect = office
     ? operation === 'confirm'
       ? interfaceCopy('确认后，修改提案会写入{{v0}}', { v0: document })
-      : interfaceCopy('{{v0}}不是本会话中由 AI 生成的文件，修改它可能影响你原有的内容', {
-          v0: document
-        })
-    : category === 'web' || category === 'search'
-      ? interfaceCopy('这一步会访问互联网或外部资料')
+      : ['transact', 'create', 'import', 'merge', 'convert'].includes(operation)
+        ? interfaceCopy('将对{{v0}}执行所列操作', { v0: document })
+        : interfaceCopy('此操作需要单独授权')
+    : category === 'web'
+      ? interfaceCopy('将访问所列网址')
       : category === 'command'
-        ? interfaceCopy('这一步会在你的电脑上运行命令')
+        ? interfaceCopy('将执行所列命令')
         : category === 'edit'
-          ? interfaceCopy('这一步会修改会话之外的文件')
-          : interfaceCopy('这一步的影响范围无法确认只限于本会话');
+          ? interfaceCopy('将执行所列修改')
+          : interfaceCopy('此操作需要单独授权');
   if (mode === 'always_ask')
     return interfaceCopy('{{v0}}。你选择了「请求批准」，此类操作会先征得你的同意。', {
       v0: effect
     });
-  if (mode === 'on_demand') return interfaceCopy('{{v0}}，属于需要你确认的操作。', { v0: effect });
-  return interfaceCopy('{{v0}}，需要你确认。', { v0: effect });
+  return interfaceCopy('{{v0}}。仅授权本次调用，不会开启持续授权。', { v0: effect });
 }
 
 export function describeApproval(
@@ -160,10 +165,16 @@ export function describeApproval(
     return null;
   const view = presentCall(item.payload);
   const file = record(view.input);
-  if (
-    /^external\.(codex|zcode|workbuddy|deepseek-harness|hermes-agent|openclaw)\.file\.(write|edit)$/.test(
+  const mode =
+    typeof approval.mode === 'string' && approval.mode in approvalModeLabels
+      ? (approval.mode as ApprovalMode)
+      : undefined;
+  const external =
+    /^external\.(codex|zcode|workbuddy|deepseek-harness|hermes-agent|openclaw)\.file\.(write|edit)$/.exec(
       String(payload.tool)
-    ) &&
+    );
+  if (
+    external &&
     typeof file?.path === 'string' &&
     (file.before === null || typeof file.before === 'string') &&
     typeof file.after === 'string'
@@ -173,7 +184,7 @@ export function describeApproval(
       runId: payload.runId,
       callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
-      action: `${file.provider === 'zcode' ? 'ZCode' : 'WorkBuddy'} · ${file.before === null ? interfaceCopy('创建文件') : interfaceCopy('修改文件')}`,
+      action: `${externalAgentNames[external[1] as ExternalAgentProvider]} · ${file.before === null ? interfaceCopy('创建文件') : interfaceCopy('修改文件')}`,
       target: file.path,
       category: 'edit',
       reason: interfaceCopy(
@@ -181,6 +192,30 @@ export function describeApproval(
       ),
       changes: [],
       fileChange: { before: file.before, after: file.after },
+      more: 0
+    };
+  }
+  if (
+    payload.tool === 'project.files.write' &&
+    typeof file?.path === 'string' &&
+    typeof file.content === 'string' &&
+    typeof file.expectedVersion === 'number'
+  ) {
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
+      requestDigest: approval.requestDigest,
+      action: view.label,
+      target: file.path,
+      category: 'edit',
+      ...(mode ? { mode } : {}),
+      reason: reasonOf(mode, 'edit', false, view.identity, file.path),
+      changes: [
+        file.expectedVersion === 0 ? interfaceCopy('新建文件') : interfaceCopy('替换文件内容'),
+        interfaceCopy('文件版本发生变化时，本次写入将被拒绝。')
+      ],
+      fileContent: file.content,
       more: 0
     };
   }
@@ -275,15 +310,11 @@ export function describeApproval(
       more: 0
     };
   }
-  const office = OFFICE_TOOLS.includes(String(payload.tool));
+  const office = Boolean(officeCallReceipt(item.payload));
   const target =
     view.subject ??
     officeTargetName(item, items) ??
     (typeof view.summary === 'string' ? view.summary : undefined);
-  const mode =
-    typeof approval.mode === 'string' && approval.mode in approvalModeLabels
-      ? (approval.mode as ApprovalMode)
-      : undefined;
   const changes = (office ? officeChanges(view.input) : toolChanges(view.input)).filter(
     (line) => !target || !line.endsWith(`：${target}`)
   );

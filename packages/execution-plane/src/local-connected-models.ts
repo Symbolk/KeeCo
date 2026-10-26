@@ -1,3 +1,6 @@
+import { verifyConnectionInstance } from './device-authorization.js';
+import { assetI18nSchema } from '@keeco/contracts';
+
 import { assetLocalization, compatibleTextSchema, localizedText } from '@keeco/contracts';
 import { z } from 'zod';
 import { withGoalModelBudget, GoalModelBudgetError } from './goal-model-budget.js';
@@ -40,7 +43,8 @@ import { DEVICE_MODEL_STREAM_TYPE, readDeviceModelResponse } from './device-mode
 
 export const connectedResourceSchema = z.object({
   id: z.string(),
-  name: compatibleTextSchema(200),
+  name: z.string().max(200),
+  i18n: assetI18nSchema.optional(),
   modelId: z.string(),
   upstreamModelId: z.string().optional(),
   providerName: compatibleTextSchema(200).nullable(),
@@ -110,6 +114,7 @@ export class LocalConnectedModels {
         item.state === 'connected'
     );
     if (!current) throw new ModelAuthorityError('model_not_authorized', 'device_access_revoked');
+    await verifyConnectionInstance(current, this.deps.fetchImpl ?? fetch);
     const credential = await this.deps.credentials.outboundCredentialOf(current.targetScope);
     if (
       credential?.kind !== 'ok' ||
@@ -444,7 +449,8 @@ export class LocalConnectedModels {
       upstreamModelId: model.modelId,
       upstreamModelName: null,
       baseModelName: null,
-      name: assetLocalization(model).name ?? {},
+      ...assetLocalization(model),
+      name: assetLocalization(model).name ?? model.modelId,
       modelVendor: null,
       providerName: localizedText(model.providerName ?? undefined) || model.source.name,
       modelTypes: model.modelTypes ?? ['text'],
@@ -481,13 +487,24 @@ export class LocalConnectedModels {
       defaultModelId: local.defaultModelId,
       effectiveModelId: chosen?.identifier ?? null,
       displayName: chosen
-        ? Object.fromEntries(
-            ['zh', 'en'].map((language) => [
-              language,
-              `${localizedText(chosen.resource.name, language)} · ${chosen.resource.source.name}`
-            ])
-          )
+        ? `${chosen.resource.name} · ${chosen.resource.source.name}`
         : local.displayName,
+      i18n: chosen?.resource.i18n
+        ? {
+            defaultLocale: chosen.resource.i18n.defaultLocale,
+            translations: Object.fromEntries(
+              Object.entries(chosen.resource.i18n.translations).map(([locale, messages]) => [
+                locale,
+                {
+                  ...messages,
+                  ...(messages.name?.trim()
+                    ? { displayName: `${messages.name} · ${chosen.resource.source.name}` }
+                    : {})
+                }
+              ])
+            )
+          }
+        : local.i18n,
       available: Boolean(chosen)
     };
   }
@@ -502,7 +519,7 @@ export class LocalConnectedModels {
       userId: actor.userId!,
       modelScope: 'personal',
       defaultModelId: identifier,
-      defaultModelName: model.resource.name
+      defaultModelName: assetLocalization(model.resource).name ?? identifier
     });
   }
 }

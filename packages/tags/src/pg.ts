@@ -1,4 +1,4 @@
-import type { LocalizedText } from '@keeco/contracts';
+import type { AssetI18n } from '@keeco/contracts';
 import { randomBytes } from 'node:crypto';
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type {
@@ -20,15 +20,16 @@ import { TagsError, newTagId, type Tag } from './types.js';
 /** PostgreSQL tag persistence. Names are bilingual metadata; references use tag IDs. */
 
 interface TagRow extends QueryResultRow {
+  i18n?: AssetI18n | undefined;
   id: string;
-  label: LocalizedText;
+  label: string;
   icon_key: string;
   avatar_url: string;
   badge: string;
   color_theme: string;
   color_hex: string;
   type: string;
-  description: LocalizedText;
+  description: string;
   status: Tag['status'];
   sort_order: number;
   usage_count: number;
@@ -49,6 +50,7 @@ export interface PgTagsTx extends TagsTx {
 
 const toTag = (row: TagRow): Tag => ({
   id: row.id,
+  i18n: row.i18n,
   label: row.label,
   iconKey: row.icon_key,
   avatarUrl: row.avatar_url,
@@ -71,12 +73,12 @@ const tagConflict = (): TagsError =>
 
 const SELECT_COLUMNS = `t.id, t.label, t.icon_key, t.avatar_url, t.badge,
     t.color_theme, t.color_hex, t.type, t.description, t.status, t.sort_order,
-    t.created_at, t.updated_at`;
+    t.created_at, t.updated_at, t.i18n`;
 
 /** RETURNING lists cannot use the SELECT alias — bare column names. */
 const RETURNING_COLUMNS = `id, label, icon_key, avatar_url, badge,
     color_theme, color_hex, type, description, status, sort_order,
-    created_at, updated_at`;
+    created_at, updated_at, i18n`;
 
 /** Legacy orderFragments: both directions per sort key, label always the
  * ascending tiebreak. Keys are internal — transport never passes SQL here. */
@@ -132,6 +134,7 @@ export class PgTagStore implements TagStore {
         OR t.badge ILIKE '%' || $3 || '%'
         OR t.type ILIKE '%' || $3 || '%'
         OR t.description::text ILIKE '%' || $3 || '%'
+        OR t.i18n::text ILIKE '%' || $3 || '%'
       )`;
     const fragment = ORDER_FRAGMENTS[`${query.sort}:${query.order}`]!;
     const from = `FROM global_tags t${joins} WHERE ${filters}`;
@@ -172,8 +175,8 @@ export class PgTagStore implements TagStore {
     const result = await this.executor(tx).query<TagRow>(
       `INSERT INTO global_tags
          (id, label, icon_key, avatar_url, badge, color_theme, color_hex,
-          type, description, status, sort_order)
-       VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+          type, description, status, sort_order, i18n)
+       VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb)
        RETURNING ${RETURNING_COLUMNS}`,
       [
         id,
@@ -186,7 +189,8 @@ export class PgTagStore implements TagStore {
         command.type,
         JSON.stringify(command.description),
         command.status,
-        command.sortOrder
+        command.sortOrder,
+        JSON.stringify(command.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
       ]
     );
     // RETURNING always yields the inserted or merged row.
@@ -199,16 +203,17 @@ export class PgTagStore implements TagStore {
     const result = await this.executor(tx)
       .query<TagRow>(
         `UPDATE global_tags SET
-         label = label || COALESCE($1::jsonb, '{}'::jsonb),
+         label = COALESCE($1::jsonb, label),
          icon_key = COALESCE($2, icon_key),
          avatar_url = COALESCE($3, avatar_url),
          badge = COALESCE($4, badge),
          color_theme = COALESCE($5, color_theme),
          color_hex = COALESCE($6, color_hex),
          type = COALESCE($7, type),
-         description = description || COALESCE($8::jsonb, '{}'::jsonb),
+         description = COALESCE($8::jsonb, description),
          status = COALESCE($9, status),
          sort_order = COALESCE($10, sort_order),
+         i18n = keeco_merge_asset_i18n(i18n, $12::jsonb),
          updated_at = now()
        WHERE id = $11
        RETURNING ${RETURNING_COLUMNS}`,
@@ -223,7 +228,8 @@ export class PgTagStore implements TagStore {
           command.description === undefined ? null : JSON.stringify(command.description),
           command.status ?? null,
           command.sortOrder ?? null,
-          id
+          id,
+          command.i18n ? JSON.stringify(command.i18n) : null
         ]
       )
       .catch(mapUniqueViolation);

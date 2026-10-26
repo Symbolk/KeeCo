@@ -349,6 +349,8 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
 }
 
 export interface LocalSessionRouteOptions {
+  readonly onRoutesReady?: (options: import('./sessions.js').SessionRouteOptions) => void;
+  readonly personalCompanion?: import('./sessions.js').SessionRouteOptions['personalCompanion'];
   readonly commandPlugins?: import('./sessions.js').SessionRouteOptions['commandPlugins'];
   readonly compactAutomatically?: import('./sessions.js').SessionRouteOptions['compactAutomatically'];
   readonly context?: import('./sessions.js').SessionRouteOptions['context'];
@@ -391,7 +393,8 @@ export function mountLocalSessionRoutes(
     ...(options.onInputAccepted ? { onInputAccepted: options.onInputAccepted } : {}),
     ...(options.kick === undefined ? {} : { kick: options.kick })
   });
-  registerSessionRoutes(app, {
+  const routeOptions: import('./sessions.js').SessionRouteOptions = {
+    ...(options.personalCompanion ? {personalCompanion:options.personalCompanion} : {}),
     service,
     store: options.store,
     admission: options.admission,
@@ -404,7 +407,9 @@ export function mountLocalSessionRoutes(
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.nativeSources ? { nativeSources: options.nativeSources } : {}),
     ...(options.authorityCeiling ? { authorityCeiling: options.authorityCeiling } : {})
-  });
+  };
+  registerSessionRoutes(app, routeOptions);
+  options.onRoutesReady?.(routeOptions);
   return service;
 }
 

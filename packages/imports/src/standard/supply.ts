@@ -1,3 +1,4 @@
+import { componentAssetLocalization } from '@keeco/contracts';
 import { trustedServiceComponent } from './trusted-service.js';
 import { contentDigest } from '../formats/util.js';
 import type { StandardPluginPackage } from './types.js';
@@ -22,6 +23,12 @@ export function toStandardPackageSupply(pkg: StandardPluginPackage) {
         ),
         descriptor: {
           path: skill.path,
+          display: componentAssetLocalization(
+            pkg.originalManifest,
+            'skills',
+            skill.name,
+            skill.metadata
+          ),
           metadata: structuredClone(skill.metadata),
           allowedTools: skill.allowedTools
         }
@@ -33,6 +40,9 @@ export function toStandardPackageSupply(pkg: StandardPluginPackage) {
         // MCP can reference sibling assets; owners materialize only this immutable inventory.
         assetPaths: [...paths],
         descriptor: {
+          display: componentAssetLocalization(pkg.originalManifest, 'servers', server.name, {
+            name: server.name
+          }),
           config: structuredClone(server.config),
           paths: structuredClone(server.paths),
           directories: [...pkg.directories]

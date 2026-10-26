@@ -69,6 +69,42 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
   public static let admissionChangedEvent = "admissionChanged"
 
   private var observer: NSObjectProtocol?
+  private var documentGeneration: UInt64 = 0
+  private struct DocumentTransfer {
+    let release: KeeTrustedRuntime.ResultTransferRelease
+    let sourceCallId: String
+    let expiry: DispatchWorkItem
+  }
+  private var documentTransfers: [String: DocumentTransfer] = [:]
+
+  /// Called by the owning WK navigation lifecycle, never by page content.
+  func invalidateDocumentTransfers() {
+    documentGeneration &+= 1
+    let expired = documentTransfers
+    documentTransfers.removeAll()
+    for (id, transfer) in expired {
+      transfer.expiry.cancel()
+      transfer.release(id, transfer.sourceCallId)
+    }
+  }
+
+  private func recordTransfer(_ object: [String: Any], release: KeeTrustedRuntime.ResultTransferRelease?, generation: UInt64) {
+    guard object["kind"] as? String == "result",
+      let result = object["result"] as? [String: Any],
+      result["kind"] as? String == "keeco.result-transfer",
+      let id = result["transferId"] as? String,
+      let sourceCallId = result["sourceCallId"] as? String,
+      let release else { return }
+    // The shared carrier checked the descriptor against its actual settlement.
+    guard generation == documentGeneration else {
+      release(id, sourceCallId)
+      return
+    }
+    documentTransfers[id]?.expiry.cancel()
+    let expiry = DispatchWorkItem { [weak self] in self?.documentTransfers.removeValue(forKey: id) }
+    documentTransfers[id] = DocumentTransfer(release: release, sourceCallId: sourceCallId, expiry: expiry)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 61, execute: expiry)
+  }
 
   /**
    * The trusted runtime this plugin forwards to. Production resolves the
@@ -119,6 +155,7 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   deinit {
+    invalidateDocumentTransfers()
     if let observer {
       NotificationCenter.default.removeObserver(observer)
     }
@@ -198,7 +235,9 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
         call.reject(Self.nativeBridgeUnavailableCode)
         return
       }
-      owner.submitNativeBridgeEnvelope(envelope) { result in
+      let generation = self.documentGeneration
+      var cleanup: KeeTrustedRuntime.ResultTransferRelease?
+      owner.submitNativeBridgeEnvelope(envelope, resultTransferCleanup: { cleanup = $0 }) { result in
         // Delivered on the main queue (runtime contract) — resolve here.
         switch result {
         case .success(let responseJSON):
@@ -208,6 +247,21 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
           else {
             call.reject(Self.nativeBridgeUnavailableCode)
             return
+          }
+          self.recordTransfer(object, release: cleanup, generation: generation)
+          guard generation == self.documentGeneration else {
+            call.reject(Self.nativeBridgeUnavailableCode)
+            return
+          }
+          if object["kind"] as? String == "result",
+            (object["result"] as? [String: Any])?["released"] as? Bool == true,
+            envelopeObject["operation"] as? String == "result.release",
+            let released = envelopeObject["payload"] as? [String: Any],
+            let id = released["transferId"] as? String,
+            let transfer = self.documentTransfers[id],
+            transfer.sourceCallId == released["sourceCallId"] as? String {
+            transfer.expiry.cancel()
+            self.documentTransfers.removeValue(forKey: id)
           }
           call.resolve(object)
         case .failure:

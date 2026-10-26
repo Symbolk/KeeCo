@@ -40,7 +40,7 @@ import {
   type SyncWatermark
 } from './types.js';
 
-export type MemoryScopeKind = 'global' | 'team' | 'personal' | 'agent';
+export type MemoryScopeKind = 'global' | 'team' | 'personal' | 'agent' | 'project';
 
 export interface MemoryScopeRef {
   readonly kind: MemoryScopeKind;

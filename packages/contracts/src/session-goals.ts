@@ -45,7 +45,7 @@ export const sessionGoalOptionsSchema = z
 export type SessionGoalOptions = z.infer<typeof sessionGoalOptionsSchema>;
 
 export const sessionGoalAttentionSchema = z.strictObject({
-  kind: z.literal('admission_refused'),
+  kind: z.enum(['admission_refused', 'execution_failed', 'blocked']),
   reason: z.enum(['model_unavailable', 'project_unavailable', 'resources_unavailable',
     'capability_unavailable', 'authorization_required', 'execution_unavailable']),
   occurredAt: z.iso.datetime()

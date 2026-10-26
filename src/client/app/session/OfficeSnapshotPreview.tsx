@@ -1,3 +1,4 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
@@ -11,10 +12,10 @@ import { useOfficePreview } from '../../shared/agent/OfficePreview';
 import { officeWordPages } from '../../shared/agent/OfficeWordTools';
 import { sheetCellPosition } from '../../shared/agent/officeSheetWindow';
 import { sheetColumnName } from '../../shared/agent/officeSheetEditing';
-import { readSessionOfficeSnapshot, type SessionResourceDescription } from './sessionApi';
+import type { SessionResourceDescription } from './sessionApi';
 import './OfficeSnapshotPreview.css';
 
-type Target = Parameters<typeof readSessionOfficeSnapshot>[4];
+type Target = Parameters<typeof import('./sessionApi').readSessionOfficeSnapshot>[4];
 export type ReadSnapshot = (
   operation: 'inspect' | 'render',
   target?: Target,
@@ -357,6 +358,8 @@ export function OfficeSnapshotPreview({
   description: SessionResourceDescription;
   pdf?: ReactNode;
 }) {
+ const { readSessionOfficeSnapshot } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();

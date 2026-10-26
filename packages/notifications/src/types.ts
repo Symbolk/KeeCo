@@ -38,6 +38,8 @@ export interface Notification {
 
 /** Legacy CreateNotification: the internal create command; IDs come from persistence. */
 export interface CreateNotification {
+  /** Internal producer idempotency key; never the notification entity ID. */
+  readonly sourceKey?: string;
   readonly tenantId: string;
   readonly userId: string;
   readonly title: string;
@@ -67,6 +69,8 @@ function runeLength(value: string): number {
  * actionRoute ≤512 bytes.
  */
 export function validateCreateNotification(input: CreateNotification): CreateNotification {
+  if (input.sourceKey !== undefined && (!input.sourceKey.trim() || input.sourceKey.length > 256))
+    throw new NotificationError('notification_invalid', 'notifications: invalid source key');
   const title = input.title.trim();
   if (title === '' || runeLength(title) > 160)
     throw new NotificationError('notification_invalid', 'notifications: title is required');

@@ -116,6 +116,8 @@ class KeecoBridgePlugin : Plugin() {
         private val frameStateLock = Any()
         private var channelWebView: WebView? = null
         private var frameGeneration = 0L
+        private val frameTransfers = NativeResultTransferFrames()
+
         private var mainFrameLoadState = MainFrameLoadState.NEVER_STARTED
         private var mainFrameReplyProxy: JavaScriptReplyProxy? = null
 
@@ -143,6 +145,7 @@ class KeecoBridgePlugin : Plugin() {
                 mainFrameLoadState = MainFrameLoadState.NEVER_STARTED
                 mainFrameReplyProxy = null
             }
+            frameTransfers.advance(currentFrameGeneration())
             KeecoBackNavigation.onFrameGenerationChanged()
         }
 
@@ -166,7 +169,10 @@ class KeecoBridgePlugin : Plugin() {
                 mainFrameReplyProxy = null
                 true
             }
-            if (fenced) KeecoBackNavigation.onFrameGenerationChanged()
+            if (fenced) {
+                frameTransfers.advance(currentFrameGeneration())
+                KeecoBackNavigation.onFrameGenerationChanged()
+            }
         }
 
         /**
@@ -182,6 +188,7 @@ class KeecoBridgePlugin : Plugin() {
                 mainFrameLoadState = MainFrameLoadState.LOADING
                 mainFrameReplyProxy = null
             }
+            frameTransfers.advance(currentFrameGeneration())
             KeecoBackNavigation.onFrameGenerationChanged()
         }
 
@@ -310,6 +317,7 @@ class KeecoBridgePlugin : Plugin() {
               if (window.__keecoNativeBridge) return;
               var pending = {};
               var listeners = [];
+              var cleanupSequence = 0;
               window.__keecoNativeBridge = {
                 request: function (envelope) {
                   return new Promise(function (resolve, reject) {
@@ -354,6 +362,12 @@ class KeecoBridgePlugin : Plugin() {
                   var waiter = pending[parsed.key];
                   delete pending[parsed.key];
                   waiter.resolve(parsed);
+                } else if (parsed && parsed.kind === 'result' && parsed.result && parsed.result.kind === 'keeco.result-transfer') {
+                  // The native host already verified the descriptor's source binding.
+                  // A cancelled UI waiter must not strand its completed snapshot.
+                  cleanupSequence++;
+                  var cleanupKey = 'nb-c1ea00000000000000000000' + ('00000000' + cleanupSequence.toString(16)).slice(-8);
+                  keecoChannel.postMessage(JSON.stringify({kind:'request',protocol:{major:1,minor:15},key:cleanupKey,operation:'result.release',payload:{transferId:parsed.result.transferId,sourceCallId:parsed.result.sourceCallId}}));
                 }
               };
             })();
@@ -486,6 +500,7 @@ class KeecoBridgePlugin : Plugin() {
                     // Trust NO JS-provided claim: origin AND frame are checked
                     // from the platform's own values here, never the payload.
                     if (!isExactLocalOrigin(sourceOrigin) || !isMainFrame) return
+                    if (!synchronized(frameStateLock) { channelWebView === view }) return
                     // A message that passed the checks earns the push proxy
                     // for native-initiated pushes (see pushBackIntent).
                     onVerifiedMainFrameMessage(jsReplyProxy)
@@ -503,13 +518,24 @@ class KeecoBridgePlugin : Plugin() {
                     // host's queue; the reply proxy is handed to the handler
                     // and every answer (sync or async) is posted through the
                     // SAME serialization on the UI thread.
-                    KeecoNativeBridge.handleMessage(raw) { response ->
+                    val documentGeneration = currentFrameGeneration()
+                    val request = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                    val invokeTrusted = ac.cn.tlaic.keeco.trusted.TrustedHostHolder.captureInvoker()
+                    KeecoNativeBridge.handleMessage(raw, invokeTrusted) { response ->
                         replyHandler.post {
-                            try {
-                                jsReplyProxy.postMessage(response)
-                            } catch (_: Exception) {
-                                // The frame went away mid-call; the page-side
-                                // deadline owns that outcome. Nothing to clean.
+                            val outer = runCatching { org.json.JSONObject(response) }.getOrNull()
+                            val result = outer?.optJSONObject("result")
+                            if (request?.optString("operation") == "result.release" && outer?.optString("kind") == "result" && result?.optBoolean("released", false) == true) {
+                                request.optJSONObject("payload")?.let { frameTransfers.forget(it.optString("transferId"), it.optString("sourceCallId")) }
+                            }
+                            val descriptor = result?.takeIf { it.optString("kind") == "keeco.result-transfer" }
+                            if (descriptor != null && !frameTransfers.observe(documentGeneration, descriptor.optString("transferId"), descriptor.optString("sourceCallId")) {
+                                invokeTrusted?.invoke("result.release", ac.cn.tlaic.keeco.trusted.TrustedWire.write(mapOf("transferId" to descriptor.optString("transferId"), "sourceCallId" to descriptor.optString("sourceCallId"))))
+                            }) return@post
+                            if (documentGeneration != currentFrameGeneration()) return@post
+                            try { jsReplyProxy.postMessage(response) }
+                            catch (_: Exception) {
+                                descriptor?.let { frameTransfers.abandon(it.optString("transferId"), it.optString("sourceCallId")) }
                             }
                         }
                     }

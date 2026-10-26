@@ -195,7 +195,7 @@ it('shows every available plugin in direct collaboration without Agent selection
     expect(screen.queryByText('KeeCo Office')).toBeNull();
     const callsAtCommunity = catalogHookCallCount;
     fireEvent.click(screen.getByRole('tab', { name: '推荐' }));
-    expect(screen.getByText('暂无推荐插件')).toBeTruthy();
+    expect(screen.getByText('推荐目录尚未接入')).toBeTruthy();
     expect(catalogHookCallCount).toBe(callsAtCommunity);
     expect(onChange).not.toHaveBeenCalled();
   } finally {
@@ -244,7 +244,7 @@ it('does not claim plugins are available when the live catalog projection is abs
         />
       </AntApp></ConfigProvider>
     );
-    expect(screen.getByText(/安装并启用后会显示在这里/)).toBeTruthy();
+    expect(screen.getByText('暂无可用插件')).toBeTruthy();
     expect(screen.queryByText('KeeCo Office')).toBeNull();
   } finally {
     catalogItems.push(...previous);

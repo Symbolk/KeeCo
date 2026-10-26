@@ -32,6 +32,6 @@
 }
 .project-file-picker mark {
   background: transparent;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   font-weight: 600;
 }

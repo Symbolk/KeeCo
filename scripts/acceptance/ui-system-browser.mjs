@@ -1,7 +1,6 @@
 // Full application UI review against the current workspace and an isolated TEST schema.
 import assert from 'node:assert/strict';
 import { newEntityId } from '@keeco/ids';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +10,9 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
 const schema = `ui_system_${randomBytes(8).toString('hex')}`;
+const uiUpstream = process.env.UI_SYSTEM_VITE_ORIGIN || 'http://127.0.0.1:5173';
+assert.equal(new URL(uiUpstream).hostname, '127.0.0.1');
+assert.equal(new URL(uiUpstream).protocol, 'http:');
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-ui-system-'));
 let pool, app, bridge, closing;
 async function close() {
@@ -37,7 +39,8 @@ try {
   const connection = new URL(base.database.connectionString);
   assert.equal(connection.hostname, '127.0.0.1');
   assert.equal(connection.port, '55432');
-  const database = { ...base.database, schema, maxConnections: 6 };
+  connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+  const database = { ...base.database, connectionString: connection.toString(), schema, maxConnections: 6 };
   pool = createPool(database, () => {});
   await migrate(pool, resolve('migrations'), schema);
   ({ app } = await buildApp(
@@ -47,12 +50,24 @@ try {
       artifacts: { directory },
       identity: { cookieName: `keeco_${schema}` },
       secrets: { masterKey: randomBytes(32).toString('base64') },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+      dev: { ui: { upstream: uiUpstream } },
       logging: { level: 'silent' }
     })
   ));
   const sessions = {};
   const accounts = {};
+  const tenants = {};
+  const accountIds = {};
+  async function managementSession(role, cookie, tenantId = tenants[role]) {
+    const result = await app.inject({
+      method: 'POST', url: '/api/v1/auth/management-session',
+      headers: { cookie, origin: 'http://localhost' },
+      payload: { password: accounts[role].password, tenantId }
+    });
+    assert.ok([200, 201].includes(result.statusCode), result.body);
+    const cookies = result.headers['set-cookie'];
+    return cookie + '; ' + (Array.isArray(cookies) ? cookies : [cookies]).map(c => c.split(';')[0]).join('; ');
+  }
   for (const role of ['personal', 'admin', 'enterprise']) {
     const email = `ui-${role}@example.test`;
     const password = randomBytes(24).toString('base64url');
@@ -67,38 +82,24 @@ try {
       }
     });
     assert.equal(result.statusCode, 201, result.body);
+    accountIds[role] = result.json().accountId;
     const cookies = result.headers['set-cookie'];
     sessions[role] = (Array.isArray(cookies) ? cookies : [cookies])
       .map((c) => c.split(';')[0])
       .join('; ');
-    if (role === 'admin') {
-      await pool.query(
-        `INSERT INTO identity_user_roles(user_id,role_id) SELECT u.id,r.id FROM identity_users u CROSS JOIN identity_roles r WHERE u.email=$1 AND r.code='system_admin' ON CONFLICT DO NOTHING`,
-        [email]
-      );
-      await pool.query(
-        `UPDATE identity_users u SET roles=(SELECT jsonb_agg(r.code ORDER BY r.code) FROM identity_user_roles ur JOIN identity_roles r ON r.id=ur.role_id WHERE ur.user_id=u.id) WHERE u.email=$1`,
-        [email]
-      );
-    }
   }
-  const organization = await app.inject({
-    method: 'POST',
-    url: '/api/center/v1/tenants',
-    headers: { cookie: sessions.admin },
-    payload: { name: '独立界面验收企业', kind: 'organization' }
-  });
-  assert.equal(organization.statusCode, 201, organization.body);
-  const organizationId = organization.json().id;
-  // Enterprise governance must be inspected with an actual organization member,
-  // rather than assuming a platform role authorizes use of enterprise resources.
-  const memberId = newEntityId();
-  await new PgIdentityStore(pool).createUser({
-    id: memberId, tenantId: organizationId,
-    email: 'ui-enterprise-member@example.test', displayName: '界面验收企业成员',
-    roles: ['tenant_admin'], passwordHash: await hashPassword(randomBytes(32).toString('base64url'))
-  });
-  await pool.query(`UPDATE identity_account_memberships SET account_id=(SELECT m.account_id FROM identity_account_memberships m JOIN identity_users u ON u.id=m.user_id WHERE u.email='ui-enterprise@example.test') WHERE user_id=$1`, [memberId]);
+  const organizationId = newEntityId();
+  await pool.query("INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'独立界面验收企业','organization','active')", [organizationId]);
+  // Explicit memberships refer to the existing accounts, without creating a
+  // second account or promoting a personal membership into a management scope.
+  for (const [role, code] of [['admin', 'system_admin'], ['enterprise', 'tenant_admin']]) {
+    const memberId = newEntityId();
+    tenants[role] = organizationId;
+    await pool.query(`INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES($1,$2,$3,$4,'active',$5,'!',now(),now())`,
+      [memberId, organizationId, `member-${role}@example.test`, `界面验收${role}`, JSON.stringify([code])]);
+    await pool.query(`INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code=$2 AND NOT deleted`, [memberId, code]);
+    await pool.query(`INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)`, [memberId, accountIds[role], organizationId]);
+  }
   await app.listen({ host: '127.0.0.1', port: 4346 });
   bridge = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1:4347');
@@ -119,10 +120,11 @@ try {
       sessions[role] = (Array.isArray(cookies) ? cookies : [cookies])
         .map((c) => c.split(';')[0])
         .join('; ');
+      if (role !== 'personal') sessions[role] = await managementSession(role, sessions[role], role === 'enterprise' ? organizationId : tenants[role]);
       res.writeHead(302, {
         'Set-Cookie': sessions[role].split('; ').map((c) => `${c}; Path=/; HttpOnly; SameSite=Lax`),
         Location:
-          role === 'enterprise'
+          role !== 'personal'
             ? `/tenant?tid=${organizationId}`
             : role === 'personal'
               ? '/'

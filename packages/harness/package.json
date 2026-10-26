@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -14,7 +18,7 @@
     },
     "./runtime/agent": {
       "types": "./dist/runtime/agent.d.ts",
-      "import": "./dist/runtime/agent.js"
+      "import": "./dist/runtime/agent-node.js"
     },
     "./runtime/agent-loop": {
       "types": "./dist/runtime/agent-loop.d.ts",
@@ -34,7 +38,7 @@
     },
     "./runtime/session": {
       "types": "./dist/runtime/session.d.ts",
-      "import": "./dist/runtime/session.js"
+      "import": "./dist/runtime/session-node.js"
     },
     "./runtime/tools": {
       "types": "./dist/runtime/tools.d.ts",
@@ -47,19 +51,25 @@
     "./runtime/decision": {
       "types": "./dist/runtime/decision.d.ts",
       "import": "./dist/runtime/decision.js"
+    },
+    "./platform-portable": {
+      "types": "./dist/runtime/platform-portable.d.ts",
+      "import": "./dist/runtime/platform-portable.js"
     }
   },
   "files": [
     "dist"
   ],
   "dependencies": {
+    "@keeco/contracts": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "@keeco/cordis-plugin-include": "0.1.0",
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/cosmokit": "0.1.0",
-    "@keeco/schemastery": "0.1.0",
-    "js-yaml": "4.3.2",
     "@keeco/ids": "0.1.0",
-    "@keeco/contracts": "0.1.0"
+    "@keeco/schemastery": "0.1.0",
+    "@ungap/structured-clone": "1.4.0",
+    "js-yaml": "4.3.2",
+    "zone.js": "0.15.1"
   }
 }

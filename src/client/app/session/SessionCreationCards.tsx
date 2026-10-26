@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { localizedText } from '@keeco/contracts';
+
 import { useTranslation } from 'react-i18next';
 import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
 import { BenchmarkEvaluation } from './BenchmarkEvaluation';
@@ -68,7 +69,7 @@ export function SessionCreationCards({
               <ApplicationGlyph icon={creation.command === 'agent-creator' ? Bot : Sparkles} />
               <div>
                 <strong>
-                  {localizedText(creation.artifacts.at(-1)?.name, i18n.language) ||
+                  {localizedAssetField(creation.artifacts.at(-1), 'name', i18n.language) ||
                     interfaceCopy('正在准备草稿')}
                 </strong>
                 <p className="sess-creation-scope">
@@ -102,7 +103,7 @@ export function SessionCreationCards({
                   <Disclosure.Summary>
                     <ApplicationGlyph icon={artifact.kind === 'agent' ? Bot : Sparkles} size={17} />
                     <span className="sess-creation-resource-name">
-                      <strong>{localizedText(artifact.name, i18n.language)}</strong>
+                      <strong>{localizedAssetField(artifact, 'name', i18n.language)}</strong>
                       <span>
                         {artifact.kind === 'agent'
                           ? interfaceCopy('智能体')
@@ -159,7 +160,7 @@ export function SessionCreationCards({
                       </label>
                     )}
                     <p className="sess-creation-description">
-                      {localizedText(artifact.summary, i18n.language)}
+                      {localizedAssetField(artifact, 'summary', i18n.language)}
                     </p>
                     {artifact.updatesExisting ? (
                       <p>
@@ -222,10 +223,11 @@ export function SessionCreationCards({
                         <ul>
                           {artifact.skillBindings.map((skill) => (
                             <li key={skill.id}>
-                              {localizedText(
+                              {localizedAssetField(
                                 creations
                                   .flatMap((job) => job.artifacts)
-                                  .find((item) => item.entityId === skill.id)?.name,
+                                  .find((item) => item.entityId === skill.id),
+                                'name',
                                 i18n.language
                               ) || skill.id}
                               <small> · {skill.revisionId}</small>
@@ -360,7 +362,7 @@ export function SessionCreationCards({
                   <p
                     className="sess-creation-test-detail"
                     aria-label={interfaceCopy('{{v0}} 测试进度', {
-                      v0: localizedText(artifact.name, i18n.language)
+                      v0: localizedAssetField(artifact, 'name', i18n.language)
                     })}
                   >
                     {interfaceCopy('已完成 {{done}}/{{total}} 个测试样例', {
@@ -387,7 +389,7 @@ export function SessionCreationCards({
                       artifact.kind === 'agent'
                         ? interfaceCopy('试用智能体')
                         : interfaceCopy('使用技能：{{v0}}', {
-                            v0: localizedText(artifact.name, i18n.language)
+                            v0: localizedAssetField(artifact, 'name', i18n.language)
                           })
                     }
                     disabled={readOnly || Boolean(busyId)}
@@ -413,7 +415,7 @@ export function SessionCreationCards({
                     htmlType="button"
                     disabled={readOnly || Boolean(busyId)}
                     aria-label={interfaceCopy('仅准备发布技能：{{v0}}', {
-                      v0: localizedText(artifact.name, i18n.language)
+                      v0: localizedAssetField(artifact, 'name', i18n.language)
                     })}
                     onClick={() => onPrepare(creation, [artifact.key])}
                   >

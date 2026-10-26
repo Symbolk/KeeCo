@@ -46,7 +46,6 @@ it('does not let an older management window clear a newer selection', async () =
 
 it('selects management credentials for authoring settings and plugin administration', () => {
   const paths = [
-    '/api/v1/agents/runtime-package-draft/upsert',
     '/api/v1/workflows/authorization-mode',
     '/api/v1/mcp/approvals',
     '/api/v1/mcp/input-requests/decide',

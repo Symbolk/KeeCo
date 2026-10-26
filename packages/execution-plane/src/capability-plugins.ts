@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/tools';
 
 /** A plugin contributes existing handlers to the one runtime. It owns no
@@ -17,13 +18,14 @@ export function builtinCapabilityProvider(
   tool: Pick<ToolDefinition, 'name' | 'display'>
 ): CapabilityProvider | undefined {
   const id = tool.name;
+  if (/^device\.(files|material)\./.test(id)) return builtin('@keeco/project-workspace', '项目文件与执行环境');
   if (id.startsWith('files.')) return builtin('@keeco/files', '文件与目录');
   if (id.startsWith('knowledge.')) return builtin('@keeco/knowledge', '知识库');
   if (id.startsWith('organization.')) return builtin('@keeco/identity-directory', '通讯录');
   if (/^project\.(files|process)\./.test(id))
     return builtin('@keeco/project-workspace', '项目文件与执行环境');
   if (id.startsWith('project.')) return builtin('@keeco/projects', '项目管理');
-  if (localizedText(tool.display?.provider) === '会话管理')
+  if (localizedAssetField(tool.display, 'provider') === '会话管理')
     return builtin('@keeco/session-management', '会话管理');
   if (id.startsWith('browser.')) return builtin('browser-use', '浏览器');
   if (id.startsWith('computer.')) return builtin('computer-use', '电脑');

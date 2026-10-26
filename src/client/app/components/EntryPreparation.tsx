@@ -38,7 +38,7 @@ export function EntryPreparation({
       overlaySize="standard"
       className="entry-preparation"
       onCancel={() => onChoose('cancel')}
-      maskClosable={false}
+      mask={{ closable: false }}
       closable={!admitting}
       keyboard={!admitting}
       footer={
@@ -111,31 +111,19 @@ export function EntryPreparation({
                   ? interfaceCopy('你的输入已保留')
                   : interfaceCopy('查找相关事项与历史会话')}
             </strong>
-            <p>
-              {admitting
-                ? interfaceCopy(
-                    '正在确认请求已收到，随后将进入工作区。你的输入和附件已保留，无需重复发送。'
-                  )
-                : failed
-                  ? state.error
-                  : interfaceCopy('找到可以接续的工作后，会在这里说明。新的需求将直接开始。')}
-            </p>
+            {failed ? <p>{state.error}</p> : null}
           </div>
         </div>
       )}
-      {!admitting ? (
+      {related ? (
         <p className="entry-preparation-note">
-          {related
-            ? interfaceCopy('继续会沿用已有进展；独立开始将开启新会话。')
-            : failed && onSelectContext
-              ? interfaceCopy('你也可以自行选择相关事项或资料作为参考，保留当前需求开始新任务。')
-              : interfaceCopy('也可以独立开始，直接处理这次需求。')}
-          {failed && onSelectContext ? (
-            <Button type="link" onClick={onSelectContext}>
-              {interfaceCopy('选择上下文')}
-            </Button>
-          ) : null}
+          {interfaceCopy('继续会沿用已有进展；独立开始将开启新会话。')}
         </p>
+      ) : null}
+      {failed && onSelectContext ? (
+        <Button type="link" onClick={onSelectContext}>
+          {interfaceCopy('选择上下文')}
+        </Button>
       ) : null}
     </Modal>
   );

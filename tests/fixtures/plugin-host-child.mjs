@@ -5,5 +5,6 @@ const server=createServer((req,res)=>{
 });
 setInterval(()=>process.send?.({kind:'heartbeat'}),100).unref();
 process.on('message',(message,socket)=>{if(message.kind!=='connection')return;socket.once('close',()=>process.send?.({kind:'connection-closed'}));server.emit('connection',socket);socket.resume();});
-process.on('disconnect',()=>process.exit(0));
+process.on('disconnect',()=>process.exit(process.argv.includes('--fail-shutdown') ? 7 : 0));
+process.on('SIGTERM',()=>process.exit(0));
 process.send({kind:'ready'});

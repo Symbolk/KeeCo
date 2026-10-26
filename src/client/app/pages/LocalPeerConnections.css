@@ -1,0 +1,60 @@
+.local-peer {
+  display: grid;
+  gap: 12px;
+  margin-block: 20px;
+}
+.local-peer-heading,
+.local-peer-actions,
+.local-peer-grant {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.local-peer-heading h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.local-peer-device {
+  padding-block: 12px;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+}
+.local-peer dl,
+.local-peer-form dl {
+  display: grid;
+  gap: 6px;
+  margin-block: 10px;
+}
+.local-peer dd,
+.local-peer-form dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.local-peer dt,
+.local-peer-form dt {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+.local-peer-fingerprint {
+  font-family: monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.local-peer-form {
+  display: grid;
+  gap: 16px;
+}
+.local-peer-form label {
+  display: grid;
+  gap: 8px;
+}
+.local-peer-form p {
+  margin: 0;
+}
+.local-peer-form .ant-select,
+.local-peer-form .ant-input-number {
+  width: 100%;
+}
+.local-peer-form > .ant-btn {
+  justify-self: start;
+}

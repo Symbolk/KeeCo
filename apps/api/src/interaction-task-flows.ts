@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import {} from '@keeco/contracts';
 /**
  * WP13 step 1 + step 3 — browser task flows over the EXISTING Skill system.
@@ -232,6 +233,7 @@ export function createTaskFlowStore(deps: TaskFlowStoreDeps) {
         expectedDraft: {
           ownerUserId: input.actor,
           contentDigest: draft.contentDigest,
+          localization: assetLocalization(skill),
           name: skill.name,
           description: skill.description
         }

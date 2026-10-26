@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 // Deep-src imports (same note as tests/delegation-inbox-outbox-pg.test.ts):
 // the DDL constants are the single authority; the migration file must stay
 // pinned to them even when dist lags.
-import { DELEGATION_INBOX_PG_DDL } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-pg.js';
+import { DELEGATION_INBOX_PG_DDL, DELEGATION_PREPARATION_PG_DDL } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-pg.js';
 import { DELEGATION_OUTBOX_PG_DDL } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-pg.js';
 import { DELEGATION_USAGE_PG_DDL } from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage-pg.js';
 
@@ -52,4 +52,8 @@ describe('delegation PG migration parity (0275)', () => {
       expect(MIGRATION).toContain(`CREATE TABLE IF NOT EXISTS ${table} `);
     }
   });
+});
+
+it('keeps the additive inbox preparation migration identical to its original owner DDL', () => {
+  expect(readFileSync(resolve('migrations/0310_delegation_preparation.sql'),'utf8')).toBe(DELEGATION_PREPARATION_PG_DDL);
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionOptimizationView, SessionOptimizationCatalog } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
+import { useSessionEventRefresh } from './useSessionEventRefresh';
 export function useSessionOptimizations(input: {
   identity: string | null;
   sessionId: string | undefined;
@@ -21,7 +22,9 @@ export function useSessionOptimizations(input: {
     queryFn: () => apiGet<{ optimizations: SessionOptimizationView[] }>(base),
     enabled,
     retry: false,
-    refetchInterval: (q) => (q.state.error ? false : 3000)
+    refetchOnWindowFocus: true,
+    refetchInterval: (q) => q.state.error ? false :
+      q.state.data?.optimizations.some((job) => ['running', 'adopting'].includes(job.state)) ? 3000 : 30_000
   });
   const catalog = useQuery({
     queryKey: ['session-optimization-catalog', input.identity, input.sessionId],
@@ -36,9 +39,7 @@ export function useSessionOptimizations(input: {
     setBusy(undefined);
     setError(undefined);
   }, [scope]);
-  useEffect(() => {
-    if (enabled) void refetch();
-  }, [input.eventHead, enabled, refetch]);
+  useSessionEventRefresh(enabled, scope, input.eventHead, () => refetch({ cancelRefetch: false }));
   const action = useCallback(
     async (job: SessionOptimizationView, operation: string, body: unknown = {}) => {
       setBusy(job.id);

@@ -31,7 +31,12 @@ export async function reconcileSessionGoalCompletion(options: {
   now: Date;
 }): Promise<void> {
   const { store, goals, admission, scope, sessionId, run, now } = options;
-  if (run.status !== 'succeeded' || run.runRole === 'child' || !run.answeringInputSeq) return;
+  if (
+    !['succeeded', 'failed', 'canceled'].includes(run.status) ||
+    run.runRole === 'child' ||
+    !run.answeringInputSeq
+  )
+    return;
   const [input] = await admission.listInputs(scope, sessionId, {
     afterSeq: run.answeringInputSeq - 1,
     limit: 1
@@ -62,6 +67,7 @@ export async function reconcileSessionGoalCompletion(options: {
     return;
   const goal = await goals.getGoal(scope, sessionId, fence.goalId);
   if (!goal?.authorization || !['active', 'budget_exhausted'].includes(goal.status)) return;
+  if (run.status !== 'succeeded' && !goal.authorization.companionPolicy) return;
   const session = await store.getSession(scope, sessionId);
   if (
     !session ||
@@ -103,6 +109,46 @@ export async function reconcileSessionGoalCompletion(options: {
     afterSeq = batch.lastSeq;
   }
   if (!woke) throw new Error('goal_wake_receipt_pending');
+  const pauseCompanion = async (kind: 'execution_failed' | 'blocked') => {
+    if (!goal.authorization?.companionPolicy) return;
+    const attention = {
+      kind,
+      reason: 'execution_unavailable' as const,
+      occurredAt: now.toISOString()
+    };
+    const eventId = `goal:${goal.id}:attention:${run.runId}`;
+    await goals.updateGoal(scope, sessionId, goal.id, {
+      expectedRevision: goal.revision,
+      status: 'paused',
+      nextWake: null,
+      attention,
+      now,
+      sessionFence: {
+        controlRevision: session.controlRevision,
+        policyRevision: session.policyRevision,
+        stopEpoch: session.stopEpoch,
+        nextInputSeq: session.nextInputSeq
+      },
+      event: {
+        eventId,
+        type: 'goal.updated',
+        source: { kind: 'run', id: run.runId, eventId },
+        actor: { type: 'service', id: 'goal-continuation' },
+        itemId: `goal:${goal.id}`,
+        payload: {
+          goalId: goal.id,
+          status: 'paused',
+          attention,
+          sourceInputSeq: goal.authorization.sourceInputSeq
+        },
+        occurredAt: now
+      }
+    });
+  };
+  if (run.status !== 'succeeded') {
+    await pauseCompanion('execution_failed');
+    return;
+  }
   const receipts = new Map<string, RunToolEvidence | null>();
   const aliases = new Map<string, RunToolEvidence | null>();
   const finishes: { callId: string; value: unknown; at: string }[] = [];
@@ -142,6 +188,10 @@ export async function reconcileSessionGoalCompletion(options: {
     status?: string;
     goalCompletion?: { report?: unknown; evidence?: unknown };
   } | null;
+  if (value?.status === 'blocked') {
+    await pauseCompanion('blocked');
+    return;
+  }
   if (!finish || value?.status !== 'completed') return;
   const parsed = sessionGoalCompletionReportSchema.safeParse(value.goalCompletion?.report);
   if (!parsed.success || parsed.data.objective !== goal.objective) return;
@@ -158,7 +208,12 @@ export async function reconcileSessionGoalCompletion(options: {
   }
   // JSON-backed stores may reorder object keys; evidence identities, values,
   // purpose and array order remain authoritative.
-  if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(evidence, value.goalCompletion?.evidence))
+  if (
+    !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(
+      evidence,
+      value.goalCompletion?.evidence
+    )
+  )
     return;
   // A root's finish does not settle work delegated to children or descendants.
   const delegated = (await options.delegations?.listDelegations(scope, sessionId)) ?? [];

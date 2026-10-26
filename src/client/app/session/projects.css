@@ -73,20 +73,20 @@
   font-size: 13px;
 }
 .sess-project-overview {
-  width: min(100%, 780px);
+  width: min(100%, 960px);
   margin: 0 auto;
   padding: 28px 20px 12px;
   flex: 1;
   min-height: 0;
   overflow: auto;
 }
-.sess-project-overview header {
+.sess-project-overview > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.sess-project-overview h2 {
+.sess-project-overview > header h1 {
   font-size: 24px;
   margin: 6px 0 12px;
   overflow-wrap: anywhere;
@@ -253,7 +253,7 @@
   .sess-project-overview {
     padding: 20px 14px 8px;
   }
-  .sess-project-overview header {
+  .sess-project-overview > header {
     align-items: flex-start;
     flex-direction: column;
   }
@@ -412,10 +412,6 @@
   display: grid;
   gap: 8px;
 }
-.sess-project-context small {
-  font-size: 11px;
-  flex: 1;
-}
 .sess-project-context > .sess-text-button {
   margin-left: auto;
 }
@@ -503,18 +499,6 @@
 .sess-project-primary {
   margin-left: 8px;
 }
-.sess-project-tabs {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  flex-wrap: nowrap;
-  margin: 24px 0 16px;
-  border-bottom: 1px solid var(--tlaic-color-split, #e8eaed);
-}
-.sess-project-tabs > * {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
 .sess-project-settings h3 {
   font-size: 14px;
 }
@@ -533,9 +517,6 @@
 @media (max-width: 720px) {
   .sess-project-overview {
     padding: 20px 16px 12px;
-  }
-  .sess-project-context small {
-    flex-basis: 100%;
   }
   .sess-project-trigger span {
     max-width: 190px;
@@ -663,71 +644,6 @@
   }
 }
 
-.sess-project-memory {
-  --sess-accent: var(--tlaic-color-primary, #5e4bc8);
-  --sess-muted: var(--tlaic-color-text-secondary, #737981);
-}
-.sess-project-memory-document {
-  line-height: 1.75;
-  overflow-wrap: anywhere;
-}
-.sess-project-memory-document ul {
-  list-style: disc;
-  padding-left: 24px;
-}
-.sess-project-memory-document ol {
-  list-style: decimal;
-  padding-left: 24px;
-}
-.sess-project-memory-document blockquote {
-  margin-inline: 0;
-  padding-left: 16px;
-  border-left: 3px solid var(--tlaic-color-split);
-  color: var(--sess-muted);
-}
-.sess-project-memory-document a {
-  color: var(--sess-accent);
-  text-decoration: underline;
-}
-.sess-project-memory-document h1 {
-  font-size: 20px;
-}
-.sess-project-memory-document h2 {
-  font-size: 17px;
-}
-.sess-project-memory-document h3 {
-  font-size: 15px;
-  margin: 16px 0 8px;
-}
-.sess-project-memory-document pre {
-  overflow: auto;
-  padding: 12px;
-  background: var(--sess-subtle, var(--tlaic-color-fill-tertiary));
-  border-radius: 8px;
-}
-.sess-project-memory-document table {
-  display: block;
-  overflow: auto;
-  border-collapse: collapse;
-}
-.sess-project-memory-document td,
-.sess-project-memory-document th {
-  padding: 6px 10px;
-  border: 1px solid var(--sess-border, var(--tlaic-color-split));
-}
-.sess-project-memory-document img {
-  max-width: 100%;
-}
-.sess-project-memory-document.is-preview {
-  max-height: 180px;
-  overflow: hidden;
-}
-.sess-project-memory-enabled {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .sess-project-folder {
   display: flex;
   align-items: center;
@@ -768,25 +684,25 @@
   }
 }
 
-/* All project tabs share the same centered, unboxed empty state. */
+/* Project details keep the shared empty state; home cards size to their content. */
 .sess-project-overview {
   display: flex;
   flex-direction: column;
 }
-.sess-project-overview > header,
-.sess-project-tabs {
+.sess-project-overview > header {
   flex-shrink: 0;
 }
-.sess-project-tab-content {
+.sess-project-panel-content {
   display: flex;
   flex-direction: column;
   flex: 1 0 auto;
   min-height: 280px;
+  margin-top: 20px;
 }
-.sess-project-tab-content > .sess-project-materials,
-.sess-project-tab-content > .sess-project-memory,
-.sess-project-tab-content > .highlights-list,
-.sess-project-tab-content .sess-project-files {
+.sess-project-panel-content > .sess-project-materials,
+.sess-project-panel-content > .memory-document,
+.sess-project-panel-content > .highlights-list,
+.sess-project-panel-content .sess-project-files {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -794,11 +710,84 @@
   padding-block: 0;
   border-bottom: 0;
 }
-.sess-project-tab-content .content-state--fill {
+.sess-project-panel-content .content-state--fill {
   height: auto;
   min-height: 280px;
 }
-.sess-project-tab-content .content-state-heading h2 {
+.sess-project-panel-content .content-state-heading h2 {
   margin: 0;
   font-size: 17px;
+}
+
+.sess-project-home-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+}
+.sess-project-home-sessions {
+  display: flex;
+  flex-direction: column;
+}
+.sess-project-home-sessions > .keeco-system-card-body {
+  flex: 1;
+}
+.sess-project-home-shortcuts {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 16px;
+}
+.sess-project-home-entry.ant-btn {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 80px;
+  padding: 20px;
+  gap: 12px;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: start;
+}
+.sess-project-home-entry > svg:last-child {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+.sess-project-home-entry > span {
+  overflow-wrap: anywhere;
+}
+.sess-project-home-sessions .sess-history-entry > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-folder-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sess-project-folder-compact > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sess-project-folder-compact .sess-project-folder-actions {
+  padding: 0;
+  width: 100%;
+}
+.sess-project-back {
+  margin-top: 12px;
+}
+@media (max-width: 720px) {
+  .sess-project-home-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sess-project-home-shortcuts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .sess-project-home-entry.ant-btn {
+    min-height: 60px;
+    padding-block: 12px;
+  }
 }

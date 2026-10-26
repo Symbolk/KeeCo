@@ -158,6 +158,9 @@
     "src/builtin/connections/service/**",
     "src/builtin/meeting/client",
     "src/builtin/meeting-agenda/client",
-    "src/builtin/whiteboard/client"
+    "src/builtin/whiteboard/client",
+    "src/builtin/memory/client",
+    "src/builtin/automation/client",
+    "src/builtin/model-routing/client"
   ]
 }

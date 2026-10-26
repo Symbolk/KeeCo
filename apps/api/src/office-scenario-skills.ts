@@ -1,9 +1,14 @@
-import type { SessionOfficeScenario } from '@keeco/contracts';
-import type { SkillService } from '@keeco/plugins/builtin/skills';
+import { instructionSkillDisplay } from '@keeco/plugins/builtin/skills';
+import {
+  assetLocalization,
+  type AssetLocalization,
+  type SessionOfficeScenario
+} from '@keeco/contracts';
+import { SkillError, type SkillRecord, type SkillService } from '@keeco/plugins/builtin/skills';
 import { upsertInstructionSkill } from './builtin-skill-upsert.js';
 import { extendedLibraryDefinitions, LIBRARY_SKILL_ACTOR } from './skill-library-content.js';
 
-interface ScenarioSkill {
+interface ScenarioSkill extends AssetLocalization {
   key: string;
   name: string;
   description: string;
@@ -12,9 +17,17 @@ interface ScenarioSkill {
 
 const intake: ScenarioSkill = {
   key: 'task-understanding',
-  name: '任务理解与材料整理',
-  description:
-    '从自然语言和附件中识别目标、读者、期望产物与关键缺口，区分事实与假设，最多澄清一两个方向性问题，然后直接推进。',
+  ...instructionSkillDisplay({
+    name: ['任务分析', 'Task analysis'],
+    description: [
+      '整理目标、材料和交付要求，区分事实与假设，确认影响执行的关键缺口。',
+      'Organize goals, materials and deliverables, distinguish facts from assumptions and identify gaps that affect execution.'
+    ],
+    tags: [
+      ['办公', 'Office'],
+      ['项目管理', 'Project management']
+    ]
+  }),
   instruction: `# 任务理解与材料整理
 
 把模糊的请求变成一个可以动手的任务：明确要完成的工作、面向的读者和期望产物，盘点已有材料，补齐真正关键的缺口，然后开始交付。你是任务的第一个处理环节，后续的场景技能都建立在你整理出的任务理解之上。
@@ -83,9 +96,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
   document: [
     {
       key: 'document-compose',
-      name: '文稿组织与撰写',
-      description:
-        '按用途选结构、围绕读者组织内容，交付可直接使用的完整可编辑文稿；业务、技术与经营文稿各有对应的结构要点与模板。',
+      ...instructionSkillDisplay({
+        name: ['文稿撰写', 'Document writing'],
+        description: [
+          '按用途和读者组织内容，撰写结构完整、可编辑的文稿。',
+          'Organize content for its purpose and audience to produce complete, editable documents.'
+        ],
+        tags: [
+          ['写作', 'Writing'],
+          ['办公', 'Office']
+        ]
+      }),
       instruction: `# 文稿组织与撰写
 
 起草和修订方案、报告、通知、技术文稿等成文材料。核心交付物是一份结构完整、可直接使用或直接修改的可编辑文稿，而不是写作建议或空大纲。
@@ -148,9 +169,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
     },
     {
       key: 'document-review',
-      name: '文稿事实与表达校核',
-      description:
-        '系统校核文稿的事实、数字、称谓、术语、逻辑与前后一致性，修订不改变既有事实，来源缺失明确留待确认。',
+      ...instructionSkillDisplay({
+        name: ['文稿校核', 'Document review'],
+        description: [
+          '核对文稿中的事实、数据、引用与表达，列出问题并提出修订。',
+          'Check facts, figures, citations and wording, documenting issues and proposed revisions.'
+        ],
+        tags: [
+          ['写作', 'Writing'],
+          ['质量检查', 'Quality review']
+        ]
+      }),
       instruction: `# 文稿事实与表达校核
 
 对文稿做交付前的系统校核：事实、数字、逻辑、表达和修订一致性。目标是把错误拦在交付之前，并让修订不引入新问题。
@@ -215,9 +244,14 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
   research: [
     {
       key: 'research-evidence',
-      name: '资料检索与证据整理',
-      description:
-        '把问题拆成检索与比较维度，优先一手与官方来源，记录实际访问的来源与时间，识别过时、重复与冲突信息。',
+      ...instructionSkillDisplay({
+        name: ['资料检索', 'Evidence research'],
+        description: [
+          '检索相关资料，记录来源、证据和适用范围，区分已证实与待核实信息。',
+          'Find relevant materials and record sources, evidence and scope, distinguishing verified claims from open questions.'
+        ],
+        tags: [['研究', 'Research']]
+      }),
       instruction: `# 资料检索与证据整理
 
 为调研任务收集可用证据：把问题拆成可检索的维度，检索并核验资料，整理成可追溯、可比对的证据集。真实访问、真实来源、真实时间是本技能的底线。
@@ -287,9 +321,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
     },
     {
       key: 'research-synthesis',
-      name: '调研比较与结论核验',
-      description:
-        '以相同口径比较对象、逐项复核引用与结论的对应关系，区分事实、推断与建议，说明证据变化对推荐的影响。',
+      ...instructionSkillDisplay({
+        name: ['调研分析', 'Research synthesis'],
+        description: [
+          '比较调研证据与候选方案，核验结论、限制和适用条件。',
+          'Compare research evidence and alternatives, checking conclusions, limitations and conditions of use.'
+        ],
+        tags: [
+          ['研究', 'Research'],
+          ['质量检查', 'Quality review']
+        ]
+      }),
       instruction: `# 调研比较与结论核验
 
 把证据变成可用的结论：用相同口径比较对象，围绕用户的问题给出结论、取舍和适用条件，并在交付前逐项复核。结论的每个部分都能追溯到证据。
@@ -351,9 +393,14 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
   analysis: [
     {
       key: 'data-quality-computation',
-      name: '数据检查与指标计算',
-      description:
-        '先体检数据再计算：检查字段、缺失、重复、异常与口径，计算全程留痕，用真实工具取得真实结果，不虚构数字。',
+      ...instructionSkillDisplay({
+        name: ['数据检查与计算', 'Data validation and calculation'],
+        description: [
+          '检查数据缺失、异常与指标口径，完成可复核的整理和计算。',
+          'Check missing data, anomalies and metric definitions, then prepare reproducible calculations.'
+        ],
+        tags: [['数据分析', 'Data analysis']]
+      }),
       instruction: `# 数据检查与指标计算
 
 数据分析的执行基础：读取数据、核对口径、计算指标，全程保留可复核的计算过程。先确认数据可用，再动手计算；计算结果必须来自真实的工具执行。
@@ -426,9 +473,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
     },
     {
       key: 'data-explanation',
-      name: '数据解释与图表校验',
-      description:
-        '定位主要变化与贡献因素，选对图表并保证图文数字一致，区分相关与因果，给出有证据的可执行建议。',
+      ...instructionSkillDisplay({
+        name: ['数据解读', 'Data interpretation'],
+        description: [
+          '解释指标与变化，核对图表、比较口径和结论依据。',
+          'Explain metrics and changes while checking charts, comparison methods and supporting evidence.'
+        ],
+        tags: [
+          ['数据分析', 'Data analysis'],
+          ['质量检查', 'Quality review']
+        ]
+      }),
       instruction: `# 数据解释与图表校验
 
 把计算结果变成读者能懂、能用的解释：定位主要变化、选对表达方式、守住数字一致性，最后回答用户真正的问题。
@@ -496,9 +551,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
   meeting: [
     {
       key: 'meeting-decisions',
-      name: '会议要点与决议提取',
-      description:
-        '从会议笔记、转写和附件中按议题归纳，严格区分正式决定、建议、假设、已验证结果与未决问题，不补造记录里没有的信息。',
+      ...instructionSkillDisplay({
+        name: ['会议决议整理', 'Meeting decision extraction'],
+        description: [
+          '从会议材料提取议题、要点与决议，区分讨论意见和已确认决定。',
+          'Extract topics, key points and decisions from meeting materials, separating discussion from confirmed decisions.'
+        ],
+        tags: [
+          ['会议', 'Meetings'],
+          ['办公', 'Office']
+        ]
+      }),
       instruction: `# 会议要点与决议提取
 
 把会议记录变成可信的纪要：按议题归纳讨论，严格区分不同性质的内容，保留分歧与依据，不补造材料里没有的信息。
@@ -566,9 +629,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
     },
     {
       key: 'meeting-followup',
-      name: '行动项与责任核对',
-      description:
-        '提取并交叉核验会后任务、负责人、期限、依赖与完成标准，未明确处写待确认，未实际执行的操作不声称已完成。',
+      ...instructionSkillDisplay({
+        name: ['会议行动核对', 'Meeting follow-up review'],
+        description: [
+          '核对行动项、负责人、期限与依赖，标出待确认事项。',
+          'Check action items, owners, deadlines and dependencies, identifying items that need confirmation.'
+        ],
+        tags: [
+          ['会议', 'Meetings'],
+          ['项目管理', 'Project management']
+        ]
+      }),
       instruction: `# 行动项与责任核对
 
 把会议结论变成可跟进的行动清单：每项任务有负责人、期限、依赖和完成标准，并与原始讨论交叉核验。清单的可信度来自核对，而不是抄录。
@@ -632,9 +703,14 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
   project: [
     {
       key: 'project-breakdown',
-      name: '目标拆解与依赖排程',
-      description:
-        '将目标转成可验证的任务、里程碑和可执行顺序，识别依赖与关键路径，排期检查资源冲突，估算写明假设。',
+      ...instructionSkillDisplay({
+        name: ['项目任务拆解', 'Project task planning'],
+        description: [
+          '将目标拆解为任务、依赖与里程碑，明确责任和验收标准。',
+          'Break goals into tasks, dependencies and milestones with responsibilities and acceptance criteria.'
+        ],
+        tags: [['项目管理', 'Project management']]
+      }),
       instruction: `# 目标拆解与依赖排程
 
 把目标变成计划：按可验证产出拆分工作，理清依赖和关键路径，形成里程碑和近期行动。计划的价值在于可执行和可检查，不在于篇幅。
@@ -704,9 +780,14 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
     },
     {
       key: 'project-progress',
-      name: '进度风险与验收跟进',
-      description:
-        '核对任务完成标准与资源期限的可行性，标明阻塞、风险触发条件和检查点，基于执行证据更新计划，不把计划写成已完成。',
+      ...instructionSkillDisplay({
+        name: ['项目进度跟进', 'Project progress review'],
+        description: [
+          '核对进度、风险与验收结果，整理阻塞、责任和下一步行动。',
+          'Review progress, risks and acceptance results, documenting blockers, responsibilities and next actions.'
+        ],
+        tags: [['项目管理', 'Project management']]
+      }),
       instruction: `# 进度风险与验收跟进
 
 让计划跟上现实：核对完成标准与可行性，识别阻塞与风险，基于真实进度更新计划。计划与现实的差距要说出来，而不是被乐观覆盖。
@@ -775,9 +856,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
   presentation: [
     {
       key: 'presentation-story',
-      name: '汇报叙事与逐页设计',
-      description:
-        '围绕听众组织汇报主线，每页一个观点明确的标题加对应证据，按三类汇报设计叙事结构，需要时制作可编辑的演示文件。',
+      ...instructionSkillDisplay({
+        name: ['演示内容设计', 'Presentation content design'],
+        description: [
+          '围绕受众和核心结论组织汇报结构，设计逐页内容与讲述顺序。',
+          'Organize a presentation around its audience and core conclusions, designing slide content and narrative order.'
+        ],
+        tags: [
+          ['演示', 'Presentations'],
+          ['设计', 'Design']
+        ]
+      }),
       instruction: `# 汇报叙事与逐页设计
 
 把内容和材料变成一场有主线的汇报：先定叙事，再做逐页设计。每一页都有明确的观点和对应的证据，信息密度匹配讲述时长。
@@ -840,9 +929,17 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
     },
     {
       key: 'presentation-delivery',
-      name: '演示校验与讲述准备',
-      description:
-        '交付前校验页面数字、图表、引用与版式，安排讲述节奏，准备关键质疑的回答依据；交付真实文件或明确标注的内容稿。',
+      ...instructionSkillDisplay({
+        name: ['演示校核', 'Presentation review'],
+        description: [
+          '检查逐页内容、数据与视觉一致性，准备讲述要点和交付检查。',
+          'Check slide content, figures and visual consistency, then prepare speaking notes and delivery checks.'
+        ],
+        tags: [
+          ['演示', 'Presentations'],
+          ['质量检查', 'Quality review']
+        ]
+      }),
       instruction: `# 演示校验与讲述准备
 
 汇报前的最后一道关：内容校验、版式检查、讲述节奏和问答准备。目标是让汇报经得起听众的数字追问和关键质疑。
@@ -961,6 +1058,38 @@ export function recommendedSkillKeys(scenario: SessionOfficeScenario['id']): rea
   return scenarioRecommendedSkills[scenario];
 }
 
+/** Refresh only materialized system entries; browsing never installs the whole library. */
+export async function refreshOfficeSkillCatalog(
+  service: SkillService,
+  tenantId: string,
+  skills: readonly SkillRecord[]
+): Promise<void> {
+  const entries = new Map([...catalogEntries.values()].map((entry) => [entry.skillKey, entry]));
+  for (const skill of skills) {
+    const entry = entries.get(skill.key);
+    if (
+      !entry ||
+      skill.createdBy !== entry.actor ||
+      skill.status !== 'active' ||
+      skill.latestRevisionRevoked
+    )
+      continue;
+    try {
+      await upsertInstructionSkill(service, {
+        tenantId,
+        actor: entry.actor,
+        key: entry.skillKey,
+        ...assetLocalization(entry.definition),
+        name: entry.definition.name,
+        description: entry.definition.description,
+        instruction: entry.definition.instruction
+      });
+    } catch (error) {
+      if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
+    }
+  }
+}
+
 /** Ensure the recommended catalog skills exist and are current for this
  *  tenant, then return their pins. Publishing goes through the ordinary
  *  immutable revision owner, so pins use the same admission, prompt loading
@@ -979,6 +1108,7 @@ export async function ensureRecommendedSkills(
       tenantId,
       actor: entry.actor,
       key: entry.skillKey,
+      ...assetLocalization(entry.definition),
       name: entry.definition.name,
       description: entry.definition.description,
       instruction: entry.definition.instruction

@@ -1,0 +1,84 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import Fastify from 'fastify';
+import { expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import { SqliteCoreMemory } from '@keeco/memory';
+import type { ScopedMemoryActor } from '@keeco/execution-plane';
+import { registerCoreMemoryRoutes } from '../apps/api/src/core-memory.js';
+
+it('serves a bounded revision index and one authorized version without weakening erasure or authentication', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-memory-history-routes-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
+  const userId = newEntityId();
+  const tenantId = newEntityId();
+  const otherId = newEntityId();
+  const scope = { kind: 'personal' as const, id: userId };
+  const actor = { user: { id: userId, tenantId } };
+  const memory = await SqliteCoreMemory.open(db, async (source: ScopedMemoryActor) =>
+    'user' in source && source.user.id === userId
+      ? [{ ...scope, label: '个人记忆', writable: true }]
+      : []
+  );
+  const app = Fastify();
+  app.addHook('onRequest', async (request) => {
+    const identity =
+      request.headers.authorization === 'Bearer fixture-owner'
+        ? userId
+        : request.headers.authorization === 'Bearer fixture-other'
+          ? otherId
+          : null;
+    if (identity)
+      Object.defineProperty(request, 'sessionPrincipal', {
+        value: { user: { id: identity, tenantId } }
+      });
+  });
+  try {
+    for (const text of ['第一版原文', '第二版原文', '第三版原文']) {
+      await memory.saveDocument(actor, {
+        scope,
+        commandId: newEntityId(),
+        memory: { text },
+        enabled: true,
+        private: true
+      });
+    }
+    await registerCoreMemoryRoutes(app, memory);
+    const base = `/api/v1/memory/document/history`;
+    const query = `kind=personal&id=${scope.id}`;
+    const read = (suffix: string, identity = 'fixture-owner') =>
+      app.inject({
+        url: `${base}${suffix}`,
+        headers: { authorization: `Bearer ${identity}` }
+      });
+    expect((await app.inject(`${base}/index?${query}`)).statusCode).toBe(401);
+    const first = await read(`/index?${query}&limit=2`);
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['cache-control']).toBe('private, no-store');
+    expect(first.json().items.map((row: { revision: number }) => row.revision)).toEqual([3, 2]);
+    expect(first.body).not.toContain('原文');
+    expect(first.json().nextBeforeRevision).toBe(2);
+    const older = await read(`/index?${query}&beforeRevision=2&limit=2`);
+    expect(older.json()).toMatchObject({ items: [{ revision: 1 }], nextBeforeRevision: null });
+    expect((await read(`/index?${query}&limit=bad`)).statusCode).toBe(400);
+    expect((await read(`/index?${query}&accountId=${userId}`)).statusCode).toBe(400);
+    expect((await read(`/version?${query}&revision=2`)).json().version.memory.text).toBe(
+      '第二版原文'
+    );
+    expect((await read(`/version?${query}&revision=99`)).statusCode).toBe(404);
+    expect((await read(`/version?${query}&revision=2`, 'fixture-other')).statusCode).toBe(403);
+    expect((await read(`/index?${query}`, 'fixture-other')).statusCode).toBe(403);
+    await memory.forget(actor, { scope, commandId: newEntityId() });
+    const forgotten = await read(`/version?${query}&revision=2`);
+    expect(forgotten.json()).toMatchObject({ version: { erased: true, memory: { text: '' } } });
+    expect(forgotten.body).not.toContain('第二版原文');
+  } finally {
+    await app.close();
+    memory.close();
+    await memory.drain();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

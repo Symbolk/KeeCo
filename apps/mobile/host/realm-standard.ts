@@ -76,18 +76,14 @@ function abortError(message = 'the operation was aborted'): Error {
 // -- the async event pump ----------------------------------------------------
 
 interface HttpJob {
-  headers:
-    | {
-        resolve: (value: { status: number; headers: [string, string][] }) => void;
-        reject: (error: Error) => void;
-      }
-    | null;
-  read:
-    | {
-        resolve: (outcome: { done: true } | { done: false; bytes: Uint8Array }) => void;
-        reject: (error: Error) => void;
-      }
-    | null;
+  headers: {
+    resolve: (value: { status: number; headers: [string, string][] }) => void;
+    reject: (error: Error) => void;
+  } | null;
+  read: {
+    resolve: (outcome: { done: true } | { done: false; bytes: Uint8Array }) => void;
+    reject: (error: Error) => void;
+  } | null;
 }
 
 /**
@@ -382,12 +378,7 @@ export function installRealmStandardFacilities(
     const cloneValue = (value: unknown, depth: number): unknown => {
       if (value === null) return null;
       const type = typeof value;
-      if (
-        type === 'undefined' ||
-        type === 'boolean' ||
-        type === 'number' ||
-        type === 'string'
-      ) {
+      if (type === 'undefined' || type === 'boolean' || type === 'number' || type === 'string') {
         return value;
       }
       if (type !== 'object') {
@@ -652,36 +643,33 @@ export function installRealmStandardFacilities(
       releaseLock(): void;
     } {
       if (this.reader !== null) throw new TypeError('the stream is locked to a reader');
-      const stream = this;
       this.reader = {
         read: () =>
-          new Promise<{ done: true } | { done: false; value: Uint8Array }>(
-            (resolve, reject) => {
-              const queued = stream.queue.shift();
-              if (queued !== undefined) {
-                resolve({ done: false, value: queued });
-                return;
-              }
-              if (stream.errored) {
-                reject(stream.errored);
-                return;
-              }
-              if (stream.closed) {
-                resolve({ done: true });
-                return;
-              }
-              stream.waiters.push({ resolve, reject });
-              stream.pullDemand();
+          new Promise<{ done: true } | { done: false; value: Uint8Array }>((resolve, reject) => {
+            const queued = this.queue.shift();
+            if (queued !== undefined) {
+              resolve({ done: false, value: queued });
+              return;
             }
-          ),
-        cancel: () => stream.cancelImpl(),
+            if (this.errored) {
+              reject(this.errored);
+              return;
+            }
+            if (this.closed) {
+              resolve({ done: true });
+              return;
+            }
+            this.waiters.push({ resolve, reject });
+            this.pullDemand();
+          }),
+        cancel: () => this.cancelImpl(),
         releaseLock: (): void => {
-          if (stream.reader === null) return;
-          stream.reader = null;
+          if (this.reader === null) return;
+          this.reader = null;
           // Standard release semantics: outstanding read requests are errored,
           // never left pending forever holding the lock's waiters.
           const released = new TypeError('the reader was released');
-          for (const waiter of stream.waiters.splice(0)) waiter.reject(released);
+          for (const waiter of this.waiters.splice(0)) waiter.reject(released);
         }
       };
       return this.reader;
@@ -809,8 +797,7 @@ export function installRealmStandardFacilities(
         } else code = 0xfffd;
       } else if (code >= 0xdc00 && code <= 0xdfff) code = 0xfffd;
       if (code < 0x80) out.push(code);
-      else if (code < 0x800)
-        out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+      else if (code < 0x800) out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
       else if (code < 0x10000)
         out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
       else

@@ -441,7 +441,7 @@ export type SyncStatusViewResponseDto = z.infer<typeof syncStatusViewResponseSch
 
 // ---- authority handoff (EC-05c) ------------------------------------------------
 
-export const handoffResourceKindSchema = z.enum(['session', 'document', 'artifact']);
+export const handoffResourceKindSchema = z.enum(['session', 'document', 'artifact', 'memory']);
 export type HandoffResourceKindDto = z.infer<typeof handoffResourceKindSchema>;
 
 export const authorityRefSchema = z

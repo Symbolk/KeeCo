@@ -85,14 +85,6 @@
   padding: 16px 24px 24px;
   scrollbar-gutter: stable;
 }
-.sess-meeting-summary-state {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--sess-muted);
-  font-size: 12px;
-  margin: 0 0 16px;
-}
 .sess-meeting-capture-issues {
   color: var(--sess-muted);
   font-size: 12px;
@@ -101,28 +93,6 @@
 .sess-meeting-capture-issues summary {
   cursor: pointer;
   padding-block: 6px;
-}
-.sess-meeting-summary-state > span:nth-child(2) {
-  flex: 1;
-}
-.sess-meeting-draft {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--sess-accent);
-  white-space: nowrap;
-}
-.sess-meeting-draft::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.sess-meeting-summary-state button {
-  color: var(--sess-muted);
-  min-height: 28px;
-  padding: 4px 6px;
 }
 .sess-meeting-note-section {
   padding: 0 0 16px;
@@ -146,13 +116,6 @@
 .sess-meeting-note-section h3 > svg {
   color: var(--sess-muted);
   flex-shrink: 0;
-}
-.sess-meeting-section-count {
-  margin-left: auto;
-  color: var(--sess-muted);
-  font-size: 11px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
 }
 .sess-meeting-note-section ul {
   margin: 0;
@@ -252,7 +215,17 @@
   gap: 8px;
   flex-shrink: 0;
 }
+.sess-meeting-strip-status {
+  max-width: 100%;
+  min-width: 0;
+}
+.sess-meeting-strip-status time,
+.sess-meeting-indicator {
+  flex-shrink: 0;
+}
 .sess-meeting-strip-status strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
   font-weight: 550;
 }
@@ -262,7 +235,7 @@
 }
 .sess-meeting-strip-actions .keeco-button,
 .sess-meeting-strip-notice .keeco-button {
-  min-height: 30px;
+  min-height: 36px;
   height: auto;
   font-weight: 400;
   font-size: 12px;
@@ -472,38 +445,6 @@
   margin-top: 6px;
   color: var(--sess-accent);
 }
-.sess-meeting-feedback {
-  padding: 0;
-}
-.sess-meeting-feedback header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 16px;
-}
-.sess-meeting-feedback header > span {
-  color: var(--sess-muted);
-  font-size: 12px;
-}
-.sess-meeting-feedback p {
-  font-size: 15px;
-  line-height: 1.8;
-  margin: 8px 0 8px 50px;
-}
-.sess-meeting-update {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border-top: 1px solid var(--sess-border);
-  margin: 18px 0 0 50px;
-  padding: 10px 0;
-  font-size: 12px;
-  color: var(--sess-muted);
-}
-.sess-meeting-update button {
-  color: var(--sess-accent);
-  font-weight: 400;
-}
 @media (max-width: 950px) {
   .sess-meeting-pane {
     border-left: 0;
@@ -514,9 +455,6 @@
   }
   .sess-meeting-pane-body {
     padding: 14px 20px;
-  }
-  .sess-meeting-summary-state {
-    margin-bottom: 16px;
   }
   .sess-meeting-pane-title > span {
     display: none;
@@ -570,16 +508,37 @@
   color: var(--tlaic-color-text-secondary, #788190);
 }
 @container meeting-controls (max-width: 580px) {
-  .sess-meeting-model-choice {
-    flex-basis: 140px;
-    max-width: none;
-    order: 3;
-    width: 100%;
-  }
   .sess-meeting-strip-main {
     column-gap: 6px;
-    row-gap: 2px;
   }
+  .sess-meeting-strip-actions .keeco-button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+.sess-meeting-settings {
+  display: grid;
+  gap: 12px;
+}
+.sess-meeting-settings .sess-meeting-model-choice {
+  max-width: none;
+  width: 100%;
+}
+.sess-meeting-settings > .keeco-button {
+  justify-self: start;
+}
+.sess-meeting-settings-followup {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 16px;
+  border-top: 1px solid var(--tlaic-color-border-secondary, #e5e7eb);
+  padding-top: 16px;
+}
+.sess-meeting-settings-followup > span {
+  grid-column: 1 / -1;
+  color: var(--tlaic-color-text-secondary, #788190);
+  font-size: 12px;
 }
 @container meeting-controls (max-width: 360px) {
   .sess-meeting-stop-label {
@@ -588,4 +547,101 @@
   .sess-meeting-strip-status {
     gap: 5px;
   }
+}
+
+.sess-meeting-evidence {
+  margin-top: 6px;
+  color: var(--sess-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sess-meeting-evidence > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+  list-style: none;
+}
+.sess-meeting-evidence > summary::-webkit-details-marker {
+  display: none;
+}
+.sess-meeting-evidence > summary::after {
+  content: '⌄';
+  margin-left: 4px;
+}
+.sess-meeting-evidence[open] > summary::after {
+  content: '⌃';
+}
+.sess-meeting-evidence > summary:hover,
+.sess-meeting-evidence > summary:focus-visible {
+  color: var(--sess-accent);
+}
+.sess-meeting-evidence > summary:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}
+.sess-meeting-evidence-list {
+  border-left: 2px solid var(--sess-border);
+  padding-left: 12px;
+}
+.sess-meeting-evidence-source + .sess-meeting-evidence-source {
+  margin-top: 12px;
+}
+.sess-meeting-evidence blockquote {
+  margin: 0;
+  color: var(--sess-text);
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.sess-meeting-evidence-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.sess-meeting-evidence-tools .keeco-button {
+  padding-inline: 0;
+  font-size: 12px;
+  min-height: 32px;
+  color: var(--sess-accent);
+}
+.sess-meeting-evidence-tools time {
+  font-variant-numeric: tabular-nums;
+}
+.sess-meeting-history {
+  margin-bottom: 20px;
+}
+.sess-meeting-history > .ant-select {
+  width: 100%;
+}
+.sess-meeting-tabs {
+  gap: clamp(12px, 3vw, 24px);
+}
+@media (max-width: 480px) {
+  .sess-meeting-pane-body {
+    padding-inline: 14px;
+  }
+  .sess-meeting-tabs {
+    margin-inline: 14px;
+  }
+}
+.sess-meeting-audio[data-selected='true'] {
+  position: sticky;
+  bottom: -24px;
+  z-index: 1;
+  padding-bottom: 12px;
+  background: var(--sess-surface);
+}
+@media (max-width: 950px) {
+  .sess-meeting-audio[data-selected='true'] {
+    bottom: -14px;
+  }
+}
+
+.sess-meeting-research-label {
+  white-space: nowrap;
+  flex-shrink: 0;
 }

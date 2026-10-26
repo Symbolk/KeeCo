@@ -30,7 +30,8 @@ export interface SkillHubSourceInfo {
 }
 
 export interface SkillHubAssetTag {
-  label: import('./asset-localization.js').LocalizedText;
+  label: string;
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
 }
 
 export interface SkillHubAssetItem extends Omit<AssetLocalization, 'name' | 'description'> {
@@ -64,7 +65,8 @@ export interface SkillHubSearchPage {
 
 export interface SkillHubVersionEntry {
   version: string;
-  changelog?: import('./asset-localization.js').LocalizedText;
+  changelog?: string;
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
   publishedAt: string | null;
   packageAvailable: boolean;
 }
@@ -168,6 +170,8 @@ export interface SkillHubInstalledSkill {
     id: string;
     key: string;
     name: AssetText;
+    description?: AssetText;
+    i18n?: import('./asset-localization.js').AssetI18n;
     status: string;
   } | null;
   revisionId: string | null;

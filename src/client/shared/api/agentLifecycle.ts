@@ -1,31 +1,6 @@
-import type { AssetDisplayMetadata } from '../assetLocalization';
 import type { AgentSpec } from '../agentLifecycle';
-import {
-  apiRemove,
-  apiQuery,
-  apiUpdate,
-  apiCommand,
-  apiUpsert,
-  apiResponse,
-  apiGet
-} from './client';
-import type {
-  SandboxPackageManifest,
-  SandboxRuntimePackageDraft,
-  SandboxRuntimePackageDraftValidation,
-  RuntimePackageCompilation,
-  SandboxRuntimePackageImageInspection,
-  SandboxRuntimePackageImageFile,
-  SandboxRuntimePackageImageFileEntry,
-  SandboxRuntimePackageImageFileInventory,
-  UpdateSandboxRuntimePackageDraftRequest
-} from './types';
-
-/** Request-scoped registry credentials; never persisted by the platform. */
-export interface RuntimePackageImageRegistryCredentials {
-  username: string;
-  password: string;
-}
+import type { AssetDisplayMetadata } from '../assetLocalization';
+import { apiCommand, apiGet, apiQuery, apiRemove, apiUpdate, apiUpsert } from './client';
 
 export interface WorkflowSecurityMaterial {
   key: 'ucp-dap-authorization';
@@ -163,19 +138,6 @@ export type AgentConstructionSource =
       };
     }
   | {
-      kind: 'oci';
-      version: 'oci/v1';
-      oci: {
-        reference: string;
-        inputReference?: string;
-        /** Declared acquisition path; omission is treated as registry. */
-        acquisition?: 'registry' | 'local-daemon' | 'docker-archive';
-        registryAuthenticationRequired?: boolean;
-        manifest?: AgentSpec;
-        manifestDraftDigest?: string;
-      };
-    }
-  | {
       kind: 'template';
       version: 'template/v1';
       template: {
@@ -215,7 +177,8 @@ export interface ConstructionResolutionItem {
 export interface ConstructionRun {
   id: string;
   agentId: string;
-  sourceKind?: AgentConstructionSource['kind'];
+  /** Historical OCI runs remain readable; new requests cannot select OCI. */
+  sourceKind?: AgentConstructionSource['kind'] | 'oci';
   status: ConstructionRunStatus;
   candidateId?: string;
   diagnosticCodes: string[];
@@ -225,14 +188,8 @@ export interface ConstructionRun {
   updatedAt: string;
   artifactInspection?: ArtifactInspectionReport;
   source?: {
-    kind: AgentConstructionSource['kind'];
+    kind: AgentConstructionSource['kind'] | 'oci';
     version: string;
-    oci?: {
-      reference: string;
-      inputReference?: string;
-      acquisition: 'registry' | 'local-daemon' | 'docker-archive';
-      registryAuthenticationRequired: boolean;
-    };
   };
 }
 
@@ -263,34 +220,6 @@ export interface ArtifactInspectionReport {
   builderIdentity: string;
   createdAt: string;
   checks: ArtifactInspectionCheck[];
-}
-
-export type OCIStudioStageKey =
-  'source' | 'preparation' | 'plugins' | 'validation' | 'activation' | 'operations';
-
-export type OCIStudioStageStatus =
-  'not_started' | 'running' | 'passed' | 'failed' | 'needs_resolution' | 'blocked';
-
-export interface OCIStudioSourceReference {
-  kind: string;
-  id: string;
-  digest?: string;
-  revision?: string;
-}
-
-export interface OCIStudioStageProjection {
-  key: OCIStudioStageKey;
-  status: OCIStudioStageStatus;
-  reasonCode: string;
-  sources: OCIStudioSourceReference[];
-}
-
-export interface OCIStudioSnapshot {
-  agentId: string;
-  activeConstructionRunId?: string;
-  candidateId?: string;
-  version: string;
-  stages: OCIStudioStageProjection[];
 }
 
 export type CandidateConfigurationDependencyKind =
@@ -547,7 +476,8 @@ export interface AgentRelease {
   /** T7 lifecycle audience; always present in new responses.
    * Optional only for pre-upgrade servers. */
   audience?: AgentReleaseAudience;
-  releaseNotes: import('@keeco/contracts').AssetText;
+  releaseNotes: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   rolloutConstraints: string[];
 }
 
@@ -566,7 +496,8 @@ export interface AgentPersonalUseActivation {
 export interface CreateAgentReleaseRequest {
   revisionId: string;
   channel: AgentReleaseChannel;
-  releaseNotes: import('@keeco/contracts').AssetText;
+  releaseNotes: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   rolloutConstraints: string[];
   idempotencyKey: string;
 }
@@ -623,6 +554,7 @@ export const agentLifecycleApi = {
     (await apiQuery<{ data: AgentPluginView[] }>('/api/self/v1/plugins')).data,
   createAgent: (body: {
     name: import('@keeco/contracts').AssetText;
+    i18n?: import('@keeco/contracts').AssetI18n;
     spec: AgentSpec;
     /** T1: initial binding/avatar ride inside the create trio — no follow-up bind. */
     boundWorkflowId?: string | null;
@@ -670,177 +602,6 @@ export const agentLifecycleApi = {
     apiUpdate<DraftEditorDocument>('/api/v1/agents/draft/editor-document/update', body, {
       query: { agentId: agentId }
     }),
-  getRuntimePackageDraft: async (agentId: string) =>
-    (
-      await apiQuery<{ data: SandboxRuntimePackageDraft }>('/api/v1/agents/runtime-package-draft', {
-        query: { agentId: agentId }
-      })
-    ).data,
-  updateRuntimePackageDraft: async (
-    agentId: string,
-    body: UpdateSandboxRuntimePackageDraftRequest
-  ) =>
-    (
-      await apiUpsert<{ data: SandboxRuntimePackageDraft }>(
-        '/api/v1/agents/runtime-package-draft/upsert',
-        body,
-        { query: { agentId: agentId } }
-      )
-    ).data,
-  validateRuntimePackageDraft: async (agentId: string, manifest: SandboxPackageManifest) =>
-    (
-      await apiCommand<{ data: SandboxRuntimePackageDraftValidation }>(
-        '/api/v1/agents/runtime-package-draft/validation',
-        { manifest },
-        { query: { agentId: agentId } }
-      )
-    ).data,
-  compileRuntimePackageDraft: async (agentId: string, manifest: SandboxPackageManifest) =>
-    (
-      await apiCommand<{ data: RuntimePackageCompilation }>(
-        '/api/v1/agents/runtime-package-draft/compilation',
-        { manifest },
-        { query: { agentId: agentId } }
-      )
-    ).data,
-  inspectRuntimePackageImage: async (
-    agentId: string,
-    imageReference: string,
-    credentials?: RuntimePackageImageRegistryCredentials
-  ) =>
-    (
-      await apiCommand<{ data: SandboxRuntimePackageImageInspection }>(
-        '/api/v1/agents/runtime-package-draft/image-inspection',
-        {
-          imageReference,
-          ...(credentials ? { credentials } : {})
-        },
-        { query: { agentId: agentId } }
-      )
-    ).data,
-  lookupRuntimePackageImageFiles: async (
-    agentId: string,
-    imageReference: string,
-    query: string,
-    source: 'local' | 'registry',
-    credentials?: RuntimePackageImageRegistryCredentials
-  ) =>
-    (
-      await apiCommand<{ data: SandboxRuntimePackageImageFile[] }>(
-        '/api/v1/agents/runtime-package-draft/image-files',
-        {
-          imageReference,
-          query,
-          source,
-          ...(credentials ? { credentials } : {})
-        },
-        { query: { agentId: agentId } }
-      )
-    ).data,
-  listRuntimePackageImageFiles: async (
-    agentId: string,
-    imageReference: string,
-    directory = '/',
-    source: 'local' | 'registry' = 'registry',
-    credentials?: RuntimePackageImageRegistryCredentials
-  ): Promise<SandboxRuntimePackageImageFileInventory> => {
-    const response = await apiCommand<{
-      directory: string;
-      data: SandboxRuntimePackageImageFileEntry[];
-      truncated: boolean;
-    }>(
-      '/api/v1/agents/runtime-package-draft/image-file-inventory',
-      {
-        imageReference,
-        directory,
-        source,
-        ...(credentials ? { credentials } : {})
-      },
-      { query: { agentId: agentId } }
-    );
-    return {
-      directory: response.directory,
-      entries: response.data,
-      truncated: response.truncated
-    };
-  },
-  resolveRuntimePackageImage: async (
-    imageReference: string,
-    credentials?: RuntimePackageImageRegistryCredentials
-  ) =>
-    (
-      await apiCommand<{ data: SandboxRuntimePackageImageInspection }>(
-        '/api/v1/runtime-package-images/inspection',
-        {
-          imageReference,
-          ...(credentials ? { credentials } : {})
-        }
-      )
-    ).data,
-  resolveRuntimePackageImageStream: async (
-    imageReference: string,
-    onOutput: (text: string) => void,
-    credentials?: RuntimePackageImageRegistryCredentials
-  ): Promise<SandboxRuntimePackageImageInspection> => {
-    const response = await apiResponse('/api/v1/runtime-package-images/inspection', {
-      headers: { Accept: 'application/x-ndjson' },
-      body: {
-        imageReference,
-        ...(credentials ? { credentials } : {})
-      }
-    });
-    if (!response.ok || !response.body) {
-      throw new Error((await response.text()) || `镜像解析失败 (${response.status})`);
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let inspection: SandboxRuntimePackageImageInspection | undefined;
-    for (;;) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const event = JSON.parse(line) as {
-          type: 'output' | 'result' | 'error';
-          text?: string;
-          message?: string;
-          data?: SandboxRuntimePackageImageInspection;
-        };
-        if (event.type === 'output' && event.text) onOutput(event.text);
-        if (event.type === 'error') throw new Error(event.message || '镜像解析失败');
-        if (event.type === 'result' && event.data) inspection = event.data;
-      }
-      if (done) break;
-    }
-    if (!inspection) throw new Error('镜像解析流未返回结果');
-    return inspection;
-  },
-  inspectRuntimePackageImageArchive: async (archive: File) => {
-    const body = new FormData();
-    body.append('archive', archive, archive.name);
-    const response = await apiResponse('/api/v1/runtime-package-images/archive-inspection', {
-      rawBody: body
-    });
-    if (!response.ok)
-      throw new Error((await response.text()) || `镜像包解析失败 (${response.status})`);
-    return ((await response.json()) as { data: SandboxRuntimePackageImageInspection }).data;
-  },
-  listRuntimePackageLocalImages: async () =>
-    (
-      await apiQuery<{
-        data: Array<{ reference: string; imageId: string; sizeBytes: number; createdAt: string }>;
-      }>('/api/v1/runtime-package-images/local-catalog')
-    ).data,
-  inspectRuntimePackageLocalImage: async (imageReference: string) =>
-    (
-      await apiCommand<{ data: SandboxRuntimePackageImageInspection }>(
-        '/api/v1/runtime-package-images/local-inspection',
-        { imageReference }
-      )
-    ).data,
   startConstruction: (agentId: string, body: StartAgentConstructionRequest) =>
     apiCommand<ConstructionRun>('/api/v1/agents/construction-runs', body, {
       query: { agentId: agentId }
@@ -859,10 +620,6 @@ export const agentLifecycleApi = {
   getConstruction: (agentId: string, runId: string) =>
     apiQuery<ConstructionRun>('/api/v1/agents/construction-runs/detail', {
       query: { agentId: agentId, runId: runId }
-    }),
-  getOCIStudioSnapshot: (agentId: string) =>
-    apiCommand<OCIStudioSnapshot>('/api/v1/agents/oci-studio-snapshot', undefined, {
-      query: { agentId: agentId }
     }),
   getCandidateConfiguration: (agentId: string, candidateId: string) =>
     apiCommand<CandidateConfigurationResolution>(

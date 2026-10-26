@@ -36,7 +36,7 @@
  *   detachment (repo convention, same lossless-JSON guarantee).
  */
 
-import { createRequire } from 'node:module';
+import { HARNESS_PACKAGE_VERSION } from './version.js';
 import { Context, Service } from '@keeco/cordis';
 import z from '@keeco/schemastery';
 import { MAX_TIMER_DELAY_MS } from './timeout.js';
@@ -430,7 +430,7 @@ export interface AppIdentity {
   url?: string;
 }
 
-const { version } = createRequire(import.meta.url)('../../package.json') as { version: string };
+const version = HARNESS_PACKAGE_VERSION;
 
 /**
  * The runtime's own identity: the default every adapter sends. Deployments

@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import type { SessionCommandDefinition } from '@keeco/contracts';
 import type { Plugin } from '@keeco/cordis';
 import type {} from '../session-commands/registry.js';
@@ -5,8 +6,18 @@ import type {} from '../session-commands/registry.js';
 export const permissionCommandDefinition: SessionCommandDefinition = {
   id: 'permission',
   command: '/permission',
-  name: { zh: "权限", en: "Permissions" },
-  description: { zh: "切换操作批准方式", en: "Choose how actions are approved" },
+  ...assetLocalization({
+    name: '权限',
+    description: '切换操作批准方式',
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: {
+        'zh-CN': { name: '权限', description: '切换操作批准方式' },
+        en: { name: 'Permissions', description: 'Choose how actions are approved' }
+      }
+    }
+  }),
+
   plugin: '@keeco/plugins/builtin/command-permission',
   version: '0.1.0',
   action: { type: 'permission' }

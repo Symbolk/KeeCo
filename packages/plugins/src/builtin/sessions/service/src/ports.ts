@@ -29,6 +29,8 @@ export interface SessionScope extends SessionTenantScope {
 }
 
 export interface CreateSessionInput {
+  /** Trusted domain import; independent identity and immutable source context only. */
+  importOrigin?: import('@keeco/contracts').SessionImportOrigin;
   /** Trusted management invocation; deduplicates creation and binds project atomically. */
   management?: { commandKey: string; projectId?: string };
   sessionId: string;
@@ -160,6 +162,7 @@ export interface SessionStore {
     scope: SessionScope,
     principalId: string,
     options?: {
+      runningOnly?: boolean;
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];

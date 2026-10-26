@@ -55,7 +55,8 @@ import { sha256Hex } from './sqlite-sha256.js';
 const MAX_RESULT_ROWS = 10_000;
 const MAX_RESULT_BYTES = 16 * 1024 * 1024;
 const MAX_REQUEST_STATEMENTS = 1000;
-const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+// One maximum memory revision writes the current document and history atomically.
+const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 const MAX_QUEUE_DEPTH = 128;
 
 const utf8Length = (text: string): number => new TextEncoder().encode(text).length;

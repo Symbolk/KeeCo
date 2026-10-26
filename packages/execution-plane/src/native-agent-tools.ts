@@ -1,3 +1,4 @@
+import { resolveBoundToolCall } from './bound-tool-call.js';
 import { capabilityDisplay } from './capability-presentation.js';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 import { createCoreToolContributions, mountBuiltinToolOwners } from '@keeco/plugins/composition';
@@ -9,7 +10,7 @@ import {
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { callBuiltinMcp } from './builtin-mcp.js';
 import type { IntentRouterService } from '@keeco/intent-router';
-import { h2hAllows, type H2hService } from '@keeco/h2h';
+import { type H2hService } from '@keeco/h2h';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
@@ -22,6 +23,7 @@ import type {
 import type { GenuiService } from '@keeco/plugins/builtin/interactions';
 
 export interface NativeSessionCapabilities {
+  meetingTask?: NonNullable<import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['meetingTask']>;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
@@ -43,6 +45,9 @@ export interface NativeSessionCapabilities {
   attachments?: ReturnType<
     typeof import('./session-attachment-reader.js').createSessionAttachmentReader
   >;
+  remoteDelegation?: NonNullable<
+    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['remoteDelegation']
+  >;
   delegations: SessionDelegation;
   resources: SessionResources;
   genui: GenuiService;
@@ -59,7 +64,6 @@ import type {
   ExecutionInstructionProvider,
   ExecutionRuntimeContext,
   ExecutionTarget,
-  InvocationContext,
   RunRecord,
   RunStore,
   ToolCapability
@@ -88,6 +92,7 @@ export interface NativeAgentToolOptions {
   web?: () => Pick<WebSearchService, 'search' | 'fetch'> | null;
   instructions?: () => ExecutionInstructionProvider | null;
   skillsAdmin?: () => SkillsAdmin | null;
+  skillHub?: import('@keeco/plugins/builtin/skills').SkillToolsHost['skillHub'];
   skillSession?: (run: RunRecord) => Promise<string | null>;
   session?: () => NativeSessionCapabilities | null;
 }
@@ -187,6 +192,7 @@ export class NativeAgentTools implements ExecutionTarget {
         },
         ...(options.web ? { web: { web: options.web } } : {}),
         skills: {
+          ...(options.skillHub ? { skillHub: options.skillHub } : {}),
           ...(options.instructions ? { instructions: options.instructions } : {}),
           ...(options.skillsAdmin ? { skillsAdmin: options.skillsAdmin } : {}),
           ...(options.skillSession ? { skillSession: options.skillSession } : {})
@@ -233,13 +239,9 @@ export class NativeAgentTools implements ExecutionTarget {
     this.permissions = permissions;
   }
 
-  private async assertResourcePolicy(run: RunRecord, id: string, args: Record<string, unknown>) {
-    if (
-      this.permissions &&
-      run.input.principal?.subject.kind === 'user' &&
-      !(await this.permissions.offer(run, id, args))
-    )
-      throw new Error('capability_resource_policy_denied');
+  private async assertResourcePolicy(run: RunRecord, id: string, args: Record<string, unknown>, callId?: string) {
+    if (this.permissions && run.input.principal?.subject.kind === 'user')
+      await this.permissions.assertCall(run, id, args, callId);
   }
   /** Trusted composition seam; never exposed to model arguments or HTTP. */
   bindSessionCapabilities(resolve: () => NativeSessionCapabilities | null): void {
@@ -252,6 +254,11 @@ export class NativeAgentTools implements ExecutionTarget {
   async filterDiscoverable(run: RunRecord, ids: readonly string[]): Promise<ReadonlySet<string>> {
     if (!this.permissions || run.input.principal?.subject.kind !== 'user') return new Set(ids);
     return this.permissions.discoverable(run, ids);
+  }
+  unavailableReason(run: RunRecord, id: string): string | undefined {
+    const definition = this.permissions?.definition(id, run);
+    return definition && !definition.registered && 'unavailableReason' in definition
+      ? definition.unavailableReason : undefined;
   }
   describeCapability(id: string): ToolCapability | null {
     const tool = this.closed ? undefined : this.tools.find((tool) => tool.id === id);
@@ -361,7 +368,7 @@ export class NativeAgentTools implements ExecutionTarget {
    * whose execute path goes back through {@link invokeTool} under a lease.
    */
   toolSpecs(): readonly {
-    display?: NativeAgentToolContribution['display'];
+    display?: NonNullable<ReturnType<typeof capabilityDisplay>>;
     id: string;
     description: string;
     schema: Record<string, unknown>;
@@ -424,7 +431,7 @@ export class NativeAgentTools implements ExecutionTarget {
       current.input.sessionContext &&
       (await h2h.isSession(current.input.sessionContext.sessionId))
     ) {
-      if (!h2hAllows(id)) throw new Error('h2h_task_requires_intent_suggestion');
+      await h2h.execution.assertTool(current,id);
       if (id === 'memory.write' && arguments_['scope'] !== 'personal')
         throw new Error('h2h_personal_memory_only');
     }
@@ -433,8 +440,8 @@ export class NativeAgentTools implements ExecutionTarget {
     const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const job = Promise.resolve().then(async () => {
       effective.throwIfAborted();
-      await this.assertResourcePolicy(current, id, arguments_);
       const callId = dispatch?.callId ?? newEntityId();
+      await this.assertResourcePolicy(current, id, arguments_, callId);
       const origin = invocationOf(
         { run: current, call: { id: callId }, command: { capabilityId: id } },
         { id: `tool:${current.id}:${callId}`, generation: current.leaseGeneration }
@@ -447,7 +454,7 @@ export class NativeAgentTools implements ExecutionTarget {
           effective
         )
       );
-      await this.assertResourcePolicy(current, id, arguments_);
+      await this.assertResourcePolicy(current, id, arguments_, callId);
       return result;
     });
     this.jobs.add(job);
@@ -486,46 +493,15 @@ export class NativeAgentTools implements ExecutionTarget {
         : this.tools.find((tool) => tool.id === command.capabilityId);
       if (!tool || command.capabilityVersion !== '1.0.0')
         throw new Error('native_tool_unavailable');
-      const invocation = command.input['invocation'] as InvocationContext | undefined;
-      if (
-        !invocation ||
-        invocation.callId !== command.callId ||
-        invocation.attemptId !== command.attemptId ||
-        invocation.generation !== command.leaseGeneration
-      )
-        throw new Error('native_tool_invocation_invalid');
-      const run = await this.options.store.getRun(invocation.runId);
-      if (
-        !run?.binding ||
-        run.status !== 'running' ||
-        run.leaseGeneration !== command.leaseGeneration ||
-        run.binding.closureDigest !== invocation.bindingDigest ||
-        run.tenantId !== invocation.principal.tenantId ||
-        run.workspaceId !== invocation.principal.workspaceId ||
-        run.input.principal?.subject.id !== invocation.principal.subjectId ||
-        run.input.principal?.subject.kind !== invocation.principal.subjectKind ||
-        !run.binding.tools.some(
-          (entry) =>
-            entry.capability === command.capabilityId &&
-            entry.capabilityVersion === command.capabilityVersion
-        )
-      )
-        throw new Error('native_tool_binding_invalid');
-      if (
-        run.input.sessionContext &&
-        !(await this.options.store.revalidateSessionRun?.(run.id))?.ok
-      )
-        throw new Error('session_authorization_revoked');
-      const call = (await this.options.store.listCalls(run.id, ['dispatched'])).find(
-        (entry) =>
-          entry.id === command.callId &&
-          entry.capabilityId === command.capabilityId &&
-          entry.generation === command.leaseGeneration
-      );
-      if (!call) throw new Error('native_tool_call_invalid');
+      const { run, call, invocation } = await resolveBoundToolCall(this.options.store, command);
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
-      await this.assertResourcePolicy(run, tool.id, input);
+      const h2h=this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
+      if(h2h && run.input.sessionContext && await h2h.isSession(run.input.sessionContext.sessionId)) {
+        await h2h.execution.assertTool(run,tool.id);
+        if(tool.id==='memory.write' && input['scope']!=='personal') throw new Error('h2h_personal_memory_only');
+      }
+      await this.assertResourcePolicy(run, tool.id, input, command.callId);
       const output = await withModelInvocationOrigin(
         invocationOf(
           { run, call, command },
@@ -544,7 +520,7 @@ export class NativeAgentTools implements ExecutionTarget {
           )
       );
       runtime?.signal?.throwIfAborted();
-      await this.assertResourcePolicy(run, tool.id, input);
+      await this.assertResourcePolicy(run, tool.id, input, command.callId);
       return {
         ...base,
         outcome: 'succeeded',

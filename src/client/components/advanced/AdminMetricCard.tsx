@@ -7,7 +7,7 @@ export type AdminMetricTone = 'blue' | 'green' | 'purple' | 'orange' | 'red' | '
 interface AdminMetricCardProps {
   icon: LucideIcon;
   label: string;
-  meta: ReactNode;
+  meta?: ReactNode;
   tone: AdminMetricTone;
   value: ReactNode;
 }
@@ -28,7 +28,7 @@ export function AdminMetricCard({ icon: Icon, label, meta, tone, value }: AdminM
       <div>
         <small>{label}</small>
         <strong>{value}</strong>
-        <em>{meta}</em>
+        {meta != null && <em>{meta}</em>}
       </div>
     </article>
   );

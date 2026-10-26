@@ -3,7 +3,7 @@ import { isGraphAgentSpec, parseAgentSpec, type GraphAgentSpec } from '@keeco/ag
 import type { Expression, ValueSchema } from '@keeco/contracts/graph-definition';
 
 export interface CreatorAgentResources {
-  execution?: import("@keeco/contracts").AuthoringExecution;
+  execution?: import('@keeco/contracts').AuthoringExecution;
   model?: { id: string; catalogId: string; revisionDigest: string } | undefined;
   skills: { id: string; revisionId: string; revisionDigest: string }[];
   plugins: {
@@ -88,16 +88,18 @@ export function creatorAgentSpec(input: {
   const result = parseAgentSpec({
     apiVersion: 'agent.tlaic.io/v1alpha1',
     kind: 'Agent',
-    ...((resources.execution ?? content.authoringExecution) ? { authoringExecution: resources.execution ?? content.authoringExecution } : {}),
+    ...((resources.execution ?? content.authoringExecution)
+      ? { authoringExecution: resources.execution ?? content.authoringExecution }
+      : {}),
     ...(content.research ? { research: content.research } : {}),
     metadata: {
       ...assetLocalization(content),
       key: input.key,
-      name: assetLocalization(content).name ?? assetLocalization({ name: content.name }).name ?? {},
+      name: assetLocalization(content).name ?? assetLocalization({ name: content.name }).name ?? '',
       description:
         assetLocalization(content).description ??
         assetLocalization({ description: content.description }).description ??
-        {},
+        '',
       tags: []
     },
     interface: { inputSchemaRef: '#/schemas/Request', outputSchemaRef: '#/schemas/Response' },

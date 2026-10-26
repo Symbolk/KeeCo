@@ -1,3 +1,4 @@
+import { useSessionApi, useRemoteSession, useSessionSubmission } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { assetSearchText } from '@keeco/contracts';
@@ -16,7 +17,7 @@ import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDia
 import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { useExternalAgents } from '../../shared/hooks/useExternalAgents';
-import { getRunApprovalMode, changeRunApprovalMode, type RunApprovalModeView } from './sessionApi';
+import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
@@ -55,7 +56,7 @@ import {
 import type { SessionExecutionOptions } from '@keeco/contracts';
 import { Crosshair, FileText, Sparkles, X } from 'lucide-react';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
-import { sendSessionInput } from './submission';
+
 import { useNavigate } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
@@ -64,6 +65,7 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import SessionStart from './SessionStart';
 import { consumeSessionLaunch } from './sessionLaunchContext';
 import SessionComposerInput from './SessionComposerInput';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { SessionDocumentReferences } from './SessionDocumentReferences';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
@@ -128,6 +130,8 @@ interface SessionComposerAdapterProps {
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
   focusRequest?: string;
+  /** Router intent key; keeps fresh-draft preparation ahead of user editing. */
+  freshStartKey?: string;
   projectContext?: {
     projectId: string | null;
     onChange: (projectId: string | null) => void;
@@ -183,6 +187,7 @@ export default function SessionComposerAdapter({
   prefill,
   showStart,
   focusRequest,
+  freshStartKey,
   attachedTop,
   pendingAnnotations,
   onRemoveAnnotation,
@@ -209,6 +214,9 @@ export default function SessionComposerAdapter({
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
   const compactViewport = useCompactViewport();
+  const remoteSession = useRemoteSession();
+  const { getRunApprovalMode, changeRunApprovalMode } = useSessionApi();
+  const { sendSessionInput } = useSessionSubmission();
   const defaultModel = useUserDefaultModel();
   const userId = user?.id;
   const operationScope = (userId ?? 'guest') + ':' + scope;
@@ -400,7 +408,7 @@ export default function SessionComposerAdapter({
   const meetingBusy = meeting?.blocked ?? false;
   const navigateMeeting = useNavigate();
   async function openMeeting() {
-    if (scope.startsWith('session:')) {
+    if (session.state.session?.id || scope.startsWith('session:')) {
       meeting?.setOpen(true);
       return;
     }
@@ -442,16 +450,10 @@ export default function SessionComposerAdapter({
   });
   const meetingModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
-  const meetingModelName =
-    models.data?.find((item) => (item.modelCatalogId || item.modelId) === meetingModelId)
-      ?.displayName ||
-    (modelId === 'auto' ? defaultModel.data?.displayName : undefined) ||
-    meetingModelId ||
-    '';
   const setMeetingAnalysisModel = meeting?.setAnalysisModel;
   useEffect(() => {
-    setMeetingAnalysisModel?.(meetingModelId, meetingModelName);
-  }, [setMeetingAnalysisModel, meetingModelId, meetingModelName]);
+    setMeetingAnalysisModel?.(meetingModelId);
+  }, [setMeetingAnalysisModel, meetingModelId]);
   const agents = useAgentCatalog(undefined, { enabled: signedIn });
   const externalAgents = useExternalAgents(signedIn);
   const [agentAccessProvider, setAgentAccessProvider] =
@@ -503,7 +505,7 @@ export default function SessionComposerAdapter({
   }, [user?.accountId, scope, externalProvider]);
   const nativeSessionId = session.state.session?.id;
   useEffect(() => {
-    if (!signedIn || !nativeHistory?.resumeSupported || !nativeSessionId) return;
+    if (remoteSession || !signedIn || !nativeHistory?.resumeSupported || !nativeSessionId) return;
     let active = true;
     const provider = nativeHistory.provider;
     void apiCommand<{ grant: ExternalProjectGrant | null }>(
@@ -781,6 +783,9 @@ export default function SessionComposerAdapter({
     snapshot: SessionDraftSnapshot;
     expected: SessionDraftSnapshot;
   }>();
+  const [preparedFreshKey, setPreparedFreshKey] = useState<string>();
+  const freshPreparation = freshStartKey ? `${operationScope}:${freshStartKey}` : undefined;
+  const preparingFresh = Boolean(freshPreparation && preparedFreshKey !== freshPreparation);
   const projectSwitchBlocked =
     meetingBusy ||
     session.submitting ||
@@ -885,18 +890,11 @@ export default function SessionComposerAdapter({
     if (!projectAssignmentBlocked) changeProject(project);
   }
   const projectChrome =
-    signedIn && projectContext && !existingSession ? (
+    signedIn && projectContext && !existingSession && !compactViewport ? (
       <div className="sess-project-context" aria-label={interfaceCopy('项目上下文')}>
         <ProjectPicker
           projectId={currentProjectId}
           disabled={projectAssignmentBlocked}
-          disabledReason={
-            projectSwitchBlocked
-              ? projectSwitchReason
-              : projectAssignmentBlocked
-                ? interfaceCopy('请等待当前任务结束后切换项目。')
-                : undefined
-          }
           onSelect={(project) => void selectProject(project)}
         />
         {(externalProvider === 'codex' ||
@@ -919,7 +917,6 @@ export default function SessionComposerAdapter({
             }}
           />
         )}
-        {projectSwitchBlocked ? <small role="status">{projectSwitchReason}</small> : null}
         {projectContext && hasPreviousSessionDraft(userId, scope) ? (
           <ControlButton
             htmlType="button"
@@ -963,6 +960,18 @@ export default function SessionComposerAdapter({
 
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference) => {
+      if (preparingFresh) return;
+      if (remoteSession) {
+        if (locked || session.submitting || !valueRef.current.trim()) return;
+        const text = valueRef.current;
+        const result = await session.submit({ text, attachments: [], kind: sendMode });
+        if (!result.ok) { setNotice(result.error ?? interfaceCopy('发送未完成')); return; }
+        if (activeScope.current === operationScope && valueRef.current === text) {
+          valueRef.current = ''; setValue(''); persist('');
+        }
+        onSubmitted?.();
+        return;
+      }
       if (compaction.pending) return;
       if (!signedIn) {
         requestLogin('manual');
@@ -1259,6 +1268,7 @@ export default function SessionComposerAdapter({
       // Refused/failed admission keeps the content for editing and retry.
     },
     [
+      preparingFresh,
       creatorDeciding,
       meetingBusy,
       meeting,
@@ -1354,7 +1364,7 @@ export default function SessionComposerAdapter({
     let stale = false;
     const readVersion = ++permissionReadVersion.current;
     setRunPermission(null);
-    if (!permissionRunId) return;
+    if (remoteSession || !permissionRunId) return;
     void getRunApprovalMode(permissionRunId)
       .then((value) => {
         if (stale || readVersion !== permissionReadVersion.current) return;
@@ -1368,7 +1378,7 @@ export default function SessionComposerAdapter({
     return () => {
       stale = true;
     };
-  }, [permissionRunId]);
+  }, [permissionRunId, remoteSession]);
   const changePermission = async (mode: RunApprovalModeView['mode']) => {
     if (permissionLock.current) return;
     if (!permissionRunId) {
@@ -1411,13 +1421,46 @@ export default function SessionComposerAdapter({
     }
   };
 
+  const startFresh = () => {
+    if (projectSwitchBlocked) return false;
+    setModelId('auto');
+    setExecutionOptions({});
+    setGoalOptions(undefined);
+    setGoalSettingsOpen(false);
+    setModelSetupOpen(false);
+    setKnowledgeOpen(false);
+    valueRef.current = '';
+    setValue('');
+    persist('');
+    attachmentsApi.clear();
+    setResourceReferences([]);
+    setDocumentReferences([]);
+    setSelectedSkills([]);
+    setSelectedPlugins([]);
+    setKnowledgeBaseIds([]);
+    setRuntimeModeSelection(null);
+    onAgentChange?.(undefined);
+    setNotice(undefined);
+    if (!preparingFresh) composerInput.current?.focus();
+    return true;
+  };
+  const startFreshRef = useRef(startFresh);
+  startFreshRef.current = startFresh;
+  useEffect(() => {
+    if (!freshPreparation || !preparingFresh) return;
+    if (startFreshRef.current()) setPreparedFreshKey(freshPreparation);
+  }, [freshPreparation, preparingFresh, projectSwitchBlocked]);
+  useEffect(() => {
+    if (freshPreparation && preparedFreshKey === freshPreparation) composerInput.current?.focus();
+  }, [freshPreparation, preparedFreshKey]);
+
   const busy = session.state.liveRun != null;
   const waitingToStart =
     !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
 
   const composer = (
     <>
-      {goalSettingsOpen ? (
+      {goalSettingsOpen && !preparingFresh ? (
         <SessionGoalSettings
           key={operationScope}
           value={goalOptions}
@@ -1435,7 +1478,7 @@ export default function SessionComposerAdapter({
           <div className="sess-composer">
             <SessionStart
               conversation={agents.data?.find((agent) => agent.id === agentId)?.conversation}
-              disabled={!signedIn || Boolean(locked) || session.submitting}
+              disabled={preparingFresh || !signedIn || Boolean(locked) || session.submitting}
               projectId={projectContext?.projectId ?? undefined}
               sessionId={session.state.session?.id}
               identityKey={userId}
@@ -1510,7 +1553,7 @@ export default function SessionComposerAdapter({
                   <FileText size={13} aria-hidden />
                   <span>
                     <SessionResourceName
-                      sessionId={scope.startsWith('session:') ? scope.slice(8) : ''}
+                      sessionId={session.state.session?.id ?? (scope.startsWith('session:') ? scope.slice(8) : '')}
                       resourceId={reference.resourceId}
                       versionRef={reference.versionRef}
                     />
@@ -1555,11 +1598,11 @@ export default function SessionComposerAdapter({
                   ) : null}
                 </span>
               ))}
-              <p className="sess-notice" data-tone="info">
-                {sendMode === 'steer'
-                  ? interfaceCopy('目标标注将随这次补充发送。')
-                  : interfaceCopy('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')}
-              </p>
+              {sendMode !== 'steer' ? (
+                <p className="sess-notice" data-tone="info">
+                  {interfaceCopy('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')}
+                </p>
+              ) : null}
             </div>
           ) : null}
           {notice ||
@@ -1693,18 +1736,33 @@ export default function SessionComposerAdapter({
             />
           )}
           <SessionComposerInput
-            features={{ model: !externalProvider, runtimeModes: false }}
+            remote={Boolean(remoteSession)}
+            features={{
+              ...(preparingFresh
+                ? {
+                    suggestions: false,
+                    extensions: false,
+                    files: false,
+                    agents: false,
+                    permission: false,
+                    voice: false
+                  }
+                : {}),
+              model: !preparingFresh && !externalProvider,
+              runtimeModes: false,
+              ...(hasMobileNativeCarrier() ? { voice: false, files: false, agents: false } : {})
+            }}
             voiceDisabledReason={
               meeting?.recording || meeting?.busy
                 ? interfaceCopy('会议正在使用麦克风，暂停录音后可使用语音输入')
                 : undefined
             }
-            onMeetingMode={locked ? undefined : () => void openMeeting()}
+            onMeetingMode={locked || preparingFresh ? undefined : () => void openMeeting()}
             contextControls={attachedTop ? undefined : projectChrome}
             attachedTop={
               modelSetupOpen || attachedTop || meetingControls ? (
                 <>
-                  {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
+                  {modelSetupOpen && !preparingFresh && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
                   {attachedTop}
                   {meetingControls}
                 </>
@@ -1788,19 +1846,24 @@ export default function SessionComposerAdapter({
                     onChange={setKnowledgeBaseIds}
                     open={knowledgeOpen}
                     onOpenChange={setKnowledgeOpen}
-                    disabled={!signedIn || Boolean(locked)}
+                    disabled={preparingFresh || !signedIn || Boolean(locked)}
                   />
                 ) : null}
               </>
             }
-            capabilities={[skillGroup]}
-            pluginControl={{
-              ...sessionPlugins.control,
-              disabled: Boolean(locked) || sessionPlugins.control.disabled
-            }}
+            capabilities={preparingFresh || hasMobileNativeCarrier() ? [] : [skillGroup]}
+            pluginControl={
+              preparingFresh || hasMobileNativeCarrier()
+                ? undefined
+                : {
+                    ...sessionPlugins.control,
+                    disabled: Boolean(locked) || sessionPlugins.control.disabled
+                  }
+            }
             inputRef={composerInput}
             value={value}
             onValueChange={(next) => {
+              if (preparingFresh) return;
               valueRef.current = next;
               setValue(next);
               persist(next);
@@ -1808,19 +1871,21 @@ export default function SessionComposerAdapter({
             onSubmit={async () => {
               await handleSubmit();
             }}
-            onFilesSelected={handleFiles}
+            onFilesSelected={preparingFresh ? undefined : handleFiles}
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
-            inputDisabled={Boolean(locked) || !signedIn}
+            inputDisabled={preparingFresh || Boolean(locked) || !signedIn}
             placeholder={
-              locked
-                ? interfaceCopy('当前会话不可发送')
-                : sendMode === 'steer'
-                  ? interfaceCopy('补充当前任务…')
-                  : compactViewport
-                    ? interfaceCopy('输入消息或任务…')
-                    : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
+              preparingFresh
+                ? interfaceCopy('正在准备新会话…')
+                : locked
+                  ? interfaceCopy('当前会话不可发送')
+                  : sendMode === 'steer'
+                    ? interfaceCopy('补充当前任务…')
+                    : compactViewport
+                      ? interfaceCopy('输入消息或任务…')
+                      : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
             }
             submitLabel={
               busy || waitingToStart
@@ -1920,7 +1985,7 @@ export default function SessionComposerAdapter({
                 onSelect: () => setGoalSettingsOpen(true)
               }
             }}
-            permissionPending={permissionPending}
+            permissionPending={preparingFresh || permissionPending}
             onPermissionChange={(approvalMode) => void changePermission(approvalMode)}
             thinking={executionOptions.thinkingEffort}
             onThinkingChange={(thinkingEffort) =>
@@ -1953,7 +2018,7 @@ export default function SessionComposerAdapter({
             execution={{
               busy: busy || waitingToStart,
               stop: {
-                visible: true,
+                visible: !remoteSession || !!session.state.session?.remoteAccess?.actions.includes('control.stop'),
                 disabled: !busy && !waitingToStart,
                 label: interfaceCopy('停止'),
                 onAction: () => {
@@ -1975,10 +2040,11 @@ export default function SessionComposerAdapter({
   return renderSurface
     ? renderSurface({
         composer,
-        ready: !projectSwitchBlocked,
+        ready: !preparingFresh && !projectSwitchBlocked,
         value,
         attachmentNames: attachments.map((item) => item.name),
         preparePrompt: (text, keepExisting) => {
+          if (preparingFresh) return;
           if (!keepExisting || !valueRef.current.trim()) {
             valueRef.current = text;
             setValue(text);
@@ -1987,29 +2053,11 @@ export default function SessionComposerAdapter({
           composerInput.current?.focus();
         },
         addFiles: (files) => {
+          if (preparingFresh) return;
           handleFiles(files);
           composerInput.current?.focus();
         },
-        startFresh: () => {
-          if (projectSwitchBlocked) return false;
-          setModelId('auto');
-          setExecutionOptions({});
-          setGoalOptions(undefined);
-          valueRef.current = '';
-          setValue('');
-          persist('');
-          attachmentsApi.clear();
-          setResourceReferences([]);
-          setDocumentReferences([]);
-          setSelectedSkills([]);
-          setSelectedPlugins([]);
-          setKnowledgeBaseIds([]);
-          setRuntimeModeSelection(null);
-          onAgentChange?.(undefined);
-          setNotice(undefined);
-          composerInput.current?.focus();
-          return true;
-        }
+        startFresh
       })
     : composer;
 }

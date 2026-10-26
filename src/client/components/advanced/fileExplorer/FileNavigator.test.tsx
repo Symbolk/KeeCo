@@ -148,13 +148,13 @@ it.each(['header', 'blank area'])(
     const { dataTransfer } = dragFile('readme.md');
     const dropTarget =
       target === 'header'
-        ? screen.getByText('移到根目录')
+        ? screen.getByLabelText('移到根目录')
         : view.container.querySelector('.file-navigator-viewport')!;
     expect(fireEvent.dragOver(dropTarget, { dataTransfer })).toBe(false);
     expect(dataTransfer.dropEffect).toBe('move');
     fireEvent.drop(dropTarget, { dataTransfer });
     await waitFor(() => expect(onMove).toHaveBeenCalledExactlyOnceWith(file, null));
-    await waitFor(() => expect(screen.queryByText('移到根目录')).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText('移到根目录')).toBeNull());
     expect(onOpen).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(screen.getByRole('region', { name: '项目文件' }).getAttribute('aria-busy')).toBe(
@@ -175,7 +175,7 @@ it('ignores external drops and root-level no-op moves', async () => {
   const blank = view.container.querySelector('.file-navigator-viewport')!;
   fireEvent.drop(blank, { dataTransfer: { getData: () => file.key } });
   const { row, dataTransfer } = dragFile('readme.md');
-  expect(screen.queryByText('移到根目录')).toBeNull();
+  expect(screen.queryByLabelText('移到根目录')).toBeNull();
   expect(fireEvent.dragOver(blank, { dataTransfer })).toBe(true);
   fireEvent.drop(blank, { dataTransfer });
   fireEvent.dragEnd(row, { dataTransfer });
@@ -207,7 +207,7 @@ it('keeps loading until the newest refresh removes the old path after a move', a
   fireEvent.click(await screen.findByText('source'));
   await screen.findByText('readme.md');
   const { row, dataTransfer } = dragFile('readme.md');
-  fireEvent.drop(screen.getByText('移到根目录'), { dataTransfer });
+  fireEvent.drop(screen.getByLabelText('移到根目录'), { dataTransfer });
   fireEvent.dragEnd(row, { dataTransfer });
   await waitFor(() => expect(roots).toHaveLength(1));
   view.rerender(component(1));
@@ -237,12 +237,12 @@ it('finishes the native drag while a move is pending and blocks a second gesture
   fireEvent.click(await screen.findByText('source'));
   await screen.findByText('readme.md');
   const { row, dataTransfer } = dragFile('readme.md');
-  fireEvent.drop(screen.getByText('移到根目录'), { dataTransfer });
+  fireEvent.drop(screen.getByLabelText('移到根目录'), { dataTransfer });
   await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
   expect(row.getAttribute('draggable')).toBe('true');
   fireEvent.dragEnd(row, { dataTransfer });
   expect(fireEvent.dragStart(row, { dataTransfer })).toBe(false);
-  expect(screen.queryByText('移到根目录')).toBeNull();
+  expect(screen.queryByLabelText('移到根目录')).toBeNull();
   await act(async () => reject(new Error('目标已有同名文件')));
   expect(screen.getByRole('alert').textContent).toContain('目标已有同名文件');
   expect(screen.getByText('readme.md')).toBeTruthy();
@@ -273,7 +273,7 @@ it('drops stale drags after owner changes and keeps late move errors out of the 
   fireEvent.click(await screen.findByText('source'));
   await screen.findByText('readme.md');
   const { dataTransfer } = dragFile('readme.md');
-  fireEvent.drop(screen.getByText('移到根目录'), { dataTransfer });
+  fireEvent.drop(screen.getByLabelText('移到根目录'), { dataTransfer });
   await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
   view.rerender(component('new'));
   await act(async () => reject(new Error('old-owner-error')));
@@ -282,7 +282,7 @@ it('drops stale drags after owner changes and keeps late move errors out of the 
   await screen.findByText('readme.md');
   dragFile('readme.md');
   view.rerender(component('third'));
-  expect(screen.queryByText('移到根目录')).toBeNull();
+  expect(screen.queryByLabelText('移到根目录')).toBeNull();
   fireEvent.drop(view.container.querySelector('.file-navigator-viewport')!, { dataTransfer });
   expect(onMove).toHaveBeenCalledTimes(1);
 });

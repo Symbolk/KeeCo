@@ -55,27 +55,7 @@ export type {
   ConstructionSourceRequest,
   StartConstructionCommand
 } from './construction-service.js';
-export * from './oci-studio.js';
 export * from './package-manifest.js';
-export {
-  RuntimePackageDraftService,
-  embeddedBaselineCatalog,
-  RUNTIME_PACKAGE_DRAFT_SOURCE_DRAFT,
-  RUNTIME_PACKAGE_DRAFT_SOURCE_PACKAGE
-} from './runtime-package-draft-service.js';
-export type {
-  RuntimePackageDraftActor,
-  RuntimePackageDraftIssue,
-  RuntimePackageDraftServiceOptions,
-  RuntimePackageDraftValidationReport,
-  RuntimePackageDraftView,
-  RuntimePackageBaselineCatalog,
-  RuntimePackageCompiler,
-  CompileRuntimePackageDraftCommand,
-  UpdateRuntimePackageDraftCommand,
-  ValidateRuntimePackageDraftCommand
-} from './runtime-package-draft-service.js';
-export { baselinePackageManifestYaml, BASELINE_PACKAGE_KEYS } from './baseline-packages.js';
 export {
   compileRuntimePackage,
   RuntimePackageInputError,
@@ -87,32 +67,6 @@ export type {
   RuntimePackageCompiledOutput,
   RuntimePackageDeploymentTarget
 } from './runtime-package-compiler.js';
-export {
-  RuntimePackageImageService,
-  validateRuntimePackageImageFileSource,
-  RUNTIME_PACKAGE_IMAGE_SOURCES
-} from './runtime-package-images.js';
-export type {
-  LocalRuntimeImage,
-  OCIImageConfig,
-  OCIImageDescriptorMetadata,
-  OCIImageFileEntry,
-  OCIImageFileInventory,
-  OCIImageFileMatch,
-  OCIImageInspection,
-  OCIImageLayerMetadata,
-  OCIImageMetadata,
-  OCIImageSuggestions,
-  OCIRegistryCredentials,
-  RuntimePackageImageActor,
-  RuntimePackageImageFileSource,
-  RuntimePackageImageInspector,
-  RuntimePackageImageServiceOptions,
-  RuntimePackageImageSources,
-  SuggestedOCIEnvironment,
-  SuggestedOCIEnvironmentTarget,
-  SuggestedOCIService
-} from './runtime-package-images.js';
 export { pluginCatalogUnavailable } from './plugin-catalog.js';
 export type {
   AgentPluginView,

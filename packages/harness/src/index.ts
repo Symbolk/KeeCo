@@ -1,3 +1,4 @@
+import './runtime/platform-node.js';
 /**
  * Public contract surface of `@keeco/harness` — the independently assemblable
  * DSH host (handoff §3.3). Nothing here depends on `apps/*` or on KeeCo
@@ -5,6 +6,9 @@
  */
 
 export * from './runtime/decision.js';
+export * from './runtime/strategy.js';
+export * from './runtime/context-policy.js';
+export * from './runtime/model-selection.js';
 export {
   agentDecisionPlugin,
   AGENT_COMPLETION_DECISION,
@@ -14,7 +18,8 @@ export {
   waitingHumanDecision,
   resumeHumanLoopDecision,
   reviewAgentCompletion,
-  reviewAgentToolFailures
+  reviewAgentToolFailures,
+  repeatedToolFailureSteps
 } from './runtime/decision-loop.js';
 
 export {

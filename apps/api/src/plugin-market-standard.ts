@@ -1,3 +1,4 @@
+import { documentAssetLocalization } from '@keeco/contracts';
 import type {
   PluginInstallationRecord,
   StandardPluginService,
@@ -162,6 +163,7 @@ export function standardMarketPackage(
     installationState: installation.observedState,
     pluginKey: revision.packageKey,
     pluginVersion: revision.originalVersion ?? `content:${revision.digest.slice(-12)}`,
+    ...documentAssetLocalization(manifest),
     name,
     description,
     displayName: name,

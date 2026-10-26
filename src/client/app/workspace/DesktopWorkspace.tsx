@@ -118,10 +118,7 @@ function WorkspaceHost({
   // The host's own document-dirty warnings refuse a native hardware-BACK
   // route pop for the surface the user is leaving — the same protection the
   // beforeunload guard gives the page on the web.
-  const routeBackRefusal = useCallback(
-    () => !warnings.current.has(current.id),
-    [current.id]
-  );
+  const routeBackRefusal = useCallback(() => !warnings.current.has(current.id), [current.id]);
 
   return (
     <SessionLayout
@@ -171,7 +168,7 @@ function SurfacePanel({
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
   const home = surface.id === 'home';
-  const resources = ['files', 'knowledge', 'highlights'].includes(surface.id);
+  const resources = ['files', 'highlights'].includes(surface.id);
   return (
     <section
       className="unified-surface"
@@ -209,6 +206,7 @@ function SurfacePanel({
           {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
           <div className="unified-surface-content">
             <PageErrorBoundary
+              resetKey={surface.location.key}
               pageLabel={
                 home
                   ? interfaceCopy('会话')

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Page from '../../../../packages/plugins/src/builtin/meeting-agenda/client/page';
 
 const state = vi.hoisted(() => ({
@@ -26,6 +26,8 @@ const event = {
   evidence: 'manual'
 };
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-21T00:00:00Z'));
   state.command.mockReset();
   state.snapshot = {
     sources: [
@@ -33,6 +35,23 @@ beforeEach(() => {
     ],
     events: [event]
   };
+});
+afterEach(() => vi.useRealTimers());
+it('disables opening ended meetings but preserves access to an existing meeting session', async () => {
+  const open = vi.fn();
+  state.snapshot.events = [
+    {
+      ...event,
+      endsAt: '2026-10-20T05:00:00Z',
+      meetingBinding: { sessionId: 'existing-session', state: 'ready' }
+    }
+  ];
+  render(<Page embedded assertActive={() => {}} onOpenSession={open} />);
+  await screen.findByText('已结束');
+  expect(screen.getByRole('button', { name: '打开会议' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '会议会话' }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith('existing-session'));
+  expect(state.command).not.toHaveBeenCalled();
 });
 it('opens the plugin meeting card from a notification reference without creating or joining anything automatically', async () => {
   const open = vi.fn();
@@ -68,8 +87,8 @@ it('shows one cross-source card and opens its existing shared session from eithe
   const open = vi.fn();
   state.snapshot.sources.push({
     id: 'second-source',
-    provider: 'outlook',
-    label: 'Outlook',
+    provider: 'tencent-meeting',
+    label: '腾讯会议',
     enabled: true,
     connection: 'connected'
   });
@@ -83,7 +102,7 @@ it('shows one cross-source card and opens its existing shared session from eithe
   );
   await screen.findByRole('dialog', { name: '产品例会' });
   expect(document.querySelectorAll('.meeting-agenda-card')).toHaveLength(1);
-  expect(screen.getByText(/飞书 · Outlook/)).toBeTruthy();
+  expect(screen.getByText(/飞书会议 · 腾讯会议/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '进入会议会话' }));
   await waitFor(() => expect(open).toHaveBeenCalledWith('existing-session'));
   expect(state.command).not.toHaveBeenCalled();
@@ -92,8 +111,8 @@ it('shows one cross-source card and opens its existing shared session from eithe
 it('separates an updated source without hiding the original meeting history', async () => {
   state.snapshot.sources.push({
     id: 'second-source',
-    provider: 'outlook',
-    label: 'Outlook',
+    provider: 'tencent-meeting',
+    label: '腾讯会议',
     enabled: true,
     connection: 'connected'
   });
@@ -116,8 +135,8 @@ it('keeps an open notification tied to its requested source when that source mov
   state.command.mockResolvedValue({ sessionId: 'rescheduled-session' });
   state.snapshot.sources.push({
     id: 'second-source',
-    provider: 'outlook',
-    label: 'Outlook',
+    provider: 'tencent-meeting',
+    label: '腾讯会议',
     enabled: true,
     connection: 'connected'
   });
@@ -150,4 +169,22 @@ it('keeps an open notification tied to its requested source when that source mov
     action: 'prepare-meeting',
     eventId: 'second-event'
   });
+});
+
+it('retains cards after disconnect while blocking new meeting handoff', async () => {
+  state.snapshot.sources = [
+    {
+      id: 'source',
+      provider: 'feishu',
+      label: '我的日历',
+      enabled: true,
+      connection: 'disconnected',
+      providerCalendar: { connectionId: 'connection', calendarId: 'calendar' }
+    }
+  ];
+  render(<Page embedded assertActive={() => {}} onOpenSession={() => {}} />);
+  await screen.findByRole('heading', { name: '产品例会' });
+  expect(screen.getByText('连接已断开')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '会议会话' }).hasAttribute('disabled')).toBe(true);
+  expect(state.command).not.toHaveBeenCalled();
 });

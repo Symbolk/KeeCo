@@ -5,7 +5,6 @@ import { Alert, Button, Input, Modal, copyTextToClipboard } from '@keeco/compone
 import { Copy, ExternalLink } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { logoMarkUrl } from '@keeco/shared/branding';
 import './DeviceAuthorization.css';
 
 type Pending = { userCode: string; expiresAt: string; verificationUrl: string };
@@ -142,32 +141,20 @@ export function LocalDeviceAuthorization({
       destroyOnHidden
     >
       <div className="local-device-authorization">
-        <div className="device-authorization-brand">
-          <img src={logoMarkUrl} alt="" />
-          <strong>KeeCo</strong>
-          <span>{interfaceCopy('设备连接')}</span>
-        </div>
         {error && (
           <Alert
             type="error"
             title={error}
             description={
               !pending
-                ? interfaceCopy('请核对企业提供的地址，并确认已连接企业网络或 VPN，再重试。')
+                ? interfaceCopy('请核对地址和网络后重试。')
                 : undefined
             }
           />
         )}
         {!pending ? (
           <>
-            <p>
-              {interfaceCopy(
-                '输入企业提供的 KeeCo 地址，在浏览器中核对账号并确认设备连接。资源权限由企业管理员分配，本机资料不会自动上传。'
-              )}
-            </p>
-            <p className="device-authorization-note">
-              {interfaceCopy('企业私有部署请使用管理员提供的地址，并先连接企业网络或 VPN。')}
-            </p>
+            <p>{interfaceCopy('本机资料不自动上传。')}</p>
             <label htmlFor="device-authorization-origin">{interfaceCopy('KeeCo Web 地址')}</label>
             <Input
               id="device-authorization-origin"
@@ -187,10 +174,8 @@ export function LocalDeviceAuthorization({
           <>
             <p>
               {expired
-                ? interfaceCopy('这次设备连接已结束。重新生成授权码后，再到 Web 核对账号和设备。')
-                : interfaceCopy(
-                    '在 KeeCo Web 输入下方授权码，登录并确认后，这台应用会自动完成连接。'
-                  )}
+                ? interfaceCopy('授权已结束，请重新生成授权码。')
+                : interfaceCopy('在浏览器输入授权码并确认。')}
             </p>
             {!expired && (
               <>
@@ -250,7 +235,7 @@ export function LocalDeviceAuthorization({
                   <>
                     <p>{status.error.message}</p>
                     <p>
-                      {interfaceCopy('请检查企业网络或 VPN，恢复后重新核验。无需重复生成授权码。')}
+                      {interfaceCopy('恢复网络后重试，无需重新生成授权码。')}
                     </p>
                   </>
                 }

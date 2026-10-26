@@ -8,7 +8,7 @@
   gap: 12px;
   margin-top: 24px;
 }
-.local-performance-heading h3 {
+.local-performance-heading strong {
   font-size: 15px;
   margin: 0;
 }

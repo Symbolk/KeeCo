@@ -139,6 +139,8 @@ export interface DelegationInboxReceipt {
 }
 
 export interface DelegationInboxOrderRecord extends DelegationInboxReceipt {
+  /** Last verified admission dependency, never a new task state. */
+  readonly preparationWaiting?: 'materials' | 'tools' | null;
   readonly initiatorScope: string;
   readonly initiatorSeq: number;
   readonly orderDigest: string;
@@ -186,6 +188,7 @@ export type ReceiveCancelOutcome =
   | { outcome: 'canceling'; receipt: DelegationInboxReceipt }
   /** Run already terminal — report facts, do not pretend cancel won (R05). */
   | { outcome: 'terminal'; receipt: DelegationInboxReceipt }
+  | { outcome: 'cancel_pending' }
   | { outcome: 'unknown_order' };
 
 /** One renewal intent (R15) — sealed by the initiator, applied by the
@@ -227,6 +230,7 @@ export type RenewOrderOutcome =
  * and a future PG twin must preserve the same all-or-nothing boundaries.
  */
 export interface DelegationInboxStore {
+  hasCancellation?(tenantId: string, orderKey: string): Promise<boolean>;
   /** Fail-closed probe: both tables must exist (this domain's migration ran). */
   initialize(): Promise<void>;
 
@@ -256,7 +260,12 @@ export interface DelegationInboxStore {
    * `canceling` (the execution side converges the run and reports); on a
    * terminal order it reports the terminal facts.
    */
-  receiveCancel(tenantId: string, orderKey: string, now: Date): Promise<ReceiveCancelOutcome>;
+  receiveCancel(
+    tenantId: string,
+    orderKey: string,
+    now: Date,
+    captureUnknown?: boolean
+  ): Promise<ReceiveCancelOutcome>;
 
   /**
    * R15 renewal (06b): extend the EFFECTIVE hard deadline of a still-open
@@ -275,6 +284,8 @@ export interface DelegationInboxStore {
     renewal: { renewalSeq: number; extendedDeadline: number; requestedAt: number },
     now: Date
   ): Promise<RenewOrderOutcome>;
+
+  recordPreparationWaiting?(tenantId: string, orderKey: string, reason: 'materials' | 'tools', now: Date): Promise<void>;
 
   /**
    * Accept CAS: `received` → `accepted` with the target-side run attached.

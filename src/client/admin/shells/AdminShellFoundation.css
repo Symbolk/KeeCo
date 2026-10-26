@@ -12,11 +12,11 @@ body {
   --aurora-heading: var(--admin-color-text-heading, #0f172a);
   --aurora-text: var(--admin-color-text-body, #334155);
   --aurora-soft: var(--admin-color-primary-soft, #f3e8ff);
-  --aurora-accent: var(--admin-color-info, #7c3aed);
-  --aurora-accent-strong: var(--admin-color-primary, #7c3aed);
+  --aurora-accent: var(--admin-color-info, #3264d6);
+  --aurora-accent-strong: var(--admin-color-primary, #3264d6);
   --aurora-accent-mint: var(--admin-color-success, #22c55e);
-  --aurora-accent-primary: var(--admin-color-primary, #7c3aed);
-  --aurora-accent-info: var(--admin-color-info, #7c3aed);
+  --aurora-accent-primary: var(--admin-color-primary, #3264d6);
+  --aurora-accent-info: var(--admin-color-info, #3264d6);
   --aurora-status-success: var(--admin-color-success, #22c55e);
   --aurora-status-warning: var(--admin-color-warning, #fa8c16);
   --aurora-status-error: var(--admin-color-error, #f5222d);
@@ -148,7 +148,7 @@ body {
   --name-avatar-size: 34px;
   --name-avatar-font-size: 13px;
   --name-avatar-font-weight: 800;
-  --name-avatar-color: var(--tlaic-color-primary, var(--admin-color-primary, #7c3aed));
+  --name-avatar-color: var(--tlaic-color-primary, var(--admin-color-primary, #3264d6));
   --name-avatar-background: var(
     --tlaic-color-primary-soft,
     var(--admin-color-primary-soft, #f3e8ff)

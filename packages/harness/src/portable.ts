@@ -19,3 +19,5 @@
 export * from './sessions.js';
 export * from './model-input.js';
 export * from './native-input-continuation.js';
+export { decisionRequestDigest, AGENT_COMPLETION_DECISION, AGENT_RECOVERY_DECISION } from './runtime/decision-protocol.js';
+export type { HumanDecisionProvider, DecisionPolicy } from './runtime/decision.js';

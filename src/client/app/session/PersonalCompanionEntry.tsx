@@ -1,3 +1,4 @@
+import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { personalCompanionApi } from './personalCompanionApi';
 
 /** Resolve a server-owned singleton, then enter the ordinary Session page. */
-export default function PersonalCompanionEntry() {
+function PersonalCompanionEntry() {
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const navigate = useNavigate();
@@ -22,7 +23,7 @@ export default function PersonalCompanionEntry() {
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : '暂时无法打开交心，请重试。');
+        setError(cause instanceof Error ? cause.message : '暂时无法打开知伴，请重试。');
       });
     return () => {
       active = false;
@@ -30,7 +31,7 @@ export default function PersonalCompanionEntry() {
   }, [user?.id, user?.tenantId, status, navigate, retry]);
   return (
     <div className="sess-load-state">
-      <h1>交心</h1>
+      <h1>知伴</h1>
       {status === 'unauthenticated' ? (
         <ControlButton className="sess-text-button" onClick={() => requestLogin('manual')}>
           登录
@@ -54,3 +55,5 @@ export default function PersonalCompanionEntry() {
     </div>
   );
 }
+
+export default withHostFeature(PersonalCompanionEntry, 'personalCompanion');

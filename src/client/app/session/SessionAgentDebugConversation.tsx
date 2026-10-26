@@ -1,6 +1,6 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import HumanDecisionPanel from '../genui/HumanDecisionPanel';
 import McpInputRequests from '../genui/McpInputRequests';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
@@ -26,7 +26,7 @@ import InteractionDock from '../genui/InteractionDock';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import { openQuestions, orderedItems } from './sessionReducer';
 import { pendingApprovals } from '../genui/approvalPresentation';
-import { answerSessionQuestions, decideRunApproval } from './sessionApi';
+
 import './session.css';
 
 export interface SessionAgentDebugConversationProps {
@@ -65,6 +65,8 @@ export default function SessionAgentDebugConversation({
   resolvePluginSelections,
   onClose
 }: SessionAgentDebugConversationProps): JSX.Element {
+ const { answerSessionQuestions, decideRunApproval } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
@@ -305,9 +307,6 @@ export default function SessionAgentDebugConversation({
                   sessionId={session.state.session.id}
                 />
               ) : null}
-              {sessionId && (
-                <HumanDecisionPanel key={sessionId} sessionId={sessionId} active={busy} />
-              )}
               <InteractionDock
                 questions={questions}
                 approvals={approvals}

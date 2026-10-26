@@ -2,7 +2,6 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic';
 import { Bot } from 'lucide-react';
-import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAgentCatalog } from '@keeco/shared/hooks';
 import { QueryState } from '@keeco/components/basic';
@@ -48,8 +47,9 @@ export default function MarketAgentDetailPage() {
             return (
               <MarketDetailLayout
                 name={profile.name}
+                identifier={item.key?.trim() || item.id}
                 enterpriseProvided={item.enterpriseProvided}
-                description={profile.subtitle}
+                description={profile.description || profile.subtitle}
                 icon={
                   profile.avatarUrl ? (
                     <img
@@ -109,33 +109,13 @@ export default function MarketAgentDetailPage() {
                   </>
                 }
                 tabs={{
-                  activeKey: params.get('tab') || 'overview',
+                  activeKey: params.get('tab') === 'information' ? 'information' : 'capabilities',
                   onChange: (key) => {
                     const next = new URLSearchParams(params);
                     next.set('tab', key);
                     setParams(next, { replace: true });
                   },
                   items: [
-                    {
-                      key: 'overview',
-                      label: interfaceCopy('介绍'),
-                      children: (
-                        <ResourceDocument
-                          className="market-skill-overview"
-                          markdown={
-                            profile.description || interfaceCopy('发布者尚未提供详细介绍。')
-                          }
-                          documentTitle={profile.name}
-                        >
-                          <h2>{interfaceCopy('使用方式')}</h2>
-                          <p>
-                            {interfaceCopy(
-                              '点击“使用智能体”后，在会话中描述任务并提供需要的资料。'
-                            )}
-                          </p>
-                        </ResourceDocument>
-                      )
-                    },
                     {
                       key: 'capabilities',
                       label: interfaceCopy('能力与资源'),

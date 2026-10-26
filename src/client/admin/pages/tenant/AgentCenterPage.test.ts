@@ -35,7 +35,6 @@ describe('AgentCenterPage paths', () => {
     expect(agentImportStudioPath('tenant / 1', 'git')).toBe(
       '/tenant/agent/git-studio?tid=tenant%20%2F%201'
     );
-    expect(agentImportStudioPath('tenant / 1', 'oci')).toContain('/agent/oci-studio');
     expect(agentImportStudioPath('tenant / 1', 'source')).toContain('/agent/source-studio');
     expect(agentStudioPath('tenant / 1')).toContain('/agent/studio');
   });
@@ -47,10 +46,7 @@ describe('AgentCenterPage paths', () => {
     expect(agentEditPath('tenant / 1', 'agent / 9', 'native')).not.toContain('/workflow');
   });
 
-  it('把 OCI / Git 来源智能体导向对应 Import Studio', () => {
-    expect(agentEditPath('tenant / 1', 'agent / 9', 'oci')).toBe(
-      '/tenant/agent/oci-studio?tid=tenant%20%2F%201&id=agent%20%2F%209'
-    );
+  it('把 Git 来源智能体导向对应 Import Studio', () => {
     expect(agentEditPath('tenant / 1', 'agent / 9', 'git')).toBe(
       '/tenant/agent/git-studio?tid=tenant%20%2F%201&id=agent%20%2F%209'
     );
@@ -77,9 +73,9 @@ describe('AgentCenterPage paths', () => {
     ).toBe(false);
   });
 
-  it('OCI、Git 和源码智能体只提供对应导入页编辑入口', () => {
+  it('已停用 OCI 编辑入口，保留 Git 和源码入口', () => {
     expect(canEditAgentFromLibrary({ id: 'oci', name: 'OCI', version: 1, sourceKind: 'oci' })).toBe(
-      true
+      false
     );
     expect(canEditAgentFromLibrary({ id: 'git', name: 'Git', version: 1, sourceKind: 'git' })).toBe(
       true

@@ -68,6 +68,7 @@ export interface SessionExecutionPort {
     | {
         ok: true;
         executionBinding?: unknown;
+        companionPolicy?: {accountId:string;revision:number};
         commandBinding?: unknown;
         debugRunLimit?: number;
         historyFromInputSeq?: number;
@@ -558,6 +559,7 @@ export class SessionService {
           ...(preflight.executionBinding === undefined
             ? {}
             : { executionBinding: preflight.executionBinding }),
+          ...(preflight.companionPolicy ? {companionPolicy:preflight.companionPolicy} : {}),
           ...(preflight.commandBinding === undefined
             ? {}
             : { commandBinding: preflight.commandBinding }),

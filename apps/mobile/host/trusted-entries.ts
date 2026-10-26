@@ -1,3 +1,13 @@
+import { createTrustedResultTransfers } from './trusted-result-transfers.js';
+import { createUIPluginStateReader } from '@keeco/plugins/composition/ui-state';
+import { memoryManagement } from '@keeco/plugins/builtin/memory/portable';
+import { openTrustedMemory } from './trusted-memory-entries.js';
+import { dialSpeechRelay } from '@keeco/asr/portable';
+import { mobileSocketDialer } from './socket-platform.js';
+import { openTrustedSpeech } from './trusted-speech-entries.js';
+import { openTrustedAttachments } from './trusted-attachment-entries.js';
+import { openTrustedPeers } from './trusted-peer-entries.js';
+import { openTrustedMeetings } from './trusted-meeting-entries.js';
 /**
  * Trusted-bundle entry point (phase 3, 2026-10-22; ABI pinned in
  * apps/mobile/TRUSTED-ABI.md). Bundled CLOSED by
@@ -56,8 +66,9 @@
  *   connected-models registrar the execution lane composed — desktop
  *   route semantics, computed availability, no second model authority.
  *
- * Honest boundaries: this is the identity + durable-data + chat-execution
- * slice. No filesystem beyond the injected SQLite binding, no UI-facing UUID
+ * Shared identity, sessions, Harness controls, meetings, speech and artifact
+ * owners use bounded native facilities. Artifact files stay in the private
+ * native store; the renderer receives no filesystem paths or UUID
  * generator (`@keeco/ids` v7 ids are minted here, inside the trusted context,
  * with the native CSPRNG only). Networking and timers exist ONLY as the
  * standard realm surface built over the host's bounded native facilities
@@ -68,10 +79,7 @@
 import './shared-utf8.js'; // evaluated FIRST: installs TextEncoder when absent
 
 import { installRealmUrlStandard } from './realm-url.js';
-import {
-  installRealmStandardFacilities,
-  type RealmStandardHandle
-} from './realm-standard.js';
+import { installRealmStandardFacilities, type RealmStandardHandle } from './realm-standard.js';
 import type { TrustedInitializePayload } from '../src/trusted-abi.js';
 import { encodeUtf8 } from './shared-utf8.js';
 import {
@@ -81,10 +89,7 @@ import {
   type TrustedEngineInstance
 } from './trusted-engine-core.js';
 import { MobileSqliteDriver, MobileSqliteOpenError } from './sqlite-driver.js';
-import {
-  openMobileLocalIdentity,
-  mobileLocalDefaultMetadata
-} from './local-identity.js';
+import { openMobileLocalIdentity, mobileLocalDefaultMetadata } from './local-identity.js';
 import type { SqliteAccountIdentityStore } from '@keeco/identity/portable';
 import {
   buildTrustedSessionEntries,
@@ -97,6 +102,7 @@ import {
   type TrustedChatServices
 } from './trusted-chat-entries.js';
 import { buildTrustedModelEntries } from './trusted-model-entries.js';
+import { buildTrustedNavigationEntries } from './trusted-navigation-entries.js';
 import {
   buildTrustedAccountConnectionEntries,
   hasAadSecretsFace,
@@ -155,15 +161,47 @@ function readBootstrapPayload(payload: unknown): { userAgent: string | null } | 
 function buildInstall(): KeeCoTrustedBundle['install'] {
   return (host: unknown): TrustedEngineInstance => {
     // Trusted closure state — the session token NEVER leaves it.
+    let peers: Awaited<ReturnType<typeof openTrustedPeers>> | undefined;
+    let resumePeers: (() => Promise<void>) | undefined;
     let driver: MobileSqliteDriver | undefined;
     let realmStandard: RealmStandardHandle | undefined;
     let accounts: SqliteAccountIdentityStore | undefined;
     let sessionStores: TrustedSessionStores | undefined;
     let chatServices: TrustedChatServices | undefined;
+    let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
+    let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
+    let meetings: Awaited<ReturnType<typeof openTrustedMeetings>> | undefined;
+    let speech: Awaited<ReturnType<typeof openTrustedSpeech>> | undefined;
+    let attachments: Awaited<ReturnType<typeof openTrustedAttachments>> | undefined;
+    let sockets: ReturnType<typeof mobileSocketDialer> | undefined;
     let connectionServices: TrustedAccountConnectionServices | undefined;
     let sessionToken: string | null = null;
     let bootstrapped = false;
     let bootstrapInFlight: Promise<TrustedAccountView> | null = null;
+
+    const releaseHostedServices = async (): Promise<void> => {
+      // Abort admission first; the shared Harness still needs timers and I/O
+      // while its effects drain. Never release a tool's owner under that drain.
+      resultTransfers?.dispose();
+      resultTransfers = undefined;
+      chatServices?.fence();
+      await chatServices?.quiesce();
+      await memory?.dispose();
+      memory = undefined;
+      await peers?.close();
+      peers = undefined;
+      resumePeers = undefined;
+      await meetings?.service.dispose();
+      meetings = undefined;
+      await speech?.dispose();
+      speech = undefined;
+      sockets?.close();
+      sockets = undefined;
+      await attachments?.dispose();
+      attachments = undefined;
+      realmStandard?.dispose();
+      realmStandard = undefined;
+    };
 
     const requireAccounts = (): SqliteAccountIdentityStore => {
       if (!accounts) {
@@ -191,16 +229,17 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
         accountId,
         displayName: principal.displayName,
         email: principal.email,
-        ownerUser: owner === null
-          ? null
-          : {
-              userId: owner.userId,
-              tenantId: owner.tenantId,
-              email: owner.email,
-              displayName: owner.displayName,
-              status: owner.status,
-              roles: [...owner.roles]
-            }
+        ownerUser:
+          owner === null
+            ? null
+            : {
+                userId: owner.userId,
+                tenantId: owner.tenantId,
+                email: owner.email,
+                displayName: owner.displayName,
+                status: owner.status,
+                roles: [...owner.roles]
+              }
       };
     };
 
@@ -287,6 +326,22 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     return createTrustedEngineCore({
       host,
       entries,
+      resultTransport: {
+        begin: async (entry, payload, callId) => {
+          await resultTransfers?.transport.begin(entry, payload, callId);
+        },
+        prepare: async (callId, result) =>
+          resultTransfers ? resultTransfers.transport.prepare(callId, result) : result,
+        releaseCall: (callId) => {
+          resultTransfers?.transport.releaseCall(callId);
+        },
+        finishCall: (callId) => {
+          resultTransfers?.transport.finishCall(callId);
+        },
+        invalidate: () => {
+          resultTransfers?.transport.invalidate();
+        }
+      },
       hooks: {
         async onInitialize(payload: TrustedInitializePayload): Promise<void> {
           const facilities = payload.facilities;
@@ -297,10 +352,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           const realm = globalThis as {
             crypto?: { getRandomValues?: unknown };
           };
-          if (
-            realm.crypto === undefined ||
-            typeof realm.crypto.getRandomValues !== 'function'
-          ) {
+          if (realm.crypto === undefined || typeof realm.crypto.getRandomValues !== 'function') {
             realm.crypto = {
               getRandomValues: (bytes: Uint8Array): Uint8Array =>
                 facilities.crypto.getRandomValues(bytes)
@@ -344,8 +396,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           try {
             opened = MobileSqliteDriver.open(facilities.sqlite);
           } catch (openError) {
-            let released =
-              openError instanceof MobileSqliteOpenError && !openError.bindingRetained;
+            let released = openError instanceof MobileSqliteOpenError && !openError.bindingRetained;
             if (!released) {
               try {
                 facilities.sqlite.close();
@@ -363,6 +414,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 : 'initialization failed; resource release failed and the native binding is retained for the host to retry'
             );
           }
+          let initializeStep = 'identity';
           try {
             accounts = await openMobileLocalIdentity(opened, {
               sessionTtlMs: payload.settings.sessionTtlMs,
@@ -425,7 +477,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             for (const [name, handler] of buildTrustedSessionEntries(
               requireSessionStores,
               resolveCurrent,
-              { sha256Hex: (text) => facilities.crypto.sha256Hex(text), now: () => facilities.clock.now() }
+              {
+                sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                now: () => facilities.clock.now()
+              }
             )) {
               entries.set(name, handler);
             }
@@ -447,20 +502,16 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             // safely); nothing here holds a resource the driver close does not
             // already release.
             if (facilities.secrets && hasAadSecretsFace(facilities.secrets)) {
-              connectionServices = await openTrustedAccountConnections(
-                opened,
-                facilities.secrets,
-                {
-                  deviceName: 'KeeCo Android 应用',
-                  userAgent: 'KeeCo Android',
-                  newDeviceKey: () => facilities.crypto.randomUrlSafeToken(),
-                  crypto: {
-                    sha256Hex: (text) => facilities.crypto.sha256Hex(text),
-                    randomUrlSafeToken: () => facilities.crypto.randomUrlSafeToken()
-                  },
-                  now: () => new Date(facilities.clock.now())
-                }
-              );
+              connectionServices = await openTrustedAccountConnections(opened, facilities.secrets, {
+                deviceName: 'KeeCo 移动应用',
+                userAgent: 'KeeCo Mobile',
+                newDeviceKey: () => facilities.crypto.randomUrlSafeToken(),
+                crypto: {
+                  sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                  randomUrlSafeToken: () => facilities.crypto.randomUrlSafeToken()
+                },
+                now: () => new Date(facilities.clock.now())
+              });
             }
             // Phase 5d chat execution slice: the REAL SessionService +
             // SqliteSessionAdmission AND the personal-local execution lane
@@ -480,13 +531,84 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   credentials: connectionServices.credentials
                 }
               : null;
+            if (facilities.socket) sockets = mobileSocketDialer(facilities.socket);
+            if (facilities.files) {
+              attachments = await openTrustedAttachments(opened, facilities.files, resolveCurrent);
+              for (const [name, handler] of attachments.entries) entries.set(name, handler);
+            }
+            memory = await openTrustedMemory({
+              driver: opened,
+              stores: requireSessionStores(),
+              resolveCurrent,
+              permissions: () => chatServices?.permissions ?? null,
+              calls: () => chatServices?.memoryCalls,
+              selection: () => chatServices?.memorySelection
+            });
+            for (const [name, handler] of memory.entries) entries.set(name, handler);
+            const uiSnapshot = createUIPluginStateReader(facilities.crypto.randomUrlSafeToken(), [
+              {
+                pluginKey: memoryManagement.key,
+                version: memoryManagement.version,
+                current: () => (memory?.core.closed === false ? memory.core : null)
+              }
+            ]);
+            entries.set('runtime.ui.snapshot', async (raw) => {
+              if (raw !== null && raw !== undefined)
+                throw new TrustedEntryFailure(
+                  'trusted_payload_invalid',
+                  'UI state takes no payload'
+                );
+              if (!(await resolveCurrent()))
+                throw new TrustedEntryFailure(
+                  'trusted_entry_failed',
+                  'the account session is not active'
+                );
+              return uiSnapshot();
+            });
+
             chatServices = await openTrustedChatServices(
               opened,
               requireSessionStores(),
               resolveCurrent,
               () => facilities.clock.now(),
-              enterpriseConnections
+              enterpriseConnections,
+              () => meetings?.service ?? null,
+              sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
+              {
+                memory: memory.provider,
+                ...(facilities.async?.fail
+                  ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
+                  : {})
+              }
             );
+            resultTransfers = createTrustedResultTransfers({
+              now: () => facilities.clock.now(),
+              authorize: async (entry, payload) =>
+                (await chatServices?.authorizeResultTransfer(entry, payload)) ??
+                (await memory?.authorizeResultTransfer(entry, payload)) ??
+                null
+            });
+            for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
+            meetings = await openTrustedMeetings(
+              opened,
+              requireSessionStores(),
+              chatServices,
+              resolveCurrent,
+              attachments?.attachments
+            );
+            if (sockets && facilities.secrets && hasAadSecretsFace(facilities.secrets)) {
+              speech = await openTrustedSpeech({
+                driver: opened,
+                resolveCurrent,
+                secrets: facilities.secrets,
+                nativeDial: sockets.dial,
+                ...(chatServices.connectedModels
+                  ? { connectedModels: chatServices.connectedModels }
+                  : {})
+              });
+              for (const [name, handler] of speech.entries) entries.set(name, handler);
+            }
+            for (const [name, handler] of meetings.entries) entries.set(name, handler);
             const requireChatServices = (): TrustedChatServices => {
               if (!chatServices) {
                 throw new TrustedEntryFailure(
@@ -496,6 +618,12 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               }
               return chatServices;
             };
+            for (const [name, handler] of buildTrustedNavigationEntries(
+              requireSessionStores,
+              resolveCurrent
+            )) {
+              entries.set(name, handler);
+            }
             for (const [name, handler] of buildTrustedChatEntries(
               requireChatServices,
               resolveCurrent,
@@ -516,6 +644,44 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             )) {
               entries.set(name, handler);
             }
+            if (
+              facilities.peer &&
+              facilities.http &&
+              facilities.timers &&
+              facilities.async &&
+              facilities.secrets &&
+              hasAadSecretsFace(facilities.secrets)
+            ) {
+              const peerFacilities = { ...facilities, peer: facilities.peer };
+              const peerSecrets = facilities.secrets;
+              const peerChat = chatServices;
+              resumePeers = async () => {
+                if (!peers)
+                  peers = await openTrustedPeers({
+                    db: opened,
+                    facilities: peerFacilities,
+                    secrets: peerSecrets,
+                    chat: peerChat,
+                    resolve: resolveCurrent,
+                    token: () => sessionToken,
+                    workspaceId: 'personal',
+                    ...(connectionServices ? { connections: connectionServices } : {})
+                  });
+              };
+              initializeStep = 'peer';
+              await resumePeers();
+              initializeStep = 'account-connection';
+              entries.set('peer.command', (payload) =>
+                peers
+                  ? peers.command(payload)
+                  : Promise.resolve({
+                      ok: false,
+                      status: 503,
+                      code: 'peer_service_unavailable',
+                      message: '设备连接不可用'
+                    })
+              );
+            }
             if (connectionServices !== undefined) {
               for (const [name, handler] of buildTrustedAccountConnectionEntries(
                 opened,
@@ -534,41 +700,31 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               }
             }
           } catch {
-            accounts = undefined;
-            sessionStores = undefined;
-            const failingChat = chatServices;
-            chatServices = undefined;
-            connectionServices = undefined;
-            // Same close ordering as onClose for a partially-initialized
-            // chat lane (it can exist when a LATER initialize step failed):
-            // shutdown authority first, transport second, then quiesce — so
-            // a failed initialization never leaks a running pump or jobs.
-            failingChat?.fence();
-            realmStandard?.dispose();
-            realmStandard = undefined;
-            let released = true;
+            driver ??= opened;
+            let released = false;
             try {
-              await failingChat?.quiesce();
-            } catch {
-              // Initialization is already failing; the durable ledger keeps
-              // the Run truth and the next open's recovery owns the leases.
-              // This is an ATTEMPT report, not a durability claim.
-            }
-            try {
+              await releaseHostedServices();
               await opened.close();
+              if (driver === opened) driver = undefined;
+              accounts = undefined;
+              sessionStores = undefined;
+              chatServices = undefined;
+              connectionServices = undefined;
+              released = true;
             } catch {
-              released = false;
-              driver = opened; // keep the handle for the close retry
+              // Keep every unreleased owner reachable for onClose to retry.
             }
-            // Redacted: the raw native error never crosses the ABI — only
-            // this fixed outcome does, with the honest release disposition.
             throw new TrustedEntryFailure(
               'trusted_facility_invalid',
               released
-                ? 'initialization failed and every acquired resource was released'
+                ? `initialization failed at ${initializeStep} and every acquired resource was released`
                 : 'initialization failed; resource release failed and the handle is retained for the close retry'
             );
           }
+        },
+        async onSuspend(): Promise<void> {
+          await peers?.close();
+          peers = undefined;
         },
         async onResume(): Promise<void> {
           // Revalidate on resume through the authority itself. A revoked or
@@ -580,6 +736,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           try {
             const principal = await accounts.resolve(sessionToken);
             if (principal === null) sessionToken = null;
+            else await resumePeers?.();
           } catch {
             sessionToken = null;
             throw new TrustedEntryFailure(
@@ -589,46 +746,15 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           }
         },
         async onClose(): Promise<void> {
-          // Idempotent and retryable: NO owner reference is cleared until its
-          // own release step succeeds, so a failed close keeps the full
-          // closing state and can be retried (a retry that "succeeds" by
-          // forgetting unfinished ownership would be a lie).
-          const closingChat = chatServices;
-          // 1. SHUTDOWN AUTHORITY FIRST (R6 ordering), with OWNERSHIP INTACT:
-          // the fence freezes run-service composition, sets the composed
-          // service's closing flag (no new claim can be admitted) and aborts
-          // every inflight dispatch controller with the process-shutdown
-          // reason — all synchronously. The identity/session references stay
-          // LIVE here on purpose: an in-flight revalidation pass that runs
-          // during the drain must still resolve the real owner, or it would
-          // misread the closing realm as missing_service and REVOKE the run
-          // (a fake cancellation the shared recovery contract forbids).
-          closingChat?.fence();
-          // 2. Transport disposal AFTER the fence: cancels live http jobs and
-          // settles their waiters synchronously, so an in-flight execution
-          // pass fails fast instead of hanging on a held-open stream, and an
-          // aborted continuation can no longer arm a retry or write a fresh
-          // receipt — the authority it would consult already said no.
-          // dispose() is idempotent.
-          realmStandard?.dispose();
-          realmStandard = undefined;
-          // 3. Quiesce the execution lane before releasing its owner: stop
-          // the admission ticks, wait out the in-flight single-flight pass,
-          // and await the BACKGROUND dispatch chains (pump.stop alone never
-          // owns those). No Run is marked canceled — unfinished leases stay
-          // recovery-owned for the next engine over the same durable ledger.
-          // A quiesce FAILURE keeps every owner reachable for an honest
-          // close RETRY; nothing is claimed durable without evidence.
           try {
-            await closingChat?.quiesce();
+            await releaseHostedServices();
           } catch {
             throw new TrustedEntryFailure(
               'trusted_facility_invalid',
-              'execution quiesce failed during close; every owner is retained and close may be retried'
+              'execution or resource release failed during close; remaining owners are retained and close may be retried'
             );
           }
-          // 4. Only after the drain succeeded does the closing engine drop
-          // its identity/session ownership; from here entries refuse typed.
+          // Only drop identity and persistence ownership after all effects drain.
           accounts = undefined;
           sessionStores = undefined;
           chatServices = undefined;

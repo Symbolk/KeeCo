@@ -1,5 +1,80 @@
 # 验收数据隔离
 
+## 跨设备会话与原资源权威移交（2026-10-25）
+
+Node 24 下先执行 `node_modules/.bin/tsc -b apps/api apps/mobile`，再运行以下隔离用例；根 Vitest 会解析包的编译输出，不能依靠仍在运行的监听编译器判断输出已更新。
+
+```sh
+node_modules/.bin/vitest run tests/peer-sessions-native.test.ts tests/peer-sessions-cloud.pg.test.ts tests/peer-sessions-multicloud.pg.test.ts
+node_modules/.bin/vitest run tests/pg-owner-transaction.test.ts tests/peer-document-handoff.pg.test.ts tests/peer-resources-handoff.pg.test.ts tests/peer-session-handoff.pg.test.ts tests/sync-pg-stores.pg.test.ts
+```
+
+PG 用例只读取 `.local/test-database.yaml` 的独立测试数据库配置，创建并清理临时 schema；SQLite、附件与 cookie 也按测试隔离。所有者验收包含原 ID、历史回执、激活失败回滚、封存写入拒绝和同步代次推进；不能据此宣称云端资源移交通道已接通。
+
+保持工作区 Vite 5173 后，`node scripts/acceptance/peer-sessions.mjs .local/peer-sessions-acceptance http://127.0.0.1:5173` 验收设备分组与共享会话实际路径。`KEECO_PEER_UI=1 node_modules/.bin/vitest run tests/peer-sessions-cloud-ui.pg.test.ts` 验收云端会话授权选择、保存恢复、390px 和键盘路径。报告须同时 `passed=true`、`cleaned=true`，页面异常为空。
+
+原生会话用例默认跳过；只有显式指定本轮独立模拟器且实际执行通过才计为原生证据。不得指向日常使用的模拟器或物理设备替换测试数据。
+
+- Android：设置真实 `ANDROID_HOME` 与 Java 21，执行 `npm run build:trusted -w @keeco/mobile`、`npm run sync:native-trusted -w @keeco/mobile`，在 `apps/mobile/android` 构建 `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`；安装两份 APK 至自有独立模拟器后，执行 `KEECO_ANDROID_PEER_SERIAL=<本轮序列号> node_modules/.bin/vitest run tests/peer-sessions-android.test.ts`。`ANDROID_HOME` 须保留在测试进程环境中。
+- iOS：执行 `node apps/mobile/ios/App/TrustedCarrier/build-carrier.mjs`；按 `apps/mobile/ios/README.md` 完成原 UI 准备，在独立 Simulator 构建当前 `App` scheme，派生目录使用 `.local/peer-ios-derived`。执行 `KEECO_IOS_PEER_SIMULATOR=<本轮UUID> node_modules/.bin/vitest run tests/peer-sessions-ios.test.ts`，用例复制当前 xctestrun 并只运行 `KeePeerSessionTests`，结束移除复制的配置。需要本机真实 IPv4 网卡；测试模型端口是隔离协议夹具。
+
+Android 低层回归类在 `ac.cn.tlaic.keeco.trusted` 包内：`TrustedEngineInstrumentedTest`、`TrustedLifecycleInstrumentedTest`、`SqliteBindingInstrumentedTest`、`PeerTlsInstrumentedTest`。iOS 对应 `KeePeerTlsTests`、`KeeTrustedNetworkTests`、`KeeCredentialVaultTests`、`KeeTrustedAbiConformanceTests`、`KeeTrustedRuntimeAsyncTests`。检查测试数量和失败数，不能只依据 adb 退出码或 Xcode 构建成功。
+
+测试结束清理本轮自有模拟器、AVD 和临时目录，保留报告及日志；不能清理其他任务的设备。物理局域网权限、复杂 NAT、手机文件／材料装配及安装包验收边界见 [最新验收记录](../../docs/reviews/2026-10-25-device-interconnection-acceptance.md)。
+
+## 数字分身首页入口与数据更新
+
+保持工作区 Vite 5173 运行，使用 Node 24 执行 `node scripts/acceptance/companion-home-control.mjs`。使用独立 SQLite、附件、cookie 和浏览器上下文，验证打开首页无会话写入、真实待办事件及补拉更新、输入与焦点保留、分身解析失败后键盘重试进入唯一会话，以及 390px 布局。只验证真实 Session 接纳，不调用真实外部模型或声称首页已经由模型生成。退出清理临时数据；`.local/companion-home-control/report.json` 须同时 `passed=true`、`cleaned=true`。
+
+## 移动端会话详情
+
+保持当前工作区 Vite 5173 运行，用 Node 24 执行 `node scripts/acceptance/mobile-session-detail-ui.mjs`。此入口拦截全部业务 API，使用独立浏览器上下文，验证单顶部栏、320px／390px／横屏菜单与输入框、工作区往返及取消重命名保留草稿、深浅色与键盘菜单。退出关闭上下文，不连接数据库或模型。证据位于 `.local/mobile-session-detail-ui/`，报告须 `passed=true`、`cleaned=true`；有限 SSE 夹具保留真实连接恢复提示。不代表手机原生软键盘或后端验收，见 [适配记录](../../docs/reviews/2026-10-25-mobile-session-detail.md)。
+
+## 项目首页卡片
+
+保持工作区 Vite 5173 与当前后端构建可用，使用 Node 24 执行 `node scripts/acceptance/project-overview.mjs`。该入口使用独立 SQLite、附件、cookie、浏览器和临时 Git 目录；目录选择为显式测试端口，不调用真实模型。验证无项目 Tabs 的卡片首页、最近四条会话与完整列表、搜索和返回焦点、共享输入草稿、真实文件读取及关联／更换／取消关联、记忆／收藏／设置卡片入口、深浅主题和 390px 布局。退出清理自有临时资源。
+
+可用 `PROJECT_OVERVIEW_EVIDENCE` 指定证据目录，`PROJECT_OVERVIEW_UI_ORIGIN` 指向当前工作区的独立前端预览。报告须 `passed=true`、`cleaned=true`、`pageErrors=[]`；本轮记录见 `docs/reviews/2026-10-25-project-home-cards.md`。不代表线上 Web、原生文件夹选择器或安装包验收。
+
+## 社区技能市场联调
+
+构建当前 API 并保持工作区 Vite 5173 运行。在 community 仓库启动 `COMMUNITY_PREVIEW_PORT=25575 ADMIN_PREVIEW_PORT=25588 PREVIEW_INFO_FILE=/tmp/keeco-community-skill-preview.json node tests/oauth-enterprise.integration.mjs --preview`，等待 `PREVIEW_READY`，再在 KeeCo 运行 `node scripts/acceptance/community-skills.mjs`。可用 `COMMUNITY_PREVIEW_INFO` 指定自有 fixture 信息文件。
+
+此入口创建独立 KeeCo SQLite、附件、cookie、浏览器和内存宿主密钥，验证真实社区 MCP/REST、安装/更新/卸载、个人 Token 发布/fork 幂等、审核隔离和窄屏表单。结束自动清理 KeeCo 自有临时资源；社区 preview 由启动者 SIGTERM，并检查其临时 PostgreSQL 目录、API/UI 子进程均已清除，再删除信息文件。报告 `.local/community-skills-acceptance/report.json` 必须 `passed=true`、`cleaned=true`、`pageErrors=[]`；社区清理另行确认。不得把 fixture 凭据用于日常环境，也不得以本轮结果宣称线上或真实模型质量已验收。详见 [实施记录](../../docs/reviews/2026-10-24-community-skill-hub.md)。
+
+## 本地页面加载与导航恢复
+
+`node scripts/acceptance/application.mjs` 使用独立 Electron 宿主、SQLite、附件、cookie、浏览器目录和验收钥匙串身份，检查桌面与本机 Web 的 33 个路由入口及 1440/390px 布局。额外通过应用内导航反复切换会话、资料与自动化，检查保留页面；显式拒绝页面错误边界、插件视图失败以及运行时/HTTP 错误。`--quick` 仅检查 1440px，不能视为窄屏通过。
+
+默认使用工作区 Vite 5173；源码持续热更新时，可将当前前端构建到独立临时目录，启动仅监听本机的 Vite preview，再传入 `APPLICATION_UI_ORIGIN=http://127.0.0.1:<端口>`。`APPLICATION_EVIDENCE` 指定本轮证据目录，报告必须 `passed=true`、`cleaned=true`、`runtimeErrors=[]`、`pageErrors=[]`。脚本清理自己的宿主、临时数据和钥匙串；独立预览及构建目录由启动者关闭和删除，不切换日常运行配置。入口检查不代表所有业务操作、真实模型或安装包验收。
+
+## 运行策略用户路径
+
+Node 24 构建当前 API、保持工作区 Vite 5173 运行后，执行 `node scripts/acceptance/runtime-user-paths.mjs`。使用独立 SQLite、附件、cookie、浏览器 context 和临时内存宿主密钥，验证记忆整理审阅／版本历史／并发冲突／召回预览、模型路由设置与实际调用、变化任务的界面创建／暂停／恢复／共享会话执行，以及宿主重启去重、1440／390px 布局。外部模型为本机确定性 HTTP 对端，不调用真实模型，不写日常数据。报告在 `.local/runtime-user-paths/<timestamp>/report.json`，需 `passed=true`、`cleaned=true`、`pageErrors=[]`。结果与边界见 [实施记录](../../docs/reviews/2026-10-24-runtime-user-paths.md)。 同一入口还验证共享会话中的逐次实际记忆记录、调用切换、归档读取和权限撤销，见 [记忆调用记录验收](../../docs/reviews/2026-10-24-memory-call-records.md)。 记忆界面插件化迁移复用此入口，生命周期和完整路径结果见 [记忆插件界面验收](../../docs/reviews/2026-10-24-memory-plugin-ui.md)。
+
+运行策略入口还通过隔离宿主真实 Cordis Fiber 验证路由与主动任务的停用、恢复、接口拒绝、界面卸载、草稿保留和任务去重，见 [运行策略插件界面验收](../../docs/reviews/2026-10-24-runtime-plugin-ui.md)。不新增生产管理端点。
+
+## 管理台体验回归（2026-10-24）
+
+先启动当前工作区 Vite，再用 `node scripts/acceptance/ui-system-browser.mjs` 建立 KeeCo 独立 TEST schema、附件和 cookie 的管理验收环境（4346/4347）。入口为合成账号的真实注册/登录和独立管理凭据；其目录成员显式引用已有账号。
+
+在 community 仓库运行 `COMMUNITY_PREVIEW_PORT=25475 ADMIN_PREVIEW_PORT=25488 PREVIEW_INFO_FILE=/tmp/community-admin-experience-preview.json node tests/oauth-enterprise.integration.mjs --preview`，等待 PREVIEW_READY。然后在 KeeCo 执行：
+
+```sh
+COMMUNITY_PREVIEW_INFO=/tmp/community-admin-experience-preview.json node scripts/acceptance/admin-experience.mjs
+```
+
+可用 `ADMIN_EXPERIENCE_EVIDENCE` 选择证据目录。runner 检查 fixture 信息和隔离 origin，关闭自有浏览器；两个 fixture 仍由启动者负责 SIGTERM 清理。结束必须核验临时 schema、临时 PostgreSQL/附件目录及本轮 API/UI 监听均已清除，并删除入口信息文件。不能只以浏览器 passed 宣称清理完成。避免在运行 Umi dev 时并行执行 `max setup`（会重建 dev 生成目录）；可用 `tsc -p admin/tsconfig.json --noEmit` 做类型检查。验收范围、最终证据及工作区阻塞见 `docs/reviews/2026-10-24-admin-experience-audit.md`。
+
+
+## 核心产品体验
+
+Node 24 构建当前后端，保持当前工作区 Vite 5173 运行，执行 `node scripts/acceptance/product-experience.mjs`。使用独立 SQLite、附件目录、cookie、临时宿主密钥和浏览器上下文，检查技能目录查询/筛选/排序的详情返回与刷新恢复、会话草稿、真实项目创建、主题设置恢复以及 390px 布局；不调用模型。结束关闭自有宿主及浏览器、删除临时数据，报告 `.local/product-experience-acceptance/report.json` 须同时 `passed=true`、`cleaned=true`。
+
+需要同时验收 community 时，先在该仓库启动 `COMMUNITY_PREVIEW_PORT=25375 ADMIN_PREVIEW_PORT=25388 PREVIEW_INFO_FILE=/tmp/community-product-experience-preview.json node tests/oauth-enterprise.integration.mjs --preview`，等待 `PREVIEW_READY`。该进程拥有临时 PostgreSQL、附件和两个 Go 服务。再在 KeeCo 运行 `COMMUNITY_PREVIEW_INFO=/tmp/community-product-experience-preview.json node scripts/acceptance/product-experience.mjs`，可通过 `COMMUNITY_ROOT` 指定 community 仓库路径，默认 `../community`。
+
+community 浏览器用例位于其 `tests/product-experience.browser.mjs`：目录返回/滚动、网络故障重试、账号隔离草稿、发帖防重复提交、回复失败恢复与真实持久化；仅向上述临时数据库写入。网络故障由隔离浏览器注入。跨项目 runner 只关闭自己创建的资源；运行后必须向拥有 community 数据库的 preview 进程发送 SIGTERM，确认其临时数据库目录已删除、API 与 UI 监听端口关闭（必要时关闭本轮 preview 残留的 UI 子进程），删除 preview 信息文件。报告中的 `communityDatabaseCleanup` 为待清理时，不得宣称跨项目清理完成。可用 `PRODUCT_EXPERIENCE_EVIDENCE` 保存每轮独立证据目录。范围与本轮结果见 `docs/reviews/2026-10-24-product-experience-audit.md`。
+
 ## 插件内部技能归属
 
 `node scripts/acceptance/meeting-skills.mjs` 与 `node scripts/acceptance/coding-skills.mjs` 使用独立 SQLite、附件与 cookie，验证各自只存在一个父插件、插件详情包含四份 Skill、共享会话选择及刷新恢复，结束清理临时数据。结构与发布生命周期测试见 `tests/bundled-plugin-skills.test.ts`、`tests/meeting-skills.test.ts` 和 `tests/coding-skills.test.ts`。本轮结果和未通过的扩展检查见 `docs/reviews/2026-10-24-plugin-owned-skills.md`。
@@ -45,6 +120,14 @@ Node 24 下先构建当前后端，再执行 `node scripts/acceptance/project-en
 `goal-objective-retry` 协议用例故意提交缩短目标，要求 agent.finish 在成功之前拒绝，在同一回合用完整目标与原调用依据修正后通过；必须仍只有基线和修复后两条测试记录。目标预检还由 SQLite／内存及独立 PostgreSQL 用例验证，不代替后端最终完成校验或真实模型验收。
 
 ## 其他隔离入口
+
+- 数字分身设置：构建当前 API、保持工作区 5173 前端运行后，执行 `node scripts/acceptance/companion-settings.mjs`。独立 SQLite、附件、cookie 和临时宿主密钥；验证真实设置保存/刷新、冲突保留、390px 布局和键盘暂停，不调用真实模型。报告 `.local/companion-phase2/report.json` 应同时为 `passed=true`、`cleaned=true`。原生执行及模型选择见 `tests/companion-execution.test.ts`，模型协议夹具不代表真实模型质量。
+
+- 腾讯会议真实卡片：用户通过上述独立 CLI 授权后，执行 `node scripts/acceptance/tencent-meeting-cards-real.mjs --profile <本任务已授权且包含 auth/data 的独立目录>`。只在受信登录端口复用本任务加密配置，实际查询官方服务并经过正式 Connections、标准日程 API 和独立 SQLite 转换卡片；验证桌面/390px、键盘授权入口、周期实例、入会链接、刷新恢复和断开保留卡片。报告及私有截图位于 `.local/tencent-meeting-cards-real/`；须同时 `passed=true`、`cleaned=true`。该入口不会重新要求扫码，不代替独立记录的实际用户授权，也不访问日常 KeeCo 数据库；清理所有临时数据，原授权目录由上一步官方 CLI 退出流程清理。
+
+- 腾讯会议官方 CLI 真机读取：用户明确授权后，将官方 `@tencentcloud/tmeet@1.0.19` 固定版本安装到隔离工具目录，以独立 `TMEET_CLI_CONFIG_DIR` 和 `TMEET_CLI_DATA_DIR` 执行 `auth login --no-browser`，由用户在官方页面登录并确认权限。再执行 `node scripts/acceptance/tencent-meeting-cli-real.mjs --cli <官方可执行文件绝对路径> --profile <包含 auth/data 子目录的独立目录> --output <私有证据目录>`。仅查询已有会议，报告只保存标题、时间、外部会议标识和链接是否存在；不写业务库，不保留原始录制/纪要响应。`authenticated=true` 不等于已有会议读取通过，须同时检查 `complete=true` 和 `existingMeetingsReadable=true`，空列表不得误报通过。登录待完成时不要反复生成授权码；使用后通过官方退出命令清理该独立授权，不能删除其他 CLI 账号的共享钥匙串主密钥。
+
+- 日程文本草稿：构建当前 API 并保持工作区 5173 前端运行后，执行 `node scripts/acceptance/meeting-agenda-text.mjs`。使用独立 SQLite、附件、cookie 和临时宿主密钥，验证仅两种会议来源、腾讯同步凭据入口、解析失败保留输入、编辑草稿、390px 弹窗、键盘保存与刷新恢复。解析响应是显式协议替身，保存和读取使用真实隔离 API；不代表真实模型质量、飞书 OAuth、腾讯日历同步或 CLI／MCP 授权通过。报告位于 `.local/meeting-agenda-text/report.json`，须同时 `passed=true`、`cleaned=true`。
 
 - 日程通知到会议产物：构建当前 API、桌面及前端后，执行 `node scripts/acceptance/personal-local-asr.mjs --intelligence --agenda`，可加 `--ui-upstream=http://127.0.0.1:<端口>` 指向当前工作区的独立前端构建。使用独立 SQLite、附件、cookie/profile 和钥匙串身份；真实插件、原生日程项目、共享会议会话及录音链路运行。只在该验收宿主中替代系统通知显示/点击和外部应用打开，并限制唯一测试会议 URL；首次打开故意失败，验证零音频，重试后验证转写、整理、暂停/恢复、回放、导出及刷新后项目关联。ASR/模型为协议替身、麦克风为合成 WAV，不打开真实会议；不代表系统通知权限、物理麦克风、系统声音、实际入会或真实模型质量通过。报告 `.local/meeting-agenda-live/report.json` 须同时 `passed=true`、`cleaned=true`。不与 `--web`、`--real`、长时或其他故障模式组合。
 
@@ -583,7 +666,7 @@ Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加�
 
 ## 资产双语化
 
-当前工作区后端和桌面宿主构建完成、5173 前端运行时，使用 Node 24 执行 `node scripts/acceptance/asset-localization.mjs`。独立 Electron 宿主、SQLite、附件、cookie、浏览器 profile 和钥匙串身份，验证语言菜单仅简体中文／English、资产列表切换、双语资料编辑、已发布修订不变和完整重启恢复。检查 `.local/asset-localization-acceptance/report.json` 同时 `passed=true`、`cleaned=true`；不会写入日常 `.keeco` 或 `.keeco-dev`。不代表安装包、在线 Web 或 PostgreSQL 迁移验收。
+当前工作区后端和桌面宿主构建完成、5173 前端运行时，使用 Node 24 执行 `node scripts/acceptance/asset-localization.mjs`。独立 Electron 宿主、SQLite、附件、cookie、浏览器 profile 和钥匙串身份，验证语言菜单仅简体中文／English、资产列表切换、双语资料编辑、空白翻译逐级回退、已发布修订不变和完整重启恢复；另外覆盖原生智能体根级 i18n 创建、真实配置面板保留全部语种与会话字段、构建准入发布安装，以及共享会话的中英文欢迎语和推荐问题。检查 `.local/asset-localization-acceptance/report.json` 同时 `passed=true`、`cleaned=true`；不会写入日常 `.keeco` 或 `.keeco-dev`。不代表安装包、在线 Web 或 PostgreSQL 迁移验收。
 日程集中发现同样由 `node --import tsx scripts/acceptance/meeting-agenda.mjs` 覆盖：复用已授权供应商连接与显式系统日历夹具，统一界面批量接入两本新日历、重新发现已保存来源且无重复；截图 `calendar-discovery.png`。真实插件／API／SQLite 参与，系统和供应商协议仍为替身，不能据此宣称六平台首次免配置或真实授权已完成。后端追加 `tests/meeting-agenda-discovery.test.ts`、`tests/system-calendar.test.ts`；前端追加 `app/session/MeetingAgendaDiscovery.test.tsx`，授权后自动返回由 `MeetingFeishuCalendar.test.tsx`、`MeetingCaldavCalendar.test.tsx` 覆盖。
 
 
@@ -598,3 +681,105 @@ Node 24 构建当前 API 和桌面宿主、保持工作区 Vite 5173 运行后�
 ## 应用端前端 i18n
 
 Node 24 构建当前 API 后执行 `node scripts/acceptance/frontend-i18n.mjs`。脚本自启独立 Vite 与 SQLite HTTP 宿主，隔离附件、cookie、密钥和浏览器 context，验证 1440／768／390 像素下菜单、输入框、已打开标签、文件名保留、语言刷新恢复和窄屏商店。报告写入 `.local/frontend-i18n/acceptance/<timestamp>/report.json`，须同时 `passed=true`、`cleaned=true` 且页面错误为空；不调用模型、不写日常数据。真实 Electron 重启与原生菜单配合 `bilingual-followup.mjs` 验证。管理台、线上后端与移动真机不在本批验收范围，详见 [应用端 i18n 验收记录](../../docs/reviews/2026-10-24-frontend-i18n.md)。
+
+## 全应用入口巡检
+
+Node 24 下构建当前后端与桌面宿主，保持本工作区 `scripts/dev.ts` 管理的 Vite 5173 运行，执行 `node scripts/acceptance/application.mjs`。启动独立 Electron、SQLite、附件、cookie/profile 和钥匙串身份，并在同一隔离后端运行本机 Chromium 网页；分别巡检 32 个入口的 1440/390px 布局，拒绝页面异常、控制台错误或 HTTP 失败。`--quick` 仅用于 1440px 排错，不代替完整验收。
+
+报告在 `.local/application-acceptance/report.json`，须 `passed=true`、`cleaned=true`；结束清理临时宿主和专用钥匙串项。不具备的宿主功能只验收明确不可用边界，页面加载不代替业务操作。设置、文件、标准插件和真实 PTY 分别使用本文件对应专项入口；结果见[全应用修复验收](../../docs/reviews/2026-10-24-application-repair-acceptance.md)。
+
+- 移动端首页与推开导航：`node scripts/acceptance/mobile-navigation-ui.mjs` 使用当前 5173 Vite 和独立 Chromium 上下文，拦截全部业务 API，仅验证界面、草稿保持、主题持久化及窄屏/横屏布局；没有数据库或模型调用，不能计作后端或原生验收。真实后端入口 `node scripts/acceptance/mobile-navigation.mjs` 使用临时 SQLite、附件、cookie 和内存密钥，结束清理。证据分别在 `.local/mobile-navigation-ui/`、`.local/mobile-navigation/`，边界见 [验证记录](../../docs/reviews/2026-10-24-mobile-navigation.md)。
+
+
+### 无云局域网配对与 TLS
+
+`node scripts/acceptance/peer-lan.mjs .local/peer-lan-acceptance http://127.0.0.1:5173`
+
+先构建 `apps/api`，启动当前工作区 Vite。脚本启动两个临时 personal-local 后端，各自使用独立 SQLite、附件、cookie 和随机测试密钥；仅注入回环网卡事实与禁用广播的发布适配器。真实 TLS 1.3 完成页面配对、有限授权、读取及撤销；阻断非 loopback 页面资源请求，结束清理全部临时数据。证据 report 必须 `passed`、`cleaned` 同为 true。此入口不连接日常库或云业务库，不等于真实两机 LAN、相机扫码、Windows 或手机验收。详见 [实施记录](../../docs/reviews/2026-10-24-device-interconnection-peer-lan.md)。
+
+### 无云局域网智能体材料传输
+
+先构建 `apps/api`，运行 `node node_modules/vitest/vitest.mjs run tests/peer-files-native.test.ts tests/peer-files.test.ts tests/material-resumable.test.ts`。原生运行用本机模型协议夹具驱动真实能力发现、执行授权、设备授权、TLS、材料提交与原附件解析，并在关闭源监听、重启两端后从原会话续传。组件测试的受信调用夹具不冒充原生智能体验收。
+
+`node scripts/acceptance/peer-files.mjs .local/peer-files-acceptance http://127.0.0.1:5173` 使用当前工作区 Vite，仅验收必要的配对、内容授权、持久化、撤销和窄屏界面，并验证人工浏览/保存/恢复传输入口及 HTTP 路由不存在。report 须 `passed=true, cleaned=true`。
+
+各入口均使用临时 SQLite、附件、项目、cookie 和测试密钥，结束清理；模型、网卡事实及目录选择为显式测试适配，真实 TLS over loopback。不得据此宣称真实模型、物理双机 LAN、手机、Windows 或安装包验收。详见 [P2 实施记录](../../docs/reviews/2026-10-24-device-interconnection-peer-files.md)。
+
+## 无云局域网智能体任务委托（P3）
+
+Node 24 下运行 `node node_modules/vitest/vitest.mjs run tests/peer-delegation-native.test.ts tests/peer-delegation-complete-native.test.ts tests/personal-local-delegation-billing-composition.test.ts tests/personal-local-delegation-restart.test.ts`。两个原生用例分别覆盖首批委托/取消/离线恢复，以及工具执行、固定材料自动准备、第二块故障与重启补传、远程审批、事件游标与撤权。模型协议为本机确定性夹具，业务执行与 TLS 使用真实实现。
+
+构建当前 `apps/api` 后运行 `node scripts/acceptance/peer-files.mjs .local/peer-delegation-p3-acceptance http://127.0.0.1:5173`，通过已有授权入口检查工具范围、审批模式、远程答复资格的保存和重载，并检查无人工任务与传文件按钮。该脚本不替代智能体执行验收。
+
+隔离及清理条件沿用上一节；不得指向日常库。字段、状态和平台边界见 [P3 补齐记录](../../docs/reviews/2026-10-24-device-interconnection-p3.md)。
+
+## 通知、密钥、账号资料与技术生态
+
+`remaining-experience.mjs` 在上述 `ui-system-browser.mjs` 与 community OAuth preview 的隔离数据中验证通知读取/已读、API Key 读取/创建、账号用户名/密码修改、离开保护和技术生态关联详情返回。测试故障由本次浏览器注入；恢复后必须实际请求成功，用户名/密码通过新的浏览器会话登录验证。不要对日常账号运行。
+
+为避免开发服务热更新干扰，可先构建当前工作区前端，使用 `npm exec --workspace @keeco/client -- vite preview --host 127.0.0.1 --port 25473 --strictPort`，再以 `UI_SYSTEM_VITE_ORIGIN=http://127.0.0.1:25473 node scripts/acceptance/ui-system-browser.mjs` 启动独立后端；仅接受本机 HTTP upstream，默认仍为 5173。不切换日常运行配置，不在浏览器验收过程中覆盖所使用的构建目录。
+
+community preview 就绪后运行 `COMMUNITY_PREVIEW_INFO=/tmp/community-remaining-preview.json node scripts/acceptance/remaining-experience.mjs`。可用 `REMAINING_EXPERIENCE_EVIDENCE` 指定证据目录；该 runner 关闭自己的浏览器和连接池，fixture 所有者仍须负责删除临时 schema、数据库/附件目录和关闭自有 API/UI 监听。报告中 `passed=true` 不代替最终 `cleanup.json`。本轮范围见 [补充体验审查](../../docs/reviews/2026-10-24-remaining-experience-audit.md)。
+
+## 存储与空闲资源优化
+
+Node 24 下先构建 `apps/api`、`apps/desktop`，保持当前工作区 Vite 5173 运行，执行 `node scripts/acceptance/client-resource-efficiency.mjs`。脚本使用真实 Electron 与独立临时 SQLite、附件目录、cookie/profile 和验收密钥身份，验证缓存实际减少、账号与草稿保留、键盘/390px 操作、空闲请求次数及明确注入的失败路径，结束清理。证据位于 `.local/client-resource-efficiency/`，报告必须 `passed=true, cleaned=true`。不代表安装包或真机续航验收，详见 [验证记录](../../docs/reviews/2026-10-24-client-resource-efficiency.md)。
+
+## 设备、企业成员、授权审批与内容发布
+
+`governance-experience.mjs` 复用上述两套隔离 fixture。设置 `COMMUNITY_PREVIEW_INFO` 后，默认验收 community 的加入企业、成员审核／发布权限／移除、服务申请、批准／拒绝授权、Skill 审核、文章草稿与正式发布；`--devices-only` 验收 KeeCo 设备禁止／恢复、另一浏览器会话失效、筛选刷新恢复及插件状态读取鉴权；`--all` 顺序执行两部分。使用 `GOVERNANCE_EVIDENCE` 指定证据目录。
+
+故障仅由独立浏览器拦截；恢复必须实际调用服务。审批范围与发布结果通过真实接口复核，文章同时打开独立公开站确认正文。新建临时内容、成员与权限都留在 fixture 中，不使用日常账号。runner 关闭浏览器；结束仍须停止 fixture 所有者、核验临时 schema／数据库／附件及自有监听已清理，并补充 `cleanup.json`。结果和实际边界见 [设备与治理流程审查](../../docs/reviews/2026-10-24-governance-experience-audit.md)。
+
+## 运行插件统一管理
+
+构建 `apps/api` 后运行 `node scripts/acceptance/runtime-user-paths.mjs`，使用当前工作区 5173 Vite 与临时 personal-local 宿主。脚本通过「应用商店 → 插件 → 插件管理」的真实按钮控制记忆、自动路由和主动任务，检查停用／恢复、重启意图、接口拒绝、记忆实际注入、任务变化游标、审计和窄屏键盘路径。数据库、附件、cookie、密钥和浏览器上下文全部隔离，结束清理。报告要求 `passed=true`、`cleaned=true`。结果与边界见 [验收记录](../../docs/reviews/2026-10-24-runtime-plugin-management.md)。
+
+## 首页日程、待办与执行中智能体
+
+Node 24 下构建当前 `apps/api`，保持工作区 Vite 5173 运行，执行 `node scripts/acceptance/home-dashboard.mjs`。脚本创建临时 personal-local SQLite、附件目录、cookie 和密钥，覆盖空态、手动待办失败重试与持久化、日程详情、布局设置、明暗主题和窄屏，并在结束关闭宿主、清理临时数据。证据位于 `.local/home-dashboard/`，报告要求 `passed=true, cleaned=true`。
+
+运行中的智能体卡片使用明确的展示夹具；真实运行台账筛选由 `tests/personal-todos.test.ts` 覆盖，按实际执行者计数、会话归组与隔离由 `tests/running-agents.test.ts` 覆盖。原应用实时状态边界见 [专项记录](../../docs/reviews/2026-10-24-running-agent-observation.md)。`tests/personal-todos-isolated.pg.test.ts` 使用独立测试数据库内的临时 schema 验证完整迁移及账号隔离，结束删除 schema。不得用日常数据库替代。实际结果与未验收边界见 [首页验收记录](../../docs/reviews/2026-10-24-home-dashboard.md)。
+
+## 原应用智能体状态
+
+`node scripts/acceptance/native-running-codex.mjs` 使用真实本机 Codex，但创建独立 HOME、CODEX_HOME、Unix socket 和本机模拟模型，验证一个客户端启动的任务可由另一只读连接观察到执行及结束。默认使用 macOS 已安装的 CLI；可通过 `CODEX_OBSERVER_TEST_BINARY` 指定受信可执行文件。退出清理测试进程和临时目录，不修改日常 Codex 配置，不调用外部模型。首页展示及跳转仍由 `home-dashboard.mjs` 的显式界面夹具验收；Claude 状态、来源关联和权限见 `tests/native-running-agents.test.ts`、`tests/native-catalog-plugin.test.ts`、`tests/external-agent-library.test.ts`。Codex 桌面 IPC 与 ZCode Server control 的分片、版本、状态与断连测试见 `tests/native-desktop-running.test.ts`；真实本机状态检查、ZCode 正文限制及本轮跳过的 DSH 范围见 [状态观察记录](../../docs/reviews/2026-10-24-running-agent-observation.md)。
+
+## 飞书原生连接器
+
+构建当前 API、保持工作区 Vite 5173 后运行 `node scripts/acceptance/feishu-connector.mjs`，打开输出的隔离地址 `/session/agenda`。此为交互式验收预览：独立 SQLite、附件、cookie 和内存宿主密钥，飞书 HTTP 为协议夹具。可用 `cli_isolatedtest` / `isolated-test-secret` 配置；授权链接只用于读取 state 和 redirect_uri，将 state 与测试 code 交给本机回调，不打开真实供应商授权页。随后选择日历、同步、刷新并检查窄屏／断开。不要对真实提供方使用夹具凭据。
+
+结束对输出的自有 PID 发送 SIGTERM，确认 `.local/feishu-connector-acceptance/cleanup.json` 为 `cleaned=true`。页面验收事实单独记录，不把预览启动当成通过。真实个人账号和日常来源的独立证据见 [飞书连接器验收](../../docs/reviews/2026-10-25-feishu-connector.md)。
+
+## 腾讯会议连接器（2026-10-25）
+
+Node 24 下构建当前 API、保持工作区 Vite 5173，执行 `node scripts/acceptance/tencent-connector.mjs`，通过打印的 `http://127.0.0.1:24321/session/agenda` 做浏览器验收。入口创建独立 SQLite、附件、cookie 与临时宿主密钥；CLI 是协议替身，不使用日常腾讯授权。验证连接后同步、标准卡片、失败重试、断开保留历史、390px 与键盘操作。向本脚本打印的 PID 发送 SIGUSR1 / SIGUSR2 可分别模拟查询失败和恢复；结束发送 SIGTERM，并确认 `.local/tencent-connector-acceptance/cleanup.json` 的 `cleaned=true` 以及端口已关闭。真实账号授权与日常导入单独验收，不能由该 fixture 入口替代，记录见 `docs/reviews/2026-10-25-tencent-connector.md`。
+
+## 设备接续、选择性内容交换与连接宿主边界
+
+Node 24 构建当前 `apps/api` 后，运行 `tests/peer-run-continuation-native.test.ts`、`peer-run-continuation-stop.test.ts`、`remote-run-continuation.test.ts`、`peer-session-attachments-native.test.ts`、`session-import-isolated.pg.test.ts`。检查原生源 Run 收敛停止、原检查点封存、目标独立主体与新 Run、长历史及附件经原材料断点恢复、文本和 PNG 实际进入模型请求、独立导入新 ID、未决外部调用拒绝及媒体变更幂等冲突。
+
+`peer-relay-cloud.pg.test.ts` 使用完整独立云入口，验证中继／WebRTC／LAN 同订单不重跑，以及 WebRTC 用途撤销后只回到获准中继。`verify-peer-portable.mjs` 只检查共享连接状态机的非 Node 闭包，输出 `nativeTransportTested=false`，不能替代手机原生验收。
+
+`peer-files.mjs` 额外检查首次状态接口 503 后保留错误并用键盘恢复，不显示人工数据或任务执行按钮。最新范围、完整测试入口与 A01—A38 缺口见 [2026-10-25 验收记录](../../docs/reviews/2026-10-25-device-interconnection-acceptance.md)。仍按上述临时数据库、附件与 cookie 隔离，禁止转向日常库补证据。
+
+## 数字分身持续目标
+
+Node 24 构建当前后端、保持工作区 Vite 5173 后，运行 `node scripts/acceptance/companion-settings.mjs`。使用独立 SQLite、附件、cookie 与本机无效模型端点，验收分身设置保存恢复、持续目标创建、后台失败暂停、关闭执行后停止目标，以及桌面/390px/键盘路径。报告 `.local/companion-phase2/report.json` 须同时 `passed=true`、`cleaned=true`。自动宿主执行、真实原生工具与完整重启验证见 `tests/companion-continuation.test.ts`，使用独立模型协议对端。结果边界见 [持续推进验收](../../docs/reviews/2026-10-25-companion-continuation.md)。 同一浏览器入口还验证后台失败只发一条应用内通知、标记已读和直接打开目标标签；通知存储、免打扰及问题来源见 `tests/companion-notifications.test.ts`、`tests/notifications.test.ts`，后者使用独立 PostgreSQL schema 并自动清理。通知验收记录见 [持续目标通知](../../docs/reviews/2026-10-25-companion-notifications.md)。
+
+
+### 四类资源原 ID 权威移交
+
+`tests/peer-document-handoff.test.ts`、`tests/peer-artifact-handoff.test.ts`、`tests/peer-memory-handoff.test.ts`、`tests/peer-session-handoff.test.ts` 验证原领域的准备、激活、冻结与冲突。`tests/peer-handoff-native.test.ts` 在两个独立临时 SQLite 宿主上，经真实 TLS 和原生智能体工具调用完成四类移交，覆盖两端独立账号、原 ID、丢失封存回执、重启及准备冲突后的显式中止。测试使用独立附件目录和 cookie，退出清理；不是手机或物理局域网验收。
+
+`peer-files.mjs` 同一授权窗口允许选择会话、制品、文档和记忆，切换类型清空原选择；不提供人工迁移执行按钮。
+
+## 数字分身常驻与 Web Push
+
+Node 24 构建当前后端后，`tests/companion-resident-worker.pg.test.ts` 在临时 PG schema 内启动真实 CLI 常驻进程，验证 API 关闭后推进及 SIGKILL 重启后的下一轮，无重复目标输入；模型为本机协议夹具，退出清理。`tests/notification-web-push.pg.test.ts` 和 `tests/companion-cloud-worker.pg.test.ts` 验证加密订阅、账号与登录撤销、并发投递和独立 Worker 消费。
+
+保持工作区 Vite 5173 后执行 `node scripts/acceptance/companion-web-push.mjs --controlled-subscription`，使用临时浏览器 profile、schema、附件、密钥和 cookie，验证真实设置页面、认证 API、订阅恢复、390px 键盘操作及关闭应用页后的通知处理。受控模式替换 PushManager 订阅及提供方传输，不能当作真实提供方或系统显示验收。移除该参数尝试真实订阅；`--chrome` 选择已安装 Chrome，`--headed` 显示窗口。报告分别位于 `.local/companion-web-push-controlled/`、`.local/companion-web-push-real/`，必须同时检查 `passed` 与 `cleaned`，不能以服务端 `accepted` 替代设备显示。结果与限制见[专项记录](../../docs/reviews/2026-10-25-companion-offline-push.md)。
+
+## 首页七天日程与待办
+
+使用 Node 24 运行 `node scripts/acceptance/home-week-preview.mjs`，在输出的独立本机地址通过浏览器验证七天切换、日期/分类筛选、待办保存与完成恢复、详情返回、文本生成弹窗及窄屏。复用当前工作区 Vite；SQLite、附件、cookie、宿主内存密钥隔离，不调用真实提供方或客户端。结束对输出的 PID 发送 SIGTERM，确认 `.local/home-week-acceptance/cleanup.json` 为 `cleaned=true`。预览就绪不代表验收通过，实际记录见 `docs/reviews/2026-10-25-home-week-agenda.md`。

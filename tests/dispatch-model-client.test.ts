@@ -145,7 +145,7 @@ async function seed(
     modelId: 'gpt-loopback',
     legacyModelIds: [],
     upstreamModelId: 'gpt-loopback-upstream',
-    name: { zh: 'Loopback' },
+    name: 'Loopback',
     protocol: 'openai.chat'
   });
 }
@@ -502,7 +502,7 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
       modelId: 'gpt-loopback',
       legacyModelIds: [],
       upstreamModelId: 'personal-upstream',
-      name: { zh: 'Personal' },
+      name: 'Personal',
       protocol: 'openai.chat'
     });
     const sealed = await sealCurrentDigest(store, model.id);

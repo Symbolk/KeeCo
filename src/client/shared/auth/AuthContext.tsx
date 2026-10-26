@@ -5,6 +5,7 @@ import { authApi } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import {
   clearSessionHint,
+  announceSessionActivation,
   getSessionFlag,
   markSessionAbsent,
   markSessionPresent,
@@ -125,11 +126,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // and with the /me probe result. A 401 from /me means no valid session.
   useEffect(
     () =>
-      onSessionChange(() => {
+      onSessionChange((peer) => {
         const hasSession = getSessionFlag();
         setSessionFlag(hasSession);
-        if (!hasSession) {
+        if (peer && hasSession) {
+          qc.removeQueries();
           qc.setQueryData(queryKeys.auth.me, null);
+          void qc.invalidateQueries({ queryKey: queryKeys.auth.me });
+        } else if (!hasSession) {
+          qc.removeQueries();
+          qc.setQueryData(queryKeys.auth.me, null);
+        } else if (!qc.getQueryData(queryKeys.auth.me)) {
+          void qc.invalidateQueries({ queryKey: queryKeys.auth.me });
         }
       }),
     [qc]
@@ -195,6 +203,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const existingUser = await refreshUser();
         if (!existingUser || (tenantId && existingUser.tenantId !== tenantId)) throw error;
         markSessionPresent();
+        announceSessionActivation();
         setSessionFlag(true);
         return {
           activeSurface: surface,
@@ -205,6 +214,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       markSessionPresent();
       setSessionFlag(true);
       await confirmActivatedSession(refreshUser);
+      announceSessionActivation();
       return result;
     },
     [refreshUser]
@@ -216,6 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       markSessionPresent();
       setSessionFlag(true);
       await confirmActivatedSession(refreshUser);
+      announceSessionActivation();
     },
     [refreshUser]
   );

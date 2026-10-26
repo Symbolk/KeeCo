@@ -66,11 +66,20 @@ export interface TrustedHostSink {
 /** A named entry handler: receives the validated payload, resolves a result. */
 export type TrustedEntryHandler = (payload: unknown) => Promise<unknown>;
 
+export interface TrustedResultTransport {
+  begin(entry: string, payload: unknown, callId: string): Promise<void>;
+  prepare(callId: string, result: unknown): Promise<unknown>;
+  releaseCall(callId: string): void;
+  finishCall(callId: string): void;
+  invalidate(): void;
+}
+
 export interface TrustedEngineHooks {
   /** Runs inside initialize, after payload validation, exactly once. */
   onInitialize(payload: TrustedInitializePayload): Promise<void>;
   /** Revalidate on resume (facility state may have changed while away). */
   onResume(): Promise<void>;
+  onSuspend?(): Promise<void>;
   /** Release resources; must be idempotent (a failed close may be retried). */
   onClose(): Promise<void>;
 }
@@ -169,6 +178,7 @@ export function createTrustedEngineCore(definitions: {
   host: unknown;
   entries: ReadonlyMap<string, TrustedEntryHandler>;
   hooks: TrustedEngineHooks;
+  resultTransport?: TrustedResultTransport;
 }): TrustedEngineInstance {
   const { host, hooks } = definitions;
   if (!isObject(host) || typeof host['settle'] !== 'function') {
@@ -300,6 +310,7 @@ export function createTrustedEngineCore(definitions: {
       // Correlation survives until the delivery actually finished — removed
       // in `finally` so no path leaves a settled call pending forever.
       pending.delete(callId);
+      definitions.resultTransport?.finishCall(callId);
     });
   };
 
@@ -404,7 +415,21 @@ export function createTrustedEngineCore(definitions: {
       // pending slot — no leaked pending entry, no unhandled rejection.
       let handlerResult: Promise<unknown>;
       try {
-        handlerResult = Promise.resolve(handler(payload));
+        handlerResult = definitions.resultTransport
+          ? (async () => {
+              await definitions.resultTransport!.begin(entry, payload, callId);
+              if (call.cancelled) {
+                definitions.resultTransport!.releaseCall(callId);
+                throw new TrustedEntryFailure('trusted_cancelled', 'the trusted call was locally cancelled');
+              }
+              const result = await handler(payload);
+              if (call.cancelled) {
+                definitions.resultTransport!.releaseCall(callId);
+                return null;
+              }
+              return definitions.resultTransport!.prepare(callId, result ?? null);
+            })()
+          : Promise.resolve(handler(payload));
       } catch {
         call.done = settleThrough(call, callId, () =>
           failure(callId, 'trusted_entry_failed', 'the trusted entry failed')
@@ -415,6 +440,7 @@ export function createTrustedEngineCore(definitions: {
         (result) => {
           if (call.settled) return undefined;
           if (call.cancelled) {
+            definitions.resultTransport?.releaseCall(callId);
             // Local fact: delivery suppression; committed work, if any,
             // stands and is NEVER claimed undone.
             return settleThrough(call, callId, () =>
@@ -443,9 +469,12 @@ export function createTrustedEngineCore(definitions: {
               )
             );
           }
-          return settleThrough(call, callId, () => envelope);
+          return settleThrough(call, callId, () => envelope).then(() => {
+            if (sinkFailures.get(callId)) definitions.resultTransport?.releaseCall(callId);
+          });
         },
         (error: unknown) => {
+          definitions.resultTransport?.releaseCall(callId);
           if (call.settled) return undefined;
           if (call.cancelled) {
             // Cancellation suppresses a late REJECTION exactly as it
@@ -466,7 +495,10 @@ export function createTrustedEngineCore(definitions: {
             error.detail.length > 0 &&
             error.detail.length <= 256
           ) {
-            return settleThrough(call, callId, () => failure(callId, error.code, error.detail));
+            const detail = error.detail.startsWith('result_transfer_')
+              ? `${entry}: ${error.detail}`.slice(0, 256)
+              : error.detail;
+            return settleThrough(call, callId, () => failure(callId, error.code, detail));
           }
           return settleThrough(call, callId, () =>
             failure(callId, 'trusted_entry_failed', 'the trusted entry failed')
@@ -477,6 +509,8 @@ export function createTrustedEngineCore(definitions: {
     },
 
     cancel(callId: string): TrustedCallFact | 'unknown' {
+      // A completed descriptor still owns a bounded snapshot until consumed.
+      definitions.resultTransport?.releaseCall(callId);
       const call = pending.get(callId);
       if (call === undefined) {
         // Terminal history (bounded), or honestly unknown.
@@ -504,11 +538,15 @@ export function createTrustedEngineCore(definitions: {
         throw new TrustedEngineCoreError('trusted_state_invalid', 'engine is closed');
       }
       admission = 'suspended';
+      // Cached reads cannot depend on page-issued release after admission
+      // closes; retire them before waiting for queued read calls to drain.
+      definitions.resultTransport?.invalidate();
       const gated = barrier();
       return serialized(async () => {
         // Resume is serialized behind this awaited barrier, so admission
         // cannot reopen while the gated calls are still draining.
         await gated;
+        await hooks.onSuspend?.();
       });
     },
 
@@ -540,6 +578,7 @@ export function createTrustedEngineCore(definitions: {
         admission = 'closed';
       }
       closeSucceeded = false;
+      definitions.resultTransport?.invalidate();
       const gated = barrier();
       const attempt = serialized(async () => {
         try {

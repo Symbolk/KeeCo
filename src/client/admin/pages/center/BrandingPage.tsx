@@ -271,7 +271,7 @@ export default function BrandingPage() {
                     }
                   ]}
                   fieldProps={{
-                    placeholder: '#7C3AED',
+                    placeholder: '#3264D6',
                     prefix: (
                       <span
                         aria-hidden="true"

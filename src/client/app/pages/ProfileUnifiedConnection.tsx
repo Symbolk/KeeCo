@@ -8,6 +8,8 @@ import { Cloud, Copy, Link2 } from 'lucide-react';
 import './ProfileConnectionsSection.css';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { DeviceSessionGrants } from './DeviceSessionGrants';
 
 export {
   useAccountConnection,
@@ -23,12 +25,14 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const query = useAccountConnection();
+  const native = hasMobileNativeCarrier();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [revokeId, setRevokeId] = useState<string | null>(null);
+  const [sessionDevice, setSessionDevice] = useState<{ id: string; name: string } | null>(null);
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -47,6 +51,7 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
       client.invalidateQueries({
         predicate: (query) =>
           query.queryKey.includes('default-model') ||
+          query.queryKey[0] === 'peer-session-navigation' ||
           (query.queryKey[0] === 'self' && query.queryKey[1] === 'models') ||
           // First-use readiness: a just-authorized (or revoked) enterprise
           // connection changes the authorized execution catalog AND the
@@ -90,11 +95,6 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
                 ? connection.name || interfaceCopy('KeeCo 本地设备')
                 : interfaceCopy('KeeCo 统一账号')}
             </strong>
-            <small>
-              {cloud
-                ? interfaceCopy('已授权的本地应用')
-                : interfaceCopy('此设备可使用以下企业资源')}
-            </small>
           </div>
           <span
             className="connection-source-status"
@@ -118,19 +118,22 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
         </div>
       )}
       {!cloud && <ConnectedEnterpriseCards connection={connection} />}
-      {!compact && (
+      {(!compact || native) && (
         <div className="account-connection-footer">
-          <p role="status">
-            {connection.state === 'revoked'
-              ? interfaceCopy('设备授权已撤销，本地使用不受影响')
-              : connection.state === 'revocation_pending'
-                ? interfaceCopy('本机访问已停止，等待云端确认撤销')
-                : connection.state === 'connecting'
-                  ? interfaceCopy('连接尚未完成，请撤销后重新授权')
-                  : connection.availability !== 'available'
-                    ? interfaceCopy('暂时无法核验远端授权，请检查网络或在 Web 查看设备状态')
-                    : interfaceCopy('个人资料与聊天记录保存在本机')}
-          </p>
+          {cloud && connection.state === 'connected' && <Button type="text" onClick={() => setSessionDevice({ id: connection.deviceId!, name: connection.name || interfaceCopy('KeeCo 本地设备') })}>{interfaceCopy('会话授权')}</Button>}
+          {(connection.state !== 'connected' || connection.availability !== 'available') && (
+            <p role="status">
+              {connection.state === 'revoked'
+                ? interfaceCopy('设备授权已撤销，本地使用不受影响')
+                : connection.state === 'revocation_pending'
+                  ? interfaceCopy('本机访问已停止，等待云端确认撤销')
+                  : connection.state === 'connecting'
+                    ? interfaceCopy('连接尚未完成，请撤销后重新授权')
+                    : connection.availability !== 'available'
+                      ? interfaceCopy('暂时无法核验远端授权，请检查网络或在 Web 查看设备状态')
+                      : interfaceCopy('个人资料与聊天记录保存在本机')}
+            </p>
+          )}
           {connection.state !== 'revoked' && (
             <Button
               type="text"
@@ -146,7 +149,7 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
           )}
         </div>
       )}
-      {!compact && (
+      {(!compact || native) && (
         <details className="account-connection-details">
           <summary>{cloud ? interfaceCopy('设备详情') : interfaceCopy('连接详情')}</summary>
           <div className="account-connection-facts">
@@ -180,14 +183,16 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
   return (
     <section className="account-connection" aria-label={interfaceCopy('统一账号连接')}>
       <header className="account-connection-heading">
-        <h3>
-          {cloud
-            ? interfaceCopy('授权本地设备')
-            : compact
-              ? interfaceCopy('企业连接')
-              : interfaceCopy('连接的账号')}
-        </h3>
-        {compact && current.length > 0 && (
+        {!compact && (
+          <h3>
+            {cloud
+              ? interfaceCopy('授权本地设备')
+              : compact
+                ? interfaceCopy('企业连接')
+                : interfaceCopy('连接的账号')}
+          </h3>
+        )}
+        {compact && !native && current.length > 0 && (
           <Link className="profile-link" to="/profile/connections">
             {interfaceCopy('管理连接')}
           </Link>
@@ -211,17 +216,6 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
             </Button>
           ))}
       </header>
-      {(cloud || current.length === 0) && (
-        <p className="account-connection-intro">
-          {cloud
-            ? interfaceCopy(
-                '本地应用通过你的 Web 授权使用同一账号。企业资源仍按成员授权校验，设备不会获得管理权限。'
-              )
-            : interfaceCopy(
-                '连接后可使用账号获授权的企业资源。本机资料、会话、历史额度和用量保留原样，不自动上传或迁移。'
-              )}
-        </p>
-      )}
       {error && <Alert type="error" title={error} />}
       {notice && <Alert type="success" title={notice} />}
       {current.map(renderConnection)}
@@ -275,6 +269,7 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
           void refresh();
         }}
       />
+      {cloud && <DeviceSessionGrants device={sessionDevice} onClose={() => setSessionDevice(null)} />}
     </section>
   );
 }

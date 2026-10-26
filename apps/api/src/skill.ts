@@ -1,4 +1,5 @@
 import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
+import { refreshOfficeSkillCatalog } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-platform';
 import {
@@ -161,7 +162,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       await options.prepareCatalog?.(actor.tenantId);
       if (!(await authorize(actor, READ)))
         return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
-      const skills = await requireService().listSkills(actor.tenantId);
+      let skills = await requireService().listSkills(actor.tenantId);
+      await refreshOfficeSkillCatalog(requireService(), actor.tenantId, skills);
+      skills = await requireService().listSkills(actor.tenantId);
       const data = await Promise.all(
         skills.map(async (skill) => {
           if (
@@ -296,6 +299,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
                   packageKey: revision.packageKey,
                   packageDigest: revision.digest,
                   componentId: component.id,
+                  ...assetLocalization(component.descriptor['display'] ?? {}),
                   name: component.name,
                   description,
                   version: revision.originalVersion,

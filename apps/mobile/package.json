@@ -7,6 +7,7 @@
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/agent-protocol": "0.1.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/connections": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
     "@keeco/harness": "0.1.0",
     "@keeco/identity": "0.1.0",
@@ -19,7 +20,10 @@
     "@capacitor/core": "8.5.3",
     "@capacitor/android": "8.5.3",
     "@capacitor/ios": "8.5.3",
-    "core-js": "3.50.0"
+    "core-js": "3.50.0",
+    "@keeco/asr": "0.1.0",
+    "@keeco/artifacts": "0.1.0",
+    "@keeco/document": "0.1.0"
   },
   "devDependencies": {
     "@capacitor/cli": "8.5.3",

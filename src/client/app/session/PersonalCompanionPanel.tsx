@@ -1,6 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { personalCompanionApi } from './personalCompanionApi';
 import './personalCompanion.css';
 
@@ -40,15 +41,22 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
       document.removeEventListener('visibilitychange', visible);
     };
   }, [sessionId, reload]);
-  if (!error) return null;
   return (
-    <section className="personal-companion-panel" aria-label={interfaceCopy('交心')}>
-      <p role="alert">
-        {error}{' '}
-        <ControlButton className="sess-text-button" onClick={() => setReload((value) => value + 1)}>
-          {interfaceCopy('重试')}
-        </ControlButton>
-      </p>
+    <section className="personal-companion-panel" aria-label={interfaceCopy('知伴')}>
+      <Link className="sess-text-button" to="/settings/companion">
+        {interfaceCopy('分身设置')}
+      </Link>
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          <ControlButton
+            className="sess-text-button"
+            onClick={() => setReload((value) => value + 1)}
+          >
+            {interfaceCopy('重试')}
+          </ControlButton>
+        </p>
+      )}
     </section>
   );
 }

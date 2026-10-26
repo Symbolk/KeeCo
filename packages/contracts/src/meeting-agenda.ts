@@ -1,5 +1,12 @@
+/** Current product scope. Older provider values below only describe persisted records. */
+export const supportedAgendaProviders = ['feishu', 'tencent-meeting'] as const;
+export type SupportedAgendaProvider = (typeof supportedAgendaProviders)[number];
+export function isSupportedAgendaProvider(value: string): value is SupportedAgendaProvider {
+  return supportedAgendaProviders.some((provider) => provider === value);
+}
 /** Provider IDs are external protocol names, never KeeCo entity identities. */
 export const agendaProviders = [
+  'keeco',
   'feishu',
   'tencent-meeting',
   'wecom',
@@ -10,7 +17,8 @@ export const agendaProviders = [
 ] as const;
 export type AgendaProvider = (typeof agendaProviders)[number];
 export const agendaProviderLabels: Record<AgendaProvider, string> = {
-  feishu: '飞书',
+  keeco: 'KeeCo 日程',
+  feishu: '飞书会议',
   'tencent-meeting': '腾讯会议',
   wecom: '企业微信',
   dingtalk: '钉钉',
@@ -41,6 +49,8 @@ export interface AgendaEvent {
   startsAt: string | null;
   endsAt: string | null;
   joinUrl: string | null;
+  /** Provider meeting number for native handoff; not a KeeCo entity ID. */
+  meetingCode?: string;
   status: 'scheduled' | 'cancelled';
   evidence: AgendaEvidenceKind;
   allDay?: boolean;
@@ -68,7 +78,18 @@ export interface AgendaCapabilities {
   dingtalkCalendar?: boolean;
   wecomCalendar?: boolean;
   tencentMeetingCalendar?: boolean;
+  tencentMeetingCli?: boolean;
+  textParsing?: boolean;
   nativeReminders?: 'unavailable' | 'ready' | 'failed';
+}
+
+/** A reviewable draft has no entity identity and does not create a meeting session. */
+export interface AgendaTextDraft {
+  provider: SupportedAgendaProvider | null;
+  title: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  joinUrl: string | null;
 }
 export interface AgendaSnapshot {
   sources: AgendaSource[];

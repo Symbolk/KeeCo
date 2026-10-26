@@ -1,0 +1,47 @@
+.workspace-account-menu {
+  display: grid;
+  min-width: 220px;
+  gap: 4px;
+  padding: 4px;
+}
+.workspace-account-menu > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: flex-start;
+  min-height: 42px;
+  padding: 8px 12px;
+  color: var(--app-text);
+  text-decoration: none;
+  border: 0;
+  background: transparent;
+}
+.workspace-account-menu > :is(a, button):hover {
+  background: var(--app-surface-soft);
+}
+.workspace-account-menu > :is(a, button):focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
+}
+.workspace-account-menu > .workspace-account-identity {
+  padding-block: 12px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--app-border-soft);
+}
+.workspace-account-trigger {
+  position: relative;
+}
+.workspace-account-unread-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--app-primary);
+}
+.workspace-account-unread-label {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--app-primary);
+}

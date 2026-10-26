@@ -33,7 +33,7 @@ import {
  * round-trip verbatim so the editor can optimistic-lock.
  *
  * Deliberately out of scope (legacy endpoints not yet served):
- * the build surface (construction-runs, image-inspection, oci-studio).
+ * the build surface (construction-runs).
  * Those arrive with the workflow build batch.
  */
 
@@ -230,6 +230,7 @@ function toReleaseView(
     revisionDigest: release.revisionDigest,
     channel: release.channel,
     releaseNotes: release.releaseNotes,
+    i18n: release.i18n,
     rolloutConstraints: release.rolloutConstraints,
     createdBy: release.createdBy,
     createdAt: release.createdAt.toISOString(),
@@ -391,6 +392,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const who = await resolveActor(request);
     const body = (request.body ?? {}) as {
       name?: import('@keeco/contracts').AssetText;
+      i18n?: import('@keeco/contracts').AssetI18n;
       spec?: unknown;
       idempotencyKey?: string;
     };
@@ -398,6 +400,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
       const { workflow, replayed } = await service.createWorkflow({
         tenantId: who.tenantId,
         name: body.name ?? '',
+        ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
         actor: who.userId,
         ...(body.spec !== undefined ? { spec: body.spec } : {}),
         ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {})
@@ -414,6 +417,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const who = await resolveActor(request);
     const body = (request.body ?? {}) as {
       name?: import('@keeco/contracts').AssetText;
+      i18n?: import('@keeco/contracts').AssetI18n;
       source?: unknown;
     };
     try {
@@ -737,7 +741,8 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const body = (request.body ?? {}) as {
       revisionId?: string;
       channel?: 'stable' | 'beta' | 'canary';
-      releaseNotes?: import('@keeco/contracts').AssetText;
+      releaseNotes?: string;
+      i18n?: import('@keeco/contracts').AssetI18n | undefined;
       rolloutConstraints?: string[];
       environmentId?: string;
       executionMode?: 'auto' | 'sandbox' | 'platform' | 'external';
@@ -761,6 +766,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
         channel: body.channel,
         environmentId: body.environmentId,
         actor: who.userId,
+        ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
         ...(body.releaseNotes !== undefined ? { releaseNotes: body.releaseNotes } : {}),
         ...(body.rolloutConstraints !== undefined
           ? { rolloutConstraints: body.rolloutConstraints }

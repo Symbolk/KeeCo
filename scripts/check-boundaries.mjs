@@ -66,6 +66,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { hasServiceEnvironmentAccess } from './lib/environment-boundary.mjs';
 import {
   extractModuleReferences,
   isSourceFileName,
@@ -97,34 +98,6 @@ export const KNOWN_VIOLATIONS = [
     owner: 'runtime-kernel',
     reason:
       'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'
-  },
-  // ---- Office editor UI (doc-office engagement) in the migrated frontend ----
-  // The legacy frontend is delivered as-is: `src/client` may not be redesigned or
-  // have its components adjusted by this repo's runtime work, so these imports
-  // cannot be removed here without changing frozen product code. The office
-  // editor UI is the doc-office engagement's own file set; its use of the
-  // vendored Cordis kernel is recorded per file (never as a rule-level
-  // exemption) so any NEW browser-unsafe import still fails the gate.
-  {
-    match:
-      'src/client/shared/agent/officeUI/bundled.ts:1: client-browser: browser runtime closure must stay browser-safe: import "@keeco/cordis"',
-    owner: 'doc-office',
-    reason:
-      'frozen frontend office editor plugin composes the vendored Cordis kernel; recorded as pre-existing baseline, not fixed by this repo'
-  },
-  {
-    match:
-      'src/client/shared/agent/officeUI/registry.ts:1: client-browser: browser runtime closure must stay browser-safe: import "@keeco/cordis"',
-    owner: 'doc-office',
-    reason:
-      'same office editor registry: frozen frontend source; Cordis kernel import pre-exists in the doc-office file set'
-  },
-  {
-    match:
-      'src/client/package.json:0: manifest-closure: frontend must not depend on backend workspace package @keeco/cordis',
-    owner: 'doc-office',
-    reason:
-      'frozen frontend manifest predates the client-browser rule; dependency exists only to serve the office editor plugin above'
   }
 ];
 
@@ -148,6 +121,8 @@ const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
 // allowance to that reviewed identity and root export, not arbitrary aliases
 // or the unreviewed subpaths shipped in the same package.
 const CONTRACTS_BROWSER_ALIASES = new Map([['zod-a2ui', 'npm:zod@3.25.76']]);
+// Portable SHA-256: reviewed pure JS implementation, pinned identity and entry.
+const CONTRACTS_HASH_IDENTITY = '2.4.0';
 const CLIENT_BROWSER_PREFIXES = [
   'src/client/app/',
   'src/client/admin/',
@@ -172,12 +147,47 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     const manifest = JSON.parse(
       await readFile(resolve(rootDir, contractsWorkspace.directory, 'package.json'), 'utf8')
     );
+    if (manifest.dependencies?.['@noble/hashes'] === CONTRACTS_HASH_IDENTITY)
+      contractsBrowserDependencies.add('@noble/hashes');
     for (const [alias, reviewedIdentity] of CONTRACTS_BROWSER_ALIASES)
       if (manifest.dependencies?.[alias] === reviewedIdentity)
         contractsBrowserDependencies.add(alias);
   }
   const aliasConfigs = await readTsconfigAliases(rootDir);
   const allFiles = await walkFiles(rootDir);
+  // Explicit browser exports define ownership, not exemptions. Every declared
+  // entry is checked even if no current screen imports it; its closure is checked too.
+  const browserEntries = [];
+  for (const meta of workspaceByPackage.values()) {
+    for (const [key, entry] of Object.entries(meta.exports ?? {})) {
+      if (!entry?.browser || key.includes('*')) continue;
+      const resolved = resolveSpecifier(
+        meta.name + (key === '.' ? '' : key.slice(1)),
+        resolve(rootDir, 'package.json'),
+        rootDir,
+        workspaceByPackage
+      );
+      if (!resolved?.browserTarget) {
+        push(
+          `${meta.directory}/package.json`,
+          0,
+          'client-browser',
+          `invalid browser source export ${key}`
+        );
+        continue;
+      }
+      browserEntries.push(resolved.browserTarget);
+    }
+  }
+  const browserOwned = (file) =>
+    browserEntries.some(
+      (entry) =>
+        file === entry ||
+        (/\/index\.[cm]?[jt]sx?$/.test(entry) && file.startsWith(dirname(entry) + '/'))
+    );
+  const clientAliasConfigs = aliasConfigs.filter(
+    (config) => relPath(rootDir, config.directory) === 'src/client'
+  );
 
   for (const file of allFiles) {
     const rel = relPath(rootDir, file);
@@ -244,7 +254,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     }
     if (/^(?:apps|packages)\//.test(rel)) {
       const source = await readFile(file, 'utf8');
-      if (/process\.env\b|import\.meta\.env\b/.test(source))
+      if (hasServiceEnvironmentAccess(parseSource(file, source)))
         push(rel, 0, 'yaml-config', 'services read YAML configuration, not environment variables');
     }
   }
@@ -268,7 +278,22 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     const edges = [];
     for (const ref of extractModuleReferences(sf)) {
       const resolved = ref.specifier
-        ? resolveSpecifier(ref.specifier, file, rootDir, workspaceByPackage, aliasConfigs)
+        ? resolveSpecifier(
+            ref.specifier,
+            file,
+            rootDir,
+            workspaceByPackage,
+            browserOwned(file)
+              ? [
+                  ...aliasConfigs,
+                  ...clientAliasConfigs.map((config) => ({
+                    ...config,
+                    directory: rootDir,
+                    baseUrl: resolve(config.directory, config.baseUrl)
+                  }))
+                ]
+              : aliasConfigs
+          )
         : null;
       edges.push({ ref, resolved });
       // P10 kernel identity: the DSH application runtime packages are gone
@@ -294,15 +319,17 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   // ---- closures ----------------------------------------------------------------
   // BFS over runtime file edges (type-only imports are erased and do not count
   // as runtime reachability, though direct rules still flag them).
-  function closure(roots, includeTypes = false) {
+  function closure(roots, includeTypes = false, browser = false) {
     const predecessor = new Map();
     const visited = new Set(roots);
     const queue = [...roots];
     while (queue.length) {
       const file = queue.shift();
       for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
-        if (!resolved || resolved.type !== 'file' || (!includeTypes && ref.typeOnly)) continue;
-        const target = resolved.target;
+        if (!resolved || (!includeTypes && ref.typeOnly)) continue;
+        const target =
+          resolved.type === 'file' ? resolved.target : browser ? resolved.browserTarget : null;
+        if (!target) continue;
         if (visited.has(target)) continue;
         visited.add(target);
         predecessor.set(target, { from: file, ref });
@@ -327,7 +354,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   );
   const contractsClosure = closure(contractsRoots);
   const clientRoots = graphFiles.filter((file) => isClientProductionRoot(relOf.get(file) ?? ''));
-  const clientClosure = closure(clientRoots);
+  const clientClosure = closure([...clientRoots, ...browserEntries], false, true);
 
   // Shared contracts and each replaceable component must not acquire the
   // execution engine through either runtime code or type-only helper imports.
@@ -376,9 +403,29 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       inClientClosure || (inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel));
     if (clientChecked) {
       const sf = sourcesByFile.get(file);
+      const zodBindings = new Set(
+        sf.statements.flatMap((node) =>
+          ts.isImportDeclaration(node) &&
+          node.moduleSpecifier.text === 'zod' &&
+          node.importClause?.namedBindings &&
+          ts.isNamedImports(node.importClause.namedBindings)
+            ? node.importClause.namedBindings.elements
+                .filter((item) => (item.propertyName ?? item.name).text === 'z')
+                .map((item) => item.name.text)
+            : []
+        )
+      );
       const uuidGenerator = /^(?:randomUUID(?:v7)?|(?:generate|create)UUID|uuidv[1-8])$/i;
       const visit = (node) => {
-        const namedGenerator = ts.isIdentifier(node) && uuidGenerator.test(node.text);
+        const zodValidator =
+          node.parent &&
+          ts.isPropertyAccessExpression(node.parent) &&
+          node.parent.name === node &&
+          ts.isIdentifier(node.parent.expression) &&
+          zodBindings.has(node.parent.expression.text) &&
+          /^uuidv[1-8]$/i.test(node.text);
+        const namedGenerator =
+          ts.isIdentifier(node) && uuidGenerator.test(node.text) && !zodValidator;
         const computedGenerator =
           (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
           uuidGenerator.test(node.text) &&
@@ -510,7 +557,8 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
           (resolved?.type === 'workspace' && resolved.name !== '@keeco/contracts') ||
           (resolved?.type === 'external' &&
             (!contractsBrowserDependencies.has(resolved.name) ||
-              (CONTRACTS_BROWSER_ALIASES.has(resolved.name) && spec !== resolved.name)));
+              (CONTRACTS_BROWSER_ALIASES.has(resolved.name) && spec !== resolved.name) ||
+              (resolved.name === '@noble/hashes' && spec !== '@noble/hashes/sha2.js')));
         if (spec && forbiddenExternal)
           push(
             rel,
@@ -572,13 +620,16 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         );
       if (
         rel === 'apps/api/src/host-key-provider.ts' &&
-        (resolved?.type === 'workspace' || resolved?.type === 'external')
+        ((resolved?.type === 'workspace' && resolved.name !== '@keeco/contracts') ||
+          resolved?.type === 'external' ||
+          ((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
+            !relPath(rootDir, resolved.target).startsWith('packages/contracts/')))
       )
         push(
           rel,
           ref.line,
           'host-key-provider',
-          `the host key provider must stay self-contained (Node builtins only); "${spec}" would pull Electron, Cordis or desktop code into the API`
+          `the host key provider may use only Node builtins and shared contracts; "${spec}" would pull Electron, Cordis or desktop code into the API`
         );
 
       // Restricted-device / mobile hosts (design E): both are thin adapters,
@@ -631,7 +682,9 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         if (resolved?.type === 'file' || resolved?.type === 'unresolved-relative') {
           const targetRel = relPath(rootDir, resolved.target);
           const escaped =
-            !targetRel.startsWith('src/client/') && !targetRel.startsWith('packages/contracts/');
+            !targetRel.startsWith('src/client/') &&
+            !targetRel.startsWith('packages/contracts/') &&
+            !browserOwned(resolved.target);
           if (escaped)
             push(
               rel,
@@ -643,6 +696,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         const backendWorkspace =
           resolved?.type === 'workspace' &&
           !CLIENT_ALLOWED_WORKSPACE.has(resolved.name) &&
+          !resolved.browserTarget &&
           (resolved.directory.startsWith('packages/') || resolved.directory.startsWith('apps/'));
         const forbiddenVendor =
           resolved?.type === 'workspace' &&
@@ -657,6 +711,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
           resolved?.name === '@deepseek-ai/cordis' ||
           resolved?.name === 'pg' ||
           resolved?.name === 'typescript' ||
+          (resolved?.type === 'external' && CLOUD_OR_SHELL_SDK.test(spec)) ||
           backendWorkspace ||
           forbiddenVendor ||
           forbiddenExternalKeeCo
@@ -721,7 +776,13 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       if (
         /^@keeco\//.test(dep) &&
         !CLIENT_ALLOWED_EXTERNAL.has(dep) &&
-        !CLIENT_ALLOWED_WORKSPACE.has(dep)
+        !CLIENT_ALLOWED_WORKSPACE.has(dep) &&
+        !resolveSpecifier(
+          dep,
+          resolve(rootDir, 'src/client/package.json'),
+          rootDir,
+          workspaceByPackage
+        )?.browserTarget
       )
         push(
           'src/client/package.json',

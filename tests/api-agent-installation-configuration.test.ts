@@ -10,7 +10,6 @@ import {
   AgentLifecycleService,
   InMemoryAgentPlatformStore,
   InstallationConfigurationService,
-  baselinePackageManifestYaml,
   decodePackageManifest,
   newCandidateArtifactBinding,
   type ArtifactRevision
@@ -334,3 +333,5 @@ describePg('installation configuration wiring (PostgreSQL buildApp)', () => {
     expect(upsertUnauthenticated.statusCode).toBe(401);
   });
 });
+
+import { baselinePackageManifestYaml } from './fixtures/legacy-package-manifests.js';

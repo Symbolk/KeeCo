@@ -1,4 +1,5 @@
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
+const isDeepStrictEqual = (left: unknown, right: unknown): boolean => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import {
   assertHistoryAdoption,
   sessionContextTranscript,
@@ -46,11 +47,15 @@ export function nativeCurrentRunContext(
             ...(run.input.sessionContext ? { sessionId: run.input.sessionContext.sessionId } : {}),
             ...(run.input.context ? { reference: run.input.context } : {})
           }),
-          media: sessionContextTranscript(
+          media: [
+            ...(run.input.materialParts?.length
+              ? [{ role: 'user' as const, content: 'Authorized task materials', contentParts: run.input.materialParts }]
+              : []),
+            ...sessionContextTranscript(
             run.input.sessionContext?.sections.filter((section) =>
               section.contentParts?.some((part) => part.type !== 'text' || part.source)
             ) ?? []
-          ),
+          )],
           modelCatalogId: run.binding.model?.modelCatalogId ?? null,
           principal: (run.input.principal ?? null) as ExecutionPrincipal | null
         };

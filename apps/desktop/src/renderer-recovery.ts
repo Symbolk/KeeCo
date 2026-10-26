@@ -4,6 +4,57 @@ export type RendererRecoveryAction =
 
 export const RENDERER_RECOVERY_RESET_MS = 60_000;
 export const RENDERER_RESTART_COOLDOWN_MS = 5 * 60_000;
+export const RENDERER_EXIT_CONFIRM_MS = 1_000;
+
+export interface RendererExitSnapshot {
+  currentWindow: boolean;
+  destroyed: boolean;
+  quitting: boolean;
+  navigation: number;
+  loading: boolean;
+  processId: number;
+}
+
+/** A clean exit is ambiguous during navigation. Confirm absence after teardown;
+ * return the same guard for the eventual reload/restart, which may be delayed. */
+export function confirmMissingRenderer(
+  snapshot: () => RendererExitSnapshot,
+  confirmed: (stillMissing: () => boolean) => void
+): () => void {
+  let initial: RendererExitSnapshot;
+  try {
+    initial = snapshot();
+  } catch {
+    return () => {};
+  }
+  if (!initial.currentWindow || initial.destroyed || initial.quitting) return () => {};
+  const navigation = initial.navigation;
+  let canceled = false;
+  const stillMissing = () => {
+    if (canceled) return false;
+    try {
+      const current = snapshot();
+      return (
+        current.currentWindow &&
+        !current.destroyed &&
+        !current.quitting &&
+        current.navigation === navigation &&
+        !current.loading &&
+        current.processId === 0
+      );
+    } catch {
+      // Window teardown can invalidate webContents between property reads.
+      return false;
+    }
+  };
+  const timer = setTimeout(() => {
+    if (stillMissing()) confirmed(stillMissing);
+  }, RENDERER_EXIT_CONFIRM_MS);
+  return () => {
+    canceled = true;
+    clearTimeout(timer);
+  };
+}
 
 export class RendererRecoveryPolicy {
   private failures = 0;

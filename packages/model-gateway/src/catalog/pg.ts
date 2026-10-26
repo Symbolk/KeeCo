@@ -17,7 +17,7 @@ import type { ListPage, ModelCatalogStore, ModelPatch, ProviderPatch, RoutePatch
 const PROVIDER_COLUMNS =
   'id, tenant_id, provider_key, name, base_url, credential_ref, rpm_limit, tpm_limit, spend_limit_micros, status, owner_user_id, created_at, updated_at';
 const MODEL_COLUMNS =
-  'id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids, upstream_model_id, upstream_model_name, base_model_name, name, model_vendor, model_types, model_features, protocol_capabilities, web_search_enabled, context_length, max_output_tokens, model_source, pricing, status, description, created_at, updated_at';
+  'id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids, upstream_model_id, upstream_model_name, base_model_name, name, model_vendor, model_types, model_features, protocol_capabilities, web_search_enabled, context_length, max_output_tokens, model_source, pricing, status, description, i18n, created_at, updated_at';
 const ROUTE_COLUMNS =
   'id, tenant_id, model_catalog_id, provider_id, upstream_model_id, priority, weight, compliance_tags, protocol_capabilities, protocol, status, route_kind, created_at, updated_at';
 
@@ -176,8 +176,8 @@ export class PgModelCatalogStore implements ModelCatalogStore {
         `INSERT INTO models (id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids,
             upstream_model_id, upstream_model_name, base_model_name, name, model_vendor,
             model_types, model_features, protocol_capabilities, web_search_enabled, context_length,
-            max_output_tokens, model_source, pricing, status, description, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb, now(), now())
+            max_output_tokens, model_source, pricing, status, description, i18n, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22::jsonb, now(), now())
          RETURNING ${MODEL_COLUMNS}`,
         [
           input.id,
@@ -189,7 +189,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
           input.upstreamModelId,
           input.upstreamModelName,
           input.baseModelName,
-          JSON.stringify(assetLocalization(input).name ?? {}),
+          JSON.stringify(assetLocalization(input).name ?? input.modelId),
           input.modelVendor,
           [...input.modelTypes],
           [...input.modelFeatures],
@@ -204,7 +204,8 @@ export class PgModelCatalogStore implements ModelCatalogStore {
             ? null
             : JSON.stringify(input.pricing),
           input.status,
-          JSON.stringify(assetLocalization(input).description ?? {})
+          JSON.stringify(assetLocalization(input).description ?? ''),
+          JSON.stringify(input.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
         ]
       );
       return { outcome: 'created', model: modelRow(result.rows[0]!) };
@@ -283,8 +284,10 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     if (patch.baseModelName !== undefined) set('base_model_name', patch.baseModelName);
     for (const field of ['name', 'description'] as const) {
       if (patch[field] !== undefined)
-        sets.add(field + '=' + field + ' || $?', JSON.stringify(patch[field]), '::jsonb');
+        sets.add(field + '=$?', JSON.stringify(patch[field]), '::jsonb');
     }
+    if (patch.i18n !== undefined)
+      sets.add('i18n=keeco_merge_asset_i18n(i18n,$?::jsonb)', JSON.stringify(patch.i18n));
     if (patch.modelVendor !== undefined) set('model_vendor', patch.modelVendor);
     if (patch.modelTypes !== undefined) set('model_types', [...patch.modelTypes], '::text[]');
     if (patch.modelFeatures !== undefined)
@@ -635,7 +638,7 @@ function modelRow(row: QueryResultRow): ModelRecord {
     upstreamModelName:
       row['upstream_model_name'] === null ? null : String(row['upstream_model_name']),
     baseModelName: row['base_model_name'] === null ? null : String(row['base_model_name']),
-    ...assetLocalization({ name: row['name'], description: row['description'] }),
+    ...assetLocalization({ name: row['name'], description: row['description'], i18n: row['i18n'] }),
     modelVendor: row['model_vendor'] === null ? null : String(row['model_vendor']),
     modelTypes: (row['model_types'] as string[]) ?? [],
     modelFeatures: (row['model_features'] as string[]) ?? [],

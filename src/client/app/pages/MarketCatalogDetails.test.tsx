@@ -44,6 +44,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => ({
     data: [
       {
         id: 'agent-1',
+        key: 'document-assistant',
         name: '文档助手',
         description: '核对资料并整理文档。',
         subtitle: '',
@@ -105,6 +106,7 @@ describe('market catalog details', () => {
     );
     expect(screen.getByRole('heading', { name: '文档助手' })).toBeTruthy();
     expect(screen.getByText('核对资料并整理文档。')).toBeTruthy();
+    expect(screen.getByText('document-assistant', { selector: '.asset-identifier' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '能力与资源' }));
     expect(screen.getByRole('region', { name: '关联插件' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '查看资料核对' }).getAttribute('href')).toBe(
@@ -156,6 +158,7 @@ describe('market catalog details', () => {
     );
     expect(screen.getByRole('heading', { name: '资料审核' })).toBeTruthy();
     expect(screen.getAllByText('汇总资料后审核。')).toHaveLength(1);
+    expect(screen.getByText('flow-1', { selector: '.asset-identifier' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '流程构成' }));
     expect(screen.getByRole('tabpanel', { name: '流程构成' }).textContent).toContain('1 个');
     expect(screen.getByRole('tabpanel', { name: '流程构成' }).textContent).toContain('大模型调用');

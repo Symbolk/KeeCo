@@ -41,9 +41,14 @@ describe('personal-local composition', () => {
       'keeco-speech',
       'keeco-meeting',
       'keeco-meeting-agenda',
+      'keeco-connector-feishu',
+      'keeco-connector-tencent-meeting',
       'keeco-credentials',
       'keeco-connections',
       'keeco-connector-devices',
+      'keeco-host-network',
+      'keeco-device-discovery',
+      'keeco-peer-connections',
       'keeco-connector-http-request',
       'keeco-connector-github',
       'keeco-connector-gitee',
@@ -99,7 +104,10 @@ describe('personal-local boot composition (real entry)', () => {
     return {
       runtime,
       tenantId: bootstrap.tenantId,
-      cookie: () => ({ host: '127.0.0.1', cookie: `keeco_session=${bootstrap.login.token}` })
+      cookie: () => ({
+        host: '127.0.0.1',
+        cookie: `${config.identity.cookieName}=${bootstrap.login.token}`
+      })
     };
   };
 
@@ -112,6 +120,7 @@ describe('personal-local boot composition (real entry)', () => {
         '  level: silent',
         'identity:',
         '  mode: local-default',
+        '  cookieName: keeco_composition_isolated',
         '  localOrigin: http://127.0.0.1',
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
@@ -125,6 +134,23 @@ describe('personal-local boot composition (real entry)', () => {
     const { runtime, cookie } = await boot();
     expect(runtime.materials).toBeInstanceOf(MaterialTransfer);
     expect(runtime.delegationTarget).toBeUndefined();
+
+    const discovery = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/connectors/devices/discovery/interfaces',
+      headers: { ...cookie(), origin: 'http://127.0.0.1' }
+    });
+    expect(discovery.statusCode).toBe(200);
+    expect(Array.isArray(discovery.json().addresses)).toBe(true);
+
+    const unknownInterface = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/connectors/devices/discovery/scan',
+      headers: { ...cookie(), origin: 'http://127.0.0.1' },
+      payload: { interfaceName: 'keeco-isolated-missing-interface', address: '192.0.2.10' }
+    });
+    expect(unknownInterface.statusCode).toBe(503);
+    expect(unknownInterface.json().error.code).toBe('discovery_interface_unavailable');
 
     const anonymous = await runtime.app.inject({
       headers: { host: '127.0.0.1' },
@@ -272,6 +298,7 @@ describe('personal-local host vault channel (A05 startup protocol wiring)', () =
         '  level: silent',
         'identity:',
         '  mode: local-default',
+        '  cookieName: keeco_composition_isolated',
         '  localOrigin: http://127.0.0.1',
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,

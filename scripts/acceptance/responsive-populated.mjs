@@ -154,10 +154,10 @@ try {
         !route.startsWith('/settings') &&
         !['/market', '/market/plugins', '/profile'].includes(route)
       )
-        await page.waitForFunction(() => document.body.innerText.includes('布局验收'));
+        await page.waitForFunction(() => globalThis.document.body.innerText.includes('布局验收'));
       const capture = async (mode) => {
         const state = await page.evaluate(() => {
-          const root = document.querySelector('.unified-workspace');
+          const root = globalThis.document.querySelector('.unified-workspace');
           const elements = [...root.querySelectorAll('*')];
           const overflow = elements
             .filter(
@@ -165,7 +165,7 @@ try {
                 e.clientWidth > 50 &&
                 e.getBoundingClientRect().height > 0 &&
                 e.scrollWidth > e.clientWidth + 3 &&
-                ['visible', 'clip'].includes(getComputedStyle(e).overflowX)
+                ['visible', 'clip'].includes(globalThis.getComputedStyle(e).overflowX)
             )
             .map((e) => ({
               class: e.className?.toString(),
@@ -187,11 +187,11 @@ try {
             (e) => ({
               width: e.clientWidth,
               height: e.clientHeight,
-              whiteSpace: getComputedStyle(e).whiteSpace
+              whiteSpace: globalThis.getComputedStyle(e).whiteSpace
             })
           );
           return {
-            text: document.body.innerText,
+            text: globalThis.document.body.innerText,
             overflow: overflow.slice(0, 30),
             cards,
             disconnects

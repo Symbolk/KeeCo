@@ -82,7 +82,6 @@ export default function ModuleFeedbackRail({ card }: { card: ModuleFeedbackCard 
     <>
       <section className="core-module-feedback-card app-feedback-card">
         <strong>{card.title}</strong>
-        <span>{card.description}</span>
         <Button
           className="app-soft-button app-feedback-button"
           icon={<Plus size={15} />}

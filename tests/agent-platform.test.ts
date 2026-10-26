@@ -321,7 +321,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
         })
       ).rejects.toMatchObject({ code: 'workflow_not_found' });
       expect((await service.listAgents('tb')).map(({ name }) => name)).toEqual([
-        { zh: 'Bound Bot' }
+        'Bound Bot'
       ]);
 
       // Rebinding to a missing workflow fails without touching draft or identity.
@@ -495,7 +495,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
         actor: 'user-1'
       });
       const reread = await service.getRevision('t1', pinned.id);
-      expect(reread.canonicalSpec.metadata.name).toEqual({ zh: 'Support Bot' });
+      expect(reread.canonicalSpec.metadata.name).toBe('Support Bot');
       expect(reread.createdAt).toEqual(pinned.createdAt);
     });
 

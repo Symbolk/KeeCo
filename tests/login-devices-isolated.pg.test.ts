@@ -129,6 +129,10 @@ const describePg = existsSync('.local/test-database.yaml') ? describe : describe
 describePg('isolated device login and concurrent WebSockets', () => {
   it('recognizes the actual browser instead of counting 79 historical sessions as devices', async () => {
     const { pool, app, cookieName, first, login, connect } = await world();
+    // Plugin lifecycle reads use the same authenticated session as the device page.
+    expect((await app.inject('/api/v1/ui-plugins')).statusCode).toBe(401);
+    const pluginState = await app.inject({ url: '/api/v1/ui-plugins', headers: { cookie: first } });
+    expect(pluginState.statusCode, pluginState.body).toBe(200);
     const original = (await pool.query('SELECT * FROM identity_account_sessions LIMIT 1')).rows[0];
     const client = await pool.connect();
     let oldToken = '';

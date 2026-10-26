@@ -110,8 +110,8 @@ class XfyunRTASRClient implements AsrStreamClient {
   }
 
   /** Legacy SendAudio: base64 PCM as a text frame. */
-  async sendAudio(pcm: Buffer): Promise<void> {
-    await this.write(pcm.toString('base64'));
+  async sendAudio(pcm: Uint8Array): Promise<void> {
+    await this.write(Buffer.from(pcm).toString('base64'));
   }
 
   /** Legacy Finish: {"end":"true"}. */

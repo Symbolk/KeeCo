@@ -14,7 +14,12 @@ export const LOCAL_UNAVAILABLE_FEATURES = [
   'agentCatalog',
   'sessionAuthoring',
   'asr',
-  'loginPresence'
+  'loginPresence',
+  'sessionRecommendations',
+  'knowledge',
+  'matterHistory',
+  'workflowCatalog',
+  'enterpriseDeviceApproval'
 ];
 
 export function registerLocalProductRoutes(

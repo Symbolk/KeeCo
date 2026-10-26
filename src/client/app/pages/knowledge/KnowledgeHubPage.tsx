@@ -1,3 +1,4 @@
+import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { KnowledgeBase } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
@@ -22,7 +23,8 @@ import './KnowledgeHubPage.css';
 
 type Scope = 'self' | 'tenant';
 
-export default function KnowledgeHubPage() {
+function KnowledgeHubPage() {
+  const settings = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message, modal } = AntdApp.useApp();
@@ -32,7 +34,7 @@ export default function KnowledgeHubPage() {
 
   const scope: Scope = searchParams.get('scope') === 'tenant' ? 'tenant' : 'self';
   const [keyword, setKeyword] = useState('');
-  const layout = searchParams.get('layout') === 'list' ? 'list' : 'grid';
+  const layout = settings || searchParams.get('layout') === 'list' ? 'list' : 'grid';
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
 
@@ -120,7 +122,7 @@ export default function KnowledgeHubPage() {
       path={activeBase?.name}
       actions={
         <>
-          {!activeId && (
+          {!activeId && !settings && (
             <ExplorerLayoutSwitch
               value={layout}
               onChange={(value) => {
@@ -225,3 +227,6 @@ export default function KnowledgeHubPage() {
     </ResourceExplorer>
   );
 }
+
+export default withHostFeature(KnowledgeHubPage, 'knowledge');
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';

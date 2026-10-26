@@ -6,6 +6,7 @@ import ModelsPage from './ModelsPage';
 
 const {
   catalogRows,
+  catalogQuery,
   modelSpecRows,
   mutation,
   providerRows,
@@ -15,6 +16,7 @@ const {
   viewport
 } = vi.hoisted(() => ({
   catalogRows: [] as Array<Record<string, unknown>>,
+  catalogQuery: vi.fn(),
   modelSpecRows: [] as Array<Record<string, unknown>>,
   setDefaultMutation: vi.fn(),
   mutation: {
@@ -40,15 +42,18 @@ vi.mock('@keeco/shared/hooks', () => ({
   useCatalog: () => ({ data: [], isLoading: false, error: null }),
   useCatalogDefault: () => ({ data: { modelCatalogId: null } }),
   useSetCatalogDefault: () => ({ mutateAsync: setDefaultMutation, isPending: false }),
-  useCatalogTable: () => ({
-    data: {
-      data: catalogRows,
-      pagination: { current: 1, pageSize: 10, total: catalogRows.length }
-    },
-    isLoading: false,
-    error: null,
-    refetch
-  }),
+  useCatalogTable: (params: unknown) => {
+    catalogQuery(params);
+    return {
+      data: {
+        data: catalogRows,
+        pagination: { current: 1, pageSize: 10, total: catalogRows.length }
+      },
+      isLoading: false,
+      error: null,
+      refetch
+    };
+  },
   useCreateCatalog: () => mutation,
   useCreateGrant: () => mutation,
   useCreateProviderRoute: () => mutation,
@@ -177,6 +182,47 @@ describe('ModelsPage layout', () => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('restores URL filters into the actual catalog query and clears them on reset', async () => {
+    viewport.width = 1440;
+    render(
+      <AntdApp>
+        <MemoryRouter
+          initialEntries={[
+            '/tenant/models?tid=Tenant123456&q=GPT&status=disabled&modelSource=open&page=2&pageSize=20'
+          ]}
+        >
+          <Routes>
+            <Route path="/tenant/models" element={<ModelsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+    await waitFor(() =>
+      expect(catalogQuery).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          search: 'GPT',
+          status: 'disabled',
+          modelSource: 'open',
+          page: 2,
+          pageSize: 20
+        })
+      )
+    );
+    expect(screen.getByDisplayValue('GPT')).toBeTruthy();
+    fireEvent.click(getButton('重置'));
+    await waitFor(() =>
+      expect(catalogQuery).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          search: undefined,
+          status: undefined,
+          modelSource: undefined,
+          page: 1,
+          pageSize: 20
+        })
+      )
+    );
   });
 
   it('sets a library default from the model row without editing user preferences', async () => {
@@ -518,7 +564,20 @@ describe('ModelsPage layout', () => {
     const pricing = {
       'openai.images.generations': { unit: 'image', pricePerUnit: '0.02', reserveTokens: 1024 }
     };
-    catalogRows.push(catalogFixture({ webSearchEnabled: false, inferencePricing: pricing }));
+    catalogRows.push(
+      catalogFixture({
+        name: 'GLM-5',
+        i18n: {
+          defaultLocale: 'zh-CN',
+          translations: {
+            'zh-CN': { name: '中文模型', description: '中文描述' },
+            en: { name: 'Original English model', description: 'English description' }
+          }
+        },
+        webSearchEnabled: false,
+        inferencePricing: pricing
+      })
+    );
     modelSpecRows.push({
       id: 'zai/glm-5',
       vendor: 'zai',
@@ -546,12 +605,32 @@ describe('ModelsPage layout', () => {
       document.querySelector('[id$="_inferencePricing_openai.images.generations_unit"]')
     ).toBeTruthy();
     fireEvent.click(policy);
+    expect(screen.getByLabelText('名称')).toHaveProperty('value', 'GLM-5');
+    expect(screen.getByLabelText('显示名称 · 简体中文')).toHaveProperty('value', '中文模型');
+    expect(screen.getByLabelText('显示名称 · English')).toHaveProperty(
+      'value',
+      'Original English model'
+    );
+    fireEvent.change(screen.getByLabelText('显示名称 · English'), {
+      target: { value: 'English model' }
+    });
     fireEvent.click(getButton('保存', dialog));
     await waitFor(() => expect(updateCatalogMutation.mutateAsync).toHaveBeenCalledOnce());
     expect(updateCatalogMutation.mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'Catalog1234',
-        body: expect.objectContaining({ webSearchEnabled: true, inferencePricing: pricing })
+        body: expect.objectContaining({
+          name: 'GLM-5',
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: {
+              'zh-CN': { name: '中文模型', description: '中文描述' },
+              en: { name: 'English model', description: 'English description' }
+            }
+          },
+          webSearchEnabled: true,
+          inferencePricing: pricing
+        })
       })
     );
   });

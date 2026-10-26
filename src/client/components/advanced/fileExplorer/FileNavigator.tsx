@@ -548,12 +548,13 @@ export function FileNavigator<T extends ExplorerEntry>({
               ? interfaceCopy('将 {{v0}} 移到根目录', { v0: dragSource.current!.entry.name })
               : label
           }
+          aria-label={canDropAtRoot ? interfaceCopy('移到根目录') : undefined}
           data-root-drop={canDropAtRoot ? (rootDropActive ? 'active' : 'available') : undefined}
           onDragOver={rootDragOver}
           onDragLeave={() => setRootDropActive(false)}
           onDrop={rootDrop}
         >
-          {canDropAtRoot ? interfaceCopy('移到根目录') : label}
+          {label}
         </span>
         <div>
           {toolbar}

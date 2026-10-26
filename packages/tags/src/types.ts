@@ -1,4 +1,4 @@
-import type { LocalizedText } from '@keeco/contracts';
+import type { AssetI18n } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 
 /**
@@ -27,15 +27,16 @@ export const TAG_TYPES = [
 export type TagType = (typeof TAG_TYPES)[number];
 
 export interface Tag {
+  i18n?: AssetI18n | undefined;
   id: string;
-  label: LocalizedText;
+  label: string;
   iconKey: string;
   avatarUrl: string;
   badge: string;
   colorTheme: string;
   colorHex: string;
   type: string;
-  description: LocalizedText;
+  description: string;
   status: TagStatus;
   sortOrder: number;
   usageCount: number;

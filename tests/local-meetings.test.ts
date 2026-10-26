@@ -26,14 +26,16 @@ async function world() {
   let role = 'owner';
   let lifecycle = 'open';
   const audio = new Set<string>();
-  let answer: (text: string) => void = () => {};
-  const generate = vi.fn(
-    async (_actor: unknown, _model: string, _prompt: string, _job: string, signal: AbortSignal) =>
-      new Promise<string>((resolve, reject) => {
-        answer = resolve;
-        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-      })
-  );
+  let taskState: 'active' | 'finished' | 'failed' = 'active';
+  const taskInputId = newEntityId();
+  const tasks = {
+    prepare: vi.fn(async () => newEntityId()),
+    prepareResearch: vi.fn(async () => newEntityId()),
+    research: vi.fn(async () => newEntityId()),
+    submit: vi.fn(async () => taskInputId),
+    status: vi.fn(async () => ({ state: taskState }))
+  };
+  let service: import('@keeco/plugins/builtin/meeting').MeetingService;
   const sessions = {
     getSession: async (_scope: unknown, id: string) =>
       id === sessionId ? { id, lifecycle } : null,
@@ -54,13 +56,14 @@ async function world() {
       createMeetingPlugin({
         store: await createSqliteMeetingStore(db),
         sessions,
-        generate,
+        tasks,
         verifyAudio: async (_actor, id) => {
           if (!audio.has(id)) throw new Error('not owned');
         }
       })
     );
     await plugin;
+    service = root.meeting;
     unload = () => plugin.dispose();
     app.addHook('onClose', async () => {
       await plugin.dispose();
@@ -81,15 +84,39 @@ async function world() {
     sessionId,
     unload: () => unload(),
     calls: async () => (await db.query('SELECT * FROM session_meeting_calls', [])).rows,
-    generate,
-    answer: (text: string) => answer(text),
+    tasks,
+    recover: () => service.recoverResearch(),
+    overview: () => app.inject({ url: '/api/v1/meeting-research' }),
+    researchStatus: (
+      status: NonNullable<
+        import('@keeco/plugins/builtin/meeting').MeetingServiceOptions['tasks']
+      >['researchStatus']
+    ) => {
+      Object.assign(tasks, { researchStatus: status });
+    },
+    taskState: (state: typeof taskState) => {
+      taskState = state;
+    },
+    update: (
+      input: import('@keeco/plugins/builtin/meeting').MeetingUpdate,
+      callId = newEntityId(),
+      runId = taskInputId
+    ) =>
+      service.update(actor, sessionId, input, {
+        runId,
+        callId,
+        modelId: 'test-model'
+      }),
+    next: (after: number, signal = new AbortController().signal) =>
+      service.next(actor, sessionId, after, signal, async () => {}),
     role: (value: string) => {
       role = value;
     },
     lifecycle: (value: string) => {
       lifecycle = value;
     },
-    get: () => app.inject({ url: path }),
+    get: () => app.inject({ url: `${path}?history=1` }),
+    poll: () => app.inject({ url: path }),
     post: (payload: object, origin = true) =>
       app.inject({
         method: 'POST',
@@ -112,6 +139,34 @@ const digest = (text: string) =>
     actions: [],
     questions: []
   });
+it('rejects late state receipts from an earlier capture without changing the current recording', async () => {
+  const w = await world();
+  const first = (await w.post({ action: 'start' })).json().meeting;
+  expect(
+    (
+      await w.post({
+        action: 'state',
+        captureId: first.captureId,
+        status: 'paused',
+        durationMs: 1000
+      })
+    ).statusCode
+  ).toBe(200);
+  const second = (await w.post({ action: 'start' })).json().meeting;
+  expect(second.captureId).not.toBe(first.captureId);
+  const late = await w.post({
+    action: 'state',
+    captureId: first.captureId,
+    status: 'ended',
+    durationMs: 1500
+  });
+  expect(late.statusCode).toBe(409);
+  const current = (await w.get()).json().meeting;
+  expect(current.captureId).toBe(second.captureId);
+  expect(current.status).toBe('recording');
+  expect(current.durationMs).toBe(1000);
+});
+
 it('retains immutable observed capture interruptions across restart and later recording', async () => {
   const w = await world();
   const started = (await w.post({ action: 'start' })).json().meeting;
@@ -159,91 +214,6 @@ it('allocates capture identities and binds immutable recoverable audio segments 
   const next = (await w.post({ action: 'start' })).json().meeting.captureId;
   expect(next).not.toBe(captureId);
 });
-it('processes a long backlog in durable batches and only finalizes after the last source', async () => {
-  const w = await world();
-  await w.post({ action: 'start' });
-  for (let position = 1; position <= 4; position += 1) {
-    expect(
-      (
-        await w.post({
-          action: 'append',
-          position,
-          elapsedMs: position * 1000,
-          text: String(position).repeat(20000)
-        })
-      ).statusCode
-    ).toBe(200);
-  }
-  await w.post({ action: 'state', status: 'ended', durationMs: 5000 });
-  expect((await w.post({ action: 'analyze', modelId: 'test-model' })).statusCode).toBe(200);
-  await vi.waitFor(() => expect(w.generate).toHaveBeenCalledTimes(1));
-  const first = w.generate.mock.calls[0]![2];
-  expect(first).not.toContain('会议录音已停止');
-  expect(first).not.toContain('4'.repeat(20000));
-  // Reject evidence beyond this batch even when it exists in the full recording.
-  w.answer(
-    JSON.stringify({
-      notes: [],
-      overview: [],
-      decisions: [],
-      actions: [],
-      questions: [],
-      requirements: [{ text: '未处理的需求', sources: [4] }]
-    })
-  );
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.analysis).toBe('failed'));
-  expect((await w.get()).json().meeting.processedThrough).toBe(0);
-  await w.post({ action: 'analyze', modelId: 'test-model' });
-  await vi.waitFor(() => expect(w.generate).toHaveBeenCalledTimes(2));
-  w.answer(digest('第一批重点'));
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.processedThrough).toBe(3));
-  expect((await w.get()).json().meeting.finalized).toBe(false);
-  await w.post({ action: 'analyze', modelId: 'test-model' });
-  await vi.waitFor(() => expect(w.generate).toHaveBeenCalledTimes(3));
-  const final = w.generate.mock.calls[2]![2];
-  expect(final).toContain('会议录音已停止');
-  expect(final).toContain('4'.repeat(20000));
-  expect(final).not.toContain('1'.repeat(20000));
-  expect(final).toContain('第一批重点');
-  w.answer(
-    JSON.stringify({
-      notes: [],
-      overview: [],
-      decisions: [],
-      actions: [],
-      questions: [],
-      requirements: [{ text: '可追溯需求', sources: [4] }],
-      issues: [],
-      risks: []
-    })
-  );
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.finalized).toBe(true));
-  const value = (await w.get()).json().meeting;
-  expect(value.sources).toHaveLength(4);
-  expect(value.processedThrough).toBe(4);
-  expect(value.digest.requirements[0].sources).toEqual([4]);
-  expect(value.feedback.at(-1).points[0].text).toBe('可追溯需求');
-});
-it('explicit refresh rechecks original evidence while automatic checks remain idempotent', async () => {
-  const w = await world();
-  await w.post({ action: 'start' });
-  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '需要重新核对的原文' });
-  await w.post({ action: 'state', status: 'ended', durationMs: 1000 });
-  await w.post({ action: 'analyze', modelId: 'test-model' });
-  await vi.waitFor(() => expect(w.generate).toHaveBeenCalledTimes(1));
-  w.answer(digest('第一版'));
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.finalized).toBe(true));
-  await w.post({ action: 'analyze', modelId: 'test-model' });
-  expect(w.generate).toHaveBeenCalledTimes(1);
-  await w.post({ action: 'analyze', modelId: 'test-model', refresh: true });
-  await vi.waitFor(() => expect(w.generate).toHaveBeenCalledTimes(2));
-  expect(w.generate.mock.calls[1]![2]).toContain('需要重新核对的原文');
-  expect(w.generate.mock.calls[1]![2]).not.toContain('第一版');
-  // Keep the last successful revision while the refreshed output is invalid.
-  w.answer('invalid JSON');
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.analysis).toBe('failed'));
-  expect((await w.get()).json().meeting.digest.notes[0].text).toBe('第一版');
-});
 it('durably binds transcript to the same session, rejects conflicts and protects membership/origin', async () => {
   const w = await world();
   expect((await w.post({ action: 'start' }, false)).statusCode).toBe(403);
@@ -280,62 +250,286 @@ it('durably binds transcript to the same session, rejects conflicts and protects
   w.lifecycle('tombstoned');
   expect((await w.get()).statusCode).toBe(404);
 });
-it('keeps appending during slow analysis and proactively publishes only changed summaries', async () => {
+it('keeps one ordinary task across transcript batches and records source-linked snapshots', async () => {
   const w = await world();
   await w.post({ action: 'start' });
   await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '先验收' });
-  expect((await w.post({ action: 'analyze', modelId: 'test-model' })).json().meeting.analysis).toBe(
-    'running'
-  );
   await w.post({ action: 'analyze', modelId: 'test-model' });
-  expect(w.generate).toHaveBeenCalledTimes(1);
-  expect(
-    (await w.post({ action: 'append', position: 2, elapsedMs: 2000, text: '停止尾句' })).statusCode
-  ).toBe(200);
+  await w.post({ action: 'analyze', modelId: 'test-model' });
+  expect(w.tasks.submit).toHaveBeenCalledTimes(1);
+  expect((await w.next(0)).readThrough).toBe(1);
+  await w.update({ expectedRevision: 0, through: 1, digest: JSON.parse(digest('先完成验收')) });
+  const abort = new AbortController();
+  let received = false;
+  const waiting = w.next(1, abort.signal).then((value) => {
+    received = true;
+    return value;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(received).toBe(false);
+  expect(w.tasks.submit).toHaveBeenCalledTimes(1);
+  await w.post({ action: 'append', position: 2, elapsedMs: 2000, text: '停止尾句' });
+  expect((await waiting).readThrough).toBe(2);
   await w.post({ action: 'state', status: 'ended', durationMs: 2100 });
-  w.answer(digest('先完成验收'));
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.analysis).toBe('idle'));
-  let record = (await w.get()).json().meeting;
-  expect(record).toMatchObject({ processedThrough: 1, finalized: false });
-  expect(record.sources).toHaveLength(2);
-  expect(record.feedback).toHaveLength(1);
-  await w.post({ action: 'analyze', modelId: 'test-model' });
-  w.answer(digest('先完成验收'));
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.finalized).toBe(true));
-  record = (await w.get()).json().meeting;
-  expect(record.feedback).toHaveLength(2);
-  expect(record.feedback[1].final).toBe(true);
-  expect(await w.calls()).toHaveLength(2);
-  expect((await w.calls()).every((call) => call['status'] === 'succeeded')).toBe(true);
+  await w.update({
+    expectedRevision: 1,
+    final: true,
+    through: 2,
+    digest: JSON.parse(digest('先完成验收'))
+  });
+  w.taskState('finished');
+  const record = (await w.get()).json().meeting;
+  expect(record).toMatchObject({ processedThrough: 2, finalized: true, analysis: 'idle' });
+  expect(record.revisions).toHaveLength(2);
+  expect(record.revisions[0]).toMatchObject({ through: 1, final: false });
+  expect(record.revisions[1]).toMatchObject({ through: 2, final: true });
+  expect((await w.poll()).json().meeting.revisions).toBeUndefined();
+  expect(await w.calls()).toHaveLength(0);
   await w.restart();
-  expect((await w.get()).json().meeting.feedback).toEqual(record.feedback);
+  expect((await w.get()).json().meeting.revisions).toEqual(record.revisions);
 });
 
-it('keeps transcript when a model cites nonexistent sources and allows an explicit retry', async () => {
+it('validates citations and revision conflicts and replays one committed tool write', async () => {
   const w = await world();
   await w.post({ action: 'start' });
   await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '原文必须保留' });
-  await w.post({ action: 'analyze', modelId: 'test-model' });
-  w.answer(digest('错误引用').replace('[1]', '[99]'));
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.analysis).toBe('failed'));
-  expect((await w.get()).json().meeting.sources[0].text).toBe('原文必须保留');
-  expect((await w.get()).json().meeting.feedback).toHaveLength(0);
-  await w.post({ action: 'analyze', modelId: 'test-model' });
-  w.answer(digest('正确引用'));
-  await vi.waitFor(async () => expect((await w.get()).json().meeting.revision).toBe(1));
+  const input = { expectedRevision: 0, through: 1, digest: JSON.parse(digest('正确引用')) };
+  await expect(
+    w.update({ ...input, digest: JSON.parse(digest('错误引用').replace('[1]', '[99]')) })
+  ).rejects.toThrow('不存在');
+  const callId = newEntityId();
+  await w.update(input, callId);
+  expect(await w.update(input, callId)).toMatchObject({ revision: 1 });
+  await expect(w.update(input)).rejects.toMatchObject({ statusCode: 409 });
+  expect((await w.get()).json().meeting.revisions).toHaveLength(1);
+  await w.update({ ...input, expectedRevision: 1 }, callId, newEntityId());
+  expect((await w.get()).json().meeting.revisions).toHaveLength(2);
+  w.role('viewer');
+  await expect(w.update({ ...input, expectedRevision: 1 })).rejects.toMatchObject({
+    statusCode: 403
+  });
 });
 
-it('unloads the Cordis owner, cancels analysis, rejects routes and retains durable records for reactivation', async () => {
+it('reuses the committed submission token after admission response loss and retries failed tasks explicitly', async () => {
   const w = await world();
   await w.post({ action: 'start' });
-  await w.post({ action: 'append', position: 1, elapsedMs: 500, text: '插件停用后仍应保留' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '保留' });
+  w.tasks.submit.mockRejectedValueOnce(new Error('response lost'));
+  expect((await w.post({ action: 'analyze', modelId: 'test-model' })).statusCode).toBe(500);
+  expect((await w.get()).json().meeting.analysis).toBe('failed');
+  await w.post({ action: 'analyze', modelId: 'test-model', refresh: true });
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(1);
+  expect(w.tasks.submit.mock.calls[0]).toEqual(w.tasks.submit.mock.calls[1]);
+  w.taskState('failed');
   await w.post({ action: 'analyze', modelId: 'test-model' });
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(1);
+  await w.post({ action: 'analyze', modelId: 'test-model', refresh: true });
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(2);
+});
+
+it('bounds large transcript pages and finalizes only through all saved sources', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  for (let position = 1; position <= 4; position++)
+    await w.post({
+      action: 'append',
+      position,
+      elapsedMs: position * 1000,
+      text: String(position).repeat(20000)
+    });
+  await w.post({ action: 'state', status: 'ended', durationMs: 5000 });
+  expect((await w.next(0)).readThrough).toBe(1);
+  await w.update({ expectedRevision: 0, through: 1, digest: JSON.parse(digest('首段')) });
+  expect((await w.get()).json().meeting.finalized).toBe(false);
+  await w.update({
+    expectedRevision: 1,
+    final: true,
+    through: 4,
+    digest: JSON.parse(digest('全部'))
+  });
+  expect((await w.get()).json().meeting.finalized).toBe(true);
+});
+
+it('cancels a pending transcript wait and rechecks access while waiting', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  const abort = new AbortController();
+  const waiting = w.next(0, abort.signal);
+  abort.abort();
+  await expect(waiting).rejects.toThrow();
+  const revoked = w.next(0);
+  w.role('');
+  await expect(revoked).rejects.toMatchObject({ statusCode: 403 });
+});
+
+it('unloading stops waiting tools without deleting transcript or ordinary task history', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  const waiting = w.next(0).catch((error) => error);
   await w.unload();
+  expect(await waiting).toBeInstanceOf(Error);
   expect((await w.get()).statusCode).toBe(503);
-  expect((await w.post({ action: 'start' })).statusCode).toBe(503);
   expect(await w.context()).toEqual([]);
-  expect((await w.calls())[0]?.status).toBe('failed');
   await w.restart();
-  expect((await w.get()).json().meeting.sources[0].text).toBe('插件停用后仍应保留');
   expect((await w.get()).json().meeting.status).toBe('interrupted');
+});
+
+const unresolved = {
+  notes: [],
+  overview: [],
+  decisions: [],
+  actions: [],
+  questions: [{ text: '流失是价格还是上手复杂造成的？', sources: [1] }]
+};
+
+it('opts in per meeting and automatically submits exactly one research task for a final source revision', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '流失原因尚未确定。' });
+  await w.post({ action: 'research', enabled: true });
+  await w.update({ expectedRevision: 0, through: 1, digest: unresolved });
+  expect(w.tasks.research).not.toHaveBeenCalled();
+  await w.post({ action: 'state', status: 'ended', durationMs: 1000 });
+  const final = { expectedRevision: 1, through: 1, final: true, digest: unresolved };
+  await w.update(final, 'same-tool-call');
+  await w.update(final, 'same-tool-call');
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+  const persisted = (await w.get()).json().meeting;
+  expect(persisted.research.task.inputId).toBeTruthy();
+  expect(persisted.digest.decisions).toEqual([]);
+  expect(persisted.research.task.basis).toMatchObject({ revision: 2, through: 1, epoch: 1 });
+  await w.restart();
+  await w.post({ action: 'research', enabled: true });
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+  expect((await w.get()).json().meeting.research).toEqual(persisted.research);
+});
+
+it('retains the same submission token after an unknown response and preserves the final notes', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '价格假设需要查证。' });
+  await w.post({ action: 'state', status: 'ended', durationMs: 1000 });
+  await w.post({ action: 'research', enabled: true });
+  w.tasks.research.mockRejectedValueOnce(new Error('lost response'));
+  await w.update({ expectedRevision: 0, through: 1, final: true, digest: unresolved });
+  const before = (await w.get()).json().meeting;
+  expect(before.finalized).toBe(true);
+  expect(before.research.error).toContain('重试');
+  await w.restart();
+  await w.post({ action: 'research', enabled: true });
+  const after = (await w.get()).json().meeting;
+  expect(after.research.task.submissionToken).toBe(before.research.task.submissionToken);
+  expect(after.research.error).toBeUndefined();
+  expect(w.tasks.prepareResearch).toHaveBeenCalledTimes(1);
+  expect(w.tasks.research).toHaveBeenCalledTimes(2);
+});
+
+it('does not start research without opt-in or unresolved questions, and rejects an unauthorized opt-in', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '已有定论。' });
+  await w.post({ action: 'state', status: 'ended', durationMs: 1000 });
+  await w.update({ expectedRevision: 0, through: 1, final: true, digest: unresolved });
+  expect(w.tasks.research).not.toHaveBeenCalled();
+  await w.update({
+    expectedRevision: 1,
+    through: 1,
+    final: true,
+    digest: { ...unresolved, questions: [] }
+  });
+  await w.post({ action: 'research', enabled: true });
+  expect(w.tasks.research).not.toHaveBeenCalled();
+  w.role('viewer');
+  expect((await w.post({ action: 'research', enabled: false })).statusCode).toBe(403);
+});
+
+it('keeps successful notes and saved consent when research admission preparation is unavailable', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1, text: '待查证' });
+  await w.post({ action: 'state', status: 'ended', durationMs: 1 });
+  await w.post({ action: 'research', enabled: true });
+  w.tasks.prepareResearch.mockRejectedValueOnce(new Error('admission unavailable'));
+  await w.update({ expectedRevision: 0, through: 1, final: true, digest: unresolved });
+  const before = (await w.get()).json().meeting;
+  expect(before.finalized).toBe(true);
+  expect(before.research.enabled).toBe(true);
+  expect(before.research.error).toContain('重试');
+  expect(before.research.task).toBeUndefined();
+  await w.post({ action: 'research', enabled: true, modelId: 'test-model' });
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+});
+
+it('recovers consent and its model after a restart without opening the meeting, with private proof metadata', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1, text: '价格假设待验证' });
+  await w.post({ action: 'research', enabled: true, modelId: 'chosen-research-model' });
+  await w.post({ action: 'state', status: 'ended', durationMs: 1 });
+  w.tasks.prepareResearch.mockRejectedValueOnce(new Error('offline'));
+  await w.update({ expectedRevision: 0, through: 1, final: true, digest: unresolved });
+  expect((await w.poll()).body).not.toContain('_researchDelivery');
+  await w.restart();
+  await Promise.all([w.recover(), w.recover()]);
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+  expect(w.tasks.research.mock.calls[0]).toEqual([
+    w.actor,
+    w.sessionId,
+    expect.objectContaining({ modelId: 'chosen-research-model' })
+  ]);
+  await w.recover();
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+  expect((await w.overview()).json().items).toEqual([
+    expect.objectContaining({
+      sessionId: w.sessionId,
+      question: unresolved.questions[0]!.text,
+      status: 'queued'
+    })
+  ]);
+  w.role('');
+  expect((await w.overview()).json().items).toEqual([]);
+});
+
+it('recovers ambiguous acceptance with the same token and fences disabled or unauthorized deliveries', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1, text: '待查证' });
+  await w.post({ action: 'research', enabled: true, modelId: 'model' });
+  await w.post({ action: 'state', status: 'ended', durationMs: 1 });
+  w.tasks.research.mockRejectedValueOnce(new Error('response lost'));
+  await w.update({ expectedRevision: 0, through: 1, final: true, digest: unresolved });
+  await w.restart();
+  w.role('viewer');
+  await w.recover();
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+  w.role('owner');
+  await w.post({ action: 'research', enabled: false });
+  await w.recover();
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+});
+
+it('projects actual results and only replaces a failed paid run on explicit retry', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1, text: '待查证' });
+  await w.post({ action: 'research', enabled: true });
+  await w.post({ action: 'state', status: 'ended', durationMs: 1 });
+  await w.update({ expectedRevision: 0, through: 1, final: true, digest: unresolved });
+  let state: 'running' | 'finished' | 'failed' = 'running';
+  w.researchStatus(async () => ({ state, runId: 'run', inputId: 'input' }));
+  expect((await w.poll()).json().meeting.research.status).toBe('running');
+  state = 'finished';
+  expect((await w.overview()).json().items[0].status).toBe('completed');
+  state = 'failed';
+  expect((await w.poll()).json().meeting.research.error).toContain('重试');
+  await w.recover();
+  expect(w.tasks.research).toHaveBeenCalledTimes(1);
+  const old = (await w.poll()).json().meeting.research.task;
+  await w.post({ action: 'research', enabled: true });
+  const next = (await w.poll()).json().meeting.research.task;
+  expect(next.submissionToken).not.toBe(old.submissionToken);
+  expect(next.basis.epoch).toBe(old.basis.epoch + 1);
+  expect(w.tasks.research).toHaveBeenCalledTimes(2);
+  await w.post({ action: 'start' });
+  expect((await w.poll()).json().meeting.research.status).toBe('stale');
 });

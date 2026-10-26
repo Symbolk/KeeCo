@@ -149,6 +149,9 @@ public final class KeeTrustedAbiEngine {
    * handler. Nothing else in this engine interprets the value.
    */
   public var bridgeContextProvider: (() -> String)?
+  /** Fixed failure signal only; never receives error text or credentials. */
+  public var asyncFailureHandler: (() -> Void)?
+  private var asyncFailed = false
 
   /** Numeric exception counter only; raw exception text is never retained. */
   public private(set) var exceptionCount: Int
@@ -162,6 +165,13 @@ public final class KeeTrustedAbiEngine {
   private var context: JSContext?
   private var carrier: JSValue?
   private var facilities: JSValue?
+  private var privateFiles: KeeTrustedFiles?
+  private let socketTrustAnchor: Data?
+  private var sockets: KeeTrustedSocket?
+  private var network: KeeTrustedNetwork?
+  private let networkConfiguration: URLSessionConfiguration
+  private var peers: KeePeerTls?
+  private let peerNamespace: String
   private var sharedEncoder: JSValue?
   private var strictEquals: JSValue?
   private var makeUint8FromList: JSValue?
@@ -240,6 +250,9 @@ public final class KeeTrustedAbiEngine {
     patchSource: String? = nil,
     sqlite: KeeTrustedSqliteEdge,
     nativeVault: KeeCredentialVault? = nil,
+    peerNamespace: String = "co.keeco.mobile.peer",
+    networkConfiguration: URLSessionConfiguration = .ephemeral,
+    socketTrustAnchor: Data? = nil,
     queue injectedQueue: DispatchQueue? = nil,
     clock: @escaping () -> Double,
     monotonicClock: (() -> Double)? = nil,
@@ -247,6 +260,9 @@ public final class KeeTrustedAbiEngine {
   ) {
     self.sqlite = sqlite
     self.nativeVault = nativeVault
+    self.peerNamespace = peerNamespace
+    self.networkConfiguration = networkConfiguration
+    self.socketTrustAnchor = socketTrustAnchor
     self.clock = clock
     self.monotonic = monotonicClock ?? { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000 }
     // Bounded seam, no crashing preconditions: only FINITE POSITIVE values
@@ -499,6 +515,21 @@ public final class KeeTrustedAbiEngine {
    * `closed` on the engine queue BEFORE the completion crosses to main.
    */
   public func close(completion: @escaping (Result<Void, LifecycleFailure>) -> Void) {
+    queue.async {
+      guard self.asyncFailed else { self.closeShared(completion: completion); return }
+      do {
+        self.network?.close(); self.sockets?.close(); self.peers?.close()
+        try self.privateFiles?.close(); self.privateFiles = nil
+        if !self.sqlite.isClosed { try self.sqlite.close() }
+        self.phaseStorage = .closed
+        DispatchQueue.main.async { completion(.success(())) }
+      } catch {
+        DispatchQueue.main.async { completion(.failure(LifecycleFailure(code: "trusted_facility_invalid", detail: "native resources remain owned; retry close"))) }
+      }
+    }
+  }
+
+  private func closeShared(completion: @escaping (Result<Void, LifecycleFailure>) -> Void) {
     submitLifecycle(
       "close",
       finalize: { engine, result in
@@ -765,7 +796,7 @@ public final class KeeTrustedAbiEngine {
         }
         return
       }
-      guard let carrier = self.carrier, let context = self.context else {
+      guard !self.asyncFailed, let carrier = self.carrier, let context = self.context else {
         stateLock.lock()
         callRecords.removeValue(forKey: token)
         stateLock.unlock()
@@ -786,7 +817,8 @@ public final class KeeTrustedAbiEngine {
         engine.stateLock.lock()
         engine.callRecords.removeValue(forKey: token)
         engine.stateLock.unlock()
-        DispatchQueue.main.async { completion(settlement) }
+        let bound = Self.validateTransferBinding(settlement, expectedCallId: settlement.callId, expectedEntry: entry)
+        DispatchQueue.main.async { completion(bound) }
       }
       let payload = payloadJSON ?? ""
       // The REMAINING budget crosses to the shared host — never a fresh
@@ -934,6 +966,12 @@ public final class KeeTrustedAbiEngine {
       let timers = self.timers
       self.timers = [:]
       for (_, work) in timers { work.cancel() }
+      self.peers?.close()
+      self.peers = nil
+      try? self.privateFiles?.close(); self.privateFiles = nil
+      self.sockets?.close(); self.sockets = nil
+      self.network?.close()
+      self.network = nil
       self.carrier = nil
       self.facilities = nil
       self.sharedEncoder = nil
@@ -958,6 +996,25 @@ public final class KeeTrustedAbiEngine {
     }
   }
 
+  private func failAsyncLaneLocked() {
+    guard !asyncFailed else { return }
+    asyncFailed = true
+    network?.close(); sockets?.close(); peers?.close()
+    let pending = invokeWaiters; invokeWaiters = [:]
+    for (token, waiter) in pending {
+      waiter(Settlement(callId: token, resultJSON: nil, failureCode: "trusted_entry_failed", failureDetail: "the async lane failed; execution outcome is unknown"))
+    }
+    let lifecycles = lifecycleWaiters; lifecycleWaiters = [:]
+    stateLock.lock()
+    let lifecycleDeadlines = lifecycleTimers; lifecycleTimers = [:]; lifecycleSlots = []
+    stateLock.unlock()
+    for (_, timer) in lifecycleDeadlines { timer.cancel() }
+    for (_, waiter) in lifecycles {
+      waiter(.failure(LifecycleFailure(code: "trusted_entry_failed", detail: "the async lane failed; lifecycle outcome is unknown")))
+    }
+    asyncFailureHandler?()
+  }
+
   // MARK: - Facilities construction (non-throwing JS blocks over native edges)
 
   private func buildFacilities(in context: JSContext) -> JSValue {
@@ -975,6 +1032,91 @@ public final class KeeTrustedAbiEngine {
       secretsFacility = secrets // retained for the verification probes
       facilities?.setObject(secrets, forKeyedSubscript: "secrets" as NSString)
     }
+    let peer = JSValue(newObjectIn: context)!
+    let peerCall: @convention(block) (String, String) -> String = { [weak self] operation, input in
+      guard let self, self.context != nil else { return "{\"error\":{\"code\":\"peer_service_closed\",\"status\":503}}" }
+      let peers = self.peers ?? KeePeerTls(namespace: self.peerNamespace)
+      self.peers = peers
+      let result = peers.call(operation, input)
+      if operation == "close" { self.peers = nil }
+      return result
+    }
+    peer.setObject(peerCall, forKeyedSubscript: "call" as NSString)
+    facilities?.setObject(peer, forKeyedSubscript: "peer" as NSString)
+    let files = JSValue(newObjectIn: context)!
+    let filesCall: @convention(block) (String, String) -> String = { [weak self] operation, input in
+      guard let self else { return "{\"error\":\"private_file_unavailable\"}" }
+      do {
+        let owner = try self.privateFiles ?? KeeTrustedFiles(databasePath: self.sqlite.path)
+        self.privateFiles = owner
+        return owner.call(operation, input)
+      } catch { return "{\"error\":\"private_file_unavailable\"}" }
+    }
+    files.setObject(filesCall, forKeyedSubscript: "call" as NSString)
+    facilities?.setObject(files, forKeyedSubscript: "files" as NSString)
+    let sockets = KeeTrustedSocket(queue: queue, trustAnchor: socketTrustAnchor)
+    self.sockets = sockets
+    let socket = JSValue(newObjectIn: context)!
+    let socketCall: @convention(block) (String, String) -> String = { operation, input in sockets.call(operation, input) }
+    socket.setObject(socketCall, forKeyedSubscript: "call" as NSString)
+    facilities?.setObject(socket, forKeyedSubscript: "socket" as NSString)
+    let network = KeeTrustedNetwork(queue: queue, configuration: networkConfiguration)
+    self.network = network
+    let http = JSValue(newObjectIn: context)!
+    let open: @convention(block) (JSValue) -> JSValue = { value in
+      guard value.isObject, let input = value.toDictionary() as? [String: Any] else {
+        value.context.exception = JSValue(newErrorFromMessage: "invalid", in: value.context)
+        return JSValue(undefinedIn: value.context)
+      }
+      let result = network.open(input)
+      if let code = result["__error__"] as? String {
+        value.context.exception = JSValue(newErrorFromMessage: code, in: value.context)
+        return JSValue(undefinedIn: value.context)
+      }
+      return JSValue(object: result, in: value.context)
+    }
+    let read: @convention(block) (Double) -> Void = { id in
+      if id.isFinite && id > 0 && id < Double(Int.max) && id.rounded() == id { network.read(Int(id)) }
+    }
+    let cancel: @convention(block) (Double) -> Void = { id in
+      if id.isFinite && id > 0 && id < Double(Int.max) && id.rounded() == id { network.cancel(Int(id)) }
+    }
+    http.setObject(open, forKeyedSubscript: "open" as NSString)
+    http.setObject(read, forKeyedSubscript: "read" as NSString)
+    http.setObject(cancel, forKeyedSubscript: "cancel" as NSString)
+    let timers = JSValue(newObjectIn: context)!
+    let start: @convention(block) (String, Double) -> Int = { kind, ms in network.startTimer(kind, ms) }
+    let clear: @convention(block) (Double) -> Void = { id in
+      if id.isFinite && id > 0 && id < Double(Int.max) && id.rounded() == id { network.clearTimer(Int(id)) }
+    }
+    timers.setObject(start, forKeyedSubscript: "start" as NSString)
+    timers.setObject(clear, forKeyedSubscript: "clear" as NSString)
+    let async = JSValue(newObjectIn: context)!
+    let setSink: @convention(block) (JSValue) -> Void = { [weak self] sink in
+      guard let self, sink.isObject, network.sink == nil else { return }
+      network.sink = { [weak self] events in
+        guard let self, self.context != nil else { return }
+        _ = sink.call(withArguments: [events])
+        if self.context?.exception != nil {
+          self.context?.exception = nil
+          self.exceptionCount += 1
+          self.failAsyncLaneLocked()
+        }
+      }
+    }
+    let fail: @convention(block) (String) -> Void = { [weak self] reason in
+      guard let self else { return }
+      guard reason == "unhandled_rejection" else {
+        self.context?.exception = JSValue(newErrorFromMessage: "invalid async failure reason", in: self.context)
+        return
+      }
+      self.failAsyncLaneLocked()
+    }
+    async.setObject(fail, forKeyedSubscript: "fail" as NSString)
+    async.setObject(setSink, forKeyedSubscript: "setSink" as NSString)
+    facilities?.setObject(http, forKeyedSubscript: "http" as NSString)
+    facilities?.setObject(timers, forKeyedSubscript: "timers" as NSString)
+    facilities?.setObject(async, forKeyedSubscript: "async" as NSString)
     return facilities ?? JSValue(nullIn: context)
   }
 
@@ -1204,6 +1346,29 @@ public final class KeeTrustedAbiEngine {
         return Self.throwSecretFailure(operation: "open", error: error, in: ref.context)
       }
     }
+    for operation in ["sealAad", "openAad", "sealedByActiveKey"] {
+      let bound: @convention(block) (JSValue, JSValue) -> JSValue = { [weak self] value, aad in
+        guard let self else { return Self.throwSecretFailure(operation: operation, kind: "UNAVAILABLE", detail: "engine is gone", in: value.context) }
+        dispatchPrecondition(condition: .onQueue(self.queue))
+        guard value.isString, aad.isString, let text = value.toString(), let binding = aad.toString(),
+          !text.isEmpty, !binding.isEmpty, binding.utf8.count <= 16384,
+          text.utf8.count <= (operation == "sealAad" ? KeeCredentialVault.maxPlaintextBytes : KeeCredentialVault.maxEnvelopeBytes)
+        else { return Self.throwSecretFailure(operation: operation, kind: "CORRUPT", detail: "bound credential arguments invalid", in: value.context) }
+        do {
+          if operation == "sealedByActiveKey" { return JSValue(bool: try vault.sealedByActiveKey(text, aad: binding), in: value.context) }
+          let result = operation == "sealAad" ? try vault.sealAad(text, aad: binding) : try vault.openAad(text, aad: binding)
+          return JSValue(object: result, in: value.context)
+        } catch { return Self.throwSecretFailure(operation: operation, error: error, in: value.context) }
+      }
+      secrets?.setObject(bound, forKeyedSubscript: operation as NSString)
+    }
+    let activeKey: @convention(block) () -> JSValue? = { [weak self] in
+      guard let self, let context = self.context else { return nil }
+      dispatchPrecondition(condition: .onQueue(self.queue))
+      do { return JSValue(object: try vault.activeKeyId(), in: context) }
+      catch { return Self.throwSecretFailure(operation: "activeKeyId", error: error, in: context) }
+    }
+    secrets?.setObject(activeKey, forKeyedSubscript: "activeKeyId" as NSString)
     secrets?.setObject(seal, forKeyedSubscript: "seal" as NSString)
     secrets?.setObject(open, forKeyedSubscript: "open" as NSString)
     return secrets ?? JSValue(nullIn: context)
@@ -1383,6 +1548,20 @@ public final class KeeTrustedAbiEngine {
 
   // MARK: - Envelope decoding (defensive; the shared validator ran first)
 
+  static func validateTransferBinding(_ settlement: Settlement, expectedCallId: String, expectedEntry: String) -> Settlement {
+    guard settlement.failureCode == nil, let text = settlement.resultJSON,
+      let data = text.data(using: .utf8),
+      let result = (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) as? [String: Any],
+      result["kind"] as? String == "keeco.result-transfer" else { return settlement }
+    guard settlement.callId == expectedCallId,
+      result["sourceCallId"] as? String == expectedCallId,
+      result["sourceEntry"] as? String == expectedEntry else {
+      return Settlement(callId: expectedCallId, resultJSON: nil, failureCode: "trusted_entry_failed",
+        failureDetail: "the transferred result does not belong to this call")
+    }
+    return settlement
+  }
+
   private func parseEnvelope(_ envelopeJson: String, fallbackCallId: String) -> Settlement {
     let honestUnknown = Settlement(
       callId: String(fallbackCallId.prefix(128)), resultJSON: nil,
@@ -1391,7 +1570,7 @@ public final class KeeTrustedAbiEngine {
     guard envelopeJson.utf8.count <= Self.maxEnvelopeBytes,
       let data = envelopeJson.data(using: .utf8),
       let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-      let callId = object["callId"] as? String
+      let callId = object["callId"] as? String, (fallbackCallId.isEmpty || callId == fallbackCallId)
     else { return honestUnknown }
     if object["ok"] as? Bool == true {
       var resultText = "null"
@@ -1843,6 +2022,13 @@ extension KeeTrustedAbiEngine {
    * settlement computed on the queue while its main-queue delivery has
    * not yet run). No production semantics.
    */
+  public func probeCollectGarbage(completion: @escaping () -> Void) {
+    queue.async {
+      if let context = self.context { JSGarbageCollect(context.jsGlobalContextRef) }
+      DispatchQueue.main.async { completion() }
+    }
+  }
+
   public func probeBarrierSync() {
     // Never sync onto the queue from the queue itself (a deadlock, not a
     // barrier); tests call this off-queue only.

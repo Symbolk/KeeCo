@@ -98,6 +98,14 @@ function useNow(intervalMs: number): number {
 
 export function liveLabel(live: LiveActivity): { label: string } {
   switch (live.kind) {
+    case 'decision':
+      return {
+        label: interfaceCopy(
+          record(record(live.item.payload)?.decision)?.status === 'answered'
+            ? '正在继续任务'
+            : '等待你的决策'
+        )
+      };
     case 'approval':
       return { label: interfaceCopy('等待确认') };
     case 'draft':
@@ -186,12 +194,14 @@ export function TurnTokenUsage({
 
 /** The single runtime indicator of a running turn, kept at its bottom. */
 export function TurnLiveStatus({
+  compact = false,
   live,
   startedAt,
   runIds,
   state,
   items
 }: {
+  compact?: boolean;
   live: LiveActivity;
   startedAt?: number;
   runIds?: readonly string[];
@@ -220,12 +230,14 @@ export function TurnLiveStatus({
       <span role="status" className="sess-live-text">
         <span className="sess-live-label">{label}</span>
       </span>
-      <span className="sess-live-elapsed">
-        {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
-      </span>
-      <EnterpriseResourceMark enterprise={enterpriseProvided} />
-      {modelName ? <span className="sess-live-model">{modelName}</span> : null}
-      <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
+      {live.kind !== 'approval' && live.kind !== 'decision' && (
+        <span className="sess-live-elapsed">
+          {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
+        </span>
+      )}
+      {!compact && <EnterpriseResourceMark enterprise={enterpriseProvided} />}
+      {!compact && modelName ? <span className="sess-live-model">{modelName}</span> : null}
+      {!compact && <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />}
     </div>
   );
 }

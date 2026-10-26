@@ -1,9 +1,13 @@
 ---
 name: skill-creator
-description: 在当前 KeeCo 会话创建和测试资源，按用户意愿发布或继续修改。
+description: 编写技能指令和测试样例，验证结果并提交发布确认。
 compatibility: KeeCo Cordis 宿主及当前账号已授权的创建或优化工具
 metadata:
-  version: '1.0.0'
+  version: 1.0.0
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"技能创建","description":"编写技能指令和测试样例，验证结果并提交发布确认。","tags.0":"能力创建"},"en":{"name":"Skill
+    creation","description":"Write skill instructions and test cases, verify
+    results and prepare publication for confirmation.","tags.0":"Capability
+    authoring"}}}'
 ---
 
 在当前会话完成技能创建，不打开创建页面或新会话。

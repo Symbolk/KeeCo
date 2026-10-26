@@ -28,7 +28,8 @@ const report = {
 let host, browser, page;
 const seen = [];
 let rejected = false;
-let reviewHead = 'a'.repeat(40), changeDuringFiles = false;
+let reviewHead = 'a'.repeat(40),
+  changeDuringFiles = false;
 const reviewBase = 'b'.repeat(40);
 const reviewPatch = '@@ -1 +1 @@\n-export const value = 1;\n+export const value = 2;\n';
 let createdPull = null;
@@ -36,7 +37,16 @@ const writes = [];
 const transport = {
   async post({ url, body }) {
     writes.push({ url, body });
-    createdPull = { number: 13, title: body.title, body: body.body, draft: body.draft, state: 'open', user: { login: 'fixture-owner' }, head: { ref: body.head, sha: reviewHead }, base: { ref: body.base, sha: reviewBase } };
+    createdPull = {
+      number: 13,
+      title: body.title,
+      body: body.body,
+      draft: body.draft,
+      state: 'open',
+      user: { login: 'fixture-owner' },
+      head: { ref: body.head, sha: reviewHead },
+      base: { ref: body.base, sha: reviewBase }
+    };
     return { status: 201, json: createdPull };
   },
   async get({ url, token }) {
@@ -49,16 +59,41 @@ const transport = {
         json: { id: token === 'another-account-token' ? 2 : 1, login: 'fixture-owner' }
       };
     if (rejected) return { status: 403, json: { message: token } };
-    const pull = { number: 12, title: '核对文件同步变更', body: '修复文件保存后的刷新行为。', state: 'open', user: { login: 'fixture-owner' }, head: { ref: 'feature/editor', sha: reviewHead }, base: { ref: 'main', sha: reviewBase } };
-    if (path.endsWith('/pulls')) return { status: 200, json: createdPull ? [createdPull, pull] : [pull] };
-    if (path.includes('/branches/')) return { status: 200, json: { commit: { sha: path.endsWith('/main') ? reviewBase : reviewHead } } };
+    const pull = {
+      number: 12,
+      title: '核对文件同步变更',
+      body: '修复文件保存后的刷新行为。',
+      state: 'open',
+      user: { login: 'fixture-owner' },
+      head: { ref: 'feature/editor', sha: reviewHead },
+      base: { ref: 'main', sha: reviewBase }
+    };
+    if (path.endsWith('/pulls'))
+      return { status: 200, json: createdPull ? [createdPull, pull] : [pull] };
+    if (path.includes('/branches/'))
+      return {
+        status: 200,
+        json: { commit: { sha: path.endsWith('/main') ? reviewBase : reviewHead } }
+      };
     if (path.endsWith('/pulls/12')) return { status: 200, json: pull };
     if (path.endsWith('/pulls/12/files')) {
-      if (changeDuringFiles) { reviewHead = 'c'.repeat(40); changeDuringFiles = false; }
-      return { status: 200, json: [
-        { filename: 'src/sync.ts', status: 'modified', additions: 1, deletions: 1, patch: reviewPatch },
-        { filename: 'assets/preview.png', status: 'added', additions: 0, deletions: 0 }
-      ] };
+      if (changeDuringFiles) {
+        reviewHead = 'c'.repeat(40);
+        changeDuringFiles = false;
+      }
+      return {
+        status: 200,
+        json: [
+          {
+            filename: 'src/sync.ts',
+            status: 'modified',
+            additions: 1,
+            deletions: 1,
+            patch: reviewPatch
+          },
+          { filename: 'assets/preview.png', status: 'added', additions: 0, deletions: 0 }
+        ]
+      };
     }
     const repository = {
       id: 120,
@@ -194,7 +229,9 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(evidence, 'repository-mobile-error.png') });
   assert.equal(
-    await page.evaluate(() => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1),
+    await page.evaluate(
+      () => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1
+    ),
     false
   );
   report.checks.push(
@@ -231,24 +268,44 @@ try {
   await dialog.getByRole('button', { name: '刷新仓库', exact: true }).click();
   await dialog.getByText('fixture-owner/desktop-app', { exact: true }).click();
   await dialog.getByRole('tab', { name: '合并请求', exact: true }).click();
-  const readsBeforeConsent = seen.filter(item => item.path.includes('/pulls')).length;
+  const readsBeforeConsent = seen.filter((item) => item.path.includes('/pulls')).length;
   await dialog.getByRole('button', { name: '允许读取合并请求', exact: true }).waitFor();
   assert.equal(readsBeforeConsent, 0);
   await dialog.getByRole('button', { name: '允许读取合并请求', exact: true }).click();
   await dialog.getByText('核对文件同步变更', { exact: true }).waitFor();
-  await page.screenshot({ path: join(evidence, 'repository-pull-list.png'), animations: 'disabled' });
+  await page.screenshot({
+    path: join(evidence, 'repository-pull-list.png'),
+    animations: 'disabled'
+  });
   await dialog.getByRole('button', { name: '创建合并请求', exact: true }).click();
   await dialog.getByRole('button', { name: '允许创建合并请求', exact: true }).click();
   await dialog.getByRole('combobox', { name: '来源分支', exact: true }).click();
   await page.getByTitle('feature/editor', { exact: true }).click();
   await dialog.getByRole('textbox', { name: '合并请求标题', exact: true }).fill('完善文件保存回归');
-  await dialog.getByRole('textbox', { name: '合并请求说明', exact: true }).fill('修复保存后的刷新。已验证文件读写和差异显示。');
-  await page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)').waitFor({ state: 'hidden' });
-  await page.screenshot({ path: join(evidence, 'repository-create-pull.png'), animations: 'disabled' });
+  await dialog
+    .getByRole('textbox', { name: '合并请求说明', exact: true })
+    .fill('修复保存后的刷新。已验证文件读写和差异显示。');
+  await page
+    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
+    .waitFor({ state: 'hidden' });
+  await page.screenshot({
+    path: join(evidence, 'repository-create-pull.png'),
+    animations: 'disabled'
+  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
-  await page.screenshot({ path: join(evidence, 'repository-create-pull-mobile.png'), animations: 'disabled' });
+  await page.waitForFunction(
+    () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
+  );
+  assert.equal(
+    await page.evaluate(
+      () => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1
+    ),
+    false
+  );
+  await page.screenshot({
+    path: join(evidence, 'repository-create-pull-mobile.png'),
+    animations: 'disabled'
+  });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await dialog.getByRole('button', { name: '创建草稿合并请求', exact: true }).click();
   await dialog.getByRole('button', { name: '打开合并请求 #13', exact: true }).waitFor();
@@ -258,7 +315,9 @@ try {
   await dialog.getByRole('button', { name: '打开 #13', exact: true }).waitFor();
   assert.equal(writes.length, 1);
   await dialog.getByRole('button', { name: '收起创建表单', exact: true }).click();
-  report.checks.push('explicit write consent, source/base selection, draft creation, durable submission lookup and narrow-screen form; exactly one provider write');
+  report.checks.push(
+    'explicit write consent, source/base selection, draft creation, durable submission lookup and narrow-screen form; exactly one provider write'
+  );
   await dialog.getByText('核对文件同步变更', { exact: true }).click();
   await page.getByRole('tab', { name: 'desktop-app #12', exact: true }).waitFor();
   await dialog.waitFor({ state: 'hidden' });
@@ -273,13 +332,21 @@ try {
   assert.ok(await history.isVisible());
   assert.equal(await history.getByRole('tree').count(), 0);
   await review.getByRole('button', { name: '并排查看', exact: true }).click();
-  assert.equal(await review.getByRole('region', { name: 'Git 差异' }).getAttribute('data-layout'), 'split');
-  await page.screenshot({ path: join(evidence, 'repository-review-split.png'), animations: 'disabled' });
+  assert.equal(
+    await review.getByRole('region', { name: 'Git 差异' }).getAttribute('data-layout'),
+    'split'
+  );
+  await page.screenshot({
+    path: join(evidence, 'repository-review-split.png'),
+    animations: 'disabled'
+  });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '恢复工作区', exact: true }).click();
   await page.getByRole('tab', { name: 'desktop-app #12', exact: true }).waitFor();
   await review.locator('.project-diff-renderer').waitFor();
-  report.checks.push('explicit review read consent opens a shared workspace tab with directory tree and rendered split diff; global session navigation and refresh restoration remain intact');
+  report.checks.push(
+    'explicit review read consent opens a shared workspace tab with directory tree and rendered split diff; global session navigation and refresh restoration remain intact'
+  );
   changeDuringFiles = true;
   await review.getByRole('button', { name: '刷新审阅', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: '提交已变化' }).waitFor();
@@ -287,16 +354,28 @@ try {
   await page.getByRole('button', { name: '重新读取详情和差异', exact: true }).click();
   await review.locator('.project-diff-renderer').waitFor();
   await review.getByText('cccccccc', { exact: true }).waitFor();
-  report.checks.push('a commit change during file retrieval rejects the stale diff; explicit reload reads the new revision');
+  report.checks.push(
+    'a commit change during file retrieval rejects the stale diff; explicit reload reads the new revision'
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await review.getByRole('button', { name: '浏览文件', exact: true }).click();
   const files = page.getByRole('dialog', { name: '文件', exact: true });
   await files.getByText('assets', { exact: true }).click();
   await files.getByText('preview.png', { exact: true }).click();
   await review.getByText(/提供方未返回可显示的文本差异/).waitFor();
-  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1), false);
-  await page.screenshot({ path: join(evidence, 'repository-review-mobile.png'), animations: 'disabled' });
-  report.checks.push('mobile review reuses the file navigation drawer and missing binary patches are not presented as empty complete diffs');
+  assert.equal(
+    await page.evaluate(
+      () => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1
+    ),
+    false
+  );
+  await page.screenshot({
+    path: join(evidence, 'repository-review-mobile.png'),
+    animations: 'disabled'
+  });
+  report.checks.push(
+    'mobile review reuses the file navigation drawer and missing binary patches are not presented as empty complete diffs'
+  );
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

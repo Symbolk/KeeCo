@@ -182,10 +182,75 @@ describe('Session event route read boundaries', () => {
         signal: abort.signal
       });
       expect(response.status).toBe(200);
+      await vi.waitFor(() => expect(cursors.length).toBe(1));
+      const oldHead = await store.eventHead(scope, 'stream-session');
+      await store.appendEvents(scope, 'stream-session', [
+        {
+          eventId: 'next-hidden',
+          type: 'private.notice',
+          audience: 'owner',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: 'stream-session', eventId: 'next-hidden' },
+          payload: {},
+          occurredAt: new Date()
+        }
+      ]);
       await polled;
       expect(cursors[1]).toBeDefined();
       const decoded = JSON.parse(Buffer.from(cursors[1]!, 'base64url').toString());
-      expect(decoded.q).toBe(await store.eventHead(scope, 'stream-session'));
+      expect(decoded.q).toBe(oldHead);
+    } finally {
+      abort.abort();
+      await app.close();
+    }
+  });
+
+  it('skips idle projection reads but still closes an idle stream promptly on revocation', async () => {
+    const { app, store, reader, scope } = await fixture();
+    const pages = vi.spyOn(reader, 'pageWithReason');
+    const memberships = vi.spyOn(store, 'listMemberships');
+    const abort = new AbortController();
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const response = await fetch(`${address}/api/v1/sessions/stream-session/events?stream=1`, {
+        signal: abort.signal
+      });
+      await vi.waitFor(() => expect(memberships.mock.calls.length).toBeGreaterThan(5));
+      expect(pages).toHaveBeenCalledTimes(1);
+      await store.removeMembership(scope, 'stream-session', 'human', 'viewer', new Date());
+      const body = response.body!.getReader();
+      await expect(body.read()).resolves.toMatchObject({ done: true });
+    } finally {
+      abort.abort();
+      await app.close();
+    }
+  });
+
+  it('continues a backlog beyond one drain batch without waiting for idle repair', async () => {
+    const { app, store, reader, scope } = await fixture();
+    await store.appendEvents(
+      scope,
+      'stream-session',
+      Array.from({ length: 2100 }, (_, index) => ({
+        eventId: `backlog-${index}`,
+        type: 'public.notice',
+        audience: 'members' as const,
+        actor: { type: 'human' as const, id: 'owner' },
+        source: { kind: 'session' as const, id: 'stream-session', eventId: `backlog-${index}` },
+        payload: {},
+        occurredAt: new Date()
+      }))
+    );
+    const pages = vi.spyOn(reader, 'pageWithReason');
+    const abort = new AbortController();
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      await fetch(`${address}/api/v1/sessions/stream-session/events?stream=1`, {
+        signal: abort.signal
+      });
+      await vi.waitFor(() => expect(pages.mock.calls.length).toBeGreaterThan(20), {
+        timeout: 3000
+      });
     } finally {
       abort.abort();
       await app.close();

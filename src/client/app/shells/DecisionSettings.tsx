@@ -47,16 +47,18 @@ export function DecisionSettings() {
 
       {(
         [
-          ['completion', interfaceCopy('任务完成'), interfaceCopy('判断是否交付，或继续执行。')],
-          ['recovery', interfaceCopy('失败恢复'), interfaceCopy('决定重试、调整方案或结束任务。')]
+          ['completion', interfaceCopy('任务完成')],
+          ['recovery', interfaceCopy('失败恢复')]
         ] as const
-      ).map(([point, label, detail]) => (
+      ).map(([point, label]) => (
         <AppearanceRow
           id={point === 'completion' ? 'settings-decisions' : undefined}
           title={label}
-          description={interfaceCopy('{{v0}}用于新任务，正在执行的任务保留原策略。', {
-            v0: detail
-          })}
+          description={
+            point === 'completion'
+              ? interfaceCopy('{{v0}}用于新任务，正在执行的任务保留原策略。', { v0: '' })
+              : undefined
+          }
           key={point}
         >
           <Select

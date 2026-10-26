@@ -12,8 +12,8 @@ import { newNotificationId } from './memory.js';
 /**
  * PostgreSQL notification store (P15 batch 1), ported from the legacy Go
  * `notifications/repository/postgres`. IDs are allocated in the application
- * (legacy used the database gen_short_id() function); the table CHECK keeps
- * the 12-alphanumeric shape. Create keeps the legacy active-owner guard via
+ * as UUID v7, while historical short IDs remain readable. Create keeps the
+ * active-owner guard via
  * INSERT … SELECT FROM identity_users WHERE status='active'.
  */
 
@@ -90,11 +90,12 @@ export class PgNotificationStore implements NotificationStore {
   async create(input: CreateNotification): Promise<Notification> {
     const result = await this.pool.query<NotificationRow>(
       `INSERT INTO app_notifications (
-         id, tenant_id, user_id, title, body, level, action_label, action_route, created_at, updated_at
+         id, tenant_id, user_id, title, body, level, action_label, action_route, created_at, updated_at, source_key
        )
-       SELECT $3, owner.tenant_id, owner.id, $4, $5, $6, $7, $8, now(), now()
+       SELECT $3, owner.tenant_id, owner.id, $4, $5, $6, $7, $8, now(), now(), $9
          FROM identity_users owner
         WHERE owner.tenant_id = $1 AND owner.id = $2 AND owner.status = 'active'
+        ON CONFLICT (tenant_id,user_id,source_key) DO UPDATE SET id=app_notifications.id
         RETURNING ${COLUMNS}`,
       [
         input.tenantId,
@@ -104,7 +105,8 @@ export class PgNotificationStore implements NotificationStore {
         input.body,
         input.level,
         input.actionLabel,
-        input.actionRoute
+        input.actionRoute,
+        input.sourceKey ?? null
       ]
     );
     const row = result.rows[0];

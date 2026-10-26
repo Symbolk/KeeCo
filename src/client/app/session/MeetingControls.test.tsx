@@ -29,6 +29,7 @@ function meeting(overrides: Partial<UnifiedMeeting> = {}): UnifiedMeeting {
 it('searches transcription models by source and selects with the keyboard', async () => {
   const m = meeting();
   render(<MeetingControls meeting={m} />);
+  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
   const input = await screen.findByRole('combobox', { name: '转写模型' });
   fireEvent.mouseDown(input);
   fireEvent.change(input, { target: { value: '团队' } });
@@ -44,6 +45,7 @@ it('searches transcription models by source and selects with the keyboard', asyn
 it('refreshes the catalog inside the picker and preserves an unavailable selection', async () => {
   const m = meeting({ transcriptionModel: 'unavailable' });
   render(<MeetingControls meeting={m} />);
+  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
   expect(await screen.findByText('所选模型暂不可用')).toBeTruthy();
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '转写模型' }));
   fireEvent.click(await screen.findByRole('button', { name: '刷新转写模型' }));
@@ -54,11 +56,34 @@ it('refreshes the catalog inside the picker and preserves an unavailable selecti
 it('locks model changes while recording and keeps pause available', async () => {
   const m = meeting({ recording: true });
   render(<MeetingControls meeting={m} />);
+  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
   expect(
     ((await screen.findByRole('combobox', { name: '转写模型' })) as HTMLInputElement).disabled
   ).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('button', { name: '暂停' }));
   expect(m.stop).toHaveBeenCalledWith('paused');
+});
+
+it('keeps save recovery available and blocks recording while the last finish is unconfirmed', async () => {
+  const m = meeting({ pendingState: true, error: 'state offline', retry: vi.fn() });
+  render(<MeetingControls meeting={m} />);
+  expect(
+    ((await screen.findByRole('button', { name: '开始会议录音' })) as HTMLButtonElement).disabled
+  ).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '重试保存' }));
+  expect(m.retry).toHaveBeenCalledOnce();
+  expect(m.start).not.toHaveBeenCalled();
+});
+
+it('does not offer a misleading save retry after a speech failure when all captured audio is saved', async () => {
+  const m = meeting({ error: '语音识别上游错误。', retry: vi.fn() });
+  render(<MeetingControls meeting={m} />);
+  expect((await screen.findByRole('alert')).textContent).toContain('语音识别上游错误。');
+  expect(screen.queryByRole('button', { name: '重试保存' })).toBeNull();
+  expect((screen.getByRole('button', { name: '开始会议录音' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
 });
 
 it('offers an in-session repair for missing speech configuration and a distinct start retry', async () => {
@@ -81,7 +106,40 @@ it('keeps the configuration action disabled during capture and does not require 
     transcriptionModel: 'speech-one'
   });
   render(<MeetingControls meeting={m} onConfigureSpeech={configure} />);
+  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
   const button = await screen.findByRole('button', { name: '会议语音设置' });
   expect((button as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByText('尚未配置个人语音服务')).toBeNull();
+});
+
+it('keeps follow-up opt-in tied to saved state and exposes an actionable submission retry', async () => {
+  const setResearch = vi.fn();
+  const record = {
+    id: 'meeting',
+    status: 'ended',
+    research: { enabled: false, epoch: 0 }
+  } as UnifiedMeeting['record'];
+  const m = meeting({ record, setResearch, researchBusy: false });
+  const view = render(<MeetingControls meeting={m} />);
+  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
+  const toggle = await screen.findByRole('switch', { name: '知伴跟进' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(toggle);
+  expect(setResearch).toHaveBeenCalledWith(true);
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  view.rerender(<MeetingControls meeting={{ ...m, researchBusy: true }} />);
+  expect((screen.getByRole('switch', { name: '知伴跟进' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  view.rerender(
+    <MeetingControls
+      meeting={{
+        ...m,
+        record: { ...record!, research: { enabled: true, epoch: 1, error: '提交失败' } }
+      }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('button', { name: '重试跟进' }));
+  expect(setResearch).toHaveBeenCalledTimes(2);
 });

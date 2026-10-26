@@ -2,7 +2,13 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import { AutomationDispatcher, type AutomationExecutionPort } from './dispatcher.js';
 import { PgAutomationStore, type AutomationStore } from './store.js';
-import type { AutomationActor, TaskCommand } from './types.js';
+import { applyCommand, AutomationError, type AutomationActor, type TaskCommand } from './types.js';
+
+export interface AutomationChangeSource {
+  /** Versioned protocol key, never a data entity ID. */
+  key: string;
+  read(actor: AutomationActor, resource: string, signal: AbortSignal): Promise<string>;
+}
 
 export interface AutomationPluginOptions {
   pool?: Pool;
@@ -29,7 +35,20 @@ export class AutomationHost extends Service {
   private readonly operations = new Set<Promise<unknown>>();
   private closing = false;
   private closePromise: Promise<void> | null = null;
+  private readonly sources = new Map<
+    string,
+    { source: AutomationChangeSource; lifetime: AbortController }
+  >();
+  private readonly lifetime = new AbortController();
+  private checking: Promise<void> | undefined;
+  private nextCheck = 0;
+  private afterWatch = '';
+  private readonly watchState = new Map<
+    string,
+    { status: 'waiting' | 'unavailable'; checkedAt: string }
+  >();
   released = false;
+  get available() { return !this.closing; }
 
   constructor(ctx: Context, options: AutomationPluginOptions) {
     super(ctx, 'automation');
@@ -85,7 +104,52 @@ export class AutomationHost extends Service {
     }
   }
   list(actor: AutomationActor, limit?: number, includePaused?: boolean) {
-    return this.enter(() => this.store.list(actor, limit, includePaused));
+    return this.enter(async () =>
+      (await this.store.list(actor, limit, includePaused)).map((task) => ({
+        ...task,
+        ...(task.schedule.kind === 'change'
+          ? { observation: this.watchState.get(task.id) ?? { status: 'checking' } }
+          : {})
+      }))
+    );
+  }
+  registerChangeSource(source: AutomationChangeSource) {
+    if (this.sources.has(source.key)) throw new Error('automation_source_registered');
+    const entry = { source, lifetime: new AbortController() };
+    return this.ctx.effect(() => {
+      this.sources.set(source.key, entry);
+      this.nextCheck = 0;
+      return () => {
+        entry.lifetime.abort(new Error('automation_source_unloaded'));
+        this.sources.delete(source.key);
+      };
+    });
+  }
+  private async readChange(actor: AutomationActor, source: string, resource: string) {
+    const entry = this.sources.get(source);
+    if (!entry) throw new AutomationError('automation_source_unavailable', 409, '变更来源不可用。');
+    const signal = AbortSignal.any([
+      this.lifetime.signal,
+      entry.lifetime.signal,
+      AbortSignal.timeout(5000)
+    ]);
+    signal.throwIfAborted();
+    let aborted: (() => void) | undefined;
+    try {
+      const cursor = await Promise.race([
+        entry.source.read(actor, resource, signal),
+        new Promise<never>((_, reject) => {
+          aborted = () => reject(signal.reason);
+          signal.addEventListener('abort', aborted, { once: true });
+        })
+      ]);
+      signal.throwIfAborted();
+      if (typeof cursor !== 'string' || !cursor || cursor.length > 1024)
+        throw new Error('automation_source_invalid_cursor');
+      return cursor;
+    } finally {
+      if (aborted) signal.removeEventListener('abort', aborted);
+    }
   }
   get(actor: AutomationActor, taskId: string) {
     return this.enter(() => this.store.get(actor, taskId));
@@ -95,7 +159,30 @@ export class AutomationHost extends Service {
   }
   write(actor: AutomationActor, input: TaskCommand, taskId?: string) {
     return this.enter(async () => {
+      const current = taskId ? await this.store.get(actor, taskId) : undefined;
+      const definition = applyCommand(input, current ?? undefined);
+      if (definition.schedule.kind === 'change' && definition.enabled) {
+        const { source, resource } = definition.schedule;
+        const cursor = await this.readChange(actor, source!, resource!);
+        const replay =
+          !current && input.idempotencyKey
+            ? await this.store.findWrite(actor, input.idempotencyKey)
+            : null;
+        const old = current?.schedule ?? replay?.schedule;
+        const initialCursor =
+          old?.kind === 'change' && old.source === source && old.resource === resource
+            ? (old.initialCursor ?? cursor)
+            : cursor;
+        input = {
+          ...input,
+          schedule: { ...definition.schedule, initialCursor },
+          ...(taskId && input.patchFields
+            ? { patchFields: [...new Set([...input.patchFields, 'schedule' as const])] }
+            : {})
+        };
+      }
       const task = await this.store.write(actor, input, taskId);
+      if (task.schedule.kind === 'change') this.nextCheck = 0;
       // B08: disabling a task (pause, or an exhausted one-shot) also stops its
       // admitted in-flight occurrences; pending unclaimed work was already
       // skipped inside the write transaction.
@@ -116,10 +203,43 @@ export class AutomationHost extends Service {
     return this.enter(() => this.store.listRuns(actor, taskId, limit));
   }
   runOnce() {
-    return this.enter(() => this.dispatcher.runOnce());
+    return this.enter(async () => {
+      if (Date.now() >= this.nextCheck && !this.checking) {
+        this.nextCheck = Date.now() + 30_000;
+        this.checking = (async () => {
+          const tasks = await this.store.watched(200, this.afterWatch);
+          this.afterWatch = tasks.length === 200 ? tasks.at(-1)!.id : '';
+          for (const task of tasks) {
+            if (this.lifetime.signal.aborted) break;
+            try {
+              const cursor = await this.readChange(
+                { tenantId: task.tenantId, userId: task.ownerUserId },
+                task.schedule.source!,
+                task.schedule.resource!
+              );
+              await this.store.observeChange(task, cursor);
+              this.watchState.set(task.id, {
+                status: 'waiting',
+                checkedAt: new Date().toISOString()
+              });
+            } catch {
+              this.watchState.set(task.id, {
+                status: 'unavailable',
+                checkedAt: new Date().toISOString()
+              });
+            }
+          }
+        })().finally(() => {
+          this.checking = undefined;
+        });
+      }
+      await this.checking;
+      return this.dispatcher.runOnce();
+    });
   }
   close(): Promise<void> {
     this.closing = true;
+    this.lifetime.abort(new Error('automation_closed'));
     const dispatcherClosed = this.dispatcher.close();
     this.closePromise ??= (async () => {
       // Settled requests (including refusals) no longer own database work.

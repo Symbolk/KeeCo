@@ -1,0 +1,91 @@
+.mobile-settings-index {
+  height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 16px max(18px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+  background: var(--app-bg, #f5f5f8);
+  color: var(--app-text);
+}
+.mobile-settings-identity {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 28px;
+}
+.mobile-settings-identity > :is(a, button, div) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-direction: column;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+.mobile-settings-identity strong {
+  font-weight: 600;
+}
+.mobile-settings-group {
+  margin: 0 0 26px;
+}
+.mobile-settings-group > h2 {
+  margin: 0 18px 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--app-muted);
+}
+.mobile-settings-card {
+  padding: 0 18px;
+  border-radius: 22px;
+  background: var(--app-surface, #fff);
+}
+.mobile-settings-card > a {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: inherit;
+}
+.mobile-settings-card > a + a {
+  border-top: 1px solid var(--app-border);
+}
+.mobile-settings-card > a > span {
+  flex: 1;
+}
+.mobile-settings-card > a > svg:last-child {
+  color: var(--app-muted);
+}
+.mobile-settings-card > .tlaic-appearance {
+  padding: 0;
+}
+.mobile-settings-card .appearance-row {
+  min-width: 0;
+}
+.mobile-settings-index :is(a, button):focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 3px;
+}
+.mobile-settings-index {
+  background: color-mix(in srgb, var(--app-text, #20212a) 4%, var(--app-surface, #fff));
+}
+.mobile-settings-card .tlaic-appearance-row-panel {
+  padding: 16px 0;
+}
+.mobile-settings-card .tlaic-appearance-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, auto);
+  align-items: center;
+  gap: 12px;
+}
+.mobile-settings-card .tlaic-appearance-row-control {
+  min-width: 0;
+}
+.mobile-settings-card .tlaic-appearance-row-heading strong {
+  font-size: 15px;
+  font-weight: 400;
+}
+.mobile-settings-index .mobile-settings-card .tlaic-appearance-row-panel .tlaic-appearance-row {
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 46%);
+  align-items: center;
+  gap: 12px;
+}

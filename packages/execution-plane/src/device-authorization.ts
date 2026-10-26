@@ -36,12 +36,14 @@ const tenantReference = z
   .max(256)
   .regex(/^[A-Za-z0-9_-]+$/);
 export const deviceAuthorizationPreviewSchema = z.object({
+  instanceId: entity.optional(),
   accountId: accountReference,
   displayName: z.string(),
   tenantId: tenantReference,
   expiresAt: z.string().datetime()
 });
 export const deviceAuthorizationIdentitySchema = z.object({
+  instanceId: entity.optional(),
   accountId: accountReference,
   deviceId: entity,
   enterprises: z.array(z.object({ id: tenantReference, name: z.string() }))
@@ -91,6 +93,40 @@ export function authorizationOrigin(value: string) {
   return url.origin;
 }
 
+/** Public issuer metadata is checked before an existing secret leaves its bound connection. */
+export async function verifyConnectionInstance(
+  connection: { baseUrl: string; instanceId?: string },
+  fetchImpl: typeof fetch = fetch
+): Promise<void> {
+  if (!connection.instanceId) return;
+  const origin = authorizationOrigin(connection.baseUrl);
+  const response = await fetchImpl(`${origin}/api/v1/connection-instance`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000)
+  });
+  if (!response.ok || !response.body) throw new Error('connection_instance_unavailable');
+  const reader = response.body.getReader();
+  let text = '',
+    bytes = 0;
+  const decoder = new TextDecoder();
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > 4096) throw new Error('connection_instance_invalid');
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    await reader.cancel();
+  }
+  const identity = z
+    .strictObject({ protocolVersion: z.literal(1), instanceId: entity })
+    .parse(JSON.parse(text));
+  if (identity.instanceId !== connection.instanceId) throw new Error('connection_instance_changed');
+}
+
 export interface DeviceAuthorizationFlowDeps {
   links: SqliteAccountConnections;
   credentials: OutboundCredentialPort;
@@ -107,6 +143,7 @@ export type ConnectionListItem = {
   accountId: string;
   deviceId: string | null;
   baseUrl: string;
+  instanceId?: string;
   state: AccountConnection['state'];
   availability: 'available' | 'unavailable' | 'stopped';
   enterprises?: { id: string; name: string }[];
@@ -121,9 +158,7 @@ export type AuthorizationStartOutcome = {
 
 /** Status/cancel answers mirror the remote's bare state — no extra fields. */
 export type AuthorizationStateOutcome =
-  | { state: 'idle' }
-  | { state: 'connected' }
-  | { state: 'pending' | 'expired' | 'canceled' };
+  { state: 'idle' } | { state: 'connected' } | { state: 'pending' | 'expired' | 'canceled' };
 
 export type RevokeOutcome =
   | { kind: 'missing' }
@@ -141,8 +176,16 @@ interface PendingAuthorization {
 }
 
 export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps) {
-  const remote = (origin: string, path: string, body?: unknown, key?: string) =>
-    (deps.fetchImpl ?? fetch)(`${origin}${path}`, {
+  const remote = async (
+    origin: string,
+    path: string,
+    body?: unknown,
+    key?: string,
+    instanceId?: string
+  ) => {
+    if (instanceId)
+      await verifyConnectionInstance({ baseUrl: origin, instanceId }, deps.fetchImpl ?? fetch);
+    return (deps.fetchImpl ?? fetch)(`${origin}${path}`, {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
@@ -152,12 +195,14 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       },
       body: JSON.stringify(body ?? {})
     });
+  };
   const revoke = async (connection: AccountConnection, proof: { key: string; code?: string }) => {
     const response = await remote(
       connection.baseUrl,
       '/api/v1/device-access/revoke',
       proof.code ? { code: proof.code } : undefined,
-      proof.key
+      proof.key,
+      connection.instanceId
     );
     if (!response.ok && response.status !== 401) throw new Error('云端暂未确认撤销。');
     await deps.links.finish(connection);
@@ -179,22 +224,36 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
   ) => {
     const facts = await preview(code);
     const links = await deps.links.list(localAccountId);
-    if (links.some((link) => link.accountId !== facts.accountId))
+    if (
+      links.some(
+        (link) =>
+          (!facts.instanceId || link.instanceId === facts.instanceId) &&
+          link.accountId !== facts.accountId
+      )
+    )
       throw new Error('本地主体已关联其他统一账号，请先单独处理数据归属。');
     const previous = links.find((c) => c.baseUrl === code.origin);
-    if (previous && (previous.accountId !== facts.accountId || previous.state !== 'revoked'))
+    if (
+      previous &&
+      (previous.accountId !== facts.accountId ||
+        previous.instanceId !== facts.instanceId ||
+        previous.state !== 'revoked')
+    )
       throw new Error('请先撤销原连接；更换账号需要单独处理本地数据归属。');
     if (action === 'preview') return { ...facts, baseUrl: code.origin };
     if (confirmAccountId !== facts.accountId && confirmAccountId !== 'web-approved')
       throw new Error('请确认经 Web 核验的账号后再连接。');
     await deps.links.ready();
-    const targetScope = `cloud:${facts.tenantId}`;
+    const targetScope = facts.instanceId
+      ? `cloud:${facts.instanceId}:${facts.tenantId}`
+      : `cloud:${facts.tenantId}`;
     if (await deps.credentials.outboundCredentialOf(targetScope))
       throw new Error('此目标已有设备凭据，请先处理原连接。');
     const key = deps.newDeviceKey();
     const proof = { key, code: code.code };
     let connection = await deps.links.begin({
       localAccountId,
+      ...(facts.instanceId ? { instanceId: facts.instanceId } : {}),
       accountId: facts.accountId,
       deviceId: null,
       targetScope,
@@ -212,6 +271,23 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       const consumed = pairingConsumedSchema.parse(await response.json());
       if (consumed.accountId !== facts.accountId || consumed.tenantId !== facts.tenantId)
         throw new Error('授权账号发生变化。');
+      if (facts.instanceId) {
+        const verified = await remote(
+          code.origin,
+          '/api/v1/device-access/identity',
+          undefined,
+          key,
+          facts.instanceId
+        );
+        if (!verified.ok) throw new Error('实例身份验证失败。');
+        const identity = deviceAuthorizationIdentitySchema.parse(await verified.json());
+        if (
+          identity.instanceId !== facts.instanceId ||
+          identity.accountId !== facts.accountId ||
+          identity.deviceId !== consumed.deviceId
+        )
+          throw new Error('实例身份发生变化。');
+      }
       connection = await deps.links.recordDevice(connection, consumed.deviceId);
       await deps.credentials.recordOutboundCredential({
         targetScope,
@@ -236,42 +312,52 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
   // them safely; no device is created until the existing durable consume flow.
   const pending = new Map<string, PendingAuthorization>();
   return {
-    async listConnections(localAccountId: string): Promise<{ mode: 'local'; connections: ConnectionListItem[] }> {
+    async listConnections(
+      localAccountId: string
+    ): Promise<{ mode: 'local'; connections: ConnectionListItem[] }> {
       const connections = await Promise.all(
-        (await deps.links.list(localAccountId)).map(async (connection): Promise<ConnectionListItem> => {
-          const view = {
-            id: connection.id,
-            accountId: connection.accountId,
-            deviceId: connection.deviceId,
-            baseUrl: connection.baseUrl,
-            state: connection.state
-          };
-          if (connection.state !== 'connected') return { ...view, availability: 'stopped' };
-          try {
-            const credential = await deps.credentials.outboundCredentialOf(connection.targetScope);
-            if (credential?.kind !== 'ok') return { ...view, availability: 'unavailable' };
-            const response = await remote(
-              connection.baseUrl,
-              '/api/v1/device-access/identity',
-              undefined,
-              credential.deviceKey
-            );
-            if (response.status === 401) {
-              await deps.links.finish(connection);
-              return { ...view, state: 'revoked', availability: 'stopped' };
-            }
-            if (!response.ok) return { ...view, availability: 'unavailable' };
-            const identity = deviceAuthorizationIdentitySchema.parse(await response.json());
-            if (
-              identity.accountId !== connection.accountId ||
-              identity.deviceId !== connection.deviceId
-            )
+        (await deps.links.list(localAccountId)).map(
+          async (connection): Promise<ConnectionListItem> => {
+            const view = {
+              id: connection.id,
+              accountId: connection.accountId,
+              deviceId: connection.deviceId,
+              baseUrl: connection.baseUrl,
+              ...(connection.instanceId ? { instanceId: connection.instanceId } : {}),
+              state: connection.state
+            };
+            if (connection.state !== 'connected') return { ...view, availability: 'stopped' };
+            try {
+              const credential = await deps.credentials.outboundCredentialOf(
+                connection.targetScope
+              );
+              if (credential?.kind !== 'ok') return { ...view, availability: 'unavailable' };
+              const response = await remote(
+                connection.baseUrl,
+                '/api/v1/device-access/identity',
+                undefined,
+                credential.deviceKey,
+                connection.instanceId
+              );
+              if (response.status === 401) {
+                await deps.links.finish(connection);
+                return { ...view, state: 'revoked', availability: 'stopped' };
+              }
+              if (!response.ok) return { ...view, availability: 'unavailable' };
+              const identity = deviceAuthorizationIdentitySchema.parse(await response.json());
+              if (
+                (connection.instanceId !== undefined &&
+                  identity.instanceId !== connection.instanceId) ||
+                identity.accountId !== connection.accountId ||
+                identity.deviceId !== connection.deviceId
+              )
+                return { ...view, availability: 'unavailable' };
+              return { ...view, availability: 'available', enterprises: identity.enterprises };
+            } catch {
               return { ...view, availability: 'unavailable' };
-            return { ...view, availability: 'available', enterprises: identity.enterprises };
-          } catch {
-            return { ...view, availability: 'unavailable' };
+            }
           }
-        })
+        )
       );
       return { mode: 'local', connections };
     },
@@ -313,11 +399,9 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       const current = pending.get(localAccountId);
       if (!current) return { state: 'idle' };
       if (current.connected) return { state: 'connected' };
-      const response = await remote(
-        current.origin,
-        '/api/v1/device-access/authorization/status',
-        { secret: current.secret }
-      );
+      const response = await remote(current.origin, '/api/v1/device-access/authorization/status', {
+        secret: current.secret
+      });
       if (!response.ok) throw Error('暂时无法核验授权状态，请稍后重试。');
       const result = authorizationStateSchema.parse(await response.json());
       if (result.state !== 'approved') return { state: result.state };
@@ -331,11 +415,9 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       const current = pending.get(localAccountId);
       if (!current) return { state: 'idle' };
       if (current.connected) return { state: 'connected' };
-      const response = await remote(
-        current.origin,
-        '/api/v1/device-access/authorization/cancel',
-        { secret: current.secret }
-      );
+      const response = await remote(current.origin, '/api/v1/device-access/authorization/cancel', {
+        secret: current.secret
+      });
       if (!response.ok && response.status !== 404) throw Error('取消尚未确认，请重试。');
       pending.delete(localAccountId);
       return { state: 'canceled' };
@@ -349,9 +431,7 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
       return completeConnection(localAccountId, code, action, input.confirmAccountId);
     },
     async revokeConnection(localAccountId: string, connectionId: string): Promise<RevokeOutcome> {
-      const connection = (await deps.links.list(localAccountId)).find(
-        (c) => c.id === connectionId
-      );
+      const connection = (await deps.links.list(localAccountId)).find((c) => c.id === connectionId);
       if (!connection) return { kind: 'missing' };
       if (connection.state === 'revoked') return { kind: 'revoked' };
       const pendingProof = await deps.links.revocationKey(connection);
@@ -361,7 +441,9 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
         await deps.links.finish(connection);
         return { kind: 'revoked' };
       }
-      let proof: { key: string; code?: string } | null = pendingProof ? JSON.parse(pendingProof) : null;
+      let proof: { key: string; code?: string } | null = pendingProof
+        ? JSON.parse(pendingProof)
+        : null;
       if (!proof) {
         const credential = await deps.credentials.outboundCredentialOf(connection.targetScope);
         if (credential?.kind === 'ok') proof = { key: credential.deviceKey };

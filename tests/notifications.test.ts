@@ -1,9 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   InMemoryNotificationStore,
   NotificationService,
@@ -17,7 +18,7 @@ import {
  * owner-scoped list with total unread count, idempotent mark-read, validated
  * internal create). Runs identically against the in-memory and PostgreSQL
  * adapters; the PG-only active-owner guard is covered separately. Each run
- * uses fresh tenant/user ids so shared test databases never collide.
+ * uses a private schema which is removed after the test.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -31,8 +32,8 @@ interface Owner {
 }
 
 const newOwner = (): Owner => ({
-  tenantId: `t-${randomBytes(3).toString('hex')}`,
-  userId: `usr-${randomBytes(6).toString('hex')}`
+  tenantId: newEntityId(),
+  userId: newEntityId()
 });
 
 function input(owner: Owner, overrides: Partial<CreateNotification> = {}): CreateNotification {
@@ -75,6 +76,18 @@ function contractSuite(
       expect(again.readAt!.getTime()).toBe(read.readAt!.getTime());
       const page = await service.list(owner.tenantId, owner.userId, 20);
       expect(page.unreadCount).toBe(0);
+    });
+
+    it('deduplicates concurrent source deliveries and preserves read acknowledgement', async () => {
+      const { service, owner } = await make();
+      const event = input(owner, { sourceKey: 'companion:goal:retry' });
+      const [first, retry] = await Promise.all([service.create(event), service.create(event)]);
+      expect(retry.id).toBe(first.id);
+      const read = await service.markRead(owner.tenantId, owner.userId, first.id);
+      const later = await service.create({ ...event, title: 'retry must not overwrite' });
+      expect(later.title).toBe(first.title);
+      expect(later.readAt).toEqual(read.readAt);
+      expect((await service.list(owner.tenantId, owner.userId, 20)).data).toHaveLength(1);
     });
 
     it('scopes strictly by owner and rejects unknown reads', async () => {
@@ -163,9 +176,16 @@ describePg('notifications (PostgreSQL)', () => {
   }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `notifications_${newEntityId().replaceAll('-', '')}`;
+    const pool = createPool(boundedTestDatabase(fileConfig.database, schema), () => {});
+    cleanup.push(async () => {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const owner = newOwner();
     // The legacy active-owner guard joins the users table; seed the owner.
     await pool.query(

@@ -1,3 +1,4 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
@@ -13,7 +14,7 @@ import type { JSX } from 'react';
 
 import { useEffect, useState } from 'react';
 import { ApiError } from '@keeco/shared/api';
-import { listSessionMembers } from './sessionApi';
+
 import type { SessionDetail, SessionMemberView } from './types';
 
 interface ParticipantPaneProps {
@@ -29,6 +30,8 @@ export default function ParticipantPane({
   role,
   policyRevision
 }: ParticipantPaneProps): JSX.Element | null {
+ const { listSessionMembers } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [members, setMembers] = useState<SessionMemberView[] | null>(null);

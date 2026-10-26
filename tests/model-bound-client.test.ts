@@ -128,7 +128,7 @@ async function seed(
     modelId: model.modelId,
     legacyModelIds: [],
     upstreamModelId: model.upstreamModelId ?? `${model.modelId}-upstream`,
-    name: { zh: model.modelId },
+    name: model.modelId,
     protocol: 'openai.chat'
   });
   return { providerId: created.id };
@@ -255,7 +255,7 @@ describe('database/bound model clients over a loopback provider', () => {
       modelId: 'private-loopback',
       legacyModelIds: [],
       upstreamModelId: 'private-upstream',
-      name: { zh: 'Private' },
+      name: 'Private',
       protocol: 'openai.chat'
     });
     expect(privateModel.ownerUserId).toBe('user-a');

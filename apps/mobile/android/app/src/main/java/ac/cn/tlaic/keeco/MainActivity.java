@@ -82,6 +82,17 @@ public class MainActivity extends BridgeActivity {
             showWebViewCompatibilityNotice();
             return;
         }
+        bridge.getWebView().setWebChromeClient(new com.getcapacitor.BridgeWebChromeClient(bridge) {
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request) {
+                String[] resources = request.getResources();
+                android.net.Uri origin = request.getOrigin();
+                if (!"https".equals(origin.getScheme()) || !"localhost".equals(origin.getHost()) || origin.getPort() != -1 || origin.getUserInfo() != null || resources.length != 1 ||
+                    !android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])) {
+                    request.deny(); return;
+                }
+                super.onPermissionRequest(request);
+            }
+        });
         // Hardware BACK consults the page's topmost overlay over the named
         // channel (v1.4: typed intents with issuedAt + ime.visibility pushes)
         // before falling back to the platform default; the adapter registers

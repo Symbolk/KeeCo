@@ -59,6 +59,7 @@ export type DocumentSyncQueryFn = (
 
 export interface DocumentSyncDomainOptions extends SyncHorizonOptions {
   placeholder?: (index: number) => string;
+  sourceTable?: 'document_revisions' | 'document_sync_heads';
   projectionGeneration?: string;
   /**
    * Explicit document id/time selection (S09). Documents have no directory
@@ -91,6 +92,7 @@ const COLUMNS = `r.document_id AS id, r.tenant_id, r.owner_user_id, r.version,
 
 export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
   readonly projectionGeneration: string;
+  private readonly sourceTable: 'document_revisions' | 'document_sync_heads';
   private readonly at: (index: number) => string;
   private readonly selection: NormalizedSyncSelection;
   private readonly window: SyncWatermarkWindow;
@@ -99,6 +101,9 @@ export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
     private readonly query: DocumentSyncQueryFn,
     options: DocumentSyncDomainOptions = {}
   ) {
+    this.sourceTable = options.sourceTable ?? 'document_revisions';
+    if (!['document_revisions', 'document_sync_heads'].includes(this.sourceTable))
+      throw new Error('invalid_document_sync_projection');
     this.selection = normalizeSyncSelection(options.selection, {
       resourceId: true,
       workspace: false
@@ -252,7 +257,7 @@ export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
       latestWhere += ` AND created_at<=${bind(this.window.bind(bounds.through))}`;
     const latest = `JOIN (
     SELECT document_id, MAX(version) AS version
-      FROM document_revisions
+      FROM ${this.sourceTable}
      WHERE ${latestWhere}
      GROUP BY document_id
   ) latest ON latest.document_id = r.document_id AND latest.version = r.version`;
@@ -273,7 +278,7 @@ export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
         ` OR (r.document_id=${bind(bounds.after.id)} AND r.version>${bind(bounds.after.version)}))))`;
     }
     return {
-      sql: `SELECT ${COLUMNS} FROM document_revisions r ${latest}
+      sql: `SELECT ${COLUMNS} FROM ${this.sourceTable} r ${latest}
         WHERE ${where}
         ORDER BY r.created_at, r.document_id, r.version
         LIMIT ${this.at(params.length + 1)}`,
@@ -295,7 +300,7 @@ export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
         encodeTime: (epochMs) => this.window.bind(epochMs)
       });
     const rows = await this.query(
-      `SELECT MAX(created_at) AS w FROM document_revisions WHERE ${where}`,
+      `SELECT MAX(created_at) AS w FROM ${this.sourceTable} WHERE ${where}`,
       params
     );
     const value = rows[0]?.['w'];

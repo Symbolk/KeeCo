@@ -1,3 +1,4 @@
+import type { RequestOptions } from './client';
 import { apiCommand, apiQuery, apiUpdate } from './client';
 
 /**
@@ -8,12 +9,14 @@ import { apiCommand, apiQuery, apiUpdate } from './client';
 
 export type AutomationPermission =
   'request_approval' | 'auto_approve' | 'full_access' | 'scoped_research';
-export type AutomationScheduleKind = 'daily' | 'weekly' | 'monthly' | 'once';
+export type AutomationScheduleKind = 'daily' | 'weekly' | 'monthly' | 'once' | 'change';
 export type AutomationSource = 'manual' | 'conversation' | 'agent_authored';
 export type AutomationRunStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
 
 export interface AutomationSchedule {
   kind: AutomationScheduleKind;
+  source?: string;
+  resource?: string;
   /** HH:MM wall clock in `timezone`; required unless `kind` is `once`. */
   time?: string;
   /** Sunday is 0. Required when `kind` is `weekly`. */
@@ -26,6 +29,7 @@ export interface AutomationSchedule {
 }
 
 export interface AutomationTask {
+  observation?: { status: 'waiting' | 'checking' | 'unavailable'; checkedAt?: string };
   id: string;
   tenantId: string;
   name: string;
@@ -87,36 +91,51 @@ export interface AutomationRun {
 }
 
 export const automationApi = {
-  listTasks: (params?: { limit?: number; includePaused?: boolean }) =>
+  listTasks: (
+    params?: { limit?: number; includePaused?: boolean },
+    options?: Pick<RequestOptions, 'signal'>
+  ) =>
     apiQuery<{ data: AutomationTask[] }>('/api/v1/automation-tasks', {
+      ...options,
       query: {
         limit: params?.limit,
         includePaused: params?.includePaused === false ? 'false' : undefined
       }
     }).then((response) => response.data),
 
-  findByIdempotencyKey: (key: string) =>
+  findByIdempotencyKey: (key: string, options?: Pick<RequestOptions, 'signal'>) =>
     apiQuery<{ task?: AutomationTask }>('/api/v1/automation-tasks/write-result', {
+      ...options,
       query: { idempotencyKey: key }
     }),
 
-  getTask: (id: string) =>
-    apiQuery<AutomationTask>('/api/v1/automation-tasks/detail', { query: { id } }),
+  getTask: (id: string, options?: Pick<RequestOptions, 'signal'>) =>
+    apiQuery<AutomationTask>('/api/v1/automation-tasks/detail', { query: { id }, ...options }),
 
-  createTask: (body: AutomationTaskRequest) =>
-    apiCommand<AutomationTask>('/api/v1/automation-tasks', body),
+  createTask: (body: AutomationTaskRequest, options?: Pick<RequestOptions, 'signal'>) =>
+    apiCommand<AutomationTask>('/api/v1/automation-tasks', body, options),
 
-  updateTask: (id: string, body: AutomationTaskRequest) =>
-    apiUpdate<AutomationTask>('/api/v1/automation-tasks/update', { ...body, id }),
+  updateTask: (id: string, body: AutomationTaskRequest, options?: Pick<RequestOptions, 'signal'>) =>
+    apiUpdate<AutomationTask>('/api/v1/automation-tasks/update', { ...body, id }, options),
 
-  setTaskEnabled: (request: AutomationEnablementRequest) =>
-    apiCommand<AutomationTask>('/api/v1/automation-tasks/enablement', request),
+  setTaskEnabled: (
+    request: AutomationEnablementRequest,
+    options?: Pick<RequestOptions, 'signal'>
+  ) => apiCommand<AutomationTask>('/api/v1/automation-tasks/enablement', request, options),
 
-  deleteTask: (id: string) =>
-    apiCommand<{ deleted: boolean; id: string }>('/api/v1/automation-tasks/delete', { id }),
+  deleteTask: (id: string, options?: Pick<RequestOptions, 'signal'>) =>
+    apiCommand<{ deleted: boolean; id: string }>(
+      '/api/v1/automation-tasks/delete',
+      { id },
+      options
+    ),
 
-  listRuns: (params?: { taskId?: string; limit?: number }) =>
+  listRuns: (
+    params?: { taskId?: string; limit?: number },
+    options?: Pick<RequestOptions, 'signal'>
+  ) =>
     apiQuery<{ data: AutomationRun[] }>('/api/v1/automation-runs', {
+      ...options,
       query: { taskId: params?.taskId, limit: params?.limit }
     }).then((response) => response.data)
 };

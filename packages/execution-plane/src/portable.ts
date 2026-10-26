@@ -31,13 +31,19 @@ export {
   type PersonalLocalSessionLoopOptions
 } from './personal-local-session-execution.js';
 export { createAgentRunSessionExecutionPort } from './session-run-port.js';
+export { createMeetingTaskPort } from './meeting-task.js';
+export { PortableSessionTools } from './portable-session-tools.js';
+export { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
 // The ONE US06 live-delta → preview-frame mapping (session-messages.ts is
 // Node-free: its only non-type imports are the portable agent-runtime barrel
 // and the authoring creator-receipt module).
 export {
   sessionModelDeltaToPreviewFrame,
-  sessionModelMessageItemId
+  sessionModelMessageItemId,
+  SessionModelMessages
 } from './session-messages.js';
+export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
+export { SqliteSessionMessageEvidenceSource } from './session-messages-sqlite.js';
 export {
   createSqliteRunFactsPort,
   type SqliteRunFactsOptions
@@ -69,7 +75,8 @@ export {
   type AuthorizationStartOutcome,
   type AuthorizationStateOutcome,
   type ConnectionListItem,
-  type RevokeOutcome
+  type RevokeOutcome,
+  verifyConnectionInstance
 } from './device-authorization.js';
 // Phase 5d enterprise lane: the connected-models registrar and the bounded
 // device-model wire reader, extracted verbatim from the desktop local host so
@@ -91,3 +98,7 @@ export {
   type ConnectedPrincipal,
   type ConnectedResource
 } from './local-connected-models.js';
+
+export { LocalConnectedSpeechModels, type ConnectedSpeechModelView } from './local-connected-speech.js';
+
+export { PortableDocumentHostAttachments } from './document-attachment-owner.js';

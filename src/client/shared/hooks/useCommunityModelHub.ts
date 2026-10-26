@@ -84,6 +84,7 @@ export function useCommunityModelHub() {
     const { catalog } = query.data;
     const models: ModelReference[] = catalog.models.map((model) => ({
       id: model.id,
+      ...(model.i18n ? { i18n: model.i18n } : {}),
       providerId: model.vendor,
       displayName: model.displayName,
       publisher: model.publisher,

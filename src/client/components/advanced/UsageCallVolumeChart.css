@@ -76,12 +76,12 @@
 
 .usage-natural-period-toolbar-nav:hover,
 .usage-natural-period-toolbar-nav:focus-visible {
-  color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
   background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
 }
 
 .usage-natural-period-toolbar-nav:focus-visible {
-  outline: 2px solid var(--app-primary, var(--admin-color-primary, #7c3aed));
+  outline: 2px solid var(--app-primary, var(--admin-color-primary, #3264d6));
   outline-offset: 2px;
 }
 
@@ -109,7 +109,7 @@
 }
 
 .usage-natural-period-toolbar-current:hover {
-  color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
 }
 
 .usage-natural-period-toolbar-billing {
@@ -146,7 +146,7 @@
 
 .usage-natural-period-billing-picker:hover,
 .usage-natural-period-billing-picker:focus-visible {
-  border-color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
   outline: none;
   box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.08);
 }
@@ -167,7 +167,7 @@
 
 .usage-natural-period-picker.ant-picker:hover,
 .usage-natural-period-picker.ant-picker-focused {
-  border-color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
   box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.08);
 }
 
@@ -308,7 +308,7 @@
 
 .usage-natural-period-inline-header button:hover,
 .usage-natural-period-inline-header button:focus-visible {
-  color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
   background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
   outline: none;
 }
@@ -349,7 +349,7 @@
 .usage-natural-period-year-cell:hover,
 .usage-natural-period-month-cell:focus-visible,
 .usage-natural-period-year-cell:focus-visible {
-  color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
   background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
   border-color: rgba(124, 58, 237, 0.18);
   outline: none;
@@ -358,7 +358,7 @@
 .usage-natural-period-month-cell[aria-pressed='true'],
 .usage-natural-period-year-cell[aria-pressed='true'] {
   color: #ffffff;
-  background: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  background: var(--app-primary, var(--admin-color-primary, #3264d6));
 }
 
 .usage-natural-period-inline-day-panel {
@@ -466,7 +466,7 @@
 .usage-natural-period-day-cell:hover,
 .usage-natural-period-day-cell:focus-visible,
 .usage-natural-period-day-cell-week-selected {
-  color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  color: var(--app-primary, var(--admin-color-primary, #3264d6));
   background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
   border-color: rgba(124, 58, 237, 0.16);
   outline: none;
@@ -474,8 +474,8 @@
 
 .usage-natural-period-day-cell[aria-pressed='true'] {
   color: #ffffff;
-  background: var(--app-primary, var(--admin-color-primary, #7c3aed));
-  border-color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  background: var(--app-primary, var(--admin-color-primary, #3264d6));
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
 }
 
 .usage-call-volume-chart-canvas,
@@ -555,7 +555,7 @@
 .usage-call-volume-chart-fallback-row-clickable:hover,
 .usage-call-volume-chart-fallback-row-clickable:focus-visible {
   background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
-  border-color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  border-color: var(--app-primary, var(--admin-color-primary, #3264d6));
   outline: none;
   box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.08);
 }

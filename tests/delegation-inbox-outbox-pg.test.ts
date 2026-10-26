@@ -9,6 +9,7 @@ import { createPool } from '@keeco/storage';
 // suites): deep-src imports until the sessions service index exports land.
 import {
   PgDelegationInboxStore,
+  DELEGATION_PREPARATION_PG_DDL,
   DELEGATION_INBOX_PG_DDL
 } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-pg.js';
 import {
@@ -73,6 +74,7 @@ async function openStoreDatabase(): Promise<StoreDatabase> {
         // Multi-statement DDL via the simple query protocol; the constants
         // deliberately contain no client-side parameters.
         await client.query(DELEGATION_INBOX_PG_DDL);
+        await client.query(DELEGATION_PREPARATION_PG_DDL);
         await client.query(DELEGATION_OUTBOX_PG_DDL);
         await client.query(DELEGATION_USAGE_PG_DDL);
       } finally {

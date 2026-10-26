@@ -116,7 +116,9 @@ describe('execution: personal local delegation billing composition (R21)', () =>
     }
   });
 
-  const billing = () =>
+  const billing = (
+    findDelegatedRun?: (tenantId: string, key: string) => Promise<RunRecord | null>
+  ) =>
     createPersonalLocalDelegationBilling({
       inbox,
       usage,
@@ -126,6 +128,7 @@ describe('execution: personal local delegation billing composition (R21)', () =>
         reconciler: new DelegationBudgetReconciler({ usage, now: () => T0 })
       }),
       runs: {
+        ...(findDelegatedRun ? { findDelegatedRun } : {}),
         getRun: async (runId) => {
           const status = runStates.get(runId);
           return status === undefined ? null : ({ status } as unknown as RunRecord);
@@ -417,5 +420,22 @@ describe('execution: personal local delegation billing composition (R21)', () =>
     expect(await ledger.findPending('resv-other')).not.toBeNull();
     expect(await usage.listByReference(TENANT, REFERENCE)).toHaveLength(0);
     expect(await usage.listByReference('tenant-other', 'resv-other')).toHaveLength(0);
+  });
+  it('releases a rejected peer preparation only after the original Run owner proves no execution exists', async () => {
+    const key = 'peer:fixture:delegation:waiting';
+    await inbox.receiveOrder(TENANT, identity(key), payload(REFERENCE), T0);
+    await reserve(reservation(REFERENCE, key, 2000));
+    const bridge = billing(async () => null);
+    await bridge.convergeBudgetActuals(TENANT);
+    expect(settlements).toEqual([]);
+    await inbox.rejectOrder(TENANT, key, 'hard_deadline_passed', T0);
+    await billing().convergeBudgetActuals(TENANT);
+    expect(settlements).toEqual([]);
+    await billing(async () => ({ status: 'running' }) as RunRecord).convergeBudgetActuals(TENANT);
+    expect(settlements).toEqual([]);
+    await bridge.convergeBudgetActuals(TENANT);
+    expect(settlements).toEqual([{ id: REFERENCE, actual: 0 }]);
+    await bridge.convergeBudgetActuals(TENANT);
+    expect(settlements).toHaveLength(1);
   });
 });

@@ -18,6 +18,7 @@ import {
   type SkillHubSearchPage
 } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
+import { i18n } from '@keeco/shared/i18n';
 import SkillsHubPage from './SkillsHubPage';
 import DesktopWorkspace from '../workspace/DesktopWorkspace';
 
@@ -148,7 +149,7 @@ function hubSearchPage(overrides: Partial<SkillHubSearchPage> = {}): SkillHubSea
         version: '1.2.0',
         lastModifiedAt: '2026-09-01T00:00:00Z',
         subscribeTimes: 12,
-        tags: [{ label: { zh: '文档' } }],
+        tags: [{ label: '文档' }],
         installed: { skillId: 'skl_hub01', revisionId: 'srev_a', version: '1.2.0' }
       },
       {
@@ -181,7 +182,7 @@ function hubDetail(): SkillHubDetail {
       { version: '1.3.0', publishedAt: '2026-09-28T00:00:00Z', packageAvailable: false },
       {
         version: '1.2.0',
-        changelog: { zh: '修复' },
+        changelog: '修复',
         publishedAt: '2026-09-01T00:00:00Z',
         packageAvailable: true
       }
@@ -228,6 +229,7 @@ function hubPreview(
       {
         code: 'unrelated_file',
         message: 'Entry unrelated/README.txt is not imported.',
+        details: { path: 'unrelated/README.txt' },
         severity: 'info'
       }
     ],
@@ -465,12 +467,46 @@ describe('SkillsHubPage', () => {
 
     expect(screen.getByText('周报摘要技能')).toBeTruthy();
     expect(screen.getByText('会议纪要技能')).toBeTruthy();
-    expect(screen.queryByText('ops.weekly-digest')).toBeNull();
+    expect(screen.getByText('ops.weekly-digest')).toBeTruthy();
     expect(screen.getAllByText('可用')).toHaveLength(2);
     expect(screen.getByText(`v2 · ${formatFullDateTime('2026-08-10T08:00:00Z')}`)).toBeTruthy();
     expect(container.querySelectorAll('.skills-hub-card')).toHaveLength(2);
     // The demand rail keeps the skills feedback entry on the hub page.
     expect(screen.getByText('需要新的技能?')).toBeTruthy();
+  });
+
+  it('filters by category metadata and retains the category when language changes', async () => {
+    const writing = skillFixture({
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: {
+          'zh-CN': { 'tags.0': '写作' },
+          en: { 'tags.0': 'Writing' }
+        }
+      }
+    });
+    sharedMock.useSelfSkills.mockReturnValue({
+      data: [writing, skillFixture({ id: 'skill-2', name: '另一技能' })],
+      isLoading: false,
+      error: null
+    });
+    const { container } = renderSkillsHub('/market/skills', true);
+    expect(screen.queryByRole('option', { name: 'invoke' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: '写作' }));
+    expect(container.querySelectorAll('.catalog-item')).toHaveLength(1);
+    expect(container.querySelector('.catalog-item__tag')?.textContent).toBe('写作');
+    try {
+      await i18n.changeLanguage('en-US');
+      await waitFor(() =>
+        expect(screen.getByRole('option', { name: 'Writing' }).getAttribute('aria-selected')).toBe(
+          'true'
+        )
+      );
+      expect(container.querySelectorAll('.catalog-item')).toHaveLength(1);
+      expect(container.querySelector('.catalog-item__tag')?.textContent).toBe('Writing');
+    } finally {
+      await i18n.changeLanguage('zh-CN');
+    }
   });
 
   it('filters catalog cards by keyword', () => {
@@ -539,7 +575,7 @@ describe('SkillsHubPage', () => {
     expect(screen.getByText('已发布 · 可绑定')).toBeTruthy();
     expect(screen.getByRole('button', { name: '来源包' })).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: '查看周报摘要技能' }));
-    expect(await screen.findByText('周报摘要技能 · 技能详情')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: '周报摘要技能' })).toBeTruthy();
   });
 
   it('links a package skill to its exact source revision', () => {
@@ -588,7 +624,7 @@ describe('SkillsHubPage', () => {
   it('opens a skill detail drawer from the marketplace search query', async () => {
     renderSkillsHub('/market/skills?skill=skill-1');
 
-    expect(await screen.findByText('周报摘要技能 · 技能详情')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: '周报摘要技能' })).toBeTruthy();
   });
 
   it('shows the actual instruction body and file list without exposing locator metadata', async () => {
@@ -596,7 +632,7 @@ describe('SkillsHubPage', () => {
     renderSkillsHub();
 
     fireEvent.click(screen.getByRole('link', { name: '查看周报摘要技能' }));
-    expect(await screen.findByText('周报摘要技能 · 技能详情')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: '周报摘要技能' })).toBeTruthy();
 
     expect(await screen.findByRole('heading', { name: 'body' })).toBeTruthy();
     expect(readAsset).toHaveBeenCalledWith('sha256:entry');
@@ -647,6 +683,28 @@ describe('SkillsHubPage', () => {
     expect(screen.getByTestId('location').textContent).toContain('/market/skills?tab=discover');
   });
 
+  it('renders community translations and token failures in the selected language', async () => {
+    hub.search.items[0]!.i18n = {
+      defaultLocale: 'zh-CN',
+      translations: { 'en-US': { name: 'Community writer' } }
+    };
+    const error = new ApiError(401, 'Original upstream detail', {
+      error: { code: 'hub_unauthorized' }
+    });
+    try {
+      await i18n.changeLanguage('en-US');
+      renderSkillsHub('/skills?tab=discover');
+      expect(await screen.findByText('Community writer')).toBeTruthy();
+      expect(error.message).toBe(
+        'The community credentials or token are invalid. Configure them again.'
+      );
+      await i18n.changeLanguage('zh-CN');
+      expect(error.message).toBe('社区凭据或 Token 已失效，请重新配置。');
+    } finally {
+      await i18n.changeLanguage('zh-CN');
+    }
+  });
+
   it('discover: searches the configured source and marks locally installed items', async () => {
     renderSkillsHub('/skills?tab=discover');
     expect(await screen.findByText('文档整理')).toBeTruthy();
@@ -655,7 +713,8 @@ describe('SkillsHubPage', () => {
       expect(transport.command).toHaveBeenCalledWith('/api/v1/skills/hub/search', {
         sourceKey: 'community',
         page: 1,
-        rows: 12
+        rows: 12,
+        uninstalledOnly: true
       })
     );
     // Installed state is a local receipt — never the upstream counter.
@@ -691,11 +750,18 @@ describe('SkillsHubPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/session');
   });
 
+  it('returns an agent-requested skill to the originating conversation without auto-submitting', async () => {
+    const sessionId = '019a0000-0000-7000-8000-000000000001';
+    renderSkillsHub('/skills?tab=discover&hubSession=' + sessionId);
+    fireEvent.click(await screen.findByRole('button', { name: '使用' }));
+    expect(screen.getByTestId('location').textContent).toBe('/session/' + sessionId);
+  });
+
   it('discover: the item drawer serves versions, files and previews without upstream links', async () => {
     renderSkillsHub('/skills?tab=discover');
     // Open the row directly (word-processor).
     fireEvent.click(await screen.findByRole('link', { name: '查看文档整理' }));
-    expect(await screen.findByText('文档整理 · 远程技能')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'word-processor' })).toBeTruthy();
     // The version picker skips the unavailable latest (1.3.0) for 1.2.0.
     expect(await screen.findByRole('button', { name: '获取 v1.2.0' })).toBeTruthy();
     // The filesystem view was fetched for exactly that version…
@@ -734,7 +800,7 @@ describe('SkillsHubPage', () => {
       );
       // The preflight verdict is shown, findings included.
       expect(await screen.findByText('安装预检')).toBeTruthy();
-      expect(screen.getByText('unrelated_file')).toBeTruthy();
+      expect(screen.getByText('文件 unrelated/README.txt 不在技能目录内，不会导入。')).toBeTruthy();
       expect(screen.getByText(/共 1 个文件/)).toBeTruthy();
       expect(screen.getByText(new RegExp(`完整性依据：${label}`))).toBeTruthy();
       expect(await screen.findByText(/name: word-processor/)).toBeTruthy();
@@ -762,6 +828,7 @@ describe('SkillsHubPage', () => {
         {
           code: 'entry_too_large',
           message: 'SKILL.md exceeds the local import bound.',
+          details: { bytes: 65537, limit: 65536 },
           severity: 'blocking'
         }
       ]
@@ -770,7 +837,7 @@ describe('SkillsHubPage', () => {
     fireEvent.click(await screen.findByRole('link', { name: '查看文档整理' }));
     fireEvent.click(await screen.findByRole('button', { name: '获取 v1.2.0' }));
     expect(await screen.findByText('预检未通过，无法安装此版本。')).toBeTruthy();
-    expect(screen.getByText('entry_too_large')).toBeTruthy();
+    expect(screen.getByText('SKILL.md 为 65537 字节，导入上限为 65536 字节。')).toBeTruthy();
     const confirm = screen.getByRole('button', { name: '确认安装' }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
   });
@@ -781,14 +848,14 @@ describe('SkillsHubPage', () => {
     expect(await screen.findByText('文档整理')).toBeTruthy();
     expect(screen.queryByText(`激活键 linkee.community.${HUB_ASSET_ID}`)).toBeNull();
     expect(screen.queryByText(/srev_a/)).toBeNull();
-    expect(screen.getByText('v1.2.0')).toBeTruthy();
+    expect(screen.getByText(/^v1\.2\.0 · /)).toBeTruthy();
     expect(screen.getByText('可使用')).toBeTruthy();
-    expect(screen.getByText('技能已归档')).toBeTruthy();
-    // The archived install cannot be launched; the active one can. The launch
+    expect(screen.queryByText('技能已归档')).toBeNull();
+    // Uninstalled receipts are hidden; the active skill can launch. The launch
     // button is a two-CJK primary button — AntD renders its label with the
     // typographic auto-space ("使 用"), so match both spellings.
     const launchButtons = screen.getAllByRole('button', { name: /^使\s*用$/ });
-    expect((launchButtons[1] as HTMLButtonElement).disabled).toBe(true);
+    expect(launchButtons).toHaveLength(1);
     fireEvent.click(launchButtons[0]!);
     await waitFor(() =>
       expect(transport.command).toHaveBeenCalledWith('/api/v1/skills/hub/use-facts', {
@@ -800,6 +867,14 @@ describe('SkillsHubPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/session');
   });
 
+  it('keeps an installed community skill manageable after a local optimization creates another revision', async () => {
+    hub.installed = hubInstalledFixture();
+    hub.installed[0]!.skill!.latestRevisionId = 'locally-optimized-revision';
+    renderSkillsHub('/skills?tab=installed');
+    expect(await screen.findByText('文档整理')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '卸载' })).toBeTruthy();
+  });
+
   it('keeps discovery and installed skills reachable in the actual embedded market page', async () => {
     hub.installed = hubInstalledFixture();
     renderSkillsHub('/market/skills?tab=discover', true, true);
@@ -808,7 +883,8 @@ describe('SkillsHubPage', () => {
     fireEvent.click(screen.getByRole('radio', { name: '已安装' }));
     expect(await screen.findByText('文档整理')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('/market/skills?tab=installed');
-    expect(screen.queryByText(/srev_a|linkee.community/)).toBeNull();
+    expect(screen.queryByText(/srev_a/)).toBeNull();
+    expect(screen.getByText(`linkee.community.${HUB_ASSET_ID}`)).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: '技能目录' }));
     expect(await screen.findByText('周报摘要技能')).toBeTruthy();
   });

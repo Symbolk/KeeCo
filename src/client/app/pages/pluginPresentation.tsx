@@ -52,7 +52,8 @@ export function executionPluginCatalogItemData(
     (plugin.availability === 'ready' ? '可用' : '暂不可用');
   return {
     title: plugin.name,
-    description: plugin.summary || '为任务提供工具与能力。',
+    identifier: plugin.packageKey || plugin.id,
+    description: plugin.summary || '',
     icon: <PluginGlyph plugin={plugin} size={22} />,
     source: plugin.providerName || '会话能力',
     status,
@@ -112,7 +113,7 @@ export function ExecutionPluginIdentity({
   return (
     <PluginIdentity
       plugin={plugin}
-      summary={plugin.summary || '为任务提供工具与能力。'}
+      summary={plugin.summary}
       badges={
         <>
           <PluginContractTag contract={plugin.contract} />

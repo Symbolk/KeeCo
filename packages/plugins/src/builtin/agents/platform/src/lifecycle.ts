@@ -81,7 +81,8 @@ export interface AgentReleaseRecord {
   readonly channel: ReleaseChannel;
   /** T7: lifecycle audience — see RELEASE_AUDIENCES. */
   readonly audience: ReleaseAudience;
-  readonly releaseNotes: import('@keeco/contracts').AssetText;
+  readonly releaseNotes: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   readonly rolloutConstraints: readonly string[];
   readonly releaseDigest: string;
   readonly createdBy: string;
@@ -292,6 +293,7 @@ export function releaseDigest(release: Omit<AgentReleaseRecord, 'releaseDigest'>
       revisionDigest: release.revisionDigest,
       channel: release.channel,
       releaseNotes: release.releaseNotes,
+      ...(release.i18n ? { i18n: release.i18n } : {}),
       rolloutConstraints: release.rolloutConstraints,
       createdBy: release.createdBy,
       createdAt: release.createdAt.toISOString()

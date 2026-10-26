@@ -1,7 +1,22 @@
+import { harnessAliases } from './harness-aliases.mjs';
 import { resolve } from 'node:path';
 /** Both native hosts bundle the same portable owners. */
 export function trustedAliases(repoRoot) {
   return {
+    '@keeco/contracts/mobile-transfer': resolve(repoRoot, 'packages/contracts/src/mobile-transfer.ts'),
+    '@keeco/contracts/plain-transport-json': resolve(repoRoot, 'packages/contracts/src/plain-transport-json.ts'),
+    '@keeco/plugins/composition/ui-state': resolve(repoRoot, 'packages/plugins/src/composition/ui-state.ts'),
+    '@keeco/memory/portable': resolve(repoRoot, 'packages/plugins/src/builtin/memory/engine/src/portable.ts'),
+    '@keeco/plugins/builtin/memory/portable': resolve(repoRoot, 'packages/plugins/src/builtin/memory/portable.ts'),
+    '@keeco/execution-plane/memory-portable': resolve(repoRoot, 'packages/execution-plane/src/memory-portable.ts'),
+    '@keeco/contracts/mobile-memory': resolve(repoRoot, 'packages/contracts/src/mobile-memory.ts'),
+    '@keeco/asr/portable': resolve(repoRoot, 'packages/asr/src/portable.ts'),
+    '@keeco/artifacts/portable': resolve(repoRoot, 'packages/artifacts/src/portable.ts'),
+    '@keeco/plugins/builtin/memory/materials': resolve(repoRoot, 'packages/plugins/src/builtin/memory/materials/index.ts'),
+    '@keeco/memory/materials': resolve(repoRoot, 'packages/plugins/src/builtin/memory/engine/src/materials.ts'),
+    '@keeco/plugins/builtin/meeting/portable': resolve(repoRoot, 'packages/plugins/src/builtin/meeting/portable.ts'),
+    '@keeco/contracts/mobile-peer': resolve(repoRoot, 'packages/contracts/src/mobile-peer.ts'),
+    '@keeco/connections/portable': resolve(repoRoot, 'packages/plugins/src/builtin/connections/service/src/portable.ts'),
     '@keeco/identity/portable': resolve(repoRoot, 'packages/identity/src/portable.ts'),
     '@keeco/storage/driver': resolve(repoRoot, 'packages/storage/src/driver.ts'),
     '@keeco/ids': resolve(repoRoot, 'packages/ids/src/index.ts'),
@@ -103,6 +118,7 @@ export function trustedAliases(repoRoot) {
     // The document lane needs only the domain types module (DocumentError value
     // + store/attachment TYPES); the full barrel adds the pg store and the
     // Node-crypto host-token module.
+    '@keeco/document/portable': resolve(repoRoot, 'packages/document/src/portable.ts'),
     '@keeco/document': resolve(repoRoot, 'packages/document/src/types.ts'),
     '@keeco/contracts/base64': resolve(repoRoot, 'packages/contracts/src/base64.ts'),
     // The device-authorization core's pairing-consume schema (zod-only module).
@@ -119,6 +135,7 @@ export function trustedAliases(repoRoot) {
     // ownership/fence vocabulary (portable barrel — the full barrel is the
     // Cordis/v8 harness runtime) and the SQLite RunLedgerPort twin over the
     // same owner file the desktop personal-local host composes.
+    '@keeco/harness/portable': resolve(repoRoot, 'packages/harness/src/portable.ts'),
     '@keeco/harness': resolve(repoRoot, 'packages/harness/src/portable.ts'),
     '@keeco/plugin-platform/portable': resolve(
       repoRoot,
@@ -146,6 +163,7 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/contracts/src/session-inputs.ts'
     ),
-    '@keeco/secrets/portable': resolve(repoRoot, 'packages/secrets/src/portable.ts')
+    '@keeco/secrets/portable': resolve(repoRoot, 'packages/secrets/src/portable.ts'),
+    ...harnessAliases(repoRoot),
   };
 }

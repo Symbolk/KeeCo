@@ -1,4 +1,4 @@
-import { localizedTextSchema, compatibleTextSchema, localizedText } from '@keeco/contracts';
+import { assetI18nSchema, compatibleTextSchema, localizedText } from '@keeco/contracts';
 import { authoringExecutionSchema } from '@keeco/contracts';
 
 import { agentResearchSchema, sessionConnectorSelectionSchema } from '@keeco/contracts';
@@ -209,7 +209,8 @@ function closedObject(
       fail(`${path}/${key}`, `unknown property ${key}`);
     }
   }
-  for (const key of required) {
+  if (allowed.includes('i18n') && object.i18n !== undefined) assetI18nSchema.parse(object.i18n);
+  for (const key of required.filter((key) => key !== 'i18n')) {
     if (!Object.hasOwn(object, key)) {
       fail(`${path}/${key}`, 'required property is missing');
     }
@@ -303,6 +304,7 @@ function validateMetadata(value: unknown): void {
     '/metadata',
     [
       'key',
+      'i18n',
       'name',
       'description',
       'tags',
@@ -478,7 +480,7 @@ function validateConversation(value: unknown): void {
   const object = closedObject(
     value,
     '/conversation',
-    ['greeting', 'suggestedQuestions', 'followUp'],
+    ['greeting', 'suggestedQuestions', 'followUp', 'i18n'],
     []
   );
   if (object.greeting !== undefined) {
@@ -540,7 +542,7 @@ function validateExperience(value: unknown): void {
     const surface = closedObject(
       item,
       path,
-      ['id', 'kind', 'title', 'serviceName', 'path'],
+      ['id', 'kind', 'title', 'serviceName', 'path', 'i18n'],
       ['id', 'kind', 'title']
     );
     identifier(surface.id, `${path}/id`);
@@ -651,7 +653,17 @@ function validateNode(value: unknown, path: string, agentGraph: boolean): void {
   const node = closedObject(
     value,
     path,
-    ['id', 'displayName', 'kind', 'kindVersion', 'inputs', 'outputs', 'config', 'failurePolicy'],
+    [
+      'id',
+      'displayName',
+      'kind',
+      'kindVersion',
+      'inputs',
+      'outputs',
+      'config',
+      'failurePolicy',
+      'i18n'
+    ],
     ['id', 'kind', 'kindVersion', 'inputs', 'outputs', 'config', 'failurePolicy']
   );
   identifier(node.id, `${path}/id`);
@@ -1783,12 +1795,12 @@ function validateValueSchema(value: unknown, path: string): asserts value is Val
     const presentation = closedObject(
       schema.presentation,
       path + '/presentation',
-      ['label', 'help', 'placeholder', 'options'],
+      ['label', 'help', 'placeholder', 'options', 'i18n'],
       []
     );
     for (const field of ['label', 'help', 'placeholder'])
       if (presentation[field] !== undefined)
-        localizedTextSchema(field === 'help' ? 8000 : 300).parse(presentation[field]);
+        compatibleTextSchema(field === 'help' ? 8000 : 300).parse(presentation[field]);
     if (presentation.options !== undefined)
       for (const [index, item] of arrayValue(
         presentation.options,
@@ -1796,11 +1808,12 @@ function validateValueSchema(value: unknown, path: string): asserts value is Val
       ).entries()) {
         const option = closedObject(item, path + '/presentation/options/' + index, [
           'value',
-          'label'
+          'label',
+          'i18n'
         ]);
         if (option.value !== null && !['string', 'number', 'boolean'].includes(typeof option.value))
           fail(path + '/presentation/options/' + index, 'option value must be scalar');
-        localizedTextSchema(300).parse(option.label);
+        compatibleTextSchema(300).parse(option.label);
       }
   }
   if (schema.description !== undefined) {

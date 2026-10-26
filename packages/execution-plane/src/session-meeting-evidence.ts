@@ -17,10 +17,24 @@ export async function authorizeSessionMeetingReceipt(
   evidence: RunToolEvidence,
   signal?: AbortSignal
 ) {
-  if (evidence.tool !== 'session.meeting.read' || !evidence.arguments)
+  if (
+    !['session.meeting.read', 'session.meeting.next', 'session.meeting.update'].includes(
+      evidence.tool
+    ) ||
+    !evidence.arguments
+  )
     throw new Error('meeting_evidence_unsupported');
-  const query = meetingEvidenceQuery.parse(JSON.parse(evidence.arguments.content));
+  const argumentsValue = JSON.parse(evidence.arguments.content);
   const recorded = JSON.parse(evidence.result.content) as MeetingEvidencePage;
+  if (evidence.tool === 'session.meeting.update' || String(recorded.status) === 'input_pending') {
+    await read(run, { after: 0, through: 0 }, signal, evidence.callId);
+    return;
+  }
+  const query = meetingEvidenceQuery.parse(
+    evidence.tool === 'session.meeting.next'
+      ? { after: argumentsValue.after, through: recorded.through }
+      : argumentsValue
+  );
   const current = await read(run, query, signal, evidence.callId);
   if (
     recorded.meetingId !== current.meetingId ||
@@ -68,5 +82,60 @@ export function createSessionMeetingEvidenceReader(
     if ((await permissions.identity(source)).accountId !== accountId)
       throw new Error('meeting_account_authority_changed');
     return result;
+  };
+}
+
+/** Native meeting tools use the same per-call authorization as the existing read tool. */
+export function createSessionMeetingTaskTools(
+  permissions: CapabilityPermissions,
+  resolve: () => Pick<import('@keeco/plugins/builtin/meeting').MeetingService, 'next' | 'update'>
+): NonNullable<SessionRuntimeHost['meetingTask']> {
+  const authorize = async (
+    run: RunRecord,
+    tool: string,
+    input: Record<string, unknown>,
+    callId: string
+  ) => {
+    const principal = run.input.principal;
+    const sessionId = run.input.sessionContext?.sessionId;
+    if (!principal || principal.subject.kind !== 'user' || !sessionId)
+      throw new Error('meeting_session_authority_required');
+    await permissions.assertCall(run, tool, input, callId);
+    const { accountId } = await permissions.identity(permissionSource(principal));
+    return {
+      sessionId,
+      actor: {
+        accountId,
+        tenantId: principal.tenantId,
+        userId: principal.subject.id,
+        ...(principal.accountAuthentication
+          ? { accountAuthentication: principal.accountAuthentication }
+          : {})
+      }
+    };
+  };
+  return {
+    async next(run, after, signal, callId) {
+      const input = { after };
+      const { actor, sessionId } = await authorize(run, 'session.meeting.next', input, callId);
+      const revalidate = async () => {
+        signal.throwIfAborted();
+        const current = await authorize(run, 'session.meeting.next', input, callId);
+        if (current.actor.accountId !== actor.accountId)
+          throw new Error('meeting_account_authority_changed');
+      };
+      const result = await resolve().next(actor, sessionId, after, signal, revalidate, run.id);
+      await revalidate();
+      return result;
+    },
+    async update(run, input, signal, callId) {
+      signal.throwIfAborted();
+      const { actor, sessionId } = await authorize(run, 'session.meeting.update', input, callId);
+      return resolve().update(actor, sessionId, input, {
+        runId: run.id,
+        callId,
+        modelId: run.binding?.model?.identifier ?? 'unknown'
+      });
+    }
   };
 }

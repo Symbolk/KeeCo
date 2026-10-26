@@ -167,7 +167,7 @@
 }
 
 .agent-workspace-avatar {
-  --agent-avatar-accent: var(--app-primary, #7c3aed);
+  --agent-avatar-accent: var(--app-primary, #3264d6);
   display: grid;
   place-items: center;
   width: 32px;

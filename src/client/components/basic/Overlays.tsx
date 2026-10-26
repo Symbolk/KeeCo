@@ -71,9 +71,8 @@ type OverlayCancelHandler = (event: never) => void;
  * of the INSTALLED antd (6.x) actually do: every dismissal route (footer
  * cancel button, close icon, mask click) funnels through `onCancel`, gated
  * by `confirmLoading` (Modal.js handleCancel returns early while a
- * confirmation is in flight). antd 6 has NO keyboard/Escape handling in
- * Modal at all — the `keyboard` prop is accepted by the types but read by
- * no code — so no ESC semantics are invented here either. A Modal without
+ * confirmation is in flight). The shared shell supplies Escape handling
+ * for the installed Modal, which does not consume its keyboard prop. A Modal without
  * onCancel has no close affordance to drive: the press is consumed without
  * closing.
  */
@@ -128,6 +127,7 @@ function ResponsiveModal({
   open,
   keyboard,
   onCancel,
+  modalRender,
   ...props
 }: ModalProps) {
   // A shared Modal claims hardware BACK while it is the topmost OPEN overlay
@@ -145,6 +145,13 @@ function ResponsiveModal({
       keyboard={keyboard}
       confirmLoading={confirmLoading}
       onCancel={onCancel}
+      modalRender={node => <div onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        // A nested overlay consumes its own key; it must never dismiss a parent too.
+        event.stopPropagation();
+        event.preventDefault();
+        if (keyboard !== false && !confirmLoading) onCancel?.(event);
+      }}>{modalRender ? modalRender(node) : node}</div>}
       centered
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       width={overlayWidth(overlaySize)}

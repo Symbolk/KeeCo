@@ -1,3 +1,4 @@
+import type { DesktopCompanionCommand, DesktopCompanionState } from '@keeco/contracts';
 /**
  * Structural view of the desktop host bridge (`window.keecoHost`).
  *
@@ -40,6 +41,11 @@ export interface HostStatusSnapshot {
 }
 
 export interface HostBridge {
+  getCompanion?(): Promise<DesktopCompanionState>;
+  controlCompanion?(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
+  onCompanion?(listener: (state: DesktopCompanionState) => void): () => void;
+  getCacheStorage?(): Promise<{ httpBytes: number; codeBytes: number | null; httpBudget: number; codeBudget: number }>;
+  clearCaches?(): Promise<{ httpBytes: number; codeBytes: number | null; httpBudget: number; codeBudget: number }>;
   getUpdate?(): Promise<DesktopUpdateState>;
   checkUpdate?(): Promise<DesktopUpdateState>;
   downloadUpdate?(): Promise<DesktopUpdateState>;

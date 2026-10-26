@@ -609,7 +609,6 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
           <DataTableBar
             className="risk-table-toolbar"
             title="全部处理队列"
-            description="按条件筛选后批量复核、导出或打开详情处置。"
             total={filteredRisks.length}
             selectedCount={selectedKeys.length}
             selectedLabel={`已选择 ${selectedKeys.length} 项，其中 ${selectedActionable.length} 项可复核`}

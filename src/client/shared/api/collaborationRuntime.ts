@@ -366,7 +366,7 @@ export class CollaborationRuntimeChannel {
     // against localhost. Refuse typed until a trusted stream source exists.
     if (hasMobileNativeCarrier()) {
       this.setStatus('degraded');
-      throw new ApiError(503, '协作通道尚未接入移动端受信宿主', {
+      throw new ApiError(503, '手机端暂不支持实时协作。', {
         error: { code: 'mobile_native_unavailable' }
       });
     }

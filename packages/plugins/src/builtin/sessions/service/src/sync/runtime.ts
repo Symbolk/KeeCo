@@ -44,6 +44,7 @@ export type SyncDomainQuery = (
 
 export interface SyncDomainWiring {
   readonly query: SyncDomainQuery;
+  readonly documentSourceTable?: 'document_revisions' | 'document_sync_heads';
   /** `(index) => '$'+index` for PG (default) or `() => '?'` for SQLite. */
   readonly placeholder?: (index: number) => string;
   /**
@@ -132,7 +133,10 @@ export function buildSyncDomains(
   if (want('artifact'))
     domains.artifact = new ArtifactSyncDomain(input.query, optionsFor('artifact'));
   if (want('document'))
-    domains.document = new DocumentSyncDomain(input.query, optionsFor('document'));
+    domains.document = new DocumentSyncDomain(input.query, {
+      ...optionsFor('document'),
+      ...(input.documentSourceTable ? { sourceTable: input.documentSourceTable } : {})
+    });
   if (want('model-config'))
     domains['model-config'] = new ModelConfigSyncDomain(input.query, optionsFor('model-config'));
   if (input.memory !== undefined && want('memory')) {

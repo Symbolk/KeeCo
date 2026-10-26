@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@keeco/contracts/sha256';
 import type { ExecutionPrincipal, RunRecord } from '@keeco/agent-runtime';
 import type { IdentityAuthentication } from '@keeco/identity';
 
@@ -67,7 +67,7 @@ export function permissionDigest(input: unknown): string {
         .join(',')}}`;
     return JSON.stringify(value) ?? 'null';
   }
-  return createHash('sha256').update(canonical(input)).digest('hex');
+  return sha256Hex(canonical(input));
 }
 
 /** The trusted account authentication that owns proactive grants and checks. */

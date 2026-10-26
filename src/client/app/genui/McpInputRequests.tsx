@@ -25,15 +25,17 @@ export default function McpInputRequests({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
+  const unavailable = user?.unavailableFeatures?.includes('mcpInputs') === true;
   const query = useQuery({
     queryKey: ['mcp-input-requests', user?.accountId, runId, sessionId],
+    enabled: !unavailable,
     queryFn: ({ signal }) => apiGet<{ data: Pending[] }>('/api/v1/mcp/input-requests', { signal }),
     retry: false,
     refetchInterval: (q) =>
       q.state.error && 'status' in q.state.error && q.state.error.status === 404 ? false : 1000
   });
   const missing = query.error && 'status' in query.error && query.error.status === 404;
-  if (missing) return null;
+  if (unavailable || missing) return null;
   const items =
     query.data?.data.filter(
       (item) => item.runId === runId || (sessionId && item.sessionId === sessionId)

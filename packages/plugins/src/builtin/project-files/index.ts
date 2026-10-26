@@ -28,3 +28,11 @@ export * from './repository-comparison.js';
 export * from './repository-integration.js';
 
 export * from './repository-clone-transport.js';
+export * from './peer-files.js';
+
+export * from './peer-tools.js';
+
+export * from './peer-sync-tools.js';
+export type { PeerFileAuthority } from './peer-tools.js';
+
+export * from './peer-handoff-tools.js';

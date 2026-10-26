@@ -16,6 +16,13 @@
 const SESSION_HINT_KEY = 'tlaic.sessionHint';
 
 let hasSession = false;
+const peerSession = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel('keeco-session-presence') : null;
+peerSession?.addEventListener('message', (event: MessageEvent<unknown>) => {
+  if (typeof event.data !== 'boolean') return;
+  hasSession = event.data;
+  notifyListeners(true);
+});
 
 export type AuthChallengeReason = 'missing' | 'expired';
 
@@ -64,11 +71,16 @@ export function markSessionPresent(): void {
 
 /** Mark the session as absent (called on logout or a terminal 401). */
 export function markSessionAbsent(): void {
+  const changed = hasSession;
   hasSession = false;
+  if (changed) peerSession?.postMessage(false);
   notifyListeners();
 }
 
-type Listener = () => void;
+/** Explicit login/identity activation invalidates sibling caches; bootstrap reads do not. */
+export function announceSessionActivation(): void { peerSession?.postMessage(true); }
+
+type Listener = (peer?: boolean) => void;
 const listeners = new Set<Listener>();
 
 /** Subscribe to session-presence changes (used by AuthProvider). */
@@ -77,8 +89,8 @@ export function onSessionChange(fn: Listener): () => void {
   return () => listeners.delete(fn);
 }
 
-function notifyListeners(): void {
-  listeners.forEach((fn) => fn());
+function notifyListeners(peer = false): void {
+  listeners.forEach((fn) => fn(peer));
 }
 
 type AuthChallengeListener = (reason: AuthChallengeReason) => void;

@@ -2,10 +2,10 @@ import type { AgentContextContributor } from '@keeco/agent-context';
 import {
   ReferenceMaterialChangedError,
   type AgentContextAssemblyRequest
-} from '@keeco/agent-runtime';
+} from '@keeco/agent-runtime/portable';
 
-import { isDeepStrictEqual } from 'node:util';
-import { parseResourceMemoryMaterials, type ResourceMemoryProvider } from '@keeco/memory';
+import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
+import { parseResourceMemoryMaterials, type ResourceMemoryProvider } from '@keeco/memory/portable';
 
 export interface AgentMemoryContexts {
   getOuterRun(id: string): Promise<{

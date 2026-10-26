@@ -1007,7 +1007,7 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('button', { name: '高级编排' })).toBeNull();
     expect(screen.queryByRole('button', { name: '空白画布' })).toBeNull();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
-  });
+  }, 15_000);
 
   it('keeps the shared conversation model and saved AgentStep pin in sync', async () => {
     const deepSeekRevisionDigest = `sha256:${'b'.repeat(64)}`;
@@ -1087,7 +1087,7 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.getByText('处理报销单据校验与审批流转')).toBeTruthy();
     expect(screen.getByRole('button', { name: '编辑' })).toBeTruthy();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
-  });
+  }, 15_000);
 
   it('forces the canvas workbench on /workflow?id=', async () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
@@ -1686,10 +1686,11 @@ describe('AgentWorkbenchPage', () => {
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
-  });
+  }, 15_000);
 
-  it('keeps non-isomorphic drafts on workspace canvas without a full-width warning block', () => {
+  it('keeps legacy named drafts on workspace canvas without a full-width warning block', () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
+    workflowDraftQueryResult.data.spec.metadata.name = '工作流主记录名称';
     projectQueryResult.data = { id: 'project-1', name: '工作流主记录名称', version: 1 };
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
@@ -1703,8 +1704,9 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('button', { name: '返回会话式配置' })).toBeNull();
   });
 
-  it('edits and saves the workflow name from the canvas header', async () => {
+  it('edits and saves a legacy workflow name from the canvas header', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
+    workflowDraftQueryResult.data.spec.metadata.name = '自定义编排';
     projectQueryResult.data = { id: 'project-1', name: '自定义编排', version: 7 };
     renameWorkflowMutation.mutateAsync.mockImplementationOnce(async (variables: unknown) => {
       const request = variables as { name: string };

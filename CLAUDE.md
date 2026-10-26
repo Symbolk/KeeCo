@@ -1,5 +1,13 @@
 # CLAUDE.md
 
+## 前端开发默认规则（2026-10-24）
+
+所有前端新增、修改、重构和审查任务，先读取 [AGENTS.md](./AGENTS.md) 的当前规则，并主动应用 `product-first-frontend` Skill，无需用户提醒。Claude 路径为 `~/.claude/skills/product-first-frontend/SKILL.md`；Codex 路径为 `~/.codex/skills/product-first-frontend/SKILL.md`。其他机器按技能名称定位；缺失时说明实际情况并遵循 AGENTS.md 中的原则。
+
+页面只组织标题、次级标题、标签与真实正文，删除功能介绍、设计意图和 AI 视角填充。每次任务同时优化相关路径的可发现性、操作步骤、信息优先级、上下文保留、等待/失败恢复及窄屏/键盘体验，并以实际行为验收；不能只做文字和样式清理。必要错误、授权及操作后果不得删除，共享问题优先修复共享组件。
+
+本节及 AGENTS.md 的当前前端要求取代下文历史迁移阶段的前端冻结说明；不扩大本次任务范围，不解除身份、授权、数据和隔离验收约束。
+
 ## Unified Session design handoff (2026-09-29, next assigned phase)
 
 2026-10-06 scope amendment: independent WorkItem tracking is formally retired, as permitted by the user. `runtime/WORK-ITEM-RETIREMENT.md` supersedes the earlier requirement to migrate work-items into Session. Historical tables and regression code remain; no Session work-item capability is claimed. Participants, delegation, interactions and resources retain their existing Session ownership.

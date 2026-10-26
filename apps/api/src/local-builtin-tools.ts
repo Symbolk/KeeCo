@@ -67,13 +67,14 @@ export async function mountLocalBuiltinTools(input: {
   const files = await SqliteProjectFiles.open(db);
   const materials = await SqliteProjectMaterials.open(db, documents);
   const localFolders = context.localProjectFolders;
+  const codeSandbox = localFolders ? createLocalCodeSandbox(config.projects?.sandboxImage) : undefined;
   const codingFiber = localFolders
     ? context.plugin(
         createLocalCodingPlugin({
           db,
           folders: localFolders,
           directory: join(root, 'coding-snapshots'),
-          sandbox: createLocalCodeSandbox(config.projects?.sandboxImage),
+          sandbox: codeSandbox!,
           dependencies: createNpmDependencyRuntime(
             new SafeWebTransport({
               proxyMode: config.websearch.proxyMode,
@@ -521,6 +522,7 @@ export async function mountLocalBuiltinTools(input: {
     documents,
     files: routedFiles,
     localCoding,
+    sandboxReadiness: codeSandbox?.readiness,
     materials,
     interactionStore,
     directory,
@@ -533,6 +535,7 @@ export async function mountLocalBuiltinTools(input: {
       ...browserTools
     ],
     async close() {
+      codeSandbox?.readiness.close();
       await browser.close();
       await browserFiber.dispose();
       await codingFiber?.dispose();

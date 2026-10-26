@@ -10,6 +10,7 @@ export interface SessionCommandDefinition {
   id: string;
   command: string;
   name: AssetText;
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
   description: AssetText;
   plugin: string;
   version: string;

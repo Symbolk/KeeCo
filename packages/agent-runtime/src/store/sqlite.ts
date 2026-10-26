@@ -1,3 +1,5 @@
+import { authorizeMeetingResearch } from './meeting-research-authorization.js';
+import { readRemoteRunContinuation, sealRemoteRunContinuation, type SealRemoteRunContinuationInput } from '../remote-continuation.js';
 import type { SqliteStatement, SqliteValue } from '@keeco/storage';
 // Node-free portable port (the Node transport stays the desktop authority):
 // structural typing is what lets a mobile/restricted host inject its own
@@ -27,6 +29,7 @@ import {
   checkCallBudget,
   planChildBudget,
   runDeadlineExceeded,
+  runDeadlineAt,
   isTerminalRun
 } from '../domain/state.js';
 import type {
@@ -615,6 +618,9 @@ export class SqliteRunStore implements RunStore {
               tools: input.tools,
               principal: input.principal,
               history: input.history,
+              ...(input.materialParts?.length
+                ? { materialParts: structuredClone(input.materialParts) }
+                : {}),
               ...(input.sessionContext
                 ? { sessionContext: structuredClone(input.sessionContext) }
                 : {}),
@@ -1334,6 +1340,80 @@ export class SqliteRunStore implements RunStore {
       inputAdoption:
         nativeInputs === null ? this.projectAdoption(row) : nativeWorkingInputAdoption(nativeInputs)
     };
+  }
+
+  async installSessionAuthorityHandoffFence(migrations: Pick<SqliteDriverPort,'migrate'>):Promise<void> {
+    await migrations.migrate('run-session-authority-fence',1,['INSERT','UPDATE'].map(operation=>({
+      sql:`CREATE TRIGGER agent_runs_session_authority_${operation.toLowerCase()} BEFORE ${operation} ON agent_runs
+        WHEN NEW.session_id IS NOT NULL AND EXISTS(
+          SELECT 1 FROM sync_handoffs h JOIN sync_handoff_local_owners o ON o.transfer_id=h.transfer_id
+          WHERE h.resource_kind='session' AND h.resource_id=NEW.session_id AND o.tenant_id=NEW.tenant_id AND o.role='source'
+          AND h.phase IN ('freezing','snapshot-ready','target-prepared','source-sealed','target-active','completed'))
+        BEGIN SELECT RAISE(ABORT,'session_authority_frozen_or_sealed'); END`
+    })));
+  }
+
+  /** The original execution owner attests that resource migration cannot leave a live writer behind. */
+  async assertSessionAuthorityHandoffReady(tenantId:string,sessionId:string):Promise<void> {
+    const rows=(await this.database.query('SELECT id FROM agent_runs WHERE tenant_id=? AND session_id=?',[tenantId,sessionId])).rows;
+    for(const row of rows)await this.runLock(String(row.id),async()=>{
+      const run=await this.getRun(String(row.id));
+      if(!run || !['canceled','failed','succeeded'].includes(run.status) || run.barrier.active)
+        throw new Error('session_handoff_runs_unsettled');
+      const checks=await this.database.transaction([
+        {sql:"SELECT 1 FROM agent_attempts WHERE run_id=? AND status IN ('in-flight','external-unknown') LIMIT 1",params:[run.id]},
+        {sql:"SELECT 1 FROM agent_call_correlations WHERE run_id=? AND (dispatch_state NOT IN ('completed','refused','superseded') OR (kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='cancelled')) LIMIT 1",params:[run.id]},
+        {sql:"SELECT 1 FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL LIMIT 1",params:[run.id]},
+        {sql:"SELECT 1 FROM agent_calls WHERE run_id=? AND status IN ('intended','dispatched','unknown') LIMIT 1",params:[run.id]}
+      ]);
+      if(checks.some(result=>result.rows.length))throw new Error('session_handoff_reconciliation_required');
+    });
+  }
+
+  async sealRemoteContinuation(input: SealRemoteRunContinuationInput) {
+    return this.runLock(input.runId,async()=>{
+      const run=await this.getRun(input.runId);
+      if(!run || run.tenantId!==input.tenantId || run.input.principal?.subject.kind!=='user' || run.input.principal.subject.id!==input.userId)
+        throw new Error('run_continuation_not_owned');
+      const prior=(await this.database.query("SELECT state FROM agent_checkpoints WHERE run_id=? AND reason='sealed-remote-continuation-v1' ORDER BY created_at LIMIT 1",[run.id])).rows[0];
+      if(prior) {
+        const snapshot=readRemoteRunContinuation(JSON.parse(String(prior.state)));
+        if(snapshot.sourceGrantId!==input.sourceGrantId || snapshot.targetScope!==input.targetScope || snapshot.delegationId!==input.delegationId || snapshot.sourceDeviceId!==input.sourceDeviceId || snapshot.targetDeviceId!==input.targetDeviceId)
+          throw new Error('run_continuation_already_sealed');
+        return snapshot;
+      }
+      if(!run.sessionId || !['canceled','failed','succeeded'].includes(run.status) || run.barrier.active)
+        throw new Error('run_continuation_not_stopped');
+      const unresolved=await this.database.transaction([
+        {sql:"SELECT 1 FROM agent_attempts WHERE run_id=? AND status IN ('in-flight','external-unknown') LIMIT 1",params:[run.id]},
+        {sql:"SELECT 1 FROM agent_call_correlations WHERE run_id=? AND (dispatch_state NOT IN ('completed','refused','superseded') OR (kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='cancelled')) LIMIT 1",params:[run.id]},
+        {sql:"SELECT 1 FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL LIMIT 1",params:[run.id]},
+        {sql:"SELECT 1 FROM agent_runs WHERE parent_run_id=? AND status IN ('pending','running','canceling') LIMIT 1",params:[run.id]},
+        {sql:"SELECT 1 FROM agent_calls WHERE run_id=? AND status IN ('intended','dispatched','unknown') LIMIT 1",params:[run.id]}
+      ]);
+      if(unresolved.some(page=>page.rows.length)) throw new Error('run_continuation_reconciliation_required');
+      const working=await this.getWorkingSnapshot(run.id);
+      if(!working || working.inputAdoption.pending.length || working.calls.some(call=>!['succeeded','failed','canceled','refused'].includes(call.status)))
+        throw new Error('run_continuation_reconciliation_required');
+      if(!Number.isSafeInteger(input.maxCalls) || input.maxCalls<1) throw new Error('run_continuation_budget_invalid');
+      const remaining=run.budget.maxCalls===null?Infinity:run.budget.maxCalls-run.usage.callsCreated-(run.usage.childCallsReserved ?? 0);
+      const maxCalls=Math.min(input.maxCalls,remaining);
+      const deadlineAt=Math.min(input.deadlineAt,runDeadlineAt(run) ?? Infinity);
+      if(maxCalls<1 || deadlineAt<Date.now()+1000) throw new Error('run_continuation_budget_exhausted');
+      const receipts=[];
+      for(const call of working.calls) {
+        const evidence=call.status==='succeeded'?await this.readToolEvidence(run.id,call.callId):null;
+        if(call.status==='succeeded' && !evidence) throw new Error('run_continuation_evidence_unavailable');
+        receipts.push({callId:call.callId,tool:call.tool,status:call.status as 'succeeded'|'failed'|'canceled'|'refused',recordedAt:call.recordedAt,evidence});
+      }
+      const snapshot=sealRemoteRunContinuation({version:'sealed-remote-continuation-v1',checkpointId:newEntityId(),sourceRunId:run.id,sourceSessionId:run.sessionId,sourceGrantId:input.sourceGrantId,
+        sourceDeviceId:input.sourceDeviceId,targetDeviceId:input.targetDeviceId,targetScope:input.targetScope,delegationId:input.delegationId,sealedAt:new Date().toISOString(),
+        prompt:working.prompt,history:input.history,...(input.contentRefs?{contentRefs:input.contentRefs}:{}),receipts,adoptedInputs:[...working.inputAdoption.adopted],
+        capabilities:run.binding?.tools.map(tool=>tool.capability) ?? [],maxCalls,maxAttemptsPerCall:run.budget.maxAttemptsPerCall,deadlineAt});
+      await this.database.transaction([{sql:'SELECT id FROM agent_runs WHERE id=? AND status=? AND driver_version=?',params:[run.id,run.status,run.driverVersion],expectRows:1},
+        {sql:'INSERT INTO agent_checkpoints(id,run_id,generation,state,reason,created_at) VALUES(?,?,?,?,?,?)',params:[snapshot.checkpointId,run.id,run.leaseGeneration,JSON.stringify(snapshot),snapshot.version,snapshot.sealedAt]}]);
+      return snapshot;
+    });
   }
 
   async getWorkingSnapshot(runId: string): Promise<RunWorkingSnapshot | null> {
@@ -2056,6 +2136,12 @@ export class SqliteRunStore implements RunStore {
     }
   }
 
+  private sessionPeerAuthorization: ((evidence: unknown) => Promise<boolean>) | undefined;
+  bindPeerSessionAuthorization(check: (evidence: unknown) => Promise<boolean>) {
+    this.sessionPeerAuthorization = check;
+    return () => { if (this.sessionPeerAuthorization === check) this.sessionPeerAuthorization = undefined; };
+  }
+
   async revalidateSessionRun(
     runId: string
   ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
@@ -2072,7 +2158,20 @@ export class SqliteRunStore implements RunStore {
       };
     const record = toRun(row);
     const results = await this.database.transaction(this.sessions.revalidateStatements(record));
-    return this.sessions.interpretRevalidate(record, results);
+    const peerEvidence = results[0]?.rows[0]?.['peer_access'];
+    if (peerEvidence != null && (!this.sessionPeerAuthorization ||
+        !(await this.sessionPeerAuthorization(JSON.parse(String(peerEvidence))))))
+      return { ok: false, reason: 'peer_session_authorization_revoked', message: '远端会话授权已失效，已停止继续派发。' };
+    if(results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements) results.push(...await this.database.transaction(this.sessions.companionStatements(record)));
+    const verdict = this.sessions.interpretRevalidate(record, results);
+    if (!verdict.ok) return verdict;
+    const context = record.input.sessionContext!;
+    if (!(await authorizeMeetingResearch(async (sql, values) =>
+      (await this.database.query(sql, values)).rows,
+      row.session_id, context.answeringInputSeq ?? context.sourceInputSeq,
+      context.executionOptions?.taskMode)))
+      return { ok: false, reason: 'meeting_research_source_changed', message: '会议依据或知伴跟进授权已变化。' };
+    return verdict;
   }
 
   async releaseDispatchLease(input: {

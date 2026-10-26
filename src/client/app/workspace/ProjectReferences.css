@@ -31,7 +31,7 @@
   justify-self: end;
 }
 .project-reference-label {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   font-size: 12px;
   white-space: nowrap;
 }

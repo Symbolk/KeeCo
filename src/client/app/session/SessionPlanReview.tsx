@@ -1,10 +1,11 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import type { SessionPlanReference, SessionPlanReview as Plan } from '@keeco/contracts';
 import { Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import SessionMessageText from './SessionMessageText';
-import { getSessionPlanReview } from './sessionApi';
+
 
 export function SessionPlanReview({
   sessionId,
@@ -23,6 +24,8 @@ export function SessionPlanReview({
   onExecute(reference: SessionPlanReference): Promise<boolean | undefined>;
   onRevise(): void;
 }) {
+ const { getSessionPlanReview } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [plan, setPlan] = useState<Plan | null>(null);

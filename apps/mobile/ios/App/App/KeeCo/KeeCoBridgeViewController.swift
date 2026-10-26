@@ -71,6 +71,8 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
   private static let bridgeMessageName = "bridge"
 
   private var navigationProxy: KeeNavigationDelegateProxy?
+  private weak var hostPlugin: KeeCoHostPlugin?
+  deinit { hostPlugin?.invalidateDocumentTransfers() }
   private var uiProxy: KeeUIDelegateProxy?
   /**
    * The installed sender-authenticated message guard. Read-only assembly
@@ -428,6 +430,7 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
     navigationProxy = KeeNavigationDelegateProxy.install(
       on: webView, policy: navigationPolicy
     )
+    navigationProxy?.documentInvalidated = { [weak self] in self?.hostPlugin?.invalidateDocumentTransfers() }
     uiProxy = KeeUIDelegateProxy.install(on: webView)
 
     // The immutable native-bridge facade rides the SAME real content
@@ -467,15 +470,14 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
       controller.removeScriptMessageHandler(forName: Self.bridgeMessageName)
       controller.add(senderGuard, name: Self.bridgeMessageName)
       messageGuard = senderGuard
-      concreteBridge.registerPluginInstance(
-        KeeCoHostPlugin(
-          runtimeProvider: hostPluginRuntimeProvider ?? { KeeCoAppHost.shared?.runtime },
-          imeVisibilityProvider: hostPluginIMEVisibilityProvider
-            ?? { [weak self] () -> Bool? in
-              // WEAK read-only lookup: the producing container is whatever
-              // parent embeds this bridge — no strong cycle, no global.
-              (self?.parent as? KeeCoViewportController)?.dockedKeyboardVisible
-            }))
+      let plugin = KeeCoHostPlugin(
+        runtimeProvider: hostPluginRuntimeProvider ?? { KeeCoAppHost.shared?.runtime },
+        imeVisibilityProvider: hostPluginIMEVisibilityProvider
+          ?? { [weak self] () -> Bool? in
+            (self?.parent as? KeeCoViewportController)?.dockedKeyboardVisible
+          })
+      hostPlugin = plugin
+      concreteBridge.registerPluginInstance(plugin)
     } else {
       // Bridge unreachable in this pinned version's shape: deny
       // everything rather than leave upstream's unrestricted handler.
@@ -535,8 +537,8 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
  * content-inset adjustment once its view exists, so WebKit does not
  * double-apply the safe insets the container already spent. Besides owning
  * the geometry, this is the app's ONLY IME-evidence source (phase 5c-ios):
- * `dockedKeyboardVisible` reads the ACTUAL keyboard/safe-area layout guide
- * frames and forwards the CURRENT KNOWN state (deduplicated) to the bridge
+ * `dockedKeyboardVisible` reads the keyboard/safe-area layout guides and
+ * UIKit's explicit dismissal signal, then forwards known state to the bridge
  * child as the shared bridge v1.4 `ime.visibility` push, so keyboard state
  * survives rotation and focus transfer where a viewport heuristic resets
  * its baseline. A floating/undocked keyboard is deliberately not tracked
@@ -554,6 +556,8 @@ final class KeeCoViewportController: UIViewController {
   /// The last state already forwarded to the bridge child (deduplication:
   /// repeated identical layouts emit nothing; `nil` = nothing emitted yet).
   private var lastNotifiedIMEVisibility: Bool?
+  private var keyboardWasDismissed = false
+  private var keyboardCeiling: NSLayoutConstraint?
 
   init(bridge: KeeCoBridgeViewController = KeeCoBridgeViewController()) {
     self.bridge = bridge
@@ -575,12 +579,13 @@ final class KeeCoViewportController: UIViewController {
    * keyboard is followed). `nil` is the honest UNKNOWN — view not loaded,
    * not in a window, or the layout not settled yet (the keyboard guide
    * never laid out, zero WIDTH, or a degenerate safe-area frame): unknown
-   * is never invented as `false`, and no UI/business/keyboard polling,
-   * timer or global observer backs this — it is a pure read of the current
-   * Auto Layout state.
+   * is never invented as `false`. UIKit's explicit hide notification takes
+   * precedence over a stale accessory frame left by a dismissed keyboard.
+   * No WebView viewport heuristic or business state determines visibility.
    */
   var dockedKeyboardVisible: Bool? {
     guard isViewLoaded, view.window != nil else { return nil }
+    if keyboardWasDismissed { return false }
     let keyboardFrame = view.keyboardLayoutGuide.layoutFrame
     let safeFrame = view.safeAreaLayoutGuide.layoutFrame
     guard keyboardFrame.width > 0, !safeFrame.isEmpty else { return nil }
@@ -594,6 +599,15 @@ final class KeeCoViewportController: UIViewController {
     addChild(bridge)
     view.addSubview(bridge.view)
     bridge.view.translatesAutoresizingMaskIntoConstraints = false
+    // Some third-party keyboards leave an accessory-height layout guide
+    // after UIKit has dismissed the keyboard. Use UIKit's hide notification
+    // to release that stale ceiling; a subsequent show restores guide tracking.
+    let keyboardCeiling = bridge.view.bottomAnchor.constraint(
+      lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
+    self.keyboardCeiling = keyboardCeiling
+    let preferredBottom = bridge.view.bottomAnchor.constraint(
+      equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+    preferredBottom.priority = .defaultHigh
     NSLayoutConstraint.activate([
       bridge.view.topAnchor.constraint(
         equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -601,10 +615,15 @@ final class KeeCoViewportController: UIViewController {
         equalTo: view.safeAreaLayoutGuide.leadingAnchor),
       bridge.view.trailingAnchor.constraint(
         equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-      bridge.view.bottomAnchor.constraint(
-        equalTo: view.keyboardLayoutGuide.topAnchor),
+      keyboardCeiling,
+      bridge.view.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor),
+      preferredBottom,
     ])
     bridge.didMove(toParent: self)
+    NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow(_:)),
+      name: UIResponder.keyboardWillShowNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)),
+      name: UIResponder.keyboardWillHideNotification, object: nil)
 
     // Adding the child's view above loaded it, so the WKWebView the final
     // `loadView()` builds already exists; disable the scroll view's
@@ -612,6 +631,26 @@ final class KeeCoViewportController: UIViewController {
     // insets in its own constraints.
     bridge.webView?.scrollView.contentInsetAdjustmentBehavior = .never
   }
+
+  @objc private func keyboardWillShow(_ notification: Notification) {
+    guard view.window?.isKeyWindow == true else { return }
+    keyboardWasDismissed = false
+    keyboardCeiling?.isActive = true
+    view.setNeedsLayout()
+  }
+
+  @objc private func keyboardWillHide(_ notification: Notification) {
+    guard view.window?.isKeyWindow == true else { return }
+    keyboardWasDismissed = true
+    keyboardCeiling?.isActive = false
+    let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+    UIView.animate(withDuration: duration, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+      self.view.layoutIfNeeded()
+    }
+    notifyCurrentIMEVisibilityIfNeeded()
+  }
+
+  deinit { NotificationCenter.default.removeObserver(self) }
 
   /// Every layout pass (keyboard show/hide, rotation, safe-area change) is
   /// the one honest moment the IME state may have changed: forward the

@@ -5,11 +5,13 @@ import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import {
   assetLocalization,
+  localizedAssetTags,
   localizedAsset,
   assetSearchText,
   migrateAssetRecord,
   mergeAssetLocalization,
   assetLocalizationSchema,
+  ASSET_I18N_NAMESPACE,
   documentAssetLocalization
 } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
@@ -24,8 +26,15 @@ import { registerSkillRoutes } from '../apps/api/src/skill.js';
 import { projectDisplay } from '../apps/api/src/plugin-market-display.js';
 
 const translated = {
-  name: { zh: '项目文件', en: 'Project files' },
-  description: { zh: '浏览目录', en: 'Browse directories' }
+  name: 'project-files',
+  description: 'Browse directories',
+  i18n: {
+    defaultLocale: 'zh-CN',
+    translations: {
+      'zh-CN': { name: '项目文件', description: '浏览目录' },
+      en: { name: 'Project files', description: 'Browse directories' }
+    }
+  }
 };
 
 describe('asset localization', () => {
@@ -34,12 +43,12 @@ describe('asset localization', () => {
     expect(localizedAsset(asset, 'en-US')).toEqual({
       name: 'Project files',
       description: 'Browse directories',
-      summary: ''
+      summary: 'Browse directories'
     });
     expect(localizedAsset(asset, 'zh-CN')).toEqual({
       name: '项目文件',
       description: '浏览目录',
-      summary: ''
+      summary: '浏览目录'
     });
     expect(localizedAsset(assetLocalization({ name: 'Legacy', nameEn: '' }), 'en-US').name).toBe(
       'Legacy'
@@ -49,13 +58,15 @@ describe('asset localization', () => {
     );
     expect(assetSearchText(asset)).toContain('project files');
     expect(assetSearchText(asset)).toContain('浏览目录');
-    expect(assetLocalization({ name: 'legacy' })).toEqual({ name: { zh: 'legacy' } });
+    expect(assetLocalization({ name: 'legacy' })).toEqual({ name: 'legacy' });
     expect(() => assetLocalization({ nameZh: 42 })).toThrow();
   });
 
   it('preserves protocol extensions through plugin release projections', () => {
     const imported = documentAssetLocalization({
-      extensions: { 'keeco.localization': translated }
+      name: translated.name,
+      description: translated.description,
+      extensions: { [ASSET_I18N_NAMESPACE]: { i18n: translated.i18n } }
     });
     const projected = projectDisplay(
       'example',
@@ -65,11 +76,11 @@ describe('asset localization', () => {
       'digest'
     );
     expect(projected.product).toMatchObject(translated);
-    expect(projected.schemaVersion).toBe('keeco.plugin.display/v3');
+    expect(projected.schemaVersion).toBe('keeco.plugin.display/v4');
     expect(
       projectDisplay('example', 'legacy', { product: { name: 'Legacy' } }, 'revision', 'digest')
         .schemaVersion
-    ).toBe('keeco.plugin.display/v3');
+    ).toBe('keeco.plugin.display/v4');
   });
 
   it('includes translations in new skill digests without altering old canonical documents', () => {
@@ -89,8 +100,13 @@ describe('asset localization', () => {
     expect(canonicalSkillManifest(bilingual.manifest).digest).toBe(bilingual.digest);
     expect(bilingual.digest).not.toBe(old.digest);
     expect(
-      canonicalSkillManifest({ ...bilingual.manifest, name: { ...translated.name, en: 'Renamed' } })
-        .digest
+      canonicalSkillManifest({
+        ...bilingual.manifest,
+        i18n: {
+          ...translated.i18n,
+          translations: { ...translated.i18n.translations, en: { name: 'Renamed' } }
+        }
+      }).digest
     ).not.toBe(bilingual.digest);
   });
 
@@ -120,29 +136,41 @@ describe('asset localization', () => {
       const importer = new SkillImportService(
         service,
         async () =>
-          '---\nname: imported\ndescription: Original\nmetadata:\n  nameZh: 导入技能\n  nameEn: Imported skill\n  descriptionEn: An imported instruction\n---\nRead files.'
+          `---\nname: imported\ndescription: Original\nmetadata:\n  ${ASSET_I18N_NAMESPACE}.i18n: '${JSON.stringify({ defaultLocale: 'zh-CN', translations: { 'zh-CN': { name: '导入技能' }, en: { name: 'Imported skill', description: 'An imported instruction' } } })}'\n---\nRead files.`
       );
       const imported = await importer.import('isolated-owner', 'author', {
         owner: 'example',
         slug: 'imported'
       });
       expect(await service.getSkill('isolated-owner', { id: imported.projectId })).toMatchObject({
-        name: { zh: '导入技能', en: 'Imported skill' }
+        name: 'imported',
+        i18n: { translations: { en: { name: 'Imported skill' } } }
       });
       expect(
         (await service.getRevision('isolated-owner', imported.revisionId)).manifest
-      ).toMatchObject({ name: { en: 'Imported skill' } });
+      ).toMatchObject({ i18n: { translations: { en: { name: 'Imported skill' } } } });
       const revision = await service.getRevision('isolated-owner', saved.latestRevisionId);
       expect(revision.manifest).toMatchObject(translated);
       const update = await app.inject({
         method: 'POST',
         url: `/api/v1/skill/profile?id=${saved.id}`,
-        payload: { name: { en: 'Renamed files' }, description: { en: '' } }
+        payload: {
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: { en: { name: 'Renamed files', description: '' } }
+          }
+        }
       });
       expect(update.statusCode).toBe(200);
       expect(update.json()).toMatchObject({
-        name: { ...translated.name, en: 'Renamed files' },
-        description: { ...translated.description, en: '' }
+        name: translated.name,
+        description: translated.description,
+        i18n: {
+          translations: {
+            en: { name: 'Renamed files', description: '' },
+            'zh-CN': translated.i18n.translations['zh-CN']
+          }
+        }
       });
       expect(
         (
@@ -158,7 +186,8 @@ describe('asset localization', () => {
       db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
       const reopened = new SkillService(await SqliteSkillStore.open(db));
       expect(await reopened.getSkill('isolated-owner', { id: saved.id })).toMatchObject({
-        name: { ...translated.name, en: 'Renamed files' }
+        name: translated.name,
+        i18n: { translations: { en: { name: 'Renamed files' } } }
       });
       expect(await reopened.getRevision('isolated-owner', revision.id)).toEqual(revision);
       await expect(reopened.getSkill('another-owner', { id: saved.id })).rejects.toMatchObject({
@@ -207,16 +236,21 @@ it('removes old mutable fields, is idempotent and rejects old fields on new prof
   const migrated = migrateAssetRecord(old);
   expect(migrated).toEqual({
     id: 'stable',
-    name: { zh: '名称', en: 'Name' },
-    description: { zh: '原说明' },
-    summary: { zh: '摘要' }
+    name: 'original',
+    description: '原说明',
+    summary: '摘要',
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: { 'zh-CN': { name: '名称' }, en: { name: 'Name' } }
+    }
   });
   expect(migrateAssetRecord(migrated)).toEqual(migrated);
   expect(() => assetLocalizationSchema.parse({ nameZh: '旧字段' })).toThrow();
-  expect(mergeAssetLocalization(migrated, { name: { en: '' } }).name).toEqual({
-    zh: '名称',
-    en: ''
-  });
+  expect(
+    mergeAssetLocalization(migrated, {
+      i18n: { defaultLocale: 'zh-CN', translations: { en: { name: '' } } }
+    }).name
+  ).toBe('original');
 });
 
 it('migrates a legacy SQLite skill record and keeps its historical revision bytes intact', async () => {
@@ -228,8 +262,8 @@ it('migrates a legacy SQLite skill record and keeps its historical revision byte
       instruction: 'Read authorized files.',
       tenantId: 'migration-owner',
       key: 'legacy',
-      name: { zh: '旧技能' },
-      description: { zh: '旧描述' },
+      name: '旧技能',
+      description: '旧描述',
       actor: 'author'
     });
     const row = (
@@ -246,7 +280,8 @@ it('migrates a legacy SQLite skill record and keeps its historical revision byte
       'migration-owner'
     ]);
     const migrated = await service.getSkill('migration-owner', { id: skill.id });
-    expect(migrated.name).toEqual({ zh: '旧技能', en: 'Legacy skill' });
+    expect(migrated.name).toBe('旧技能');
+    expect(migrated.i18n?.translations.en?.name).toBe('Legacy skill');
     expect(migrated).not.toHaveProperty('nameEn');
     const after = (
       await db.query('SELECT state,revision FROM skill_owner_state WHERE tenant_id=?', [
@@ -255,11 +290,8 @@ it('migrates a legacy SQLite skill record and keeps its historical revision byte
     ).rows[0]!;
     expect(JSON.parse(String(after.state)).revisions).toEqual(snapshot.revisions);
     expect(
-      (
-        await db.query('SELECT state FROM skill_localization_backup WHERE tenant_id=?', [
-          'migration-owner'
-        ])
-      ).rows[0]!.state
+      (await db.query('SELECT state FROM skill_i18n_backup WHERE tenant_id=?', ['migration-owner']))
+        .rows[0]!.state
     ).toBe(original);
     await service.getSkill('migration-owner', { id: skill.id });
     expect(
@@ -292,4 +324,28 @@ it('reads canonical skill columns for execution snapshots without the removed lo
     enterpriseProvided: true
   });
   expect(queries[0]).not.toContain('s.localization');
+});
+
+it('uses category metadata without treating operation permissions as tags', () => {
+  const source = {
+    operations: ['execute', 'delete'],
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: {
+        'zh-CN': { 'tags.0': '会议', 'tags.1': '办公', 'tags.2': '会议' },
+        en: { 'tags.0': 'Meetings', 'tags.1': 'Office' }
+      }
+    }
+  };
+  const before = structuredClone(source);
+  expect(localizedAssetTags(source, 'en-US')).toEqual([
+    { value: '会议', label: 'Meetings' },
+    { value: '办公', label: 'Office' }
+  ]);
+  expect(localizedAssetTags(source, 'zh-CN').map((tag) => tag.value)).toEqual(['会议', '办公']);
+  expect(localizedAssetTags({ operations: ['execute'] }, 'en')).toEqual([]);
+  expect(localizedAssetTags({ tags: ['写作', '', '写作'] }, 'zh-CN')).toEqual([
+    { value: '写作', label: '写作' }
+  ]);
+  expect(source).toEqual(before);
 });

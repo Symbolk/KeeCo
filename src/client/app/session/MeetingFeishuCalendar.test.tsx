@@ -21,6 +21,7 @@ beforeEach(() => {
       ? { calendars: [{ id: 'external-calendar', title: '工作日历' }] }
       : {
           configured: state.configured,
+          application: { clientId: 'cli_isolatedtest', managed: false },
           phase: state.phase,
           redirectUri: 'http://127.0.0.1:4310/integrations/meeting-agenda/feishu/callback',
           connections:
@@ -30,8 +31,8 @@ beforeEach(() => {
         }
   );
   state.command.mockImplementation(async (_path, input) => {
-    if (input.action === 'configure-feishu') state.configured = true;
-    if (input.action === 'authorize-feishu') {
+    if (input.action === 'configure') state.configured = true;
+    if (input.action === 'authorize') {
       state.phase = 'pending';
       return {
         authorizeUrl: 'https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=test-state'
@@ -39,35 +40,6 @@ beforeEach(() => {
     }
     return {};
   });
-});
-
-it('uses the same plugin dialog for Google calendar selection', async () => {
-  state.configured = true;
-  state.phase = 'complete';
-  const connected = vi.fn(async () => {});
-  render(
-    <CalendarConnectionDialog
-      provider="google"
-      open
-      onClose={() => {}}
-      onConnected={connected}
-      assertActive={() => {}}
-    />
-  );
-  fireEvent.click(await screen.findByRole('button', { name: '选择日历' }));
-  await screen.findByText('工作日历');
-  expect(state.get).toHaveBeenCalledWith('/api/v1/meeting-agenda/google/calendars', {
-    query: { connectionId: 'server-issued-connection' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '同步' }));
-  await waitFor(() =>
-    expect(state.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
-      action: 'connect-google-calendar',
-      connectionId: 'server-issued-connection',
-      calendarId: 'external-calendar'
-    })
-  );
-  await waitFor(() => expect(connected).toHaveBeenCalledOnce());
 });
 
 it('returns to central discovery after a new authorization without requiring individual calendar setup', async () => {
@@ -107,68 +79,10 @@ it('renews an active connection in place when provider permissions or configurat
   );
   fireEvent.click(await screen.findByRole('button', { name: '重新授权' }));
   await screen.findByRole('link', { name: '前往飞书授权' });
-  expect(state.command).toHaveBeenCalledExactlyOnceWith('/api/v1/meeting-agenda', {
-    action: 'authorize-feishu',
+  expect(state.command).toHaveBeenCalledExactlyOnceWith('/api/v1/connectors/feishu', {
+    action: 'authorize',
     connectionId: 'server-issued-connection'
   });
-});
-
-it('uses the same plugin dialog for DingTalk calendar selection', async () => {
-  state.configured = true;
-  state.phase = 'complete';
-  const connected = vi.fn(async () => {});
-  render(
-    <CalendarConnectionDialog
-      provider="dingtalk"
-      open
-      onClose={() => {}}
-      onConnected={connected}
-      assertActive={() => {}}
-    />
-  );
-  fireEvent.click(await screen.findByRole('button', { name: '选择日历' }));
-  await screen.findByText('工作日历');
-  expect(state.get).toHaveBeenCalledWith('/api/v1/meeting-agenda/dingtalk/calendars', {
-    query: { connectionId: 'server-issued-connection' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '同步' }));
-  await waitFor(() =>
-    expect(state.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
-      action: 'connect-dingtalk-calendar',
-      connectionId: 'server-issued-connection',
-      calendarId: 'external-calendar'
-    })
-  );
-  await waitFor(() => expect(connected).toHaveBeenCalledOnce());
-});
-
-it('uses the same plugin dialog for Outlook calendar selection', async () => {
-  state.configured = true;
-  state.phase = 'complete';
-  const connected = vi.fn(async () => {});
-  render(
-    <CalendarConnectionDialog
-      provider="outlook"
-      open
-      onClose={() => {}}
-      onConnected={connected}
-      assertActive={() => {}}
-    />
-  );
-  fireEvent.click(await screen.findByRole('button', { name: '选择日历' }));
-  await screen.findByText('工作日历');
-  expect(state.get).toHaveBeenCalledWith('/api/v1/meeting-agenda/outlook/calendars', {
-    query: { connectionId: 'server-issued-connection' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '同步' }));
-  await waitFor(() =>
-    expect(state.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
-      action: 'connect-outlook-calendar',
-      connectionId: 'server-issued-connection',
-      calendarId: 'external-calendar'
-    })
-  );
-  await waitFor(() => expect(connected).toHaveBeenCalledOnce());
 });
 
 it('shows all-day dates without a timezone shift and treats the end date as exclusive', () => {
@@ -193,7 +107,8 @@ it('shows all-day dates without a timezone shift and treats the end date as excl
     agendaTimeLabel({ ...event, calendarDates: { start: '2026-10-23', end: '2026-10-24' } })
   ).toBe('10月23日 · 全天');
 });
-it('shows unavailable providers without asking users for application credentials', async () => {
+it('saves the test application only through the connector and retains input on failure', async () => {
+  state.command.mockRejectedValueOnce(new Error('保存失败'));
   render(
     <FeishuCalendarDialog
       open
@@ -203,10 +118,22 @@ it('shows unavailable providers without asking users for application credentials
     />
   );
   const dialog = await screen.findByRole('dialog', { name: '飞书日历' });
-  await within(dialog).findByText('暂不可用');
-  expect(within(dialog).queryByRole('textbox')).toBeNull();
-  expect(within(dialog).queryByText('应用配置')).toBeNull();
-  expect(state.command).not.toHaveBeenCalled();
+  const id = await within(dialog).findByLabelText('App ID');
+  const secret = within(dialog).getByLabelText('App Secret') as HTMLInputElement;
+  expect(secret.type).toBe('password');
+  fireEvent.change(id, { target: { value: 'cli_isolatedtest' } });
+  fireEvent.change(secret, { target: { value: 'isolated-secret' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存应用配置' }));
+  await within(dialog).findByText('保存失败');
+  expect(secret.value).toBe('isolated-secret');
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存应用配置' }));
+  await within(dialog).findByRole('button', { name: '连接飞书' });
+  expect(state.command).toHaveBeenLastCalledWith('/api/v1/connectors/feishu', {
+    action: 'configure',
+    clientId: 'cli_isolatedtest',
+    clientSecret: 'isolated-secret'
+  });
+  expect(within(dialog).queryByLabelText('App Secret')).toBeNull();
 });
 it('offers external consent with no app configuration form', async () => {
   state.configured = true;
@@ -222,9 +149,9 @@ it('offers external consent with no app configuration form', async () => {
   const link = await screen.findByRole('link', { name: '前往飞书授权' });
   expect(link.getAttribute('href')).toMatch(/^https:\/\/accounts.feishu.cn\//);
   expect(link.getAttribute('rel')).toContain('noreferrer');
-  expect(screen.queryByText('应用配置')).toBeNull();
-  expect(state.command).toHaveBeenCalledExactlyOnceWith('/api/v1/meeting-agenda', {
-    action: 'authorize-feishu'
+  expect(screen.queryByLabelText('App Secret')).toBeNull();
+  expect(state.command).toHaveBeenCalledExactlyOnceWith('/api/v1/connectors/feishu', {
+    action: 'authorize'
   });
 });
 it('selects the provider calendar and delegates persistence to the native API', async () => {
@@ -247,4 +174,45 @@ it('selects the provider calendar and delegates persistence to the native API', 
   );
   await waitFor(() => expect(connected).toHaveBeenCalledOnce());
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('keeps the selected calendar available after sync failure and retries without authorization', async () => {
+  state.configured = true;
+  state.phase = 'complete';
+  state.command.mockRejectedValueOnce(new Error('同步失败'));
+  const close = vi.fn(),
+    connected = vi.fn(async () => {});
+  render(
+    <FeishuCalendarDialog open onClose={close} onConnected={connected} assertActive={() => {}} />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '选择日历' }));
+  fireEvent.click(await screen.findByRole('button', { name: '同步' }));
+  await screen.findByText('同步失败');
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.getByText('工作日历')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '同步' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(state.command.mock.calls.every(([path]) => path === '/api/v1/meeting-agenda')).toBe(true);
+});
+
+it('allows a credential update without exposing the saved secret and clears unsaved input on cancel', async () => {
+  state.configured = true;
+  render(
+    <FeishuCalendarDialog
+      open
+      onClose={() => {}}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '应用配置' }));
+  expect((screen.getByLabelText('App ID') as HTMLInputElement).value).toBe('cli_isolatedtest');
+  expect((screen.getByLabelText('App Secret') as HTMLInputElement).value).toBe('');
+  fireEvent.change(screen.getByLabelText('App Secret'), {
+    target: { value: 'unsaved-test-secret' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^取消$/ }));
+  fireEvent.click(screen.getByRole('button', { name: '应用配置' }));
+  expect((screen.getByLabelText('App Secret') as HTMLInputElement).value).toBe('');
+  expect(state.command).not.toHaveBeenCalled();
 });

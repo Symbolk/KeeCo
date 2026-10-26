@@ -54,6 +54,7 @@ export interface RemoteAccountClaimDeps {
   readToken(request: FastifyRequest): string | null;
   actor(request: FastifyRequest): { accountId?: string; userId: string; tenantId: string } | null;
   fetchImpl?: typeof fetch;
+  companion?: import('./companion-claim.js').CompanionClaim;
 }
 
 /** Desktop orchestration over existing authorities; no browser-held session proofs. */
@@ -64,7 +65,17 @@ export function registerRemoteAccountClaimRoutes(
   app.get('/api/v1/account-claims/capabilities', async () => ({ mode: 'local' }));
   app.post('/api/v1/account-claims/remote', async (request, reply) => {
     const refuse = (status: number, code: string) =>
-      reply.code(status).send({ error: { code, message: code } });
+      reply
+        .code(status)
+        .send({
+          error: {
+            code,
+            message:
+              code === 'companion_claim_conflict'
+                ? '两个账号的分身、待办或模型配置存在冲突，认领尚未开始，原数据已保留。'
+                : code
+          }
+        });
     const parsed = inputSchema.safeParse(request.body);
     if (!parsed.success) return refuse(400, 'claim_material_invalid');
     const input = parsed.data;
@@ -133,6 +144,11 @@ export function registerRemoteAccountClaimRoutes(
     if (!input.planId) {
       if (actor.accountId === material.accountId)
         return { status: 'already_claimed', accountId: actor.accountId };
+      try {
+        await deps.companion?.apply(actor.accountId, material.accountId, true);
+      } catch {
+        return refuse(409, 'companion_claim_conflict');
+      }
       const source = { type: 'user' as const, id: actor.userId };
       if (!deps.state.listCursors) return refuse(503, 'claim_enumeration_unavailable');
       const intents = await deps.state.listOpenIntents(actor.tenantId, 10_000, source);
@@ -168,6 +184,11 @@ export function registerRemoteAccountClaimRoutes(
     ) {
       return refuse(403, 'claim_plan_scope_mismatch');
     }
+    try {
+      await deps.companion?.apply(plan.from.accountId, material.accountId, true);
+    } catch {
+      return refuse(409, 'companion_claim_conflict');
+    }
     // Revalidate remotely on retry, then resume the same durable plan after a partial merge.
     const prior = await deps.merge.resolveAccountId(plan.from.accountId);
     if (prior?.accountId !== material.accountId) {
@@ -192,6 +213,7 @@ export function registerRemoteAccountClaimRoutes(
         await deps.accounts.logout(remoteToken);
       }
     }
+    await deps.companion?.apply(plan.from.accountId, material.accountId);
     return { ...(await deps.executor.execute(plan)), accountId: material.accountId };
   });
 }

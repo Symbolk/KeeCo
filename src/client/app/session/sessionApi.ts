@@ -1,5 +1,7 @@
 import { sessionSseParser } from './sessionSse';
+
 import { loadOfficeRenderPreview, type OfficeDocument } from '../../shared/api/office';
+
 /**
  * 统一 Session — typed client for the unified session API (US10).
  *
@@ -11,6 +13,7 @@ import { loadOfficeRenderPreview, type OfficeDocument } from '../../shared/api/o
  */
 
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
+
 import {
   apiCommand,
   apiErrorFromResponse,
@@ -18,6 +21,7 @@ import {
   apiRequest,
   apiResponse
 } from '@keeco/shared/api';
+
 import type {
   CreateSessionDraftResponse,
   SessionControlResult,
@@ -34,41 +38,12 @@ import type {
   SessionGoalView
 } from './types';
 
-const BASE = '/api/v1';
 
 export interface RunApprovalModeView {
   mode: NonNullable<SessionExecutionOptions['approvalMode']>;
   revision: number;
 }
-export function getRunApprovalMode(runId: string): Promise<RunApprovalModeView> {
-  return apiGet(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`);
-}
-export function changeRunApprovalMode(
-  runId: string,
-  mode: RunApprovalModeView['mode'],
-  expectedRevision: number
-): Promise<RunApprovalModeView> {
-  return apiCommand(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`, {
-    mode,
-    expectedRevision
-  });
-}
 
-const replyFeedbackPath = (sessionId: string, itemId: string) =>
-  `${BASE}/sessions/${encodeURIComponent(sessionId)}/items/${encodeURIComponent(itemId)}/feedback`;
-export function getReplyFeedback(
-  sessionId: string,
-  itemId: string
-): Promise<{ feedback: import('@keeco/contracts').ReplyFeedbackView | null }> {
-  return apiGet(replyFeedbackPath(sessionId, itemId));
-}
-export function saveReplyFeedback(
-  sessionId: string,
-  itemId: string,
-  input: import('@keeco/contracts').ReplyFeedbackInput
-): Promise<{ feedback: import('@keeco/contracts').ReplyFeedbackView }> {
-  return apiCommand(replyFeedbackPath(sessionId, itemId), input);
-}
 
 export interface SessionSkillUpgradeView {
   id: string;
@@ -80,7 +55,154 @@ export interface SessionSkillUpgradeView {
   revisionId: string | null;
   createdAt: string;
 }
-export function getSessionSkillUpgrade(
+
+
+export interface SessionBranchView {
+  sessionId: string;
+  title: string;
+  lifecycle: string;
+  throughSeq: number;
+  updatedAt: string;
+}
+
+
+export interface SessionResourceDescription {
+  digest: string;
+  contentLength: number;
+  name?: string;
+  mediaType?: string;
+  documentId?: string;
+  documentVersion?: number;
+}
+
+export interface CreateSessionGoalRequest {
+  execution?: import('@keeco/contracts').SessionGoalExecution;
+  sourceInput?: import('@keeco/contracts').SessionGoalSource;
+  creationToken: string;
+  draftId?: string;
+  objective: string;
+  nextWake?: string;
+  quota: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
+  continuationPolicy?: { intervalMs: number; maxWakes?: number };
+}
+
+
+/** steer content 里的目标标注（wire 形状，与 contracts strict 校验对齐）。 */
+export interface SessionSteerAnnotation {
+  resourceId: string;
+  targetRef: string;
+  observationId: string;
+  revision: number;
+  transformRevision?: number;
+  note?: string;
+}
+
+
+export interface SessionSubmitInputRequest {
+  reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
+  submissionToken: string;
+  sessionId?: string;
+  projectId?: string;
+  kind: 'advance' | 'steer' | 'queue' | 'context';
+  targetRunId?: string;
+  expectedControlRevision?: number;
+  text: string;
+  /**
+   * 补充内容对象（§12.3）：text 可为空仅当 annotations 非空——服务端在
+   * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
+   */
+  content?: { text?: string; annotations?: SessionSteerAnnotation[] };
+  plugins?: SessionPluginSelection[];
+  connectors?: import('@keeco/contracts').SessionConnectorSelection[];
+  modelId?: string;
+  agentId?: string;
+  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+  externalProjectGrantId?: string;
+  agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
+  /** G1 multi-agent selection: each entry becomes one delegation child of
+   *  this input's mainline run; per-agent execution options ride the child.
+   *  Mutually exclusive with agentId (a single selection is the mainline). */
+  agents?: { agentId: string; executionOptions?: SessionExecutionOptions }[];
+  knowledgeBaseIds?: string[];
+  /** Server-verified skill pins for this turn; continuation inputs may only subset them. */
+  skills?: { skillId: string; revisionId: string }[];
+  documentReferences?: SessionDocumentReference[];
+  resourceReferences?: { resourceId: string; versionRef: string }[];
+  runtimeMode?: { id: string; revision: string };
+  executionOptions?: SessionExecutionOptions;
+  attachmentVersionIds?: string[];
+}
+
+
+/**
+ * Answer a durable question (DC03). The server binds the answer to the
+ * question row and mints the follow-up input through the SAME admission —
+ * the client never submits a second, unbound input for an answer.
+ */
+export { answerSessionQuestions, answerSessionQuestion, decideRunApproval } from '../genui/api';
+
+
+// Compatibility exports; GenUI owns the client interaction transport.
+export { getSurface, actOnSurface } from '../genui/api';
+
+
+// ---- SSE --------------------------------------------------------------------------
+
+export interface SessionStreamHandlers {
+  onEnvelope: (envelope: SessionStreamEnvelope) => void;
+  onServerError?: (code: string) => void;
+}
+
+export interface SessionApiTransport {
+  apiGet: typeof apiGet;
+  apiCommand: typeof apiCommand;
+  apiRequest: typeof apiRequest;
+  apiResponse: typeof apiResponse;
+}
+const localTransport: SessionApiTransport = { apiGet, apiCommand, apiRequest, apiResponse };
+
+/** Bind a complete view to one authority; never change a global API destination. */
+export function createSessionApi(transport: SessionApiTransport = localTransport) {
+  const { apiGet, apiCommand, apiRequest, apiResponse } = transport;
+
+
+const BASE = '/api/v1';
+
+function getRunApprovalMode(runId: string): Promise<RunApprovalModeView> {
+  return apiGet(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`);
+}
+
+function changeRunApprovalMode(
+  runId: string,
+  mode: RunApprovalModeView['mode'],
+  expectedRevision: number
+): Promise<RunApprovalModeView> {
+  return apiCommand(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`, {
+    mode,
+    expectedRevision
+  });
+}
+
+
+const replyFeedbackPath = (sessionId: string, itemId: string) =>
+  `${BASE}/sessions/${encodeURIComponent(sessionId)}/items/${encodeURIComponent(itemId)}/feedback`;
+
+function getReplyFeedback(
+  sessionId: string,
+  itemId: string
+): Promise<{ feedback: import('@keeco/contracts').ReplyFeedbackView | null }> {
+  return apiGet(replyFeedbackPath(sessionId, itemId));
+}
+
+function saveReplyFeedback(
+  sessionId: string,
+  itemId: string,
+  input: import('@keeco/contracts').ReplyFeedbackInput
+): Promise<{ feedback: import('@keeco/contracts').ReplyFeedbackView }> {
+  return apiCommand(replyFeedbackPath(sessionId, itemId), input);
+}
+
+function getSessionSkillUpgrade(
   sessionId: string,
   requestId: string
 ): Promise<{ upgrade: SessionSkillUpgradeView; canApprove: boolean }> {
@@ -88,7 +210,8 @@ export function getSessionSkillUpgrade(
     `${BASE}/sessions/${encodeURIComponent(sessionId)}/skill-upgrades/${encodeURIComponent(requestId)}`
   );
 }
-export function decideSessionSkillUpgrade(
+
+function decideSessionSkillUpgrade(
   sessionId: string,
   requestId: string,
   approved: boolean
@@ -99,8 +222,9 @@ export function decideSessionSkillUpgrade(
   );
 }
 
+
 /** A fork starts at an explicit boundary, or at one turn whose boundary the server derives. */
-export function forkSession(
+function forkSession(
   sessionId: string,
   input: {
     creationToken: string;
@@ -112,7 +236,8 @@ export function forkSession(
 ): Promise<{ forkSessionId: string }> {
   return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/fork`, input);
 }
-export function getSessionForkOrigin(
+
+function getSessionForkOrigin(
   sessionId: string,
   options: { before?: number; limit?: number; signal?: AbortSignal } = {}
 ): Promise<SessionForkOriginView> {
@@ -127,31 +252,26 @@ export function getSessionForkOrigin(
     }
   );
 }
-export function listSessionSnapshots(
+
+function listSessionSnapshots(
   sessionId: string
 ): Promise<{ snapshots: { reference: string; throughSeq: number; sectionCount: number }[] }> {
   return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/context-snapshots`);
 }
 
-export interface SessionBranchView {
-  sessionId: string;
-  title: string;
-  lifecycle: string;
-  throughSeq: number;
-  updatedAt: string;
-}
 /** Branch lineage of this session — the adoption surface's offer list (G3). */
-export function listSessionBranches(sessionId: string): Promise<{ branches: SessionBranchView[] }> {
+function listSessionBranches(sessionId: string): Promise<{ branches: SessionBranchView[] }> {
   return apiGet<{ branches: SessionBranchView[] }>(
     `${BASE}/sessions/${encodeURIComponent(sessionId)}/branches`
   );
 }
+
 /**
  * Record the adoption decision on the SOURCE session (G3). Idempotent
  * server-side by event id; `note` is the only caller content, and no branch
  * rows are copied — the decision is one timeline fact.
  */
-export function adoptSessionBranch(
+function adoptSessionBranch(
   sessionId: string,
   forkSessionId: string,
   note?: string
@@ -162,16 +282,8 @@ export function adoptSessionBranch(
   });
 }
 
-export interface SessionResourceDescription {
-  digest: string;
-  contentLength: number;
-  name?: string;
-  mediaType?: string;
-  documentId?: string;
-  documentVersion?: number;
-}
 
-export function readSessionOfficeSnapshot(
+function readSessionOfficeSnapshot(
   sessionId: string,
   resourceId: string,
   versionRef: string,
@@ -200,7 +312,8 @@ export function readSessionOfficeSnapshot(
   ).then((view) => (operation === 'render' ? loadOfficeRenderPreview(view) : view));
 }
 
-export function describeSessionResource(
+
+function describeSessionResource(
   sessionId: string,
   resourceId: string,
   versionRef: string
@@ -210,7 +323,8 @@ export function describeSessionResource(
   });
 }
 
-export async function downloadSessionResource(
+
+async function downloadSessionResource(
   sessionId: string,
   resourceId: string,
   versionRef: string
@@ -225,6 +339,7 @@ export async function downloadSessionResource(
   if (!response.ok) throw await apiErrorFromResponse(response);
   await saveBlob(response, '下载文件');
 }
+
 
 async function readSessionResourceBytes(
   sessionId: string,
@@ -268,8 +383,9 @@ async function readSessionResourceBytes(
   return bytes;
 }
 
+
 /** Image bytes for in-page display; the media type is the caller's verified label. */
-export async function readSessionResourceBlob(
+async function readSessionResourceBlob(
   sessionId: string,
   resourceId: string,
   versionRef: string,
@@ -280,8 +396,9 @@ export async function readSessionResourceBlob(
   return new Blob([bytes], { type: mediaType });
 }
 
+
 /** Bounded, authenticated reads of the same digest-checked bytes as download. */
-export async function readSessionResourceText(
+async function readSessionResourceText(
   sessionId: string,
   resourceId: string,
   versionRef: string,
@@ -296,6 +413,7 @@ export async function readSessionResourceText(
         : 'utf-8';
   return new TextDecoder(encoding, { fatal: true }).decode(bytes);
 }
+
 
 async function saveBlob(response: Response, name: string): Promise<void> {
   const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(
@@ -322,26 +440,19 @@ async function saveBlob(response: Response, name: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function listSessionGoals(sessionId: string): Promise<{ goals: SessionGoalView[] }> {
+
+function listSessionGoals(sessionId: string): Promise<{ goals: SessionGoalView[] }> {
   return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/goals`);
 }
-export interface CreateSessionGoalRequest {
-  execution?: import('@keeco/contracts').SessionGoalExecution;
-  sourceInput?: import('@keeco/contracts').SessionGoalSource;
-  creationToken: string;
-  draftId?: string;
-  objective: string;
-  nextWake?: string;
-  quota: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
-  continuationPolicy?: { intervalMs: number; maxWakes?: number };
-}
-export function createSessionGoal(
+
+function createSessionGoal(
   sessionId: string,
   body: CreateSessionGoalRequest
 ): Promise<{ goal: SessionGoalView }> {
   return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/goals`, body);
 }
-export function controlSessionGoal(
+
+function controlSessionGoal(
   sessionId: string,
   goalId: string,
   body: { expectedRevision: number; status: 'active' | 'paused' | 'complete' | 'stopped' }
@@ -352,84 +463,45 @@ export function controlSessionGoal(
   );
 }
 
+
 /** Issue a one-shot submission credential. Opening the page never calls this. */
-export function createSessionDraft(): Promise<CreateSessionDraftResponse> {
+function createSessionDraft(): Promise<CreateSessionDraftResponse> {
   return apiCommand<CreateSessionDraftResponse>(`${BASE}/session-drafts`);
 }
 
+
 /** Recover the outcome of a submission whose response was lost offline. */
-export function getSessionSubmissionStatus(token: string): Promise<SessionSubmissionStatus> {
+function getSessionSubmissionStatus(token: string): Promise<SessionSubmissionStatus> {
   return apiGet<SessionSubmissionStatus>(
     `${BASE}/session-submissions/${encodeURIComponent(token)}`
   );
 }
 
-/** steer content 里的目标标注（wire 形状，与 contracts strict 校验对齐）。 */
-export interface SessionSteerAnnotation {
-  resourceId: string;
-  targetRef: string;
-  observationId: string;
-  revision: number;
-  transformRevision?: number;
-  note?: string;
-}
-
-export interface SessionSubmitInputRequest {
-  reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
-  submissionToken: string;
-  sessionId?: string;
-  projectId?: string;
-  kind: 'advance' | 'steer' | 'queue' | 'context';
-  targetRunId?: string;
-  expectedControlRevision?: number;
-  text: string;
-  /**
-   * 补充内容对象（§12.3）：text 可为空仅当 annotations 非空——服务端在
-   * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
-   */
-  content?: { text?: string; annotations?: SessionSteerAnnotation[] };
-  plugins?: SessionPluginSelection[];
-  connectors?: import('@keeco/contracts').SessionConnectorSelection[];
-  modelId?: string;
-  agentId?: string;
-  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
-  externalProjectGrantId?: string;
-  agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
-  /** G1 multi-agent selection: each entry becomes one delegation child of
-   *  this input's mainline run; per-agent execution options ride the child.
-   *  Mutually exclusive with agentId (a single selection is the mainline). */
-  agents?: { agentId: string; executionOptions?: SessionExecutionOptions }[];
-  knowledgeBaseIds?: string[];
-  /** Server-verified skill pins for this turn; continuation inputs may only subset them. */
-  skills?: { skillId: string; revisionId: string }[];
-  documentReferences?: SessionDocumentReference[];
-  resourceReferences?: { resourceId: string; versionRef: string }[];
-  runtimeMode?: { id: string; revision: string };
-  executionOptions?: SessionExecutionOptions;
-  attachmentVersionIds?: string[];
-}
 
 /** One send: 202 scheduled / 200 attached; conflicts throw ApiError. */
-export function submitSessionInput(
+function submitSessionInput(
   body: SessionSubmitInputRequest
 ): Promise<SessionSubmissionAccepted> {
   return apiCommand<SessionSubmissionAccepted>(`${BASE}/session-inputs`, body);
 }
 
-export function listSessions(options: { cursor?: string; limit?: number } = {}): Promise<{
+
+function listSessions(options: { cursor?: string; limit?: number; runningOnly?: boolean } = {}): Promise<{
   sessions: SessionSummary[];
   nextCursor?: string;
 }> {
   return apiGet<{ sessions: SessionSummary[]; nextCursor?: string }>(`${BASE}/sessions`, {
     query: {
+      ...(options.runningOnly ? { runningOnly: 'true' } : {}),
       ...(options.cursor ? { cursor: options.cursor } : {}),
       ...(options.limit ? { limit: String(options.limit) } : {})
     }
   });
 }
 
+
 /** Fresh authoritative page: session facts, inputs, live run, event head. */
-export function getSessionDetail(
+function getSessionDetail(
   sessionId: string,
   signal?: AbortSignal,
   afterInputSeq?: number
@@ -444,24 +516,19 @@ export function getSessionDetail(
   });
 }
 
+
 /**
  * Session roster — the ONE membership authority (US11). Invites/revokes go
  * through the same route family server-side; the collaboration roster is not
  * consulted (it retires with its package).
  */
-export function listSessionMembers(sessionId: string): Promise<SessionMembersView> {
+function listSessionMembers(sessionId: string): Promise<SessionMembersView> {
   return apiGet<SessionMembersView>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/members`);
 }
 
-/**
- * Answer a durable question (DC03). The server binds the answer to the
- * question row and mints the follow-up input through the SAME admission —
- * the client never submits a second, unbound input for an answer.
- */
-export { answerSessionQuestions, answerSessionQuestion, decideRunApproval } from '../genui/api';
 
 /** Semantic timeline rows (rebuildable projection; server folds first). */
-export function compactSessionContext(
+function compactSessionContext(
   sessionId: string,
   input: { modelId: string },
   signal?: AbortSignal
@@ -469,7 +536,8 @@ export function compactSessionContext(
   return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/context/compact/automatic`, input, { signal });
 }
 
-export function getSessionItems(
+
+function getSessionItems(
   sessionId: string,
   options: { after?: number; before?: number; limit?: number; signal?: AbortSignal } = {}
 ): Promise<{
@@ -497,8 +565,9 @@ export function getSessionItems(
   });
 }
 
+
 /** Durable tail as JSON pages; the cursor is opaque — pass it back verbatim. */
-export function getSessionEventsPage(
+function getSessionEventsPage(
   sessionId: string,
   cursor: string | undefined,
   signal?: AbortSignal
@@ -509,7 +578,8 @@ export function getSessionEventsPage(
   });
 }
 
-export function renameSession(
+
+function renameSession(
   sessionId: string,
   body: { expectedRevision: number; title: string }
 ): Promise<{ title: string; revision: number }> {
@@ -519,7 +589,8 @@ export function renameSession(
   });
 }
 
-export function archiveSession(
+
+function archiveSession(
   sessionId: string,
   expectedRevision: number
 ): Promise<{ lifecycle: string; revision: number }> {
@@ -529,7 +600,8 @@ export function archiveSession(
   });
 }
 
-export function restoreSession(
+
+function restoreSession(
   sessionId: string,
   expectedRevision: number
 ): Promise<{ lifecycle: string; revision: number }> {
@@ -539,7 +611,8 @@ export function restoreSession(
   });
 }
 
-export function sessionControl(
+
+function sessionControl(
   sessionId: string,
   body: {
     controlToken: string;
@@ -556,22 +629,13 @@ export function sessionControl(
   );
 }
 
-// Compatibility exports; GenUI owns the client interaction transport.
-export { getSurface, actOnSurface } from '../genui/api';
-
-// ---- SSE --------------------------------------------------------------------------
-
-export interface SessionStreamHandlers {
-  onEnvelope: (envelope: SessionStreamEnvelope) => void;
-  onServerError?: (code: string) => void;
-}
 
 /**
  * Tail the unified session envelope stream until the server closes it, the
  * signal aborts, or auth fails. Frames carry `event: session` with the
  * SessionStreamEnvelope JSON; reconnection policy belongs to the caller.
  */
-export async function streamSessionEvents(
+async function streamSessionEvents(
   sessionId: string,
   cursor: string | undefined,
   handlers: SessionStreamHandlers,
@@ -635,8 +699,9 @@ export async function streamSessionEvents(
   }
 }
 
+
 /** Download delivery content through an authenticated blob fetch. */
-export async function downloadDeliveryContent(
+async function downloadDeliveryContent(
   manifestId: string,
   resourceId: string,
   fallbackName: string
@@ -657,8 +722,9 @@ export async function downloadDeliveryContent(
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+
 /** Restore this session's effective conversation, without creating a branch. */
-export function recoverSessionConversation(
+function recoverSessionConversation(
   sessionId: string,
   input: {
     inputSeq: number;
@@ -671,6 +737,11 @@ export function recoverSessionConversation(
   return apiCommand(BASE + '/sessions/' + encodeURIComponent(sessionId) + '/recovery', input);
 }
 
-export function getSessionPlanReview(sessionId: string, signal?: AbortSignal) {
+
+function getSessionPlanReview(sessionId: string, signal?: AbortSignal) {
   return apiGet<{ plan: import('@keeco/contracts').SessionPlanReview | null }>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/plan-review`, { signal });
 }
+  return { getRunApprovalMode, changeRunApprovalMode, getReplyFeedback, saveReplyFeedback, getSessionSkillUpgrade, decideSessionSkillUpgrade, forkSession, getSessionForkOrigin, listSessionSnapshots, listSessionBranches, adoptSessionBranch, readSessionOfficeSnapshot, describeSessionResource, downloadSessionResource, readSessionResourceBlob, readSessionResourceText, listSessionGoals, createSessionGoal, controlSessionGoal, createSessionDraft, getSessionSubmissionStatus, submitSessionInput, listSessions, getSessionDetail, listSessionMembers, compactSessionContext, getSessionItems, getSessionEventsPage, renameSession, archiveSession, restoreSession, sessionControl, streamSessionEvents, downloadDeliveryContent, recoverSessionConversation, getSessionPlanReview };
+}
+const localSessionApi = createSessionApi();
+export const { getRunApprovalMode, changeRunApprovalMode, getReplyFeedback, saveReplyFeedback, getSessionSkillUpgrade, decideSessionSkillUpgrade, forkSession, getSessionForkOrigin, listSessionSnapshots, listSessionBranches, adoptSessionBranch, readSessionOfficeSnapshot, describeSessionResource, downloadSessionResource, readSessionResourceBlob, readSessionResourceText, listSessionGoals, createSessionGoal, controlSessionGoal, createSessionDraft, getSessionSubmissionStatus, submitSessionInput, listSessions, getSessionDetail, listSessionMembers, compactSessionContext, getSessionItems, getSessionEventsPage, renameSession, archiveSession, restoreSession, sessionControl, streamSessionEvents, downloadDeliveryContent, recoverSessionConversation, getSessionPlanReview } = localSessionApi;

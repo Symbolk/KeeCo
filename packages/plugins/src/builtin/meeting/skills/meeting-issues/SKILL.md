@@ -1,8 +1,12 @@
 ---
 name: meeting-issues
-description: 区分会议中的已观察问题、潜在风险、原因假设与验证行动。
+description: 梳理现象、影响、原因证据、风险与待验证假设，不把推测当结论。
 metadata:
-  version: '1.0.3'
+  version: 1.0.3
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"会议问题分析","description":"梳理现象、影响、原因证据、风险与待验证假设，不把推测当结论。","tags.0":"会议","tags.1":"办公"},"en":{"name":"Meeting
+    issue analysis","description":"Organize symptoms, impacts, evidence, risks
+    and hypotheses without presenting guesses as
+    conclusions.","tags.0":"Meetings","tags.1":"Office"}}}'
 ---
 
 # 会议问题分析

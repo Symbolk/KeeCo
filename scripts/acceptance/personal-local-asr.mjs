@@ -1,3 +1,4 @@
+import { meetingModelReply, sendMeetingModelReply } from './meeting-model.mjs';
 // Isolated desktop UI -> microphone/worklet -> local SQLite ASR -> provider.
 // Default: deterministic provider, synthetic microphone; --real: user configures provider.
 /* global document, window, getComputedStyle, innerWidth, HTMLAnchorElement, location, performance, navigator */
@@ -6,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { electronBinary } from '../lib/electron-binary.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
@@ -110,7 +111,6 @@ const report = {
   checks: [],
   cleaned: false
 };
-const require = createRequire(import.meta.url);
 let host, browser, page, upstream, backendPid, modelServer;
 let modelCalls = 0;
 let audioBytes = 0;
@@ -186,7 +186,7 @@ try {
     { mode: 0o600 }
   );
   host = await _electron.launch({
-    executablePath: require('electron'),
+    executablePath: electronBinary(),
     args: [
       resolve('apps/desktop'),
       `--user-data-dir=${join(root, 'browser')}`,
@@ -287,6 +287,15 @@ try {
       if (!r.ok) throw new Error(`ASR preference status ${r.status}`);
       return r.json();
     });
+  // The composer can mount before personal-local authentication finishes.
+  await until(() =>
+    page.evaluate(async () => {
+      const response = await fetch('/api/self/v1/asr-preference');
+      if (response.status === 401) return false;
+      if (!response.ok) throw new Error(`ASR preference status ${response.status}`);
+      return true;
+    })
+  );
   assert.equal((await pref()).mode, 'stream');
   await check('shared_client_boots_with_personal_stream_preference');
   await page.goto(`http://127.0.0.1:${port}/settings?section=voice`);
@@ -365,9 +374,9 @@ try {
     await page.getByRole('combobox', { name: '服务提供方' }).click();
     await page.getByText('OpenAI 兼容接口', { exact: true }).click();
     await page
-      .getByLabel('WebSocket 地址', { exact: true })
+      .getByRole('textbox', { name: 'WebSocket 地址', exact: true })
       .fill(`ws://127.0.0.1:${upstream.address().port}`);
-    await page.getByLabel('API Key', { exact: true }).fill('isolated-speech-test');
+    await page.locator('input[aria-label="API Key"]').fill('isolated-speech-test');
     await page.getByRole('button', { name: '保存语音服务' }).click();
     await page.getByText('个人语音服务已保存', { exact: true }).waitFor();
   }
@@ -376,61 +385,31 @@ try {
   assert.equal(typeof saved.providerConfig.apiKey, 'object');
   await check('configuration_saved_through_ui_and_masked_by_api');
   if (intelligence) {
+    await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
+    await page.getByRole('option', { name: '立即追加', exact: true }).click();
     modelServer = createServer(async (request, response) => {
       const parts = [];
       for await (const part of request) parts.push(part);
       const body = JSON.parse(Buffer.concat(parts).toString());
+      if (process.argv.includes('--diagnose-protocol'))
+        await writeFile(join(evidence, 'model-protocol-last.json'), JSON.stringify(body, null, 2));
       modelCalls += 1;
-      const message = body.messages.find(
-        (message) =>
-          message.role === 'user' &&
-          typeof message.content === 'string' &&
-          message.content.startsWith('你是会议记录助手。')
-      );
-      const content =
-        typeof message?.content === 'string'
-          ? message.content
-          : (JSON.stringify(message?.content) ?? '');
-      const chat = !message;
-      if (chat)
+      const reply = meetingModelReply(body);
+      if (reply.content?.includes('聊天与会议'))
         report.chatHasMeetingContext = JSON.stringify(body.messages).includes('先完成语音输入测试');
-      const final = content.includes('会议录音已停止');
-      report.modelRequests ??= [];
-      if (!chat)
-        report.modelRequests.push({ final, hasTail: content.includes('请把这句话转换成文字。') });
-      const digest = chat
-        ? '聊天与会议并行正常，已收到当前会议上下文。'
-        : JSON.stringify({
-            notes: [
-              { text: final ? '语音输入测试已进入收尾' : '实时捕捉语音测试重点', sources: [1] }
-            ],
-            overview: [{ text: '讨论语音输入测试', sources: [1] }],
-            decisions: [{ text: '先完成语音输入测试', sources: [1] }],
-            actions: [{ text: '完成语音输入测试', owner: '待确认', due: '待确认', sources: [1] }],
-            requirements: [{ text: '支持离线回放', sources: [1] }],
-            issues: [{ text: '配置保存失败，原因待查', sources: [1] }],
-            risks: [{ text: '配置故障可能影响明天录音', sources: [1] }],
-            questions: [{ text: '确认离线回放格式', sources: [1] }]
-          });
-      if (!chat) await pause(6000);
-      const usage = { prompt_tokens: 50, completion_tokens: 40, total_tokens: 90 };
-      if (body.stream) {
-        response.writeHead(200, { 'content-type': 'text/event-stream' });
-        response.write(
-          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: digest }, finish_reason: null }] })}\n\n`
-        );
-        response.end(
-          `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage })}\n\ndata: [DONE]\n\n`
-        );
-      } else {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            choices: [{ message: { role: 'assistant', content: digest }, finish_reason: 'stop' }],
-            usage
-          })
-        );
+      if (reply.tool_calls?.[0]?.function.name?.includes('meeting_update')) {
+        report.modelRequests ??= [];
+        report.modelRequests.push({
+          final: reply.page?.status === 'ended',
+          hasTail: JSON.stringify(reply.page).includes('请把这句话转换成文字')
+        });
       }
+      if (modelCalls > 100) {
+        response.writeHead(400);
+        response.end('fixture loop did not settle');
+        return;
+      }
+      sendMeetingModelReply(response, body, reply);
     });
     await new Promise((done) => modelServer.listen(0, '127.0.0.1', done));
     await page.evaluate(async (baseUrl) => {
@@ -444,6 +423,26 @@ try {
           throw new Error(`Isolated model setup ${response.status}: ${await response.text()}`);
         return response.json();
       };
+      const capabilityList = await (
+        await fetch('/api/v1/account/capability-authorizations')
+      ).json();
+      const selected = capabilityList.capabilities.filter((item) =>
+        [
+          'agent.capabilities',
+          'session.meeting.read',
+          'session.meeting.next',
+          'session.meeting.update'
+        ].includes(item.id)
+      );
+      if (selected.length !== 4) throw new Error('Meeting task capabilities unavailable');
+      await post('/api/v1/account/capability-settings/batch', {
+        enabled: true,
+        items: selected.map((item) => ({
+          capability: item.id,
+          revision: item.settingsRevision,
+          definitionDigest: item.definitionDigest
+        }))
+      });
       const provider = (
         await post('/api/v1/model-providers?scope=own', {
           providerKey: 'meeting-acceptance',
@@ -457,7 +456,7 @@ try {
           providerId: provider.id,
           modelId: 'meeting-notes',
           upstreamModelId: 'meeting-notes',
-          name: { zh: '会议隔离模型' },
+          name: '会议隔离模型',
           protocol: 'openai.chat'
         })
       ).data;
@@ -590,11 +589,12 @@ try {
       await page.waitForURL(/\/session\/[^/?]+\?meeting=1/);
       await page.getByRole('button', { name: '开始会议录音', exact: true }).waitFor();
       const settingsSessionUrl = page.url();
+      await page.getByRole('button', { name: '会议设置', exact: true }).click();
       await page.getByRole('button', { name: '会议语音设置', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: '会议语音设置' });
       await dialog.getByRole('form', { name: '个人语音服务' }).waitFor();
       assert.equal(await dialog.getByRole('radiogroup').count(), 0);
-      const key = dialog.getByLabel('API Key', { exact: true });
+      const key = dialog.locator('input[aria-label="API Key"]');
       assert.equal(await key.inputValue(), '');
       await key.fill('isolated-speech-updated');
       await dialog.getByRole('button', { name: '保存语音服务' }).click();
@@ -719,7 +719,7 @@ try {
         return report.modelRequests?.length > 0;
       });
       await input.fill('请简短说明目前的决定');
-      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await page.getByRole('button', { name: /^(发送|立即执行)$/ }).click();
       await page
         .getByText('聊天与会议并行正常，已收到当前会议上下文。', { exact: true })
         .waitFor({ timeout: 30000 });
@@ -730,8 +730,14 @@ try {
         .locator('.sess-meeting-pane')
         .getByText('实时捕捉语音测试重点', { exact: true })
         .waitFor({ timeout: 60000 });
-      await page.getByLabel('会议主动总结').first().waitFor();
-      await check('proactive_summary_without_a_user_question');
+      assert.equal(await page.getByLabel('会议整理过程', { exact: true }).count(), 0);
+      assert.ok((await readMeeting()).task?.inputId);
+      assert.equal(await page.locator('.sess-meeting-feedback').count(), 0);
+      await pause(1000);
+      const waitingCalls = modelCalls;
+      await pause(2000);
+      assert.equal(modelCalls, waitingCalls, 'waiting for transcript must not poll the model');
+      await check('automatic_notes_and_shared_conversation_process');
       for (const kind of ['requirements', 'issues', 'risks', 'actions', 'questions']) {
         assert.equal(
           await page.locator(`.sess-meeting-note-section[data-kind="${kind}"]`).count(),
@@ -745,22 +751,21 @@ try {
           .count(),
         0
       );
-      await page.getByRole('tab', { name: '原始转写', exact: true }).click();
-      await page.getByRole('textbox', { name: '搜索会议原文', exact: true }).fill('没有这句原文');
-      assert.equal(await page.locator('.sess-meeting-original li').count(), 0);
-      await page.getByRole('tab', { name: 'AI 整理', exact: true }).click();
-      await page.getByRole('button', { name: '定位转写 1', exact: true }).first().click();
-      assert.equal(
-        await page.getByRole('textbox', { name: '搜索会议原文', exact: true }).inputValue(),
-        ''
-      );
+
+      await page.locator('.sess-meeting-pane .sess-meeting-evidence summary').first().click();
+      await page
+        .locator('.sess-meeting-pane')
+        .getByRole('button', { name: '定位转写 1', exact: true })
+        .first()
+        .click();
+
       assert.equal(
         await page.locator('.sess-meeting-original li[data-selected="true"]').count(),
         1
       );
       await page.getByRole('tab', { name: 'AI 整理', exact: true }).click();
       await check('notes_minutes_and_source_navigation_update_while_recording');
-      await check('meeting_elements_are_separate_and_search_cannot_hide_cited_evidence');
+      await check('meeting_elements_and_direct_evidence_navigation');
       await input.fill('保留的会议聊天草稿');
       const recordingBeforeTabs = await readMeeting();
       const bytesBeforeTabs = audioBytes;
@@ -960,7 +965,10 @@ try {
       await until(async () => uploaded.length === firstCaptureAudioCount + 1);
       await until(async () => (await readMeeting()).status === 'ended');
       if (intelligence) {
-        await until(async () => (await readMeeting()).finalized, 60000);
+        await until(async () => {
+          const value = await readMeeting();
+          return value.finalized && value.analysis === 'idle';
+        }, 60000);
         await page
           .locator('.sess-meeting-pane')
           .getByText('语音输入测试已进入收尾', { exact: true })
@@ -1082,6 +1090,61 @@ try {
       );
       await check('single_player_segment_navigation_does_not_autoplay');
       await page.getByRole('tab', { name: 'AI 整理', exact: true }).click();
+      assert.equal(await page.locator('.sess-meeting-feedback').count(), 0);
+      assert.equal(await page.locator('.sess-meeting-pane input[placeholder*="搜索"]').count(), 0);
+      const pane = page.locator('.sess-meeting-pane');
+      const citation = pane.locator('.sess-meeting-evidence').first();
+      await citation.locator('summary').click();
+      await citation
+        .getByRole('button', { name: /^试听转写 .* 附近录音$/ })
+        .first()
+        .click();
+      await until(() => pane.locator('audio').evaluate((audio) => !audio.paused));
+      await pane.locator('audio').evaluate((audio) => audio.pause());
+      await page.screenshot({ path: join(evidence, 'point-audio-evidence.png'), scale: 'css' });
+      await page.getByRole('tab', { name: '整理记录', exact: true }).click();
+      const revision = await page.evaluate(
+        async (id) =>
+          (
+            await (await fetch(`/api/v1/sessions/${id}/meeting?history=1`)).json()
+          ).meeting.revisions.at(-1),
+        sessionId
+      );
+      assert.ok(revision.callId && revision.through === saved.sources.length);
+      const taskAudit = await page.evaluate(async (id) => {
+        const history = (await (await fetch(`/api/v1/sessions/${id}/meeting?history=1`)).json())
+          .meeting;
+        const timeline = await (
+          await fetch(`/api/v1/sessions/${id}/items?before=9007199254740991&limit=200`)
+        ).json();
+        return {
+          runIds: [...new Set(history.revisions.map((item) => item.runId))],
+          inputId: history.task.inputId,
+          calls: timeline.items
+            .filter(
+              (item) =>
+                item.kind === 'call' &&
+                item.payload.runId === history.task.runId &&
+                item.payload.kind === 'model'
+            )
+            .map((item) => JSON.parse(item.payload.detail).usage)
+        };
+      }, sessionId);
+      assert.equal(taskAudit.runIds.length, 1);
+      assert.equal(taskAudit.runIds[0], saved.task.runId);
+      assert.equal(taskAudit.inputId, saved.task.inputId);
+      assert.ok(taskAudit.calls.length > 1);
+      assert.ok(
+        taskAudit.calls.every((usage) => usage.promptTokens === 50 && usage.completionTokens === 40)
+      );
+      assert.ok(await page.locator('.sess-live-tokens').count());
+      report.taskAudit = taskAudit;
+      await check('one_ordinary_task_owns_updates_and_standard_token_receipts');
+      await pane.getByText(revision.digest.overview[0].text, { exact: true }).waitFor();
+      assert.equal(await pane.getByText(revision.callId, { exact: true }).count(), 0);
+      await page.screenshot({ path: join(evidence, 'revision-audit.png'), scale: 'css' });
+      await check('workspace_results_point_audio_and_persisted_revision_audit');
+      await page.getByRole('tab', { name: 'AI 整理', exact: true }).click();
       await page.screenshot({ path: join(evidence, 'meeting.png'), scale: 'css' });
       const callsBeforeReload = modelCalls;
       await page.reload();
@@ -1134,11 +1197,13 @@ try {
         };
       });
       await page.getByRole('button', { name: '导出', exact: true }).click();
+      await until(() => page.evaluate(() => !!window.__meetingExport));
       const markdown = await page.evaluate(() => window.__meetingExport);
       assert.ok(markdown.includes('请把这句话转换成文字'));
       assert.ok(markdown.includes('语音输入测试已进入收尾'));
       assert.ok(markdown.includes('## 需求\n- 支持离线回放 [转写 1]'));
       assert.ok(markdown.includes('## 问题\n- 配置保存失败，原因待查 [转写 1]'));
+      assert.ok(markdown.includes('## 整理记录') && markdown.includes('## 录音索引'));
       await writeFile(join(evidence, 'meeting-export.md'), markdown);
       await page.setViewportSize({ width: 840, height: 900 });
       await page.screenshot({ path: join(evidence, 'compact.png'), scale: 'css' });
@@ -1148,6 +1213,25 @@ try {
       );
       assert.equal(overflow, false);
       await check('pane_preference_export_and_compact_layout');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole('tab', { name: 'AI 整理', exact: true }).focus();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(
+        await page
+          .getByRole('tab', { name: '原始转写', exact: true })
+          .getAttribute('aria-selected'),
+        'true'
+      );
+      await page.keyboard.press('ArrowRight');
+      await page.locator('.sess-meeting-history').waitFor();
+      await page.keyboard.press('Home');
+      await page.locator('.sess-meeting-pane .sess-meeting-evidence summary').first().click();
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+        false
+      );
+      await page.screenshot({ path: join(evidence, 'narrow-evidence.png'), scale: 'css' });
+      await check('narrow_layout_and_keyboard_tabs_keep_source_evidence_accessible');
       report.modelCalls = modelCalls;
       report.meeting = restored;
       await check('durable_same_session_record_reload_without_extra_sessions');
@@ -1341,9 +1425,13 @@ try {
   report.passed = true;
 } catch (error) {
   report.failure = error.message;
+  report.backendFailure = await readFile(join(data, 'logs/backend.log'), 'utf8')
+    .then((text) => text.slice(-10000))
+    .catch(() => undefined);
   report.audioBytes = audioBytes;
   report.modelCalls = modelCalls;
   if (page) {
+    report.failureUrl = page.url();
     if (intelligence)
       report.analysisFailure = await page
         .evaluate(async () => {
@@ -1354,6 +1442,8 @@ try {
           const sessionId = location.pathname.split('/').at(-1);
           const get = async (suffix) =>
             (await fetch(`/api/v1/sessions/${sessionId}${suffix}`)).json();
+          const detail = sessionId ? await get('') : null;
+          const runId = detail?.liveRun?.runId ?? detail?.session?.mainRunId;
           return {
             recorderObservations: window.__meetingRecorderObservations ?? null,
             audioCheckpoints: await new Promise((resolve) => {
@@ -1393,7 +1483,10 @@ try {
             }),
             draft,
             meeting: sessionId ? await get('/meeting') : null,
-            detail: sessionId ? await get('') : null,
+            detail,
+            approvals: runId
+              ? await (await fetch(`/api/v1/runs/${runId}/approvals`)).json()
+              : null,
             items: sessionId ? await get('/items?before=9007199254740991&limit=200') : null
           };
         })

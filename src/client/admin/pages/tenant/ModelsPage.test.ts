@@ -150,7 +150,7 @@ describe('provider model asset alignment', () => {
       upstreamModelName: 'GPT 5.2 Chat',
       modelSpecId: 'openai/gpt-5.2',
       baseModelName: 'GPT-5.2',
-      displayName: 'GPT-5.2',
+      name: 'GPT-5.2',
       modelVendor: 'OpenAI',
       modelTypes: spec.modelTypes,
       capabilities: spec.modelFeatures,

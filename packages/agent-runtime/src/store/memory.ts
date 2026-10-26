@@ -179,6 +179,9 @@ export class InMemoryRunStore implements RunStore {
         authority: input.authority,
         status: 'pending',
         input: {
+          ...(input.materialParts?.length
+            ? { materialParts: structuredClone(input.materialParts) }
+            : {}),
           ...(input.sessionContext
             ? { sessionContext: structuredClone(input.sessionContext) }
             : {}),

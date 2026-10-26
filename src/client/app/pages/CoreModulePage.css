@@ -1,4 +1,3 @@
-
 .core-module-page {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -59,11 +58,10 @@
 
 .core-module-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.52fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 22px;
-  min-height: 178px;
-  padding: 26px 28px;
+  padding: 16px;
   background: var(--app-surface) !important;
   border-color: var(--app-border-soft) !important;
   box-shadow: none;
@@ -92,7 +90,7 @@
 
 .core-module-hero h1 {
   margin: 0;
-  font-size: 36px;
+  font-size: 20px;
   line-height: 1.12;
 }
 
@@ -274,7 +272,7 @@
   }
 
   .core-module-hero h1 {
-    font-size: 30px;
+    font-size: 20px;
   }
 
   .core-module-hero-visual {

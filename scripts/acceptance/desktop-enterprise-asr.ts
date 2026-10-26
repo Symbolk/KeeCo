@@ -134,7 +134,7 @@ try {
       providerId: provider.id,
       modelId: modelId!,
       upstreamModelId: modelId!,
-      name: { zh: displayName! },
+      name: displayName!,
       protocol: 'dashscope.asr.realtime',
       modelTypes: ['audio']
     });
@@ -224,13 +224,29 @@ try {
   await skipSetup.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '语音与会议', exact: true }).click();
   await page.getByRole('menuitem', { name: '会议模式', exact: true }).click();
-  const select = page.getByRole('combobox', { name: '转写模型', exact: true });
-  await page.getByRole('button', { name: '刷新转写模型', exact: true }).click();
-  for (const [, name] of models) assert.ok((await select.innerText()).includes(name!));
-  await select.selectOption(
-    available.models.find((m: { name: string }) => m.name === models[0]![1])?.modelId ??
-      available.models[0].modelId
+  const settingsButton = page.getByRole('button', { name: '会议设置', exact: true });
+  await settingsButton.click();
+  const settings = page.getByRole('dialog', { name: '会议设置', exact: true });
+  const select = settings.getByRole('combobox', { name: '转写模型', exact: true });
+  await select.click();
+  const popup = page.locator('.ant-select-dropdown:visible');
+  await popup.getByRole('button', { name: '刷新转写模型', exact: true }).click();
+  for (const [, name] of models) await popup.getByText(name!, { exact: true }).waitFor();
+  const selected =
+    available.models.find((m: { name: string }) => m.name === models[0]![1]) ?? available.models[0];
+  await popup.getByText(selected.name, { exact: true }).click();
+  if (await popup.isVisible()) {
+    await select.focus();
+    await page.keyboard.press('Escape');
+  }
+  await popup.waitFor({ state: 'hidden' });
+  assert.equal(
+    await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
+    selected.name
   );
+  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '开始会议录音', exact: true }).click();
   await page
     .getByText('安装版已经通过企业完成语音转写。', { exact: true })
@@ -248,11 +264,12 @@ try {
   });
   assert.ok(record.sources.some((s: { text: string }) => s.text === '停止录音后的尾句已保存。'));
   assert.equal(record.audioIds.length, 1);
-  await until(
-    async () =>
-      (await select.isEnabled()) &&
-      (await page.getByRole('button', { name: '继续录音', exact: true }).isEnabled())
-  );
+  await until(async () => page.getByRole('button', { name: '继续录音', exact: true }).isEnabled());
+  await settingsButton.click();
+  await until(async () => select.isEnabled());
+  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
   // The saved-record assertions above precede explicit confirmation of a reload.
   // Electron may retain a beforeunload guard for the final renderer update.
   page.on('dialog', async (dialog) => {
@@ -260,8 +277,15 @@ try {
     else await dialog.dismiss();
   });
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+  await settingsButton.click();
   await select.waitFor();
-  assert.ok(await select.inputValue());
+  assert.equal(
+    await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
+    selected.name
+  );
+  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
   report.checks.push('installed_tail_audio_attachment_and_selection_persisted');
   await cloud.pool.query(
     'DELETE FROM identity_account_memberships WHERE account_id=$1 AND tenant_id=$2',

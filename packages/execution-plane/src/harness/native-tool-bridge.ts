@@ -1,3 +1,4 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { ownedToolMediaBlocks } from './tool-media.js';
 /**
  * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
@@ -110,7 +111,7 @@ export function createLedgerNativeRunResolver(
 }
 
 export function createSqliteLedgerNativeRunResolver(
-  database: SqliteDatabase,
+  database: Pick<SqliteDatabase, 'query'>,
   store: RunStore
 ): (input: { runtimeSessionId: string | null; signal: AbortSignal }) => Promise<RunRecord> {
   return async (input) => {
@@ -211,6 +212,7 @@ export function defineNativeToolDefinitions(
     const name = input.namePrefix ? `${input.namePrefix}.${spec.id}` : spec.id;
     const copy = capabilityPresentation(spec.id, spec.display);
     const display = capabilityDisplay(spec.id, spec.display, spec.description);
+    const localized = capabilityLocalization(spec.id, spec.display, spec.description);
     const definition: ToolDefinition = {
       name,
       ...(display ? { display } : {}),
@@ -221,7 +223,7 @@ export function defineNativeToolDefinitions(
       description: describeToolForModel(
         [
           spec.description,
-          ...Object.values(capabilityLocalization(spec.id, spec.display, spec.description)),
+          ...['zh-CN', 'en'].flatMap(language => [localizedAssetField(localized, 'name', language), localizedAssetField(localized, 'description', language)]),
           ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
         ].join('\n'),
         spec.display

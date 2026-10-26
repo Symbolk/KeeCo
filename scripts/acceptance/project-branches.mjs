@@ -129,7 +129,11 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await trigger('feature').click();
   await dialog.getByRole('button', { name: '切换到 main', exact: true }).waitFor();
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  assert.ok(
+    await page.evaluate(
+      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
+    )
+  );
   await page.screenshot({ path: join(evidence, 'narrow-branches.png') });
   await dialog.getByRole('button', { name: '切换到 main', exact: true }).click();
   await trigger('main').waitFor();

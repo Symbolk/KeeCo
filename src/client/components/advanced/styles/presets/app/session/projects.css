@@ -31,8 +31,7 @@
     min-height: 44px;
   }
   .sess-project-option,
-  .sess-project-trigger,
-  .sess-project-tabs button {
+  .sess-project-trigger {
     min-height: 44px;
   }
 }

@@ -97,7 +97,7 @@ describe('model catalog API', () => {
             providerId: provider.json().data.id,
             modelId: 'priced-model',
             upstreamModelId: 'priced-model',
-            name: { zh: 'Priced model' },
+            name: 'Priced model',
             pricing
           }
         });
@@ -293,7 +293,7 @@ describe('model catalog API', () => {
           providerId: provider.id,
           modelId: 'personal-admin',
           upstreamModelId: 'upstream',
-          name: { zh: 'Personal' }
+          name: 'Personal'
         }
       });
       expect(model.statusCode).toBe(201);
@@ -310,7 +310,7 @@ describe('model catalog API', () => {
         method: 'POST',
         url: `/api/self/v1/maas/models/update?id=${modelId}`,
         headers: admin,
-        payload: { name: { zh: 'Renamed' } }
+        payload: { name: 'Renamed' }
       });
       expect(renamed.statusCode).toBe(200);
       expect(renamed.json().data.ownerUserId).toBe('admin-1');
@@ -319,7 +319,7 @@ describe('model catalog API', () => {
         url: '/api/self/v1/maas/models?scope=platform',
         headers: admin
       });
-      expect(legacy.json().data).toMatchObject([{ id: modelId, name: { zh: 'Renamed' } }]);
+      expect(legacy.json().data).toMatchObject([{ id: modelId, name: 'Renamed' }]);
       const removed = await app.inject({
         method: 'POST',
         url: `/api/v1/models/delete?scope=own&id=${modelId}`,
@@ -374,7 +374,7 @@ describe('model catalog API', () => {
           providerId: providers[0],
           modelId: 'mine',
           upstreamModelId: 'before',
-          name: { zh: 'Mine' }
+          name: 'Mine'
         }
       });
       expect(model.statusCode).toBe(201);
@@ -383,12 +383,12 @@ describe('model catalog API', () => {
         method: 'POST',
         url: `/api/v1/models/update?scope=own&id=${modelId}`,
         headers: userA,
-        payload: { providerId: providers[1], upstreamModelId: 'stolen', name: { zh: 'Changed' } }
+        payload: { providerId: providers[1], upstreamModelId: 'stolen', name: 'Changed' }
       });
       expect(hijack.statusCode).toBe(404);
       const readBack = await app.inject({ url: '/api/v1/models?scope=own', headers: userA });
       expect(readBack.json().data).toMatchObject([
-        { id: modelId, providerId: providers[0], upstreamModelId: 'before', name: { zh: 'Mine' } }
+        { id: modelId, providerId: providers[0], upstreamModelId: 'before', name: 'Mine' }
       ]);
       const routes = await app.inject({
         url: `/api/v1/models/routes?scope=own&id=${modelId}`,
@@ -406,7 +406,7 @@ describe('model catalog API', () => {
           providerId: providers[1],
           modelId: 'stolen',
           upstreamModelId: 'upstream',
-          name: { zh: 'Stolen' }
+          name: 'Stolen'
         }
       });
       expect(stolen.statusCode).toBe(404);
@@ -500,7 +500,7 @@ describe('model catalog API', () => {
           providerId: provider.id,
           modelId,
           upstreamModelId: `${modelId}-up`,
-          name: { zh: modelId }
+          name: modelId
         }
       });
     }
@@ -557,7 +557,7 @@ describe('model catalog API', () => {
         providerId: provider.id,
         modelId: 'gpt-pro',
         upstreamModelId: 'gpt-pro-up',
-        name: { zh: 'GPT Pro' }
+        name: 'GPT Pro'
       }
     });
     const own = await app.inject({
@@ -584,7 +584,7 @@ describe('model catalog API', () => {
             providerId: ownProvider.id,
             modelId: 'private-a',
             upstreamModelId: 'private-a-up',
-            name: { zh: 'Private A' }
+            name: 'Private A'
           }
         })
       ).json() as { data: { id: string } }
@@ -654,7 +654,7 @@ describe('model catalog API', () => {
             providerId: provider.id,
             modelId: 'private-a',
             upstreamModelId: 'private-a-up',
-            name: { zh: 'Private A' }
+            name: 'Private A'
           }
         })
       ).json() as { data: { id: string; ownerUserId: string } }
@@ -678,12 +678,10 @@ describe('model catalog API', () => {
       method: 'POST',
       url: `/api/self/v1/maas/models/update?id=${model.id}`,
       headers: userA,
-      payload: { name: { zh: 'Private A v2' } }
+      payload: { name: 'Private A v2' }
     });
     expect(renamed.statusCode).toBe(200);
-    expect((renamed.json() as { data: { name: { zh: string } } }).data.name.zh).toBe(
-      'Private A v2'
-    );
+    expect((renamed.json() as { data: { name: string } }).data.name).toBe('Private A v2');
 
     // Another user cannot touch A's row even with the id in hand.
     const hijack = await app.inject({
@@ -822,7 +820,7 @@ describe('model catalog API', () => {
         providerId: provider.id,
         modelId: 'gpt-pro',
         upstreamModelId: 'gpt-pro-up',
-        name: { zh: 'GPT Pro' }
+        name: 'GPT Pro'
       }
     });
     const saved = await app.inject({
@@ -881,7 +879,7 @@ describe('account default model API', () => {
             providerId: provider.id,
             modelId: 'preferred',
             upstreamModelId: 'preferred',
-            name: { en: 'Preferred' }
+            name: 'Preferred'
           }
         })
       ).json().data;

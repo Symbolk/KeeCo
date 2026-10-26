@@ -86,3 +86,9 @@ export {
   type OutboundTargetCredential,
   type PairingPurpose
 } from './device-trust.js';
+
+// LAN trust and finite grants use the same host crypto and sealed credential owner.
+export * from './peer-trust.js';
+export { SqlitePeerTrustStore } from './peer-trust-sqlite.js';
+export { SqlitePeerAuthorizationStore } from './peer-authorization-sqlite.js';
+export { SqliteAuthorityCeilingSource } from './authority-ceiling.js';

@@ -319,3 +319,68 @@ describe('Skill Creator domain and MCP integration', () => {
     }
   });
 });
+
+it('saves translation-only edits and validates the retained localized candidate', async () => {
+  const f = setup();
+  const { examples: _examples, ...base } = f.input;
+  const original = {
+    ...base,
+    i18n: {
+      defaultLocale: 'en',
+      translations: { en: { name: 'Sales', description: 'Sales summary' }, fr: { name: 'Ventes' } }
+    }
+  };
+  const draft = await f.domain.save({
+    actor: f.actor,
+    content: original,
+    dependencies: [],
+    operationKey: 'translated'
+  });
+  const edited = {
+    ...original,
+    i18n: {
+      ...original.i18n,
+      translations: {
+        en: { ...original.i18n.translations.en, name: 'Updated sales' }
+      }
+    }
+  };
+  const saved = await f.domain.save({
+    actor: f.actor,
+    content: edited,
+    previous: draft,
+    dependencies: [],
+    operationKey: 'translated-edit'
+  });
+  expect(saved.i18n).toEqual({
+    ...edited.i18n,
+    translations: { ...edited.i18n.translations, fr: original.i18n.translations.fr }
+  });
+  expect(saved.name).toBe(base.name);
+  expect(saved.digest).not.toBe(draft.digest);
+  const candidate = await f.domain.freeze({ actor: f.actor, draft: saved, dependencies: [] });
+  await expect(
+    f.domain.validateRetainedDraft!({
+      actor: f.actor,
+      candidate,
+      content: edited,
+      dependencies: []
+    })
+  ).resolves.toBeUndefined();
+  await expect(
+    f.domain.validateRetainedDraft!({
+      actor: f.actor,
+      candidate,
+      content: original,
+      dependencies: []
+    })
+  ).rejects.toThrow('creator_published_artifact_changed');
+  const publication = await f.domain.publish({
+    actor: f.actor,
+    candidate,
+    dependencies: [],
+    operationKey: 'retained-publication'
+  });
+  const revision = await f.skills.getRevision(f.actor.tenantId, publication.revisionId);
+  expect(revision.manifest).toMatchObject({ i18n: saved.i18n });
+});

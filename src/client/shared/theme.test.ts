@@ -71,7 +71,7 @@ describe('custom theme color', () => {
   it('normalizes supported hex colors and safely falls back for invalid values', () => {
     expect(normalizeCustomThemeColor('#ABC')).toBe('#aabbcc');
     expect(normalizeCustomThemeColor('#12A4ef')).toBe('#12a4ef');
-    expect(normalizeCustomThemeColor('12a4ef')).toBe('#7c3aed');
+    expect(normalizeCustomThemeColor('12a4ef')).toBe('#3264d6');
   });
 
   it('changes only theme-owned semantic accents', () => {

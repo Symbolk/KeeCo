@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import AgendaHandoff from '../../../../packages/plugins/src/builtin/meeting-agenda/client/handoff';
 
@@ -78,4 +78,57 @@ it('does not start recording when native launch fails or the plugin has been unl
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('插件已停用'));
   expect(mocks.command).toHaveBeenCalledOnce();
   expect(captured).not.toHaveBeenCalled();
+});
+
+it('renders no handoff for an ordinary session and exposes real read failures with retry', async () => {
+  mocks.get.mockRejectedValueOnce(new Error('无权查看此日程'));
+  const view = render(
+    <AgendaHandoff
+      accountId="account"
+      sessionId="session"
+      meeting={meeting()}
+      assertActive={() => {}}
+    />
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain('无权查看此日程');
+  mocks.get.mockResolvedValueOnce({ event: null, nativeLaunch: false });
+  fireEvent.click(screen.getByRole('button', { name: /^重试$/ }));
+  await waitFor(() => expect(view.container.textContent).toBe(''));
+  expect(mocks.command).not.toHaveBeenCalled();
+});
+
+it('ignores a previous session lookup after switching sessions', async () => {
+  let resolveOld!: (value: unknown) => void;
+  mocks.get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveOld = resolve;
+      })
+  );
+  const view = render(
+    <AgendaHandoff
+      accountId="account"
+      sessionId="old"
+      meeting={meeting()}
+      assertActive={() => {}}
+    />
+  );
+  mocks.get.mockResolvedValueOnce({ event: null, nativeLaunch: false });
+  view.rerender(
+    <AgendaHandoff
+      accountId="account"
+      sessionId="new"
+      meeting={meeting()}
+      assertActive={() => {}}
+    />
+  );
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    resolveOld({
+      event: { id: 'old-event', title: '旧会议', joinUrl: 'https://meeting.tencent.com/s/example' },
+      nativeLaunch: true
+    });
+  });
+  await waitFor(() => expect(view.container.textContent).toBe(''));
+  expect(screen.queryByText('旧会议')).toBeNull();
 });

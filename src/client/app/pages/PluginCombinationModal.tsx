@@ -104,9 +104,6 @@ export function PluginCombinationModal({
           </span>
           <span>
             <strong>{title}</strong>
-            {!directCollaboration ? (
-              <small>{interfaceCopy('选择工具与能力，随时调整')}</small>
-            ) : null}
           </span>
         </div>
       }
@@ -188,13 +185,11 @@ export function PluginCombinationModal({
               <div className="plugin-combination-community-empty">
                 <Plug size={24} aria-hidden />
                 <strong>{interfaceCopy('社区插件暂未接入')}</strong>
-                <p>{interfaceCopy('社区目前还没有可用插件，接入后会显示在这里。')}</p>
               </div>
             ) : directoryTab === 'recommended' ? (
               <div className="plugin-combination-community-empty">
                 <Plug size={24} aria-hidden />
-                <strong>{interfaceCopy('暂无推荐插件')}</strong>
-                <p>{interfaceCopy('推荐目录尚未接入，已可用的插件请在左侧标签查看。')}</p>
+                <strong>{interfaceCopy('推荐目录尚未接入')}</strong>
               </div>
             ) : directCollaboration ? (
               <DirectCollaborationPluginDirectory enabled={open} searchInputRef={searchInputRef} />
@@ -328,7 +323,7 @@ function DirectCollaborationPluginDirectory({
           <div className="plugin-combination-native__status">
             {search.trim() || filter !== 'all'
               ? interfaceCopy('没有找到匹配的已安装插件')
-              : interfaceCopy('当前没有可供任务调用的插件；安装并启用后会显示在这里。')}
+              : interfaceCopy('暂无可用插件')}
           </div>
         )}
       </div>

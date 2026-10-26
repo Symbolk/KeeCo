@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import { parseAgentSpec, type AgentSpec } from '@keeco/shared/agent-lifecycle';
 import type { AuthorizedModelAuthoringView } from '@keeco/shared/api';
 import { hasEmployeeCallableTrigger } from './agentDraftFactory';
@@ -26,12 +27,12 @@ export function collectPublishBlockers(input: {
     debug: '试运行前',
     version: '生成版本前'
   }[purpose];
-  const name = localizedText(input.spec.metadata.name).trim();
+  const name = localizedAssetField(input.spec.metadata, 'name').trim();
   if (!name) {
     blockers.push({ code: 'name_required', message: `${beforeAction}请填写名称` });
   }
   const prompt = input.spec.instructions.system.trim();
-  const goal = localizedText(input.spec.metadata.description).trim();
+  const goal = localizedAssetField(input.spec.metadata, 'description').trim();
   if (!prompt && !goal) {
     blockers.push({
       code: 'prompt_required',

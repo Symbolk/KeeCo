@@ -163,6 +163,7 @@ export class WorkflowInteractions {
       id: row['id'],
       executionId,
       nodeRunId: row['request_key'],
+      ...(row['configuration']?.nodeI18n ? { i18n: row['configuration'].nodeI18n } : {}),
       ...(typeof row['configuration']?.nodeDisplayName === 'string'
         ? { displayName: row['configuration'].nodeDisplayName }
         : {}),

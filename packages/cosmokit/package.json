@@ -15,6 +15,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./src/index.ts",
       "default": "./dist/index.js"
     },
     "./src/*": "./src/*",

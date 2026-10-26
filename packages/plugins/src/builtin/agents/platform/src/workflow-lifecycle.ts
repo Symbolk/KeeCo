@@ -115,7 +115,8 @@ export interface WorkflowProductionReleaseRecord {
   readonly revisionId: string;
   readonly revisionDigest: string;
   readonly channel: ReleaseChannel;
-  readonly releaseNotes: import('@keeco/contracts').AssetText;
+  readonly releaseNotes: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   readonly rolloutConstraints: readonly string[];
   readonly environmentId: string;
   readonly executionMode: WorkflowExecutionMode | null;
@@ -293,6 +294,7 @@ export function workflowReleaseDigest(
       revisionDigest: release.revisionDigest,
       channel: release.channel,
       releaseNotes: release.releaseNotes,
+      ...(release.i18n ? { i18n: release.i18n } : {}),
       rolloutConstraints: release.rolloutConstraints,
       environmentId: release.environmentId,
       executionMode: release.executionMode,

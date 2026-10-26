@@ -193,7 +193,7 @@ export function classifyGeminiFinish(
 /**
  * `streamFinished` is false when a streamed response ended without its
  * terminal marker (finish reason, `[DONE]`, `message_stop`); an empty turn is
- * then an interrupted stream rather than a model that chose to say nothing.
+ * always an interrupted stream, even when partial text or tool JSON was received.
  */
 export function settleTurn(
   turn: ProviderTurn,
@@ -225,19 +225,19 @@ export function settleTurn(
     );
   if (next.finishReason === 'cancelled')
     throw providerError('provider_cancelled', 0, 'model provider call cancelled', next.usage);
+  if (!streamFinished)
+    throw providerError(
+      'provider_stream_interrupted',
+      200,
+      'model provider stream ended before the completion finished',
+      next.usage
+    );
   if (!next.content && !next.contentParts?.length && next.toolCalls.length === 0)
-    throw streamFinished
-      ? providerError(
-          'provider_empty_completion',
-          200,
-          'model provider finished without an answer or tool call',
-          next.usage
-        )
-      : providerError(
-          'provider_stream_interrupted',
-          200,
-          'model provider stream ended before the completion finished',
-          next.usage
-        );
+    throw providerError(
+      'provider_empty_completion',
+      200,
+      'model provider finished without an answer or tool call',
+      next.usage
+    );
   return next;
 }

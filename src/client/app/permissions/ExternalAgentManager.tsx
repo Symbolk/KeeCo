@@ -1,3 +1,4 @@
+import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ExternalAgentManager.css';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
@@ -60,7 +61,10 @@ export function ExternalAgentManager({ keyword = '' }: { keyword?: string }) {
           const content = (
             <>
               <img src={externalAgentIcons[agent.provider]} alt="" width={32} height={32} />
-              <span className="external-agent-name">{agent.name}</span>
+              <span className="external-agent-identity">
+                <span className="external-agent-name">{agent.name}</span>
+                <AssetIdentifier value={agent.provider} />
+              </span>
               <span className="external-agent-installation">
                 {agent.installed ? interfaceCopy('已安装') : interfaceCopy('未安装')}
               </span>

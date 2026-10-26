@@ -17,7 +17,7 @@
   display: inline-block;
   width: 12px;
   height: 12px;
-  background: var(--tlaic-brand-theme-color, #7c3aed);
+  background: var(--tlaic-brand-theme-color, #3264d6);
   border-radius: 50%;
   box-shadow: 0 0 0 1px var(--tlaic-color-border, #cbd5e1);
 }

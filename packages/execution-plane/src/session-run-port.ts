@@ -1,8 +1,9 @@
+import { meetingResearchBasisSchema, MEETING_RESEARCH_TOOLS, MEETING_RESEARCH_BUDGET } from '@keeco/contracts';
 // h2hAllows is contract data (@keeco/contracts re-export); the former
 // `import { type H2hService } from '@keeco/h2h'` pulled a Cordis/pg barrel
 // for ONE structural method. The port declares that method locally — the
 // composition's H2hService satisfies it unchanged (phase 5d portability).
-import { h2hAllows } from '@keeco/contracts';
+import { h2hAllows, companionTaskAllows } from '@keeco/contracts';
 import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { authorizeGoalExecution, type GoalExecutionStore } from './session-goal-execution.js';
@@ -139,7 +140,12 @@ export function createAgentRunSessionExecutionPort(options: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
-  h2h?: { isSession(capability: string): Promise<boolean> };
+  /** Optional governed pre-binding choice; absence preserves existing explicit/default resolution. */
+  modelSelection?: import('./model-selection-port.js').SessionModelSelectionPort;
+  h2h?: {
+    isSession(sessionId: string): Promise<boolean>;
+    execution?: Pick<import('@keeco/h2h').CompanionExecution, 'prepare' | 'validate'>;
+  };
   autoCompaction?: ReturnType<
     typeof import('./session-auto-compaction.js').createSessionAutoCompaction
   >;
@@ -246,7 +252,7 @@ export function createAgentRunSessionExecutionPort(options: {
       tenantId: ceiling.tenantId ?? '',
       workspaceId,
       subject: { kind: 'user', id: actor.id },
-      source: 'http-session',
+      source: ceiling.accountAuthentication?.kind === 'device-resource' ? 'http-device' : 'http-session',
       ...(ceiling.accountAuthentication
         ? { accountAuthentication: ceiling.accountAuthentication }
         : {}),
@@ -255,6 +261,14 @@ export function createAgentRunSessionExecutionPort(options: {
   };
   return {
     async preflight(input) {
+      const researchLane = input.actor.type === 'service' && input.actor.id === 'meeting-research';
+      const researchBasis = (input.actor.authorityCeiling as { meetingResearch?: unknown } | undefined)?.meetingResearch;
+      if ((researchLane || researchBasis !== undefined) &&
+          (!researchLane || !meetingResearchBasisSchema.safeParse(researchBasis).success ||
+            !input.sessionId || input.executionOptions?.taskMode !== 'ask' ||
+            input.parentRunId || input.agentId || input.agents?.length || input.externalAgent ||
+            input.plugins.length || input.connectors?.length || input.skills?.length || input.runtimeMode))
+        return { ok: false, reason: 'meeting_research_authorization_invalid' };
       const goalSelection = await authorizeGoalExecution(options.session?.store, input, workspaceId);
       if (isGoalContinuationActor(input.actor) && !goalSelection)
         return { ok: false, reason: 'goal_execution_not_authorized' };
@@ -265,14 +279,45 @@ export function createAgentRunSessionExecutionPort(options: {
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
       const isH2h = !!(input.sessionId && (await options.h2h?.isSession(input.sessionId)));
+      let companionPolicy:
+        | Awaited<ReturnType<import('@keeco/h2h').CompanionExecution['prepare']>>
+        | undefined;
+      try {
+        companionPolicy = isH2h && !isCompanionGreetingActor(input.actor) && input.sessionId
+          ? await options.h2h?.execution?.prepare(
+              principal, input.sessionId, isGoalContinuationActor(input.actor)
+            )
+          : null;
+      } catch {
+        return { ok: false, reason: 'companion_policy_unavailable' };
+      }
+      if (isH2h && isGoalContinuationActor(input.actor)) {
+        const fence = (input.actor.authorityCeiling as {
+          goalContinuation?: { goalId?: string }
+        })?.goalContinuation;
+        const goal = fence?.goalId && input.sessionId
+          ? await options.session?.store.getGoal?.(
+              { tenantId: principal.tenantId }, input.sessionId, fence.goalId
+            )
+          : null;
+        try {
+          if (!goal?.authorization?.companionPolicy?.continuous || !options.h2h?.execution || !input.sessionId)
+            throw new Error('missing_goal_policy');
+          await options.h2h.execution.validate(principal, input.sessionId, goal.authorization.companionPolicy);
+        } catch {
+          return { ok: false, reason: 'companion_goal_authorization_changed' };
+        }
+      }
+      const companionAllows = (capability: string) => companionPolicy
+        ? companionTaskAllows(capability, companionPolicy.delegatedTools) : h2hAllows(capability);
       if (
         isH2h &&
         (input.agentId ||
           input.agents?.length ||
-          input.skills?.length ||
+          (!companionPolicy && input.skills?.length) ||
           input.connectors?.length ||
           input.plugins?.length ||
-          input.parentRunId ||
+          (input.parentRunId && !companionAllows('session.delegate')) ||
           input.runtimeMode ||
           input.documentReferences?.length)
       )
@@ -679,26 +724,45 @@ export function createAgentRunSessionExecutionPort(options: {
       // Task intent is sealed by Session, not forwarded as model parameters.
       const runOptions = { ...executionOptions };
       delete runOptions.taskMode;
+      // Existing, goal-authorized and published-agent bindings own their model selection.
+      // Policy choice is allowed only for a fresh native admission and is then reauthorized
+      // by prepareSessionExecution through the original model authority.
+      let selectedModel =
+        input.modelId ??
+        (input.parentRunId ? inherited?.model?.identifier : undefined) ??
+        companionPolicy?.modelId;
+      if (options.modelSelection && !externalAgent && !inherited && !agent && !agentDebug
+        && !isGoalContinuationActor(input.actor)) {
+        const selected = await options.modelSelection.select({
+          principal, prompt: input.prompt, idempotencyKey: input.idempotencyKey,
+          role: input.parentRunId ? 'worker' : 'main',
+          ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+          ...(selectedModel ? { explicitKey: selectedModel } : {})
+        }, AbortSignal.timeout(5000));
+        if (selected) selectedModel = selected.key;
+      }
       const result = await runs.prepareSessionExecution(
         {
           ...(externalAgent ? { approvalMode: executionOptions.approvalMode } : runOptions),
-          ...(entry?.entryBudget ? { budget: entry.entryBudget } : {}),
+          ...(researchLane ? { budget: MEETING_RESEARCH_BUDGET } : entry?.entryBudget ? { budget: entry.entryBudget } : {}),
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
           ...(externalAgent
             ? {
                 tools: [`external.${externalAgent}.run`]
               }
+            : researchLane
+              ? { tools: nativeTools.filter(tool => (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)) }
             : isCompanionGreetingActor(input.actor)
               ? { tools: ['session.prompt'] }
               : isH2h
-                ? { tools: nativeTools.filter(h2hAllows) }
+                ? { tools: nativeTools.filter(companionAllows) }
                 : inherited && !freshAgent
                   ? { tools: inherited.tools.map((t) => t.capability) }
                   : agent || agentDebug
                     ? {}
                     : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
-          ...(!externalAgent && input.modelId ? { modelPreference: input.modelId } : {})
+          ...(!externalAgent && selectedModel ? { modelPreference: selectedModel } : {})
         },
         {
           principal,
@@ -717,7 +781,7 @@ export function createAgentRunSessionExecutionPort(options: {
         isH2h &&
         (result.binding.agent ||
           result.binding.graph ||
-          result.binding.tools.some((t) => !h2hAllows(t.capability)))
+          result.binding.tools.some((t) => !companionAllows(t.capability)))
       )
         return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       // Fan-out Agents receive the same user-approved session composition,
@@ -732,6 +796,7 @@ export function createAgentRunSessionExecutionPort(options: {
       ];
       return {
         ok: true,
+        ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
         ...(commandBinding ? { commandBinding } : {}),
         ...(agentDebug && !inherited?.agentDebug
           ? { debugRunLimit: options.debugQuota?.maxConcurrentDebugRuns ?? 2 }
@@ -766,6 +831,15 @@ export function createAgentRunSessionExecutionPort(options: {
         return { outcome: 'refused', reason: 'invalid_execution_binding' };
       }
       let executionPrincipal = principalOf(input.actor);
+      const companionStamp = (input.actor.authorityCeiling as { companionPolicy?: unknown } | undefined)?.companionPolicy;
+      if (companionStamp) {
+        if (!options.h2h?.execution) return { outcome: 'refused', reason: 'companion_runtime_not_connected' };
+        try {
+          await options.h2h.execution.validate(executionPrincipal, input.sessionId, companionStamp);
+        } catch {
+          return { outcome: 'refused', reason: 'companion_policy_changed' };
+        }
+      }
       const continuationRunId = (
         input.actor.authorityCeiling as { continuationRunId?: string } | undefined
       )?.continuationRunId;

@@ -332,6 +332,7 @@ describe('human decision durable inbox, API authority and recovery', () => {
         payload: expect.objectContaining({
           runId: f.runId,
           decision: {
+            id: f.pending.id,
             point: 'agent.turn.complete',
             providerKind: 'human',
             choice: 'complete',
@@ -438,7 +439,7 @@ describe('human decision durable inbox, API authority and recovery', () => {
         })
       ])
     );
-    expect(appendEvents).toHaveBeenCalledTimes(1);
+    expect(appendEvents).toHaveBeenCalledTimes(2);
     const next = (await f.decisions.list(f.sessionId, f.actor)).find(
       (item) => item.status === 'pending'
     )!;
@@ -843,4 +844,39 @@ it('persists account strategies, inherits them in new sessions and rejects stale
   await expect(
     f.decisions.setPreferences(f.sessionId, f.actor, { ...saved, completion: 'human' })
   ).rejects.toThrow('decision_account_policy_active');
+});
+
+it('projects the pending human boundary at the original conversation position before answering', async () => {
+  const f = await fixture();
+  const appendEvents = vi.fn(async () => []);
+  const run = (await f.runs.getRun(f.runId))!;
+  await recordSessionDecisions({ appendEvents }, run, f.handle.agent);
+  expect(appendEvents).toHaveBeenCalledWith({ tenantId: f.actor.tenantId }, f.sessionId, [
+    expect.objectContaining({
+      type: 'decision.requested',
+      itemId: `decision:${f.pending.id}`,
+      payload: expect.objectContaining({
+        decision: {
+          id: f.pending.id,
+          point: 'agent.turn.complete',
+          providerKind: 'human',
+          choice: null,
+          status: 'pending'
+        }
+      })
+    })
+  ]);
+  await f.decisions.answer(f.sessionId, f.pending.id, f.actor, {
+    digest: f.pending.digest,
+    choice: 'complete'
+  });
+  await f.restart();
+  const resumed = await f.resume();
+  appendEvents.mockClear();
+  await recordSessionDecisions({ appendEvents }, (await f.runs.getRun(f.runId))!, resumed.agent);
+  expect(appendEvents).toHaveBeenCalledWith({ tenantId: f.actor.tenantId }, f.sessionId, [
+    expect.objectContaining({ type: 'decision.recorded', itemId: `decision:${f.pending.id}` })
+  ]);
+  expect(f.model.calls).toBe(1);
+  await resumed.dispose();
 });

@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import {
   AgentPlatformError,
   normalizePluginOperations,
@@ -227,6 +228,7 @@ export class StandardMcpPluginCatalog
             revision.originalVersion ??
             `content-${revision.digest.replace(/^sha256:/, '').slice(0, 12)}`,
           pluginKey,
+          ...assetLocalization(component.descriptor.display),
           displayName: component.name,
           description,
           projectionDigest,

@@ -8,7 +8,7 @@ export type AgentEnvironmentStatus = NonNullable<Agent['environmentStatus']>;
 const SOURCE_LABELS: Record<AgentSourceKind, string> = {
   native: '平台原生',
   git: 'Git 仓库',
-  oci: 'OCI 镜像',
+  oci: 'OCI 镜像（已停用）',
   source: '源代码',
   template: '模板'
 };

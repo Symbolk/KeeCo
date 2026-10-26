@@ -105,3 +105,8 @@ export { SessionResources } from './resources.js';
 export type { SessionTenantScope } from './ports.js';
 export { SqliteSessionDelegationStore } from './delegation-sqlite.js';
 export { SqliteSessionResourceStore } from './resources-sqlite.js';
+
+export * from './peer-access-sqlite.js';
+
+export { derivationSourceAllowed } from './policy.js';
+export { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';

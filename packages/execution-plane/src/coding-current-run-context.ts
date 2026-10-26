@@ -1,9 +1,11 @@
-import { isDeepStrictEqual } from 'node:util';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
+const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import {
   eligibleWorkingSetResults,
-  workingSetStrategy,
-  type AgentContextStrategy
-} from '@keeco/agent-context';
+  workingSetStrategy
+} from '@keeco/agent-context/working-set';
+import type { AgentContextStrategy } from '@keeco/agent-context';
 import {
   historyContentDigest,
   type AgentReferenceRequest,
@@ -55,10 +57,10 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
   const omitted: string[] = [];
   const shrink = (parent: Record<string, unknown>, key: string, path = key) => {
     const content = parent[key];
-    if (typeof content === 'string' && Buffer.byteLength(content) > 4096) {
+    if (typeof content === 'string' && utf8ByteLength(content) > 4096) {
       delete parent[key];
       omitted.push(path);
-    } else if (Array.isArray(content) && Buffer.byteLength(JSON.stringify(content)) > 4096) {
+    } else if (Array.isArray(content) && utf8ByteLength(JSON.stringify(content)) > 4096) {
       delete parent[key];
       omitted.push(path);
     }
@@ -161,7 +163,7 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
         const result = request.transcript[index]!;
         return (
           TOOLS.has(calls.get(result.toolCallId!)?.name ?? '') &&
-          Buffer.byteLength(result.content) > 4096 &&
+          utf8ByteLength(result.content) > 4096 &&
           !result.contentParts?.length &&
           !request.historicalEvidence?.some((evidence) => evidence.toolCallId === result.toolCallId)
         );
@@ -193,7 +195,7 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
         )
           continue;
         const content = codingResultView(evidence);
-        if (!content || Buffer.byteLength(content) >= Buffer.byteLength(result.content)) continue;
+        if (!content || utf8ByteLength(content) >= utf8ByteLength(result.content)) continue;
         const source: SessionToolEvidence = {
           reference: evidence.callId,
           callId: evidence.callId,

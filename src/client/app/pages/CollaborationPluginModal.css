@@ -25,11 +25,6 @@
   font-size: 17px;
   font-weight: 650;
 }
-.plugin-combination-modal__title small {
-  color: var(--app-text-secondary, var(--app-muted));
-  font-size: 12px;
-  font-weight: 400;
-}
 .plugin-combination-modal__body,
 .plugin-combination-modal__body.is-planning,
 .plugin-combination-modal__body.is-planning.is-market-open,
@@ -89,10 +84,6 @@
 .plugin-combination-community-empty strong {
   color: var(--app-heading);
   font-size: 16px;
-}
-.plugin-combination-community-empty p {
-  margin: 0;
-  font-size: 12px;
 }
 .plugin-combination-native {
   display: flex;

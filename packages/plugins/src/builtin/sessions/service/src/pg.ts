@@ -1,3 +1,4 @@
+import {sessionImportOriginSchema} from '@keeco/contracts';
 import { RECOVERY_ITEM_SQL } from './recovery/model.js';
 import { membershipEvent } from './membership-events.js';
 import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';
@@ -80,6 +81,7 @@ import type {
  */
 
 interface SessionRow extends QueryResultRow {
+  import_origin?: SessionRecord['importOrigin'];
   fork_origin?: SessionRecord['forkOrigin'];
   conversation_recovery?: SessionRecord['conversationRecovery'];
   id: string;
@@ -182,6 +184,7 @@ function mapSession(row: SessionRow): SessionRecord {
   return {
     id: row.id,
     conversationRecovery: row.conversation_recovery ?? { version: 1, ranges: [] },
+    importOrigin: row.import_origin ?? null,
     forkOrigin: row.fork_origin
       ? { ...row.fork_origin, context: readHistoricalContext(row.fork_origin.context) }
       : null,
@@ -555,10 +558,20 @@ export class PgSessionStore
       management?: { commandKey: string; projectId?: string };
     }
   ): Promise<SessionRecord> {
+    const imported=input.importOrigin?sessionImportOriginSchema.parse(input.importOrigin):null;
+    if(imported && (imported.sourceSessionId===input.sessionId || input.ownerType!=='human')) throw new Error('session_import_identity_conflict');
     for (const alias of input.aliases ?? []) assertCurrentAliasKind(alias.sourceKind);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      if(imported) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))',['session-import',input.sessionId]);
+        const existing=(await client.query<SessionRow>('SELECT * FROM sessions WHERE id=$1',[input.sessionId])).rows[0];
+        if(existing) {
+          if(existing.tenant_id!==input.tenantId || existing.owner_type!=='human' || existing.owner_id!==input.ownerId || existing.lifecycle==='tombstoned' || !existing.import_origin || JSON.stringify(sessionImportOriginSchema.parse(existing.import_origin))!==JSON.stringify(imported)) throw new Error('session_import_identity_conflict');
+          await client.query('COMMIT');return mapSession(existing);
+        }
+      }
       let managementDigest: string | undefined;
       if (input.management) {
         if (
@@ -606,6 +619,11 @@ export class PgSessionStore
           input.now
         ]
       );
+      if(imported) {
+        if(!inserted.rows[0]) throw new Error('session_import_identity_conflict');
+        await client.query('UPDATE sessions SET import_origin=$1 WHERE id=$2',[imported,input.sessionId]);
+        if(inserted.rows[0]) inserted.rows[0].import_origin=imported;
+      }
       if (input.aliases && input.aliases.length > 0) {
         for (const alias of input.aliases) {
           await client.query(
@@ -817,6 +835,7 @@ export class PgSessionStore
     scope: SessionScope,
     principalId: string,
     options?: {
+      runningOnly?: boolean;
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];
@@ -841,6 +860,7 @@ export class PgSessionStore
            WHERE m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human' AND m.status='active')
          AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
            AND i.input_seq=1 AND i.authority_ceiling#>>'{executionBinding,agentDebug,agentId}' IS NOT NULL)
+         ${options?.runningOnly ? "AND s.lifecycle='open' AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.run_role IN ('root','continuation') AND r.parent_run_id IS NULL AND r.status='running')" : ''}
          ${cursorFilter}
        ORDER BY s.updated_at DESC, s.id DESC
        LIMIT $3`,
@@ -1804,6 +1824,10 @@ export class PgSessionStore
     if (patch.status !== undefined) {
       params.push(patch.status);
       sets.push(`status = $${params.length}`);
+    }
+    if (patch.authorization !== undefined) {
+      params.push(JSON.stringify(patch.authorization));
+      sets.push(`authorization = $${params.length}::jsonb`);
     }
     if (patch.nextWake !== undefined) {
       params.push(patch.nextWake);

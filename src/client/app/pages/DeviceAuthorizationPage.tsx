@@ -1,3 +1,4 @@
+import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { ArrowUpRight, Check, Laptop, ShieldCheck } from 'lucide-react';
@@ -10,7 +11,7 @@ import { DeviceAuthorizationCode } from './DeviceAuthorizationCode';
 import './DeviceAuthorization.css';
 
 type Preview = { deviceName: string; accountId: string; displayName: string; expiresAt: string };
-export default function DeviceAuthorizationPage() {
+function DeviceAuthorizationPage() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { status } = useAuth();
@@ -187,3 +188,5 @@ export default function DeviceAuthorizationPage() {
     </main>
   );
 }
+
+export default withHostFeature(DeviceAuthorizationPage, 'enterpriseDeviceApproval');

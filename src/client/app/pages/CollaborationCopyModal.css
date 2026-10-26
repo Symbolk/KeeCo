@@ -67,7 +67,7 @@
 .collaboration-copy-select-all {
   height: auto;
   padding: 0;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;

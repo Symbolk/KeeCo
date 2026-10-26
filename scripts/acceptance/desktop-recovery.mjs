@@ -4,14 +4,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { electronBinary } from '../lib/electron-binary.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
 
 if (process.platform !== 'darwin')
   throw new Error('This smoke currently targets macOS development hosts.');
-const require = createRequire(import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'keeco-recovery-'));
 const data = join(root, 'data');
 const evidence = resolve('.local/desktop-recovery');
@@ -30,7 +29,7 @@ async function until(read) {
 }
 async function launch(nodeBinary = process.execPath) {
   host = await _electron.launch({
-    executablePath: require('electron'),
+    executablePath: electronBinary(),
     args: [
       resolve('apps/desktop'),
       `--user-data-dir=${join(root, 'browser')}`,

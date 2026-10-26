@@ -514,14 +514,7 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
 describe('unified permission delegation boundary', () => {
   it('uses only ctx.approval and rejects a disabled capability without asking again', async () => {
     const h = await fixture('full_access', true, {
-      offer: async () => ({
-        capability: 'knowledge.search',
-        title: '检索知识',
-        executorKey: 'builtin:assistant',
-        scope: { kind: 'resources', contextIds: ['personal'] },
-        scopeLabel: '个人资料',
-        canRemember: true
-      }),
+      offer: async () => null,
       allows: async () => false
     });
     try {
@@ -538,7 +531,7 @@ describe('unified permission delegation boundary', () => {
 });
 
 it.each(['always_ask', 'on_demand', 'full_access'] as const)(
-  'uses the account authorization without a second approval in %s',
+  'respects the session confirmation policy after account authorization in %s',
   async (mode) => {
     const h = await fixture(mode, true, {
       offer: async () => ({
@@ -554,8 +547,40 @@ it.each(['always_ask', 'on_demand', 'full_access'] as const)(
     });
     try {
       const tool = native(h, 'none', 'knowledge.search');
+      h.port.decision = 'approved';
       expect((await h.execute(tool.name)).isError).toBe(false);
-      expect(h.port.rows.size).toBe(0);
+      expect(h.port.rows.size).toBe(mode === 'always_ask' ? 1 : 0);
+      expect(tool.body).toHaveBeenCalledOnce();
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+it.each(['always_ask', 'on_demand', 'full_access'] as const)(
+  'asks for an unconfigured capability in %s and never executes before its exact approval',
+  async (mode) => {
+    const h = await fixture(mode, true, {
+      offer: async () => ({
+        capability: 'knowledge.search',
+        title: '检索知识',
+        executorKey: 'account:agents',
+        scope: { kind: 'resources', contextIds: ['personal'] },
+        scopeLabel: '个人资料',
+        canRemember: false,
+        accountAuthorized: false
+      }),
+      allows: async () => false
+    });
+    try {
+      const tool = native(h, 'none', 'knowledge.search');
+      const pending = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      expect(tool.body).not.toHaveBeenCalled();
+      const row = [...h.port.rows.values()][0]!;
+      expect(row).not.toHaveProperty('policyRevision');
+      h.port.decide('approved');
+      expect((await pending).isError).toBe(false);
       expect(tool.body).toHaveBeenCalledOnce();
     } finally {
       await h.close();

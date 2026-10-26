@@ -14,7 +14,7 @@ const https = new URL('https://public.example/');
 const proxyUrl = 'http://proxy.example:3128';
 
 describe('trusted desktop proxy routing', () => {
-  it('uses OS routing only after config/environment precedence and bypass rules', async () => {
+  it('uses trusted OS routing after explicit config and ignores ambient routing', async () => {
     const systemProxy = vi.fn(async () => 'http://os.example:3128');
     const signal = AbortSignal.timeout(1000);
     expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBe(
@@ -28,12 +28,18 @@ describe('trusted desktop proxy routing', () => {
       await resolveWebProxyForUrl(https, { systemProxy, noProxy: 'public.example' }, signal)
     ).toBeUndefined();
     vi.stubEnv('HTTPS_PROXY', proxyUrl);
-    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBe(proxyUrl);
+    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBe(
+      'http://os.example:3128'
+    );
     vi.stubEnv('NO_PROXY', 'public.example');
-    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBeUndefined();
+    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBe(
+      'http://os.example:3128'
+    );
     vi.stubEnv('HTTPS_PROXY', '');
-    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBeUndefined();
-    expect(systemProxy).toHaveBeenCalledTimes(1);
+    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBe(
+      'http://os.example:3128'
+    );
+    expect(systemProxy).toHaveBeenCalledTimes(4);
   });
 
   it('propagates host errors, refuses credential routes, and bounds an unresponsive resolver', async () => {
@@ -76,17 +82,17 @@ describe('portable web proxy routing', () => {
     expect(webProxyForUrl(https, {})).toBeUndefined();
   });
 
-  it('uses protocol-specific environment settings, lowercase precedence and ALL_PROXY fallback', () => {
+  it('ignores all ambient proxy variables on portable hosts', () => {
     vi.stubEnv('HTTP_PROXY', 'http://http-proxy.example:3128');
     vi.stubEnv('HTTPS_PROXY', 'http://https-proxy.example:3128');
     vi.stubEnv('ALL_PROXY', 'https://fallback.example:443');
-    expect(webProxyForUrl(http, {})).toBe('http://http-proxy.example:3128');
-    expect(webProxyForUrl(https, {})).toBe('http://https-proxy.example:3128');
+    expect(webProxyForUrl(http, {})).toBeUndefined();
+    expect(webProxyForUrl(https, {})).toBeUndefined();
     vi.stubEnv('https_proxy', proxyUrl);
-    expect(webProxyForUrl(https, {})).toBe(proxyUrl);
+    expect(webProxyForUrl(https, {})).toBeUndefined();
     vi.stubEnv('HTTPS_PROXY', '');
     vi.stubEnv('https_proxy', '');
-    expect(webProxyForUrl(https, {})).toBe('https://fallback.example:443');
+    expect(webProxyForUrl(https, {})).toBeUndefined();
   });
 
   it('ignores inherited proxies in direct mode and lets explicit proxies override the environment', () => {
@@ -119,7 +125,7 @@ describe('portable web proxy routing', () => {
     ['[2001:4860:4860::8888]:443', 'https://[2001:4860:4860::8888]/', true],
     ['*', 'https://anything.example/', true],
     ['one.example two.example,three.example', 'https://two.example/', true]
-  ])('uses the DSH bypass matcher: %s against %s', (noProxy, url, bypass) => {
+  ])('uses the explicit bypass matcher: %s against %s', (noProxy, url, bypass) => {
     expect(webProxyForUrl(new URL(url), { proxyUrl, noProxy })).toBe(bypass ? undefined : proxyUrl);
   });
 
@@ -130,7 +136,7 @@ describe('portable web proxy routing', () => {
     'http://proxy.example/?token=secret'
   ])('rejects invalid proxy settings without leaking credentials: %s', (invalid) => {
     vi.stubEnv('ALL_PROXY', invalid);
-    expect(() => webProxyForUrl(https, {})).toThrow('proxy_configuration_invalid');
+    expect(webProxyForUrl(https, {})).toBeUndefined();
     expect(() => webProxyForUrl(https, { proxyUrl: invalid })).toThrow(
       'proxy_configuration_invalid'
     );

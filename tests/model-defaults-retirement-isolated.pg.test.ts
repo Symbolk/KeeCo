@@ -104,7 +104,7 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
           modelId: name,
           legacyModelIds: [],
           upstreamModelId: name,
-          name: { zh: name },
+          name: name,
           protocol: 'openai.chat'
         });
       const first = await createModel('default-first'),

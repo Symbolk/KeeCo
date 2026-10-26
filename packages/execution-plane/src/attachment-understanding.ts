@@ -1,4 +1,3 @@
-import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import type { DocumentAttachment } from '@keeco/document';

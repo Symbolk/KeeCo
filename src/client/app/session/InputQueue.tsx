@@ -12,12 +12,14 @@ function QueueRow({
   input,
   position,
   onWithdraw,
-  onEdit
+  onEdit,
+  readOnly = false
 }: {
   input: SessionInputView;
   position: number;
   onWithdraw: (inputId: string) => Promise<void>;
   onEdit: (inputId: string, text: string) => Promise<void>;
+  readOnly?: boolean;
 }) {
   useInterfaceLanguage();
   const [editing, setEditing] = useState(false);
@@ -92,7 +94,7 @@ function QueueRow({
               </small>
             ) : null}
           </div>
-          <div className="sess-queue-actions">
+          {!readOnly && <div className="sess-queue-actions">
             <IconButton
               htmlType="button"
               label={interfaceCopy('编辑排队消息 {{v0}}', { v0: input.inputSeq })}
@@ -115,7 +117,7 @@ function QueueRow({
               size="small"
               icon={<X size={14} aria-hidden />}
             />
-          </div>
+          </div>}
         </>
       )}
       {error ? (
@@ -134,11 +136,13 @@ export default function InputQueue({
   paused = false,
   running = false,
   onPause,
-  onResume
+  onResume,
+  readOnly = false
 }: {
   queued: SessionInputView[];
   onWithdraw: (inputId: string) => Promise<void>;
   onEdit: (inputId: string, text: string) => Promise<void>;
+  readOnly?: boolean;
   paused?: boolean;
   running?: boolean;
   onPause?: () => Promise<void>;
@@ -194,6 +198,7 @@ export default function InputQueue({
             position={index + 1}
             onWithdraw={onWithdraw}
             onEdit={onEdit}
+            readOnly={readOnly}
           />
         ))}
       </ol>

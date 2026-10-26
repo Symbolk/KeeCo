@@ -11,7 +11,6 @@ import {
   InstallationConfigurationService,
   PgAgentPlatformStore,
   assertStoredInstallationConfiguration,
-  baselinePackageManifestYaml,
   decodePackageManifest,
   installationConfigurationDigest,
   newCandidateArtifactBinding,
@@ -559,3 +558,5 @@ describePg('installation configuration (PostgreSQL)', () => {
     ).rejects.toMatchObject({ code: 'installation_configuration_generation_conflict' });
   });
 });
+
+import { baselinePackageManifestYaml } from './fixtures/legacy-package-manifests.js';

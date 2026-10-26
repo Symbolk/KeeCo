@@ -1,3 +1,4 @@
+/* global __keecoAsyncFail, __keecoActiveKeyId, __keecoHttpCancel, __keecoHttpOpen, __keecoHttpRead, __keecoNow, __keecoOpen, __keecoOpenAad, __keecoRandomBytes, __keecoSeal, __keecoSealAad, __keecoSealedByActiveKey, __keecoSettle, __keecoSha256Hex, __keecoSqlite, __keecoTakeAsyncEvents, __keecoTakePending, __keecoTimerClear, __keecoTimerStart, __keecoToken, keecoTrusted */
 /*
  * KeeCo fixed native adapter — dispatch layer (phase 4).
  *
@@ -215,6 +216,10 @@
    */
   var asyncSink = null;
   var asyncFacility = {
+    fail: function (reason) {
+      if (reason !== 'unhandled_rejection') throw new Error('invalid async failure reason');
+      __keecoAsyncFail(reason);
+    },
     setSink: function (fn) {
       if (typeof fn !== 'function') {
         throw new Error('the async sink must be a function');
@@ -258,6 +263,9 @@
       case 'initialize':
         return engine.initialize({
           facilities: {
+            files: { call: function (operation, payload) { return __keecoFiles(operation, payload); } },
+            socket: { call: function (operation, payload) { return __keecoSocket(operation, payload); } },
+            peer: { call: function (operation, payload) { return __keecoPeer(operation, payload); } },
             crypto: cryptoFacility,
             sqlite: sqliteBinding,
             clock: clockFacility,
@@ -289,5 +297,13 @@
       default:
         throw new Error('unknown dispatch method');
     }
+  };
+  // Evaluation completion is not lifecycle completion. Settle the native
+  // waiter only after the original engine Promise resolves or rejects.
+  globalThis.__keecoLifecycle = function (method) {
+    Promise.resolve().then(function () { return globalThis.__keecoCall(method); }).then(
+      function () { __keecoLifecycleSettled(null); },
+      function (error) { __keecoLifecycleSettled(String(error && error.message || 'trusted lifecycle failed').slice(0, 1024)); }
+    );
   };
 })();

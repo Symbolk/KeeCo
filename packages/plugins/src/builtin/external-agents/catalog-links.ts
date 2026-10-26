@@ -217,6 +217,18 @@ export class NativeAgentCatalogLinks {
     );
   }
 
+  /** Only trusted, live protocol observations enter here; never arbitrary browser references. */
+  async linkObservedSession(
+    actor: Actor,
+    provider: ExternalAgentProvider,
+    session: { externalRef: string; title: string; projectPath: string | null }
+  ): Promise<string> {
+    await this.projects.list(actor);
+    return this.db.coordinate(`native-catalog:${actor.tenantId}:${actor.userId}:${provider}`, async () => {
+      return this.link(actor, provider, 'session', session.externalRef, session.title, session.projectPath, null);
+    });
+  }
+
   private async link(
     actor: Actor,
     provider: ExternalAgentProvider,

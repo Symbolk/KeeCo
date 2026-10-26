@@ -1,3 +1,4 @@
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { PgIdentityStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -19,7 +20,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const config = await loadConfig('.local/test-database.yaml');
     const schema = `scoped_memory_${randomBytes(8).toString('hex')}`;
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-current-memory-'));
-    const database = { ...config.database!, schema };
+    const database = boundedTestDatabase(config.database!, schema);
     const pool = createPool(database, () => {}, 'keeco-local');
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
@@ -47,12 +48,126 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       };
       const alice = await register('alice-scope@example.test');
       const bob = await register('bob-scope@example.test');
+      const historyOwner = await register('history-owner@example.test');
       const getScopes = async (headers: typeof alice) => {
         const r = await app!.inject({ url: '/api/v1/memory/scopes', headers });
         expect(r.statusCode, r.body).toBe(200);
         return r.json().scopes as { kind: string; id: string; writable: boolean }[];
       };
       const scope = (await getScopes(alice)).find((s) => s.kind === 'personal')!;
+      const historyScope = (await getScopes(historyOwner)).find((s) => s.kind === 'personal')!;
+      const historyUrl = `/api/v1/memory/document/history`;
+      const historyQuery = `kind=personal&id=${historyScope.id}`;
+      for (let revision = 1; revision <= 3; revision++) {
+        const saved = await app.inject({
+          method: 'POST',
+          url: '/api/v1/memory/document',
+          headers: historyOwner,
+          payload: {
+            scope: { kind: 'personal', id: historyScope.id },
+            commandId: `history-${revision}`,
+            expectedRevision: revision - 1,
+            memory: { text: String(revision) + '忆'.repeat(999999) },
+            private: true,
+            enabled: true
+          }
+        });
+        expect(saved.statusCode, saved.body).toBe(200);
+      }
+      const firstIndex = await app.inject({
+        url: `${historyUrl}/index?${historyQuery}&limit=2`,
+        headers: historyOwner
+      });
+      expect(firstIndex.statusCode, firstIndex.body).toBe(200);
+      expect(firstIndex.json()).toMatchObject({
+        items: [{ revision: 3 }, { revision: 2 }],
+        nextBeforeRevision: 2
+      });
+      expect(Buffer.byteLength(firstIndex.body)).toBeLessThan(2048);
+      expect(firstIndex.body).not.toContain('忆');
+      const crossAccountWrite = await app.inject({
+        method: 'POST',
+        url: '/api/v1/memory/document',
+        headers: bob,
+        payload: {
+          scope: { kind: 'personal', id: historyScope.id },
+          commandId: 'forbidden-cross-account',
+          expectedRevision: 3,
+          memory: { text: 'must not replace another account' }
+        }
+      });
+      expect(crossAccountWrite.statusCode).toBe(403);
+      const lastIndex = await app.inject({
+        url: `${historyUrl}/index?${historyQuery}&limit=2&beforeRevision=2`,
+        headers: historyOwner
+      });
+      expect(lastIndex.statusCode, lastIndex.body).toBe(200);
+      expect(lastIndex.json()).toMatchObject({
+        items: [{ revision: 1 }],
+        nextBeforeRevision: null
+      });
+      const highCursor = await app.inject({
+        url: `${historyUrl}/index?${historyQuery}&beforeRevision=${Number.MAX_SAFE_INTEGER}&limit=2`,
+        headers: historyOwner
+      });
+      expect(highCursor.statusCode, highCursor.body).toBe(200);
+      expect(highCursor.json().items.map((item: { revision: number }) => item.revision)).toEqual([
+        3, 2
+      ]);
+      for (const revision of [1, 2, 3]) {
+        const version = await app.inject({
+          url: `${historyUrl}/version?${historyQuery}&revision=${revision}`,
+          headers: historyOwner
+        });
+        expect(version.statusCode).toBe(200);
+        expect(version.json().version).toMatchObject({
+          revision,
+          erased: false,
+          memory: { text: String(revision) + '忆'.repeat(999999) }
+        });
+      }
+      for (const suffix of ['/index', '/version']) {
+        const url = `${historyUrl}${suffix}?${historyQuery}${suffix === '/version' ? '&revision=1' : ''}`;
+        expect((await app.inject({ url, headers: bob })).statusCode).toBe(403);
+        expect((await app.inject({ url })).statusCode).toBe(401);
+      }
+      const missingVersion = await app.inject({
+        url: `${historyUrl}/version?${historyQuery}&revision=100`,
+        headers: historyOwner
+      });
+      expect(missingVersion.statusCode).toBe(404);
+      expect(missingVersion.json().error.code).toBe('memory_history_version_missing');
+      expect(
+        (
+          await app.inject({
+            url: `${historyUrl}/version?${historyQuery}&revision=${Number.MAX_SAFE_INTEGER}`,
+            headers: historyOwner
+          })
+        ).statusCode
+      ).toBe(404);
+      const erasedHistory = await app.inject({
+        method: 'POST',
+        url: '/api/v1/memory/records/forget',
+        headers: historyOwner,
+        payload: {
+          scope: { kind: 'personal', id: historyScope.id },
+          commandId: 'forget-history',
+          expectedRevision: 3
+        }
+      });
+      expect(erasedHistory.statusCode, erasedHistory.body).toBe(200);
+      for (const revision of [1, 2, 3]) {
+        const erased = await app.inject({
+          url: `${historyUrl}/version?${historyQuery}&revision=${revision}`,
+          headers: historyOwner
+        });
+        expect(erased.statusCode).toBe(200);
+        expect(erased.json().version).toMatchObject({
+          revision,
+          erased: true,
+          memory: { text: '' }
+        });
+      }
       expect(scope).toBeDefined();
       expect((await getScopes(alice)).some((s) => s.kind === 'team')).toBe(false);
       const root = '/api/v1/memory/records';
@@ -121,6 +236,32 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             source: expect.objectContaining({ id: record.id, revision: '2' })
           })
         ])
+      );
+      const historical = await provider.readMaterials(request);
+      const sessionStore = new PgSessionStore(pool);
+      const liveSession = (await sessionStore.getSession({ tenantId: own.tenant_id }, sessionId))!;
+      await sessionStore.setLifecycle(
+        { tenantId: own.tenant_id },
+        sessionId,
+        'archived',
+        liveSession.revision,
+        new Date()
+      );
+      expect(await provider.authorizeInspection(request, historical)).toBe(true);
+      await expect(provider.readMaterials(request)).rejects.toThrow('memory_destination_denied');
+      expect(
+        await provider.authorizeInspection({ ...request, runId: newEntityId() }, historical)
+      ).toBe(false);
+      const archivedSession = (await sessionStore.getSession(
+        { tenantId: own.tenant_id },
+        sessionId
+      ))!;
+      await sessionStore.setLifecycle(
+        { tenantId: own.tenant_id },
+        sessionId,
+        'open',
+        archivedSession.revision,
+        new Date()
       );
       // Ordinary/native conversation logs remain readable; only current memory is adopted.
       const principal = {
@@ -327,10 +468,17 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       // Global scope is deployment-wide; only a current platform role can publish.
       const platformUserId = newEntityId();
       await new PgIdentityStore(pool).createUser({
-        id: platformUserId, tenantId: '', email: 'platform@example.test', displayName: 'Platform',
-        roles: ['system_admin'], passwordHash: 'unusable:test-platform'
+        id: platformUserId,
+        tenantId: '',
+        email: 'platform@example.test',
+        displayName: 'Platform',
+        roles: ['system_admin'],
+        passwordHash: 'unusable:test-platform'
       });
-      await pool.query(`UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`, [platformUserId, own.user_id]);
+      await pool.query(
+        `UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`,
+        [platformUserId, own.user_id]
+      );
       const globalWrite = await app.inject({
         method: 'POST',
         url: root,
@@ -368,7 +516,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       // Agent memory has no separate lifecycle and cannot be written by another account.
       await pool.query(
         'INSERT INTO agents(id,tenant_id,name,created_by,updated_by) VALUES($1,$2,$3,$4,$4)',
-        [agentId, own.tenant_id, '助手', own.user_id]
+        [agentId, own.tenant_id, JSON.stringify('助手'), own.user_id]
       );
       const agentScope = (await getScopes(alice)).find((s) => s.kind === 'agent')!;
       expect(agentScope.id).toBe(agentId);
@@ -388,7 +536,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toBe(403);
     } finally {
       await app?.close();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }

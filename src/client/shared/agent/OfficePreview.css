@@ -40,9 +40,9 @@
   gap: 8px;
   padding: 8px 10px;
   color: var(--app-text, #273142);
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 5%, var(--app-surface, #fff));
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 5%, var(--app-surface, #fff));
   border: 1px solid
-    color-mix(in srgb, var(--app-primary, #7c3aed) 22%, var(--app-border-soft, #e5e7eb));
+    color-mix(in srgb, var(--app-primary, #3264d6) 22%, var(--app-border-soft, #e5e7eb));
   border-radius: 11px;
 }
 .office-conversation-review.is-stale {
@@ -64,8 +64,8 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  color: var(--app-primary, #7c3aed);
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 11%, var(--app-surface, #fff));
+  color: var(--app-primary, #3264d6);
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 11%, var(--app-surface, #fff));
   border-radius: 8px;
 }
 .office-conversation-review-copy {
@@ -473,16 +473,16 @@
   border-color: var(--app-muted, #94a3b8);
 }
 .office-slide-thumbnail[aria-pressed='true'] .office-slide-thumbnail-image {
-  border-color: var(--app-primary, #7c3aed);
-  box-shadow: 0 0 0 1px var(--app-primary, #7c3aed);
+  border-color: var(--app-primary, #3264d6);
+  box-shadow: 0 0 0 1px var(--app-primary, #3264d6);
 }
 .office-slide-thumbnail[aria-pressed='true'] .office-slide-thumbnail-number {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   font-weight: 600;
 }
 .office-slide-thumbnail[aria-current='page'] .office-slide-thumbnail-image {
-  border-color: var(--app-primary, #7c3aed);
-  box-shadow: 0 0 0 2px var(--app-primary, #7c3aed);
+  border-color: var(--app-primary, #3264d6);
+  box-shadow: 0 0 0 2px var(--app-primary, #3264d6);
 }
 .office-slide-reference-action {
   display: inline-flex;
@@ -491,7 +491,7 @@
   margin: 4px 12px 0;
 }
 .office-slide-thumbnail[aria-current='page'] .office-slide-thumbnail-number {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   font-weight: 600;
 }
 /* Arrow-key navigation moves focus and selection together, so the current-page

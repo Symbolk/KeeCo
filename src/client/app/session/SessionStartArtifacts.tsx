@@ -1,3 +1,4 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic';
@@ -10,7 +11,7 @@ import {
   ArrowUpRight
 } from 'lucide-react';
 import { artifactKind, artifactTypeLabel, isOlderArtifactVersion } from './artifactPayload';
-import { describeSessionResource, type SessionResourceDescription } from './sessionApi';
+import type { SessionResourceDescription } from './sessionApi';
 import type { SessionItemView } from './types';
 
 export interface StartArtifact {
@@ -125,6 +126,8 @@ function ArtifactCard({
   opening: boolean;
   onOpen: (description: SessionResourceDescription) => void;
 }) {
+ const { describeSessionResource } = useSessionApi();
+
   useInterfaceLanguage();
   const [description, setDescription] = useState<SessionResourceDescription>();
   const [failed, setFailed] = useState(false);

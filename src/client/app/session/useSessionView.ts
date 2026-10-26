@@ -20,18 +20,9 @@ import { ApiError } from '@keeco/shared/api';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
 import {
   AcceptedSessionSubmissionError,
-  sendSessionInput,
   presentSessionSubmissionError
 } from './submission';
-import {
-  archiveSession,
-  getSessionDetail,
-  getSessionForkOrigin,
-  getSessionItems,
-  renameSession,
-  sessionControl,
-  streamSessionEvents
-} from './sessionApi';
+import { useSessionApi, useSessionSubmission, useRemoteSession, remoteSessionKey } from './SessionAccess';
 import {
   initialSessionViewState,
   hasPendingSessionInput,
@@ -118,12 +109,29 @@ export interface UseSessionViewResult {
 
 export function useSessionView(
   sessionId: string | null,
-  embedded?: { scope: string; onCreated: (id: string) => void }
+  embedded?: { scope: string; onCreated: (id: string) => void },
+  entry?: {
+    /** User gesture only. The host may resolve a server-owned existing conversation. */
+    resolveTarget(input: SessionSubmitInput): Promise<string | undefined>;
+  }
 ): UseSessionViewResult {
+  const sessionApi = useSessionApi();
+  const { sendSessionInput } = useSessionSubmission();
+  const remoteSession = useRemoteSession();
+  const { archiveSession, getSessionDetail, getSessionForkOrigin, getSessionItems, renameSession, sessionControl, streamSessionEvents } = sessionApi;
   const embeddedRef = useRef(embedded);
   embeddedRef.current = embedded;
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
+  const entryActor = useRef('');
   const [state, dispatch] = useReducer(sessionViewReducer, initialSessionViewState);
   const { user } = useAuth();
+  const currentEntryActor = `${user?.accountId}:${user?.tenantId}:${user?.id}`;
+  entryActor.current = currentEntryActor;
+  useEffect(() => {
+    entryActor.current = currentEntryActor;
+    return () => { entryActor.current = ''; };
+  }, [currentEntryActor]);
   const navigate = useNavigate();
   const location = useLocation();
   const [submitting, setSubmitting] = useState(false);
@@ -139,7 +147,7 @@ export function useSessionView(
   const activeSession = useRef(sessionId);
   activeSession.current = sessionId;
   const userId = user?.id;
-  const identity = `${user?.tenantId}:${userId ?? 'guest'}`;
+  const identity = `${user?.tenantId}:${userId ?? 'guest'}${remoteSession ? ':' + remoteSessionKey(remoteSession) : ''}`;
   const activeIdentity = useRef(identity);
   activeIdentity.current = identity;
 
@@ -161,8 +169,14 @@ export function useSessionView(
   /** Bumped by every tail page that names an item; a delta read started
    * before the bump may predate the fold and has to read again. */
   const itemEvents = useRef(0);
+  const sessionFactEvents = useRef(0);
 
   const applyTailEnvelope = useCallback((envelope: SessionStreamEnvelope) => {
+    if (
+      envelope.kind === 'events' &&
+      envelope.page.events.some((event) => isSessionFactEvent(event.type))
+    )
+      sessionFactEvents.current += 1;
     if (envelope.kind === 'events' && envelope.page.events.some((event) => event.itemId))
       itemEvents.current += 1;
     // An early subscription may page through history already represented by
@@ -218,6 +232,7 @@ export function useSessionView(
       loadingRef.current === load;
     dispatch({ type: 'loadStarted' });
     try {
+      const factsAtStart = sessionFactEvents.current;
       const detail = await getSessionDetail(sessionId, controller.signal);
       if (!current()) return;
       // Subscribe as soon as access is confirmed. Item hydration may involve
@@ -307,6 +322,9 @@ export function useSessionView(
       if (replace && !initialEnvelopes.current.some((entry) => entry.kind === 'events'))
         cursorRef.current = snapshotCursor;
       dispatch({ type: 'detailLoaded', detail, items: merged });
+      // An event received while detail/items were being read invalidates
+      // that in-flight snapshot even if its reported head is already equal.
+      if (sessionFactEvents.current !== factsAtStart) reloadRequested.current = true;
       initialSnapshotReady.current = true;
       const buffered = initialEnvelopes.current;
       initialEnvelopes.current = [];
@@ -315,6 +333,9 @@ export function useSessionView(
       if (!current()) return;
       const message = error instanceof ApiError ? error.message : '会话加载失败，请稍后重试';
       dispatch({ type: 'loadFailed', message });
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        dispatch({ type: 'connection', value: 'revoked' });
+      }
       // Retry reads after a transient outage, without replaying submissions
       // or treating a permission/not-found response as a connection failure.
       if (
@@ -642,10 +663,19 @@ export function useSessionView(
           ? new URLSearchParams(location.search).get('project')
           : null;
       const scope = sessionId
-        ? `session:${sessionId}`
+        ? `session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
         : (embeddedRef.current?.scope ?? (projectId ? `project:${projectId}` : 'new'));
       const key = userId ? `${userId}:${scope}` : '';
       try {
+        const actor = entryActor.current;
+        const resolvedTarget = !sessionId && !projectId
+          ? await entryRef.current?.resolveTarget(input)
+          : undefined;
+        // Identity may change while the owner resolves the singleton. Never send
+        // a previous account's draft using the next account's authenticated cookie.
+        if (actor !== entryActor.current)
+          return { ok: false, error: '账号已变化，内容尚未发送，请重新确认。' };
+        const targetSessionId = sessionId ?? resolvedTarget;
         const liveRun = state.liveRun as { runId?: string } | null;
         const result = await sendSessionInput(key, {
           text,
@@ -672,9 +702,9 @@ export function useSessionView(
               }
             : {}),
           attachmentVersionIds: input.attachments.map((file) => file.fileId),
-          plugins: input.plugins ?? [],
+          ...(!remoteSession ? { plugins: input.plugins ?? [] } : {}),
           kind,
-          ...(sessionId ? { sessionId } : {}),
+          ...(targetSessionId ? { sessionId: targetSessionId } : {}),
           ...(projectId ? { projectId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
           ...(input.externalAgent ? { externalAgent: input.externalAgent } : {}),
@@ -703,7 +733,7 @@ export function useSessionView(
             embeddedRef.current.onCreated(result.sessionId);
             return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
           }
-          seedSessionPreferences(
+          if (!resolvedTarget) seedSessionPreferences(
             userId,
             result.sessionId,
             {

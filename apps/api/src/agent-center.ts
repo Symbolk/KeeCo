@@ -63,6 +63,7 @@ export async function executableAgentConfigs(
 
 interface AgentView {
   conversation?: {
+    i18n?: import('@keeco/contracts').AssetI18n;
     greeting?: import('@keeco/contracts').AssetText | undefined;
     suggestedQuestions?: import('@keeco/contracts').AssetText[] | undefined;
   };
@@ -109,6 +110,7 @@ function toAgentView(
     ...(spec?.conversation
       ? {
           conversation: {
+            ...(spec.conversation.i18n ? { i18n: spec.conversation.i18n } : {}),
             greeting: spec.conversation.greeting,
             suggestedQuestions: spec.conversation.suggestedQuestions
           }
@@ -118,7 +120,7 @@ function toAgentView(
     description:
       assetLocalization(spec?.metadata).description ??
       assetLocalization({ description: spec?.metadata.description }).description ??
-      {},
+      '',
     plugin: '',
     department: '',
     tags: spec?.metadata.tags ?? [],

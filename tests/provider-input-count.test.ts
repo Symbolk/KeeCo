@@ -119,7 +119,7 @@ async function fixture(
     modelId: 'count-model',
     upstreamModelId: 'upstream-count-model',
     legacyModelIds: [],
-    name: { zh: 'Fixture' },
+    name: 'Fixture',
     protocol,
     contextLength: 100,
     maxOutputTokens

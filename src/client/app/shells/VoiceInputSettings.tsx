@@ -1,5 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { ChoiceCard } from '@keeco/components/basic/ChoiceCard';
+import {
+  AppearanceRow,
+  appearanceSelectProps
+} from '@keeco/components/advanced/AppearanceSettings';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   asrProviderFields,
@@ -11,7 +14,6 @@ import {
   type AsrProviderKey
 } from '@keeco/shared/api';
 import { Button, Input, Select } from '@keeco/components/basic';
-import { Globe, Radio } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { readHostBridge } from '../../shared/host/hostBridge';
@@ -25,8 +27,7 @@ const modes = [
     },
     get hint() {
       return interfaceCopy('无需填写密钥，支持情况取决于当前浏览器。');
-    },
-    icon: Globe
+    }
   },
   {
     value: 'stream',
@@ -35,8 +36,7 @@ const modes = [
     },
     get hint() {
       return interfaceCopy('使用语音服务实时转写，可配置自己的服务。');
-    },
-    icon: Radio
+    }
   }
 ] as const;
 
@@ -66,9 +66,11 @@ export function VoiceInputSettings({
       .then((preference) => {
         if (cancelled) return;
         setSaved(preference);
-        if (asrProviderKeys.includes(preference.provider as AsrProviderKey)) {
-          setProvider(preference.provider as AsrProviderKey);
-        }
+        const available = preference.availableProviders ?? asrProviderKeys;
+        const selected = available.includes(preference.provider as AsrProviderKey)
+          ? (preference.provider as AsrProviderKey)
+          : available[0];
+        if (selected && asrProviderKeys.includes(selected)) setProvider(selected);
       })
       .catch(() => {
         if (!cancelled) setError(interfaceCopy('无法读取语音设置，请重试。'));
@@ -81,6 +83,13 @@ export function VoiceInputSettings({
     };
   }, [reload]);
 
+  const availableProviders = asrProviderKeys.filter(
+    (key) => !saved?.availableProviders || saved.availableProviders.includes(key)
+  );
+  const browserUnavailable =
+    desktopHost || Boolean(saved?.availableModes && !saved.availableModes.includes('browser'));
+  const savedProviderAvailable =
+    !saved?.provider || availableProviders.includes(saved.provider as AsrProviderKey);
   const savedConfig = saved?.provider === provider ? (saved.providerConfig ?? {}) : {};
   const fields = asrProviderFields[provider];
   const hasSavedValue = (name: string) => {
@@ -107,7 +116,12 @@ export function VoiceInputSettings({
   const providerName = (key: string) => t(`settings.asr.providers.${key}.name`);
 
   async function selectMode(mode: AsrPreferenceMode) {
-    if (saving || saved?.mode === mode) return;
+    if (
+      saving ||
+      saved?.mode === mode ||
+      (saved?.availableModes && !saved.availableModes.includes(mode))
+    )
+      return;
     setSaving(true);
     setError('');
     setNotice('');
@@ -180,41 +194,35 @@ export function VoiceInputSettings({
       ) : saved ? (
         <>
           {purpose !== 'meeting' ? (
-            <section className="voice-settings-section" aria-labelledby={`${fieldId}-mode`}>
-              <div className="voice-settings-heading">
-                <h3 id={`${fieldId}-mode`}>{interfaceCopy('识别方式')}</h3>
-                <span>{interfaceCopy('选择后自动保存')}</span>
-              </div>
-              <div
-                className="voice-settings-modes"
-                role="radiogroup"
+            <AppearanceRow
+              title={interfaceCopy('识别方式')}
+              description={
+                desktopHost
+                  ? interfaceCopy('会议和桌面语音使用流式识别。')
+                  : modes.find((mode) => mode.value === saved.mode)?.hint
+              }
+            >
+              <Select<AsrPreferenceMode>
+                {...appearanceSelectProps}
                 aria-label={interfaceCopy('识别方式')}
-              >
-                {modes.map(({ value, label, hint, icon: Icon }) => (
-                  <ChoiceCard
-                    key={value}
-                    name="voice-recognition-mode"
-                    value={value}
-                    label={label}
-                    description={
-                      value === 'browser' && desktopHost
-                        ? interfaceCopy('会议和桌面语音使用流式识别。')
-                        : hint
-                    }
-                    checked={saved.mode === value}
-                    disabled={saving || (desktopHost && value === 'browser')}
-                    icon={<Icon size={21} />}
-                    onChange={() => void selectMode(value)}
-                  />
-                ))}
-              </div>
-            </section>
+                value={saved.mode}
+                disabled={saving}
+                options={modes.map(({ value, label }) => ({
+                  value,
+                  label,
+                  disabled:
+                    (desktopHost && value === 'browser') ||
+                    Boolean(saved.availableModes && !saved.availableModes.includes(value))
+                }))}
+                onChange={(value) => void selectMode(value)}
+              />
+            </AppearanceRow>
           ) : null}
           {saved.mode === 'browser' && purpose !== 'meeting' ? (
             <p className="voice-settings-help">
-              {desktopHost
+              {browserUnavailable
                 ? interfaceCopy(
-                    '桌面应用不支持浏览器识别，请选择流式识别并配置语音服务。首次使用时，请允许 KeeCo 访问麦克风。'
+                    '此设备不支持浏览器识别，请选择流式识别并配置语音服务。首次使用时，请允许 KeeCo 访问麦克风。'
                   )
                 : interfaceCopy(
                     '首次使用时，请允许浏览器访问麦克风。如果当前浏览器不支持语音识别，可切换为流式识别。'
@@ -223,9 +231,13 @@ export function VoiceInputSettings({
           ) : (
             <section className="voice-settings-section" aria-labelledby={`${fieldId}-service`}>
               <div className="voice-settings-heading">
-                <h3 id={`${fieldId}-service`}>{interfaceCopy('个人语音服务')}</h3>
+                <strong id={`${fieldId}-service`}>{interfaceCopy('个人语音服务')}</strong>
                 <span className="voice-settings-status">
-                  {saved.configured ? interfaceCopy('已配置') : interfaceCopy('未配置')}
+                  {!savedProviderAvailable
+                    ? interfaceCopy('此设备不可用')
+                    : saved.configured
+                      ? interfaceCopy('已配置')
+                      : interfaceCopy('未配置')}
                 </span>
               </div>
               <p className="voice-settings-help">
@@ -249,9 +261,9 @@ export function VoiceInputSettings({
                   void saveConfig();
                 }}
               >
-                <div className="voice-settings-field">
-                  <label htmlFor={`${fieldId}-provider`}>{interfaceCopy('服务提供方')}</label>
+                <AppearanceRow title={interfaceCopy('服务提供方')}>
                   <Select<AsrProviderKey>
+                    {...appearanceSelectProps}
                     id={`${fieldId}-provider`}
                     aria-label={interfaceCopy('服务提供方')}
                     value={provider}
@@ -263,53 +275,51 @@ export function VoiceInputSettings({
                       setError('');
                       setNotice('');
                     }}
-                    options={asrProviderKeys.map((key) => ({
+                    options={availableProviders.map((key) => ({
                       value: key,
                       label: providerName(key)
                     }))}
                   />
-                </div>
-                <div className="voice-settings-fields">
-                  {fields.map((field) => {
-                    const label = t(`settings.asr.providers.${provider}.fields.${field.name}`);
-                    const value = savedConfig[field.name];
-                    const stored = hasSavedValue(field.name);
-                    const controlProps = {
-                      id: `${fieldId}-${field.name}`,
-                      'aria-label': label,
-                      'aria-required': Boolean(field.required),
-                      autoComplete: field.secret ? 'new-password' : 'off',
-                      disabled: saving,
-                      value:
-                        draft[field.name] ??
-                        (typeof value === 'string' && !field.secret ? value : ''),
-                      placeholder:
-                        field.secret && stored
-                          ? interfaceCopy('留空保留已保存值')
-                          : field.placeholder || interfaceCopy('输入 {{v0}}', { v0: label }),
-                      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-                        setDraft((current) => ({ ...current, [field.name]: event.target.value }));
-                        setNotice('');
+                </AppearanceRow>
+                {fields.map((field) => {
+                  const label = t(`settings.asr.providers.${provider}.fields.${field.name}`);
+                  const value = savedConfig[field.name];
+                  const stored = hasSavedValue(field.name);
+                  const controlProps = {
+                    id: `${fieldId}-${field.name}`,
+                    'aria-label': label,
+                    'aria-required': Boolean(field.required),
+                    autoComplete: field.secret ? 'new-password' : 'off',
+                    disabled: saving,
+                    value:
+                      draft[field.name] ??
+                      (typeof value === 'string' && !field.secret ? value : ''),
+                    placeholder:
+                      field.secret && stored
+                        ? interfaceCopy('留空保留已保存值')
+                        : field.placeholder || interfaceCopy('输入 {{v0}}', { v0: label }),
+                    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+                      setDraft((current) => ({ ...current, [field.name]: event.target.value }));
+                      setNotice('');
+                    }
+                  };
+                  return (
+                    <AppearanceRow
+                      key={`${provider}-${field.name}`}
+                      title={label}
+                      description={
+                        (field.required ? interfaceCopy('必填') : interfaceCopy('选填')) +
+                        (field.secret && stored ? interfaceCopy(' · 已保存') : '')
                       }
-                    };
-                    return (
-                      <div key={`${provider}-${field.name}`} className="voice-settings-field">
-                        <label htmlFor={controlProps.id}>
-                          {label}
-                          <span>
-                            {field.required ? interfaceCopy('必填') : interfaceCopy('选填')}
-                            {field.secret && stored ? interfaceCopy(' · 已保存') : ''}
-                          </span>
-                        </label>
-                        {field.secret ? (
-                          <Input.Password {...controlProps} />
-                        ) : (
-                          <Input {...controlProps} />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                    >
+                      {field.secret ? (
+                        <Input.Password {...controlProps} />
+                      ) : (
+                        <Input {...controlProps} />
+                      )}
+                    </AppearanceRow>
+                  );
+                })}
                 <footer className="voice-settings-footer">
                   <p>{interfaceCopy('已保存的密钥留空可保留原值。更换服务后需重新填写。')}</p>
                   <SaveButton htmlType="submit" loading={saving} disabled={!complete || !dirty}>

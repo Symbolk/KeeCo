@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { contextPolicyPlugin, DEFAULT_CONTEXT_SELECTION } from '@keeco/harness';
 import { Session, SessionId } from '@keeco/harness/runtime/session';
 import {
   createAssistantMessage,
@@ -188,6 +190,27 @@ async function fixture(
 }
 
 describe('native run compaction', () => {
+  it('uses the mounted and pinned Cordis pressure strategy before paying for a summary', async () => {
+    const f = await fixture();
+    const ctx = new Context();
+    const fiber = ctx.plugin(contextPolicyPlugin);
+    await fiber;
+    try {
+      const pin = { id: 'fixture.no-pressure', version: '1' };
+      const evaluate = vi.fn(() => 'none' as const);
+      ctx.contextPolicy.registerReduction({ ...pin, evaluate });
+      ctx.contextPolicy.configure({ selection: DEFAULT_CONTEXT_SELECTION, reduction: pin });
+      const compact = createNativeRunCompaction(f.runs, f.call, capacity);
+      expect(await compact({ ...f.input, contextPolicy: ctx.contextPolicy })).toBe(false);
+      expect(evaluate).toHaveBeenCalledOnce();
+      expect(f.call).not.toHaveBeenCalled();
+      expect(
+        f.session.workingEvents().find((event) => event.type === 'context-policy/bound')?.data
+      ).toMatchObject({ reduction: pin });
+    } finally {
+      await fiber.dispose();
+    }
+  });
   const evidenceReader = (session: Session) => {
     const messages = session.deriveMessages();
     return vi.fn(async (_run: string, id: string): Promise<RunToolEvidence | null> => {

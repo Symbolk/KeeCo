@@ -380,7 +380,7 @@ export function CapabilityRowInfo({
         />
       </div>
       <span className="cap-row-description">
-        {i18n.language?.startsWith('en') ? text.description : capabilityCopy(capability).purpose}
+        {capabilityCopy(capability, i18n.language).purpose}
       </span>
     </div>
   );

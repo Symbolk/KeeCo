@@ -2,23 +2,7 @@ import type { Pool } from 'pg';
 import type { BoundTool } from '@keeco/agent-runtime';
 
 /** The catalog has already filtered instances to the authenticated account. */
-export function enterpriseCapabilityProvided(
-  definition: {
-    domain: string;
-    tenantId?: string | undefined;
-    instances?: readonly { scope: { tenantId: string } }[] | undefined;
-  },
-  contexts: readonly { tenantId: string; kind: string }[]
-): boolean {
-  const enterpriseTenants = new Set(
-    contexts.filter((context) => context.kind === 'organization').map((context) => context.tenantId)
-  );
-  if (definition.instances)
-    return definition.instances.some((instance) => enterpriseTenants.has(instance.scope.tenantId));
-  if (definition.tenantId) return enterpriseTenants.has(definition.tenantId);
-  // Directory operations exclusively use organization contexts in the permission owner.
-  return definition.domain === '通讯录' && enterpriseTenants.size > 0;
-}
+export { enterpriseCapabilityProvided } from '@keeco/execution-plane';
 
 /** Presentation from the actual resource owner, never the current page or conversation. */
 export async function enterpriseToolCapabilities(

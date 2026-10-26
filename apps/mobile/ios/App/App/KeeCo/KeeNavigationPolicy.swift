@@ -130,6 +130,7 @@ public struct KeeNavigationPolicy {
 public final class KeeNavigationDelegateProxy: NSObject, WKNavigationDelegate {
   public private(set) weak var originalDelegate: (NSObject & WKNavigationDelegate)?
   private let policy: KeeNavigationPolicy
+  var documentInvalidated: (() -> Void)?
 
   private init(
     originalDelegate: (NSObject & WKNavigationDelegate)?,
@@ -215,6 +216,16 @@ public final class KeeNavigationDelegateProxy: NSObject, WKNavigationDelegate {
     }
   }
 
+  public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    documentInvalidated?()
+    originalDelegate?.webView?(webView, didStartProvisionalNavigation: navigation)
+  }
+
+  public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    documentInvalidated?()
+    originalDelegate?.webViewWebContentProcessDidTerminate?(webView)
+  }
+
   // MARK: - Forwarding for everything the original delegate implements
 
   override public func responds(to aSelector: Selector!) -> Bool {
@@ -291,7 +302,9 @@ public final class KeeUIDelegateProxy: NSObject, WKUIDelegate {
     type: WKMediaCaptureType,
     decisionHandler: @escaping (WKPermissionDecision) -> Void
   ) {
-    decisionHandler(.deny)
+    let owned = origin.protocol == "capacitor" && origin.host == "localhost" && origin.port == 0
+    let current = webView.url.flatMap(KeeCoAllowedOrigins.origin(of:)) == "capacitor://localhost"
+    decisionHandler(owned && current && frame.isMainFrame && type == .microphone ? .prompt : .deny)
   }
 
   /** Unsolicited motion/orientation access is never granted. */

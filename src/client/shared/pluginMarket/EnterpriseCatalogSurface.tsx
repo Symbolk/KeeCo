@@ -1,3 +1,4 @@
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { assetSearchText } from '@keeco/contracts';
@@ -61,8 +62,10 @@ function EnterpriseCatalog({
     search: catalogSearch,
     source: catalogSource,
     sort: catalogSort,
-    layout: catalogLayout
+    layout: selectedLayout
   } = activeBrowse;
+  const settings = useSettingsLayout();
+  const catalogLayout = settings ? 'list' : selectedLayout;
   const updateBrowse = (patch: Partial<typeof activeBrowse>) => {
     const next = { ...activeBrowse, ...patch };
     if (onBrowseChange) onBrowseChange(next);
@@ -270,6 +273,7 @@ function EnterpriseCatalog({
             onFilterChange={(source) => updateBrowse({ source })}
             searchActions={
               <CatalogViewControls
+                allowLayoutChange={!settings}
                 label={interfaceCopy('插件目录')}
                 sort={catalogSort}
                 sortOptions={[

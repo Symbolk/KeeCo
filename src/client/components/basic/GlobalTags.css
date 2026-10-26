@@ -7,7 +7,7 @@
 }
 
 .global-tag {
-  --global-tag-accent: var(--admin-color-primary, #7c3aed);
+  --global-tag-accent: var(--admin-color-primary, #3264d6);
   --global-tag-text: color-mix(in srgb, var(--global-tag-accent) 72%, #0f172a);
   --global-tag-bg: color-mix(in srgb, var(--global-tag-accent) 10%, transparent);
   --global-tag-border: color-mix(in srgb, var(--global-tag-accent) 24%, transparent);
@@ -90,9 +90,9 @@
 }
 
 .global-tag-select-token.ant-tag {
-  --global-tag-bg: color-mix(in srgb, var(--global-tag-accent, #7c3aed) 10%, transparent);
-  --global-tag-border: color-mix(in srgb, var(--global-tag-accent, #7c3aed) 24%, transparent);
-  --global-tag-text: color-mix(in srgb, var(--global-tag-accent, #7c3aed) 72%, #0f172a);
+  --global-tag-bg: color-mix(in srgb, var(--global-tag-accent, #3264d6) 10%, transparent);
+  --global-tag-border: color-mix(in srgb, var(--global-tag-accent, #3264d6) 24%, transparent);
+  --global-tag-text: color-mix(in srgb, var(--global-tag-accent, #3264d6) 72%, #0f172a);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -134,7 +134,7 @@
   margin-inline-start: 1px;
   color: color-mix(
     in srgb,
-    var(--global-tag-accent, #7c3aed) 66%,
+    var(--global-tag-accent, #3264d6) 66%,
     var(--tlaic-color-text-secondary, #64748b)
   );
   background: transparent;
@@ -143,10 +143,10 @@
 }
 
 .global-tag-select-token .ant-tag-close-icon:hover {
-  color: var(--global-tag-accent, #7c3aed);
+  color: var(--global-tag-accent, #3264d6);
   background: color-mix(
     in srgb,
-    var(--global-tag-accent, #7c3aed) 12%,
+    var(--global-tag-accent, #3264d6) 12%,
     var(--tlaic-color-bg-container, #ffffff)
   );
 }

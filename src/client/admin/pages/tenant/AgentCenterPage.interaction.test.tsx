@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 const { navigate, tableProps, agentState } = vi.hoisted(() => ({
   navigate: vi.fn(),
   tableProps: { current: undefined as AgentTableProps | undefined },
-  agentState: { sourceKind: 'oci' }
+  agentState: { sourceKind: 'git' }
 }));
 
 interface AgentTableColumn {
@@ -132,7 +132,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   tableProps.current = undefined;
-  agentState.sourceKind = 'oci';
+  agentState.sourceKind = 'git';
 });
 
 describe('AgentCenterPage interactions', () => {
@@ -172,7 +172,7 @@ describe('AgentCenterPage interactions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
 
-    expect(navigate).toHaveBeenCalledWith('/tenant/agent/oci-studio?tid=tenant-1&id=agent-1');
+    expect(navigate).toHaveBeenCalledWith('/tenant/agent/git-studio?tid=tenant-1&id=agent-1');
   });
 
   it('点击已发布智能体列表行不会进入 Studio', () => {

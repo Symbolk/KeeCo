@@ -42,7 +42,7 @@ beforeAll(async () => {
       sql: `CREATE TABLE sessions (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
         owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, lifecycle TEXT NOT NULL,
-        title TEXT NOT NULL, revision INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
+        title TEXT NOT NULL, revision INTEGER NOT NULL, updated_at INTEGER NOT NULL,next_event_seq INTEGER NOT NULL DEFAULT 1)`
     },
     {
       sql: `CREATE TABLE session_memberships (
@@ -77,7 +77,7 @@ beforeAll(async () => {
   ]);
   await db.transaction([
     {
-      sql: `INSERT INTO sessions VALUES
+      sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,revision,updated_at) VALUES
         ('s1','t1','w1','human','u1','open','one',1,1000),
         ('s2','t1','w1','human','u2','open','two',1,1000),
         ('s3','t1','w1','human','u2','open','three',1,1000)`

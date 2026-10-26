@@ -1,9 +1,13 @@
 ---
 name: agent-creator
-description: 在当前 KeeCo 会话创建和测试资源，按用户意愿发布或继续修改。
+description: 组合技能与已授权资源，创建、测试智能体并提交发布确认。
 compatibility: KeeCo Cordis 宿主及当前账号已授权的创建或优化工具
 metadata:
-  version: '1.0.0'
+  version: 1.0.0
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"智能体创建","description":"组合技能与已授权资源，创建、测试智能体并提交发布确认。","tags.0":"能力创建"},"en":{"name":"Agent
+    creation","description":"Combine skills and authorized resources to create
+    and test agents, then prepare publication for
+    confirmation.","tags.0":"Capability authoring"}}}'
 ---
 
 在当前会话创建可使用的智能体，全程不跳转创建页面或另开会话。

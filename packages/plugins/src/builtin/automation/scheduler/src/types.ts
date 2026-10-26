@@ -117,7 +117,7 @@ export function normalizeDefinition(input: unknown): TaskDefinition {
       422,
       'Choose an execution Agent before enabling.'
     );
-  return { ...value, schedule: normalizeSchedule(value.schedule) };
+  return { ...value, modelId: value.modelId === 'auto' ? '' : value.modelId, schedule: normalizeSchedule(value.schedule) };
 }
 export function definitionOf(task: AutomationTask): TaskDefinition {
   return Object.fromEntries(fields.map((field) => [field, task[field]])) as TaskDefinition;

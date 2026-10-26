@@ -207,3 +207,31 @@ it('exposes metadata only to authenticated desktop users without running login o
   expect(response.headers['cache-control']).toBe('no-store');
   expect(response.json().state).toBe('not-found');
 });
+
+it('opens only the selected Claude transcript and excludes tools, reasoning, metadata and other sessions', async () => {
+  const root = await home();
+  const project = join(root, '.claude/projects/example');
+  await mkdir(project, { recursive: true });
+  const ref = 'native-live-session';
+  const entry = (type: string, content: unknown, extra = {}) => ({ sessionId: ref, uuid: newEntityId(), type, message: { content }, ...extra });
+  await writeFile(join(project, ref + '.jsonl'), [
+    entry('user', '查看计划'),
+    entry('assistant', [{ type: 'thinking', thinking: 'private-reasoning' }, { type: 'text', text: '计划正文' }, { type: 'tool_use', input: { secret: 'tool-secret' } }]),
+    entry('user', [{ type: 'tool_result', content: 'tool-secret' }]),
+    entry('user', 'internal-metadata', { isMeta: true }),
+    entry('user', 'different-session', { sessionId: 'foreign' }),
+    entry('assistant', 'child-text', { isSidechain: true })
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const library = new DesktopExternalAgentLibrary(root, {}, ['claude-code']);
+  const history = await library.history('claude-code', ref);
+  expect(history.state).toBe('ready');
+  expect(history.messages.map(row => row.text)).toEqual(['查看计划', '计划正文']);
+  expect((await library.history('claude-code', '../escape')).state).toBe('unavailable');
+  await symlink(join(project, ref + '.jsonl'), join(project, 'alias.jsonl'));
+  expect((await library.history('claude-code', 'alias')).state).toBe('unavailable');
+  const other = join(root, '.claude/projects/other');
+  await mkdir(other);
+  await writeFile(join(other, ref + '.jsonl'), '');
+  expect((await library.history('claude-code', ref)).state).toBe('unavailable');
+  await library.close();
+});

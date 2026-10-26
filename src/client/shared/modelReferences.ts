@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 import { formatTokenWindow, parseTokenWindow } from './format';
 import type { ModelSource, ProviderKind } from './api/types';
 
@@ -19,7 +20,7 @@ export interface ModelProviderReference {
   description: string;
 }
 
-export interface ModelReference {
+export interface ModelReference extends AssetLocalization {
   id: string;
   providerId: string;
   displayName: string;

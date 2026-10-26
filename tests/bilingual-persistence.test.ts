@@ -8,7 +8,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteModelCatalogStore } from '@keeco/model-gateway';
 import { readDesktopSettings, writeDesktopSettings } from '../apps/desktop/src/config-bootstrap.js';
 import { bundledPluginDocumentation } from '../apps/api/src/bundled-plugin-documentation.js';
-it('round-trips both model names across a SQLite reopen and preserves legacy literal names', async () => {
+it('round-trips the standard model preference name across a SQLite reopen', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-bilingual-'));
   let db: SqliteDatabase | undefined;
   try {
@@ -24,7 +24,7 @@ it('round-trips both model names across a SQLite reopen and preserves legacy lit
       userId,
       modelScope: 'personal' as const,
       defaultModelId: 'vendor/model',
-      defaultModelName: { zh: '双语模型', en: 'Bilingual model' }
+      defaultModelName: 'bilingual-model'
     };
     await store.savePreference(input);
     await db.close();

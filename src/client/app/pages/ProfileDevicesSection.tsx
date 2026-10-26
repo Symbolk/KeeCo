@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Modal, Skeleton } from '@keeco/components/basic';
 import {
@@ -68,14 +70,29 @@ export default function ProfileDevicesSection() {
   void interfaceLanguage;
   useTranslation();
   const { message, modal } = App.useApp();
+  const settings = useSettingsLayout();
+  const submitting = useRef(false);
   const presenceAvailable = useHostFeature('loginPresence');
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<'allowed' | 'blocked'>('allowed');
+  const [params, setParams] = useSearchParams();
+  const filter = params.get('deviceStatus') === 'blocked' ? 'blocked' : 'allowed';
+  function setFilter(value: 'allowed' | 'blocked') {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value === 'blocked') next.set('deviceStatus', value);
+        else next.delete('deviceStatus');
+        return next;
+      },
+      { replace: true }
+    );
+  }
   const [pending, setPending] = useState<{ device: Device; action: Action } | null>(null);
   const query = useQuery({
     queryKey,
     queryFn: () =>
       apiRequest<{ data: Device[]; legacySessions?: number }>('/api/v1/account/devices'),
+    retry: false,
     refetchInterval: 10_000
   });
   const mutation = useMutation({
@@ -85,12 +102,23 @@ export default function ProfileDevicesSection() {
       setPending(null);
       void message.success('设备设置已更新');
       await qc.invalidateQueries({ queryKey });
-    },
-    onError: (error: Error) => {
-      void message.error(error.message);
-      void qc.invalidateQueries({ queryKey });
     }
   });
+  function openAction(device: Device, action: Action) {
+    mutation.reset();
+    setPending({ device, action });
+  }
+  async function confirmAction() {
+    if (!pending || submitting.current) return;
+    submitting.current = true;
+    try {
+      await mutation.mutateAsync(pending);
+    } catch {
+      // The mutation error is displayed beside the action.
+    } finally {
+      submitting.current = false;
+    }
+  }
   const devices = query.data?.data ?? [];
   const legacyCount = query.data?.legacySessions ?? 0;
   const revokeLegacy = useMutation({
@@ -159,7 +187,7 @@ export default function ProfileDevicesSection() {
   return (
     <section className="login-devices" aria-label={interfaceCopy('登录设备管理')}>
       <header className="devices-heading">
-        <h1>{interfaceCopy('登录设备')}</h1>
+        {!settings && <h1>{interfaceCopy('登录设备')}</h1>}
         <Button
           type="text"
           icon={<RefreshCw size={16} />}
@@ -324,7 +352,7 @@ export default function ProfileDevicesSection() {
                             type="text"
                             icon={<ShieldCheck size={15} />}
                             disabled={mutation.isPending}
-                            onClick={() => setPending({ device, action: 'allow' })}
+                            onClick={() => openAction(device, 'allow')}
                           >
                             {interfaceCopy('恢复访问')}
                           </Button>
@@ -334,7 +362,7 @@ export default function ProfileDevicesSection() {
                               type="text"
                               icon={<ArrowUpRight size={15} />}
                               disabled={mutation.isPending}
-                              onClick={() => setPending({ device, action: 'primary' })}
+                              onClick={() => openAction(device, 'primary')}
                             >
                               {interfaceCopy('设为主设备')}
                             </Button>
@@ -343,7 +371,7 @@ export default function ProfileDevicesSection() {
                               danger
                               icon={<ShieldOff size={15} />}
                               disabled={mutation.isPending}
-                              onClick={() => setPending({ device, action: 'block' })}
+                              onClick={() => openAction(device, 'block')}
                             >
                               {interfaceCopy('禁止访问')}
                             </Button>
@@ -359,6 +387,7 @@ export default function ProfileDevicesSection() {
         )
       )}
       <Modal
+        overlaySize="standard"
         open={!!pending}
         title={
           pending?.action === 'primary'
@@ -380,9 +409,13 @@ export default function ProfileDevicesSection() {
         closable={!mutation.isPending}
         mask={{ closable: !mutation.isPending }}
         cancelButtonProps={{ disabled: mutation.isPending }}
-        onCancel={() => setPending(null)}
-        onOk={() => pending && mutation.mutate(pending)}
+        keyboard={!mutation.isPending}
+        onCancel={() => {
+          if (!submitting.current) setPending(null);
+        }}
+        onOk={() => void confirmAction()}
       >
+        {mutation.isError && <Alert type="error" showIcon title={mutation.error.message} />}
         <p className="device-confirm-name">{pending?.device.name}</p>
         <p>
           {pending?.action === 'primary'

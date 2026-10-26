@@ -15,21 +15,40 @@ import type {
 } from '@keeco/shared/api';
 
 const nativeHost = vi.hoisted(() => ({ enabled: false }));
+const hostFeatures = vi.hoisted(() => ({ unavailable: [] as string[] }));
+vi.mock('@keeco/shared/host/useHostFeature', () => ({
+  useHostFeature: (feature: string) => !hostFeatures.unavailable.includes(feature)
+}));
 vi.mock('../../shared/host/hostBridge', () => ({
-  readHostBridge: () => nativeHost.enabled ? {} : null
+  readHostBridge: () => (nativeHost.enabled ? {} : null)
 }));
 vi.mock('../../shared/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
-    data: { agents: [
-      { provider: 'codex', name: 'Codex', aliases: ['codex'], installed: true, message: 'private connection detail' },
-      { provider: 'opencode', name: 'OpenCode', aliases: ['opencode'], installed: false, message: 'not installed detail' }
-    ] },
+    data: {
+      agents: [
+        {
+          provider: 'codex',
+          name: 'Codex',
+          aliases: ['codex'],
+          installed: true,
+          message: 'private connection detail'
+        },
+        {
+          provider: 'opencode',
+          name: 'OpenCode',
+          aliases: ['opencode'],
+          installed: false,
+          message: 'not installed detail'
+        }
+      ]
+    },
     loading: false,
     refresh: vi.fn()
   })
 }));
-afterEach(() => { nativeHost.enabled = false; });
-
+afterEach(() => {
+  nativeHost.enabled = false;
+});
 
 const authMock = vi.hoisted(() => ({
   status: 'authenticated',
@@ -144,23 +163,24 @@ const baseAgent = agentView({
 });
 
 describe('MarketPage', () => {
-it('shows only native agent icons, names and installation state in the local category', () => {
-  nativeHost.enabled = true;
-  renderPage('/market/agents?tab=local');
-  const list = screen.getByRole('region', { name: '本地智能体' });
-  expect(within(list).getByLabelText('Codex，已安装')).toBeTruthy();
-  expect(within(list).getByRole('button', { name: /Codex/ })).toBeTruthy();
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(within(list).getByText('OpenCode')).toBeTruthy();
-  expect(within(list).getByText('未安装')).toBeTruthy();
-  expect(list.querySelectorAll('img')).toHaveLength(2);
-  expect(screen.queryByText('private connection detail')).toBeNull();
-  expect(screen.queryByText('连接与模型选项')).toBeNull();
-  expect(screen.queryByText('前往能力与授权')).toBeNull();
-});
+  it('shows only native agent icons, names and installation state in the local category', () => {
+    nativeHost.enabled = true;
+    renderPage('/market/agents?tab=local');
+    const list = screen.getByRole('region', { name: '本地智能体' });
+    expect(within(list).getByLabelText('Codex，已安装')).toBeTruthy();
+    expect(within(list).getByRole('button', { name: /Codex/ })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(list).getByText('OpenCode')).toBeTruthy();
+    expect(within(list).getByText('未安装')).toBeTruthy();
+    expect(list.querySelectorAll('img')).toHaveLength(2);
+    expect(screen.queryByText('private connection detail')).toBeNull();
+    expect(screen.queryByText('连接与模型选项')).toBeNull();
+    expect(screen.queryByText('前往能力与授权')).toBeNull();
+  });
   const launchMutate = vi.fn<() => Promise<AgentLaunchResult>>();
 
   beforeEach(() => {
+    hostFeatures.unavailable = [];
     const getComputedStyle = window.getComputedStyle.bind(window);
     vi.stubGlobal('getComputedStyle', (element: Element) => getComputedStyle(element));
     vi.stubGlobal(
@@ -268,16 +288,11 @@ it('shows only native agent icons, names and installation state in the local cat
     vi.restoreAllMocks();
   });
 
-  it('expands the desktop exploration design and switches catalogs', () => {
-    renderPage('/market?view=explore');
-    expect(screen.getByRole('heading', { name: '应用目录' })).toBeTruthy();
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: '应用商店分类' })).getByRole('button', {
-        name: '插件'
-      })
-    );
+  it('does not restore the retired overview through an old explore query', () => {
+    renderPage('/market/plugins?view=explore');
+    expect(screen.queryByRole('heading', { name: '应用目录' })).toBeNull();
     expect(screen.getByLabelText('插件目录')).toBeTruthy();
-    expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
+    expect(screen.getByTestId('location').textContent).toBe('/market/plugins?view=explore');
   });
 
   it('keeps the agent directory as a full-width list with shared search and filters', () => {
@@ -323,6 +338,21 @@ it('shows only native agent icons, names and installation state in the local cat
     expect(screen.getByRole('button', { name: '网格' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('restores browse choices from a shared URL and carries them to detail navigation', () => {
+    const path = '/market/agents?keyword=Custom&tag=selfBuilt&sort=name&layout=grid';
+    const { container } = renderPage(path);
+    expect(screen.getByRole('searchbox', { name: '搜索智能体' })).toHaveProperty('value', 'Custom');
+    expect(container.querySelector('.market-agent-grid')?.getAttribute('data-layout')).toBe('grid');
+    expect(screen.queryByText('TL-Claw')).toBeNull();
+    fireEvent.click(screen.getByText('Custom Worker'));
+    expect(JSON.parse(screen.getByTestId('location-state').textContent ?? '{}')).toMatchObject({
+      marketReturnTo: {
+        pathname: '/market/agents',
+        search: '?keyword=Custom&tag=selfBuilt&sort=name&layout=grid'
+      }
+    });
+  });
+
   it('opens the catalog that matches the market path', () => {
     const { container } = renderPage('/market/skills');
 
@@ -353,7 +383,7 @@ it('shows only native agent icons, names and installation state in the local cat
       within(screen.getByRole('navigation', { name: '应用商店分类' }))
         .getAllByRole('button')
         .map((tab) => tab.textContent)
-    ).toEqual(['插件', '技能', 'GenUI', '智能体', '模型', '工作流']);
+    ).toEqual(['插件', '技能', '智能体', '模型', '工作流']);
     expect(screen.getByLabelText('插件目录')).toBeTruthy();
     expect(screen.queryByText('BaseAgent')).toBeNull();
   });
@@ -425,7 +455,7 @@ it('shows only native agent icons, names and installation state in the local cat
   it('applies the marketplace search query to the agent list', () => {
     renderPage('/market/agents?keyword=Custom');
 
-    expect(sharedMock.useAgentCatalog).toHaveBeenCalledWith('Custom', { enabled: true });
+    expect(sharedMock.useAgentCatalog).toHaveBeenCalledWith(undefined, { enabled: true });
     expect(screen.getAllByText('Custom Worker').length).toBeGreaterThan(0);
     expect(screen.queryByText('TL-Claw')).toBeNull();
     expect(screen.queryByText('BaseAgent')).toBeNull();
@@ -449,7 +479,7 @@ it('shows only native agent icons, names and installation state in the local cat
     expect(screen.getByText('登录后查看智能体')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '去登录' })).toBeNull();
     expect(screen.queryByRole('button', { name: '创建' })).toBeNull();
-    expect(sharedMock.useAgentCatalog).toHaveBeenCalledWith('', { enabled: false });
+    expect(sharedMock.useAgentCatalog).toHaveBeenCalledWith(undefined, { enabled: false });
   });
 
   it('does not load skill or plugin catalogs while unsigned', () => {
@@ -479,10 +509,26 @@ it('shows only native agent icons, names and installation state in the local cat
     renderPage('/market/workflows?create=workflow');
 
     const dialog = await screen.findByRole('dialog', { name: '新建工作流' });
-    expect(within(dialog).getByLabelText('名称 · 简体中文')).toBeTruthy();
-    expect(within(dialog).getByLabelText('描述 · 简体中文')).toBeTruthy();
+    expect(within(dialog).getByLabelText('名称')).toBeTruthy();
+    expect(within(dialog).getByLabelText('描述')).toBeTruthy();
     expect(within(dialog).getByLabelText('标签')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('/market/workflows?create=workflow');
+  });
+
+  it('keeps unavailable workflow creation out of the menu and rejects direct modal navigation', async () => {
+    hostFeatures.unavailable = ['workflowCatalog'];
+    sharedMock.useSelfWorkflows.mockClear();
+    renderPage('/market/workflows?create=workflow');
+
+    expect(screen.getByText('当前入口不可用。')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: '新建工作流' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+    expect(await screen.findByRole('menuitem', { name: '新建模型' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: '新建工作流' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '对话创建工作流' })).toBeNull();
+    expect(
+      sharedMock.useSelfWorkflows.mock.calls.every(([options]) => options?.enabled === false)
+    ).toBe(true);
   });
 
   it('edits a self-created intelligent agent in the shared marketplace editor', () => {
@@ -586,7 +632,8 @@ it('shows only native agent icons, names and installation state in the local cat
           id: 'skill-summary',
           name: '周报摘要技能',
           key: 'ops.weekly-summary',
-          operations: ['summarize']
+          operations: ['summarize'],
+          i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { 'tags.0': '写作' } } }
         }),
         skillView({
           id: 'skill-translate',
@@ -602,13 +649,13 @@ it('shows only native agent icons, names and installation state in the local cat
     const { container } = renderPage('/market/skills');
 
     const filter = screen.getByLabelText('技能标签');
-    expect(within(filter).getByRole('option', { name: 'summarize' })).toBeTruthy();
+    expect(within(filter).getByRole('option', { name: '写作' })).toBeTruthy();
     const summaryCard = screen.getByText('周报摘要技能').closest('.market-product-card');
     expect(summaryCard?.querySelector('.market-product-actions')).toBeNull();
     expect(summaryCard?.getAttribute('role')).toBe('link');
     expect(summaryCard?.querySelector('.market-product-footer button')).toBeNull();
 
-    fireEvent.click(within(filter).getByRole('option', { name: 'summarize' }));
+    fireEvent.click(within(filter).getByRole('option', { name: '写作' }));
 
     expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(1);
     expect(screen.getByText('周报摘要技能')).toBeTruthy();
@@ -622,11 +669,12 @@ it('shows only native agent icons, names and installation state in the local cat
     expect(screen.queryByText('周报摘要技能')).toBeNull();
   });
 
-  it('filters workflows by node labels and renders compact card tags', () => {
+  it('filters workflows by authored categories and keeps node types out of category tags', () => {
     sharedMock.useSelfWorkflows.mockReturnValue({
       data: [
         workflowView({
           id: 'workflow-model',
+          tags: ['写作'],
           name: '内容生成工作流',
           graph: {
             nodeCount: 4,
@@ -639,6 +687,7 @@ it('shows only native agent icons, names and installation state in the local cat
         }),
         workflowView({
           id: 'workflow-approval',
+          tags: ['审批'],
           name: '人工审批工作流',
           graph: {
             nodeCount: 3,
@@ -657,12 +706,13 @@ it('shows only native agent icons, names and installation state in the local cat
     const { container } = renderPage('/market/workflows');
 
     const filter = screen.getByLabelText('工作流标签');
-    expect(within(filter).getByRole('option', { name: '大模型调用' })).toBeTruthy();
-    expect(container.querySelector('.catalog-item__tag-count')?.textContent).toBe('2');
+    expect(within(filter).queryByRole('option', { name: '大模型调用' })).toBeNull();
+    expect(within(filter).getByRole('option', { name: '写作' })).toBeTruthy();
+    expect(container.querySelector('.catalog-item__tag-count')).toBeNull();
     const workflowCard = screen.getByText('内容生成工作流').closest('.market-plugin-card');
     expect(workflowCard?.querySelector('.market-plugin-actions')).toBeNull();
 
-    fireEvent.click(within(filter).getByRole('option', { name: '人工审批' }));
+    fireEvent.click(within(filter).getByRole('option', { name: '审批' }));
 
     expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(1);
     expect(screen.getByText('人工审批工作流')).toBeTruthy();
@@ -670,7 +720,7 @@ it('shows only native agent icons, names and installation state in the local cat
 
     fireEvent.click(within(filter).getByRole('option', { name: '全部' }));
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索工作流' }), {
-      target: { value: '内容生成' }
+      target: { value: '大模型调用' }
     });
     expect(screen.getByText('内容生成工作流')).toBeTruthy();
     expect(screen.queryByText('人工审批工作流')).toBeNull();
@@ -686,15 +736,19 @@ function renderPage(path = '/market/agents', navigationProvided = false) {
       <AntdApp>
         <MemoryRouter initialEntries={[path]}>
           {navigationProvided ? (
-            <DesktopWindowProvider value={{
-              embedded: false,
-              navigationProvided: true,
-              setCloseWarning: () => {},
-              preservesDestination: () => true
-            }}>
+            <DesktopWindowProvider
+              value={{
+                embedded: false,
+                navigationProvided: true,
+                setCloseWarning: () => {},
+                preservesDestination: () => true
+              }}
+            >
               <MarketPage />
             </DesktopWindowProvider>
-          ) : <MarketPage />}
+          ) : (
+            <MarketPage />
+          )}
           <LocationProbe />
         </MemoryRouter>
       </AntdApp>

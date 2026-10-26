@@ -52,7 +52,7 @@
   border: 1px solid
     color-mix(
       in srgb,
-      var(--tlaic-color-primary, var(--admin-color-primary, #7c3aed)) 18%,
+      var(--tlaic-color-primary, var(--admin-color-primary, #3264d6)) 18%,
       var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff))
     );
   border-radius: 8px;

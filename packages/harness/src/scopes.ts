@@ -9,7 +9,7 @@
  * of pretending a settled Promise race means the underlying work exited.
  */
 
-import { randomUUID } from 'node:crypto';
+import { randomUUID } from './runtime/values.js';
 import {
   createScope,
   scopeChainOf,

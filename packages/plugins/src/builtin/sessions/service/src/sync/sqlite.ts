@@ -465,20 +465,14 @@ export class SqliteSyncStateStore implements SyncStateStore {
     return String(row ? num(row['generation']) : 0);
   }
 
-  async bumpAuthorization(tenantId: string, now: Date): Promise<string> {
-    return this.database.coordinate(`sync-authorization:${tenantId}`, async () => {
-      const current = Number(await this.authorizationGeneration(tenantId));
-      const next = current + 1;
-      await this.database.transaction([
-        {
-          sql: `INSERT INTO sync_authorizations (tenant_id,generation,updated_at)
-            VALUES (?,?,?)
-            ON CONFLICT(tenant_id) DO UPDATE SET
-              generation=excluded.generation, updated_at=excluded.updated_at`,
-          params: [tenantId, next, now.getTime()]
-        }
-      ]);
-      return String(next);
-    });
+  static advanceAuthorization(tenantId: string, now: Date): SessionSqlStatement {
+    return {sql:`INSERT INTO sync_authorizations(tenant_id,generation,updated_at) VALUES(?,1,?)
+      ON CONFLICT(tenant_id) DO UPDATE SET generation=sync_authorizations.generation+1,updated_at=excluded.updated_at
+      RETURNING generation`,params:[tenantId,now.getTime()],expectRows:1};
   }
+  async bumpAuthorization(tenantId: string, now: Date): Promise<string> {
+    const results = await this.database.transaction([SqliteSyncStateStore.advanceAuthorization(tenantId,now)]);
+    return String(results[0]!.rows[0]!.generation);
+  }
+
 }

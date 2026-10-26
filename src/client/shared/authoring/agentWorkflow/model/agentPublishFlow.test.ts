@@ -210,15 +210,12 @@ describe('executeAgentPublishFlow', () => {
     expect(client.createRelease).not.toHaveBeenCalled();
   });
 
-  it('constructs an OCI source onto the requested channel and rollout constraints', async () => {
+  it('constructs a Git source onto the requested channel and rollout constraints', async () => {
     const client = createClient();
     const source = {
-      kind: 'oci' as const,
-      version: 'oci/v1' as const,
-      oci: {
-        reference: 'ghcr.io/example/agent@sha256:' + 'a'.repeat(64),
-        acquisition: 'registry' as const
-      }
+      kind: 'git' as const,
+      version: 'git/v2' as const,
+      git: { repositoryUrl: 'https://example.com/team/agent.git', commitSha: 'a'.repeat(40) }
     };
 
     await executeAgentPublishFlow({
@@ -226,11 +223,11 @@ describe('executeAgentPublishFlow', () => {
       agentId: 'agent-1',
       draftVersion: 7,
       digest: `sha256:${'e'.repeat(64)}`,
-      releaseNotes: '镜像发布',
+      releaseNotes: '源码发布',
       channel: 'beta',
       rolloutConstraints: ['deployment-target=docker', 'sandbox-provider=docker'],
       source,
-      idempotencyKey: () => 'oci-key',
+      idempotencyKey: () => 'git-key',
       wait: vi.fn().mockResolvedValue(undefined)
     });
 
@@ -247,7 +244,7 @@ describe('executeAgentPublishFlow', () => {
     );
   });
 
-  it('reconstructs an OCI source when only the runtime package manifest changed', async () => {
+  it('reconstructs a Git source when the imported source needs rebuilding', async () => {
     const client = createClient({
       listRevisions: vi.fn().mockResolvedValue([
         {
@@ -262,13 +259,9 @@ describe('executeAgentPublishFlow', () => {
       ])
     });
     const source = {
-      kind: 'oci' as const,
-      version: 'oci/v1' as const,
-      oci: {
-        reference: 'ghcr.io/example/agent@sha256:' + 'a'.repeat(64),
-        acquisition: 'registry' as const,
-        manifestDraftDigest: `sha256:${'f'.repeat(64)}`
-      }
+      kind: 'git' as const,
+      version: 'git/v2' as const,
+      git: { repositoryUrl: 'https://example.com/team/agent.git', commitSha: 'a'.repeat(40) }
     };
 
     await executeAgentPublishFlow({

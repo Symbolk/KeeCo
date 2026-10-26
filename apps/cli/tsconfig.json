@@ -5,7 +5,9 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../../packages/interaction-view"
@@ -75,6 +77,12 @@
     },
     {
       "path": "../../packages/plugins/src/builtin/browser/playwright"
+    },
+    {
+      "path": "../../packages/notifications"
+    },
+    {
+      "path": "../../packages/h2h"
     }
   ]
 }

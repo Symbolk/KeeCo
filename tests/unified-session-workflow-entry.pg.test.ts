@@ -397,7 +397,7 @@ async function glueFixture(): Promise<GlueFixture> {
     modelId: 'workflow-session-main',
     legacyModelIds: [],
     upstreamModelId: 'upstream-main',
-    name: { zh: 'Workflow session main' },
+    name: 'Workflow session main',
     protocol: 'openai.chat'
   });
   const modelAuthority = modelAuthorityOf(catalog, policy, credentials);

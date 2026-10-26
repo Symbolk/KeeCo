@@ -1,3 +1,4 @@
+import { meetingModelReply, sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,31 +20,25 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     const body = JSON.parse(Buffer.concat(parts).toString()) as { stream?: boolean };
     calls += 1;
     authenticated &&= request.headers.authorization === `Bearer ${apiKey}`;
-    const content = invalid
-      ? apiKey
-      : JSON.stringify({
-          notes: [],
-          overview: [],
-          decisions: [],
-          requirements: [],
-          issues: [],
-          risks: [],
-          actions: [],
-          questions: []
-        });
-    if (body.stream) {
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.end(
-        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
-      );
-    } else {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }]
-        })
-      );
+    const reply = meetingModelReply(body);
+    const operation = reply.tool_calls?.[0]?.function;
+    if (operation?.name?.includes('meeting_update')) {
+      const args = JSON.parse(operation.arguments);
+      args.digest = invalid
+        ? { notes: apiKey }
+        : {
+            notes: [],
+            overview: [],
+            decisions: [],
+            requirements: [],
+            issues: [],
+            risks: [],
+            actions: [],
+            questions: []
+          };
+      operation.arguments = JSON.stringify(args);
     }
+    sendMeetingModelReply(response, body, reply);
   });
   await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
   try {
@@ -61,7 +56,7 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     );
     expect(result).not.toHaveProperty('passed');
     expect(authenticated).toBe(true);
-    expect(calls).toBe(4);
+    expect(calls).toBeGreaterThan(4);
     expect(await readFile(join(root, 'valid', 'review.md'), 'utf8')).toContain('尚未逐项复核');
     invalid = true;
     const failed = await runMeetingQuality(
@@ -97,10 +92,20 @@ it('runs all four published skills, verifies full original evidence receipts and
       tools?: unknown[];
       messages: Array<{ role: string; content: string }>;
     };
+    const skillStart = body.messages.findLastIndex(
+      (message) => message.role === 'user' && message.content.includes('使用所选会议技能')
+    );
+    if (skillStart < 0) {
+      sendMeetingModelReply(response, body, meetingModelReply(body));
+      return;
+    }
     let call: { name: string; arguments: string } | undefined;
     if (body.tools?.length) {
       nativeRequests.push(JSON.stringify(body));
-      const last = body.messages.filter((message) => message.role === 'tool').at(-1);
+      const last = body.messages
+        .slice(skillStart)
+        .filter((message) => message.role === 'tool')
+        .at(-1);
       const page = last ? JSON.parse(last.content) : undefined;
       if (!skipEvidence) {
         if (!last)

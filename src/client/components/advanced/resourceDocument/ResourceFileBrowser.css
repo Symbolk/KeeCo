@@ -28,7 +28,7 @@
   display: none;
 }
 :is(.resource-file-browser, .resource-file-drawer) {
-  --resource-tree-selected-bg: color-mix(in srgb, var(--app-primary, #7c3aed) 8%, transparent);
+  --resource-tree-selected-bg: color-mix(in srgb, var(--app-primary, #3264d6) 8%, transparent);
   --resource-tree-hover-bg: color-mix(in srgb, var(--app-text, #334155) 4%, transparent);
   --resource-tree-row-height: 32px;
 }

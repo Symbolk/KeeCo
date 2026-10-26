@@ -1,7 +1,6 @@
 /**
  * 统一 Session — InteractionDock: approvals and questions above the composer.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase.
  * What is asserted: an approval card shows the mode that asked, the target
  * and the concrete changes, and hands its own request to the decision
  * handler exactly once while in flight; a failed decision stays on the card;
@@ -28,7 +27,7 @@ const request: ApprovalRequest = {
   target: '季度报告.docx',
   category: 'edit',
   mode: 'on_demand',
-  reason: '「季度报告.docx」不是本会话中由 AI 生成的文件，属于需要你确认的操作。',
+  reason: '将执行所列修改。仅授权本次调用，不会开启持续授权。',
   changes: ['替换文字：“旧标题” → “新标题”'],
   more: 2
 };
@@ -45,6 +44,22 @@ const question = (payload: unknown): SessionItemView => ({
 });
 
 describe('InteractionDock', () => {
+  it('allows full native write content to be reviewed without treating it as markup', () => {
+    const content = '<script>unsafe()</script>\nsecond line\n'.repeat(100);
+    const { container } = render(
+      <InteractionDock
+        questions={[]}
+        approvals={[{ ...request, fileContent: content }]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    const disclosure = screen.getByText('查看完整写入内容').closest('details')!;
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.querySelector('pre')?.textContent).toBe(content);
+    expect(container.querySelector('script')).toBeNull();
+    expect(screen.getByRole('button', { name: '仅本次允许' })).toBeTruthy();
+  });
   it('renders multiline file previews as text and keeps the unified decision controls', () => {
     const after = 'const html = "<script>unsafe()</script>";\nexport { html };\n';
     render(
@@ -137,7 +152,7 @@ describe('InteractionDock', () => {
     expect(within(card).getByText('本次任务 · 帮我批准')).toBeTruthy();
     expect(within(card).getByText('· 季度报告.docx', { exact: false })).toBeTruthy();
     expect(within(card).getByText('替换文字：“旧标题” → “新标题”')).toBeTruthy();
-    expect(within(card).getByText('另有 2 处修改')).toBeTruthy();
+    expect(within(card).getByText('另有 2 项')).toBeTruthy();
     expect(card.textContent).not.toMatch(/run-1|aaaa/);
     fireEvent.click(within(card).getByRole('button', { name: '仅本次允许' }));
     fireEvent.click(within(card).getByRole('button', { name: '仅本次允许' }));

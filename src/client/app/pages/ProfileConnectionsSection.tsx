@@ -25,6 +25,7 @@ import {
 } from '../../shared/host/connectionView';
 import { useConnections } from '../../shared/host/connectionsStatus';
 import './ProfileConnectionsSection.css';
+import { LocalPeerConnections } from './LocalPeerConnections';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
 
 const PEER_ICON: Record<PeerKind, LucideIcon> = {
@@ -102,7 +103,6 @@ export default function ProfileConnectionsSection() {
   return (
     <section className="connection-sources" aria-label={interfaceCopy('连接来源')}>
       <header className="connection-sources-heading">
-        <h1>{interfaceCopy('连接来源')}</h1>
         <div className="connection-sources-actions">
           {catalog.data?.connectors.some((item) =>
             ['http-request', 'github', 'gitee'].includes(item.connectorId)
@@ -139,11 +139,6 @@ export default function ProfileConnectionsSection() {
       >
         <ConnectServiceForm onConnected={() => setConnectOpen(false)} />
       </Modal>
-      <p className="connection-sources-intro">
-        {interfaceCopy(
-          '这里统一列出已连接的服务账号和设备。连接成功后，智能体仍需获得对应操作的授权；断开一项连接不会影响其他连接和本机数据。'
-        )}
-      </p>
       {query.isError && (
         <Alert
           type="error"
@@ -158,6 +153,7 @@ export default function ProfileConnectionsSection() {
         />
       )}
       <ProfileUnifiedConnection />
+      <LocalPeerConnections />
       {query.isPending ? (
         <Skeleton active paragraph={{ rows: 5 }} />
       ) : (
@@ -191,7 +187,6 @@ export default function ProfileConnectionsSection() {
                 </span>
                 <div className="connection-source-body">
                   <strong>{interfaceCopy('本机（当前设备）')}</strong>
-                  <small>{interfaceCopy('本机来源 · 数据保存在本机，不依赖任何已配对来源')}</small>
                 </div>
                 <span className="connection-source-status" data-tone="ready">
                   <i aria-hidden />
@@ -249,7 +244,7 @@ export default function ProfileConnectionsSection() {
               <div className="connection-sources-empty">
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={interfaceCopy('还没有连接其他服务或设备；本机使用不受影响')}
+                  description={interfaceCopy('尚未连接其他服务')}
                 />
               </div>
             )}

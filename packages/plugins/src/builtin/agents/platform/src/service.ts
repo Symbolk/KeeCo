@@ -1,4 +1,9 @@
-import { assetLocalization, localizedText, migrateAssetDocument } from '@keeco/contracts';
+import {
+  assetLocalization,
+  mergeAssetLocalization,
+  localizedText,
+  migrateAssetDocument
+} from '@keeco/contracts';
 import { isGraphAgentSpec } from './graph-definition/index.js';
 import { createHash } from 'node:crypto';
 import {
@@ -55,6 +60,7 @@ export class AgentAuthoringService {
   async createAgent(input: {
     tenantId: string;
     name: import('@keeco/contracts').AssetText;
+    i18n?: import('@keeco/contracts').AssetI18n;
     actor: string;
     spec?: unknown;
     idempotencyKey?: string;
@@ -62,18 +68,28 @@ export class AgentAuthoringService {
     avatarRef?: string | null;
   }): Promise<{ agent: AgentRecord; replayed: boolean }> {
     requireValues(input.tenantId, input.actor);
-    let name: import('@keeco/contracts').LocalizedText;
+    let name: string;
     try {
-      name = assetLocalization({ name: input.name }).name;
+      name = assetLocalization({ name: input.name, i18n: input.i18n }).name;
     } catch {
-      throw new AgentPlatformError('agent_invalid', 'name is invalid');
+      throw new AgentPlatformError('agent_invalid', 'name or i18n is invalid');
     }
     const displayName = localizedText(name).trim();
     if (displayName === '') throw new AgentPlatformError('agent_invalid', 'name is required');
-    const spec =
+    let spec =
       input.spec !== undefined
         ? parseAuthoringSpec(migrateAssetDocument(input.spec), parseAgentSpec)
         : migrateAssetDocument(defaultAgentSpec(displayName));
+    spec = parseAuthoringSpec(
+      {
+        ...spec,
+        metadata: {
+          ...spec.metadata,
+          ...mergeAssetLocalization(spec.metadata, { i18n: input.i18n })
+        }
+      },
+      parseAgentSpec
+    );
     if (!isAgentSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
@@ -115,6 +131,7 @@ export class AgentAuthoringService {
     const agent: AgentRecord = {
       id: newAgentId(),
       tenantId: input.tenantId,
+      ...assetLocalization(spec.metadata),
       name,
       boundWorkflowId,
       avatarRef,

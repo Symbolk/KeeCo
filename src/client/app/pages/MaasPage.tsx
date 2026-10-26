@@ -1,3 +1,8 @@
+import { marketDetailOrigin } from './MarketDetailBack';
+import { useCatalogBrowseState } from './useCatalogBrowseState';
+import { modelCatalogTags, modelCatalogDescription } from '@keeco/shared/catalogPresentation';
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
@@ -78,8 +83,7 @@ import {
   parseTokenWindow,
   probeProtocolsFromRouteEdges,
   type ModelProviderReference,
-  type ModelReference,
-  type ModelReferenceModality
+  type ModelReference
 } from '@keeco/shared/domain';
 import {
   useCreateSelfMaasModel,
@@ -176,7 +180,7 @@ interface MaasProvider {
   updatedAt?: string;
 }
 
-interface MaasModel {
+interface MaasModel extends AssetLocalization {
   enterpriseProvided?: boolean;
   id: string;
   /** Tenant catalog UUID when scope is tenant; same as id for app-owned models. */
@@ -268,11 +272,21 @@ export default function MaasPage({
   const createSelfMaasModel = useCreateSelfMaasModel();
   const updateSelfMaasModel = useUpdateSelfMaasModel();
   const deleteSelfMaasModel = useDeleteSelfMaasModel();
-  const [searchText, setSearchText] = useState('');
+  const {
+    search: searchText,
+    setSearch: setSearchText,
+    tag: authorFilter,
+    setTag: setActiveAuthorFilter,
+    sort: catalogSort,
+    setSort: setCatalogSort,
+    layout: selectedLayout,
+    setLayout: setCatalogLayout
+  } = useCatalogBrowseState(['default', 'name', 'context'] as const);
   const deferredSearch = useDeferredValue(searchText);
-  const [activeAuthorFilter, setActiveAuthorFilter] = useState<ModelAuthorFilterId>('all');
-  const [catalogSort, setCatalogSort] = useState<'default' | 'name' | 'context'>('default');
-  const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
+  const activeAuthorFilter: ModelAuthorFilterId =
+    FEATURED_MODEL_AUTHORS.find((author) => author.id === authorFilter)?.id ?? 'all';
+  const settings = useSettingsLayout();
+  const catalogLayout = settings ? 'list' : selectedLayout;
   const [providerModalOpen, setProviderModalOpen] = useState(false);
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [visibleModelCount, setVisibleModelCount] = useState(MODEL_CATALOG_PAGE_SIZE);
@@ -334,6 +348,8 @@ export default function MaasPage({
       const author = resolveModelAuthor(model, reference);
       return [
         model.modelId,
+        modelDescription(model, reference),
+        ...modelCardPluginTags(model, reference),
         model.publicModelId,
         model.displayName,
         model.modelVendor,
@@ -349,7 +365,7 @@ export default function MaasPage({
         .toLowerCase()
         .includes(keyword);
     };
-  }, [deferredSearch]);
+  }, [deferredSearch, interfaceLanguage, modelHubRevision]);
 
   const mineModels = useMemo(
     () => allModels.filter((model) => model.scope === 'personal' && modelMatchesSearch(model)),
@@ -660,6 +676,7 @@ export default function MaasPage({
       upstreamModelId,
       upstreamModelName,
       baseModelName,
+      ...assetLocalization(values),
       displayName,
       modelVendor:
         modelSpec?.publisher ||
@@ -764,7 +781,7 @@ export default function MaasPage({
       inferencePricing: source?.inferencePricing ?? {},
       webSearchEnabled: source?.webSearchEnabled ?? true,
       sourceModelId: source?.scope === 'personal' ? undefined : source?.id,
-      name: { zh: source?.displayName ?? '' },
+      ...assetLocalization(source ?? { name: '' }),
       upstreamModelName: source?.upstreamModelName ?? source?.displayName ?? '',
       baseModelName: source?.baseModelName ?? reference?.displayName ?? source?.displayName ?? '',
       modelVendor:
@@ -911,7 +928,8 @@ export default function MaasPage({
           >
             {(item) => (
               <MarketDetailLayout
-                name={item.displayName}
+                name={modelhubDisplayName(item)}
+                identifier={item.modelId}
                 enterpriseProvided={item.enterpriseProvided}
                 icon={
                   <MaasBrandLogo
@@ -935,7 +953,12 @@ export default function MaasPage({
                     : []),
                   {
                     label: interfaceCopy('来源'),
-                    value: item.scope === 'personal' ? '个人接入' : '工作区授权'
+                    value:
+                      item.scope === 'personal'
+                        ? interfaceCopy('个人接入')
+                        : item.enterpriseProvided
+                          ? interfaceCopy('企业授权')
+                          : interfaceCopy('授权接入')
                   },
                   {
                     label: interfaceCopy('上下文'),
@@ -949,32 +972,25 @@ export default function MaasPage({
                   }
                 ]}
                 actions={
-                  <Button type="text" href={modelDocumentationHref(item)}>
-                    {interfaceCopy('模型文档')}
-                  </Button>
+                  <>
+                    <Button
+                      type="text"
+                      icon={<Copy size={16} />}
+                      onClick={async () => {
+                        const copied = await copyText(item.modelId);
+                        if (copied) message.success(interfaceCopy('已复制'));
+                        else message.error(interfaceCopy('复制失败，请重试'));
+                      }}
+                    >
+                      {interfaceCopy('复制标识')}
+                    </Button>
+                    <Button type="text" href={modelDocumentationHref(item)}>
+                      {interfaceCopy('模型文档')}
+                    </Button>
+                  </>
                 }
                 tabs={{
                   items: [
-                    {
-                      key: 'overview',
-                      label: interfaceCopy('介绍'),
-                      children: (
-                        <div className="market-skill-overview resource-markdown">
-                          <h2>{interfaceCopy('使用方式')}</h2>
-                          <p>
-                            {interfaceCopy(
-                              '在会话的模型选择器中选择此模型；通过 API 使用时，请使用下方模型标识。'
-                            )}
-                          </p>
-                          <Text copyable={{ text: item.modelId }}>{item.modelId}</Text>
-                          <h2>{interfaceCopy('能力')}</h2>
-                          <p>
-                            {modelCardPluginTags(item, reference).join('、') ||
-                              interfaceCopy('未提供能力标签')}
-                          </p>
-                        </div>
-                      )
-                    },
                     {
                       key: 'pricing',
                       label: interfaceCopy('价格与限制'),
@@ -1137,11 +1153,6 @@ export default function MaasPage({
                 </Button>
               }
             >
-              <Paragraph type="secondary">
-                {interfaceCopy(
-                  '可直接使用“供应商标识/上游模型名”调用，例如 zai/glm-5.3，无需新建个人模型。 “已启用”表示配置处于启用状态，不代表已验证上游连接或模型权限。'
-                )}
-              </Paragraph>
               {providerQueryError ? (
                 renderRetryableQueryError(providerQueryError, retryProviderQueries)
               ) : (
@@ -1242,6 +1253,7 @@ export default function MaasPage({
                   onFilterChange={setActiveAuthorFilter}
                   searchActions={
                     <CatalogViewControls
+                      allowLayoutChange={!settings}
                       label={interfaceCopy('模型目录')}
                       sort={catalogSort}
                       sortOptions={[
@@ -1286,7 +1298,8 @@ export default function MaasPage({
                                     models={allModels}
                                     onOpenDetails={() =>
                                       navigate(
-                                        `/market/models/detail?id=${encodeURIComponent(model.id)}`
+                                        `/market/models/detail?id=${encodeURIComponent(model.id)}`,
+                                        { state: marketDetailOrigin(location) }
                                       )
                                     }
                                   />
@@ -1526,7 +1539,7 @@ function ModelModal({
       modelSpecId: modelSpec?.id,
       upstreamModelName: source.upstreamModelName ?? source.displayName,
       baseModelName: modelSpec?.baseModelName,
-      name: { zh: modelSpec?.baseModelName ?? '' },
+      name: modelSpec?.baseModelName ?? '',
       upstreamModelId: `my-${(source.upstreamModelId ?? source.modelId)
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')}`,
@@ -1668,8 +1681,9 @@ function ModelCatalogCard({
       stackedMeta
       item={{
         title: display.name,
+        identifier: model.modelId,
         enterpriseProvided: model.enterpriseProvided,
-        description: modelDescription(model, reference) || '暂无描述',
+        description: modelDescription(model, reference),
         icon: (
           <>
             <MaasBrandLogo
@@ -1679,18 +1693,19 @@ function ModelCatalogCard({
             />
           </>
         ),
-        source: author.label,
-        tags: [
-          model.nativeProtocols?.includes('dashscope.asr.realtime')
-            ? model.enterpriseProvided
-              ? '企业授权'
-              : '个人资源'
-            : model.scope === 'personal'
-              ? '我的'
-              : '租户授权',
-          ...modelCardPluginTags(model, reference)
-        ],
-        status: model.status === 'enabled' ? '可调用' : '已停用',
+        source: [
+          author.label,
+          display.providerLabel !== author.label ? display.providerLabel : undefined,
+          model.scope === 'personal'
+            ? interfaceCopy('个人接入')
+            : model.enterpriseProvided
+              ? interfaceCopy('企业授权')
+              : interfaceCopy('授权接入')
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        tags: modelCardPluginTags(model, reference),
+        status: model.status === 'enabled' ? interfaceCopy('可调用') : interfaceCopy('已停用'),
         meta: model.nativeProtocols?.includes('dashscope.asr.realtime')
           ? '实时转写 · 16 kHz · 按音频时长计量'
           : `${context} 上下文 · 输入 ${inputPrice} · 输出 ${outputPrice}`
@@ -2131,6 +2146,7 @@ function mapAuthorizedModel(model: AuthorizedModel): MaasModel {
     providerBaseUrl: model.baseUrl
   });
   return {
+    ...assetLocalization(model),
     id: `tenant:${model.providerId}:${model.modelId}`,
     modelCatalogId: model.modelCatalogId,
     modelId: model.modelId,
@@ -2186,6 +2202,7 @@ function mapSelfMaasProvider(provider: SelfMaasProviderView): MaasProvider {
 
 function mapSelfMaasModel(model: SelfMaasCatalogView): MaasModel {
   return {
+    ...assetLocalization(model),
     id: model.id,
     modelCatalogId: model.id,
     modelId: model.modelId,
@@ -2303,47 +2320,8 @@ function modelLogoLabel(model: MaasModel) {
   return modelhubDisplayName(model);
 }
 
-const MODEL_MODALITY_LABELS: Record<ModelReferenceModality, string> = {
-  text: '文本',
-  image: '图像',
-  audio: '音频',
-  video: '视频'
-};
-
 function modelCardPluginTags(model: MaasModel, reference?: ModelReference): string[] {
-  if (model.nativeProtocols?.includes('dashscope.asr.realtime')) return ['音频', '实时语音识别'];
-  const tags: string[] = [];
-  for (const modality of modelCardModalities(model, reference)) {
-    tags.push(MODEL_MODALITY_LABELS[modality]);
-  }
-  for (const type of model.modelTypes) {
-    const value = type.trim();
-    if (value && !tags.includes(value)) tags.push(value);
-  }
-  for (const plugin of model.capabilities) {
-    const value = plugin.trim();
-    if (value && !tags.includes(value)) tags.push(value);
-  }
-  return tags.slice(0, 3);
-}
-
-function modelCardModalities(
-  model: MaasModel,
-  reference?: ModelReference
-): ModelReferenceModality[] {
-  if (reference?.modalities?.length) {
-    return Array.from(new Set(reference.modalities)).slice(0, 4);
-  }
-
-  const text = [...model.modelTypes, ...model.capabilities].join(' ').toLowerCase();
-  const modalities: ModelReferenceModality[] = [];
-  if (/(vision|image|图片|多模态|vl)/.test(text)) modalities.push('image');
-  if (/(audio|speech|语音)/.test(text)) modalities.push('audio');
-  if (/(video|视频)/.test(text)) modalities.push('video');
-  if (modalities.length === 0 || /(text|chat|对话|coding|code)/.test(text)) {
-    modalities.unshift('text');
-  }
-  return Array.from(new Set(modalities)).slice(0, 4);
+  return modelCatalogTags(model, reference);
 }
 
 function modelBrandLabel(model: MaasModel, reference?: ModelReference) {
@@ -2422,13 +2400,7 @@ function modelLogoCandidates(model: MaasModel, reference?: ModelReference) {
 }
 
 function modelDescription(model: MaasModel, reference?: ModelReference) {
-  if (model.nativeProtocols?.includes('dashscope.asr.realtime'))
-    return '将连续语音实时转为文字，可用于会议录音。';
-  if (reference) return reference.description;
-  if (model.scope === 'tenant') {
-    return '由租户管理员授权，可直接用于 MaaS 调用。';
-  }
-  return '自建模型，仅当前账号可见，可用于已授权智能体的模型接入。';
+  return modelCatalogDescription(model, reference);
 }
 
 function formatContextLength(value: string | number) {

@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { createLocalAuthoringBrowser } from './local-authoring-browser.js';
 import {
   createLocalAuthoringComputer,
@@ -365,8 +366,17 @@ export async function openLocalAuthoring(options: {
       optimizers.list().map((s) => ({
         id: s.command,
         command: `/${s.command}`,
-        name: { zh: s.title, en: s.titleEn ?? s.command },
-        description: { zh: s.description }
+        ...assetLocalization({
+          name: s.command,
+          description: s.description,
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: {
+              'zh-CN': { name: s.title, description: s.description },
+              en: { name: s.titleEn ?? s.command }
+            }
+          }
+        })
       }))
   });
   registerSessionOptimizationRoutes(app, {
@@ -380,11 +390,26 @@ export async function openLocalAuthoring(options: {
     actor: async (run) => {
       const principal = run.input.principal;
       const sessionId = run.input.sessionContext?.sessionId;
-      if (!principal || principal.subject.kind !== 'user' || !sessionId || principal.tenantId !== run.tenantId)
+      if (
+        !principal ||
+        principal.subject.kind !== 'user' ||
+        !sessionId ||
+        principal.tenantId !== run.tenantId
+      )
         throw new CreatorError('creator_unauthorized');
-      await authorizeExecution({ tenantId: run.tenantId, userId: principal.subject.id, sessionId }, { tools: [], maxToolCalls: 1 });
+      await authorizeExecution(
+        { tenantId: run.tenantId, userId: principal.subject.id, sessionId },
+        { tools: [], maxToolCalls: 1 }
+      );
       const members = await options.sessions.listMemberships({ tenantId: run.tenantId }, sessionId);
-      if (members.some(member => member.status === 'active' && member.principalType === 'human' && member.principalId !== principal.subject.id))
+      if (
+        members.some(
+          (member) =>
+            member.status === 'active' &&
+            member.principalType === 'human' &&
+            member.principalId !== principal.subject.id
+        )
+      )
         throw new CreatorError('creator_unauthorized');
       return { tenantId: run.tenantId, actor: principal.subject.id };
     }

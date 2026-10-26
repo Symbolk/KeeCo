@@ -43,27 +43,10 @@ vi.mock('@keeco/components/advanced', () => ({
 import {
   MeetingTranscriptionController,
   formatMeetingClock,
-  meetingBatchRunMessages,
-  meetingFinalRunMessages,
-  meetingMessagePresentation,
-  withMeetingInstructions,
   type MeetingTranscriptionSnapshot
 } from './meetingTranscription';
 
 describe('MeetingTranscriptionController', () => {
-  it('carries meeting requirements into rolling and final model messages without changing transcript presentation', () => {
-    const segments = [{ stamp: '00:30', text: '下周发布，负责人待确认。' }];
-    for (const source of [
-      meetingBatchRunMessages(segments)!,
-      meetingFinalRunMessages(segments, '00:30')
-    ]) {
-      const wrapped = withMeetingInstructions(source, '会议主题：产品评审\n纪要格式：行动项表格');
-      expect(wrapped.userMessage).toBe(source.userMessage);
-      expect(wrapped.modelMessage).toContain('纪要格式：行动项表格');
-      expect(wrapped.modelMessage).toContain('下周发布，负责人待确认。');
-      expect(wrapped.modelMessage).toContain('未另行指定结构时');
-    }
-  });
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-08-31T10:00:00Z'));
@@ -157,38 +140,6 @@ describe('MeetingTranscriptionController', () => {
     expect(controller.stop()).toBe(first);
     expect((await first).remainingText).toBe('已确认收尾结论');
     expect(onStable).toHaveBeenLastCalledWith('收尾结论', expect.any(Number));
-  });
-
-  it('bounds automatic delivery retries and leaves manual recovery available', async () => {
-    const { meetingDeliveryMaxAttempts, meetingDeliveryRetryDelay } =
-      await import('./meetingTranscription');
-    expect(meetingDeliveryRetryDelay(1)).toBe(2_000);
-    expect(meetingDeliveryRetryDelay(meetingDeliveryMaxAttempts - 1)).toBe(10_000);
-    expect(meetingDeliveryRetryDelay(meetingDeliveryMaxAttempts)).toBeNull();
-  });
-
-  it('keeps model instructions out of the transcript message shown as user content', () => {
-    const segments = [
-      { stamp: '00:30', text: '确认九月发布。' },
-      { stamp: '01:00', text: '王敏负责灰度，日期待定。' }
-    ];
-    const batch = meetingBatchRunMessages(segments);
-    expect(batch?.userMessage).toBe('【会议转写 01:00】王敏负责灰度，日期待定。');
-    expect(batch?.userMessage).not.toContain('请根据');
-    expect(batch?.modelMessage).toContain('本段新增 / 当前结论 / 待办与负责人 / 待确认');
-    expect(batch?.modelMessage).toContain('【00:30】确认九月发布。');
-
-    const final = meetingFinalRunMessages(segments, '01:05', segments[1]);
-    expect(final?.userMessage).toContain('结束并生成纪要');
-    expect(final?.modelMessage).toContain('议题与讨论');
-    expect(final?.modelMessage).toContain('王敏负责灰度，日期待定。');
-
-    expect(meetingMessagePresentation(batch!.userMessage)).toEqual({
-      label: '会议转写 · 01:00',
-      content: '王敏负责灰度，日期待定。',
-      responseLabel: '会议要点更新 · 01:00'
-    });
-    expect(meetingMessagePresentation(final.userMessage)?.responseLabel).toBe('完整会议纪要');
   });
 
   it('flushes stable text and closes the recorder after an ASR failure', async () => {

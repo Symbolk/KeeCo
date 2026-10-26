@@ -11,9 +11,9 @@ export class SqliteSkillStore implements SkillStore {
         sql: 'CREATE TABLE skill_owner_state(tenant_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,state TEXT NOT NULL)'
       }
     ]);
-    await db.migrate('asset-localization-skills', 1, [
+    await db.migrate('asset-i18n-skills', 1, [
       {
-        sql: 'CREATE TABLE skill_localization_backup(tenant_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,state TEXT NOT NULL)'
+        sql: 'CREATE TABLE skill_i18n_backup(tenant_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,state TEXT NOT NULL)'
       }
     ]);
     return new SqliteSkillStore(db);
@@ -37,7 +37,7 @@ export class SqliteSkillStore implements SkillStore {
           ...(migrated
             ? [
                 {
-                  sql: 'INSERT OR IGNORE INTO skill_localization_backup VALUES(?,?,?)',
+                  sql: 'INSERT OR IGNORE INTO skill_i18n_backup VALUES(?,?,?)',
                   params: [tenantId, Number(row.revision), String(row.state)]
                 }
               ]

@@ -1,6 +1,8 @@
 /** One admission controller for desktop and Session. Only server credentials name sends. */
 import { ApiError } from '@keeco/shared/api';
+
 import { sessionGoalOptionsSchema } from '@keeco/contracts';
+
 import {
   createSessionDraft,
   createSessionGoal,
@@ -9,10 +11,14 @@ import {
   submitSessionInput,
   type SessionSubmitInputRequest
 } from './sessionApi';
+
 import type { SessionSubmissionAccepted, SessionSubmissionStatus } from './types';
 
+
 export type ComposerGoalOptions = import('@keeco/contracts').SessionGoalOptions;
+
 type Body = Omit<SessionSubmitInputRequest, 'submissionToken'> & { goal?: ComposerGoalOptions };
+
 type Attempt = {
   body: string;
   token: string;
@@ -20,9 +26,29 @@ type Attempt = {
   recoveredSessionId?: string;
   goal?: { creationToken: string; draftId: string; nextWake: string };
 };
+
 const attempts = new Map<string, Attempt>();
+
 const inFlight = new Set<string>();
+
 const storageKey = (key: string) => `keeco.session.submission.${key}`;
+
+
+export class AcceptedSessionSubmissionError extends Error {
+  constructor(readonly sessionId: string) {
+    super('上一次内容已发送。打开会话查看结果，当前草稿已保留。');
+  }
+}
+const defaultSubmissionApi = {
+  createSessionDraft: (...args: Parameters<typeof createSessionDraft>) => createSessionDraft(...args),
+  createSessionGoal: (...args: Parameters<typeof createSessionGoal>) => createSessionGoal(...args),
+  listSessionGoals: (...args: Parameters<typeof listSessionGoals>) => listSessionGoals(...args),
+  getSessionSubmissionStatus: (...args: Parameters<typeof getSessionSubmissionStatus>) => getSessionSubmissionStatus(...args),
+  submitSessionInput: (...args: Parameters<typeof submitSessionInput>) => submitSessionInput(...args)
+};
+export function createSessionSubmission(api = defaultSubmissionApi) {
+ const { createSessionDraft, createSessionGoal, listSessionGoals, getSessionSubmissionStatus, submitSessionInput } = api;
+
 function readAttempt(key: string): Attempt | undefined {
   const cached = attempts.get(key);
   if (cached) return cached;
@@ -65,6 +91,7 @@ function readAttempt(key: string): Attempt | undefined {
     return undefined;
   }
 }
+
 function saveAttempt(key: string, attempt: Attempt): void {
   attempts.set(key, attempt);
   try {
@@ -73,6 +100,7 @@ function saveAttempt(key: string, attempt: Attempt): void {
     /* in-memory retry remains available */
   }
 }
+
 function forgetAttempt(key: string): void {
   attempts.delete(key);
   try {
@@ -81,7 +109,8 @@ function forgetAttempt(key: string): void {
     /* best effort */
   }
 }
-export function pendingSessionSubmission(key: string): { text: string } | null {
+
+function pendingSessionSubmission(key: string): { text: string } | null {
   const attempt = readAttempt(key);
   if (!attempt) return null;
   try {
@@ -90,15 +119,17 @@ export function pendingSessionSubmission(key: string): { text: string } | null {
     return null;
   }
 }
+
 /** Explicit retry gesture reuses the original attachment versions and options. */
-export async function retryPendingSessionSubmission(
+async function retryPendingSessionSubmission(
   key: string
 ): Promise<SessionSubmissionAccepted> {
   const attempt = readAttempt(key);
   if (!attempt) throw new Error('没有待确认的发送。');
   return sendSessionInput(key, JSON.parse(attempt.body) as Body);
 }
-export async function recoverSessionSubmission(
+
+async function recoverSessionSubmission(
   key: string
 ): Promise<SessionSubmissionStatus | null> {
   const attempt = readAttempt(key);
@@ -111,16 +142,12 @@ export async function recoverSessionSubmission(
   return status;
 }
 
-export class AcceptedSessionSubmissionError extends Error {
-  constructor(readonly sessionId: string) {
-    super('上一次内容已发送。打开会话查看结果，当前草稿已保留。');
-  }
-}
 
 /** Only acknowledge the exact server-confirmed result exposed by the recovery link. */
-export function acknowledgeRecoveredSubmission(key: string, sessionId: string): void {
+function acknowledgeRecoveredSubmission(key: string, sessionId: string): void {
   if (readAttempt(key)?.recoveredSessionId === sessionId) forgetAttempt(key);
 }
+
 
 async function submissionStatus(token: string, attempt?: Attempt): Promise<SessionSubmissionStatus> {
   let status: SessionSubmissionStatus;
@@ -137,6 +164,7 @@ async function submissionStatus(token: string, attempt?: Attempt): Promise<Sessi
   }
   return status;
 }
+
 
 async function completeGoalLaunch(key: string, body: Body, attempt: Attempt, accepted: SessionSubmissionAccepted) {
   if (!attempt.goal || !body.goal) throw new Error('目标创建凭据不可用，请恢复原提交。');
@@ -172,6 +200,7 @@ async function completeGoalLaunch(key: string, body: Body, attempt: Attempt, acc
   }
 }
 
+
 async function admitInput(key: string, body: Body, attempt: Attempt): Promise<SessionSubmissionAccepted> {
   const { goal, ...input } = body;
   const result = await submitSessionInput({ ...input, ...(goal ? { kind: 'context' as const } : {}), submissionToken: attempt.token });
@@ -183,6 +212,7 @@ async function admitInput(key: string, body: Body, attempt: Attempt): Promise<Se
   }
   return result;
 }
+
 
 function refusalCode(error: ApiError): string | undefined {
   const body = error.body;
@@ -196,7 +226,8 @@ function refusalCode(error: ApiError): string | undefined {
   return typeof detail.code === 'string' ? detail.code : undefined;
 }
 
-export function presentSessionSubmissionError(error: unknown): string {
+
+function presentSessionSubmissionError(error: unknown): string {
   if (error instanceof ApiError) {
     if (refusalCode(error) === 'external_agent_authorization_required')
       return '所选本地智能体的执行授权未生效或已变更，请打开“管理授权”重新检查。任务内容已保留。';
@@ -235,7 +266,8 @@ export function presentSessionSubmissionError(error: unknown): string {
   return error instanceof Error ? error.message : '发送失败，请稍后重试。';
 }
 
-export async function sendSessionInput(
+
+async function sendSessionInput(
   key: string,
   body: Body
 ): Promise<SessionSubmissionAccepted> {
@@ -337,3 +369,6 @@ export async function sendSessionInput(
     inFlight.delete(key);
   }
 }
+ return { pendingSessionSubmission, retryPendingSessionSubmission, recoverSessionSubmission, acknowledgeRecoveredSubmission, presentSessionSubmissionError, sendSessionInput };
+}
+export const { pendingSessionSubmission, retryPendingSessionSubmission, recoverSessionSubmission, acknowledgeRecoveredSubmission, presentSessionSubmissionError, sendSessionInput } = createSessionSubmission();

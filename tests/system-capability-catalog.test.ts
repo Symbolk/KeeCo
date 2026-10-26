@@ -1,4 +1,4 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAsset, localizedText } from '@keeco/contracts';
 import { createCallApproval, reconcileCallApproval } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -22,6 +22,35 @@ const tool = (name: string): ToolDefinition => ({
   execute: async () => ({})
 });
 describe('live unified system capability catalogue', () => {
+  it('uses registered operation names when no central copy exists, preserving execution IDs', () => {
+    const catalog = new SystemCapabilityCatalog();
+    catalog.register([
+      {
+        ...tool('knowledge.bases.search'),
+        display: { provider: '知识', operation: '查找知识库' }
+      },
+      {
+        ...tool('mcp.pkg.custom'),
+        display: {
+          provider: 'Installed provider',
+          operation: 'Published operation',
+          i18n: {
+            defaultLocale: 'en',
+            translations: {
+              'zh-CN': { operation: '已注册操作' },
+              en: { operation: 'Published operation' }
+            }
+          }
+        }
+      }
+    ]);
+    const knowledge = catalog.list().find((entry) => entry.id === 'knowledge.bases.search')!;
+    const installed = catalog.list().find((entry) => entry.id === 'mcp.pkg.custom')!;
+    expect(localizedAsset(knowledge, 'zh-CN').name).toBe('查找知识库');
+    expect(knowledge.capability).toBe('knowledge.bases.search');
+    expect(localizedAsset(installed, 'zh-CN').name).toBe('已注册操作');
+    expect(localizedAsset(installed, 'en').name).toBe('Published operation');
+  });
   it('covers real registrations, schema replacements, removal and unavailable providers without phantom executors', () => {
     const catalog = new SystemCapabilityCatalog();
     catalog.declareUnavailable(

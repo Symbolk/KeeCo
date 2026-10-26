@@ -104,20 +104,24 @@ export class LocalCodeFiles {
   }
   private async bytes(
     access: Access,
-    path: string
+    path: string,
+    limit = MAX_FILE
   ): Promise<{ bytes: Buffer; mode: number } | null> {
     try {
       const absolute = await this.path(access, path);
       const stat = await lstat(absolute);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw denied();
-      if (stat.size > MAX_FILE)
-        throw new ProjectError('project_file_too_large', '文件超过 1 MiB 源码读取上限。');
+      if (stat.size > limit)
+        throw new ProjectError(
+          'project_file_too_large',
+          `文件超过 ${limit / 1048576} MiB 读取上限。`
+        );
       const file = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const opened = await file.stat();
         if (opened.dev !== stat.dev || opened.ino !== stat.ino || opened.nlink !== 1)
           throw conflict();
-        const buffer = Buffer.alloc(MAX_FILE + 1);
+        const buffer = Buffer.alloc(limit + 1);
         let length = 0;
         while (length < buffer.length) {
           const read = await file.read(buffer, length, buffer.length - length, length);
@@ -125,8 +129,11 @@ export class LocalCodeFiles {
           length += read.bytesRead;
         }
         const bytes = Buffer.from(buffer.subarray(0, length));
-        if (bytes.length > MAX_FILE)
-          throw new ProjectError('project_file_too_large', '文件超过 1 MiB 源码读取上限。');
+        if (bytes.length > limit)
+          throw new ProjectError(
+            'project_file_too_large',
+            `文件超过 ${limit / 1048576} MiB 读取上限。`
+          );
         await this.path(access, path);
         const after = await lstat(absolute);
         if (
@@ -334,6 +341,18 @@ export class LocalCodeFiles {
         nextOffset: at + 20000 < text.length ? at + 20000 : null,
         instructions
       };
+    });
+  }
+  /** Same path/identity/revision owner, without reading parent instruction files. */
+  async readBytes(actor: ProjectActor, id: string, path: string, expectedVersion?: number) {
+    return this.db.coordinate(`local-code:${id}`, async () => {
+      const access = await this.access(actor, id);
+      const found = await this.bytes(access, path, 32 * 1024 * 1024);
+      if (!found) throw new ProjectError('project_file_not_found', '文件不存在。');
+      const file = await this.observe(id, path, found.bytes);
+      if (expectedVersion !== undefined && file.version !== expectedVersion) throw conflict();
+      await access.validate();
+      return { file, bytes: found.bytes };
     });
   }
   async snapshot(actor: ProjectActor, id: string): Promise<CodeSnapshot> {

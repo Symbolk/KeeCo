@@ -1,3 +1,5 @@
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { Tabs } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
@@ -41,14 +43,24 @@ export function ResourceExplorer<T extends string>({
   className?: string;
 }) {
   useInterfaceLanguage();
+  const settings = useSettingsLayout();
+  const sidebar = showNavigation && !settings;
   const embedded = useDesktopWindow()?.embedded === true && !compact;
   const active = sections.find((item) => item.value === section);
   const Icon = active?.icon;
+  const content = (
+    <>
+      <section className="resource-content" aria-label={interfaceCopy('{{v0}}内容', { v0: title })}>
+        {children}
+      </section>
+      {footer && <footer className="resource-status">{footer}</footer>}
+    </>
+  );
   return (
     <div
-      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${showNavigation ? '' : ' without-sidebar'} ${className}`}
+      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${sidebar ? '' : ' without-sidebar'}${settings ? ' settings-resource-explorer' : ''} ${className}`}
     >
-      {showNavigation && (
+      {sidebar && (
         <aside className="resource-sidebar">
           {!embedded && <div className="resource-sidebar-title">{title}</div>}
           <nav aria-label={interfaceCopy('{{v0}}分类', { v0: title })}>
@@ -91,13 +103,20 @@ export function ResourceExplorer<T extends string>({
           )}
           {actions && <div className="resource-actions">{actions}</div>}
         </WindowToolbar>
-        <section
-          className="resource-content"
-          aria-label={interfaceCopy('{{v0}}内容', { v0: title })}
-        >
-          {children}
-        </section>
-        {footer && <footer className="resource-status">{footer}</footer>}
+        {settings && showNavigation ? (
+          <Tabs
+            className="settings-resource-sections"
+            activeKey={section}
+            onChange={(value) => onChange(value as T)}
+            items={sections.map((item) => ({
+              key: item.value,
+              label: item.label,
+              children: item.value === section ? content : null
+            }))}
+          />
+        ) : (
+          content
+        )}
       </div>
     </div>
   );

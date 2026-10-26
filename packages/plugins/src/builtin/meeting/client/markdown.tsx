@@ -1,7 +1,9 @@
-import type { MeetingLiveDraft, MeetingPoint } from '@keeco/contracts';
+import type { MeetingLiveDraft, MeetingPoint, SessionMeeting } from '@keeco/contracts';
 import { meetingCaptureIssueLabel } from '@keeco/contracts';
 
-export function meetingMarkdown(draft: MeetingLiveDraft): string {
+export function meetingMarkdown(
+  draft: MeetingLiveDraft & Partial<Pick<SessionMeeting, 'revisions' | 'audioSegments'>>
+): string {
   const sections: [string, MeetingPoint[]][] = [
     ['AI 笔记', draft.digest?.notes ?? []],
     ['会议概览', draft.digest?.overview ?? []],
@@ -36,6 +38,31 @@ export function meetingMarkdown(draft: MeetingLiveDraft): string {
     '时间为转写接收时间，不代表精确发言时间；转写内容请结合原始录音核对。',
     ...draft.sources.map(
       (source) => `[${source.position}] ${Math.floor(source.elapsedMs / 1000)}s ${source.text}`
-    )
+    ),
+    ...(draft.audioSegments?.length
+      ? [
+          '\n## 录音索引',
+          '片段时间用于查找附近录音，不代表逐句精确对齐。附件仍受原会话授权约束。',
+          ...draft.audioSegments.map(
+            (segment) =>
+              `- ${segment.startMs / 1000}–${segment.endMs / 1000}s · 附件 ${segment.attachmentId} · 采集 ${segment.captureId}${segment.complete ? '' : ' · 末尾可能缺失'}`
+          )
+        ]
+      : []),
+    ...(draft.revisions?.length
+      ? [
+          '\n## 整理记录',
+          ...draft.revisions.flatMap((entry) => [
+            `\n### 第 ${entry.revision} 版${entry.final ? ' · 最终草案' : ''}`,
+            `${entry.at} · 模型 ${entry.modelId} · 调用 ${entry.callId} · 转写 1–${entry.through} · 采集中断 ${entry.captureIssues.length} 次`,
+            ...Object.entries(entry.digest).flatMap(([section, points]) =>
+              (points ?? []).map(
+                (point) =>
+                  `- ${section}: ${point.text}${'owner' in point ? `（负责人：${point.owner}；期限：${'due' in point ? point.due : '待确认'}）` : ''} [转写 ${point.sources.join(', ')}]`
+              )
+            )
+          ])
+        ]
+      : [])
   ].join('\n');
 }

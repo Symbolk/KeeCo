@@ -1,4 +1,5 @@
-import { localizedText, compatibleTextSchema } from './asset-localization.js';
+import { localizedAssetField } from './asset-localization.js';
+import { assetI18nSchema } from './asset-localization.js';
 import { z } from 'zod';
 import { productSessionIdSchema } from './session.js';
 
@@ -124,20 +125,25 @@ export const surfaceComponentSchema = z.discriminatedUnion('component', [
       .array(
         z.strictObject({
           key: z.string().min(1).max(120),
-          label: compatibleTextSchema(300),
+          i18n: assetI18nSchema.optional(),
+          label: z.string().max(300),
           input: z.enum(['text', 'textarea', 'number', 'select', 'multiselect']),
           options: z
             .array(
               z.union([
                 z.string().max(300),
-                z.strictObject({ value: z.string().max(300), label: compatibleTextSchema(300) })
+                z.strictObject({
+                  value: z.string().max(300),
+                  label: z.string().max(300),
+                  i18n: assetI18nSchema.optional()
+                })
               ])
             )
             .max(32)
             .optional(),
           required: z.boolean().optional(),
-          placeholder: compatibleTextSchema(300).optional(),
-          help: compatibleTextSchema(600).optional(),
+          placeholder: z.string().max(300).optional(),
+          help: z.string().max(600).optional(),
           initialValue: z.unknown().optional()
         })
       )
@@ -172,7 +178,8 @@ export function surfaceFormErrors(
         (typeof value === 'string' && !value.trim()) ||
         (Array.isArray(value) && value.length === 0);
       if (empty) {
-        if (field.required) errors[field.key] = `请填写${localizedText(field.label, language)}`;
+        if (field.required)
+          errors[field.key] = `请填写${localizedAssetField(field, 'label', language)}`;
         continue;
       }
       if (field.input === 'number' && (typeof value !== 'number' || !Number.isFinite(value)))

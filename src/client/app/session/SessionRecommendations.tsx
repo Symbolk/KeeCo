@@ -1,3 +1,4 @@
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
@@ -25,17 +26,18 @@ export function SessionRecommendations({
   sessionId?: string | undefined;
 }) {
   useInterfaceLanguage();
+  const available = useHostFeature('sessionRecommendations');
   const key = JSON.stringify([identityKey, projectId, sessionId]);
   const [result, setResult] = useState<{ key: string; cards: Recommendation[] }>({
     key,
     cards: []
   });
-  const cards = !disabled && result.key === key ? result.cards : [];
+  const cards = available && !disabled && result.key === key ? result.cards : [];
   useEffect(() => {
     let active = true;
     let generation = 0;
     setResult({ key, cards: [] });
-    if (disabled) return;
+    if (disabled || !available) return;
     const refresh = () => {
       const current = ++generation;
       void apiGet<{ recommendations: Recommendation[] }>('/api/v1/session-recommendations', {
@@ -54,7 +56,7 @@ export function SessionRecommendations({
       active = false;
       window.removeEventListener('focus', refresh);
     };
-  }, [disabled, projectId, sessionId, key]);
+  }, [disabled, projectId, sessionId, key, available]);
   if (!cards.length) return null;
   return (
     <div className="session-recommendations" role="group" aria-label={interfaceCopy('为你推荐')}>

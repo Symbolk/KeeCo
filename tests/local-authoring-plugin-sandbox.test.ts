@@ -283,7 +283,8 @@ it.runIf(process.platform === 'darwin')(
         {
           providerId: provider.data.id,
           modelId: 'fixture',
-          name: { en: 'Fixture' },
+          name: 'fixture',
+          i18n: { defaultLocale: 'en-US', translations: { 'en-US': { name: 'Fixture' } } },
           upstreamModelId: 'fixture',
           protocol: 'openai.chat',
           contextLength: 32768,

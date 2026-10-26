@@ -1,3 +1,4 @@
+import { mobileResultTransferSchema } from '@keeco/contracts/mobile-transfer';
 /**
  * keecoTrusted carrier — the ONLY iOS-owned TypeScript in the trusted path.
  *
@@ -42,10 +43,7 @@ import {
   type TrustedEngineHost,
   type TrustedHostTimer
 } from '../../../host/trusted-engine-host.js';
-import {
-  TrustedEngineCoreError,
-  TrustedEntryFailure
-} from '../../../host/trusted-engine-core.js';
+import { TrustedEngineCoreError, TrustedEntryFailure } from '../../../host/trusted-engine-core.js';
 // The SHARED native-bridge dispatcher, imported WHOLE (phase 4C2): every
 // envelope bound, protocol/payload/afterCursor rule, refusal vocabulary and
 // redaction below belongs to it — this carrier adds NO protocol rule of its
@@ -105,12 +103,9 @@ const SANCTIONED_DETAILS: ReadonlySet<string> = new Set([
 
 /** Adopt refusal reasons: fixed per code, never raw host error text. */
 const ADOPT_REASONS: Readonly<Record<string, string>> = {
-  trusted_abi_incompatible:
-    'the trusted bundle does not declare the supported trusted ABI',
-  trusted_bundle_invalid:
-    'the trusted bundle does not provide a conforming engine object',
-  trusted_host_invalid:
-    'the native host did not satisfy the trusted bundle host contract'
+  trusted_abi_incompatible: 'the trusted bundle does not declare the supported trusted ABI',
+  trusted_bundle_invalid: 'the trusted bundle does not provide a conforming engine object',
+  trusted_host_invalid: 'the native host did not satisfy the trusted bundle host contract'
 };
 
 interface CarrierNativeEdges {
@@ -162,10 +157,75 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'session.list',
   'session.create',
   'session.history',
+  'memory.recall.preview',
+  'memory.scopes',
+  'memory.document.get',
+  'memory.document.save',
+  'memory.document.history',
+  'memory.document.forget',
+  'memory.call',
+  'capability.authorizations.list',
+  'capability.mode.set',
+  'capability.settings.batch',
+  'run.approvals',
+  'run.approval.decide',
+  'run.approval.mode.get',
+  'run.approval.mode.set',
+  'decision.list',
+  'decision.answer',
+  'decision.preferences.get',
+  'decision.preferences.set',
+  'decision.account.preferences.get',
+  'decision.account.preferences.set',
+  'attachment.begin',
+  'attachment.append',
+  'attachment.commit',
+  'attachment.cancel',
+  'attachment.metadata',
+  'attachment.read.open',
+  'attachment.read',
+  'attachment.read.close',
+  'speech.models',
+  'speech.open',
+  'speech.send',
+  'speech.poll',
+  'speech.finish',
+  'speech.close',
+  'speech.preference.get',
+  'speech.preference.save',
+  'meeting.get',
+  'meeting.command',
+  'project.list',
+  'project.get',
+  'project.create',
+  'project.sessions',
+  'session.search',
+  'session.draft.create',
+  'session.input.submit',
+  'session.submission.status',
+  'session.control',
+  'session.detail',
+  'session.items',
+  'session.events',
+  'result.read',
+  'result.release',
+  'runtime.ui.snapshot',
+  'runtime.modes',
   'model.settings.get',
   'model.settings.save',
   'model.provider.save',
   'model.model.save',
+  'model.catalog',
+  'model.default.get',
+  'model.default.save',
+  'peer.command',
+  'account.connection.list',
+  'account.connection.authorization.start',
+  'account.connection.authorization.status',
+  'account.connection.authorization.cancel',
+  'account.connection.preview',
+  'account.connection.connect',
+  'account.connection.revoke',
   'agent.catalog'
 ];
 
@@ -180,10 +240,7 @@ function isBridgeContextObject(value: unknown): value is BridgeContextShape {
 
 /** The shared host surface this carrier drives (nothing else is touched —
  *  audit-only members like settlements/sinkFailures are NOT carried). */
-type HostSurface = Pick<
-  TrustedEngineHost,
-  'invoke' | 'suspend' | 'resume' | 'drain' | 'close'
->;
+type HostSurface = Pick<TrustedEngineHost, 'invoke' | 'suspend' | 'resume' | 'drain' | 'close'>;
 
 interface KeeCoCarrier {
   adopt(edges: CarrierNativeEdges): { ok: true } | { ok: false; code: string; reason: string };
@@ -218,7 +275,11 @@ function adopt(
   }
   const bundle = (globalThis as Record<string, unknown>)['keecoTrusted'];
   if (bundle === null || typeof bundle !== 'object') {
-    return { ok: false, code: 'trusted_bundle_invalid', reason: 'the trusted bundle global is absent' };
+    return {
+      ok: false,
+      code: 'trusted_bundle_invalid',
+      reason: 'the trusted bundle global is absent'
+    };
   }
   const timer: TrustedHostTimer = {
     setTimeout: (handler, ms) => edges.setTimeout(handler, ms),
@@ -234,8 +295,7 @@ function adopt(
     native = edges;
     return { ok: true };
   } catch (error) {
-    const code =
-      error instanceof TrustedEngineHostError ? error.code : 'trusted_bundle_invalid';
+    const code = error instanceof TrustedEngineHostError ? error.code : 'trusted_bundle_invalid';
     return {
       ok: false,
       code,
@@ -323,7 +383,11 @@ function invoke(entry: string, payloadJson: string, token: string, deadlineMs: n
       edges.settled(
         token,
         '',
-        failureEnvelopeJson(token, 'trusted_payload_invalid', 'the invocation payload is not valid JSON')
+        failureEnvelopeJson(
+          token,
+          'trusted_payload_invalid',
+          'the invocation payload is not valid JSON'
+        )
       );
       return;
     }
@@ -393,7 +457,10 @@ function dispatchBridgeRequest(
       token,
       '',
       failureEnvelopeJson(
-        token, 'trusted_entry_failed', 'the native monotonic authority is unavailable')
+        token,
+        'trusted_entry_failed',
+        'the native monotonic authority is unavailable'
+      )
     );
     return;
   }
@@ -403,7 +470,10 @@ function dispatchBridgeRequest(
       token,
       '',
       failureEnvelopeJson(
-        token, 'trusted_entry_failed', 'the native monotonic authority is invalid')
+        token,
+        'trusted_entry_failed',
+        'the native monotonic authority is invalid'
+      )
     );
     return;
   }
@@ -421,7 +491,10 @@ function dispatchBridgeRequest(
         token,
         '',
         failureEnvelopeJson(
-          token, 'trusted_payload_invalid', 'the invocation payload is not valid JSON')
+          token,
+          'trusted_payload_invalid',
+          'the invocation payload is not valid JSON'
+        )
       );
       return;
     }
@@ -493,15 +566,28 @@ function dispatchBridgeRequest(
         if (delivered || remaining <= 0) {
           throw new Error('bridge deadline consumed');
         }
-        const settlement = await active.invoke(operation, request.payload, {
-          deadlineMs: Math.ceil(remaining)
-        });
+        const settlement = await active.invoke(
+          operation === 'session.events' ? 'session.events.poll' : operation,
+          request.payload,
+          {
+            deadlineMs: Math.ceil(remaining)
+          }
+        );
         if (
           typeof settlement === 'object' &&
           settlement !== null &&
           (settlement as { ok?: unknown }).ok === true
         ) {
           const result = (settlement as { result?: unknown }).result;
+          const descriptor = mobileResultTransferSchema.safeParse(result);
+          if (descriptor.success && (descriptor.data.sourceCallId !== (settlement as { callId?: unknown }).callId
+              || descriptor.data.sourceEntry !== (operation === 'session.events' ? 'session.events.poll' : operation))) {
+            throw new Error('bridge transfer binding mismatch');
+          }
+          if (descriptor.success && (delivered || dueAt <= clockNow())) {
+            void active.invoke('result.release', { transferId: descriptor.data.transferId, sourceCallId: descriptor.data.sourceCallId }, { deadlineMs: 1000 }).catch(() => undefined);
+            throw new Error('bridge deadline consumed');
+          }
           return result === undefined ? null : result;
         }
         // Any typed settlement refusal (or a thrown shared failure) becomes

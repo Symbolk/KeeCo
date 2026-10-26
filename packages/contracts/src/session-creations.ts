@@ -2,10 +2,11 @@ import type { AuthoringRequirementsView } from './authoring-requirements.js';
 /** Neutral conversation projection. Plugin implementation and domain snapshots
  * stay on the server; this contract grants no execution authority. */
 export interface SessionCreatorCommand {
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
   id: string;
   command: string;
-  name: import('./asset-localization.js').LocalizedText;
-  description: import('./asset-localization.js').LocalizedText;
+  name: string;
+  description: string;
 }
 
 export interface SessionCreationView {
@@ -30,6 +31,7 @@ export interface SessionCreationView {
     key: string;
     kind: 'agent' | 'skill';
     entityId: string;
+    i18n?: import('./asset-localization.js').AssetI18n | undefined;
     name: import('./asset-localization.js').AssetText;
     summary: import('./asset-localization.js').AssetText;
     instruction: string;

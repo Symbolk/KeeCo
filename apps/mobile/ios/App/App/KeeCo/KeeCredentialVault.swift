@@ -69,8 +69,12 @@ public final class KeeCredentialVault {
    * or over-bound plaintext and the typed keychain/crypto failures
    * otherwise — never a fallback, never partial state.
    */
-  public func seal(_ plaintext: String) throws -> String {
+  public func seal(_ plaintext: String) throws -> String { try seal(plaintext, binding: nil) }
+  public func sealAad(_ plaintext: String, aad: String) throws -> String { try seal(plaintext, binding: aad) }
+
+  private func seal(_ plaintext: String, binding: String?) throws -> String {
     try Self.assertPlaintext(plaintext)
+    try Self.assertBinding(binding)
     return try Self.locked {
       let ring = try loadOrEnrollRing()
       guard let newest = ring.keys.last else {
@@ -83,11 +87,12 @@ public final class KeeCredentialVault {
           Data(plaintext.utf8),
           using: newest.key,
           nonce: nonce,
-          authenticating: Self.aad(for: newest.id))
+          authenticating: Self.aad(for: newest.id, binding: binding))
       } catch {
         throw KeeCoHostError(code: .cryptoUnavailable, detail: "gcm seal refused")
       }
       return try Self.encodeEnvelope(
+        envelopeVersion: binding == nil ? 1 : 2,
         keyId: newest.id,
         nonce: nonce.withUnsafeBytes { Data($0) },
         ciphertext: sealed.ciphertext,
@@ -102,9 +107,14 @@ public final class KeeCredentialVault {
    * missing keyring here is `vault_keyring_missing` — never a new
    * enrollment.
    */
-  public func open(_ envelope: String) throws -> String {
-    try Self.locked {
+  public func open(_ envelope: String) throws -> String { try open(envelope, binding: nil) }
+  public func openAad(_ envelope: String, aad: String) throws -> String { try open(envelope, binding: aad) }
+
+  private func open(_ envelope: String, binding: String?) throws -> String {
+    try Self.assertBinding(binding)
+    return try Self.locked {
       let parsed = try Self.parseEnvelope(envelope)
+      guard parsed.version == (binding == nil ? 1 : 2) else { throw KeeCoHostError(code: .vaultEnvelopeUnsupported) }
       let ring = try loadRequiredRing()
       guard let entry = ring.keys.first(where: { $0.id == parsed.keyId }) else {
         throw KeeCoHostError(code: .vaultKeyMissing)
@@ -121,7 +131,7 @@ public final class KeeCredentialVault {
       let clear: Data
       do {
         clear = try AES.GCM.open(
-          box, using: entry.key, authenticating: Self.aad(for: entry.id))
+          box, using: entry.key, authenticating: Self.aad(for: entry.id, binding: binding))
       } catch CryptoKitError.authenticationFailure {
         // Enum-case pattern (no Equatable conformance required — that
         // conformance is only iOS 17.4+, the floor here is iOS 15).
@@ -138,6 +148,22 @@ public final class KeeCredentialVault {
       }
       return text
     }
+  }
+
+  public func activeKeyId() throws -> String {
+    try Self.locked {
+      guard let key = try loadOrEnrollRing().keys.last else { throw KeeCoHostError(code: .vaultKeyringInvalid) }
+      return key.id
+    }
+  }
+
+  public func sealedByActiveKey(_ envelope: String, aad: String) throws -> Bool {
+    _ = try openAad(envelope, aad: aad)
+    return try Self.parseEnvelope(envelope).keyId == activeKeyId()
+  }
+
+  private static func assertBinding(_ binding: String?) throws {
+    if let binding, binding.isEmpty || binding.utf8.count > 16384 { throw KeeCoHostError(code: .vaultEnvelopeInvalid) }
   }
 
   /**
@@ -288,6 +314,7 @@ public final class KeeCredentialVault {
   // MARK: - Envelope codec
 
   private struct ParsedEnvelope {
+    let version: Int
     let keyId: String
     let nonce: Data
     let ciphertext: Data
@@ -295,15 +322,17 @@ public final class KeeCredentialVault {
   }
 
   /** The authenticated metadata: envelope version plus key identifier. */
-  private static func aad(for keyId: String) -> Data {
-    Data("keeco.credential-envelope.v\(version)|\(keyId)".utf8)
+  private static func aad(for keyId: String, binding: String?) -> Data {
+    guard let binding else { return Data("keeco.credential-envelope.v1|\(keyId)".utf8) }
+    return Data("keeco.credential-envelope.v2|\(keyId)|\(binding.utf8.count)|\(binding)".utf8)
   }
 
   private static func encodeEnvelope(
+    envelopeVersion: Int,
     keyId: String, nonce: Data, ciphertext: Data, tag: Data
   ) throws -> String {
     let object: [String: Any] = [
-      "v": version,
+      "v": envelopeVersion,
       "k": keyId,
       "n": nonce.base64EncodedString(),
       "c": ciphertext.base64EncodedString(),
@@ -338,7 +367,7 @@ public final class KeeCredentialVault {
     guard let rawVersion = strictVersion(object["v"]) else {
       throw KeeCoHostError(code: .vaultEnvelopeInvalid, detail: "version not a strict integer")
     }
-    guard rawVersion == version else {
+    guard rawVersion == 1 || rawVersion == 2 else {
       throw KeeCoHostError(code: .vaultEnvelopeUnsupported)
     }
     guard
@@ -350,7 +379,7 @@ public final class KeeCredentialVault {
     else {
       throw KeeCoHostError(code: .vaultEnvelopeInvalid)
     }
-    return ParsedEnvelope(keyId: keyId, nonce: nonce, ciphertext: ciphertext, tag: tag)
+    return ParsedEnvelope(version: rawVersion, keyId: keyId, nonce: nonce, ciphertext: ciphertext, tag: tag)
   }
 
   /**

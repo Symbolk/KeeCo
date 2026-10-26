@@ -5,10 +5,8 @@ import {
   CapabilityPermissions,
   ACCOUNT_CAPABILITY_EXECUTOR,
   permissionScopeSchema,
-  permissionDigest,
-  authorizationCoversDefinition
+  permissionDigest
 } from '@keeco/execution-plane';
-import { enterpriseCapabilityProvided } from './enterprise-resource-provenance.js';
 
 /** User-owned management, independent of the selected enterprise page. */
 export function registerCapabilityPermissionRoutes(
@@ -29,54 +27,24 @@ export function registerCapabilityPermissionRoutes(
   };
   app.get('/api/v1/account/capability-authorizations', async (request) => {
     const actor = source(request);
-    const grants = await permissions.list(actor);
-    const definitions = permissions.definitions();
-    const snapshot = await permissions.contextsFor(
-      actor,
-      definitions.map((d) => d.id)
-    );
-    const identity = snapshot.identity;
-    const capabilities = permissions
-      .definitionsFor(identity.contexts, definitions)
-      .filter((d) => !d.tenantId || identity.contexts.some((c) => c.tenantId === d.tenantId))
-      .map((d) => {
-        const current = snapshot.capabilities.get(d.id)!;
-        return {
-          ...d,
-          enterpriseProvided: enterpriseCapabilityProvided(d, current.contexts),
-          definitionDigest: permissionDigest(d),
-          enabled:
-            current.enabled &&
-            d.registered &&
-            authorizationCoversDefinition(current.authorizationScope, d) &&
-            current.contexts.some(
-              (c) =>
-                c.canRemember &&
-                current.authorizationScope?.contextIds.includes(c.id) &&
-                (d.domain !== '通讯录' || c.kind !== 'personal') &&
-                (!d.tenantId || d.tenantId === c.tenantId)
-            ),
-          canAuthorize:
-            d.registered &&
-            current.contexts.some(
-              (c) =>
-                c.canRemember &&
-                (d.domain !== '通讯录' || c.kind !== 'personal') &&
-                (!d.tenantId || d.tenantId === c.tenantId)
-            ),
-          authorizationContextIds: current.authorizationScope?.contextIds ?? [],
-          settingsRevision: current.settingsRevision,
-          contexts: current.contexts.filter((c) => d.domain !== '通讯录' || c.kind !== 'personal')
-        };
-      });
-    const executors = await permissions.executors(actor);
-    return {
-      accountId: identity.accountId,
-      capabilities,
-      grants,
-      executorNames: Object.fromEntries(executors.map((e) => [e.key, e.name])),
-      executors: [...new Set([...executors.map((e) => e.key), ...grants.map((g) => g.executorKey)])]
-    };
+    return permissions.snapshot(actor);
+  });
+  app.post('/api/v1/account/capability-settings/mode', async (request, reply) => {
+    const input = z
+      .strictObject({
+        capability: z.string().min(1),
+        revision: z.number().int().nonnegative(),
+        definitionDigest: z.string().regex(/^[a-f0-9]{64}$/),
+        mode: z.enum(['ask', 'allow', 'deny'])
+      })
+      .safeParse(request.body);
+    if (!input.success)
+      return reply.code(400).send({ error: { code: 'invalid_capability_setting' } });
+    try {
+      return await permissions.setMode(source(request), input.data, input.data.mode);
+    } catch {
+      return reply.code(409).send({ error: { code: 'capability_setting_conflict' } });
+    }
   });
   app.post('/api/v1/account/capability-settings', async (request, reply) => {
     const input = z

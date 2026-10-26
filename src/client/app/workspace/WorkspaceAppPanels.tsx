@@ -40,8 +40,7 @@ import './WorkspaceAppPanels.css';
 import { QueryMessage, WidgetSections } from './WorkspacePanelPrimitives';
 
 export type FilesSection = 'self' | 'tenant' | 'results';
-export type MarketSection =
-  'explore' | 'plugins' | 'skills' | 'agents' | 'models' | 'workflows' | 'genui';
+export type MarketSection = 'explore' | 'plugins' | 'skills' | 'agents' | 'models' | 'workflows';
 export const filesPanelHref = (section: FilesSection) => `/files?section=${section}`;
 export const marketPanelHref = (section: MarketSection) =>
   section === 'explore' ? '/market?view=explore' : `/market/${section}`;
@@ -152,7 +151,6 @@ const marketSectionNames: Record<MarketSection, string> = {
   get skills() {
     return interfaceCopy('技能');
   },
-  genui: 'GenUI',
   get workflows() {
     return interfaceCopy('工作流');
   },
@@ -273,7 +271,6 @@ export function MarketPanel({
         icon: applicationCatalog.plugins.icon
       },
       { value: 'skills' as const, label: interfaceCopy('技能'), icon: Sparkles },
-      { value: 'genui' as const, label: 'GenUI', icon: Sparkles },
       { value: 'agents' as const, label: interfaceCopy('智能体'), icon: Bot },
       {
         value: 'models' as const,
@@ -300,12 +297,6 @@ export function MarketPanel({
             <div className="market-category-grid">
               {[
                 ...categories,
-                {
-                  value: 'genui' as const,
-                  title: 'GenUI',
-                  description: interfaceCopy('模型生成的交互界面、表单与授权卡片'),
-                  icon: Sparkles
-                },
                 {
                   value: 'models' as const,
                   title: interfaceCopy('模型'),

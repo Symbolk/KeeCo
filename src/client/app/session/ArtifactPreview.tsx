@@ -1,3 +1,4 @@
+import { useSessionApi } from './SessionAccess';
 /**
  * 统一 Session — shows a pinned file revision in the page. Every read goes
  * through the authorized resource-content route; HTML runs only in the
@@ -14,18 +15,15 @@ import {
 } from '../workspace/FileVisualPreview';
 import { OfficeSnapshotPreview } from './OfficeSnapshotPreview';
 import { artifactImageType, artifactKind, type ArtifactKind } from './artifactPayload';
-import {
-  describeSessionResource,
-  readSessionResourceBlob,
-  readSessionResourceText,
-  type SessionResourceDescription
-} from './sessionApi';
+import type { SessionResourceDescription } from './sessionApi';
 
 export function useResourceDescription(
   sessionId: string,
   resourceId: string | undefined,
   versionRef: string | undefined
 ): { description?: SessionResourceDescription; failed: boolean } {
+ const { describeSessionResource } = useSessionApi();
+
   const [state, setState] = useState<{
     key: string;
     description?: SessionResourceDescription;
@@ -56,6 +54,8 @@ function useResourceText(
   resourceId: string,
   versionRef: string
 ): { text?: string; error?: string } {
+ const { readSessionResourceText } = useSessionApi();
+
   const [state, setState] = useState<{ text?: string; error?: string }>({});
   useEffect(() => {
     const controller = new AbortController();
@@ -79,6 +79,8 @@ export function useResourceObjectUrl(
   versionRef: string | undefined,
   mediaType: string | undefined
 ): { url?: string; error?: string } {
+ const { readSessionResourceBlob } = useSessionApi();
+
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
     if (!resourceId || !versionRef || !mediaType) return;
@@ -200,6 +202,8 @@ function PdfPreview({
   name: string;
   sizeBytes: number;
 }) {
+ const { readSessionResourceBlob } = useSessionApi();
+
   const [error, setError] = useState('');
   const loadBlob = useCallback(
     (signal: AbortSignal) =>
@@ -230,6 +234,8 @@ function MediaResourcePreview({
   versionRef: string;
   description: SessionResourceDescription;
 }) {
+ const { readSessionResourceBlob } = useSessionApi();
+
   const [error, setError] = useState('');
   const loadBlob = useCallback(
     (signal: AbortSignal) =>

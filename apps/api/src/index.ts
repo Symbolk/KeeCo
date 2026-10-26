@@ -15,10 +15,13 @@ async function main() {
   const shutdown = () => {
     void host.close().catch(() => {
       process.exitCode = 1;
+    }).finally(() => {
+      if (process.connected) process.disconnect();
     });
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
+  if (process.connected) process.once('disconnect', shutdown);
 }
 main().catch(() => {
   console.error('KeeCo ingress could not start; check configuration and port availability.');

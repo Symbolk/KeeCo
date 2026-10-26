@@ -101,6 +101,8 @@ CREATE TABLE IF NOT EXISTS delegation_inbox_renewals (
 );
 `;
 
+export const DELEGATION_PREPARATION_PG_DDL = "-- Admission dependency belongs to the original inbox; no new task lifecycle.\nALTER TABLE delegation_inbox_orders ADD COLUMN preparation_waiting TEXT\n  CHECK (preparation_waiting IS NULL OR preparation_waiting IN ('materials','tools'));\n";
+
 type Row = QueryResultRow;
 // pg returns BIGINT as string and NULL as null — coerce like the SQLite twin,
 // except lossy: R22 routes every persisted integer through the safe-read
@@ -134,6 +136,7 @@ function toReceipt(row: Row): DelegationInboxReceipt {
 function toOrder(row: Row): DelegationInboxOrderRecord {
   return {
     ...toReceipt(row),
+    preparationWaiting: row['state'] === 'received' ? (row['preparation_waiting'] as 'materials' | 'tools' | null) : null,
     initiatorScope: text(row['initiator_scope']),
     initiatorSeq: num(row['initiator_seq']),
     orderDigest: text(row['order_digest']),
@@ -155,7 +158,7 @@ function toOrder(row: Row): DelegationInboxOrderRecord {
 const ORDER_COLUMNS = `tenant_id, order_key, initiator_scope, initiator_seq, order_digest,
   task_prompt, result_schema, context, authority_ceiling, hard_deadline, budget_reference,
   materials_digest, materials, session_ref, delegation_ref, state, reject_reason, run_id,
-  result_digest, result_retained_until, received_at, updated_at`;
+  result_digest, result_retained_until, received_at, updated_at, preparation_waiting`;
 
 export class PgDelegationInboxStore implements DelegationInboxStore {
   private readonly pool: Pool;
@@ -298,7 +301,7 @@ export class PgDelegationInboxStore implements DelegationInboxStore {
       await client.query(
         `INSERT INTO delegation_inbox_orders
            (${ORDER_COLUMNS})
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
         [
           tenantId,
           identity.orderKey,
@@ -321,7 +324,8 @@ export class PgDelegationInboxStore implements DelegationInboxStore {
           null,
           null,
           now.getTime(),
-          now.getTime()
+          now.getTime(),
+          null
         ]
       );
       return state === 'rejected'
@@ -444,6 +448,10 @@ export class PgDelegationInboxStore implements DelegationInboxStore {
     });
   }
 
+  async recordPreparationWaiting(tenantId: string, orderKey: string, reason: 'materials' | 'tools', now: Date): Promise<void> {
+    await this.pool.query("UPDATE delegation_inbox_orders SET preparation_waiting=$1,updated_at=$2 WHERE tenant_id=$3 AND order_key=$4 AND state='received'", [reason, now.getTime(), tenantId, orderKey]);
+  }
+
   async acceptOrder(
     tenantId: string,
     orderKey: string,
@@ -452,7 +460,7 @@ export class PgDelegationInboxStore implements DelegationInboxStore {
   ): Promise<DelegationInboxOrderRecord | null> {
     return this.withTenantLock(tenantId, async (client) => {
       const result = await client.query(
-        `UPDATE delegation_inbox_orders SET state='accepted', run_id=$1, updated_at=$2
+        `UPDATE delegation_inbox_orders SET state='accepted', preparation_waiting=NULL, run_id=$1, updated_at=$2
          WHERE tenant_id=$3 AND order_key=$4 AND state='received'`,
         [runId, now.getTime(), tenantId, orderKey]
       );

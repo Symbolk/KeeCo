@@ -36,7 +36,9 @@ it('automatically starts the agent without a greeting card or configuration', as
   expect(api.visit).toHaveBeenCalledWith(expect.any(String), false);
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByText('自动更新个人记忆')).toBeNull();
-  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.getByRole('link', { name: '分身设置' }).getAttribute('href')).toBe(
+    '/settings/companion'
+  );
   expect(screen.queryByRole('button')).toBeNull();
   expect(api.read).not.toHaveBeenCalled();
   fireEvent.focus(window);

@@ -1,4 +1,5 @@
-import { compatibleTextSchema } from '@keeco/contracts';
+import { migratePresentation } from '@keeco/contracts';
+
 import {
   admissionStatusOf,
   authorityDigest,
@@ -192,7 +193,8 @@ export class AgentLifecycleService {
     revisionId: string;
     channel: ReleaseChannel;
     audience?: ReleaseAudience;
-    releaseNotes?: import('@keeco/contracts').AssetText;
+    releaseNotes?: string;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
     rolloutConstraints?: readonly string[];
     actor: string;
   }): Promise<{ release: AgentReleaseRecord; replayed: boolean }> {
@@ -221,7 +223,13 @@ export class AgentLifecycleService {
       revisionDigest: revision.revisionDigest,
       channel: input.channel,
       audience,
-      releaseNotes: compatibleTextSchema(8000).parse(input.releaseNotes ?? ''),
+      ...migratePresentation(
+        {
+          releaseNotes: input.releaseNotes ?? '',
+          i18n: input.i18n ?? { defaultLocale: 'zh-CN', translations: {} }
+        },
+        ['releaseNotes']
+      ),
       rolloutConstraints: (input.rolloutConstraints ?? []).map((c) => c.trim()),
       createdBy: input.actor.trim(),
       createdAt: this.now()

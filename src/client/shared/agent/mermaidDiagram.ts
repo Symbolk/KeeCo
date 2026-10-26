@@ -37,8 +37,8 @@ async function loadMermaid(appearance: MessageAppearance) {
       fontSize: `${fontSize}px`,
       primaryColor: read('--tlaic-color-bg-container', dark ? '#171717' : '#ffffff'),
       primaryTextColor: read('--tlaic-color-text-body', dark ? '#ededed' : '#171717'),
-      primaryBorderColor: read('--tlaic-color-primary', '#7c3aed'),
-      lineColor: read('--tlaic-color-primary', '#7c3aed')
+      primaryBorderColor: read('--tlaic-color-primary', '#3264d6'),
+      lineColor: read('--tlaic-color-primary', '#3264d6')
     },
     flowchart: {
       htmlLabels: true,

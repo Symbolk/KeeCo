@@ -151,7 +151,7 @@ export function createUpgradeBridge(upstream: URL): DevUiUpgradeBridge {
     return new Promise((resolve) => resource.once('close', resolve));
   };
   const handle = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    if (closed) {
+    if (closed || socket.destroyed || socket.readableEnded) {
       socket.destroy();
       return;
     }
@@ -171,8 +171,16 @@ export function createUpgradeBridge(upstream: URL): DevUiUpgradeBridge {
     });
     requests.add(proxyRequest);
     proxyRequest.once('close', () => requests.delete(proxyRequest));
+    const cancelHandshake = () => proxyRequest.destroy();
+    // Navigation can end the browser socket before Vite sends its 101.
+    // Upgraded HTTP sockets may remain half-open, so close alone is too late.
+    socket.once('end', cancelHandshake);
+    socket.once('close', cancelHandshake);
+    socket.on('error', cancelHandshake);
     proxyRequest.on('upgrade', (response, proxySocket, proxyHead) => {
-      if (closed) {
+      socket.off('end', cancelHandshake);
+      socket.off('error', cancelHandshake);
+      if (closed || socket.destroyed || socket.readableEnded) {
         proxySocket.destroy();
         socket.destroy();
         return;
@@ -200,7 +208,10 @@ export function createUpgradeBridge(upstream: URL): DevUiUpgradeBridge {
       proxySocket.on('close', () => socket.destroy());
       socket.on('close', () => proxySocket.destroy());
     });
-    proxyRequest.on('response', () => socket.destroy());
+    proxyRequest.on('response', (response) => {
+      response.destroy();
+      socket.destroy();
+    });
     proxyRequest.on('error', () => socket.destroy());
     proxyRequest.end();
   };

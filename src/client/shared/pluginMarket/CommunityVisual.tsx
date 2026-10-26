@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useAssetDisplay } from '../assetLocalization';
+import { usePluginProductDisplay } from './productPresentation';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Plug } from 'lucide-react';
@@ -44,8 +44,7 @@ export function CommunityProductCard({
   ariaLabel
 }: ProductCardProps) {
   useInterfaceLanguage();
-  const displayAsset = useAssetDisplay();
-  const product = displayAsset(document.product);
+  const product = usePluginProductDisplay(document.product);
   const open = onOpen ?? (href ? () => window.location.assign(href) : () => undefined);
   return (
     <CatalogItem
@@ -54,6 +53,7 @@ export function CommunityProductCard({
       ariaLabel={ariaLabel ?? `${product.name} ${sourceLabels[product.distributionSource]}`}
       item={{
         title: product.name,
+        identifier: product.packageKey,
         enterpriseProvided: product.distributionSource === 'enterprise',
         description: product.summary,
         icon: product.icon ? <img src={product.icon} alt="" /> : <Plug size={21} />,

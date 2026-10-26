@@ -6,7 +6,7 @@ export {
   originalFirstStrategy,
   eligibleWorkingSetResults
 } from './working-set.js';
-import { agentContextSettingsSchema } from '@keeco/config';
+import { agentContextSettingsSchema } from '@keeco/config/context-schema';
 import {
   estimateSerializedTextTokens,
   assertHistoryAdoption,

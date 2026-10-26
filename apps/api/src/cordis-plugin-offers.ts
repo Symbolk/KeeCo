@@ -11,7 +11,7 @@ export function cordisPluginOffer(document: CordisPluginDocument) {
     name:
       assetLocalization(document.product).name ??
       assetLocalization({ name: document.product.name }).name ??
-      {},
+      '',
     summary:
       assetLocalization(document.product).summary ??
       assetLocalization({ summary: document.product.summary }).summary ??

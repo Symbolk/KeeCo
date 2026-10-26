@@ -259,7 +259,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
       modelId: 'workflow-main',
       legacyModelIds: [],
       upstreamModelId: 'upstream-main',
-      name: { zh: 'Workflow main' },
+      name: 'Workflow main',
       protocol: 'openai.chat'
     });
     const publicationRevisions = new ModelPublicationRevisionService(

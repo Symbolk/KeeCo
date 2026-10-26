@@ -231,7 +231,7 @@ describePg('published automation through API and independent worker', () => {
         providerId: connection.json().data.id,
         modelId: 'automation-model',
         upstreamModelId: 'fixture',
-        name: { zh: 'Fixture' }
+        name: 'Fixture'
       }
     });
     expect(model.statusCode, model.body).toBe(201);

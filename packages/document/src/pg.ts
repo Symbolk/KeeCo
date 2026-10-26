@@ -1,3 +1,5 @@
+import { pgExecutor, pgTransaction } from '@keeco/storage';
+import { createPgDocumentHandoff } from './handoff-pg.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -293,14 +295,27 @@ const ZERO_REVISION = (documentId: string): DocumentRevision => ({
 
 export class PgDocumentStore implements DocumentStore {
   constructor(private readonly pool: Pool) {}
+  private authorityAccess: ((actor: DocumentActor, id: string, write: boolean) => Promise<void>) | undefined;
+  readonly authorityHandoff = createPgDocumentHandoff({
+    executor: () => pgExecutor(this.pool),
+    coordinate: (actor, id, work) => this.withinTransaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock($1)',[lockKey(actor,id)]);
+      return work();
+    }),
+    bindAccess: check => {
+      if (this.authorityAccess) throw new Error('document_authority_already_bound');
+      this.authorityAccess = check;
+    },
+    checkAccess: (actor,id,write) => this.authorityAccess?.(actor,id,write) ?? Promise.resolve()
+  });
 
   /** Legacy CheckReady: read-only schema probe; missing migrations must fail. */
   async checkReady(): Promise<void> {
-    await this.pool.query(`SELECT
+    await pgExecutor(this.pool).query(`SELECT
       EXISTS(SELECT tenant_id, owner_user_id, document_id, version, content, content_digest, format, source_name FROM document_revisions WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, proposal_id, base_version, proposal_digest, content, metadata, status FROM document_proposals WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, request_key, request_digest, response FROM document_receipts WHERE false)`);
-    await this.pool.query(
+    await pgExecutor(this.pool).query(
       'SELECT tenant_id, owner_user_id, alias_digest, document_id FROM document_identity_bindings WHERE false'
     );
   }
@@ -342,18 +357,7 @@ export class PgDocumentStore implements DocumentStore {
   }
 
   private async withinTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const result = await fn(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    return pgTransaction(this.pool,fn);
   }
 
   async transact(
@@ -366,9 +370,10 @@ export class PgDocumentStore implements DocumentStore {
     if (!validActor(actor) || documentId === '')
       throw new DocumentError('document_invalid', 'document: invalid request');
     if (key === '') {
+      await this.authorityAccess?.(actor, documentId, false);
       // Legacy observe: read-only calls must not take the advisory lock or
       // hold a transaction while the kernel renders.
-      const current = await readRevision(this.pool, actor, documentId, 0).catch(
+      const current = await readRevision(pgExecutor(this.pool), actor, documentId, 0).catch(
         (error: unknown) => {
           if (error instanceof DocumentError && error.code === 'document_not_found') return null;
           throw error;
@@ -386,6 +391,7 @@ export class PgDocumentStore implements DocumentStore {
     }
     return this.withinTransaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock($1)', [lockKey(actor, documentId)]);
+      await this.authorityAccess?.(actor, documentId, true);
       const prior = await client.query<ReceiptRow>(
         `SELECT request_digest, response FROM document_receipts
           WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3 AND request_key = $4`,
@@ -429,7 +435,8 @@ export class PgDocumentStore implements DocumentStore {
   ): Promise<DocumentRevision> {
     if (!validActor(actor) || !validId(documentId) || version < 0)
       throw new DocumentError('document_invalid', 'document: invalid request');
-    return readRevision(this.pool, actor, documentId, version);
+    await this.authorityAccess?.(actor, documentId, false);
+    return readRevision(pgExecutor(this.pool), actor, documentId, version);
   }
 
   async readProposal(
@@ -439,13 +446,15 @@ export class PgDocumentStore implements DocumentStore {
   ): Promise<DocumentProposal> {
     if (!validActor(actor) || !validId(documentId) || !validId(proposalId))
       throw new DocumentError('document_invalid', 'document: invalid request');
-    return readProposalRow(this.pool, actor, documentId, proposalId);
+    await this.authorityAccess?.(actor, documentId, false);
+    return readProposalRow(pgExecutor(this.pool), actor, documentId, proposalId);
   }
 
-  listProposals(actor: DocumentActor, documentId: string): Promise<DocumentProposal[]> {
+  async listProposals(actor: DocumentActor, documentId: string): Promise<DocumentProposal[]> {
     if (!validActor(actor) || !validId(documentId))
       return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
-    return listProposalRows(this.pool, actor, documentId);
+    await this.authorityAccess?.(actor, documentId, false);
+    return listProposalRows(pgExecutor(this.pool), actor, documentId);
   }
 
   async readReceipt(
@@ -455,7 +464,8 @@ export class PgDocumentStore implements DocumentStore {
   ): Promise<DocumentReceipt> {
     if (!validActor(actor) || !validId(documentId) || !validId(key))
       throw new DocumentError('document_invalid', 'document: invalid request');
-    const result = await this.pool.query<ReceiptRow>(
+    await this.authorityAccess?.(actor, documentId, false);
+    const result = await pgExecutor(this.pool).query<ReceiptRow>(
       `SELECT request_digest, response FROM document_receipts
         WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3 AND request_key = $4`,
       [actor.tenantId, actor.userId, documentId, key]
@@ -480,7 +490,8 @@ export class PgDocumentStore implements DocumentStore {
   ): Promise<DocumentRevisionMetadata> {
     if (!validActor(actor) || !validId(documentId) || version < 1)
       throw new DocumentError('document_invalid', 'document: invalid request');
-    const result = await this.pool.query<RevisionMetadataRow>(
+    await this.authorityAccess?.(actor, documentId, false);
+    const result = await pgExecutor(this.pool).query<RevisionMetadataRow>(
       `SELECT version, content_digest, created_at
          FROM document_revisions
         WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3 AND version = $4`,
@@ -511,10 +522,11 @@ export class PgDocumentStore implements DocumentStore {
       )
     )
       throw new DocumentError('document_invalid', 'document: invalid request');
+    for (const id of new Set(references.map(r => r.documentId))) await this.authorityAccess?.(actor,id,false);
     const metadata: DocumentRevisionMetadata[] = [];
     for (let offset = 0; offset < references.length; offset += 256) {
       const batch = references.slice(offset, offset + 256);
-      const result = await this.pool.query<RevisionMetadataRow & { ordinal: string }>(
+      const result = await pgExecutor(this.pool).query<RevisionMetadataRow & { ordinal: string }>(
         `SELECT requested.ordinality AS ordinal, r.version, r.content_digest, r.created_at
          FROM unnest($3::text[], $4::bigint[]) WITH ORDINALITY AS requested(document_id, version, ordinality)
          LEFT JOIN document_revisions r ON r.tenant_id=$1 AND r.owner_user_id=$2
@@ -560,10 +572,11 @@ export class PgDocumentStore implements DocumentStore {
   ): Promise<DocumentRevisionMetadata[]> {
     if (!validActor(actor) || documentIds.some((id) => !validId(id)))
       throw new DocumentError('document_invalid', 'document: invalid request');
+    for (const id of new Set(documentIds)) await this.authorityAccess?.(actor,id,false);
     const metadata: DocumentRevisionMetadata[] = [];
     for (let offset = 0; offset < documentIds.length; offset += 256) {
       const batch = documentIds.slice(offset, offset + 256);
-      const result = await this.pool.query<RevisionMetadataRow & { ordinal: string }>(
+      const result = await pgExecutor(this.pool).query<RevisionMetadataRow & { ordinal: string }>(
         `SELECT requested.ordinality AS ordinal, r.version, r.content_digest, r.created_at
          FROM unnest($3::text[]) WITH ORDINALITY AS requested(document_id, ordinality)
          LEFT JOIN LATERAL (
@@ -613,6 +626,7 @@ export class PgDocumentStore implements DocumentStore {
     validateCommitRequest(documentId, request);
     return this.withinTransaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock($1)', [lockKey(actor, documentId)]);
+      await this.authorityAccess?.(actor, documentId, true);
       const prior = await client.query<ReceiptRow>(
         `SELECT request_digest, response FROM document_receipts
           WHERE tenant_id = $1 AND owner_user_id = $2 AND document_id = $3 AND request_key = $4`,

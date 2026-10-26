@@ -1,3 +1,4 @@
+import { catalogCategories } from '@keeco/shared/catalogPresentation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from '@keeco/components/basic';
 import { Workflow as WorkflowIcon } from 'lucide-react';
@@ -40,8 +41,10 @@ export default function MarketWorkflowDetailPage() {
           {(item) => (
             <MarketDetailLayout
               name={item.name}
+              identifier={item.id}
+              description={item.description?.trim()}
               icon={<WorkflowIcon size={24} />}
-              tags={item.tags}
+              tags={catalogCategories(item).map((tag) => tag.label)}
               onBack={() => navigate('/market/workflows', { replace: true })}
               backLabel={interfaceCopy('返回工作流目录')}
               status={
@@ -69,24 +72,6 @@ export default function MarketWorkflowDetailPage() {
               tabs={{
                 items: [
                   {
-                    key: 'overview',
-                    label: interfaceCopy('介绍'),
-                    children: (
-                      <ResourceDocument
-                        className="market-skill-overview"
-                        markdown={item.description || interfaceCopy('作者尚未提供详细介绍。')}
-                        documentTitle={item.name}
-                      >
-                        <h2>{interfaceCopy('使用方式')}</h2>
-                        <p>
-                          {interfaceCopy(
-                            '打开编排查看节点、输入输出与执行条件，再按任务需要运行。'
-                          )}
-                        </p>
-                      </ResourceDocument>
-                    )
-                  },
-                  {
                     key: 'steps',
                     label: interfaceCopy('流程构成'),
                     children: (
@@ -95,7 +80,7 @@ export default function MarketWorkflowDetailPage() {
                           <ul>
                             {item.graph.kinds.map((node) => (
                               <li key={node.kind}>
-                                {workflowNodeKindTitle(node.kind)} · {node.count}{' '}
+                                {workflowNodeKindTitle(node.kind)} · {node.count}
                                 {interfaceCopy(' 个')}
                               </li>
                             ))}

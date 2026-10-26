@@ -25,7 +25,7 @@
 .message-file-card:hover {
   border-color: color-mix(
     in srgb,
-    var(--app-primary, #7c3aed) 24%,
+    var(--app-primary, #3264d6) 24%,
     var(--app-border-soft, #e3e7ee)
   );
   box-shadow: 0 5px 16px color-mix(in srgb, var(--app-heading, #172033) 5%, transparent);
@@ -54,27 +54,27 @@
 }
 
 .message-file-card-icon.is-presentation {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-card-icon.is-markdown {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-card-icon.is-document {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-card-icon.is-pdf {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-card-icon.is-spreadsheet {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 

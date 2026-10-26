@@ -241,9 +241,26 @@ try {
     .catch(() => undefined);
   await page.getByRole('button', { name: '语音与会议', exact: true }).click();
   await page.getByRole('menuitem', { name: '会议模式', exact: true }).click();
-  const select = page.getByRole('combobox', { name: '转写模型', exact: true });
-  await page.getByRole('button', { name: '刷新转写模型', exact: true }).click();
-  await select.selectOption(model.id);
+  const settingsButton = page.getByRole('button', { name: '会议设置', exact: true });
+  await settingsButton.click();
+  const settings = page.getByRole('dialog', { name: '会议设置', exact: true });
+  const select = settings.getByRole('combobox', { name: '转写模型', exact: true });
+  await select.click();
+  const popup = page.locator('.ant-select-dropdown:visible');
+  await popup.getByRole('button', { name: '刷新转写模型', exact: true }).click();
+  await popup.getByText('实时转写验收模型', { exact: true }).click();
+  if (await popup.isVisible()) {
+    await select.focus();
+    await page.keyboard.press('Escape');
+  }
+  await popup.waitFor({ state: 'hidden' });
+  assert.equal(
+    await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
+    '实时转写验收模型'
+  );
+  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('保留的聊天草稿');
   await page.getByRole('button', { name: '开始会议录音', exact: true }).click();
@@ -252,7 +269,11 @@ try {
     .first()
     .waitFor({ timeout: 20000 });
   assert.equal(selectedModel, 'paraformer-realtime-v2');
+  await settingsButton.click();
   assert.equal(await select.isDisabled(), true);
+  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
   assert.equal(await input.inputValue(), '保留的聊天草稿');
   const before = bytes;
   await page.getByRole('button', { name: '关闭标签页：会议记录', exact: true }).click();
@@ -274,9 +295,26 @@ try {
   assert.ok(record.sources.some((s) => s.text === '最后一句已经保存。'));
   assert.equal(record.audioIds.length, 1);
   await page.reload();
+  await settingsButton.click();
   await select.waitFor();
-  assert.equal(await select.inputValue(), model.id);
-  await select.selectOption('');
+  assert.equal(
+    await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
+    '实时转写验收模型'
+  );
+  await select.click();
+  await popup.getByText('个人语音配置', { exact: true }).click();
+  if (await popup.isVisible()) {
+    await select.focus();
+    await page.keyboard.press('Escape');
+  }
+  await popup.waitFor({ state: 'hidden' });
+  assert.equal(
+    await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
+    '个人语音配置'
+  );
+  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
   assert.deepEqual(
     (await host.app.inject({ url: '/api/self/v1/asr-preference', headers })).json(),
     preference

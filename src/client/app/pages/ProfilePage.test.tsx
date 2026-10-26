@@ -721,7 +721,7 @@ describe('ProfilePage', () => {
   it('shows the local enterprise directory without requesting remote profile or billing', () => {
     connectionMock.mockReturnValue({ data: { mode: 'local', connections: [] } });
     renderProfile();
-    expect(screen.getByRole('heading', { name: '我的账号' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '账号与企业资源' })).toBeTruthy();
     expect(sharedMock.useSelfProfile).not.toHaveBeenCalled();
     expect(sharedMock.useSelfUsage).not.toHaveBeenCalled();
     expect(sharedMock.useAccountQuotas).not.toHaveBeenCalled();
@@ -864,6 +864,42 @@ describe('ProfilePage', () => {
     fireEvent.click(copyButton);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(3));
     expect(writeText).toHaveBeenCalledWith('sk-new-coding-key');
+  });
+
+  it('distinguishes an API key read error from an empty list and supports retry', () => {
+    const refetch = vi.fn();
+    sharedMock.useGatewayAPIKeys.mockReturnValue({
+      data: [],
+      isLoading: false,
+      error: new Error('offline'),
+      refetch
+    });
+    renderProfile('/profile/api-keys');
+    expect(screen.getByText('API Key 加载失败')).toBeTruthy();
+    expect(screen.queryByText('暂无 API Key')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('retains an API key draft after failed creation and retries once', async () => {
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('创建暂不可用'))
+      .mockResolvedValue({ id: 'key-retry', token: 'isolated-test-token' });
+    sharedMock.useCreateGatewayAPIKey.mockReturnValue({ mutateAsync: create, isPending: false });
+    renderProfile('/profile/api-keys');
+    fireEvent.click(screen.getByRole('button', { name: /新建 API Key/ }));
+    const dialog = await findModalDialog('新建 API Key');
+    const input = within(dialog).getByRole('textbox', { name: '名称' });
+    fireEvent.change(input, { target: { value: 'Retry key' } });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /接入 Coding 工具/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
+    await within(dialog).findByText('创建暂不可用');
+    expect(input).toHaveProperty('value', 'Retry key');
+    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
+    await screen.findByText('API Key 已创建', { selector: '.ant-alert-title' });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenLastCalledWith({ name: 'Retry key', purpose: 'coding_agent' });
   });
 
   it('keeps failed API key deletion open for retry and cancellation never deletes', async () => {

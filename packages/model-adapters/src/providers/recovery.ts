@@ -66,7 +66,7 @@ async function waitBeforeRetry(attempt: number, signal?: AbortSignal): Promise<v
 /**
  * Retry provider failures inside one durable dispatch. Every attempt sends the
  * original transcript/instructions/tools unchanged. No continuation prompts,
- * shortening or application-selected retry ceiling. Cancellation stops both
+ * shortening. Three attempts bound transient outages and accumulated cost. Cancellation stops both
  * generation and backoff; permanent configuration/auth/refusal failures surface.
  * Incomplete tool fragments never execute. Text previews are reset on failure;
  * only the successful generation becomes the answer, with all usage accounted.
@@ -106,7 +106,7 @@ export async function generateWithEmptyCompletionRetry(
     } catch (error) {
       if (!isProviderHttpError(error)) throw error;
       const usage = addUsage(carriedUsage, error.usage);
-      if (!recoverable(error) || request.signal?.aborted)
+      if (!recoverable(error) || request.signal?.aborted || attempt >= 2)
         throw providerError(error.code, error.status, error.message, usage);
       carriedUsage = usage;
       if (previewed) request.onDelta?.({ reset: true });

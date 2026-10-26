@@ -1,6 +1,9 @@
 import type { AssetText } from '@keeco/contracts';
+import type { AsrProviderKey } from './asrSettings';
 import { apiBaseUrl, apiQuery, apiUpdate } from './client';
 import { getActiveTenantScope } from './tenantScope';
+import { readNativeBridgeCarrier } from '@keeco/contracts/mobile-native-bridge';
+import { MobileNativeSpeechClient } from './mobileNativeSpeech';
 
 const asrStreamProtocol = 'tlaic.asr-stream.v1';
 
@@ -17,6 +20,7 @@ export type ASRStreamEvent =
  */
 export class ASRStreamClient {
   private socket?: WebSocket;
+  private native?: MobileNativeSpeechClient;
   private onEvent: (event: ASRStreamEvent) => void;
   private stopped = false;
   private ended = false;
@@ -32,6 +36,11 @@ export class ASRStreamClient {
 
   /** 建立连接并等待服务端 ready，失败时抛出 Error（message 为中文提示）。 */
   open(): Promise<void> {
+    const carrier = readNativeBridgeCarrier(globalThis);
+    if (carrier) {
+      this.native ??= new MobileNativeSpeechClient(carrier, this.onEvent, this.modelId);
+      return this.native.open();
+    }
     if (this.socket) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -88,6 +97,10 @@ export class ASRStreamClient {
 
   /** 发送一帧 PCM16LE 音频；连接未就绪时静默丢弃。 */
   sendAudio(frame: Int16Array | ArrayBuffer): void {
+    if (this.native) {
+      this.native.sendAudio(frame);
+      return;
+    }
     const socket = this.socket;
     if (socket?.readyState !== WebSocket.OPEN) return;
     const buffer = frame instanceof ArrayBuffer ? frame : new Int16Array(frame).buffer;
@@ -97,6 +110,10 @@ export class ASRStreamClient {
 
   /** 通知服务端音频结束；服务端可继续下发 final/ended。 */
   stop(): void {
+    if (this.native) {
+      this.native.stop();
+      return;
+    }
     const socket = this.socket;
     this.stopped = true;
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'stop' }));
@@ -104,6 +121,10 @@ export class ASRStreamClient {
 
   /** 立即关闭连接，丢弃后续事件。 */
   close(): void {
+    if (this.native) {
+      this.native.close();
+      return;
+    }
     this.cancelOpen?.();
     this.cancelOpen = undefined;
     this.stopped = true;
@@ -131,6 +152,8 @@ export type AsrConfigValue = string | AsrSecretMask;
 
 /** 用户级流式识别配置；providerConfig 中非敏感字段为明文，敏感字段为脱敏对象 */
 export interface AsrPreference {
+  availableProviders?: AsrProviderKey[];
+  availableModes?: AsrPreferenceMode[];
   mode: AsrPreferenceMode;
   provider?: string;
   providerConfig?: Record<string, AsrConfigValue>;

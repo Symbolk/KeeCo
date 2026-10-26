@@ -30,8 +30,6 @@ export async function openLocalDataPluginHost(options: {
   onService?(service: StandardPluginService): void;
 }) {
   const store = await SqliteStandardPluginStore.open(options.database);
-  let service: StandardPluginService;
-  let artifacts: ArtifactService;
   const owner = await TrustedServiceOwner.open(options.database, {
     publisher: options.publisher,
     authorizeRun: options.authorizeRun,
@@ -50,8 +48,8 @@ export async function openLocalDataPluginHost(options: {
       return Buffer.concat(chunks);
     }
   });
-  artifacts = options.artifacts(trustedServiceArtifactRetainer(options.database));
-  service = new StandardPluginService(store, {
+  const artifacts = options.artifacts(trustedServiceArtifactRetainer(options.database));
+  const service = new StandardPluginService(store, {
     artifacts,
     authority: options.authority,
     owners: { ...options.owners, 'trusted-service': owner }

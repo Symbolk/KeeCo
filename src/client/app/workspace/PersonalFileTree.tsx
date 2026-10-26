@@ -13,6 +13,7 @@ import { useFileBrowserNavigation, useFileOpen, fileEntryKey } from './FileOpenC
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { downloadFileEntry } from './FileDownloadButton';
 import type { FileSystemAction } from './FileSystemExplorer';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 import { EditorDraftScope } from '../../shared/agent/editorDraftStorage';
 
 type Entry = ExplorerEntry & { file: FileEntry };
@@ -24,6 +25,7 @@ const treeEntry = (file: FileEntry): Entry => ({
 });
 export function PersonalFileTree() {
   useInterfaceLanguage();
+  const readOnly = useFileReadOnlyPresentation();
   const scope = useContext(EditorDraftScope);
   const [params, setParams] = useSearchParams();
   const folderId = params.get('folderId') ?? '';
@@ -33,6 +35,7 @@ export function PersonalFileTree() {
   const [revision, setRevision] = useState(0);
   const [reveal, setReveal] = useState<Entry[]>([]);
   const [ready, setReady] = useState(false);
+  const canEdit = ready && !readOnly;
   const [dialog, setDialog] = useState<{
     action: FileSystemAction;
     entry?: Entry;
@@ -90,6 +93,7 @@ export function PersonalFileTree() {
     entry?: Entry,
     parentId: string | null = folderId || null
   ) {
+    if (readOnly) return;
     setError('');
     setName(
       action === 'rename'
@@ -106,7 +110,7 @@ export function PersonalFileTree() {
     parentId?: string | null,
     value?: string
   ) {
-    if (working.current) return false;
+    if (readOnly || working.current) return false;
     working.current = true;
     setBusy(true);
     setError('');
@@ -134,7 +138,7 @@ export function PersonalFileTree() {
             }
           ]
         : []),
-      ...(ready
+      ...(canEdit
         ? [
             {
               key: 'new-folder',
@@ -236,10 +240,10 @@ export function PersonalFileTree() {
           setParams(next);
         }}
         menu={menu}
-        onRename={ready ? (entry) => ask('rename', entry) : undefined}
-        onDelete={ready ? (entry) => ask('delete', entry) : undefined}
+        onRename={canEdit ? (entry) => ask('rename', entry) : undefined}
+        onDelete={canEdit ? (entry) => ask('delete', entry) : undefined}
         onClipboard={
-          ready
+          canEdit
             ? (action, entry, parent) => {
                 if ((action === 'copy' || action === 'cut') && entry)
                   setClipboard({ entry, cut: action === 'cut' });
@@ -258,14 +262,14 @@ export function PersonalFileTree() {
             : undefined
         }
         onMove={
-          ready
+          canEdit
             ? async (entry, parent) => {
                 await run('move', entry, parent?.file.id ?? null);
               }
             : undefined
         }
         toolbar={
-          ready && (
+          canEdit && (
             <>
               <IconButton
                 label={interfaceCopy('新建文本文件')}
@@ -287,7 +291,7 @@ export function PersonalFileTree() {
         </p>
       )}
       <Modal
-        open={Boolean(dialog)}
+        open={!readOnly && Boolean(dialog)}
         overlaySize="compact"
         title={
           dialog?.action === 'delete'

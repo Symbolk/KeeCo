@@ -22,7 +22,7 @@ export function credentialAudienceFor(path: string): 'use' | 'management' {
   if (/(?:\/available|\/invoke|\/call|\/execute|\/runs|\/hub)(?:\/|$)/.test(path)) return 'use';
   return path.startsWith('/api/center/v1/') ||
     path.startsWith('/prometheus/') ||
-    /^\/api\/v1\/(?:agents\/runtime-package-draft|workflows\/authorization-mode|mcp\/(?:approvals|input-requests|endpoint-addresses)|imports\/ecosystem)(?:\/|$)/.test(
+    /^\/api\/v1\/(?:workflows\/authorization-mode|mcp\/(?:approvals|input-requests|endpoint-addresses)|imports\/ecosystem)(?:\/|$)/.test(
       path
     ) ||
     /^\/api\/v1\/interactions\/(?:ops|enterprise-attach-endpoints|enterprise-devices|computer-use)(?:\/|$)/.test(

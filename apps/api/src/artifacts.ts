@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ArtifactError, type ArtifactRecord, type ArtifactService } from '@keeco/artifacts';
 import { REPORT_MEDIA_TYPE } from '@keeco/plugins/builtin/research';
@@ -152,21 +153,70 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
       const record = await service.get(who.tenantId, artifactId);
       if (record.mediaType === REPORT_MEDIA_TYPE && record.createdBy !== who.userId)
         throw new ArtifactError('artifact_not_found', 'Artifact not found');
-      const { stream } = await service.open(who.tenantId, artifactId);
-      reply.hijack();
-      reply.raw.writeHead(200, {
-        'content-type': record.mediaType,
-        'content-length': record.sizeBytes,
-        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(record.name)}`,
-        'x-content-sha256': record.digest ?? ''
+      const abort = new AbortController();
+      const { reader } = await service.openReader(who.tenantId, artifactId, {
+        signal: abort.signal
       });
-      for await (const chunk of stream) {
-        if (!reply.raw.write(chunk)) {
-          await new Promise((resolveDrain) => reply.raw.once('drain', resolveDrain));
+      const etag = `"${record.digest}"`;
+      let start = 0,
+        end = record.sizeBytes - 1,
+        partial = false;
+      const range = request.headers.range;
+      if (range && (!request.headers['if-range'] || request.headers['if-range'] === etag)) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (match && (match[1] || match[2])) {
+          if (match[1]) {
+            start = Number(match[1]);
+            end = match[2] ? Math.min(Number(match[2]), end) : end;
+          } else start = Math.max(0, record.sizeBytes - Number(match[2]));
+          partial =
+            Number.isSafeInteger(start) &&
+            Number.isSafeInteger(end) &&
+            start >= 0 &&
+            start <= end &&
+            start < record.sizeBytes;
+        }
+        if (!partial) {
+          await reader.close();
+          return reply.code(416).header('content-range', `bytes */${record.sizeBytes}`).send();
         }
       }
-      reply.raw.end();
-      return reply;
+      reply
+        .header('accept-ranges', 'bytes')
+        .header('etag', etag)
+        .header('cache-control', 'private, no-store')
+        .header('content-type', record.mediaType)
+        .header('content-length', Math.max(0, end - start + 1))
+        .header(
+          'content-disposition',
+          `attachment; filename*=UTF-8''${encodeURIComponent(record.name)}`
+        )
+        .header('x-content-sha256', record.digest ?? '');
+      if (partial)
+        reply.code(206).header('content-range', `bytes ${start}-${end}/${record.sizeBytes}`);
+      const close = () => abort.abort();
+      reply.raw.once('close', close);
+      async function* selected() {
+        let offset = 0;
+        try {
+          while (offset <= end) {
+            const next = await reader.next();
+            if (next.done) break;
+            const bytes = next.value,
+              position = offset;
+            offset += bytes.length;
+            if (offset > start)
+              yield bytes.subarray(
+                Math.max(0, start - position),
+                Math.min(bytes.length, end - position + 1)
+              );
+          }
+        } finally {
+          reply.raw.off('close', close);
+          await reader.close();
+        }
+      }
+      return reply.send(Readable.from(selected()));
     } catch (error) {
       if (sendArtifactError(error, request, reply)) return reply;
       throw error;

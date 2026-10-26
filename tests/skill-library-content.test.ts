@@ -1,3 +1,4 @@
+import { localizedAsset, localizedAssetTags } from '@keeco/contracts';
 import { describe, expect, it } from 'vitest';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import {
@@ -14,6 +15,17 @@ describe('extended skill library', () => {
       expect(definition.instruction.startsWith('# ')).toBe(true);
       expect(definition.description.length).toBeGreaterThan(10);
       expect(definition.name.length).toBeGreaterThan(2);
+      expect(definition.description.length).toBeLessThan(80);
+      for (const locale of ['zh-CN', 'en-US']) {
+        const display = localizedAsset(definition, locale);
+        expect(display.name).not.toBe(definition.key);
+        expect(display.description.length).toBeGreaterThan(10);
+        const tags = localizedAssetTags(definition, locale);
+        expect(tags.length).toBeGreaterThan(0);
+        expect(tags.length).toBeLessThanOrEqual(2);
+        expect(tags.map((tag) => tag.label)).not.toContain('execute');
+        if (locale === 'en-US') expect(display.description).not.toMatch(/[\u4e00-\u9fff]/);
+      }
       // The manifest's own entry cap (64 KiB) and secret heuristic must hold
       // for every shipped document.
       expect(new TextEncoder().encode(definition.instruction).byteLength).toBeLessThan(64 * 1024);

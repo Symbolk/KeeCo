@@ -79,6 +79,8 @@ import { fenceSessionAuthority } from './delegation-authority-fence.js';
  *  execution port twin). It must be idempotent on orderKey — same key ⇒ same
  *  run — and must surface admission refusals instead of queueing them. */
 export interface RemoteDelegationExecutionPort {
+  /** Wake only after the original inbox attached the admitted Run. */
+  onAccepted?(runId: string): void;
   /** Submit (or idempotently re-submit) the target-side Run. `unavailable`
    *  covers a ledger/admission that cannot answer — the facade durably
    *  rejects with execution_unavailable rather than guessing. */
@@ -108,6 +110,7 @@ export interface RemoteDelegationExecutionPort {
   }): Promise<
     | { outcome: 'submitted'; runId: string }
     | { outcome: 'unavailable' }
+    | { outcome: 'waiting'; reason: 'materials' | 'tools' }
     | {
         outcome: 'refused';
         reason:
@@ -196,7 +199,14 @@ export interface RemoteDelegationOptions {
 export interface RemoteRecoveryOutcome {
   readonly orderKey: string;
   readonly outcome:
-    'submitted' | 'rejected' | 'barred' | 'live' | 'settled' | 'unverifiable' | 'expired';
+    | 'submitted'
+    | 'rejected'
+    | 'barred'
+    | 'live'
+    | 'settled'
+    | 'unverifiable'
+    | 'expired'
+    | 'waiting';
 }
 
 const DEFAULT_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -264,8 +274,17 @@ export class RemoteDelegationService {
   }
 
   /** Cancel intake — barrier first, facts second (R17/R05). */
-  async receiveCancel(tenantId: string, orderKey: string): Promise<ReceiveCancelOutcome> {
-    const outcome = await this.options.inbox.receiveCancel(tenantId, orderKey, this.now());
+  async receiveCancel(
+    tenantId: string,
+    orderKey: string,
+    captureUnknown = false
+  ): Promise<ReceiveCancelOutcome> {
+    const outcome = await this.options.inbox.receiveCancel(
+      tenantId,
+      orderKey,
+      this.now(),
+      captureUnknown
+    );
     if (outcome.outcome === 'canceling' && outcome.receipt.runId) {
       // The run may have gone terminal between the row read and now; the
       // port reports the truth and convergence follows in recover().
@@ -347,7 +366,9 @@ export class RemoteDelegationService {
               ? 'submitted'
               : admitted.kind === 'rejected'
                 ? 'rejected'
-                : 'barred'
+                : 'receipt' in admitted && admitted.receipt.state === 'received'
+                  ? 'waiting'
+                  : 'barred'
         });
         continue;
       }
@@ -601,6 +622,11 @@ export class RemoteDelegationService {
       sessionRef: order.sessionRef,
       delegationRef: order.delegationRef
     });
+    if (submitted.outcome === 'waiting') {
+      await this.options.inbox.recordPreparationWaiting?.(tenantId, orderKey, submitted.reason, this.now());
+      const current = await this.options.inbox.getReceipt(tenantId, orderKey);
+      return { kind: 'receipt', receipt: current ?? this.receiptOf(order) };
+    }
     if (submitted.outcome === 'unavailable') {
       const rejected = await this.options.inbox.rejectOrder(
         tenantId,
@@ -644,6 +670,11 @@ export class RemoteDelegationService {
       return receipt
         ? { kind: 'receipt', receipt }
         : { kind: 'rejected', receipt: this.receiptOf(order) };
+    }
+    try {
+      this.options.execution.onAccepted?.(submitted.runId);
+    } catch {
+      /* The original runtime claim loop can still recover the persisted run. */
     }
     return { kind: 'created', receipt: this.receiptOf(accepted) };
   }

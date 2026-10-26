@@ -9,7 +9,7 @@ export function searchToolCatalog(
   if (input.names) {
     const allowed = new Set(tools.map((tool) => tool.id));
     if (input.names.some((name) => !allowed.has(name)))
-      throw new Error('Only tools approved for this run can be discovered.');
+      throw new Error('Only tools currently available for this run can be discovered.');
     return { toolDiscovery: 'search-v1', loadedTools: [...new Set(input.names)], hasMore: false };
   }
   const terms = [...new Set((input.query ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];

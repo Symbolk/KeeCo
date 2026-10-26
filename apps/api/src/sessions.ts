@@ -74,11 +74,16 @@ export interface SessionAuthorityCeilingProvider {
 }
 
 export interface SessionRouteOptions {
+  /** Trusted transport evidence; never sourced from an HTTP header or body. */
+  requestEvidence?: (request: FastifyRequest) => {
+    peerAccess?: import('@keeco/session').SessionPeerBinding;
+    accountAuthentication?: import('@keeco/identity').ResourceAuthentication;
+  };
   nativeSources?: Pick<
     import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
     'sources' | 'history'
   >;
-  personalCompanion?: import('@keeco/plugins/builtin/sessions').PgPersonalCompanion;
+  personalCompanion?: import('@keeco/plugins/builtin/sessions').PersonalCompanionRepository;
   projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
@@ -140,6 +145,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         id: principal.userId,
         authorityCeiling: {
           ...resolved.facts,
+          ...options.requestEvidence?.(request),
           ...(request.sessionPrincipal?.accountAuthentication
             ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
             : {})
@@ -152,6 +158,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       authorityCeiling: {
         tenantId: principal.tenantId,
         workspaceId,
+        ...options.requestEvidence?.(request),
         ...(request.sessionPrincipal?.accountAuthentication
           ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
           : {})
@@ -578,6 +585,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const subjects = request.resourceActors ?? [{ tenantId: tenantOf(actor), userId: actor.id }];
     const page = await store.listSessions({ tenantId: tenantOf(actor), workspaceId }, actor.id, {
       subjects,
+      ...(query['runningOnly'] === 'true' ? { runningOnly: true } : {}),
       ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
@@ -604,8 +612,10 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       'session',
       page.sessions.map((s) => s.id)
     );
+    const liveRuns = query['runningOnly'] === 'true' ? Object.fromEntries(await Promise.all(page.sessions.map(async session => [session.id, await admission.liveRootRun({ tenantId: session.tenantId }, session.id)]))) : {};
     return reply.send({
       sessions: page.sessions.map((session) => ({
+        ...(query['runningOnly'] === 'true' ? { liveRun: liveRuns[session.id] ?? null } : {}),
         personalCompanion: companion?.sessionId === session.id,
         ...(nativeSources?.[session.id] ? { externalAgent: nativeSources[session.id] } : {}),
         id: session.id,
@@ -628,6 +638,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const scope = { tenantId: tenantOf(actor) };
     const probed = await readRole(scope, actor, sessionId);
     if (!('ok' in probed)) return sendError(request, reply, probed);
+    // Facts read below must never claim coverage of events committed after
+    // those reads. A later settlement will keep the client snapshot behind.
+    const eventHead = await store.eventHead(scope, sessionId);
     const session = (await store.getSession(scope, sessionId))!;
     const query = request.query as Record<string, string | undefined>;
     const position = readingPositionOf(
@@ -739,7 +752,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         blockedReason: input.blockedReason,
         createdAt: input.createdAt.toISOString()
       })),
-      eventHead: await store.eventHead(scope, sessionId)
+      eventHead
     });
   });
 

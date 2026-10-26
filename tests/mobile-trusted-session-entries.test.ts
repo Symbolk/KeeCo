@@ -285,7 +285,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           modelId: 'gpt-test-1',
           displayName: 'GPT Test'
         });
-        expect(model['model']).toMatchObject({ modelId: 'gpt-test-1', name: { zh: 'GPT Test' } });
+        expect(model['model']).toMatchObject({ modelId: 'gpt-test-1', name: 'GPT Test' });
 
         // no-dead-defaults is REAL: a model that does not resolve is refused.
         const dead = (await raw(first.host, 'model.settings.save', {
@@ -299,7 +299,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         });
         expect(saved['defaultModelId']).toBe('gpt-test-1');
         // The display name is DERIVED by the service from the resolved model.
-        expect(saved['defaultModelName']).toEqual({ zh: 'GPT Test' });
+        expect(saved['defaultModelName']).toEqual('GPT Test');
 
         // api keys never enter the preference: typed refusal, nothing changed.
         const refused = (await raw(first.host, 'model.settings.save', {
@@ -328,7 +328,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(String(again['accountId'])).toBe(accountId);
         const settings = await ok(second.host, 'model.settings.get', null);
         expect(settings['defaultModelId']).toBe('gpt-test-1');
-        expect(settings['defaultModelName']).toEqual({ zh: 'GPT Test' });
+        expect(settings['defaultModelName']).toEqual('GPT Test');
         const providers = settings['providers'] as Record<string, unknown>[];
         expect(providers).toHaveLength(1);
         expect(providers[0]).toMatchObject({ credentialStatus: 'ok' });
@@ -361,6 +361,80 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(String(page['nextCursor'])).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
         // No duplicates on the page.
         expect(new Set(sessions.map((session) => session['sessionId'])).size).toBe(50);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it('projects persist with owner-issued IDs and reject unowned reads and forged principals', async () => {
+    await withFile(async (path) => {
+      let engine = await freshHost(path, Date.now());
+      try {
+        expect(await ok(engine.host, 'project.list', null)).toMatchObject({ status: 401 });
+        await ok(engine.host, 'account.bootstrap', null);
+        const input = { name: '手机项目', commandKey: 'navigation-project' };
+        const created = await ok(engine.host, 'project.create', input);
+        const project = created['project'] as Record<string, unknown>;
+        expect(isEntityId(project['id'])).toBe(true);
+        expect(await ok(engine.host, 'project.create', input)).toEqual(created);
+        expect(await ok(engine.host, 'project.sessions', { projectId: project['id'] })).toEqual({
+          sessions: []
+        });
+        expect(
+          await ok(engine.host, 'project.get', {
+            projectId: '0192abba-0000-7000-8000-000000000099'
+          })
+        ).toMatchObject({ ok: false, status: 404 });
+        const forged = (await raw(engine.host, 'project.create', {
+          ...input,
+          accountId: 'someone-else'
+        })) as Settlement;
+        expect(forged.failure?.code).toBe('trusted_payload_invalid');
+        await engine.close();
+        engine = await freshHost(path, Date.now());
+        await ok(engine.host, 'account.bootstrap', null);
+        const listed = await ok(engine.host, 'project.list', null);
+        expect(listed).toMatchObject({ localFoldersAvailable: false, projects: [project] });
+        expect(await ok(engine.host, 'project.get', { projectId: project['id'] })).toEqual(created);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it('title search paginates authorized conversations and rejects malformed requests', async () => {
+    await withFile(async (path) => {
+      const engine = await freshHost(path, Date.now());
+      try {
+        expect(await ok(engine.host, 'session.search', { query: '' })).toMatchObject({
+          status: 401
+        });
+        await ok(engine.host, 'account.bootstrap', null);
+        for (const title of ['导航 A', '导航 B', '无关'])
+          await ok(engine.host, 'session.create', { title });
+        const first = await ok(engine.host, 'session.search', { query: '导航', limit: 1 });
+        const second = await ok(engine.host, 'session.search', {
+          query: '导航',
+          offset: 1,
+          limit: 1
+        });
+        expect(first['hasMore']).toBe(true);
+        expect(second['hasMore']).toBe(false);
+        const items = [
+          ...(first['items'] as Record<string, unknown>[]),
+          ...(second['items'] as Record<string, unknown>[])
+        ];
+        expect(new Set(items.map((item) => item['id'])).size).toBe(2);
+        expect(items.map((item) => item['title']).sort()).toEqual(['导航 A', '导航 B']);
+        expect(
+          items.every((item) => item['matchedField'] === 'title' && item['category'] === 'sessions')
+        ).toBe(true);
+        const malformed = (await raw(engine.host, 'session.search', {
+          query: '导航',
+          offset: -1
+        })) as Settlement;
+        expect(malformed.failure?.code).toBe('trusted_payload_invalid');
       } finally {
         await engine.close();
       }

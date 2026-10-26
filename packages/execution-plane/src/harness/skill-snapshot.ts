@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@keeco/contracts/sha256';
 import type { SkillActivationSnapshot } from '@keeco/contracts';
 
 /** Anonymous legacy strings cannot prove which pinned revision was loaded. */
@@ -16,7 +16,7 @@ export function snapshotLoadedSkills(
     return [
       {
         ...pin,
-        digest: createHash('sha256').update(document.text).digest('hex'),
+        digest: sha256Hex(document.text),
         characters: document.text.length,
         placement: document.sourceTrust === 'hub' ? 'reference' : 'instructions',
         stage: 'registered'

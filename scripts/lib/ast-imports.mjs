@@ -313,6 +313,7 @@ export async function readWorkspaceMap(root) {
         map.set(manifest.name, {
           name: manifest.name,
           directory: `${directory}/${entry.name}`,
+          exports: manifest.exports,
           deps: Object.keys({ ...manifest.dependencies })
         });
       } catch {
@@ -332,6 +333,7 @@ export async function readWorkspaceMap(root) {
     map.set(manifest.name, {
       name: manifest.name,
       directory: 'src/client',
+      exports: manifest.exports,
       deps: Object.keys({ ...manifest.dependencies })
     });
   } catch {
@@ -361,7 +363,25 @@ export function resolveSpecifier(specifier, fromFile, root, workspaceByPackage, 
   if (aliased) return { type: 'file', target: aliased, alias: true };
   const top = topLevelName(specifier);
   const workspace = workspaceByPackage.get(specifier) ?? workspaceByPackage.get(top);
-  if (workspace) return { type: 'workspace', name: workspace.name, directory: workspace.directory };
+  if (workspace) {
+    const subpath =
+      specifier === workspace.name ? '.' : '.' + specifier.slice(workspace.name.length);
+    const browser = workspace.exports?.[subpath]?.browser;
+    const base =
+      typeof browser === 'string' && browser.startsWith('./')
+        ? resolve(root, workspace.directory, browser)
+        : null;
+    const browserTarget =
+      base && relPath(resolve(root, workspace.directory), base).startsWith('src/')
+        ? resolveFileCandidate(base)
+        : null;
+    return {
+      type: 'workspace',
+      name: workspace.name,
+      directory: workspace.directory,
+      browserTarget
+    };
+  }
   if (BUILTIN_SET.has(top) && !specifier.startsWith('@')) return { type: 'builtin', name: top };
   return { type: 'external', name: top };
 }

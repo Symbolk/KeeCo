@@ -1,10 +1,10 @@
-import { isDeepStrictEqual } from 'node:util';
-import { createHash } from 'node:crypto';
+import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
+import { sha256Hex } from '@keeco/contracts/sha256';
 import {
   sessionToolEvidence,
   type RunHistorySource,
   type SessionToolEvidence
-} from '@keeco/agent-runtime';
+} from '@keeco/agent-runtime/portable';
 import {
   contentSourceInputSeq,
   derivationSourceAllowed,
@@ -284,9 +284,7 @@ export class SessionEvidenceReader {
           trace.tool !== evidence.tool ||
           trace.invocation?.arguments !== evidence.arguments ||
           trace.invocation.name !== evidence.tool ||
-          `history_${createHash('sha256')
-            .update(JSON.stringify([trace.runId, trace.callId, trace.invocation.id]))
-            .digest('hex')
+          `history_${sha256Hex(JSON.stringify([trace.runId, trace.callId, trace.invocation.id]))
             .slice(0, 32)}` !== evidence.toolCallId ||
           !isDeepStrictEqual(JSON.parse(evidence.content), {
             outcome: trace.outcome,

@@ -23,7 +23,7 @@ const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const action of clean.splice(0).reverse()) await action();
 });
-async function world(provider: CaldavProvider = 'wecom') {
+async function world(provider: CaldavProvider = 'tencent-meeting') {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-caldav-'));
   clean.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'calendar.sqlite'));
@@ -54,7 +54,7 @@ async function world(provider: CaldavProvider = 'wecom') {
   const agendaStore = await createSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
-    ...(provider === 'wecom' ? { wecom: auth } : { tencentMeeting: auth }),
+    tencentMeeting: auth,
     now: () => new Date('2026-10-22T04:00:00Z'),
     validateAccount: async (id) => {
       if (id !== current) throw new Error('changed');
@@ -90,7 +90,7 @@ async function world(provider: CaldavProvider = 'wecom') {
     }
   };
 }
-it.each(['wecom', 'tencent-meeting'] as const)(
+it.each(['tencent-meeting'] as const)(
   'connects %s with encrypted credentials and stable recurring instances in the existing agenda',
   async (provider) => {
     const w = await world(provider),
@@ -163,7 +163,7 @@ it.each(['redirect', 'dtd', 'namespace'])(
   async (failure) => {
     const w = await world();
     w.state.failure = failure;
-    await expect(w.connect()).rejects.toThrow('企业微信日历读取失败');
+    await expect(w.connect()).rejects.toThrow('腾讯会议日历读取失败');
     expect(w.state.calls).toHaveLength(1);
     expect((await w.auth.status(w.actor.accountId)).connections).toEqual([]);
   }

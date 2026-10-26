@@ -105,6 +105,7 @@ export * from './project-materials.js';
 export * from './project-files.js';
 export * from './project-file-paths.js';
 export * from './personal-companion.js';
+export * from './personal-companion-sqlite.js';
 
 export { isCompanionGreetingActor } from './companion-greeting.js';
 
@@ -122,3 +123,11 @@ export * from './project-git-operation.js';
 
 export * from './project-tree-transfer.js';
 export * from './project-executions.js';
+
+export * from './delegation-command-sqlite.js';
+
+export { SqliteSessionHandoff, sessionHandoffSnapshot, type SessionHandoffDependencies, type SessionAuthorityHandoffPort } from './authority-handoff-sqlite.js';
+
+export * from './peer-access-sqlite.js';
+
+export { PgSessionHandoff } from './authority-handoff-pg.js';

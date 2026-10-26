@@ -6,7 +6,7 @@ import {
   AGENT_RECOVERY_DECISION,
   type HumanDecisionProvider,
   type DecisionPolicy
-} from '@keeco/harness';
+} from '@keeco/harness/portable';
 import type { HumanDecisionView, HumanDecisionPreferences } from '@keeco/contracts';
 import { sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
 

@@ -1,4 +1,25 @@
+import {
+  mobileResultTransferSchema,
+  mobileTransferPayloads,
+  receiveMobileTransferredResult,
+  type MobileTransferOperation
+} from './mobile-transfer.js';
+import { mobileMemoryPayloads, type MobileMemoryOperation } from './mobile-memory.js';
+export { mobileMemoryPayloads } from './mobile-memory.js';
+import { mobileCapabilityPayloads, type MobileCapabilityOperation } from './mobile-capability.js';
+export { mobileCapabilityPayloads } from './mobile-capability.js';
+import { mobileControlPayloads, type MobileControlOperation } from './mobile-control.js';
+export { mobileControlPayloads } from './mobile-control.js';
+import { mobileAttachmentPayloads, type MobileAttachmentOperation } from './mobile-attachments.js';
+export { mobileAttachmentPayloads } from './mobile-attachments.js';
+import { mobileSpeechPayloads, type MobileSpeechOperation } from './mobile-speech.js';
+export { mobileSpeechPayloads } from './mobile-speech.js';
 import { compatibleTextSchema } from './asset-localization.js';
+import { mobilePeerCommandSchema } from './mobile-peer.js';
+import { mobileMeetingPayloads, type MobileMeetingOperation } from './mobile-meeting.js';
+export { mobileMeetingPayloads } from './mobile-meeting.js';
+import { mobileNavigationPayloads, type MobileNavigationOperation } from './mobile-navigation.js';
+export { mobileNavigationPayloads } from './mobile-navigation.js';
 /**
  * Platform-neutral native mobile bridge contract (A05, design E/07 and
  * 2026-10-22-unified-platform-host-design §7).
@@ -156,9 +177,11 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * REAL catalog service and connected-models registrar's verdicts inside the
  * trusted engine; the bridge mirrors no model policy, no row shape and no
  * availability inference of its own.
+ * v1.9 adds project navigation and authorized conversation-title search,
+ * backed by the shared SQLite project and session owners.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 8;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 15;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -240,11 +263,56 @@ export const MOBILE_NATIVE_BRIDGE_CARRIER_KEY = '__keecoNativeBridge';
  * logic, no second authority and no data transformation of its own.
  */
 export const MOBILE_NATIVE_OPERATIONS = [
+  'memory.recall.preview',
+  'memory.scopes',
+  'memory.document.get',
+  'memory.document.save',
+  'memory.document.history',
+  'memory.document.forget',
+  'memory.call',
+  'capability.authorizations.list',
+  'capability.mode.set',
+  'capability.settings.batch',
+
+  'run.approvals',
+  'run.approval.decide',
+  'run.approval.mode.get',
+  'run.approval.mode.set',
+  'decision.list',
+  'decision.answer',
+  'decision.preferences.get',
+  'decision.preferences.set',
+  'decision.account.preferences.get',
+  'decision.account.preferences.set',
+  'attachment.begin',
+  'attachment.append',
+  'attachment.commit',
+  'attachment.cancel',
+  'attachment.metadata',
+  'attachment.read.open',
+  'attachment.read',
+  'attachment.read.close',
+  'speech.models',
+  'speech.open',
+  'speech.send',
+  'speech.poll',
+  'speech.finish',
+  'speech.close',
+  'speech.preference.get',
+  'speech.preference.save',
+  'meeting.get',
+  'meeting.command',
+  'peer.command',
   'host.describe',
   'host.events',
   'account.bootstrap',
   'account.current',
   'session.list',
+  'project.list',
+  'project.get',
+  'project.create',
+  'project.sessions',
+  'session.search',
   'session.create',
   'session.history',
   'session.draft.create',
@@ -254,6 +322,9 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'session.detail',
   'session.items',
   'session.events',
+  'result.read',
+  'result.release',
+  'runtime.ui.snapshot',
   'runtime.modes',
   'model.settings.get',
   'model.settings.save',
@@ -402,9 +473,7 @@ export interface MobileNativeFailureEnvelope {
   readonly failure: MobileNativeBridgeFailure;
 }
 
-export type MobileNativeResponseEnvelope =
-  | MobileNativeResultEnvelope
-  | MobileNativeFailureEnvelope;
+export type MobileNativeResponseEnvelope = MobileNativeResultEnvelope | MobileNativeFailureEnvelope;
 
 /** Host→UI stream chunk; bound to the request it answers by `key`. */
 export interface MobileNativeEventEnvelope {
@@ -478,16 +547,12 @@ export function isMobileNativeImeVisibilityEvent(
   value: unknown
 ): value is MobileNativeImeVisibilityEvent {
   return (
-    isObject(value) &&
-    value['kind'] === 'ime.visibility' &&
-    typeof value['open'] === 'boolean'
+    isObject(value) && value['kind'] === 'ime.visibility' && typeof value['open'] === 'boolean'
   );
 }
 
 /** Every host-initiated push kind this protocol version defines. */
-export type MobileNativePushEvent =
-  | MobileNativeBackIntentEvent
-  | MobileNativeImeVisibilityEvent;
+export type MobileNativePushEvent = MobileNativeBackIntentEvent | MobileNativeImeVisibilityEvent;
 
 /**
  * The full event vocabulary a carrier's `onEvent` listener may receive:
@@ -495,14 +560,11 @@ export type MobileNativePushEvent =
  * host-initiated pushes. A listener that does not recognize a shape ignores
  * it — stream validation/isolation is unchanged and never widened.
  */
-export type MobileNativeCarrierEvent =
-  | MobileNativeEventEnvelope
-  | MobileNativePushEvent;
+export type MobileNativeCarrierEvent = MobileNativeEventEnvelope | MobileNativePushEvent;
 
 /** `ok:false` carries the typed protocol failure for the caller to answer with. */
 export type MobileNativeValidation<T> =
-  | { ok: true; value: T }
-  | { ok: false; failure: MobileNativeBridgeFailure };
+  { ok: true; value: T } | { ok: false; failure: MobileNativeBridgeFailure };
 
 // ---------------------------------------------------------------------------
 // Shared validation (used by the client adapter AND the trusted host seam, so
@@ -639,9 +701,7 @@ function isNativeOperationName(value: string): value is MobileNativeOperation {
   return (MOBILE_NATIVE_OPERATIONS as readonly string[]).includes(value);
 }
 
-export function isMobileNativeStreamOperation(
-  value: string
-): value is MobileNativeStreamOperation {
+export function isMobileNativeStreamOperation(value: string): value is MobileNativeStreamOperation {
   return (MOBILE_NATIVE_STREAM_OPERATIONS as readonly string[]).includes(value);
 }
 
@@ -772,6 +832,88 @@ export function validateMobileNativeOperationPayload(
   operation: MobileNativeOperation,
   payload: MobileNativePayload | null
 ): MobileNativeValidation<MobileNativePayload | null> {
+  if (Object.hasOwn(mobileTransferPayloads, operation)) {
+    const parsed = mobileTransferPayloads[operation as MobileTransferOperation].safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid result transfer request')
+        );
+  }
+  if (Object.hasOwn(mobileMemoryPayloads, operation)) {
+    const parsed = mobileMemoryPayloads[operation as MobileMemoryOperation].safeParse(
+      payload ?? {}
+    );
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid memory request')
+        );
+  }
+  if (Object.hasOwn(mobileCapabilityPayloads, operation)) {
+    const parsed = mobileCapabilityPayloads[operation as MobileCapabilityOperation].safeParse(
+      payload ?? {}
+    );
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid capability request')
+        );
+  }
+  if (Object.hasOwn(mobileControlPayloads, operation)) {
+    const parsed = mobileControlPayloads[operation as MobileControlOperation].safeParse(
+      payload ?? {}
+    );
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid control request')
+        );
+  }
+  if (Object.hasOwn(mobileAttachmentPayloads, operation)) {
+    const parsed =
+      mobileAttachmentPayloads[operation as MobileAttachmentOperation].safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid attachment request')
+        );
+  }
+  if (Object.hasOwn(mobileSpeechPayloads, operation)) {
+    const parsed = mobileSpeechPayloads[operation as MobileSpeechOperation].safeParse(
+      payload ?? {}
+    );
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid speech request')
+        );
+  }
+  if (Object.hasOwn(mobileMeetingPayloads, operation)) {
+    const parsed = mobileMeetingPayloads[operation as MobileMeetingOperation].safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid meeting request')
+        );
+  }
+  if (operation === 'peer.command') {
+    const parsed = mobilePeerCommandSchema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid device command')
+        );
+  }
+  if (Object.hasOwn(mobileNavigationPayloads, operation)) {
+    const parsed =
+      mobileNavigationPayloads[operation as MobileNavigationOperation].safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid navigation request')
+        );
+  }
   if (operation === 'host.describe') {
     if (payload !== null) {
       return invalidDetail(
@@ -783,6 +925,7 @@ export function validateMobileNativeOperationPayload(
   if (
     operation === 'account.current' ||
     operation === 'session.draft.create' ||
+    operation === 'runtime.ui.snapshot' ||
     operation === 'runtime.modes' ||
     operation === 'model.settings.get' ||
     operation === 'model.default.get' ||
@@ -793,10 +936,7 @@ export function validateMobileNativeOperationPayload(
   ) {
     if (payload !== null) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          `${operation} takes no payload`
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', `${operation} takes no payload`)
       );
     }
     return { ok: true, value: null };
@@ -851,7 +991,11 @@ export function validateMobileNativeOperationPayload(
       );
     }
     const confirmAccountId = payload['confirmAccountId'];
-    if (confirmAccountId !== undefined && confirmAccountId !== null && !isBoundedString(confirmAccountId, 1, 256)) {
+    if (
+      confirmAccountId !== undefined &&
+      confirmAccountId !== null &&
+      !isBoundedString(confirmAccountId, 1, 256)
+    ) {
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
@@ -1021,8 +1165,17 @@ export function validateMobileNativeOperationPayload(
       invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', detail));
     const keys = Object.keys(payload);
     if (
-      keys.some((key) =>
-        !['sessionId', 'controlToken', 'action', 'expectedControlRevision', 'inputId', 'text', 'scope'].includes(key)
+      keys.some(
+        (key) =>
+          ![
+            'sessionId',
+            'controlToken',
+            'action',
+            'expectedControlRevision',
+            'inputId',
+            'text',
+            'scope'
+          ].includes(key)
       )
     ) {
       return controlFail(
@@ -1036,12 +1189,7 @@ export function validateMobileNativeOperationPayload(
       return controlFail('session.control requires a bounded controlToken');
     }
     const action = payload['action'];
-    if (
-      !includesValue(
-        ['stop', 'continue', 'cancel_queued', 'edit_queued'] as const,
-        action
-      )
-    ) {
+    if (!includesValue(['stop', 'continue', 'cancel_queued', 'edit_queued'] as const, action)) {
       return controlFail(
         'session.control action must be stop, continue, cancel_queued or edit_queued'
       );
@@ -1055,11 +1203,19 @@ export function validateMobileNativeOperationPayload(
       return controlFail('session.control inputId must be a bounded id string');
     }
     const text = payload['text'];
-    if (text !== undefined && text !== null && (typeof text !== 'string' || text.length > 100_000)) {
+    if (
+      text !== undefined &&
+      text !== null &&
+      (typeof text !== 'string' || text.length > 100_000)
+    ) {
       return controlFail('session.control text must be a bounded string when present');
     }
     const scope = payload['scope'];
-    if (scope !== undefined && scope !== null && !includesValue(['session', 'run'] as const, scope)) {
+    if (
+      scope !== undefined &&
+      scope !== null &&
+      !includesValue(['session', 'run'] as const, scope)
+    ) {
       return controlFail('session.control scope must be session or run');
     }
     if (
@@ -1073,7 +1229,11 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: payload };
   }
-  if (operation === 'session.detail' || operation === 'session.items' || operation === 'session.events') {
+  if (
+    operation === 'session.detail' ||
+    operation === 'session.items' ||
+    operation === 'session.events'
+  ) {
     if (payload === null) {
       return invalidDetail(
         nativeBridgeFailure(
@@ -1101,10 +1261,7 @@ export function validateMobileNativeOperationPayload(
       const value = payload[key];
       if (value === undefined || value === null) return true;
       return (
-        typeof value === 'number' &&
-        Number.isSafeInteger(value) &&
-        value >= min &&
-        value <= max
+        typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
       );
     };
     if (operation === 'session.detail') {
@@ -1252,12 +1409,7 @@ export function validateMobileNativeOperationPayload(
       );
     }
     const status = payload['status'];
-    if (
-      status !== undefined &&
-      status !== null &&
-      status !== 'active' &&
-      status !== 'disabled'
-    ) {
+    if (status !== undefined && status !== null && status !== 'active' && status !== 'disabled') {
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
@@ -1326,7 +1478,11 @@ export function validateMobileNativeOperationPayload(
     for (const key of ['contextLength', 'maxOutputTokens']) {
       const value = payload[key];
       if (value === undefined || value === null) continue;
-      if (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > 10_000_000) {
+      if (
+        !Number.isSafeInteger(value) ||
+        (value as number) <= 0 ||
+        (value as number) > 10_000_000
+      ) {
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
@@ -1700,13 +1856,19 @@ export function validateMobileNativeEventEnvelope(
 ): MobileNativeValidation<MobileNativeEventEnvelope> {
   if (!isObject(raw) || raw['kind'] !== 'event') {
     return invalidDetail(
-      nativeBridgeFailure('mobile_bridge_malformed_envelope', 'event must be an object with kind "event"')
+      nativeBridgeFailure(
+        'mobile_bridge_malformed_envelope',
+        'event must be an object with kind "event"'
+      )
     );
   }
   const key = raw['key'];
   if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
     return invalidDetail(
-      nativeBridgeFailure('mobile_bridge_malformed_envelope', 'event key must be an nb- correlation key')
+      nativeBridgeFailure(
+        'mobile_bridge_malformed_envelope',
+        'event key must be an nb- correlation key'
+      )
     );
   }
   const channel = raw['channel'];
@@ -1721,7 +1883,10 @@ export function validateMobileNativeEventEnvelope(
   const cursor = raw['cursor'];
   if (typeof cursor !== 'string' || !CURSOR_PATTERN.test(cursor)) {
     return invalidDetail(
-      nativeBridgeFailure('mobile_bridge_malformed_envelope', 'event cursor must be a non-empty bounded string')
+      nativeBridgeFailure(
+        'mobile_bridge_malformed_envelope',
+        'event cursor must be a non-empty bounded string'
+      )
     );
   }
   const done = raw['done'];
@@ -1751,10 +1916,12 @@ export function validateMobileNativeEventEnvelope(
  * correlation state — not an entity ID, not a credential — and events from
  * any other generation are never delivered.
  */
-export function validateMobileNativeStreamAcceptance(
-  raw: unknown
-): MobileNativeValidation<string> {
-  if (!isObject(raw) || typeof raw['channel'] !== 'string' || !CHANNEL_PATTERN.test(raw['channel'])) {
+export function validateMobileNativeStreamAcceptance(raw: unknown): MobileNativeValidation<string> {
+  if (
+    !isObject(raw) ||
+    typeof raw['channel'] !== 'string' ||
+    !CHANNEL_PATTERN.test(raw['channel'])
+  ) {
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_response_invalid',
@@ -1795,7 +1962,10 @@ export function validateMobileNativeHostDescription(
   if (rawCapabilities !== undefined && rawCapabilities !== null) {
     if (!isObject(rawCapabilities)) {
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'host capabilities must be an object')
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'host capabilities must be an object'
+        )
       );
     }
     for (const [name, value] of Object.entries(rawCapabilities)) {
@@ -1811,7 +1981,10 @@ export function validateMobileNativeHostDescription(
       }
       if (typeof value !== 'boolean') {
         return invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', `capability ${name} must be a boolean`)
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            `capability ${name} must be a boolean`
+          )
         );
       }
       capabilities[name as MobileNativeCapabilityName] = value;
@@ -2188,7 +2361,32 @@ export function createMobileNativeBridge(
       }
       send(envelope, signal).then(
         (value) => {
-          if (settled) return;
+          if (settled) {
+            const descriptor =
+              value.kind === 'result' ? mobileResultTransferSchema.safeParse(value.result) : null;
+            if (descriptor?.success) {
+              try {
+                const releaseKey = requireValidKey(newKey());
+                void runGuarded(
+                  buildEnvelope(
+                    'result.release',
+                    {
+                      transferId: descriptor.data.transferId,
+                      sourceCallId: descriptor.data.sourceCallId
+                    },
+                    undefined,
+                    releaseKey
+                  ),
+                  undefined,
+                  1000,
+                  releaseKey
+                ).catch(() => undefined);
+              } catch {
+                /* Invalid late descriptors never become readable. */
+              }
+            }
+            return;
+          }
           settled = true;
           cleanup();
           resolve(value);
@@ -2238,6 +2436,7 @@ export function createMobileNativeBridge(
         );
       }
       const deadlineMs = resolveDeadlineMs(options.timeoutMs);
+      const absoluteDeadline = Date.now() + deadlineMs;
       const key = requireValidKey(newKey());
       const envelope = buildEnvelope(operation, payload, undefined, key);
       const response = await runGuarded(envelope, options.signal, deadlineMs, key);
@@ -2257,7 +2456,56 @@ export function createMobileNativeBridge(
         }
         return description.value;
       }
-      return response.result;
+      try {
+        return await receiveMobileTransferredResult(response.result, {
+          expectedEntry: operation === 'session.events' ? 'session.events.poll' : operation,
+          ...(options.signal ? { signal: options.signal } : {}),
+          read: async (payload) => {
+            const remaining = absoluteDeadline - Date.now();
+            if (remaining <= 0) throw deadlineBridgeError(notifyCancel(key));
+            const readKey = requireValidKey(newKey());
+            const chunk = await runGuarded(
+              buildEnvelope('result.read', payload, undefined, readKey),
+              options.signal,
+              remaining,
+              readKey
+            );
+            if (chunk.kind === 'failure') throwFailure(chunk.failure);
+            return chunk.result;
+          },
+          release: async (payload) => {
+            const remaining = absoluteDeadline - Date.now();
+            const releaseKey = requireValidKey(newKey());
+            if (remaining <= 0 || options.signal?.aborted) {
+              notifyCancel(key);
+              // Cleanup has its own bounded lifetime; never extend the caller's deadline.
+              void runGuarded(
+                buildEnvelope('result.release', payload, undefined, releaseKey),
+                undefined,
+                1000,
+                releaseKey
+              ).catch(() => undefined);
+              return;
+            }
+            const released = await runGuarded(
+              buildEnvelope('result.release', payload, undefined, releaseKey),
+              undefined,
+              Math.min(1000, remaining),
+              releaseKey
+            );
+            if (released.kind === 'failure') throwFailure(released.failure);
+            return released.result;
+          }
+        });
+      } catch (error) {
+        if (error instanceof MobileNativeBridgeError) throw error;
+        if (options.signal?.aborted)
+          throw cancelledBridgeError(notifyCancel(key), 'while receiving the transferred result');
+        throw nativeBridgeError(
+          'mobile_bridge_response_invalid',
+          'the transferred result could not be verified'
+        );
+      }
     },
 
     async stream(operation, payload, options) {
@@ -2273,8 +2521,8 @@ export function createMobileNativeBridge(
       // (the optional-property check below would not narrow inside the
       // promise closure).
       const onEventChannel:
-        | ((listener: (event: MobileNativeCarrierEvent) => void) => () => void)
-        | undefined = activeCarrier.onEvent?.bind(activeCarrier);
+        ((listener: (event: MobileNativeCarrierEvent) => void) => () => void) | undefined =
+        activeCarrier.onEvent?.bind(activeCarrier);
       if (onEventChannel === undefined) {
         throw nativeBridgeError(
           'mobile_bridge_operation_unavailable',
@@ -2368,10 +2616,7 @@ export function createMobileNativeBridge(
           if (event.value.channel !== channel) return;
           const bytes = nativeBridgeEnvelopeBytes(rawEvent);
           if (bytes === null || bytes > MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES) {
-            settleTyped(
-              'mobile_bridge_envelope_too_large',
-              'an event exceeded the envelope bound'
-            );
+            settleTyped('mobile_bridge_envelope_too_large', 'an event exceeded the envelope bound');
             return;
           }
           if (seenCursors.has(event.value.cursor)) return; // replay, delivered once
@@ -2410,10 +2655,7 @@ export function createMobileNativeBridge(
           // acceptance that may never come). Nothing is delivered either way.
           const bytes = nativeBridgeEnvelopeBytes(rawEvent);
           if (bytes === null || bytes > MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES) {
-            settleTyped(
-              'mobile_bridge_envelope_too_large',
-              'an event exceeded the envelope bound'
-            );
+            settleTyped('mobile_bridge_envelope_too_large', 'an event exceeded the envelope bound');
             notifyCancel(key);
             return;
           }

@@ -1,3 +1,4 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
@@ -27,11 +28,7 @@ import {
   useResourceDescription
 } from './ArtifactPreview';
 import type { SessionItemView } from './types';
-import {
-  describeSessionResource,
-  downloadSessionResource,
-  type SessionResourceDescription
-} from './sessionApi';
+import type { SessionResourceDescription } from './sessionApi';
 import { FileTabActions } from '../../shared/agent/FileTabActions';
 import { FileSystemExplorer } from '../workspace/FileSystemExplorer';
 
@@ -80,6 +77,8 @@ function ArtifactDetail({
   onReference?: ArtifactPaneProps['onReference'];
   onClose?: () => void;
 }) {
+ const { downloadSessionResource } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { resourceId, versionRef, sessionId } = address;
@@ -353,6 +352,8 @@ function ArtifactFileList({
   onOpen: (resourceId: string) => void;
   onClose?: () => void;
 }) {
+ const { describeSessionResource, downloadSessionResource } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [descriptions, setDescriptions] = useState<Record<string, SessionResourceDescription>>({});

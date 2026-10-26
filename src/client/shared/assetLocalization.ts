@@ -1,8 +1,7 @@
 import { i18n } from './i18n';
 import {
   ASSET_SOURCE_TEXT,
-  assetLocalization,
-  localizedText,
+  localizedAssetField,
   localizedAsset,
   type AssetLocalization
 } from '@keeco/contracts';
@@ -18,6 +17,7 @@ export type AssetDisplayMetadata = Omit<
   summary?: string | undefined;
 };
 type DisplayAsset = {
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   label?: import('@keeco/contracts').AssetText | undefined;
   name?: import('@keeco/contracts').AssetText | undefined;
   displayName?: import('@keeco/contracts').AssetText | undefined;
@@ -38,12 +38,12 @@ export function assetDisplayView<T extends DisplayAsset>(
   const text = localizedAsset(asset, language);
   return {
     ...asset,
-    ...('label' in asset ? { label: localizedText(assetLocalization(asset).label, language) } : {}),
-    [ASSET_SOURCE_TEXT]: assetLocalization(asset),
+    ...('label' in asset ? { label: localizedAssetField(asset, 'label', language) } : {}),
+    [ASSET_SOURCE_TEXT]: (asset as { [ASSET_SOURCE_TEXT]?: unknown })[ASSET_SOURCE_TEXT] ?? asset,
     ...('name' in asset ? { name: text.name } : {}),
     ...('displayName' in asset || 'modelId' in asset ? { displayName: text.name } : {}),
-    ...('description' in asset ? { description: text.description } : {}),
-    ...('summary' in asset ? { summary: text.summary || text.description } : {})
+    ...('description' in asset || text.description ? { description: text.description } : {}),
+    ...('summary' in asset || text.summary ? { summary: text.summary || text.description } : {})
   } as AssetDisplayView<T>;
 }
 

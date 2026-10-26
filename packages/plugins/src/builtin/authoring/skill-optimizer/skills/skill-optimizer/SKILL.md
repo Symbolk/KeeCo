@@ -1,9 +1,13 @@
 ---
 name: skill-optimizer
-description: 在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。
+description: 评测并改进技能指令，保留用途、权限和依赖，由用户确认采用。
 compatibility: KeeCo Cordis 宿主及当前账号已授权的创建或优化工具
 metadata:
-  version: '1.0.0'
+  version: 1.0.0
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"技能优化","description":"评测并改进技能指令，保留用途、权限和依赖，由用户确认采用。","tags.0":"能力创建"},"en":{"name":"Skill
+    optimization","description":"Evaluate and improve skill instructions while
+    preserving purpose, permissions and dependencies; adoption requires user
+    confirmation.","tags.0":"Capability authoring"}}}'
 ---
 
 在当前会话完成指令优化。先读取可用资源和已有任务，复用用户目标，只澄清会影响评测、费用或约束的缺项。

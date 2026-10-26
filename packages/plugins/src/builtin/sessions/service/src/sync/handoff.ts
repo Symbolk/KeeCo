@@ -85,7 +85,7 @@ export interface HandoffManifest {
 export interface HandoffRecord {
   readonly transferId: string;
   readonly tenantId: string;
-  readonly resourceKind: 'session' | 'document' | 'artifact';
+  readonly resourceKind: 'session' | 'document' | 'artifact' | 'memory';
   readonly resourceId: string;
   readonly source: AuthorityRef;
   readonly target: AuthorityRef;
@@ -305,7 +305,9 @@ export class AuthorityHandoffCoordinator {
       manifest: HandoffManifest;
     }
   ): Promise<HandoffRecord> {
-    if (!final.manifest.digest) fail('sync_phase_invalid', 409, 'Manifest digest is required');
+    const { digest, ...body } = final.manifest;
+    if (digest !== manifestDigest(body))
+      fail('sync_phase_invalid', 409, 'Manifest digest does not match its contents');
     return this.step(transferId, ['freezing'], 'snapshot-ready', (record) => ({
       ...record,
       finalCursor: final.finalCursor,
@@ -387,7 +389,16 @@ export class AuthorityHandoffCoordinator {
       fail('sync_phase_invalid', 409, 'Transfer is not sealed');
     if (record.sealed === null) fail('sync_handoff_seal_unproven', 409, 'No seal fact');
     const body = this.proofBody(record);
-    return { ...body, digest: record.sealed.proofDigest };
+    const digest = proofDigestOf(body);
+    // A crash after committing the seal but before its digest is recoverable
+    // from that same durable fact. Never manufacture a seal from a prepared row.
+    if (record.sealed.proofDigest && record.sealed.proofDigest !== digest)
+      fail('sync_handoff_seal_unproven', 409, 'Stored seal digest is inconsistent');
+    const committed = record.sealed.proofDigest
+      ? record
+      : await this.commit(record, { ...record, sealed: { ...record.sealed, proofDigest: digest } });
+    await this.supersedeInbound(committed);
+    return { ...body, digest };
   }
 
   /**
@@ -397,11 +408,8 @@ export class AuthorityHandoffCoordinator {
    */
   async activate(transferId: string, proof: HandoffProof): Promise<HandoffRecord> {
     const record = await this.mustRead(transferId);
-    if (record.phase === 'target-active' || record.phase === 'completed') {
-      if (record.activation && record.activation.epoch === record.epoch) return record;
-      fail('sync_phase_invalid', 409, 'Transfer already activated at another epoch');
-    }
-    assertPhase(record, 'source-sealed');
+    const activated = record.phase === 'target-active' || record.phase === 'completed';
+    if (!activated) assertPhase(record, 'source-sealed');
     if (record.supersededBy !== null)
       fail('sync_handoff_epoch_stale', 409, 'A later transfer superseded this chain');
     if (record.sealed === null) fail('sync_handoff_seal_unproven', 409, 'No seal fact');
@@ -409,17 +417,14 @@ export class AuthorityHandoffCoordinator {
     const recomputed = proofDigestOf(expected);
     if (proof.digest !== record.sealed.proofDigest || recomputed !== record.sealed.proofDigest)
       fail('sync_handoff_seal_unproven', 409, 'Proof digest does not match the seal fact');
-    const mismatched =
-      proof.transferId !== record.transferId ||
-      proof.tenantId !== record.tenantId ||
-      proof.resourceKind !== record.resourceKind ||
-      proof.resourceId !== record.resourceId ||
-      proof.target.nodeId !== record.target.nodeId ||
-      proof.epoch !== record.epoch ||
-      proof.manifestDigest !== record.manifest?.digest ||
-      proof.snapshotDigest !== record.snapshotDigest ||
-      proof.sealedAt !== record.sealed.at;
-    if (mismatched) fail('sync_handoff_seal_unproven', 409, 'Proof does not match this transfer');
+    const { digest: suppliedDigest, ...suppliedBody } = proof;
+    if (suppliedDigest !== recomputed || canonicalJson(suppliedBody) !== canonicalJson(expected))
+      fail('sync_handoff_seal_unproven', 409, 'Proof does not match this transfer');
+    if (activated) {
+      if (record.activation?.epoch === record.epoch && record.activation.proofDigest === recomputed)
+        return record;
+      fail('sync_phase_invalid', 409, 'Transfer already activated at another epoch');
+    }
     // Governance is re-verified at activation, never inherited from the seal:
     // a withdrawn grant, moved account claim or regressed policy revision
     // blocks activation entirely (fail-closed).

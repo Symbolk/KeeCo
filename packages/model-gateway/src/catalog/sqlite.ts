@@ -262,12 +262,12 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
         )`
       }
     ]);
-    await this.database.migrate('model-localized-text', 1, [
+    await this.database.migrate('model-localized-text-i18n', 1, [
       {
-        sql: 'CREATE TABLE IF NOT EXISTS model_localization_backup (id TEXT PRIMARY KEY, record TEXT NOT NULL)'
+        sql: 'CREATE TABLE IF NOT EXISTS model_i18n_backup (id TEXT PRIMARY KEY, record TEXT NOT NULL)'
       }
     ]);
-    await this.database.coordinate('model-localized-text', async () => {
+    await this.database.coordinate('model-localized-text-i18n', async () => {
       const rows = await this.database.query(
         "SELECT id, record FROM model_catalog_entries WHERE entity='model'"
       );
@@ -278,7 +278,7 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
         if (after === before) continue;
         statements.push(
           {
-            sql: 'INSERT OR IGNORE INTO model_localization_backup(id,record) VALUES (?,?)',
+            sql: 'INSERT OR IGNORE INTO model_i18n_backup(id,record) VALUES (?,?)',
             params: [String(row.id), before]
           },
           {

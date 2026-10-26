@@ -24,6 +24,7 @@ import { approvalModeLabels, type ApprovalRequest } from './approvalPresentation
 import { toolIcon } from '../session/tool-presentation/ToolSummaryRow';
 
 interface InteractionDockProps {
+  allowPersistentPermission?: boolean;
   questions: SessionItemView[];
   approvals: ApprovalRequest[];
   onAnswer: (answers: { item: SessionItemView; answer: string }[]) => void | Promise<void>;
@@ -109,8 +110,10 @@ function ApprovalPage({
   pager,
   busy,
   error,
-  onDecide
+  onDecide,
+  allowPersistentPermission
 }: {
+  allowPersistentPermission: boolean;
   request: ApprovalRequest;
   pager: JSX.Element | null;
   busy: boolean;
@@ -147,6 +150,18 @@ function ApprovalPage({
         {pager}
       </header>
       <p className="sess-dock-reason">{request.reason}</p>
+      {request.changes.length ? (
+        <ul className="sess-dock-changes" aria-label={interfaceCopy('操作范围与参数')}>
+          {request.changes.map((change, index) => (
+            <li key={index}>{change}</li>
+          ))}
+          {request.more ? (
+            <li className="sess-dock-more">
+              {interfaceCopy('另有 {{count}} 项', { count: request.more })}
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
       {request.fileChange ? (
         <details className="sess-dock-file-change" open>
           <summary>{interfaceCopy('查看完整修改内容')}</summary>
@@ -155,25 +170,19 @@ function ApprovalPage({
               {interfaceCopy('修改前')}
               {request.fileChange.before === null ? interfaceCopy('（文件尚不存在）') : ''}
             </strong>
-            <pre>{request.fileChange.before ?? '—'}</pre>
+            <pre tabIndex={0}>{request.fileChange.before ?? '—'}</pre>
           </section>
           <section aria-label={interfaceCopy('修改后')}>
             <strong>{interfaceCopy('修改后')}</strong>
-            <pre>{request.fileChange.after}</pre>
+            <pre tabIndex={0}>{request.fileChange.after}</pre>
           </section>
         </details>
       ) : null}
-      {request.changes.length ? (
-        <ul className="sess-dock-changes" aria-label={interfaceCopy('将要进行的修改')}>
-          {request.changes.map((change, index) => (
-            <li key={index}>{change}</li>
-          ))}
-          {request.more ? (
-            <li className="sess-dock-more">
-              {interfaceCopy('另有 {{count}} 处修改', { count: request.more })}
-            </li>
-          ) : null}
-        </ul>
+      {request.fileContent !== undefined ? (
+        <details className="sess-dock-file-change">
+          <summary>{interfaceCopy('查看完整写入内容')}</summary>
+          <pre tabIndex={0}>{request.fileContent}</pre>
+        </details>
       ) : null}
       {error ? (
         <p className="sess-dock-error" role="alert">
@@ -201,13 +210,15 @@ function ApprovalPage({
           {interfaceCopy('仅本次允许')}
         </ControlButton>
       </footer>
-      <PersistentPermissionAction
-        runId={request.runId}
-        callId={request.callId}
-        digest={request.requestDigest}
-        busy={busy}
-        onAllow={(offerDigest) => onDecide('remember', offerDigest)}
-      />
+      {allowPersistentPermission && (
+        <PersistentPermissionAction
+          runId={request.runId}
+          callId={request.callId}
+          digest={request.requestDigest}
+          busy={busy}
+          onAllow={(offerDigest) => onDecide('remember', offerDigest)}
+        />
+      )}
     </article>
   );
 }
@@ -381,7 +392,8 @@ export default function InteractionDock({
   questions,
   approvals,
   onAnswer,
-  onDecideApproval
+  onDecideApproval,
+  allowPersistentPermission = true
 }: InteractionDockProps): JSX.Element | null {
   useTranslation();
   const { pending, errors, run } = useOnce();
@@ -445,6 +457,7 @@ export default function InteractionDock({
     >
       {current.kind === 'approval' ? (
         <ApprovalPage
+          allowPersistentPermission={allowPersistentPermission}
           key={current.key}
           request={current.request}
           pager={pager}

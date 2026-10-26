@@ -174,7 +174,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         models.push({
           id: model.id,
           ...assetLocalization(row),
-          name: assetLocalization(row).name ?? {},
+          name: assetLocalization(row).name ?? model.modelId,
           providerId: model.providerId,
           providerName:
             (await deps.catalog.getProvider(member.tenant_id, model.providerId))?.name ?? null,
@@ -291,6 +291,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           speechModels.push({
             id: row.id,
             name: model.name,
+            i18n: model.i18n,
             modelId: row.modelId,
             upstreamModelId: row.upstreamModelId,
             providerId: row.providerId,

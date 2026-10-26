@@ -1,3 +1,4 @@
+import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   SidebarLink,
@@ -5,7 +6,9 @@ import {
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Drawer } from '@keeco/components/basic';
+import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
+import { isDesktopHome } from '../desktop/isDesktopHome';
+import '../workspace/MobileNavigation.css';
 import { MeetingAgendaNavigation } from '@keeco/plugins/builtin/meeting-agenda/client';
 /**
  * 统一 Session — layout shell (US10): history sidebar + the session surface.
@@ -25,7 +28,7 @@ import {
   type ReactNode
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search, X } from 'lucide-react';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
@@ -42,6 +45,9 @@ import { PinnedSessions } from './PinnedSessions';
 export interface SessionLayoutContext {
   setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
   openProjectFiles?: (id: string, name: string) => void;
+  mobileHistory?: ReactNode;
+  mobileSidebarHistory?: ReactNode;
+  mobileRecentSessions?: SessionSummary[];
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
   historyOpen: boolean;
@@ -132,7 +138,20 @@ function SessionLayoutHost({
     projectId?: string | null;
   } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
-  const historyVisible = historyAvailable && historyOpen;
+  const historyVisible = (mobile || historyAvailable) && historyOpen;
+  const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
+  const settingsDetail =
+    location.pathname === '/settings' && Boolean(location.search || location.hash);
+  const sidebarRef = useRef<HTMLElement>(null);
+  useNativeOverlayBackClaim(mobile && historyVisible, () => setHistoryOpen(false));
+  useEffect(() => {
+    if (!mobile || !historyVisible) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    sidebarRef.current?.querySelector<HTMLElement>('a, button')?.focus();
+    return () => {
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [mobile, historyVisible]);
   // The route-level hardware BACK claim (native carrier only; asked only
   // when NO overlay is open — the shared Drawer/Modal claims outrank it).
   // Refusal by the existing draft/document guard authority CONSUMES the
@@ -219,14 +238,14 @@ function SessionLayoutHost({
   }, [status]);
   const awaitingTitle = sessions.some((entry) => entry.title === '新的会话');
   useEffect(() => {
-    if (status !== 'authenticated' || !historyVisible || !awaitingTitle) return;
+    if (status !== 'authenticated' || !(historyVisible || mobileHome) || !awaitingTitle) return;
     // A title can finish after its page released the event stream. Reconcile
     // from the same authoritative list while placeholders remain visible.
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') setReload((value) => value + 1);
     }, 15_000);
     return () => window.clearInterval(timer);
-  }, [status, historyVisible, awaitingTitle, identity]);
+  }, [status, historyVisible, mobileHome, awaitingTitle, identity]);
   async function loadMore() {
     if (!cursor || loading) return;
     setLoading(true);
@@ -297,11 +316,11 @@ function SessionLayoutHost({
     [historyVisible, setDraftNavigationGuard, mobile, setProjectFilesOpener]
   );
 
-  // ONE history definition; the desktop sidebar and the compact shared Drawer
-  // are two presentations of the same single content (no duplicated mount, no
-  // second panel). The drawer owns width, breakpoints and safe areas.
+  // One history definition, presented in the desktop sidebar or the mobile home.
+  // Other mobile pages expose it inside the push navigation.
   const historyContent = (
     <div className="sess-history-content">
+      {status === 'authenticated' && <RemoteSessionNavigation identity={identity} refresh={reload} beforeNavigate={() => navigationGuard.current?.() ?? true} />}
       <div className="sess-history-tools">
         <SidebarLink
           kind="shortcut"
@@ -338,10 +357,10 @@ function SessionLayoutHost({
       </div>
       <SidebarLink
         kind="shortcut"
-        to="/session/heart-to-heart"
+        to="/session/companion"
         className="sess-new-session sess-companion-session"
         aria-current={
-          activeId === 'heart-to-heart' ||
+          activeId === 'companion' || activeId === 'heart-to-heart' ||
           sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
             ? 'page'
             : undefined
@@ -351,12 +370,13 @@ function SessionLayoutHost({
         }}
       >
         <Heart size={15} aria-hidden />
-        {interfaceCopy('交心')}
+        {interfaceCopy('知伴')}
       </SidebarLink>
       <MeetingAgendaNavigation />
       <div className="sess-history-scroll">
         {status === 'authenticated' ? (
           <PinnedSessions
+            heading={mobile ? interfaceCopy('置顶') : undefined}
             key={`pins:${identity}`}
             activeId={activeId}
             reload={reload}
@@ -369,7 +389,7 @@ function SessionLayoutHost({
         {status === 'authenticated' ? (
           <ProjectNavigation
             key={identity}
-            compactEmpty={Boolean(navigation)}
+            compactEmpty={Boolean(navigation) && !mobile}
             activeId={activeId}
             activeProjectId={
               activeSession?.id === activeId
@@ -471,7 +491,18 @@ function SessionLayoutHost({
   );
 
   return (
-    <SharedSessionLayout.Provider value={context}>
+    <SharedSessionLayout.Provider
+      value={{
+        ...context,
+        mobileHistory: mobileHome ? historyContent : undefined,
+        mobileSidebarHistory: mobile && !mobileHome ? historyContent : undefined,
+        mobileRecentSessions: mobileHome
+          ? loadedIdentity === identity
+            ? sessions.filter((entry) => !entry.personalCompanion).slice(0, 8)
+            : []
+          : undefined
+      }}
+    >
       <div
         className={`sess-root${navigation ? ' unified-workspace' : ''}`}
         data-history-open={historyVisible}
@@ -480,6 +511,7 @@ function SessionLayoutHost({
           if (
             (anchor?.getAttribute('href')?.startsWith('/session') ||
               anchor?.classList.contains('sess-new-session')) &&
+            !(mobile && anchor?.hasAttribute('aria-expanded')) &&
             navigationGuard.current &&
             !navigationGuard.current()
           ) {
@@ -488,21 +520,25 @@ function SessionLayoutHost({
           }
         }}
       >
-        {navigation}
+        {!mobile && navigation}
         {mobile ? (
-          <Drawer
-            title={interfaceCopy('项目与会话')}
-            placement="right"
-            overlaySize="navigation"
-            destroyOnHidden
-            rootClassName="sess-history-drawer"
-            open={historyVisible}
-            onClose={() => setHistoryOpen(false)}
+          <aside
+            ref={sidebarRef}
+            className="workspace-mobile-sidebar"
+            aria-label={interfaceCopy('主导航')}
+            inert={!historyVisible}
+            aria-hidden={!historyVisible}
           >
-            <nav className="sess-history sess-history-sheet" aria-label={interfaceCopy('会话历史')}>
-              {historyContent}
-            </nav>
-          </Drawer>
+            {navigation}
+            {!navigation && (
+              <nav
+                className="sess-history sess-history-sheet"
+                aria-label={interfaceCopy('会话历史')}
+              >
+                {historyContent}
+              </nav>
+            )}
+          </aside>
         ) : (
           <nav
             className="sess-history"
@@ -532,8 +568,41 @@ function SessionLayoutHost({
           className="sess-main"
           inert={mobile && historyVisible ? true : undefined}
         >
+          {mobile && navigation && !mobileHome && (
+            <header className="mobile-page-header">
+              <button
+                type="button"
+                aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
+                aria-expanded={settingsDetail ? undefined : historyVisible}
+                onClick={() => (settingsDetail ? navigate('/settings') : context.toggleHistory())}
+              >
+                {settingsDetail ? (
+                  <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
+                ) : (
+                  <PanelLeft size={22} />
+                )}
+              </button>
+              <span>{location.pathname === '/settings' ? interfaceCopy('设置') : 'KeeCo'}</span>
+              <button
+                type="button"
+                aria-label={interfaceCopy('返回首页')}
+                onClick={() => {
+                  if (context.beforeNavigate?.()) navigate('/');
+                }}
+              >
+                <X size={22} />
+              </button>
+            </header>
+          )}
           {children ?? <Outlet context={context} />}
         </main>
+        {mobile && historyVisible && (
+          <button
+            className="mobile-navigation-dismiss"
+            aria-label={interfaceCopy('收起导航')}
+            onClick={() => setHistoryOpen(false)}
+          />
+        )}
       </div>
     </SharedSessionLayout.Provider>
   );

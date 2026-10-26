@@ -1,3 +1,4 @@
+import type { SqliteStatement } from '@keeco/storage';
 import type {
   DocumentActor,
   DocumentCommitRequest,
@@ -28,7 +29,31 @@ export interface DocumentIdentityAlias {
   readonly legacyDocumentId: string;
 }
 
+/** Trusted host composition only; unavailable on hosts without durable authority staging. */
+export interface DocumentAuthorityHandoffPort {
+  bindAccess(
+    check: (actor: DocumentActor, documentId: string, write: boolean) => Promise<void>
+  ): void;
+  coordinate<T>(actor: DocumentActor, documentId: string, work: () => Promise<T>): Promise<T>;
+  snapshot(actor: DocumentActor, documentId: string): Promise<string>;
+  assertVacant(actor: DocumentActor, documentId: string): Promise<void>;
+  stage(
+    actor: DocumentActor,
+    documentId: string,
+    transferId: string,
+    snapshot: string
+  ): Promise<string>;
+  activation(
+    actor: DocumentActor,
+    documentId: string,
+    transferId: string,
+    snapshotDigest: string
+  ): Promise<SqliteStatement[]>;
+  discard(actor: DocumentActor, transferId: string): Promise<void>;
+}
+
 export interface DocumentStore {
+  readonly authorityHandoff?: DocumentAuthorityHandoffPort;
   checkReady(): Promise<void>;
   /**
    * Resolve a trusted owner's import/idempotency alias to a durable document ID.

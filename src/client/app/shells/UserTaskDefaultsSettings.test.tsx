@@ -35,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   writeUserTaskDefaults(defaultUserTaskDefaults);
 });
 
@@ -42,6 +43,20 @@ function renderSettings(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
+
+it('omits settings without native transport while keeping appearance and model settings', () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  renderSettings(
+    <MemoryRouter initialEntries={['/settings']}>
+      <UserTaskDefaultsSettingsPage />
+    </MemoryRouter>
+  );
+  expect(screen.getByRole('combobox', { name: '默认模型' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '语音输入' })).toBeNull();
+  expect(screen.queryByRole('region', { name: '性能与存储' })).toBeNull();
+  expect(screen.queryByText('正在读取决策设置…')).toBeNull();
+  expect(screen.queryByText('决策设置暂不可用')).toBeNull();
+});
 
 async function choosePermission(label: string) {
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '执行权限' }));

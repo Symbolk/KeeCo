@@ -191,7 +191,7 @@ export function executeAnalysisPlan(plan: AnalysisPlan, sources: Map<string, Rep
       inputRows = input.rows.length;
       for (const c of step.columns) column(input, c);
       if (step.orderBy) column(input, step.orderBy);
-      let rows = [...input.rows];
+      const rows = [...input.rows];
       if (step.orderBy) {
         const key = step.orderBy;
         const numeric = rows.every((r) => /^-?\d+(?:\.\d{1,2})?$/.test(r.values[key]!.trim()));

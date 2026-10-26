@@ -40,10 +40,11 @@ const STATUS_SEEDS = {
   statusPatterns: [
     {
       // docs/migration/collaboration-ws-protocol.md tracks the WS envelope
-      // matrix; REST read models exist but the channels lack acceptance.
+      // matrix. Historical source names are not evidence of a registered route.
       match: (entry) =>
-        entry.matchPath === '/api/self/v1/collaboration-channel' ||
-        entry.matchPath === '/api/self/v1/collaboration-runtime-channel',
+        Boolean(entry.node) &&
+        (entry.matchPath === '/api/self/v1/collaboration-channel' ||
+          entry.matchPath === '/api/self/v1/collaboration-runtime-channel'),
       status: 'partial',
       reason: null,
       gaps: [

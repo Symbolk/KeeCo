@@ -34,7 +34,7 @@ const homeMatches = (path: string, search: string) =>
   ((path === '/' || path === '/desktop') && !new URLSearchParams(search).has('purpose')) ||
   /^\/session(\/|$)/.test(path);
 
-export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
+const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
   {
     key: 'home',
     get label() {
@@ -133,15 +133,11 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   }
 ];
 
+export const workspaceNavEntries = workspaceCatalogEntries.filter((entry) =>
+  ['home', 'resources', 'automation'].includes(entry.key)
+);
+
 export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [
-  {
-    key: 'genui',
-    label: 'GenUI',
-    title: 'GenUI',
-    href: '/market/genui',
-    Icon: Sparkles,
-    matches: (path: string) => /^\/market\/genui(\/|$)/.test(path)
-  },
   {
     key: 'models',
     get label() {

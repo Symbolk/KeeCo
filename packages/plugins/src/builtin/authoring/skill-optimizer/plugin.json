@@ -6,5 +6,24 @@
   "author": {
     "name": "KeeCo"
   },
-  "keywords": ["authoring", "skill"]
+  "keywords": [
+    "authoring",
+    "skill"
+  ],
+  "extensions": {
+    "cn.ac.tlaic.keeco": {
+      "i18n": {
+        "defaultLocale": "zh-CN",
+        "translations": {
+          "zh-CN": {
+            "name": "技能优化",
+            "description": "在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。"
+          },
+          "en": {
+            "name": "Skill optimizer"
+          }
+        }
+      }
+    }
+  }
 }

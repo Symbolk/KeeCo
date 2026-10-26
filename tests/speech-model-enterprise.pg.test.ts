@@ -106,7 +106,7 @@ it('uses an enterprise ASR model from a personal host through device authorizati
   const model = await catalog.createModel(admin, {
     providerId: provider.id,
     modelId: 'speech',
-    name: { zh: '企业 Paraformer' },
+    name: '企业 Paraformer',
     upstreamModelId: 'paraformer-realtime-v2',
     protocol: 'dashscope.asr.realtime'
   });

@@ -20,7 +20,8 @@ const enablement = z.strictObject({
 });
 
 export interface AutomationRouteOptions {
-  service: AutomationHost | null;
+  service?: AutomationHost | null;
+  currentService?: () => AutomationHost | null;
   resolveActor(request: FastifyRequest): AutomationActor | null;
 }
 
@@ -43,7 +44,8 @@ export function registerAutomationRoutes(
         return reply.code(401).send({
           error: { code: 'authentication_required', message: 'Authentication is required.' }
         });
-      if (!options.service)
+      const service = options.currentService ? options.currentService() : options.service;
+      if (!service || service.available === false)
         return reply.code(503).send({
           error: {
             code: 'automation_unavailable',
@@ -51,7 +53,7 @@ export function registerAutomationRoutes(
           }
         });
       try {
-        return await action(request, actor, options.service);
+        return await action(request, actor, service);
       } catch (error) {
         if (error instanceof AutomationError)
           return reply

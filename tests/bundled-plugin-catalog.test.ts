@@ -1,10 +1,81 @@
 import { describe, expect, it } from 'vitest';
+import { assetI18nSchema, localizedAsset, localizedAssetField } from '@keeco/contracts';
 import { parseDisplay } from '@linkeedeck/plugin-contracts';
-import { apiProfile, platformProfile } from '../packages/plugins/src/composition/profiles/index.js';
+import {
+  apiProfile,
+  platformProfile,
+  personalLocalProfile
+} from '../packages/plugins/src/composition/profiles/index.js';
 import { cordisHost, lockProfile, resolveProfile } from '@keeco/plugins';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 
+function validateBundledDisplay(document: ReturnType<typeof bundledPluginCatalog>[number]) {
+  expect(document.schemaVersion).toBe('keeco.plugin.display/v4');
+  const { i18n, ...product } = document.product;
+  expect(assetI18nSchema.parse(i18n)).toEqual(i18n);
+  expect(typeof product.name).toBe('string');
+  expect(typeof product.summary).toBe('string');
+  // KeeCo's display extension is validated above; the underlying protocol fields retain their contract.
+  const core = {
+    schemaVersion: 'tlaic.plugin.display/v1',
+    product,
+    release: document.release,
+    context: document.context,
+    actions: document.actions
+  };
+  expect(parseDisplay(core)).toEqual(core);
+}
 describe('bundled Cordis plugin market projection', () => {
+  it('covers every shipped catalog entry with bilingual metadata without changing runtime facts', () => {
+    const entries = [
+      ...new Map(
+        [
+          ...platformProfile,
+          ...apiProfile,
+          ...personalLocalProfile,
+          { id: 'personal-local-runs', name: '@keeco/personal-local-runs' }
+        ].map((entry) => [entry.id, entry])
+      ).values()
+    ];
+    const rows = entries.map((entry, index) => ({ ...entry, active: index % 2 === 0 }));
+    const documents = bundledPluginCatalog(rows);
+    for (const [index, document] of documents.entries()) {
+      const { product, context } = document;
+      for (const language of ['zh-CN', 'en']) {
+        const display = localizedAsset(product, language);
+        expect(display.name, product.packageKey).not.toMatch(
+          /^@keeco\/|^未命名插件$|^Unnamed plugin$/
+        );
+        expect(display.name, product.packageKey).not.toBe(product.packageKey);
+        expect(display.summary, product.packageKey).not.toBe('KeeCo 内置 Cordis 能力。');
+        expect(display.summary.trim(), product.packageKey).not.toBe('');
+        expect(product.i18n?.translations[language]?.name, product.packageKey).toBeTruthy();
+        expect(product.sceneTags.length, product.packageKey).toBeGreaterThan(0);
+        for (const [tagIndex] of product.sceneTags.entries()) {
+          const field = `sceneTags.${tagIndex}`;
+          expect(product.i18n?.translations[language]?.[field], product.packageKey).toBeTruthy();
+          if (language === 'en')
+            expect(localizedAssetField(product, field, language)).not.toMatch(/[\u4e00-\u9fff]/);
+        }
+      }
+      expect(context.health).toBe(rows[index]!.active ? 'available' : 'unavailable');
+      expect(document.actions).toEqual([]);
+      expect(document.release).toBeNull();
+    }
+  });
+
+  it('keeps an unknown entry identifiable without inventing a product description or abilities', () => {
+    const document = bundledPluginCatalog([
+      { id: 'keeco-unlisted', name: '@keeco/internal/unlisted', active: true }
+    ])[0]!;
+    expect(document.product.packageKey).toBe('unlisted');
+    expect(localizedAsset(document.product, 'zh-CN').name).toBe('未命名插件');
+    expect(localizedAsset(document.product, 'en').name).toBe('Unnamed plugin');
+    expect(document.product.summary).toBe('');
+    expect(document.product.sceneTags).toEqual([]);
+    expect(document.context.health).toBe('available');
+  });
+
   it('lists each process capability once without claiming tenant installation rights', () => {
     const rows = [...platformProfile, ...apiProfile].map((entry) => ({
       id: entry.id,
@@ -67,7 +138,7 @@ describe('bundled Cordis plugin market projection', () => {
       catalogOnly: true
     });
     expect(documents.find((item) => item.product.packageKey === 'office')?.release).toBeNull();
-    for (const document of documents) expect(parseDisplay(document)).toEqual(document);
+    for (const document of documents) validateBundledDisplay(document);
     expect(
       bundledPluginCatalog(
         [{ id: 'keeco-monitor', name: '@keeco/monitor', active: true }],
@@ -92,15 +163,17 @@ it('projects actual packaged authoring READMEs with meaningful names and safe re
     );
     expect(document.product.documentation).toBe(readme);
     expect(document.product.name).not.toBe(`@keeco/${key}`);
-    expect(parseDisplay(document)).toEqual(document);
+    validateBundledDisplay(document);
     const files = bundledPluginDocumentation(key);
     expect(files.map((file) => file.path)).toEqual([
       'README.md',
+      'en/README.md',
       `skills/${key}/SKILL.md`,
       `skills/${key}/references/workflow.md`,
       `skills/${key}/references/limits.md`,
       'plugin.json',
-      'configuration.md'
+      'configuration.md',
+      'en/configuration.md'
     ]);
     const { parseAgentPluginPackage } = await import('@keeco/imports');
     const parsed = parseAgentPluginPackage({

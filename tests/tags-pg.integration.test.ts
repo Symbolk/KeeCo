@@ -1,5 +1,10 @@
-import { readFile } from 'node:fs/promises';
-import { afterEach, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import {
   PgTagStore,
@@ -14,27 +19,56 @@ import {
   type TagsPermissionPort,
   type TagsServiceDeps
 } from '@keeco/tags';
-import {
-  createModelsFixture,
-  createAgentCatalogFixture,
-  describeP21a,
-  openP21aDatabase,
-  type P21aDatabase
-} from './helpers/p21a-pg.js';
-
-/**
- * P21a rounds 2+3 — the global-tag PostgreSQL path against a REAL database,
- * in an exclusive throwaway schema (see helpers/p21a-pg.ts): merge-upsert
- * guards, database-adjudicated concurrent label conflicts, partial-update
- * semantics, usage aggregation with the LEGACY counting semantics (one count
- * per referencing model/agent row, exact display-label match) over available
- * and unavailable sources, transactional audit rollback, persistence across
- * pool replacement, and service close waiting for a genuinely open
- * transaction. The models/agent_catalog tables here are minimal in-schema
- * TEST FIXTURES for the aggregates — not production wiring (E01 owns the
- * real agent_catalog, unreleased in this repo).
- */
-
+/** Production migrations in a disposable schema. Optional external catalog
+ * rows only exercise the usage adapter; tag persistence and constraints are real. */
+async function openTagsDatabase() {
+  const config = await loadConfig('.local/test-database.yaml');
+  if (!config.database) throw new Error('Independent TEST database required');
+  const schema = `tags_migrated_${randomBytes(8).toString('hex')}`;
+  const database = boundedTestDatabase(config.database, schema);
+  const admin = createPool(database, () => {});
+  const pools: Pool[] = [];
+  try {
+    await migrate(admin, resolve('migrations'), schema);
+  } catch (error) {
+    await dropTestSchema(admin, schema);
+    await admin.end();
+    throw error;
+  }
+  const reopen = async () => {
+    const pool = createPool(database, () => {});
+    pools.push(pool);
+    return pool;
+  };
+  return {
+    pool: await reopen(),
+    reopen,
+    async close() {
+      await Promise.allSettled(pools.map((pool) => pool.end()));
+      try {
+        await dropTestSchema(admin, schema);
+      } finally {
+        await admin.end();
+      }
+    }
+  };
+}
+async function usageModel(pool: Pool) {
+  const id = newEntityId(),
+    providerId = newEntityId(),
+    tenantId = newEntityId();
+  await pool.query(
+    `INSERT INTO model_providers(id,tenant_id,provider_key,name,base_url,credential_ref,status,created_at,updated_at)
+    VALUES($1,$2,'tag-test','Tag test','https://invalid.example','', 'active',now(),now())`,
+    [providerId, tenantId]
+  );
+  await pool.query(
+    `INSERT INTO models(id,tenant_id,provider_id,model_id,upstream_model_id,name,status,created_at,updated_at)
+    VALUES($1,$2,$3,'tag-test','tag-test','"Tag test"'::jsonb,'active',now(),now())`,
+    [id, tenantId, providerId]
+  );
+  return id;
+}
 const FIXED_NOW = new Date('2026-01-01T00:00:00Z');
 const ACTOR: TagsActor = { tenantId: 'tenant-1', userId: 'user-1' };
 const MANAGER: TagsActor = { tenantId: 'tenant-1', userId: 'user-1' };
@@ -65,14 +99,14 @@ const listQuery = (): ListQuery => ({
 });
 
 const createCommand = (over: Partial<CreateCommand> = {}): CreateCommand => ({
-  label: { zh: 'New Tag' },
+  label: 'New Tag',
   iconKey: '',
   avatarUrl: '',
   badge: '',
   colorTheme: 'system',
   colorHex: '',
   type: 'general',
-  description: { zh: '' },
+  description: '',
   status: 'active',
   sortOrder: 0,
   ...over
@@ -89,32 +123,20 @@ async function auditCount(pool: Pool): Promise<number> {
   return Number(result.rows[0]!.n);
 }
 
-async function tagRows(
-  pool: Pool
-): Promise<Array<{ id: string; label: { zh: string; en?: string }; badge: string }>> {
+async function tagRows(pool: Pool): Promise<Array<{ id: string; label: string; badge: string }>> {
   return (await pool.query('SELECT id,label,badge FROM global_tags ORDER BY id')).rows;
 }
 
-describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
-  let db: P21aDatabase | undefined;
+describe('global tags PostgreSQL persistence (production migrations, exclusive schema)', () => {
+  let db: Awaited<ReturnType<typeof openTagsDatabase>> | undefined;
   afterEach(async () => {
     const closing = db;
     db = undefined;
     if (closing) await closing.close();
   });
 
-  async function database(): Promise<P21aDatabase> {
-    if (!db) {
-      db = await openP21aDatabase();
-      await createModelsFixture(db.pool, []);
-      await db.pool.query(
-        await readFile(
-          new URL('../migrations/0304_localized_tag_catalog.sql', import.meta.url),
-          'utf8'
-        )
-      );
-    }
-    return db;
+  async function database() {
+    return (db ??= await openTagsDatabase());
   }
 
   function makeService(pool: Pool, over: Partial<TagsServiceDeps> = {}): TagsService {
@@ -132,14 +154,29 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
   it('keeps equal names as separate entities and merges locale patches by ID', async () => {
     const { pool } = await database();
     const service = makeService(pool);
-    const a = await service.create(MANAGER, createCommand({ label: { zh: '视觉', en: 'Vision' } }));
-    const b = await service.create(MANAGER, createCommand({ label: { zh: '视觉', en: 'Vision' } }));
+    const a = await service.create(
+      MANAGER,
+      createCommand({
+        label: '视觉',
+        i18n: { defaultLocale: 'zh-CN', translations: { en: { label: 'Vision' } } }
+      })
+    );
+    const b = await service.create(
+      MANAGER,
+      createCommand({
+        label: '视觉',
+        i18n: { defaultLocale: 'zh-CN', translations: { en: { label: 'Vision' } } }
+      })
+    );
     expect(a.id).not.toBe(b.id);
     const changed = await service.update(MANAGER, a.id, {
-      label: { en: 'Image' },
-      description: { en: 'Details' }
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: { en: { label: 'Image', description: 'Details' } }
+      }
     });
-    expect(changed.label).toEqual({ zh: '视觉', en: 'Image' });
+    expect(changed.label).toBe('视觉');
+    expect(changed.i18n?.translations.en).toEqual({ label: 'Image', description: 'Details' });
     expect(changed).not.toHaveProperty('labelKey');
     expect((await service.listByIds([a.id, a.id, b.id])).map((t) => t.id)).toEqual(
       expect.arrayContaining([a.id, b.id])
@@ -149,13 +186,21 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
   it('counts stable references after changing a tag label', async () => {
     const { pool } = await database();
     const service = makeService(pool);
-    const tag = await service.create(MANAGER, createCommand({ label: { zh: '视觉' } }));
-    await createModelsFixture(pool, [{ id: 'm1', types: [] }]);
-    await createAgentCatalogFixture(pool, [{ id: 'a1', tags: [] }]);
-    await pool.query("INSERT INTO asset_tag_links VALUES('model','m1',$1),('agent','a1',$1)", [
-      tag.id
+    const tag = await service.create(MANAGER, createCommand({ label: '视觉' }));
+    const modelId = await usageModel(pool);
+    const agentId = newEntityId();
+    await pool.query(
+      "CREATE TABLE agent_catalog (id text PRIMARY KEY, tags text[] NOT NULL DEFAULT '{}')"
+    );
+    await pool.query('INSERT INTO agent_catalog(id) VALUES($1)', [agentId]);
+    await pool.query("INSERT INTO asset_tag_links VALUES('model',$2,$1),('agent',$3,$1)", [
+      tag.id,
+      modelId,
+      agentId
     ]);
-    await service.update(MANAGER, tag.id, { label: { en: 'Vision' } });
+    await service.update(MANAGER, tag.id, {
+      i18n: { defaultLocale: 'zh-CN', translations: { en: { label: 'Vision' } } }
+    });
     expect((await service.list(ACTOR, listQuery())).items[0]?.usageCount).toBe(2);
     expect((await new PgTagUsageReader(pool).usageByIds([tag.id])).counts.get(tag.id)).toBe(2);
   });
@@ -163,9 +208,9 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
   it('rolls back create when the audit insert fails', async () => {
     const harness = await database();
     const failing = makeService(harness.pool, { audit: new FailingAudit() });
-    await expect(
-      failing.create(MANAGER, createCommand({ label: { zh: 'Rollback' } }))
-    ).rejects.toThrow('audit write failed');
+    await expect(failing.create(MANAGER, createCommand({ label: 'Rollback' }))).rejects.toThrow(
+      'audit write failed'
+    );
     expect(await tagRows(harness.pool)).toHaveLength(0);
     expect(await auditCount(harness.pool)).toBe(0);
   });
@@ -175,17 +220,15 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
     const service = makeService(harness.pool);
     const created = await service.create(
       MANAGER,
-      createCommand({ label: { zh: '持久标签' }, type: 'feature' })
+      createCommand({ label: '持久标签', type: 'feature' })
     );
     await service.update(MANAGER, created.id, { badge: 'PERSISTED' });
-    // The production list path joins models unconditionally (guaranteed by
-    // migrations/0006_model_catalog.sql) — mount the same projection the
-    // other fixtures use, with one referencing row, so the reopened read
-    // exercises the REAL query and proves the usage aggregate reads
-    // persisted model rows through a fresh pool.
-    await createModelsFixture(harness.pool, [{ id: 'm-persisted', types: [] }]);
-    await harness.pool.query("INSERT INTO asset_tag_links VALUES('model','m-persisted',$1)", [
-      created.id
+    // A model in the migrated production table remains referenced by tag ID
+    // after the pool is replaced, independently of translated display labels.
+    const modelId = await usageModel(harness.pool);
+    await harness.pool.query("INSERT INTO asset_tag_links VALUES('model',$2,$1)", [
+      created.id,
+      modelId
     ]);
     await harness.pool.end();
 
@@ -194,7 +237,7 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
     const page = await store.list(listQuery());
     expect(page.total).toBe(1);
     expect(page.items[0]).toMatchObject({
-      label: { zh: '持久标签' },
+      label: '持久标签',
       badge: 'PERSISTED',
       type: 'feature',
       usageCount: 1
@@ -217,7 +260,7 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
     };
     const service = makeService(harness.pool, { audit: gated });
 
-    const inFlight = service.create(MANAGER, createCommand({ label: { zh: '延迟标签' } }));
+    const inFlight = service.create(MANAGER, createCommand({ label: '延迟标签' }));
     await until(() => releaseGate !== undefined);
     expect(releaseGate).toBeDefined(); // the INSERT has run inside the open transaction
 
@@ -242,7 +285,7 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
 
     releaseGate!();
     await drained;
-    await expect(inFlight).resolves.toMatchObject({ label: { zh: '延迟标签' } });
+    await expect(inFlight).resolves.toMatchObject({ label: '延迟标签' });
     const after = await observer.query<{ n: string }>('SELECT count(*) AS n FROM global_tags');
     expect(Number(after.rows[0]!.n)).toBe(1);
     expect(await auditCount(observer)).toBe(1); // mutation AND audit committed together

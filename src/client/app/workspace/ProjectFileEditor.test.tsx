@@ -5,6 +5,10 @@ import { ProjectFileEditor } from './ProjectFileEditor';
 import { readProjectFileContent } from './projectFileContent';
 import { writeProjectFile } from '../session/projectApi';
 import { ApiError } from '../../shared/api/errors';
+const presentation = vi.hoisted(() => ({ readOnly: false }));
+vi.mock('../../shared/hooks/useFileReadOnlyPresentation', () => ({
+  useFileReadOnlyPresentation: () => presentation.readOnly
+}));
 vi.mock('./projectFileContent', () => ({ readProjectFileContent: vi.fn() }));
 vi.mock('../session/projectApi', () => ({ writeProjectFile: vi.fn() }));
 vi.mock('@keeco/components/advanced/fileExplorer/FileContentDiff', () => ({
@@ -42,6 +46,7 @@ const file = {
   lifecycle: 'alive' as const
 };
 beforeEach(() => {
+  presentation.readOnly = false;
   vi.resetAllMocks();
   vi.mocked(readProjectFileContent).mockResolvedValue({
     file,
@@ -54,20 +59,42 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('reads on a phone without mounting an editor, restoring drafts or saving via keyboard', async () => {
+  presentation.readOnly = true;
+  const guard = vi.fn();
+  const { container } = render(
+    <ProjectFileEditor
+      projectId="p"
+      path="a.ts"
+      tabKey="p:a.ts"
+      actionsContainer={null}
+      registerGuard={guard}
+    />
+  );
+  await screen.findByText('old');
+  fireEvent.keyDown(container.firstElementChild!, { key: 's', metaKey: true });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+  expect(writeProjectFile).not.toHaveBeenCalled();
+  expect(guard).not.toHaveBeenCalled();
+});
+
 it('requires reviewing a newly changed version before confirming a draft, then saves against that exact baseline', async () => {
   const actions = document.createElement('div');
   document.body.append(actions);
   try {
     render(
-      <ConfigProvider theme={{ token: { motion: false } }}><App>
-        <ProjectFileEditor
-          projectId="p"
-          path="a.ts"
-          tabKey="p:a.ts"
-          actionsContainer={actions}
-          registerGuard={() => {}}
-        />
-      </App></ConfigProvider>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App>
+          <ProjectFileEditor
+            projectId="p"
+            path="a.ts"
+            tabKey="p:a.ts"
+            actionsContainer={actions}
+            registerGuard={() => {}}
+          />
+        </App>
+      </ConfigProvider>
     );
     const input = await screen.findByLabelText<HTMLTextAreaElement>('项目原文');
     fireEvent.change(input, { target: { value: 'my draft' } });
@@ -85,7 +112,9 @@ it('requires reviewing a newly changed version before confirming a draft, then s
     vi.mocked(readProjectFileContent).mockResolvedValue(remote(6, 'second remote'));
     fireEvent.click(screen.getByRole('button', { name: '保留草稿并继续编辑' }));
     await screen.findByText('second remote');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '以当前草稿继续编辑？' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '以当前草稿继续编辑？' })).toBeNull()
+    );
     expect(input.value).toBe('my draft');
     expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '保留草稿并继续编辑' }));
@@ -103,7 +132,9 @@ it('requires reviewing a newly changed version before confirming a draft, then s
     vi.mocked(readProjectFileContent).mockResolvedValue(remote(7, 'third remote'));
     fireEvent.click(screen.getByRole('button', { name: '读取最新版本进行核对' }));
     await screen.findByText('third remote');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '以当前草稿继续编辑？' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '以当前草稿继续编辑？' })).toBeNull()
+    );
     fireEvent.click(screen.getByRole('button', { name: '保留草稿并继续编辑' }));
     fireEvent.click(await screen.findByRole('button', { name: '保留草稿继续' }));
     await waitFor(() =>

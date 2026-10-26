@@ -79,7 +79,7 @@ export function defaultProfile(now: Date = new Date()): Profile {
     adminTitle: 'KeeCo 管理台',
     appTitle: 'KeeCo',
     defaultLocale: 'zh-CN',
-    themeColor: '#7C3AED',
+    themeColor: '#3264D6',
     copyrightText: '© 2026 KeeCo',
     supportEmail: '',
     supportUrl: '',

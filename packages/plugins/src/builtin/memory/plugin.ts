@@ -14,7 +14,8 @@ export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
 
 export interface MemoryPluginDeps {
   /** Shared four-scope engine. Ownership authority is injected at the composition root. */
-  core: CoreMemoryPort<unknown>;
+  core: CoreMemoryPort<unknown> | (() => Promise<CoreMemoryPort<unknown>>);
+  start?(ctx: Context): Promise<void>;
 }
 
 /** Product name of the memory Cordis plugin, matching the 记忆（KeeCoMem） surface. */
@@ -24,7 +25,7 @@ export const KEECO_MEM_PLUGIN_NAME = 'KeeCoMem';
 export class CoreMemoryHost extends Service {
   readonly core: CoreMemoryPort<unknown>;
 
-  constructor(ctx: Context, deps: MemoryPluginDeps) {
+  constructor(ctx: Context, deps: { core: CoreMemoryPort<unknown> }) {
     super(ctx, 'memory');
     this.core = deps.core;
   }
@@ -56,11 +57,13 @@ export function createMemoryPlugin(deps: MemoryPluginDeps): Plugin.Object<Memory
       }
     },
     Config: memoryConfigSchema,
-    apply(ctx) {
-      const host = new CoreMemoryHost(ctx, deps);
+    async apply(ctx) {
+      const core = typeof deps.core === 'function' ? await deps.core() : deps.core;
+      const host = new CoreMemoryHost(ctx, { core });
       ctx.effect(() => {
         return () => host.release();
       }, KEECO_MEM_PLUGIN_NAME);
+      await deps.start?.(ctx);
     }
   };
 }

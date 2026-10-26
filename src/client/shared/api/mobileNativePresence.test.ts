@@ -37,14 +37,23 @@ const READY_CAPABILITIES: Record<string, boolean> = {
 
 function installCarrier(handler: (call: CarrierCall, key: string) => unknown): void {
   vi.stubGlobal('__keecoNativeBridge', {
-    request: (envelope: { key: string; operation: string; payload: Record<string, unknown> | null }) =>
+    request: (envelope: {
+      key: string;
+      operation: string;
+      payload: Record<string, unknown> | null;
+    }) =>
       new Promise((resolve) => {
-        resolve(handler({ operation: envelope.operation, payload: envelope.payload }, envelope.key));
+        resolve(
+          handler({ operation: envelope.operation, payload: envelope.payload }, envelope.key)
+        );
       })
   });
 }
 
-const describeResult = (key: string, capabilities: Record<string, boolean> = READY_CAPABILITIES) => ({
+const describeResult = (
+  key: string,
+  capabilities: Record<string, boolean> = READY_CAPABILITIES
+) => ({
   kind: 'result',
   protocol: { major: 1, minor: 4 },
   key,
@@ -90,7 +99,18 @@ describe('native /me login-presence projection', () => {
       const response = await handleMobileNativeApiRequest('GET', path);
       expect(response?.status).toBe(200);
       const body = (await response?.json()) as Record<string, unknown>;
-      expect(body['unavailableFeatures']).toEqual(['loginPresence']);
+      expect(body['unavailableFeatures']).toEqual(
+        expect.arrayContaining([
+          'loginPresence',
+          'communityModelHub',
+          'sessionRecommendations',
+          'personalCompanion',
+          'knowledge',
+          'notifications',
+          'matterHistory',
+          'workflowCatalog'
+        ])
+      );
       // The identity projection itself is untouched — the owner-user row the
       // trusted engine reported, verbatim.
       expect(body['id']).toBe(accountView.ownerUser.userId);

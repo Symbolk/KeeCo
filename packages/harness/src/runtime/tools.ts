@@ -1,3 +1,4 @@
+import { hasIntrinsicConstructor } from './values.js';
 import { migrateToolDisplay } from '@keeco/contracts';
 import type { AssetLocalization } from '@keeco/contracts';
 /**
@@ -229,21 +230,6 @@ const SCHEMA_TYPES: readonly string[] = [
   'boolean',
   'null'
 ];
-
-/** Whether a realm-owned intrinsic prototype is backed by its native constructor. */
-function hasIntrinsicConstructor(prototype: object, name: string): boolean {
-  const constructor = Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value;
-  if (typeof constructor !== 'function') return false;
-  try {
-    return (
-      constructor.name === name &&
-      (constructor as { prototype?: object }).prototype === prototype &&
-      Function.prototype.toString.call(constructor) === `function ${name}() { [native code] }`
-    );
-  } catch {
-    return false;
-  }
-}
 
 /** Whether a candidate is one realm's intrinsic `Object.prototype`. */
 function isIntrinsicObjectPrototype(value: object): boolean {
@@ -2945,7 +2931,11 @@ export class ToolRuntime extends Service {
       }
       case 'rejected':
         return {
-          decision: { kind: 'deny', reason: `the user rejected tool "${exec.name}"` },
+          decision: {
+            kind: 'deny',
+            reason: `the user rejected tool "${exec.name}"`,
+            info: { name: 'ToolApprovalError', code: 'TOOL_APPROVAL_REJECTED' }
+          },
           approvalCancelled: false
         };
       case 'cancelled':

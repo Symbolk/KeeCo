@@ -10,6 +10,15 @@ export class InMemorySkillHubStore implements SkillHubStore {
   private readonly acquisitions = new Map<string, HubAcquisitionRecord>();
   private readonly useFacts = new Map<string, HubSkillUseFacts>();
 
+  constructor(snapshot?: { acquisitions: HubAcquisitionRecord[]; useFacts: HubSkillUseFacts[] }) {
+    for (const row of snapshot?.acquisitions ?? []) this.acquisitions.set(row.id, row);
+    for (const row of snapshot?.useFacts ?? []) this.useFacts.set(row.id, row);
+  }
+
+  snapshot() {
+    return { acquisitions: [...this.acquisitions.values()], useFacts: [...this.useFacts.values()] };
+  }
+
   private applyPatch(
     record: HubAcquisitionRecord,
     patch: HubAcquisitionPatch
@@ -115,7 +124,7 @@ export class InMemorySkillHubStore implements SkillHubStore {
     const rows = this.scoped(tenantId)
       .filter((row) => !filter.status || row.status === filter.status)
       .filter((row) => !filter.remoteAssetId || row.remoteAssetId === filter.remoteAssetId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
     return rows.slice(0, Math.min(filter.limit ?? 100, 500));
   }
 

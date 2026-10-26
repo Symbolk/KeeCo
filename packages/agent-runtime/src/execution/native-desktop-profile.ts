@@ -43,10 +43,13 @@ export async function nativeDesktopProfile(input: {
       realpath(path)
     )
   );
-  if (input.outboundPorts?.some(port => !Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('external_agent_invalid_port');
+  if (input.outboundPorts?.some((port) => !Number.isInteger(port) || port < 1 || port > 65535))
+    throw new Error('external_agent_invalid_port');
   const network = input.outboundPorts
-    ? input.outboundPorts.map(port => `(allow network-outbound (remote ip \"localhost:${port}\"))`).join('\n')
-    : '(allow network-outbound (remote ip \"*:443\"))\n(allow network-outbound (remote ip \"localhost:*\"))';
+    ? input.outboundPorts
+        .map((port) => `(allow network-outbound (remote ip "localhost:${port}"))`)
+        .join('\n')
+    : '(allow network-outbound (remote ip "*:443"))\n(allow network-outbound (remote ip "localhost:*"))';
   const profile =
     seatbeltConfineProfile({
       protectedProjectRoot: project,

@@ -6,6 +6,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import {
   AuthorityHandoffCoordinator,
+  DELEGATION_PREPARATION_PG_DDL,
   DELEGATION_INBOX_PG_DDL,
   DelegationBudgetUnavailableError,
   PgDelegationInboxStore,
@@ -77,6 +78,7 @@ beforeAll(async () => {
     await client.query(`SET search_path TO "${name}"`);
     await client.query(SYNC_HANDOFFS_DDL);
     await client.query(DELEGATION_INBOX_PG_DDL);
+        await client.query(DELEGATION_PREPARATION_PG_DDL);
   } finally {
     client.release();
   }

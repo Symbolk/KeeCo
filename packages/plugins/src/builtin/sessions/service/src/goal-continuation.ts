@@ -35,6 +35,8 @@ export interface SessionGoalQuota {
 }
 
 export interface SessionGoalAuthorization {
+  /** Captured by the trusted companion owner, never accepted from a goal request. */
+  companionPolicy?: { accountId: string; revision: number; continuous?: true };
   /** Retained user selections; reauthorized at each wake, never copied as a binding. */
   execution?: SessionGoalExecution;
   executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
@@ -83,6 +85,7 @@ export interface CreateGoalInput {
 }
 
 export interface UpdateGoalPatch {
+  authorization?: SessionGoalAuthorization;
   completion?: SessionGoalCompletion | null;
   /** Fence automated completion against new inputs and concurrent session controls. */
   sessionFence?: { policyRevision: number; controlRevision: number; stopEpoch: number; nextInputSeq: number };
@@ -161,17 +164,31 @@ export class SessionGoalContinuation {
   private readonly goals: SessionGoalStore;
   private readonly sessions: SessionService;
   private readonly now: () => Date;
+  private readonly canWake: (goal: SessionGoalRecord) => boolean;
+  private readonly capturePolicy:
+    | ((scope: SessionTenantScope, actor: SessionActorRef, sessionId: string) =>
+        Promise<SessionGoalAuthorization['companionPolicy']>)
+    | undefined;
 
   constructor(deps: {
     store: SessionStore;
     goals: SessionGoalStore;
     sessions: SessionService;
     now?: () => Date;
+    /** Composition-owned residency selection; never supplied by a goal request. */
+    canWake?: (goal: SessionGoalRecord) => boolean;
+    capturePolicy?: (
+      scope: SessionTenantScope,
+      actor: SessionActorRef,
+      sessionId: string
+    ) => Promise<SessionGoalAuthorization['companionPolicy']>;
   }) {
     this.store = deps.store;
     this.goals = deps.goals;
     this.sessions = deps.sessions;
     this.now = deps.now ?? (() => new Date());
+    this.canWake = deps.canWake ?? (() => true);
+    this.capturePolicy = deps.capturePolicy;
   }
 
   /** A creation credential reserves its backend-issued identity. Old records
@@ -195,7 +212,7 @@ export class SessionGoalContinuation {
   async createGoal(
     scope: SessionTenantScope,
     sessionId: string,
-    input: CreateGoalInput & { actor: SessionActorRef }
+    input: CreateGoalInput & { actor: SessionActorRef; expectedCompanionPolicy?: { accountId: string; revision: number } }
   ): Promise<SessionGoalRecord> {
     const session = await this.store.getSession(scope, sessionId);
     if (!session) throw new Error('goal creation requires a live session');
@@ -267,12 +284,20 @@ export class SessionGoalContinuation {
     const executionOptions = existing
       ? undefined
       : execution !== undefined ? execution.executionOptions : await this.sessions.recordedExecutionOptions(scope, sessionId);
+    const companionPolicy = existing
+      ? existing.authorization?.companionPolicy
+      : await this.capturePolicy?.(scope, input.actor, sessionId);
+    if (input.expectedCompanionPolicy &&
+        (companionPolicy?.accountId !== input.expectedCompanionPolicy.accountId ||
+         companionPolicy?.revision !== input.expectedCompanionPolicy.revision))
+      throw new SessionError('goal_authorization_required', '分身授权在目标准备期间发生变化，请重试。');
     const goal =
       existing ??
       (await this.goals.createGoal(scope, sessionId, {
         ...input,
         quota,
         authorization: {
+          ...(companionPolicy ? { companionPolicy } : {}),
           principalId: input.actor.id,
           historyFromInputSeq: position.historyFromInputSeq,
           sourceInputSeq: sourceInput?.inputSeq ?? Math.max(1, position.historyFromInputSeq),
@@ -390,7 +415,13 @@ export class SessionGoalContinuation {
     const now = this.now();
     const completion: SessionGoalCompletion | null = input.status === 'complete'
       ? { kind: 'user_confirmed', confirmedBy: actor.id, reportedAt: now.toISOString() } : null;
+    const companionPolicy = input.status === 'active'
+      ? await this.capturePolicy?.(scope, actor, sessionId)
+      : undefined;
     const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
+      ...(companionPolicy && goal.authorization
+        ? { authorization: { ...goal.authorization, companionPolicy } }
+        : {}),
       completion,
       expectedRevision: input.expectedRevision,
       status: input.status,
@@ -416,6 +447,7 @@ export class SessionGoalContinuation {
     const due = await this.goals.listDueGoals(now, limit);
     const outcomes: GoalWakeOutcome[] = [];
     for (const entry of due) {
+      if (!this.canWake(entry.goal)) continue;
       const scope: SessionTenantScope = { tenantId: entry.tenantId };
       try {
         const result = await this.wakeOne(scope, entry.sessionId, entry.goal, now);

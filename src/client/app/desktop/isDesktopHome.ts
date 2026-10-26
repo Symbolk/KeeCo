@@ -1,6 +1,6 @@
 /**
  * Preserve every existing collaboration deep link and navigation payload.
- * Bare home routes and the explicit fresh-conversation action use the unified home.
+ * Home-only filters and the explicit fresh-conversation action use the unified home.
  */
 export function isDesktopHome(location: {
   pathname: string;
@@ -13,6 +13,10 @@ export function isDesktopHome(location: {
     'newConversation' in location.state &&
     location.state.newConversation === true &&
     Object.keys(location.state).length === 1;
-  if (location.search || (location.state && !freshHome)) return false;
+  const homeFilters = new Set(['homeStart', 'homeDay', 'homeTab', 'homeDone']);
+  const hasSessionContext = [...new URLSearchParams(location.search).keys()].some(
+    (key) => !homeFilters.has(key)
+  );
+  if (hasSessionContext || (location.state && !freshHome)) return false;
   return location.pathname === '/desktop' || location.pathname === '/';
 }

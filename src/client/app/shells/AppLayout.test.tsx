@@ -275,11 +275,11 @@ describe('AppLayout', () => {
     expect(within(sidebar).getByRole('navigation', { name: '主要功能入口' })).toBeTruthy();
     expect(within(sidebar).getByRole('link', { name: '会话' })).toBeTruthy();
     expect(within(sidebar).getByRole('menuitem', { name: /自动化任务/ })).toBeTruthy();
-    expect(within(sidebar).getByRole('link', { name: '应用商店' })).toBeTruthy();
-    expect(within(sidebar).getByRole('link', { name: /能力转化/ })).toBeTruthy();
-    expect(within(sidebar).getByRole('menuitem', { name: /知识库/ })).toBeTruthy();
-    expect(within(sidebar).getByRole('link', { name: /记忆/ })).toBeTruthy();
-    expect(within(sidebar).getByRole('link', { name: /通知中心/ })).toBeTruthy();
+    expect(within(sidebar).queryByRole('link', { name: '应用商店' })).toBeNull();
+    expect(within(sidebar).queryByRole('link', { name: /能力转化/ })).toBeNull();
+    expect(within(sidebar).queryByRole('menuitem', { name: /知识库/ })).toBeNull();
+    expect(within(sidebar).queryByRole('link', { name: /记忆/ })).toBeNull();
+    expect(within(sidebar).queryByRole('link', { name: /通知中心/ })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: '帮助中心' })).toBeNull();
     expect(within(sidebar).getByRole('button', { name: '张小明，账户菜单' })).toBeTruthy();
     expect(
@@ -523,11 +523,11 @@ describe('AppLayout', () => {
     expect(within(sidebar).queryByText('建设中')).toBeNull();
     expect(within(primaryNav).getByRole('link', { name: '会话' })).toBeTruthy();
     expect(within(primaryNav).getByRole('menuitem', { name: /自动化任务/ })).toBeTruthy();
-    expect(within(primaryNav).getByRole('link', { name: '应用商店' })).toBeTruthy();
-    expect(within(primaryNav).getByRole('link', { name: /能力转化/ })).toBeTruthy();
-    expect(within(primaryNav).getByRole('menuitem', { name: /知识库/ })).toBeTruthy();
-    expect(within(primaryNav).getByRole('link', { name: /记忆/ })).toBeTruthy();
-    expect(within(primaryNav).getByRole('link', { name: /通知中心/ })).toBeTruthy();
+    expect(within(primaryNav).queryByRole('link', { name: '应用商店' })).toBeNull();
+    expect(within(primaryNav).queryByRole('link', { name: /能力转化/ })).toBeNull();
+    expect(within(primaryNav).queryByRole('menuitem', { name: /知识库/ })).toBeNull();
+    expect(within(primaryNav).queryByRole('link', { name: /记忆/ })).toBeNull();
+    expect(within(primaryNav).queryByRole('link', { name: /通知中心/ })).toBeNull();
     expect(within(primaryNav).queryByRole('link', { name: '帮助中心' })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: '模型' })).toBeNull();
     expect(screen.queryByRole('navigation', { name: '辅助入口' })).toBeNull();
@@ -605,11 +605,13 @@ describe('AppLayout', () => {
     expect(container.querySelector('.app-site-content-workspace')).toBeNull();
   });
 
-  it('opens notification center as a user-layout page from the business sidebar', async () => {
+  it('opens notification center from the account menu', async () => {
     renderAt('/market');
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
-    fireEvent.click(within(sidebar).getByRole('link', { name: '通知中心' }));
+    fireEvent.click(within(sidebar).getByRole('button', { name: '张小明，账户菜单' }));
+    const accountMenu = await screen.findByLabelText(/^账户菜单$/);
+    fireEvent.click(within(accountMenu).getByRole('link', { name: '通知中心' }));
 
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/notifications'));
     expect(screen.getByText('Notifications child')).toBeTruthy();
@@ -630,16 +632,16 @@ describe('AppLayout', () => {
       container.querySelector('.app-site-shell')?.className.includes('is-mobile-nav-open')
     ).toBe(true);
     expect(document.getElementById('app-mobile-nav-panel')).toBeNull();
-    expect(within(sidebar as HTMLElement).getByRole('link', { name: '应用商店' })).toBeTruthy();
-    expect(within(sidebar as HTMLElement).getByRole('link', { name: /记忆/ })).toBeTruthy();
-    expect(within(sidebar as HTMLElement).getByRole('link', { name: /通知中心/ })).toBeTruthy();
+    expect(within(sidebar as HTMLElement).queryByRole('link', { name: '应用商店' })).toBeNull();
+    expect(within(sidebar as HTMLElement).queryByRole('link', { name: /记忆/ })).toBeNull();
+    expect(within(sidebar as HTMLElement).queryByRole('link', { name: /通知中心/ })).toBeNull();
     expect(
       within(sidebar as HTMLElement).getByRole('navigation', { name: '主要功能入口' })
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: '关闭导航菜单' })).toBeTruthy();
     expect(container.querySelector('.app-header-mobile-trigger')).toBeNull();
 
-    fireEvent.click(within(sidebar as HTMLElement).getByRole('link', { name: '应用商店' }));
+    fireEvent.click(within(sidebar as HTMLElement).getByRole('link', { name: '会话' }));
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: '打开导航菜单' }).getAttribute('aria-expanded')
@@ -671,14 +673,12 @@ describe('AppLayout', () => {
       mutate: persist,
       isPending: false
     });
-    renderAt('/?prompt=');
+    renderAt('/settings?section=preferences');
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
     const settingsLink = within(sidebar).getByRole('link', { name: '设置' });
     expect(settingsLink.getAttribute('href')).toBe('/settings');
-    fireEvent.click(settingsLink);
-
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/settings'));
+    expect(screen.getByTestId('location').textContent).toBe('/settings');
     const page = await screen.findByRole('main', { name: '设置' });
     expect(screen.getByRole('complementary', { name: '业务导航' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '设置导航' })).toBeNull();
@@ -705,48 +705,29 @@ describe('AppLayout', () => {
     expect(persist).not.toHaveBeenCalled();
   });
 
-  it('shows all settings on one page and keeps authorization in the main navigation', async () => {
+  it('keeps appearance, conversation and voice controls together on the general settings page', async () => {
     renderAt('/settings');
     const page = await screen.findByRole('main', { name: '设置' });
-    const sidebar = screen.getByRole('complementary', { name: '业务导航' });
-    expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    expect(within(sidebar).getByRole('link', { name: '能力与授权' }).getAttribute('href')).toBe(
-      '/authorizations'
-    );
-    for (const name of ['语音输入', '性能与存储']) {
-      expect(within(page).getByRole('region', { name })).toBeTruthy();
-    }
-    expect(within(page).getByText('界面语言')).toBeTruthy();
-    expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(3);
-    expect(within(page).queryByRole('region', { name: '应用风格' })).toBeNull();
-
-    expect(within(page).queryByRole('region', { name: '账号与安全' })).toBeNull();
-    expect(within(page).queryByRole('button', { name: /退出登录/ })).toBeNull();
-
-    const about = page;
-    expect(within(about).getByText('关于 KeeCo')).toBeTruthy();
-    expect(within(about).queryByText('让 AI 做过的事情算数。')).toBeNull();
-    expect(within(about).queryByText('边界')).toBeNull();
-    expect(within(about).getByRole('link', { name: '产品文档' }).getAttribute('href')).toBe(
-      '/docs/app/'
-    );
-    expect(within(about).getByRole('link', { name: '更新记录' }).getAttribute('href')).toBe(
-      '/docs/app/changelog'
-    );
+    expect(within(page).getByRole('combobox', { name: '界面语言' })).toBeTruthy();
+    expect(within(page).getByRole('combobox', { name: '消息追加方式' })).toBeTruthy();
+    expect(within(page).getByRole('combobox', { name: '默认模型' })).toBeTruthy();
+    expect(within(page).getByRole('region', { name: '语音输入' })).toBeTruthy();
   });
-
-  it.each([
-    '/settings?section=overview',
-    '/settings?section=home',
-    '/settings?section=invalid',
-    '/settings?section=preferences',
-    '/settings?section=decisions',
-    '/settings?section=about'
-  ])('opens appearance for the retired or unknown settings route %s', async (path) => {
-    renderAt(path);
-    expect(await screen.findByRole('main', { name: '设置' })).toBeTruthy();
-    expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: '默认模型' })).toBeTruthy();
+  it.each(['/settings?section=overview', '/settings?section=home', '/settings?section=invalid'])(
+    'falls back to general for unknown settings route %s',
+    async (path) => {
+      renderAt(path);
+      expect(await screen.findByRole('combobox', { name: '界面语言' })).toBeTruthy();
+    }
+  );
+  it('keeps version and help links in their own section', async () => {
+    renderAt('/settings?section=about');
+    expect(await screen.findByRole('link', { name: '产品文档' })).toHaveProperty(
+      'href',
+      expect.stringContaining('/docs/app/')
+    );
+    expect(screen.getByRole('link', { name: '更新记录' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: '默认模型' })).toBeNull();
   });
 
   it('migrates advanced settings and preserves the message append preference', async () => {
@@ -773,11 +754,11 @@ describe('AppLayout', () => {
     );
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/settings'));
 
-    fireEvent.click(screen.getByRole('link', { name: '应用商店' }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/market'));
+    fireEvent.click(screen.getByRole('link', { name: '会话' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/session'));
     expect(screen.getByRole('complementary', { name: '业务导航' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '设置导航' })).toBeNull();
-    expect(screen.getByText('智能体 child')).toBeTruthy();
+    expect(screen.getByText('Session child')).toBeTruthy();
   });
 
   it.each(['/?cid=collaboration-1', '/agent?id=agent-1&cid=collaboration-1'])(

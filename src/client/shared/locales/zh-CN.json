@@ -1196,6 +1196,45 @@
     "sandbox_unavailable": "当前环境未提供智能体调试沙箱。",
     "permission_denied": "没有执行此操作的权限。",
     "incomplete_gateway_stream": "模型流式响应在完整结束前中断，请重试。",
-    "language_save_failed": "语言设置保存失败，请重试。"
+    "language_save_failed": "语言设置保存失败，请重试。",
+    "hub_source_not_configured": "尚未配置技能社区来源或发布地址。",
+    "hub_invalid_request": "请求无效，请检查技能、版本和平台信息。",
+    "hub_credential_unavailable": "技能来源凭据不可用，请检查连接配置。",
+    "hub_artifact_unavailable": "技能包或附件不可用，请恢复后重试。",
+    "hub_unreachable": "暂时无法连接技能社区，请重试。",
+    "hub_timeout": "技能社区请求超时，请重试。",
+    "hub_rate_limited": "请求过于频繁，请稍后重试。",
+    "hub_unauthorized": "社区凭据或 Token 已失效，请重新配置。",
+    "hub_forbidden": "社区未授权此操作，请检查 Token 权限和账号状态。",
+    "hub_not_found": "技能不存在或当前不可访问。",
+    "hub_version_not_found": "该技能版本不存在或不可下载，请选择其他版本。",
+    "hub_payload_too_large": "社区返回的内容超过大小限制。",
+    "hub_http_error": "社区请求失败，请稍后重试。",
+    "hub_business_error": "社区无法完成此操作，请检查后重试。",
+    "hub_protocol_error": "社区响应格式不兼容，暂时无法继续。",
+    "hub_redirect_refused": "社区地址发生了未经确认的跳转，请检查来源配置。",
+    "hub_package_too_large": "技能包超过大小限制，无法安装或发布。",
+    "hub_digest_mismatch": "技能包内容与校验信息不一致，请重新获取。",
+    "hub_archive_unsafe": "技能包包含不安全或损坏的文件，已拒绝导入。",
+    "hub_source_conflict": "相同版本的内容发生冲突，请重新预览或使用新版本号。",
+    "hub_entry_invalid": "SKILL.md 不符合技能格式，请修正后重试。",
+    "hub_asset_bounds_exceeded": "技能附件超过导入限制。",
+    "hub_import_failed": "技能安装失败，请重新预览后重试。"
+  },
+  "skillHub": {
+    "findings": {
+      "compatibility_unknown": "该技能尚未完整声明平台兼容性。",
+      "already_installed": "已安装此版本的相同内容。",
+      "file_too_large": "文件 {{path}} 超过社区单文件 8 MiB 限制。",
+      "too_many_entries": "技能包含 {{count}} 个文件，社区上限为 {{limit}} 个。",
+      "package_too_large": "解压后内容超过社区 16 MiB 限制。",
+      "unrelated_file": "文件 {{path}} 不在技能目录内，不会导入。",
+      "unsupported_asset_type": "文件 {{path}} 的类型不受支持，不会导入。",
+      "entry_too_large": "SKILL.md 为 {{bytes}} 字节，导入上限为 {{limit}} 字节。",
+      "too_many_assets": "技能包含 {{count}} 个附件，导入上限为 {{limit}} 个。",
+      "asset_too_large": "附件 {{path}} 超过 {{limit}} 字节的导入上限。",
+      "reference_budget_exceeded": "参考资料超过 4 MiB 导入上限。",
+      "invalid_manifest": "技能文件路径、类型或大小不符合导入要求。"
+    }
   }
 }

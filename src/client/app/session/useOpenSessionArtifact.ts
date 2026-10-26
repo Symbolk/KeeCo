@@ -1,7 +1,8 @@
+import { useSessionApi } from './SessionAccess';
 import { useCallback, useEffect, useRef } from 'react';
 import type { PreviewFile } from '../../shared/agent/OfficePreview';
 import { artifactKind } from './artifactPayload';
-import { describeSessionResource } from './sessionApi';
+
 
 export type OpenSessionArtifact = (
   resourceId: string,
@@ -19,6 +20,8 @@ export function useOpenSessionArtifact(options: {
   openSnapshot: (resourceId: string, versionRef: string) => void;
   onError: (message: string) => void;
 }): OpenSessionArtifact {
+ const { describeSessionResource } = useSessionApi();
+
   const latest = useRef(options);
   latest.current = options;
   const sequence = useRef(0);

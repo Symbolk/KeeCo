@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { nextOccurrence, normalizeSchedule } from './schedule.js';
@@ -64,6 +65,43 @@ export class SqliteAutomationStore implements AutomationStore {
       CREATE INDEX automation_runs_owner ON automation_runs(tenant_id,owner_user_id);
       CREATE TABLE automation_write_receipts(tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,command_key TEXT NOT NULL,request_digest TEXT NOT NULL,task_id TEXT NOT NULL REFERENCES automation_tasks(id),PRIMARY KEY(tenant_id,owner_user_id,command_key));`,
         script: true
+      }
+    ]);
+    const changeSql =
+      'CREATE TABLE automation_change_cursors(task_id TEXT PRIMARY KEY REFERENCES automation_tasks(id) ON DELETE CASCADE,definition_digest TEXT NOT NULL,cursor TEXT NOT NULL)';
+    const originalChangeSql = changeSql.replace(' ON DELETE CASCADE', '');
+    const version = Number(
+      (
+        await db.query(
+          "SELECT version FROM keeco_schema_versions WHERE domain='automation-changes'"
+        )
+      ).rows[0]?.version ?? 0
+    );
+    if (version <= 1) {
+      // Two v1 statements reached local development hosts. Verify the exact known
+      // history before upgrading; never rewrite a stored checksum or accept unknown SQL.
+      const recorded = (
+        await db.query(
+          "SELECT checksum FROM keeco_domain_migrations WHERE domain='automation-changes' AND version=1"
+        )
+      ).rows[0]?.checksum;
+      const expandedChecksum = createHash('sha256')
+        .update(JSON.stringify([{ sql: changeSql }]))
+        .digest('hex');
+      await db.migrate('automation-changes', 1, [
+        { sql: recorded === expandedChecksum ? changeSql : originalChangeSql }
+      ]);
+    }
+    await db.migrate('automation-changes', 2, [
+      {
+        script: true,
+        sql: `
+      ALTER TABLE automation_change_cursors RENAME TO automation_change_cursors_v1;
+      ${changeSql};
+      INSERT INTO automation_change_cursors(task_id,definition_digest,cursor)
+        SELECT task_id,definition_digest,cursor FROM automation_change_cursors_v1;
+      DROP TABLE automation_change_cursors_v1;
+    `
       }
     ]);
     return new SqliteAutomationStore(db, options.now ?? (() => new Date()), options.project);
@@ -185,7 +223,8 @@ export class SqliteAutomationStore implements AutomationStore {
       const definition = applyCommand(command, current);
       const now = this.now();
       const next = definition.enabled ? nextOccurrence(definition.schedule, now) : null;
-      definition.enabled = definition.enabled && next !== null;
+      definition.enabled =
+        definition.enabled && (next !== null || definition.schedule.kind === 'change');
       const task: StoredTask = {
         ...definition,
         id: taskId ?? newEntityId(),
@@ -340,6 +379,84 @@ export class SqliteAutomationStore implements AutomationStore {
       }
       if (statements.length) await this.db.transaction(statements);
       return due.length;
+    });
+  }
+  async watched(limit = 200, afterId = '') {
+    return (await this.tasks())
+      .filter((t) => !t.deleted && t.enabled && t.schedule.kind === 'change' && t.id > afterId)
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .slice(0, bound(limit));
+  }
+  async observeChange(observed: AutomationTask, cursor: string) {
+    return this.db.coordinate('automation', async () => {
+      const task = await this.read(
+        { tenantId: observed.tenantId, userId: observed.ownerUserId },
+        observed.id
+      );
+      if (!task.enabled || task.version !== observed.version || task.schedule.kind !== 'change')
+        return false;
+      const prior = (
+        await this.db.query('SELECT * FROM automation_change_cursors WHERE task_id=?', [task.id])
+      ).rows[0];
+      const sourceDigest = digest({
+        source: task.schedule.source,
+        resource: task.schedule.resource
+      });
+      const before =
+        prior?.definition_digest === sourceDigest
+          ? String(prior.cursor)
+          : task.schedule.initialCursor;
+      if (before === cursor) return false;
+      if (
+        (await this.runs()).some(
+          (r) => r.run.taskId === task.id && ['pending', 'running'].includes(r.run.status)
+        )
+      )
+        return false;
+      const now = this.now();
+      // Snapshot observations coalesce while busy; do not claim an event-complete stream.
+      const statements: SqliteStatement[] = [
+        {
+          sql: 'INSERT INTO automation_change_cursors VALUES(?,?,?) ON CONFLICT(task_id) DO UPDATE SET definition_digest=excluded.definition_digest,cursor=excluded.cursor',
+          params: [task.id, sourceDigest, cursor]
+        }
+      ];
+      if (before !== undefined) {
+        const run: StoredRun = {
+          run: {
+            id: newEntityId(),
+            tenantId: task.tenantId,
+            ownerUserId: task.ownerUserId,
+            taskId: task.id,
+            status: 'pending',
+            scheduledAt: now.toISOString(),
+            startedAt: null,
+            finishedAt: null,
+            agentExecutionId: null,
+            reason: 'source_changed',
+            createdAt: now.toISOString()
+          },
+          input: definitionOf(task),
+          prepared: null,
+          fence: 0,
+          attempts: 0,
+          leaseUntil: null,
+          availableAt: now.getTime()
+        };
+        statements.push({
+          sql: 'INSERT INTO automation_runs VALUES(?,?,?,?,?,?)',
+          params: [
+            run.run.id,
+            task.id,
+            task.tenantId,
+            task.ownerUserId,
+            run.run.scheduledAt,
+            JSON.stringify(run)
+          ]
+        });
+      }
+      await this.db.transaction(statements);
+      return before !== undefined;
     });
   }
   async claim(leaseMs = 120_000): Promise<AutomationWork | null> {

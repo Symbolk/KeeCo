@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import './FileSystemExplorer.css';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 
 export interface FileSystemItem {
   id: string;
@@ -66,7 +67,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   onOpen,
   onRefresh,
   onDownload,
-  onOperation,
+  onOperation: requestedOperation,
   layout: controlledLayout,
   onLayoutChange,
   loading,
@@ -78,6 +79,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   showItemCount = !compact
 }: FileSystemExplorerProps<T>) {
   useInterfaceLanguage();
+  const readOnly = useFileReadOnlyPresentation();
+  const onOperation = readOnly ? undefined : requestedOperation;
   const [localLayout, setLocalLayout] = useState<'grid' | 'list'>('grid');
   const layout = controlledLayout ?? localLayout;
   const [selected, setSelected] = useState<string[]>([]);

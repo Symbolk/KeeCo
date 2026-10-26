@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { emptyMeetingDraft } from '@keeco/contracts';
-import { MeetingRecordPane } from './UnifiedMeeting';
+import { MeetingRecordPane, MeetingControls } from './UnifiedMeeting';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
 import { meetingMarkdown } from '../../../../packages/plugins/src/builtin/meeting/client/markdown';
 import { nearbyMeetingAudio } from '../../../../packages/plugins/src/builtin/meeting/client/audioEvidence';
+import * as api from '@keeco/shared/api';
 
 beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
@@ -13,6 +14,7 @@ beforeEach(() => {
 function meeting(): UnifiedMeeting {
   return {
     elapsed: 5000,
+    speechModels: [],
     interim: '',
     model: { current: 'model' },
     analyze: vi.fn(),
@@ -48,7 +50,7 @@ function meeting(): UnifiedMeeting {
   } as unknown as UnifiedMeeting;
 }
 
-it('separates meeting elements and keeps citation navigation usable after filtering', async () => {
+it('separates meeting elements and keeps citation navigation usable', async () => {
   Element.prototype.scrollIntoView = vi.fn();
   render(<MeetingRecordPane meeting={meeting()} embedded />);
   expect(await screen.findByRole('heading', { name: /^需求/ })).toBeTruthy();
@@ -57,16 +59,10 @@ it('separates meeting elements and keeps citation navigation usable after filter
   expect(within(actions).getByText('调查配置失败')).toBeTruthy();
   expect(within(actions).queryByText('离线支持哪些格式？')).toBeNull();
   expect(screen.queryByRole('heading', { name: /风险/ })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: '原始转写' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '搜索会议原文' }), {
-    target: { value: '不存在' }
-  });
-  expect(screen.getByText('0 / 2 段')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'AI 整理' }));
+
+  fireEvent.click(screen.getByText('调查配置失败').closest('li')!.querySelector('summary')!);
   fireEvent.click(screen.getByRole('button', { name: '定位转写 2' }));
-  expect((screen.getByRole('textbox', { name: '搜索会议原文' }) as HTMLInputElement).value).toBe(
-    ''
-  );
+
   expect(
     screen.getByText('小林先调查配置失败，下次会前给结论。').closest('li')?.dataset.selected
   ).toBe('true');
@@ -196,14 +192,12 @@ it('keeps a long meeting to one player, stops the previous segment, and preserve
   expect(play).not.toHaveBeenCalled();
 });
 
-it('clears old searches and audio selection when opening another meeting', async () => {
+it('resets the active tab and audio selection when opening another meeting', async () => {
   const m = meeting();
   m.record!.audioIds = ['first', 'second'];
   const { rerender } = render(<MeetingRecordPane meeting={m} embedded />);
   fireEvent.click(await screen.findByRole('tab', { name: '原始转写' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '搜索会议原文' }), {
-    target: { value: '不存在' }
-  });
+
   fireEvent.click(screen.getByRole('button', { name: '下一段录音' }));
   const next = meeting();
   next.record!.id = 'another-meeting';
@@ -212,8 +206,145 @@ it('clears old searches and audio selection when opening another meeting', async
   expect(screen.getByRole('tab', { name: 'AI 整理' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByLabelText('会议录音回放 1').getAttribute('src')).toContain('other-audio');
   fireEvent.click(screen.getByRole('tab', { name: '原始转写' }));
-  expect((screen.getByRole('textbox', { name: '搜索会议原文' }) as HTMLInputElement).value).toBe(
-    ''
-  );
+
   expect(screen.getByText(next.record!.sources[0]!.text)).toBeTruthy();
+});
+
+it('shows quoted evidence, then returns to the point with keyboard focus', async () => {
+  render(<MeetingRecordPane meeting={meeting()} embedded />);
+  await screen.findByText('调查配置失败');
+  const details = screen.getByText('调查配置失败').closest('li')!.querySelector('details')!;
+  fireEvent.click(details.querySelector('summary')!);
+  expect(within(details).getByText('小林先调查配置失败，下次会前给结论。')).toBeTruthy();
+  fireEvent.click(within(details).getByRole('button', { name: '定位转写 2' }));
+  expect(document.activeElement?.getAttribute('data-selected')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '返回要点' }));
+
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('定位转写 2')
+  );
+});
+
+it('plays saved evidence only on explicit listen, seeks nearby, and exposes playback failure', async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  const m = meeting();
+  m.record!.sources[1]!.elapsedMs = 22000;
+  m.record!.audioIds = ['audio'];
+  m.record!.audioSegments = [
+    {
+      attachmentId: 'audio',
+      captureId: 'capture',
+      sequence: 0,
+      startMs: 0,
+      endMs: 30000,
+      complete: true
+    }
+  ];
+  const { container } = render(<MeetingRecordPane meeting={m} embedded />);
+  const player = (await screen.findByLabelText('会议录音回放 1')) as HTMLAudioElement;
+  Object.defineProperty(player, 'readyState', { configurable: true, value: 1 });
+  Object.defineProperty(player, 'duration', { configurable: true, value: 30 });
+  const details = screen.getByText('调查配置失败').closest('li')!.querySelector('details')!;
+  fireEvent.click(details.querySelector('summary')!);
+  expect(play).not.toHaveBeenCalled();
+  fireEvent.click(within(details).getByRole('button', { name: '试听转写 2 附近录音' }));
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(player.currentTime).toBe(14);
+  expect(container.querySelectorAll('audio')).toHaveLength(1);
+  fireEvent.error(player);
+  expect(screen.getByRole('alert').textContent).toContain('录音读取失败');
+  play.mockRestore();
+});
+
+it('pins an archived snapshot while new analysis arrives and preserves its source navigation', async () => {
+  const m = meeting();
+  m.record!.revisions = [
+    {
+      revision: 1,
+      at: '2026-10-24T10:00:00Z',
+      callId: 'call-one',
+      modelId: 'model-one',
+      through: 2,
+      final: false,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    }
+  ];
+  const { rerender } = render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: '整理记录' }));
+  expect(screen.getByText('调查配置失败')).toBeTruthy();
+  m.record = {
+    ...m.record!,
+    revision: 2,
+    digest: { ...m.record!.digest!, actions: [] },
+    revisions: [
+      ...m.record!.revisions!,
+      { ...m.record!.revisions![0]!, revision: 2, callId: 'call-two', modelId: 'model-two' }
+    ]
+  };
+  rerender(<MeetingRecordPane meeting={m} embedded />);
+  expect(screen.getByText('调查配置失败')).toBeTruthy();
+  expect(screen.getByText('调查配置失败')).toBeTruthy();
+  const details = screen.getByText('调查配置失败').closest('li')!.querySelector('details')!;
+  fireEvent.click(details.querySelector('summary')!);
+  fireEvent.click(within(details).getByRole('button', { name: '定位转写 2' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回整理记录' }));
+  expect(screen.queryByText('call-one')).toBeNull();
+  expect(screen.getByText('调查配置失败')).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('tab', { name: '整理记录' }), { key: 'Home' });
+  expect(screen.getByRole('tab', { name: 'AI 整理' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByText('调查配置失败')).toBeNull();
+});
+
+it('loads history on demand and retries a failed read without claiming an empty archive', async () => {
+  const m = meeting();
+  const archive = {
+    ...m.record!,
+    revisions: [
+      {
+        revision: 1,
+        at: '2026-10-24T10:00:00Z',
+        callId: 'recorded-call',
+        modelId: 'recorded-model',
+        through: 2,
+        final: false,
+        digest: m.record!.digest!,
+        captureIssues: []
+      }
+    ]
+  };
+  const read = vi
+    .spyOn(api, 'apiQuery')
+    .mockRejectedValueOnce(new Error('network'))
+    .mockResolvedValueOnce({ meeting: archive });
+  render(<MeetingRecordPane meeting={m} embedded />);
+  await screen.findByRole('tab', { name: '整理记录' });
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('tab', { name: '整理记录' }));
+  expect(await screen.findByRole('alert')).toHaveProperty(
+    'textContent',
+    '整理记录读取失败，请重试。重试'
+  );
+  expect(screen.queryByText(/暂无整理记录/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByText('调查配置失败')).toBeTruthy();
+  expect(screen.queryByText('recorded-call')).toBeNull();
+  expect(read).toHaveBeenLastCalledWith(
+    '/api/v1/sessions/session/meeting',
+    expect.objectContaining({ query: { history: 1 } })
+  );
+  read.mockRestore();
+});
+
+it('retries the ordinary meeting task without duplicating its process or conclusions', async () => {
+  const m = meeting();
+  m.analyze = vi.fn().mockResolvedValue(undefined);
+  m.record = { ...m.record!, analysis: 'failed', error: '模型暂不可用' };
+  render(<MeetingControls meeting={m} />);
+  expect(await screen.findByText('模型暂不可用')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试整理' }));
+  expect(m.analyze).toHaveBeenCalledWith(true);
+  expect(screen.queryByLabelText('会议整理过程')).toBeNull();
+  expect(screen.queryByText('调查配置失败')).toBeNull();
 });

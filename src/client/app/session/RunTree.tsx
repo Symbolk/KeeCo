@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { localizedText } from '@keeco/contracts';
+
 import { localizedAsset } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
@@ -86,7 +87,7 @@ export default function RunTree({
               {view.activity?.description ? (
                 <p className="sess-notice-item">
                   {interfaceCopy('相关流程：')}
-                  {localizedText(view.activity.description, i18n.language)}
+                  {localizedAssetField(view.activity, 'description', i18n.language)}
                 </p>
               ) : null}
               {snapshot ? (
@@ -129,7 +130,7 @@ export default function RunTree({
         {typeof path === 'string' ? interfaceCopy('；文件：{{v0}}', { v0: path }) : ''}
         {view.activity?.description
           ? interfaceCopy('；相关流程：{{v0}}', {
-              v0: localizedText(view.activity.description, i18n.language)
+              v0: localizedAssetField(view.activity, 'description', i18n.language)
             })
           : ''}
       </p>
@@ -208,7 +209,7 @@ export default function RunTree({
             <section className="sess-tool-card-input" aria-label={interfaceCopy('输入')}>
               <pre>
                 {inputText ??
-                  (localizedText(view.activity?.description, i18n.language) || view.label)}
+                  (localizedAssetField(view.activity, 'description', i18n.language) || view.label)}
               </pre>
             </section>
             <div

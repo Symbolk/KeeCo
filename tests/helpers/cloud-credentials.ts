@@ -7,7 +7,9 @@ import { createPool, migrate } from '@keeco/storage';
 import { generateMasterKey } from '@keeco/secrets';
 import { buildApp } from '../../apps/api/src/app.js';
 
-export async function cloudCredentialWorld() {
+export async function cloudCredentialWorld(options: { uiUpstream?: string } = {}) {
+  if (options.uiUpstream && !/^http:\/\/127\.0\.0\.1:\d+$/.test(options.uiUpstream))
+    throw new Error('Isolated UI upstream must be local');
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Independent TEST database required');
   const schema = `management_credentials_${randomBytes(8).toString('hex')}`;
@@ -48,7 +50,8 @@ export async function cloudCredentialWorld() {
         artifacts: { directory: root },
         identity: { cookieName },
         logging: { level: 'silent' },
-        secrets: { masterKey: generateMasterKey() }
+        secrets: { masterKey: generateMasterKey() },
+        ...(options.uiUpstream ? { dev: { ui: { upstream: options.uiUpstream } } } : {})
       })
     );
     const cookieOf = (response: { headers: Record<string, unknown> }, management = false) => {

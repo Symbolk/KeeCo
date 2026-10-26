@@ -35,7 +35,7 @@ import {
 } from '@keeco/components/basic';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { readHostBridge } from '../shared/host/hostBridge';
 import { useCompactViewport } from '../shared/hooks/useCompactViewport';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
@@ -142,6 +142,7 @@ function useSystemPrefersDark() {
 /** App 应用根：ConfigProvider + Suspense + Outlet。 */
 export default function AppRoot() {
   const navigate = useNavigate();
+  const companionWidget = useLocation().pathname === '/companion-widget';
   useEffect(
     () =>
       readHostBridge()?.onNavigate?.((path) => {
@@ -310,7 +311,7 @@ export default function AppRoot() {
                   <SessionCommandCatalog>
                     <Outlet />
                   </SessionCommandCatalog>
-                  <ModelSetupGuide />
+                  {!companionWidget && <ModelSetupGuide />}
                 </Suspense>
               </AuthChallengeProvider>
             </div>

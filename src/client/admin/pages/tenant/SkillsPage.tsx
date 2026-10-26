@@ -95,21 +95,18 @@ export default function SkillsPage() {
           icon={Sparkles}
           label="技能总数"
           value={metrics.total}
-          meta="当前租户可见"
           tone="blue"
         />
         <AdminMetricCard
           icon={BadgeCheck}
           label="可用技能"
           value={metrics.ready}
-          meta="就绪且未撤销"
           tone="green"
         />
         <AdminMetricCard
           icon={GitBranch}
-          label="待处理"
+          label="不可用技能"
           value={metrics.blocked}
-          meta="待解析、未创建或已撤销"
           tone="purple"
         />
       </AdminMetricGrid>

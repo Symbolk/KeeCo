@@ -1,3 +1,4 @@
+import { documentHandoffState, type DocumentHandoffSnapshot } from './handoff.js';
 import {
   DocumentError,
   validActor,
@@ -267,6 +268,31 @@ export class DocumentState implements DocumentStore {
       proposals: [...this.proposals].map(([k, v]) => [k, [...v]]),
       receipts: [...this.receipts].map(([k, v]) => [k, [...v]])
     });
+  }
+  exportHandoff(actor: DocumentActor, documentId: string): string {
+    const key = scopeKey(actor, documentId);
+    const revisions = [...(this.revisions.get(key) ?? [])].sort(([a], [b]) => a - b);
+    const snapshot: DocumentHandoffSnapshot = {
+      version: 1,
+      documentId,
+      revisions: revisions.map(([version, revision]) => ({
+        version,
+        content: revision.content.toString('base64'),
+        digest: revision.digest,
+        format: revision.format,
+        sourceName: revision.sourceName,
+        recordedAt: this.revisionTimes.get(key)?.get(version)?.toISOString() ?? ''
+      })),
+      proposals: [...(this.proposals.get(key) ?? [])].map(([id, p]) => ({
+        ...p,
+        id,
+        content: p.content.toString('base64')
+      })),
+      receipts: [...(this.receipts.get(key)?.values() ?? [])]
+    };
+    const serialized = JSON.stringify(snapshot);
+    documentHandoffState(actor, documentId, serialized);
+    return serialized;
   }
   importState(serialized: string): void {
     const state = JSON.parse(serialized) as {

@@ -1,3 +1,10 @@
+import {
+  communityI18nWire,
+  hubCompatibilitySchema,
+  hubTargetSchema,
+  type HubCompatibility,
+  type HubTarget
+} from './hub-converter.js';
 import { assetLocalizationShape, type AssetLocalization } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -46,6 +53,9 @@ export const hubSearchRequestSchema = z.strictObject({
   page: z.number().int().min(1).max(100_000),
   rows: z.number().int().min(1).max(1_000),
   bo: z.strictObject({
+    operatingSystem: hubTargetSchema.shape.operatingSystem.optional(),
+    clientType: hubTargetSchema.shape.clientType.optional(),
+    excludeAssetIds: z.array(z.string().regex(hubRemoteAssetIdPattern)).max(1000).optional(),
     queryInfo: z.string().min(1).max(128).optional(),
     publishSource: z.enum(HUB_PUBLISH_SOURCES).optional(),
     assetIds: z.array(z.string().regex(hubRemoteAssetIdPattern)).min(1).max(1_000).optional(),
@@ -58,6 +68,8 @@ export type HubSearchRequest = z.infer<typeof hubSearchRequestSchema>;
  *  Optional props carry `| undefined` honestly: they are built straight from
  *  decoded request bodies where absence and explicit-undefined agree. */
 export interface HubSearchQuery {
+  target?: HubTarget | undefined;
+  excludeAssetIds?: string[] | undefined;
   page?: number | undefined;
   rows?: number | undefined;
   queryInfo?: string | undefined;
@@ -72,6 +84,8 @@ export interface HubSearchQuery {
 // ---------------------------------------------------------------------------
 
 const hubTagWire = z.object({
+  label: z.string().optional(),
+  i18n: communityI18nWire.optional(),
   id: z.unknown().optional(),
   tagName: z.string().optional(),
   tagEnName: z.string().optional()
@@ -79,6 +93,9 @@ const hubTagWire = z.object({
 
 export const hubSearchRowWire = z.object({
   ...assetLocalizationShape,
+  key: z.string().optional(),
+  i18n: communityI18nWire.optional(),
+  compatibility: hubCompatibilitySchema.optional(),
   publishSource: z.string().optional(),
   id: z.string().optional(),
   assetId: z.string().optional(),
@@ -114,7 +131,10 @@ export const hubSearchPageBoWire = z.object({
 
 export const hubDetailWire = z.object({
   ...assetLocalizationShape,
+  i18n: communityI18nWire.optional(),
+  compatibility: hubCompatibilitySchema.optional(),
   id: z.string().optional(),
+  ownerId: z.string().nullable().optional(),
   key: z.string().optional(),
   name: z.string().optional(),
   description: z.string().optional(),
@@ -132,6 +152,7 @@ export const hubDetailWire = z.object({
       z.object({
         version: z.string().optional(),
         changelog: z.string().nullable().optional(),
+        i18n: communityI18nWire.optional(),
         publishedAt: z.string().nullable().optional(),
         packageAvailable: z.boolean().optional()
       })
@@ -140,6 +161,7 @@ export const hubDetailWire = z.object({
 });
 
 export const hubFilesystemWire = z.object({
+  compatibility: hubCompatibilitySchema.optional(),
   source: z.string().optional(),
   version: z.string().optional(),
   entryPath: z.string().optional(),
@@ -182,10 +204,13 @@ export interface HubSourceRef {
 }
 
 export interface HubAssetTag {
-  label: import('@keeco/contracts').LocalizedText;
+  label: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
 }
 
 export interface HubAssetSummaryItem extends Omit<AssetLocalization, 'name' | 'description'> {
+  key?: string | undefined;
+  compatibility?: HubCompatibility | undefined;
   remoteAssetId: string;
   /** Upstream field; absent when the hub did not send a recognizable value. */
   publishSource?: HubPublishSource | undefined;
@@ -215,12 +240,15 @@ export interface HubSearchPage {
 export interface HubVersionEntry {
   version: string;
   /** Upstream changelog text; null/absent both mean "not provided". */
-  changelog?: import('@keeco/contracts').LocalizedText | undefined;
+  changelog?: string | undefined;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   publishedAt: string | null;
   packageAvailable: boolean;
 }
 
 export interface HubAssetDetail extends Omit<AssetLocalization, 'name' | 'description'> {
+  ownerId?: string | undefined;
+  compatibility?: HubCompatibility | undefined;
   sourceKey: string;
   remoteAssetId: string;
   key?: string | undefined;
@@ -247,6 +275,7 @@ export interface HubFilesystemFile {
 }
 
 export interface HubFilesystemView {
+  compatibility?: HubCompatibility | undefined;
   sourceKey: string;
   remoteAssetId: string;
   version: string;
@@ -284,6 +313,7 @@ export interface HubInspectionFinding {
   code: string;
   message: string;
   severity: HubInspectionSeverity;
+  details?: Record<string, string | number>;
 }
 
 export interface HubAcquisitionRecord {
@@ -414,6 +444,8 @@ export interface HubSourceConfig {
   key: string;
   /** Base origin, e.g. https://linkee.ac.cn — paths below already include /api. */
   origin: string;
+  /** Separately trusted publishing origin; credentials are never sent to the public reader. */
+  publishOrigin?: string;
   /** Per-request timeout in milliseconds. */
   timeoutMs?: number;
   /** Page size for search (default 24, hard-capped at the wire bound). */

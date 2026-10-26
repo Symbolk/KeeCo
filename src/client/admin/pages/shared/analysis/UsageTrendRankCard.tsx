@@ -67,7 +67,7 @@ export function UsageTrendRankCard({
   );
   const ranking = useMemo(() => rankBreakdown(rankItems, metric, 7), [metric, rankItems]);
   const heatMax = ranking[0]?.total ?? 0;
-  const colorPrimary = token.colorPrimary || '#7c3aed';
+  const colorPrimary = token.colorPrimary || '#3264d6';
   const activeMetric = metricTabs.find((tab) => tab.key === metric);
   const activeLabel = activeMetric
     ? t(activeMetric.labelKey, { defaultValue: activeMetric.fallback })

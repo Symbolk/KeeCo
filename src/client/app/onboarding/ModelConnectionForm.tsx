@@ -307,7 +307,7 @@ export function ModelSetupWizard({
             name="apiKey"
             label="API Key"
             extra={
-              selectedProvider ? '留空保留已有密钥。' : '密钥由服务端加密保存，不会保存在浏览器中。'
+              selectedProvider ? '留空保留已有密钥。' : '密钥将加密保存。'
             }
             rules={[
               { required: !selectedProvider, whitespace: true, message: '请填写模型服务的 API Key' }

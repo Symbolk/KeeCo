@@ -66,7 +66,7 @@ export function registerManagementCredentials(
         if (
           request.headers['x-keeco-credential-audience'] === 'management' &&
           (managementOperation(path) ||
-            /^\/api\/v1\/(?:agents\/runtime-package-draft|workflows\/authorization-mode|mcp\/(?:approvals|input-requests)|imports\/ecosystem)(?:\/|$)/.test(
+            /^\/api\/v1\/(?:workflows\/authorization-mode|mcp\/(?:approvals|input-requests)|imports\/ecosystem)(?:\/|$)/.test(
               path
             ) ||
             /^\/api\/v1\/(?:tags|knowledge|model-providers|model-grants|model-routes|models|skills|skill|skill-imports|standard-plugins|plugin-packages|plugin-market|service-accounts)(?:\/|$)/.test(

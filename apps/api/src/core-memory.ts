@@ -1,8 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { CoreMemory, CoreMemoryError } from '@keeco/plugins/builtin/memory';
+import {
+  CoreMemory,
+  CoreMemoryError,
+  memoryOrganizationPlugin,
+  previewMemoryRecall
+} from '@keeco/plugins/builtin/memory';
+import type { Context } from '@keeco/cordis';
 import { type ScopedMemoryActor } from '@keeco/execution-plane';
 import {
+  memoryRecallPreviewSchema,
   memoryScopeRefSchema,
   saveScopedMemorySchema,
   deleteScopedMemorySchema,
@@ -10,10 +17,37 @@ import {
   saveProjectMemorySchema
 } from '@keeco/contracts';
 
-export function registerCoreMemoryRoutes(
+type MemoryRouteService = Pick<
+  CoreMemory<ScopedMemoryActor>,
+  | 'scopes'
+  | 'list'
+  | 'save'
+  | 'forget'
+  | 'document'
+  | 'saveDocument'
+  | 'history'
+  | 'historyIndex'
+  | 'historyVersion'
+>;
+export async function registerCoreMemoryRoutes(
   app: FastifyInstance,
-  service: Pick<CoreMemory<ScopedMemoryActor>, 'scopes' | 'list' | 'save' | 'forget' | 'document' | 'saveDocument' | 'history'>
+  sourceService: MemoryRouteService | (() => MemoryRouteService),
+  context?: Context
 ) {
+  const current = () => (typeof sourceService === 'function' ? sourceService() : sourceService);
+  const service: MemoryRouteService = {
+    scopes: (...args) => current().scopes(...args),
+    list: (...args) => current().list(...args),
+    save: (...args) => current().save(...args),
+    forget: (...args) => current().forget(...args),
+    document: (...args) => current().document(...args),
+    saveDocument: (...args) => current().saveDocument(...args),
+    history: (...args) => current().history(...args),
+    historyIndex: (...args) => current().historyIndex(...args),
+    historyVersion: (...args) => current().historyVersion(...args)
+  };
+  if (context && !context.get('memoryOrganization'))
+    await context.plugin({ ...memoryOrganizationPlugin, inject: ['memory'] });
   const actor = (request: FastifyRequest): ScopedMemoryActor | null => {
     const account =
       request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication;
@@ -22,7 +56,13 @@ export function registerCoreMemoryRoutes(
     return user ? { user: { id: user.id, tenantId: user.tenantId } } : null;
   };
   const use =
-    (work: (source: ScopedMemoryActor, request: FastifyRequest) => Promise<unknown>) =>
+    (
+      work: (
+        source: ScopedMemoryActor,
+        request: FastifyRequest,
+        reply: import('fastify').FastifyReply
+      ) => Promise<unknown>
+    ) =>
     async (request: FastifyRequest, reply: import('fastify').FastifyReply) => {
       reply.header('cache-control', 'private, no-store');
       const source = actor(request);
@@ -30,9 +70,18 @@ export function registerCoreMemoryRoutes(
         return reply
           .code(401)
           .send({ error: { code: 'authentication_required', message: '请先登录。' } });
+      const memory = context?.get('memory');
+      if (context && (!memory || memory.closed))
+        return reply
+          .code(503)
+          .send({ error: { code: 'memory_unavailable', message: '记忆插件已停用或暂不可用。' } });
       try {
-        return await work(source, request);
+        return await work(source, request, reply);
       } catch (error) {
+        if (error instanceof Error && error.message === 'core_memory_closed')
+          return reply
+            .code(503)
+            .send({ error: { code: 'memory_unavailable', message: '记忆插件已停用或暂不可用。' } });
         if (error instanceof z.ZodError)
           return reply
             .code(400)
@@ -96,6 +145,81 @@ export function registerCoreMemoryRoutes(
       history: await service.history(source, memoryScopeRefSchema.parse(request.query))
     }))
   );
+  app.get(
+    '/api/v1/memory/document/history/index',
+    use(async (source, request) => {
+      const { kind, id, ...page } = memoryScopeRefSchema
+        .extend({
+          beforeRevision: z.coerce.number().int().positive().optional(),
+          limit: z.coerce.number().int().min(1).max(50).optional()
+        })
+        .strict()
+        .parse(request.query);
+      return service.historyIndex(
+        source,
+        { kind, id },
+        {
+          ...(page.beforeRevision !== undefined ? { beforeRevision: page.beforeRevision } : {}),
+          ...(page.limit !== undefined ? { limit: page.limit } : {})
+        }
+      );
+    })
+  );
+  app.get(
+    '/api/v1/memory/document/history/version',
+    use(async (source, request, reply) => {
+      const { kind, id, revision } = memoryScopeRefSchema
+        .extend({
+          revision: z.coerce.number().int().positive()
+        })
+        .strict()
+        .parse(request.query);
+      const version = await service.historyVersion(source, { kind, id }, revision);
+      if (!version)
+        return reply.code(404).send({
+          error: {
+            code: 'memory_history_version_missing',
+            message: '此版本已不可用，请重新读取版本历史。'
+          }
+        });
+      return { version };
+    })
+  );
+  if (context)
+    app.post(
+      '/api/v1/memory/document/organize',
+      use(async (source, request) => {
+        const scope = memoryScopeRefSchema.parse(request.body);
+        if (
+          !(await service.scopes(source)).some(
+            (s) => s.kind === scope.kind && s.id === scope.id && s.writable
+          )
+        )
+          throw new CoreMemoryError('memory_denied');
+        const base = await service.document(source, scope);
+        const result = await context
+          .get('memoryOrganization')!
+          .propose(base.memory.text, AbortSignal.timeout(5000));
+        const current = await service.document(source, scope);
+        if (base.revision !== current.revision) throw new CoreMemoryError('memory_conflict');
+        return { base, ...result };
+      })
+    );
+  if (context)
+    app.post(
+      '/api/v1/memory/recall-preview',
+      use(async (source, request) => {
+        const policy = context.get('contextPolicy');
+        if (!policy) throw new Error('context_policy_unavailable');
+        return previewMemoryRecall(
+          service,
+          source,
+          memoryRecallPreviewSchema.parse(request.body),
+          policy,
+          AbortSignal.timeout(5000)
+        );
+      })
+    );
   const projectScope = (request: FastifyRequest) => ({
     kind: 'project' as const,
     id: z.object({ projectId: z.string().min(1) }).parse(request.params).projectId

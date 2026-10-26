@@ -1,6 +1,6 @@
 
 .market-plugin-detail {
-  --plugin-accent: var(--app-primary, #7c3aed);
+  --plugin-accent: var(--app-primary, #3264d6);
   min-width: 0;
   max-width: 100%;
   margin: 0 auto;

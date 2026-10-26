@@ -1,6 +1,11 @@
 import { Worker } from 'node:worker_threads';
-import { createHash } from 'node:crypto';
-import { mkdir, realpath, open, rm, statfs } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, realpath, open, rm, statfs } from 'node:fs/promises';
+import {
+  recordMigrationBackup,
+  pruneMigrationBackups,
+  type MigrationBackupRecord
+} from './migration-backups.js';
 import { dirname, basename, resolve } from 'node:path';
 import {
   SqliteOwnerError,
@@ -60,6 +65,9 @@ export interface SqliteBackupManifest {
  * Mobile implementations implement domain ports, not this Node transport. */
 export class SqliteDatabase {
   private sequence = 0;
+  // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
+  private readonly observationEpoch = randomBytes(16).toString('hex');
+  private hasMigrationBaseline = false;
   /** Host-set write headroom in bytes; 0 = admission off (default). */
   private writeReservationBytes = 0;
   private closed = false;
@@ -197,6 +205,15 @@ export class SqliteDatabase {
     return this.send(statements, true).then((answer) => answer.results);
   }
 
+  async changeToken(): Promise<string> {
+    const row = (
+      await this.query(
+        'SELECT total_changes() AS changes, (SELECT schema_version FROM pragma_schema_version) AS schemaVersion'
+      )
+    ).rows[0]!;
+    return `${this.observationEpoch}:${row['changes']}:${row['schemaVersion']}`;
+  }
+
   /** A consistent online backup; an existing destination is never overwritten. */
   async backup(filename: string): Promise<void> {
     const target = resolve(filename);
@@ -239,7 +256,7 @@ export class SqliteDatabase {
   }
 
   async migrate(domain: string, version: number, statements: SqliteStatement[]): Promise<void> {
-    await this.coordinate(`schema:${domain}`, async () => {
+    await this.coordinate('schema:migrations', async () => {
       const previous = Number(
         (await this.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
           .rows[0]?.['version'] ?? 0
@@ -256,11 +273,24 @@ export class SqliteDatabase {
       if (previous > version) throw new SqliteOwnerError('sqlite_domain_schema_newer_than_runtime');
       if (previous === version) return;
       if (version !== previous + 1) throw new SqliteOwnerError('sqlite_domain_migration_gap');
-      // Keep a recoverable pre-migration snapshot beside the authority database.
-      const backupDirectory = await import('node:fs/promises').then((mod) =>
-        mod.mkdtemp(this.path + '.migration-')
-      );
-      await this.backup(resolve(backupDirectory, 'before.sqlite'));
+      // Domains can migrate lazily after user writes. Keep the immediate pre-migration
+      // state rather than reusing a startup snapshot that could omit those writes.
+      const directory = await mkdtemp(this.path + '.migration-');
+      const backup = await this.verifiedBackup(resolve(directory, 'before.sqlite'));
+      const point: { directory: string; record: MigrationBackupRecord } = {
+        directory,
+        record: {
+          version: 1,
+          database: this.path,
+          integrity: 'ok',
+          state: 'pending',
+          kind: this.hasMigrationBaseline ? 'step' : 'baseline',
+          createdAt: Date.now(),
+          bytes: backup.bytes
+        }
+      };
+      await recordMigrationBackup(point.directory, point.record);
+      this.hasMigrationBaseline = true;
       await this.transaction([
         ...statements,
         {
@@ -272,6 +302,10 @@ export class SqliteDatabase {
           params: [domain, version]
         }
       ]);
+      point.record.state = 'committed';
+      await recordMigrationBackup(point.directory, point.record);
+      // Retention failure must not change the truth of the committed migration.
+      await pruneMigrationBackups(this.path, point.directory).catch(() => undefined);
     });
   }
 

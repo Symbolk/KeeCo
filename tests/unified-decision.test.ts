@@ -101,20 +101,20 @@ function answer(text = 'done'): StreamChunk[] {
     { type: 'finish', reason: { kind: 'stop' } }
   ];
 }
-function tool(): StreamChunk[] {
+function tool(id = 'external-call', args = '{}', name = 'effect'): StreamChunk[] {
   return [
     { type: 'block-start', index: 0, blockType: 'tool-call' },
     {
       type: 'tool-call-delta',
       index: 0,
-      id: ToolCallId('external-call'),
-      name: 'effect',
-      argumentsDelta: '{}'
+      id: ToolCallId(id),
+      name,
+      argumentsDelta: args
     },
     {
       type: 'block-end',
       index: 0,
-      block: { type: 'tool-call', id: ToolCallId('external-call'), name: 'effect', arguments: '{}' }
+      block: { type: 'tool-call', id: ToolCallId(id), name, arguments: args }
     },
     { type: 'finish', reason: { kind: 'tool-calls' } }
   ];
@@ -455,6 +455,40 @@ describe('real AgentLoop decision boundaries', () => {
     expect(records[0]?.request.candidates).not.toContain('retry');
   });
 
+  it('blocks the default loop after three identical failed steps without declaring completion', async () => {
+    const h = await fixture();
+    const execute = vi.fn(async () => {
+      throw new Error('same missing resource');
+    });
+    h.ctx.tools.register({
+      name: 'effect',
+      description: 'read missing resource',
+      sideEffect: 'none',
+      parameters: { type: 'object' },
+      output: { schema: { type: 'object' }, render: () => [] },
+      execute
+    });
+    const model = new ScriptedAdapter((call) => (call <= 6 ? tool(`failed-${call}`) : answer()));
+    h.ctx.llm.registerAdapter(['fixture'], model);
+    const a = await h.create();
+    a.agent.followup(
+      createUserMessage({
+        source: { kind: 'user', inputId: 'repeated-failure-input' },
+        content: [{ type: 'text', text: 'fix the issue' }]
+      })
+    );
+    await a.agent.whenIdle();
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(model.calls).toBe(3);
+    expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'blocked' } }
+    });
+    expect(
+      foldInputProcessing(a.agent.session.workingEvents()).unresolved.has('repeated-failure-input')
+    ).toBe(true);
+  });
+
   it('does not ask a decision provider to recover a model failure without an authorized retry', async () => {
     const h = await fixture();
     const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'block' }));
@@ -499,6 +533,27 @@ describe('real AgentLoop decision boundaries', () => {
     expect(JSON.stringify(a.agent.session.workingEvents())).toContain(
       'provider_authentication_failed'
     );
+  });
+
+  it('reviews agent.finish even when the delivery tool concludes the turn', async () => {
+    const h = await fixture();
+    const review = vi.fn(async () => ({ status: 'resolved' as const, choice: 'complete' }));
+    const p = provider(review);
+    h.ctx.decision.registerProvider(p);
+    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
+    const model = new ScriptedAdapter(() => tool('finish-call', '{}', 'agent.finish'));
+    h.ctx.llm.registerAdapter(['fixture'], model);
+    h.ctx.tools.register({
+      name: 'agent.finish', description: 'deliver completed work', sideEffect: 'none',
+      parameters: { type: 'object' }, output: { schema: { type: 'null' }, render: () => [] },
+      execute: async (_args, exec) => { exec.concludeTurn(); return null; }
+    });
+    const a = await h.create();
+    a.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Deliver the completed work' }] }));
+    await a.agent.whenIdle();
+    expect(model.calls).toBe(1);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(['complete']);
   });
 
   it('preserves host-authorized retries and leaves concluding tools in control of their wait protocol', async () => {
@@ -643,5 +698,42 @@ describe('SQLite decision durability', () => {
     expect(records).toHaveLength(2);
     expect((await db.query('PRAGMA integrity_check')).rows[0]?.['integrity_check']).toBe('ok');
     await resumed.dispose();
+  });
+});
+
+it('does not treat authorization refusal as recoverable execution or reset its loop by changing search words', async () => {
+  const h = await fixture();
+  const execute = vi.fn(async () => ({}));
+  h.ctx.tools.register({
+    name: 'effect',
+    description: 'Discover tools',
+    sideEffect: 'none',
+    parameters: { type: 'object', properties: { query: { type: 'string' } } },
+    output: { schema: { type: 'object' }, render: () => [] },
+    execute
+  });
+  h.ctx.on('tools/pre-execute', async () => ({
+    kind: 'deny',
+    reason: 'Disabled by the owner',
+    info: { name: 'CapabilityPolicyError', code: 'CAPABILITY_POLICY_DENIED' }
+  }));
+  const model = new ScriptedAdapter((call) =>
+    call <= 5 ? tool(`blocked-${call}`, JSON.stringify({ query: `PowerPoint ${call}` })) : answer()
+  );
+  h.ctx.llm.registerAdapter(['fixture'], model);
+  const a = await h.create();
+  a.agent.followup(
+    createUserMessage({
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: 'create a presentation' }]
+    })
+  );
+  await a.agent.whenIdle();
+  expect(execute).not.toHaveBeenCalled();
+  expect(model.calls).toBe(3);
+  expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
+  expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+    type: 'turn/end',
+    data: { reason: { kind: 'blocked' } }
   });
 });

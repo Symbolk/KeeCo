@@ -10,7 +10,7 @@
   );
   --shared-table-text: var(--admin-color-text-body, var(--app-text, #334155));
   --shared-table-muted: var(--admin-color-text-secondary, var(--app-muted, #64748b));
-  --shared-table-primary: var(--admin-color-primary, var(--app-primary, #7c3aed));
+  --shared-table-primary: var(--admin-color-primary, var(--app-primary, #3264d6));
   --shared-table-primary-hover: var(--admin-color-primary-hover, var(--app-primary-hover, #6d28d9));
   --shared-table-primary-soft: var(
     --admin-color-primary-soft,

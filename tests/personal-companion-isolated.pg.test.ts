@@ -3,12 +3,14 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { Pool } from 'pg';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { PgPersonalCompanion } from '@keeco/session';
 import { personalCompanionContributor, PgCoreMemoryProvider, createSessionContinuationTools } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'personal companion: singleton, private policy, real memory receipts and idempotent task handoff',
@@ -17,7 +19,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     if (!config.database) throw new Error('Dedicated TEST database required');
     const schema = 'companion_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-companion-'));
-    const database = { ...config.database, schema };
+    const database = boundedTestDatabase(config.database, schema);
     const pool = createPool(database, () => {}, 'keeco-local');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
@@ -301,6 +303,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       expect(dismiss.statusCode, dismiss.body).toBe(200);
       // Existing ordinary sessions must not suppress an empty companion's greeting.
       const companionService = new PgPersonalCompanion(pool, settings.runtime.workspaceId);
+      expect(await companionService.visit(owner.actor, 'Asia/Shanghai', new Date('2026-10-11T02:00:00Z'), false, async () => false)).toBeNull();
+      expect((await pool.query("SELECT 1 FROM session_events WHERE type='personal-companion.greeting-requested'")).rowCount).toBe(0);
       const visits = await Promise.all(
         [1, 2, 3].map(() =>
           companionService.visit(owner.actor, 'Asia/Shanghai', new Date('2026-10-11T02:00:00Z'))
@@ -322,6 +326,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         VALUES($1,$2,$3,1,'human',$4,'advance',$5,'processed',$6)`,
         [newEntityId(), companion.sessionId, owner.actor.tenantId, owner.actor.userId,
           { text: '我想调整一起工作的节奏' }, new Date('2000-01-01T03:00:00Z')]);
+      await pool.query('UPDATE sessions SET next_input_seq=2 WHERE id=$1', [companion.sessionId]);
+      expect(await companionService.visit(owner.actor, 'Asia/Shanghai', new Date('2026-10-12T03:00:00Z'), false, async () => true)).toBeNull();
       const later = await companionService.visit(
         owner.actor,
         'Asia/Shanghai',
@@ -332,6 +338,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         (await pool.query("SELECT 1 FROM session_events WHERE type='personal-companion.greeting-requested'"))
           .rowCount
       ).toBe(3);
+      const singleConnection = new Pool({ connectionString: database.connectionString, max: 1, connectionTimeoutMillis: 1000 });
+      try {
+        const limited = new PgPersonalCompanion(singleConnection, settings.runtime.workspaceId);
+        expect(await limited.visit(owner.actor, 'Asia/Shanghai', new Date('2028-01-12T02:00:00Z'), false, async () => {
+          await singleConnection.query('SELECT 1');
+          return false;
+        })).toBeNull();
+      } finally { await singleConnection.end(); }
       const currentCompanion = await companionService.read(owner.actor);
       expect(currentCompanion).toEqual({sessionId: companion.sessionId});
       expect(
@@ -371,7 +385,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await memory.drain();
     } finally {
       await api?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }

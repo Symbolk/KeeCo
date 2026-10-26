@@ -9,7 +9,7 @@ import type {
  * replies into a second fact store or reads another session's runs. */
 export class SqliteSessionMessageEvidenceSource implements SessionMessageEvidenceSource {
   constructor(
-    private readonly database: SqliteDatabase,
+    private readonly database: Pick<SqliteDatabase, 'query'>,
     private readonly runs: Pick<RunStore, 'listCalls'>
   ) {}
 

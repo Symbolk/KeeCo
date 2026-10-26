@@ -76,11 +76,11 @@ export class SkillService {
       tenantId: input.tenantId,
       key,
       ...assetLocalization(input),
-      name: assetLocalization(input).name ?? assetLocalization({ name: name }).name ?? {},
+      name: assetLocalization(input).name ?? assetLocalization({ name: name }).name ?? '',
       description:
         assetLocalization(input).description ??
         assetLocalization({ description: description }).description ??
-        {},
+        '',
       status: 'active',
       latestRevisionId: null,
       latestRevisionNumber: 0,
@@ -393,7 +393,11 @@ export class SkillService {
     };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');
-    const canonical = canonicalSkillManifest(input.manifest);
+    const canonical = canonicalSkillManifest({
+      ...input.manifest,
+      ...assetLocalization(input.manifest),
+      i18n: input.manifest.i18n ?? { defaultLocale: 'zh-CN', translations: {} }
+    });
     const sourceDigest = input.sourceDigest?.trim() || canonical.digest;
     if (!digestPattern.test(sourceDigest)) {
       throw new SkillError('invalid_revision', 'sourceDigest must be sha256:<hex>');

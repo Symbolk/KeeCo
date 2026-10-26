@@ -15,7 +15,11 @@ export interface CordisPluginDocument {
   };
   documentationFiles?: PluginDocumentationFile[];
   sessionModule?: BundledPluginDocument['sessionModule'];
-  schemaVersion: 'tlaic.plugin.display/v1' | 'keeco.plugin.display/v2' | 'keeco.plugin.display/v3';
+  schemaVersion:
+    | 'tlaic.plugin.display/v1'
+    | 'keeco.plugin.display/v2'
+    | 'keeco.plugin.display/v3'
+    | 'keeco.plugin.display/v4';
   product: Omit<
     BundledPluginDocument['product'],
     'sourceNamespace' | 'publisher' | 'publisherOrigin' | 'distributionSource'
@@ -193,7 +197,7 @@ export async function cordisPluginCatalog(options: {
           desiredState: installation.desiredState,
           entryId: entry.id
         },
-        schemaVersion: 'keeco.plugin.display/v3',
+        schemaVersion: 'keeco.plugin.display/v4',
         product: {
           ...assetLocalization(pkg.manifest['product'] ?? pkg.manifest),
           sourceNamespace: pkg.sourceNamespace,
@@ -203,7 +207,7 @@ export async function cordisPluginCatalog(options: {
             assetLocalization({
               name: entry.name === '@keeco/text-tools' ? '文本规范化' : entry.name
             }).name ??
-            {},
+            entry.name,
           summary:
             assetLocalization(pkg.manifest['product'] ?? pkg.manifest).summary ??
             assetLocalization({
@@ -212,7 +216,7 @@ export async function cordisPluginCatalog(options: {
                   ? 'Cordis 插件：规范化 Unicode、空白和大小写。'
                   : '通过原生 Cordis Loader 装载的插件。'
             }).summary ??
-            {},
+            '',
           documentation:
             pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
               ? bundledPluginDocumentation('text-tools')[0]!.content
@@ -278,15 +282,23 @@ export async function cordisPluginCatalog(options: {
     const [name, summary] = coreNames[row.name] ?? [row.name, '实际装载的 Cordis 核心插件。'];
     documents.push({
       documentationFiles: bundledPluginDocumentation(`harness.${id}`),
-      schemaVersion: 'keeco.plugin.display/v3',
+      schemaVersion: 'keeco.plugin.display/v4',
       product: {
         sourceNamespace: 'bundled',
         packageKey: `harness.${id}`,
-        name: { zh: name, ...(coreEnglish[row.name] ? { en: coreEnglish[row.name]![0] } : {}) },
-        summary: {
-          zh: summary,
-          ...(coreEnglish[row.name] ? { en: coreEnglish[row.name]![1] } : {})
-        },
+        ...assetLocalization({
+          name: row.name,
+          summary,
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: {
+              'zh-CN': { name, summary },
+              ...(coreEnglish[row.name]
+                ? { en: { name: coreEnglish[row.name]![0], summary: coreEnglish[row.name]![1] } }
+                : {})
+            }
+          }
+        }),
         documentation:
           bundledPluginDocumentation(`harness.${id}`)[0]?.content ??
           `## ${name}\n\n${summary}\n\n当前运行条目尚未提供独立的配置说明，请核对其所属插件的随包文档。`,

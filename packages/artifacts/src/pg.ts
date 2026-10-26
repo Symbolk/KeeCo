@@ -1,3 +1,6 @@
+import { pgExecutor, pgTransaction } from '@keeco/storage';
+import type { ArtifactHandoffMetadata } from './handoff.js';
+import { createPgArtifactHandoff } from './handoff-pg.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import type { ArtifactRecord } from './types.js';
 import type { ArtifactMetaStore } from './store.js';
@@ -35,8 +38,17 @@ const toRecord = (row: ArtifactRow): ArtifactRecord => ({
 });
 
 export class PgArtifactMetaStore implements ArtifactMetaStore {
+  private get queryOwner(): Pool | PoolClient { return this.scoped ? this.pool : pgExecutor(this.pool as Pool); }
+  readonly authorityHandoff = createPgArtifactHandoff({
+    query: () => this.queryOwner,
+    transaction: work => this.scoped ? work(this.pool as PoolClient) : pgTransaction(this.pool as Pool, work),
+    bindAccess: check => {
+      if (this.connectionState.access) throw new Error('artifact_authority_already_bound');
+      this.connectionState.access = check;
+    }
+  });
   async storageUsage(owner?: { tenantId: string; createdBy?: string }) {
-    const result = await this.pool.query<{ bytes: string; uploads: string }>(
+    const result = await this.queryOwner.query<{ bytes: string; uploads: string }>(
       `SELECT
       COALESCE(sum(size_bytes) FILTER (WHERE status='available' OR (status IN ('failed','deleted') AND blob_key IS NOT NULL)),0)::text AS bytes,
       count(*) FILTER (WHERE status IN ('uploading','verifying'))::text AS uploads
@@ -48,10 +60,10 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   constructor(
     private readonly pool: Pool | PoolClient,
     private readonly scoped = false,
-    private readonly connectionState = { broken: false }
+    private readonly connectionState: { broken: boolean; access?: Parameters<ArtifactHandoffMetadata['bindAccess']>[0] | undefined } = { broken: false }
   ) {}
   async findLiveBlob(digest: string): Promise<string | null> {
-    const result = await this.pool.query<{ blob_key: string }>(
+    const result = await this.queryOwner.query<{ blob_key: string }>(
       "SELECT blob_key FROM artifacts WHERE digest=$1 AND status='available' AND blob_key IS NOT NULL ORDER BY id LIMIT 1",
       [digest]
     );
@@ -61,7 +73,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   async coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
     const client = this.scoped ? (this.pool as PoolClient) : await (this.pool as Pool).connect();
     let locked = false;
-    const state = this.scoped ? this.connectionState : { broken: false };
+    const state = this.scoped ? this.connectionState : { broken: false, access: this.connectionState.access };
     try {
       await client.query(
         "SELECT pg_advisory_lock(hashtextextended(current_schema() || ':artifact:' || $1, 0))",
@@ -84,7 +96,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   }
 
   async listInterrupted(before: Date, limit: number): Promise<ArtifactRecord[]> {
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       "SELECT * FROM artifacts WHERE status IN ('uploading','verifying') AND updated_at < $1 ORDER BY updated_at, id LIMIT $2",
       [before, limit]
     );
@@ -95,7 +107,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     record: ArtifactRecord,
     idempotencyKey: string | null
   ): Promise<ArtifactRecord | null> {
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       // S16: `updated_at` is the artifact sync watermark, so it is stamped by
       // the database clock (transaction start), never by the caller's Date —
       // the lagging window's bound is only provable when the stamp and the
@@ -129,20 +141,22 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   }
 
   async get(tenantId: string, id: string): Promise<ArtifactRecord | null> {
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       'SELECT * FROM artifacts WHERE tenant_id=$1 AND id=$2',
       [tenantId, id]
     );
-    return result.rows[0] ? toRecord(result.rows[0]) : null;
+    const record = result.rows[0] ? toRecord(result.rows[0]) : null;
+    if (record) await this.connectionState.access?.({tenantId,userId:record.createdBy},id,false);
+    return record;
   }
 
   async findById(id: string): Promise<ArtifactRecord | null> {
-    const result = await this.pool.query<ArtifactRow>('SELECT * FROM artifacts WHERE id=$1', [id]);
+    const result = await this.queryOwner.query<ArtifactRow>('SELECT * FROM artifacts WHERE id=$1', [id]);
     return result.rows[0] ? toRecord(result.rows[0]) : null;
   }
 
   async readPublicationKey(tenantId: string, id: string): Promise<string | null> {
-    const result = await this.pool.query<{ idempotency_key: string | null }>(
+    const result = await this.queryOwner.query<{ idempotency_key: string | null }>(
       'SELECT idempotency_key FROM artifacts WHERE tenant_id=$1 AND id=$2',
       [tenantId, id]
     );
@@ -150,7 +164,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   }
 
   async findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null> {
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       'SELECT * FROM artifacts WHERE tenant_id=$1 AND idempotency_key=$2',
       [tenantId, key]
     );
@@ -158,7 +172,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   }
 
   async findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null> {
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       `SELECT * FROM artifacts
        WHERE tenant_id=$1 AND digest=$2 AND status='available'
        ORDER BY created_at, id LIMIT 1`,
@@ -177,7 +191,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       values.push(options.status);
       clause = 'AND status=$3';
     }
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       `SELECT * FROM artifacts WHERE tenant_id=$1 ${clause} ORDER BY created_at, id LIMIT $2`,
       values
     );
@@ -199,6 +213,8 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     // database clock (S16).
     _now: Date
   ): Promise<boolean> {
+    const current = await this.get(tenantId,id);
+    if (current) await this.connectionState.access?.({tenantId,userId:current.createdBy},id,true);
     const sets: string[] = ['status=$3', 'updated_at=now()'];
     const values: unknown[] = [tenantId, id, patch.status];
     const push = (column: string, value: unknown): void => {
@@ -210,7 +226,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     if (patch.blobKey !== undefined) push('blob_key', patch.blobKey);
     if (patch.failureReason !== undefined) push('failure_reason', patch.failureReason);
     if (patch.deletedAt !== undefined) push('deleted_at', patch.deletedAt);
-    const result = await this.pool.query(
+    const result = await this.queryOwner.query(
       `UPDATE artifacts SET ${sets.join(', ')} WHERE tenant_id=$1 AND id=$2 AND (status!='deleted' OR $3='deleted')`,
       values
     );
@@ -218,7 +234,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   }
 
   async countLiveByBlobKey(blobKey: string): Promise<number> {
-    const result = await this.pool.query<{ count: string }>(
+    const result = await this.queryOwner.query<{ count: string }>(
       `SELECT count(*) AS count FROM artifacts
        WHERE blob_key=$1 AND status NOT IN ('failed','deleted')`,
       [blobKey]
@@ -227,7 +243,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   }
 
   async listCollectable(limit: number): Promise<ArtifactRecord[]> {
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       `SELECT * FROM artifacts
        WHERE blob_key IS NOT NULL AND status IN ('failed','deleted')
        ORDER BY updated_at, id LIMIT $1`,
@@ -241,7 +257,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     limit: number,
     afterId = ''
   ): Promise<ArtifactRecord[]> {
-    const result = await this.pool.query<ArtifactRow>(
+    const result = await this.queryOwner.query<ArtifactRow>(
       'SELECT * FROM artifacts WHERE status = $1 AND id > $2 ORDER BY id LIMIT $3',
       [status, afterId, limit]
     );

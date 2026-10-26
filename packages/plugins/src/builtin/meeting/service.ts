@@ -1,15 +1,35 @@
-import type { MeetingStore } from './store.js';
+import {
+  meetingResearchCurrent,
+  type MeetingResearchTask,
+  type MeetingResearchOverview
+} from '@keeco/contracts';
+import type { MeetingStore, MeetingResearchDelivery } from './store.js';
 import type { ResourceAuthentication } from '@keeco/identity';
-import { effectiveRole, type SessionStore } from '../sessions/index.js';
+import { effectiveRole, type SessionStore } from '@keeco/session/portable';
 import { newEntityId } from '@keeco/ids';
 import {
   emptyMeetingDraft,
-  meetingAnalysisBatch,
-  meetingAnalysisPrompt,
+  meetingDigestSchema,
   parseMeetingDigest,
   type SessionMeeting
 } from '@keeco/contracts';
 import { z } from 'zod';
+
+function waitForTranscript(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      globalThis.clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      reject(signal.reason);
+    };
+    const timer = globalThis.setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, 1000);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
 
 export type MeetingActor = {
   accountId: string;
@@ -19,6 +39,11 @@ export type MeetingActor = {
 };
 const mutation = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
+  z.strictObject({
+    action: z.literal('research'),
+    enabled: z.boolean(),
+    modelId: z.string().trim().min(1).max(200).optional()
+  }),
   z.object({
     action: z.literal('append'),
     position: z.number().int().positive(),
@@ -28,6 +53,7 @@ const mutation = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('state'),
+    captureId: z.string().uuid().optional(),
     status: z.enum(['paused', 'ended', 'interrupted']),
     durationMs: z.number().int().nonnegative(),
     interruption: z
@@ -66,22 +92,50 @@ export interface MeetingServiceOptions {
   sessions: SessionStore;
   validateActor?: (actor: MeetingActor) => Promise<void>;
   verifyAudio: (actor: MeetingActor, id: string) => Promise<unknown>;
-  generate: (
-    actor: MeetingActor,
-    model: string,
-    prompt: string,
-    jobId: string,
-    signal: AbortSignal,
-    revalidate: () => Promise<void>
-  ) => Promise<
-    | string
-    | {
-        content?: string | null;
-        modelFingerprint: string;
-        usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
-      }
-  >;
+  tasks?: {
+    prepare(actor: MeetingActor): Promise<string>;
+    prepareResearch?(actor: MeetingActor): Promise<string>;
+    research?(actor: MeetingActor, sessionId: string, task: MeetingResearchTask): Promise<string>;
+    researchStatus?(
+      actor: MeetingActor,
+      sessionId: string,
+      task: MeetingResearchTask
+    ): Promise<{
+      state: 'unsubmitted' | 'queued' | 'running' | 'finished' | 'failed';
+      inputId?: string;
+      runId?: string;
+    }>;
+    modelBoundary?(runId: string): Promise<number>;
+    pendingInput?(
+      actor: MeetingActor,
+      sessionId: string,
+      runId: string,
+      modelBoundary?: number
+    ): Promise<boolean>;
+    submit(
+      actor: MeetingActor,
+      sessionId: string,
+      task: NonNullable<SessionMeeting['task']>
+    ): Promise<string>;
+    status(
+      actor: MeetingActor,
+      sessionId: string,
+      task: NonNullable<SessionMeeting['task']>
+    ): Promise<{ state: 'active' | 'finished' | 'failed'; runId?: string; inputId?: string }>;
+  };
 }
+
+export const meetingUpdateSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative(),
+  through: z.number().int().positive(),
+  final: z.boolean().optional(),
+  digest: meetingDigestSchema.extend({
+    actions: meetingDigestSchema.shape.actions.describe(
+      'Only next steps explicitly committed to or assigned in the cited transcript. An unassigned responsibility, missing owner, suggestion or unresolved question does not create an action to resolve it. Put those gaps in questions and use [] here when no commitment exists. 待确认 is for missing attributes of an already confirmed action, never a way to invent a task.'
+    )
+  })
+});
+export type MeetingUpdate = z.infer<typeof meetingUpdateSchema>;
 
 async function authorizeMeeting(
   options: Pick<MeetingServiceOptions, 'sessions' | 'validateActor'>,
@@ -221,6 +275,8 @@ export function createMeetingContextReader(
           includedThrough: recentTranscript.at(-1)?.position,
           completeTranscript: recentTranscript.length === meeting.sources.length,
           evidenceTool: 'session.meeting.read',
+          updateTool: 'session.meeting.update',
+          waitForTranscriptTool: 'session.meeting.next',
           recentTranscript
         })
     ];
@@ -234,26 +290,231 @@ export async function createMeetingService(options: MeetingServiceOptions) {
   const assertActive = () => {
     if (closing) throw fail(503, '会议服务暂不可用。');
   };
-  const active = new Map<string, { abort: AbortController; promise: Promise<void> }>();
+  const lifetime = new AbortController();
   const read = async (sessionId: string, accountId: string, source = store) => {
     const row = await source.read(sessionId);
     if (row && row.accountId !== accountId) throw fail(403, '这份会议记录属于另一账号。');
     return row?.meeting ?? null;
   };
-  const save = async (actor: MeetingActor, record: SessionMeeting, target = store) => {
+  const save = async (
+    actor: MeetingActor,
+    record: SessionMeeting,
+    target = store,
+    delivery?: MeetingResearchDelivery | null
+  ) => {
     record.updatedAt = new Date().toISOString();
-    await target.save(actor.accountId, record);
+    await target.save(actor.accountId, record, delivery);
   };
   const authorize = (actor: MeetingActor, sessionId: string, write: boolean) =>
     authorizeMeeting(options, actor, sessionId, write);
   const context = createMeetingContextReader(options);
   const evidence = createMeetingEvidenceReader(options);
+  const research = async (
+    actor: MeetingActor,
+    sessionId: string,
+    modelId?: string,
+    revision?: number
+  ) => {
+    if (!options.tasks?.research || !options.tasks.prepareResearch) return;
+    await authorize(actor, sessionId, true);
+    const task = await store.coordinate(sessionId, async (tx) => {
+      const record = await read(sessionId, actor.accountId, tx);
+      if (
+        (revision !== undefined && record?.revision !== revision) ||
+        !record?.research?.enabled ||
+        !record.finalized ||
+        record.status !== 'ended' ||
+        record.processedThrough !== record.sources.length ||
+        !record.digest?.questions.length
+      )
+        return null;
+      const existing = record.research.task;
+      if (existing && meetingResearchCurrent(existing.basis, actor.accountId, record)) {
+        if (existing.inputId) return null;
+        let status:
+          | Awaited<
+              ReturnType<NonNullable<NonNullable<MeetingServiceOptions['tasks']>['researchStatus']>>
+            >
+          | undefined;
+        try {
+          status = await options.tasks?.researchStatus?.(actor, sessionId, existing);
+        } catch {
+          record.research.error = '跟进状态暂不可用，将保留原提交继续恢复。';
+          await save(actor, record, tx);
+          return null;
+        }
+        if (status?.inputId) {
+          existing.inputId = status.inputId;
+          delete record.research.error;
+          await save(actor, record, tx);
+          return null;
+        }
+        // Only a proven unaccepted/expired draft may be renewed automatically.
+        if (status?.state !== 'failed') return existing;
+      }
+      const selected = record.research.modelId ?? modelId ?? record.task?.modelId;
+      if (!selected) {
+        record.research.error = '请选择会议模型后重试跟进。';
+        await save(actor, record, tx);
+        return null;
+      }
+      let submissionToken: string;
+      record.research.modelId = selected;
+      try {
+        submissionToken = await options.tasks!.prepareResearch!(actor);
+      } catch {
+        record.research.error = '知伴跟进未提交，可以重试；会议记录已保存。';
+        await save(actor, record, tx);
+        return null;
+      }
+      const next: MeetingResearchTask = {
+        submissionToken,
+        modelId: selected,
+        basis: {
+          accountId: actor.accountId,
+          meetingId: record.id,
+          revision: record.revision,
+          through: record.sources.length,
+          epoch: record.research.epoch
+        }
+      };
+      record.research.task = next;
+      delete record.research.error;
+      await save(actor, record, tx);
+      return next;
+    });
+    if (!task) return;
+    try {
+      // Revalidate before admission. The native run also fences every dispatch/result write.
+      const latest = await read(sessionId, actor.accountId);
+      if (!latest || !meetingResearchCurrent(task.basis, actor.accountId, latest)) return;
+      await authorize(actor, sessionId, true);
+      const inputId = await options.tasks.research(actor, sessionId, task);
+      await store.coordinate(sessionId, async (tx) => {
+        const record = await read(sessionId, actor.accountId, tx);
+        if (record?.research?.task?.submissionToken !== task.submissionToken) return;
+        record.research.task.inputId = inputId;
+        delete record.research.error;
+        await save(actor, record, tx);
+      });
+    } catch {
+      // A research refusal must not turn a successfully saved transcript into a failed save.
+      await store.coordinate(sessionId, async (tx) => {
+        const record = await read(sessionId, actor.accountId, tx);
+        if (record?.research?.task?.submissionToken !== task.submissionToken) return;
+        record.research.error = '知伴跟进未提交，可以重试；会议记录已保存。';
+        await save(actor, record, tx);
+      });
+    }
+  };
+  const projectResearch = async (actor: MeetingActor, meeting: SessionMeeting) => {
+    const value = meeting.research;
+    if (!value) return;
+    if (!value.enabled) {
+      value.status = 'disabled';
+      return;
+    }
+    if (
+      !meeting.finalized ||
+      meeting.status !== 'ended' ||
+      meeting.processedThrough !== meeting.sources.length
+    ) {
+      value.status = value.task ? 'stale' : 'waiting';
+      return;
+    }
+    if (!meeting.digest?.questions.length) {
+      value.status = 'unnecessary';
+      return;
+    }
+    const task = value.task;
+    if (!task || !meetingResearchCurrent(task.basis, actor.accountId, meeting)) {
+      value.status = value.error ? 'failed' : 'queued';
+      return;
+    }
+    const status = await options.tasks?.researchStatus?.(actor, meeting.sessionId, task);
+    if (status?.inputId && status.state !== 'failed') delete value.error;
+    if (status?.runId) task.runId = status.runId;
+    value.status =
+      status?.state === 'finished'
+        ? 'completed'
+        : status?.state === 'failed'
+          ? 'failed'
+          : status?.state === 'running'
+            ? 'running'
+            : value.error
+              ? 'failed'
+              : 'queued';
+    if (status?.state === 'failed')
+      value.error = '知伴跟进已停止，可以重试。原有结果保留在会话中。';
+  };
+  let recovery: Promise<number> | undefined;
+  const recoverResearch = (): Promise<number> => {
+    assertActive();
+    if (!options.tasks?.research || !options.tasks.prepareResearch) return Promise.resolve(0);
+    if (recovery) return recovery;
+    recovery = (async () => {
+      let count = 0;
+      const now = new Date().toISOString();
+      for (const sessionId of await store.pendingResearch(now, 20)) {
+        if (closing) break;
+        const delivery = await store.coordinate(sessionId, async (tx) => {
+          const intent = await tx.delivery(sessionId);
+          if (!intent || intent.nextAttemptAt > now) return null;
+          // Claim the delivery attempt before network IO; all hosts share this lease.
+          await tx.saveDelivery(sessionId, {
+            ...intent,
+            attempts: intent.attempts + 1,
+            nextAttemptAt: new Date(
+              Date.now() + Math.min(900_000, 30_000 * 2 ** Math.min(intent.attempts, 5))
+            ).toISOString()
+          });
+          return intent;
+        });
+        if (!delivery) continue;
+        try {
+          await research(delivery.actor, sessionId);
+          count++;
+        } catch {
+          // Authorization failures remain visible, never bypassed with a worker identity.
+          await store.coordinate(sessionId, async (tx) => {
+            const record = await read(sessionId, delivery.actor.accountId, tx);
+            if (!record?.research?.enabled) return;
+            record.research.error = '自动跟进未能恢复，请打开会议后重试并核对授权。';
+            await save(delivery.actor, record, tx);
+          });
+        }
+      }
+      return count;
+    })().finally(() => {
+      recovery = undefined;
+    });
+    return recovery;
+  };
   const get = async (actor: MeetingActor, sessionId: string) => {
     assertActive();
     await authorize(actor, sessionId, false);
-    return store.coordinate(sessionId, async (tx) => ({
-      meeting: await read(sessionId, actor.accountId, tx)
-    }));
+    return store.coordinate(sessionId, async (tx) => {
+      const meeting = await read(sessionId, actor.accountId, tx);
+      if (meeting?.task && options.tasks) {
+        const status = await options.tasks.status(actor, sessionId, meeting.task);
+        if (status.inputId && !meeting.task.inputId) {
+          meeting.task.inputId = status.inputId;
+          await save(actor, meeting, tx);
+        }
+        if (status.runId) meeting.task.runId = status.runId;
+        if (!meeting.task.inputId && status.state === 'active') return { meeting };
+        meeting.analysis =
+          status.state === 'active'
+            ? 'running'
+            : status.state === 'finished' && meeting.finalized
+              ? 'idle'
+              : 'failed';
+        meeting.error =
+          meeting.analysis === 'failed' ? '会议整理已停止，原始转写已保存。可以重试整理。' : '';
+      }
+      if (meeting) await projectResearch(actor, meeting);
+      return { meeting };
+    });
   };
   const command = async (owner: MeetingActor, sessionId: string, body: unknown) => {
     assertActive();
@@ -262,7 +523,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     if (!parsed.success) throw fail(400, '会议参数无效。');
     const input = parsed.data;
     if (input.action === 'audio') await options.verifyAudio(owner, input.id);
-    let launch: (() => void) | undefined;
+    let taskToSubmit: SessionMeeting['task'];
     const result = await store.coordinate(sessionId, async (tx) => {
       assertActive();
       let record = await read(sessionId, owner.accountId, tx);
@@ -281,8 +542,36 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           feedback: []
         };
       }
-      if (input.action === 'start') {
+      if (input.action === 'research') {
+        if (input.enabled && (!options.tasks?.research || !options.tasks.prepareResearch))
+          throw fail(503, '此宿主暂不支持知伴跟进。');
+        const prior = record.research;
+        // An explicit retry may replace a proven terminal run. An unknown acceptance
+        // always retains its token, so a lost response cannot duplicate paid work.
+        let retry = false;
+        if (input.enabled && prior?.enabled && prior.task && options.tasks?.researchStatus) {
+          const status = await options.tasks.researchStatus(owner, sessionId, prior.task);
+          retry = status.state === 'failed';
+        }
+        record.research = {
+          ...prior,
+          enabled: input.enabled,
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+          epoch: (prior?.epoch ?? 0) + (prior?.enabled === input.enabled && !retry ? 0 : 1)
+        };
+        delete record.research.status;
+        delete record.research.error;
+      } else if (input.action === 'start') {
         if (record.status === 'recording') throw fail(409, '会议正在录音，请先结束当前录音。');
+        if (
+          record.task &&
+          options.tasks &&
+          (await options.tasks.status(owner, sessionId, record.task)).state !== 'active'
+        ) {
+          delete record.task;
+          record.analysis = 'idle';
+          record.error = '';
+        }
         record.status = 'recording';
         record.finalized = false;
         record.captureId = newEntityId();
@@ -311,6 +600,8 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           record.finalized = false;
         }
       } else if (input.action === 'state') {
+        if (input.captureId !== undefined && input.captureId !== record.captureId)
+          throw fail(409, '录音已切换，旧片段状态不能覆盖当前录音。');
         if (input.interruption) {
           const issue = input.interruption;
           if (!record.captureIds?.includes(issue.captureId) || issue.atMs > input.durationMs)
@@ -318,7 +609,10 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           const previous = record.captureIssues?.find((item) => item.captureId === issue.captureId);
           if (previous && (previous.reason !== issue.reason || previous.atMs !== issue.atMs))
             throw fail(409, '已有采集中断记录，不能覆盖。');
-          if (!previous) record.captureIssues = [...(record.captureIssues ?? []), issue];
+          if (!previous) {
+            record.captureIssues = [...(record.captureIssues ?? []), issue];
+            record.finalized = false;
+          }
         }
         record.status = input.status;
         record.durationMs = Math.max(record.durationMs, input.durationMs);
@@ -345,140 +639,196 @@ export async function createMeetingService(options: MeetingServiceOptions) {
         }
         if (!record.audioIds.includes(input.id)) record.audioIds.push(input.id);
       } else if (input.action === 'analyze') {
-        if (active.has(sessionId) || !record.sources.length || (await tx.hasRunningCall(sessionId)))
-          return { meeting: record };
-        const ended = record.status === 'ended';
-        if (
-          !input.refresh &&
-          record.processedThrough === record.sources.length &&
-          (!ended || record.finalized)
-        )
-          return { meeting: record };
-        const snapshot = input.refresh ? { ...record, processedThrough: 0 } : record;
-        // A full refresh rebuilds evidence from the start. The durable prior digest
-        // stays visible until success, but must not introduce later-batch citations.
-        if (input.refresh) delete snapshot.digest;
-        const batch = meetingAnalysisBatch(snapshot, ended);
-        const { final, through } = batch;
-        const prompt = meetingAnalysisPrompt(batch.draft, final);
-        const abort = new AbortController();
-        const jobId = newEntityId();
-        await tx.startCall({
-          id: jobId,
-          sessionId,
-          accountId: owner.accountId,
-          modelId: input.modelId,
-          through,
-          final
-        });
+        if (!record.sources.length) return { meeting: record };
+        if (!options.tasks) throw fail(503, '会议整理任务暂不可用。');
+        if (record.task) {
+          const status = await options.tasks.status(owner, sessionId, record.task);
+          if (status.state === 'active' && record.task.inputId) return { meeting: record };
+          if (status.state !== 'active') {
+            if (!input.refresh) return { meeting: record };
+            delete record.task;
+          }
+        }
+        if (!record.task)
+          record.task = {
+            submissionToken: await options.tasks.prepare(owner),
+            modelId: input.modelId
+          };
         record.analysis = 'running';
         record.error = '';
-        await save(owner, record, tx);
-        launch = () => {
-          const timer = setTimeout(() => abort.abort(), 120000);
-          // Launch only after the record and call have committed.
-          const promise = Promise.resolve().then(async () => {
-            try {
-              const output = await options.generate(
-                owner,
-                input.modelId,
-                prompt,
-                jobId,
-                abort.signal,
-                () => authorize(owner, sessionId, true)
-              );
-              const digest = parseMeetingDigest(
-                typeof output === 'string' ? output : (output.content ?? ''),
-                through
-              );
-              await authorize(owner, sessionId, true);
-              await store.coordinate(sessionId, async (update) => {
-                const latest = await read(sessionId, owner.accountId, update);
-                if (!latest || abort.signal.aborted) throw fail(409, '会议整理已中断。');
-                if (
-                  !(await update.finishCall(
-                    jobId,
-                    'succeeded',
-                    typeof output === 'string' ? undefined : output.modelFingerprint,
-                    typeof output === 'string' ? undefined : output.usage
-                  ))
-                )
-                  return;
-                const previous = new Set(
-                  Object.values(latest.digest ?? {})
-                    .flatMap((points) => points ?? [])
-                    .map((point) => point.text)
-                );
-                const changed = [
-                  ...digest.decisions,
-                  ...digest.actions,
-                  ...(digest.requirements ?? []),
-                  ...(digest.issues ?? []),
-                  ...(digest.risks ?? []),
-                  ...digest.overview,
-                  ...digest.notes
-                ].filter(
-                  (point, index, points) =>
-                    !previous.has(point.text) &&
-                    points.findIndex((other) => other.text === point.text) === index
-                );
-                latest.feedback ??= [];
-                if (changed.length || final)
-                  latest.feedback.push({
-                    at: new Date().toISOString(),
-                    revision: latest.revision + 1,
-                    elapsedMs: latest.sources[through - 1]?.elapsedMs ?? latest.durationMs,
-                    final,
-                    points: (changed.length ? changed : digest.overview).slice(0, 3)
-                  });
-                latest.digest = digest;
-                latest.processedThrough = through;
-                latest.revision += 1;
-                latest.finalized =
-                  final && latest.status === 'ended' && latest.sources.length === through;
-                latest.analysis = 'idle';
-                latest.error = '';
-                await save(owner, latest, update);
-              });
-            } catch (cause) {
-              const code =
-                cause &&
-                typeof cause === 'object' &&
-                'code' in cause &&
-                typeof cause.code === 'string' &&
-                /^[a-zA-Z0-9_-]{1,80}$/.test(cause.code)
-                  ? cause.code
-                  : 'meeting_analysis_failed';
-              await store.coordinate(sessionId, async (update) => {
-                if (!(await update.finishCall(jobId, 'failed'))) return;
-                const latest = await read(sessionId, owner.accountId, update);
-                if (!latest) return;
-                latest.analysis = 'failed';
-                latest.error = `AI 整理未完成，请检查所选模型后重试。原始转写已保存。（${code}）`;
-                await save(owner, latest, update);
-              });
-            } finally {
-              clearTimeout(timer);
-              active.delete(sessionId);
-            }
-          });
-          active.set(sessionId, { abort, promise });
-        };
-        return { meeting: record };
+        taskToSubmit = record.task;
       }
-      await save(owner, record, tx);
+      await save(
+        owner,
+        record,
+        tx,
+        input.action === 'research'
+          ? input.enabled
+            ? { actor: owner, attempts: 0, nextAttemptAt: new Date().toISOString() }
+            : null
+          : undefined
+      );
       return { meeting: record };
     });
-    launch?.();
+    if (taskToSubmit) {
+      const submittedTask = taskToSubmit;
+      try {
+        // Commit the ordinary submission token before admission. A lost response retries
+        // that same token, including after process loss; no second model job is created.
+        const inputId = await options.tasks!.submit(owner, sessionId, taskToSubmit);
+        await store.coordinate(sessionId, async (tx) => {
+          const latest = await read(sessionId, owner.accountId, tx);
+          if (latest?.task?.submissionToken === submittedTask.submissionToken) {
+            latest.task.inputId = inputId;
+            await save(owner, latest, tx);
+            result.meeting = latest;
+          }
+        });
+      } catch (error) {
+        await store.coordinate(sessionId, async (tx) => {
+          const latest = await read(sessionId, owner.accountId, tx);
+          if (latest?.task?.submissionToken === submittedTask.submissionToken) {
+            latest.analysis = 'failed';
+            latest.error = '会议整理未启动，请重试。原始转写已保存。';
+            await save(owner, latest, tx);
+          }
+        });
+        throw error;
+      }
+    }
+    if (input.action === 'research' && input.enabled) {
+      await research(owner, sessionId, input.modelId);
+      result.meeting = (await read(sessionId, owner.accountId))!;
+    }
+    if (result.meeting) await projectResearch(owner, result.meeting);
     return result;
   };
   const dispose = async () => {
     closing = true;
-    for (const task of active.values()) task.abort.abort();
-    await Promise.allSettled([...active.values()].map((task) => task.promise));
+    lifetime.abort();
+    await recovery;
   };
+  const update = async (
+    actor: MeetingActor,
+    sessionId: string,
+    request: MeetingUpdate,
+    execution: { runId: string; callId: string; modelId: string }
+  ) => {
+    assertActive();
+    await authorize(actor, sessionId, true);
+    const input = meetingUpdateSchema.parse(request);
+    const result = await store.coordinate(sessionId, async (tx) => {
+      const latest = await read(sessionId, actor.accountId, tx);
+      if (!latest) throw fail(404, '会议记录不存在。');
+      // A replay of a committed tool call is idempotent, including after restart.
+      const prior = latest.revisions?.find(
+        (revision) => revision.runId === execution.runId && revision.callId === execution.callId
+      );
+      if (prior) return { revision: prior.revision, through: prior.through, final: prior.final };
+      if (
+        input.expectedRevision !== latest.revision ||
+        input.through < latest.processedThrough ||
+        input.through > latest.sources.length
+      )
+        throw fail(409, '会议记录已更新，请重新读取后整理。');
+      const digest = parseMeetingDigest(JSON.stringify(input.digest), input.through);
+      const final =
+        input.final === true &&
+        latest.status === 'ended' &&
+        input.through === latest.sources.length;
+      latest.digest = digest;
+      latest.processedThrough = input.through;
+      latest.revision += 1;
+      latest.finalized = final;
+      latest.error = '';
+      (latest.revisions ??= []).push({
+        revision: latest.revision,
+        at: new Date().toISOString(),
+        runId: execution.runId,
+        callId: execution.callId,
+        modelId: execution.modelId,
+        through: input.through,
+        final,
+        digest,
+        captureIssues: [...(latest.captureIssues ?? [])]
+      });
+      await save(actor, latest, tx);
+      return { revision: latest.revision, through: input.through, final };
+    });
+    if (result.final) await research(actor, sessionId, execution.modelId, result.revision);
+    return result;
+  };
+  const next = async (
+    actor: MeetingActor,
+    sessionId: string,
+    after: number,
+    signal: AbortSignal,
+    revalidate: () => Promise<void>,
+    runId?: string
+  ) => {
+    const combined = AbortSignal.any([signal, lifetime.signal]);
+    const modelBoundary = runId ? await options.tasks?.modelBoundary?.(runId) : undefined;
+    for (;;) {
+      combined.throwIfAborted();
+      await revalidate();
+      await authorize(actor, sessionId, false);
+      const meeting = await read(sessionId, actor.accountId);
+      if (!meeting) throw fail(404, '会议记录不存在。');
+      if (after > meeting.sources.length) throw fail(400, '转写位置无效。');
+      if (
+        meeting.sources.length > after ||
+        meeting.status === 'ended' ||
+        meeting.status === 'interrupted'
+      ) {
+        const page = await evidence(actor, sessionId, { after });
+        return {
+          ...page,
+          status: meeting.status,
+          processedThrough: meeting.processedThrough,
+          digest: meeting.digest ?? null,
+          revision: meeting.revision
+        };
+      }
+      if (runId && (await options.tasks?.pendingInput?.(actor, sessionId, runId, modelBoundary)))
+        return { status: 'input_pending', readThrough: after, items: [] };
+      // Waiting consumes no model tokens. Normal task cancellation aborts this tool.
+      await waitForTranscript(combined);
+    }
+  };
+
   return {
     get,
+    recoverResearch,
+    async overview(actor: MeetingActor, after?: string): Promise<MeetingResearchOverview> {
+      assertActive();
+      await options.validateActor?.(actor);
+      if (after && !z.uuidv7().safeParse(after).success) throw fail(400, '分页位置无效。');
+      const records = await store.list(actor.accountId, after, 21);
+      const items: MeetingResearchOverview['items'] = [];
+      for (const meeting of records.slice(0, 20)) {
+        try {
+          await authorize(actor, meeting.sessionId, false);
+          const session = await options.sessions.getSession(
+            { tenantId: actor.tenantId },
+            meeting.sessionId
+          );
+          await projectResearch(actor, meeting);
+          await authorize(actor, meeting.sessionId, false);
+          items.push({
+            sessionId: meeting.sessionId,
+            title: session?.title || '会议',
+            question: meeting.digest?.questions[0]?.text ?? '',
+            status: meeting.research!.status!,
+            updatedAt: meeting.updatedAt
+          });
+        } catch (error) {
+          if (![403, 404].includes((error as { statusCode?: number }).statusCode ?? 0)) throw error;
+        }
+      }
+      return { items, ...(records.length > 20 ? { nextCursor: records[19]!.sessionId } : {}) };
+    },
+    update,
+    next,
     async evidence(actor: MeetingActor, sessionId: string, query: MeetingEvidenceQuery) {
       assertActive();
       const result = await evidence(actor, sessionId, query);

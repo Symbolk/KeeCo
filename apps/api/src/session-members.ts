@@ -71,46 +71,7 @@ export function registerSessionMemberRoutes(
 ): void {
   const { participants, fork, delegation, resolveActor, workspaceId } = options;
 
-  const actorOf = (request: FastifyRequest): SessionActorRef | null => {
-    const principal = resolveActor(request);
-    if (!principal) return null;
-    return {
-      type: 'human',
-      id: principal.userId,
-      authorityCeiling: { tenantId: principal.tenantId, workspaceId }
-    };
-  };
-
-  const sendError = (
-    request: FastifyRequest,
-    reply: FastifyReply,
-    failure: { status: number; code: string; message: string }
-  ) => {
-    reply.code(failure.status).send({
-      error: { code: failure.code, message: failure.message, requestId: request.id }
-    });
-  };
-
-  const requireActor = (
-    request: FastifyRequest,
-    reply: FastifyReply
-  ): SessionActorRef | { status: number; code: string; message: string } => {
-    const actor = actorOf(request);
-    if (!actor) {
-      reply.code(401).send({
-        error: {
-          code: 'AUTHENTICATION_REQUIRED',
-          message: '需要登录后使用会话。',
-          requestId: request.id
-        }
-      });
-      return { status: 401, code: 'AUTHENTICATION_REQUIRED', message: 'authentication required' };
-    }
-    return actor;
-  };
-
-  const tenantOf = (actor: SessionActorRef): string =>
-    (actor.authorityCeiling as { tenantId?: string }).tenantId ?? '';
+  const { requireActor, sendError, tenantOf } = sessionRouteContext(options);
 
   // ---- Membership: the one authority (target write path) ---------------------------
 
@@ -433,6 +394,69 @@ export function registerSessionMemberRoutes(
     }
   );
 
+  registerSessionQuestionRoutes(app, options);
+}
+
+type SessionQuestionRouteOptions = Pick<
+  SessionMemberRouteOptions,
+  'genui' | 'resolveActor' | 'workspaceId'
+>;
+
+function sessionRouteContext({
+  resolveActor,
+  workspaceId
+}: Pick<SessionMemberRouteOptions, 'resolveActor' | 'workspaceId'>) {
+  const actorOf = (request: FastifyRequest): SessionActorRef | null => {
+    const principal = resolveActor(request);
+    if (!principal) return null;
+    return {
+      type: 'human',
+      id: principal.userId,
+      authorityCeiling: { tenantId: principal.tenantId, workspaceId }
+    };
+  };
+
+  const sendError = (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    failure: { status: number; code: string; message: string }
+  ) => {
+    reply.code(failure.status).send({
+      error: { code: failure.code, message: failure.message, requestId: request.id }
+    });
+  };
+
+  const requireActor = (
+    request: FastifyRequest,
+    reply: FastifyReply
+  ): SessionActorRef | { status: number; code: string; message: string } => {
+    const actor = actorOf(request);
+    if (!actor) {
+      reply.code(401).send({
+        error: {
+          code: 'AUTHENTICATION_REQUIRED',
+          message: '需要登录后使用会话。',
+          requestId: request.id
+        }
+      });
+      return { status: 401, code: 'AUTHENTICATION_REQUIRED', message: 'authentication required' };
+    }
+    return actor;
+  };
+
+  const tenantOf = (actor: SessionActorRef): string =>
+    (actor.authorityCeiling as { tenantId?: string }).tenantId ?? '';
+
+  return { requireActor, sendError, tenantOf };
+}
+
+/** Reuse the original question owner for finite peer transports. */
+export function registerSessionQuestionRoutes(
+  app: FastifyInstance,
+  options: SessionQuestionRouteOptions
+): void {
+  const { workspaceId } = options;
+  const { requireActor, sendError, tenantOf } = sessionRouteContext(options);
   for (const url of [
     '/api/v1/genui/sessions/:sessionId/questions/:questionId/answers',
     '/api/v1/sessions/:sessionId/questions/:questionId/answers'

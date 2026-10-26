@@ -1,3 +1,4 @@
+import { DECK_PLAN_SCHEMA, WORD_PLAN_SCHEMA } from './compose-schema.js';
 import { createHash } from 'node:crypto';
 import { invalidRequest, OfficeArgumentError } from './errors.js';
 
@@ -60,6 +61,105 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
     'documentId baseVersion baseDigest proposalId proposalDigest acceptedPatchIndexes acceptedCommandIndexes',
   reject: 'documentId baseVersion baseDigest proposalId proposalDigest'
 };
+
+/** Native tool schemas are projections of the parser's operation field authority.
+ * Shared plugin callers retain the operation envelope; no operation may acquire
+ * another operation's controls just because both use OfficeArguments. */
+export function officeOperationArgumentSchema(
+  operation: Operation,
+  commonProperties: Record<string, unknown>
+): Record<string, unknown> {
+  const fields = ALLOWED_FIELDS[operation].split(' ').filter(Boolean);
+  const nonempty = { type: 'string', minLength: 1 };
+  const properties: Record<string, unknown> = {
+    attachmentId: nonempty,
+    outline: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 1024 },
+        designMode: { type: 'string', enum: ['preserveTemplate', 'newTheme'] },
+        theme: { type: 'string' },
+        replaceExisting: { type: 'boolean' },
+        pages: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 30,
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', minLength: 1, maxLength: 64 },
+              purpose: { type: 'string', minLength: 1, maxLength: 2000 },
+              layout: nonempty,
+              templateSlideId: nonempty
+            },
+            required: ['title', 'purpose'],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ['title', 'pages'],
+      additionalProperties: false
+    },
+    generationId: nonempty,
+    pageIndex: { type: 'integer', minimum: 1, maximum: 30 },
+    proposalId: nonempty,
+    proposalDigest: { type: 'string', minLength: 64, maxLength: 64 },
+    acceptedPatchIndexes: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 100,
+      items: { type: 'integer', minimum: 0, maximum: 99 }
+    },
+    acceptedCommandIndexes: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 100,
+      items: { type: 'integer', minimum: 0, maximum: 99 }
+    },
+    slideId: nonempty,
+    target: { type: 'object' },
+    preflight: { type: 'boolean', const: true },
+    offset: { type: 'integer', minimum: 0, maximum: 100000 },
+    contentOffset: { type: 'integer', minimum: 0, maximum: 10000000 },
+    sourceOffset: { type: 'integer', minimum: 0, maximum: 20000000 },
+    sourceSearch: { type: 'string', minLength: 1, maxLength: 256 },
+    textSearch: { type: 'string', minLength: 1, maxLength: 256 },
+    formulaDependencies: { type: 'boolean', const: true },
+    ...commonProperties,
+    documentId: { ...(commonProperties.documentId as object), ...nonempty }
+  };
+  if (operation === 'compose') properties.plan = { anyOf: [DECK_PLAN_SCHEMA, WORD_PLAN_SCHEMA] };
+  if (operation === 'generatepage')
+    properties.plan = {
+      ...DECK_PLAN_SCHEMA,
+      properties: {
+        ...DECK_PLAN_SCHEMA.properties,
+        slides: { ...DECK_PLAN_SCHEMA.properties.slides, minItems: 1, maxItems: 1 }
+      }
+    };
+  if (operation === 'create') properties.plan = WORD_PLAN_SCHEMA;
+  // These are unconditional requirements of parseInvocation/the operation handler.
+  // Revision controls remain optional at schema level: they depend on format or
+  // preview mode and are checked by the same parser and document authority.
+  const required = fields.includes('documentId') ? ['documentId'] : [];
+  if (operation === 'open') required.push('attachmentId');
+  if (operation === 'startgeneration' || operation === 'updateoutline') required.push('outline');
+  if (operation === 'compose' || operation === 'generatepage') required.push('plan');
+  if (operation === 'compose') required.push('baseVersion', 'baseDigest');
+  if (operation === 'transact' || operation === 'propose') required.push('commands');
+  if (operation === 'confirm' || operation === 'reject') required.push('proposalId');
+  return {
+    type: 'object',
+    properties: Object.fromEntries(
+      fields.map((field) => {
+        if (!properties[field]) throw new Error(`office_argument_schema_missing:${field}`);
+        return [field, properties[field]];
+      })
+    ),
+    required,
+    additionalProperties: false
+  };
+}
 
 const THEME_COMMANDS = new Set([
   'applyTheme',

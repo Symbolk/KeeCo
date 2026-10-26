@@ -3,6 +3,33 @@ import { canonicalSkillManifest, sha256Digest } from './manifest.js';
 import { SkillError, type SkillRecord } from './types.js';
 import type { SkillService } from './service.js';
 
+/** Display metadata uses the same indexed tag fields as imported skill catalogs. */
+export function instructionSkillDisplay(input: {
+  name: readonly [string, string];
+  description: readonly [string, string];
+  tags: readonly (readonly [string, string])[];
+}): AssetLocalization & { name: string; description: string } {
+  return {
+    name: input.name[0],
+    description: input.description[0],
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: Object.fromEntries(
+        ['zh-CN', 'en'].map((locale, index) => [
+          locale,
+          {
+            name: input.name[index]!,
+            description: input.description[index]!,
+            ...Object.fromEntries(
+              input.tags.map((tag, position) => [`tags.${position}`, tag[index]!])
+            )
+          }
+        ])
+      )
+    }
+  };
+}
+
 /**
  * Create an instruction-only skill under a stable system-owned key, or bring
  * the tenant's existing copy up to the shipped definition. Upgrades go through
@@ -50,11 +77,11 @@ export async function upsertInstructionSkill(
         tenantId: input.tenantId,
         skillId: skill.id,
         ...assetLocalization(input),
-        name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? {},
+        name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? '',
         description:
           assetLocalization(input).description ??
           assetLocalization({ description: input.description }).description ??
-          {}
+          ''
       });
     if (skill.latestRevisionDigest === canonical.digest)
       return service.getSkill(input.tenantId, { id: skill.id });

@@ -3162,6 +3162,17 @@ export function AgentInputComposer({
                     )
                   ) : (
                     <div className="agent-home-palette-groups">
+                      {mobile && hasMobileOptions && composerPaletteKind === 'plus' ? (
+                        <ComposerPaletteOption
+                          icon={Settings2}
+                          name={interfaceCopy('输入选项')}
+                          description={interfaceCopy('模型与会话选项')}
+                          onSelect={() => {
+                            dismissComposerTrigger();
+                            setMobileOptionsOpen(true);
+                          }}
+                        />
+                      ) : null}
                       {extensionActions
                         .filter((action) =>
                           matchesComposerQuery(
@@ -3360,7 +3371,7 @@ export function AgentInputComposer({
                 mobile ? (
                   <>
                     {plusControl}
-                    {hasMobileOptions ? (
+                    {hasMobileOptions && !enabled.extensions ? (
                       <button
                         type="button"
                         className="agent-home-circle-action"

@@ -1,11 +1,17 @@
+import { catalogCategories } from '@keeco/shared/catalogPresentation';
+import { i18n } from '@keeco/shared/i18n';
+import { RuntimePluginManagement } from '../plugins/RuntimePluginManagement';
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { HostFeatureBoundary } from '@keeco/shared/host/HostFeatureBoundary';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetSearchText } from '@keeco/contracts';
 import { ExternalAgentManager } from '../permissions/ExternalAgentManager';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
-import GenuiCatalogPage from './GenuiCatalogPage';
 import { MarketDetailBack, marketDetailOrigin } from './MarketDetailBack';
+import { useCatalogBrowseState } from './useCatalogBrowseState';
 import { Button, Card, Flex, Skeleton, Spin } from '@keeco/components/basic';
 import {
   BadgeCheck,
@@ -108,18 +114,6 @@ const listTagOptions: CatalogBrowseOption<AgentListTagId>[] = [
   }
 ];
 
-const agentListTagLabels: Record<Exclude<AgentListTagId, 'all'>, string> = {
-  get popular() {
-    return interfaceCopy('热门');
-  },
-  get official() {
-    return interfaceCopy('官方');
-  },
-  get selfBuilt() {
-    return interfaceCopy('自研');
-  }
-};
-
 const agentIconMap: Record<string, LucideIcon> = {
   bot: Bot,
   briefcase: MessageSquareText,
@@ -140,10 +134,8 @@ function MarketPageContent() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab =
-    searchParams.get('view') === 'explore' || location.pathname === '/market'
-      ? 'explore'
-      : marketplaceTabFromPath(location.pathname);
+  const activeTab = marketplaceTabFromPath(location.pathname);
+  const workflowsAvailable = useHostFeature('workflowCatalog');
   const [skillImportOpen, setSkillImportOpen] = useState(false);
   const [pluginImportOpen, setPluginImportOpen] = useState(false);
   const accountConnection = useAccountConnection();
@@ -182,6 +174,7 @@ function MarketPageContent() {
     },
     {
       key: 'workflow',
+      visible: workflowsAvailable,
       label: interfaceCopy('新建工作流'),
       icon: <Sparkles size={14} />,
       permissions: ['workflow.author', 'agent.manage'],
@@ -189,6 +182,7 @@ function MarketPageContent() {
     },
     {
       key: 'workflow-ai',
+      visible: workflowsAvailable,
       label: interfaceCopy('对话创建工作流'),
       icon: <WandSparkles size={14} />,
       permissions: ['workflow.author', 'agent.manage'],
@@ -218,27 +212,49 @@ function MarketPageContent() {
         onChange={(section) => navigate(marketPanelHref(section), { state: location.state })}
         actions={
           !localAgentsView && (
-            <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
+            <>
+              {activeTab === 'plugins' ? (
+                <Button
+                  type="text"
+                  onClick={() =>
+                    setSearchParams((previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.set('manage', 'runtime');
+                      return next;
+                    })
+                  }
+                >
+                  {interfaceCopy('插件管理')}
+                </Button>
+              ) : null}
+              <CreateActionsDropdown
+                actions={createActions}
+                buttonClassName="market-create-button"
+              />
+            </>
           )
         }
       >
         {!localAgentsView && (activeTab === 'models' || activeTab === 'agents') && (
           <ConnectedResources kind={activeTab} />
         )}
-        {activeTab === 'genui' ? (
-          <GenuiCatalogPage />
-        ) : activeTab === 'models' ? (
+        {activeTab === 'models' ? (
           <MaasPage embedded localCatalog={localCatalog} />
         ) : activeTab === 'plugins' ? (
           <PluginLibraryPanel />
         ) : activeTab === 'skills' ? (
           <SkillsHubPage embedded />
         ) : activeTab === 'workflows' ? (
-          <WorkflowMarketplacePanel />
+          <HostFeatureBoundary feature="workflowCatalog">
+            <WorkflowMarketplacePanel />
+          </HostFeatureBoundary>
         ) : (
           <AgentMarketplacePanel localCatalog={localCatalog} />
         )}
       </MarketPanel>
+      {activeTab === 'plugins' && searchParams.get('manage') === 'runtime' ? (
+        <RuntimePluginManagement />
+      ) : null}
       <OpenSkillImportDrawer open={skillImportOpen} onClose={() => setSkillImportOpen(false)} />
       {pluginImportOpen && (
         <StandardPluginImportModal
@@ -250,7 +266,11 @@ function MarketPageContent() {
         />
       )}
       <WorkflowCreateModal
-        open={activeTab === 'workflows' && searchParams.get('create') === 'workflow'}
+        open={
+          workflowsAvailable &&
+          activeTab === 'workflows' &&
+          searchParams.get('create') === 'workflow'
+        }
         onCancel={() => {
           const next = new URLSearchParams(searchParams);
           next.delete('create');
@@ -318,32 +338,65 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const localAvailable = localCatalog || readHostBridge() !== null;
-  const [catalogTag, setCatalogTag] = useState<AgentListTagId>('all');
+  const location = useLocation();
+  const {
+    tag,
+    sort,
+    setSort,
+    layout: selectedLayout,
+    setLayout
+  } = useCatalogBrowseState(['default', 'popular', 'name'] as const);
+  const catalogTag =
+    tag.startsWith('category:') || listTagOptions.some((option) => option.value === tag)
+      ? tag
+      : 'all';
   const activeListTag =
     localAvailable && searchParams.get('tab') === 'local' ? 'local' : catalogTag;
-  const setActiveListTag = (value: AgentListTagId | 'local') => {
+  const setActiveListTag = (value: string) => {
     const next = new URLSearchParams(searchParams);
     if (value === 'local') next.set('tab', 'local');
     else {
       next.delete('tab');
-      setCatalogTag(value);
+      if (value === 'all') next.delete('tag');
+      else next.set('tag', value);
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
   };
-  const [sort, setSort] = useState<'default' | 'popular' | 'name'>('default');
-  const [layout, setLayout] = useState<'list' | 'grid'>('list');
+  const settings = useSettingsLayout();
+  const layout = settings ? 'list' : selectedLayout;
   const deferredSearch = useDeferredValue(searchParams.get('keyword')?.trim() ?? '');
 
-  const agentsQuery = useAgentCatalog(deferredSearch, { enabled: signedIn });
+  const agentsQuery = useAgentCatalog(undefined, { enabled: signedIn });
+  const categoryOptions = new Map<string, string>();
+  for (const agent of agentsQuery.data ?? []) {
+    for (const category of catalogCategories(agent))
+      categoryOptions.set(`category:${category.value}`, category.label);
+  }
+  const agentFilterOptions: CatalogBrowseOption[] = [
+    ...listTagOptions,
+    ...Array.from(categoryOptions, ([value, label]) => ({ value, label }))
+  ];
 
   const catalogAgents = useMemo(() => {
-    const items = (agentsQuery.data ?? []).map((view) =>
-      agentFromView(view, view.listTags?.includes('mine') ?? false)
-    );
+    const keyword = deferredSearch.toLocaleLowerCase();
+    const items = (agentsQuery.data ?? [])
+      .filter((view) => {
+        const categories = catalogCategories(view);
+        return (
+          (!keyword ||
+            [assetSearchText(view), view.key, view.id, ...categories.map((tag) => tag.label)]
+              .join(' ')
+              .toLocaleLowerCase()
+              .includes(keyword)) &&
+          (!activeListTag.startsWith('category:') ||
+            categories.some((tag) => `category:${tag.value}` === activeListTag))
+        );
+      })
+      .map((view) => agentFromView(view, view.listTags?.includes('mine') ?? false));
     const filtered =
-      activeListTag === 'all' || activeListTag === 'local'
+      activeListTag === 'all' || activeListTag === 'local' || activeListTag.startsWith('category:')
         ? items
-        : items.filter((agent) => agent.listTags.includes(activeListTag));
+        : items.filter((agent) => agent.listTags.some((tag) => tag === activeListTag));
     return filtered.sort((left, right) =>
       sort === 'popular'
         ? right.usage - left.usage || left.name.localeCompare(right.name, interfaceLocale())
@@ -351,10 +404,12 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
           ? left.name.localeCompare(right.name, interfaceLocale())
           : 0
     );
-  }, [activeListTag, agentsQuery.data, sort]);
+  }, [activeListTag, agentsQuery.data, sort, deferredSearch, i18n.language]);
 
   function openAgent(agent: MarketAgent) {
-    navigate(`/market/agents/detail?id=${encodeURIComponent(agent.id)}`);
+    navigate(`/market/agents/detail?id=${encodeURIComponent(agent.id)}`, {
+      state: marketDetailOrigin(location)
+    });
   }
 
   function editAgent(agent: MarketAgent) {
@@ -378,16 +433,17 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
         options={
           localAvailable
             ? [
-                ...listTagOptions,
+                ...agentFilterOptions,
                 { label: interfaceCopy('本地智能体'), value: 'local', icon: Monitor }
               ]
-            : listTagOptions
+            : agentFilterOptions
         }
         value={activeListTag}
         onFilterChange={setActiveListTag}
         searchActions={
           activeListTag !== 'local' && (
             <CatalogViewControls
+              allowLayoutChange={!settings}
               label={interfaceCopy('智能体目录')}
               sort={sort}
               sortOptions={[
@@ -473,19 +529,28 @@ function WorkflowMarketplacePanel() {
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const keyword = searchParams.get('keyword')?.trim().toLocaleLowerCase() ?? '';
-  const [activeTag, setActiveTag] = useState('all');
-  const [sort, setSort] = useState<'default' | 'recent' | 'name'>('default');
-  const [layout, setLayout] = useState<'list' | 'grid'>('list');
+  const location = useLocation();
+  const {
+    tag: activeTag,
+    setTag: setActiveTag,
+    sort,
+    setSort,
+    layout: selectedLayout,
+    setLayout
+  } = useCatalogBrowseState(['default', 'recent', 'name'] as const);
+  const settings = useSettingsLayout();
+  const layout = settings ? 'list' : selectedLayout;
   const workflowsQuery = useSelfWorkflows({ enabled: signedIn });
   const tagOptions = useMemo(
     () => workflowTagOptions(workflowsQuery.data ?? []),
-    [workflowsQuery.data]
+    [workflowsQuery.data, i18n.language]
   );
 
   useEffect(() => {
+    if (workflowsQuery.isLoading || workflowsQuery.error) return;
     if (tagOptions.some((option) => option.value === activeTag)) return;
     setActiveTag('all');
-  }, [activeTag, tagOptions]);
+  }, [activeTag, tagOptions, setActiveTag, workflowsQuery.isLoading, workflowsQuery.error]);
 
   const workflows = useMemo(() => {
     const items = workflowsQuery.data ?? [];
@@ -494,7 +559,12 @@ function WorkflowMarketplacePanel() {
         const tags = workflowCardTags(item);
         const matchesKeyword =
           !keyword ||
-          [assetSearchText(item), ...tags.flatMap((tag) => [tag.value, tag.label])]
+          [
+            assetSearchText(item),
+            item.id,
+            ...tags.flatMap((tag) => [tag.value, tag.label]),
+            ...(item.graph?.kinds ?? []).map((node) => workflowNodeKindTitle(node.kind))
+          ]
             .join('\n')
             .toLocaleLowerCase()
             .includes(keyword);
@@ -509,7 +579,7 @@ function WorkflowMarketplacePanel() {
             ? left.name.localeCompare(right.name, interfaceLocale())
             : 0
       );
-  }, [activeTag, keyword, sort, workflowsQuery.data]);
+  }, [activeTag, keyword, sort, workflowsQuery.data, i18n.language]);
 
   return (
     <section className="market-section" aria-label={interfaceCopy('工作流目录')}>
@@ -529,6 +599,7 @@ function WorkflowMarketplacePanel() {
         onFilterChange={setActiveTag}
         searchActions={
           <CatalogViewControls
+            allowLayoutChange={!settings}
             label={interfaceCopy('工作流目录')}
             sort={sort}
             sortOptions={[
@@ -568,7 +639,9 @@ function WorkflowMarketplacePanel() {
                   key={workflow.id}
                   workflow={workflow}
                   onOpen={() =>
-                    navigate(`/market/workflows/detail?id=${encodeURIComponent(workflow.id)}`)
+                    navigate(`/market/workflows/detail?id=${encodeURIComponent(workflow.id)}`, {
+                      state: marketDetailOrigin(location)
+                    })
                   }
                 />
               ))}
@@ -589,11 +662,11 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
       className="market-plugin-card"
       item={{
         title: workflow.name,
+        identifier: workflow.id,
         description: workflow.description?.trim() || '',
         icon: <Sparkles size={22} strokeWidth={1.75} />,
         source: interfaceCopy('工作流'),
         tags: tags.map((tag) => tag.label),
-        tagCounts: Object.fromEntries(tags.map((tag) => [tag.label, tag.count])),
         status: workflowReleaseStatusView(workflow.releaseStatus).label,
         meta: (
           <>
@@ -613,12 +686,6 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
   );
 }
 
-interface WorkflowCardTag {
-  value: string;
-  label: string;
-  count: number;
-}
-
 function workflowTagOptions(workflows: readonly Workflow[]): CatalogBrowseOption[] {
   const options = new Map<string, string>();
   for (const workflow of workflows) {
@@ -632,22 +699,8 @@ function workflowTagOptions(workflows: readonly Workflow[]): CatalogBrowseOption
   ];
 }
 
-function workflowCardTags(workflow: Workflow): WorkflowCardTag[] {
-  const tags = new Map<string, WorkflowCardTag>();
-  for (const value of workflow.tags ?? []) {
-    const normalized = value.trim();
-    if (normalized) tags.set(normalized, { value: normalized, label: normalized, count: 1 });
-  }
-  for (const { kind, count } of workflow.graph?.kinds ?? []) {
-    if (count <= 0 || kind === 'Start' || kind === 'End') continue;
-    const translated = workflowNodeKindTitle(kind);
-    tags.set(kind, {
-      value: kind,
-      label: translated === '工作流节点' ? kind : translated,
-      count
-    });
-  }
-  return Array.from(tags.values());
+function workflowCardTags(workflow: Workflow) {
+  return catalogCategories(workflow);
 }
 
 function workflowReleaseStatusView(status: Workflow['releaseStatus']): {
@@ -705,13 +758,12 @@ function AgentCard({
       ariaLabel={interfaceCopy('{{v0}}，查看详情', { v0: agent.name })}
       item={{
         title: agent.name,
+        identifier: agent.agentKey || agent.id,
         enterpriseProvided: agent.enterpriseProvided,
         description: agent.description || agent.subtitle || '',
         icon: agent.avatarUrl ? <img src={agent.avatarUrl} alt="" /> : <Icon size={22} />,
         source: agent.publisher || interfaceCopy('平台'),
-        tags: agent.tags.filter(
-          (tag) => !Object.values(agentListTagLabels).includes(tag) && tag !== '我的'
-        ),
+        tags: agent.tags,
         status: resolveStatusBadge(agent)?.label,
         meta:
           agent.usage > 0

@@ -109,7 +109,7 @@ export interface ModelPreferenceRecord {
   readonly userId: string;
   readonly modelScope: 'tenant' | 'personal';
   readonly defaultModelId: string;
-  readonly defaultModelName: import('@keeco/contracts').AssetText | null;
+  readonly defaultModelName: string | null;
   readonly updatedAt: Date;
 }
 

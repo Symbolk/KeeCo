@@ -1,0 +1,148 @@
+import { z } from 'zod';
+import { PeerSessionResponseSchema } from '@keeco/contracts';
+import {
+  PeerTrustError,
+  type AccountConnection,
+  type OutboundCredentialPort,
+  type SqliteAccountConnections
+} from '@keeco/identity/portable';
+import { peerSessionOperation, type PeerSessionRequest } from './peer-sessions.js';
+
+const directorySchema = z.strictObject({
+  deviceId: z.uuidv7(),
+  accountId: z.uuidv7(),
+  sourceDeviceId: z.uuidv7(),
+  sessions: z
+    .array(
+      z.strictObject({
+        id: z.uuidv7(),
+        title: z.string(),
+        lifecycle: z.string(),
+        updatedAt: z.string(),
+        pairingId: z.uuidv7(),
+        grantId: z.uuidv7(),
+        actions: z.array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond']))
+      })
+    )
+    .max(3200)
+});
+
+/** Uses the original account links and sealed device credentials. No cookie,
+ * account merge, new node, or fallback to a different cloud. */
+export class ConnectedPeerSessions {
+  constructor(
+    private readonly deps: {
+      links: Pick<SqliteAccountConnections, 'list'>;
+      credentials: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
+      verifyInstance(connection: AccountConnection): Promise<void>;
+      fetchImpl?: typeof fetch;
+    }
+  ) {}
+
+  private async call(connection: AccountConnection, path: string, body: unknown) {
+    const current = (await this.deps.links.list(connection.localAccountId)).find(
+      (item) =>
+        item.id === connection.id &&
+        item.deviceId === connection.deviceId &&
+        item.instanceId === connection.instanceId &&
+        item.accountId === connection.accountId &&
+        item.state === 'connected'
+    );
+    if (!current?.instanceId) throw new PeerTrustError('peer_not_authorized');
+    await this.deps.verifyInstance(current);
+    const credential = await this.deps.credentials.outboundCredentialOf(current.targetScope);
+    if (
+      credential?.kind !== 'ok' ||
+      new URL(credential.baseUrl).href !== new URL(current.baseUrl).href
+    )
+      throw new PeerTrustError('peer_not_authorized');
+    const response = await (this.deps.fetchImpl ?? fetch)(
+      `${new URL(current.baseUrl).origin}${path}`,
+      {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${credential.deviceKey}`
+        },
+        body: JSON.stringify(body)
+      }
+    );
+    if (!response.ok || !response.body)
+      throw new PeerTrustError(
+        'peer_resource_denied',
+        response.status === 401 ? 401 : response.status === 403 ? 403 : 503
+      );
+    const reader = response.body.getReader(),
+      decoder = new TextDecoder();
+    let size = 0,
+      text = '';
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > 192 * 1024) throw new PeerTrustError('peer_response_too_large', 413);
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      text += decoder.decode();
+    } finally {
+      await reader.cancel();
+    }
+    // A local disconnect during a request must not publish its result into the UI.
+    if (
+      !(await this.deps.links.list(current.localAccountId)).some(
+        (item) =>
+          item.id === current.id && item.state === 'connected' && item.deviceId === current.deviceId
+      )
+    )
+      throw new PeerTrustError('peer_not_authorized');
+    return JSON.parse(text) as unknown;
+  }
+
+  async list(accountId: string) {
+    const groups = [];
+    for (const connection of (await this.deps.links.list(accountId))
+      .filter((link) => link.state === 'connected' && link.instanceId)
+      .slice(0, 100)) {
+      const group = {
+        deviceId: connection.instanceId!,
+        pairingId: '',
+        label: new URL(connection.baseUrl).host,
+        state: 'available',
+        sessions: [] as z.infer<typeof directorySchema>['sessions']
+      };
+      try {
+        const result = directorySchema.parse(
+          await this.call(connection, '/api/v1/device-resources/sessions', {
+            targetDeviceId: connection.instanceId
+          })
+        );
+        if (
+          result.deviceId !== connection.instanceId ||
+          result.accountId !== connection.accountId ||
+          result.sourceDeviceId !== connection.deviceId
+        )
+          throw new PeerTrustError('peer_resource_denied');
+        group.sessions = result.sessions;
+      } catch {
+        group.state = 'unavailable';
+      }
+      groups.push(group);
+    }
+    return groups;
+  }
+
+  async request(accountId: string, request: PeerSessionRequest) {
+    peerSessionOperation(request);
+    const connection = (await this.deps.links.list(accountId)).find(
+      (link) => link.instanceId === request.targetDeviceId
+    );
+    if (!connection) return null;
+    if (connection.state !== 'connected') throw new PeerTrustError('peer_not_authorized');
+    return PeerSessionResponseSchema.parse(
+      await this.call(connection, '/api/v1/device-resources/session-request', request)
+    );
+  }
+}

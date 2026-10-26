@@ -44,13 +44,6 @@
   letter-spacing: -0.025em;
   margin: 8px 0 10px;
 }
-.personal-welcome-intro p {
-  color: var(--welcome-muted);
-  font-size: 13px;
-  line-height: 1.8;
-  margin: 0;
-  max-width: 470px;
-}
 .personal-welcome .model-setup-form {
   margin-top: 0;
 }

@@ -1,0 +1,2645 @@
+{
+  "pages": [
+    {
+      "arrows": [],
+      "boxes": [],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Development Runtime / 自然语言构建",
+          "top": 160,
+          "width": 691.421875
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 98,
+          "left": 78,
+          "size": 70,
+          "text": "用自然语言，",
+          "top": 284.5,
+          "width": 402
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 98,
+          "left": 78,
+          "size": 70,
+          "text": "构建适合你的智能体。",
+          "top": 379,
+          "width": 670
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "插件扩充能力",
+          "top": 521.5,
+          "width": 180
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 258,
+          "size": 30,
+          "text": "，连接更多工具与服务",
+          "top": 521.5,
+          "width": 300
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "Skill 沉淀经验",
+          "top": 593.5,
+          "width": 189.6015625
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 267.6015625,
+          "size": 30,
+          "text": "，把好方法反复复用",
+          "top": 593.5,
+          "width": 270
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "反馈驱动改进",
+          "top": 665.5,
+          "width": 180
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 258,
+          "size": 30,
+          "text": "，经过验证，越用越好",
+          "top": 665.5,
+          "width": 300
+        }
+      ],
+      "title": "开场"
+    },
+    {
+      "arrows": [],
+      "boxes": [
+        {
+          "fill": "rgb(247, 249, 254)",
+          "height": 333.390625,
+          "left": 78,
+          "radius": 0,
+          "top": 372.8984375,
+          "width": 700
+        },
+        {
+          "fill": "rgb(50, 104, 231)",
+          "height": 3,
+          "left": 78,
+          "radius": 0,
+          "top": 372.8984375,
+          "width": 700
+        },
+        {
+          "fill": "rgb(249, 247, 254)",
+          "height": 333.390625,
+          "left": 822,
+          "radius": 0,
+          "top": 372.8984375,
+          "width": 700
+        },
+        {
+          "fill": "rgb(118, 88, 203)",
+          "height": 3,
+          "left": 822,
+          "radius": 0,
+          "top": 372.8984375,
+          "width": 700
+        },
+        {
+          "fill": "rgb(237, 243, 255)",
+          "height": 93.5,
+          "left": 78,
+          "radius": 14,
+          "top": 744.2890625,
+          "width": 1444
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Development Runtime / 架构分工",
+          "top": 169,
+          "width": 637.421875
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 92.5,
+          "left": 78,
+          "size": 66,
+          "text": "先分清职责，",
+          "top": 222,
+          "width": 384
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 92.5,
+          "left": 462,
+          "size": 66,
+          "text": "再组合能力。",
+          "top": 222,
+          "width": 384
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 42,
+          "left": 114,
+          "size": 30,
+          "text": "Agent",
+          "top": 407.8984375,
+          "width": 83.734375
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 59,
+          "left": 114,
+          "size": 42,
+          "text": "把目标变成执行安排",
+          "top": 467.8984375,
+          "width": 378
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 45,
+          "left": 114,
+          "size": 32,
+          "text": "任务指令与执行图",
+          "top": 557.8984375,
+          "width": 256
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 45,
+          "left": 114,
+          "size": 32,
+          "text": "模型、工具和 Skill 依赖",
+          "top": 617.09375,
+          "width": 337.703125
+        },
+        {
+          "bold": true,
+          "color": "rgb(118, 88, 203)",
+          "height": 42,
+          "left": 858,
+          "size": 30,
+          "text": "Skill",
+          "top": 407.8984375,
+          "width": 59.6171875
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 59,
+          "left": 858,
+          "size": 42,
+          "text": "把做法变成复用能力",
+          "top": 467.8984375,
+          "width": 378
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 45,
+          "left": 858,
+          "size": 32,
+          "text": "具体环节的处理方法",
+          "top": 557.8984375,
+          "width": 288
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 45,
+          "left": 858,
+          "size": 32,
+          "text": "输入、输出与使用边界",
+          "top": 617.09375,
+          "width": 320
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 43.5,
+          "left": 113,
+          "size": 31,
+          "text": "Tool 执行操作",
+          "top": 769.2890625,
+          "width": 198.46875
+        },
+        {
+          "bold": false,
+          "color": "rgb(20, 32, 57)",
+          "height": 43.5,
+          "left": 626.078125,
+          "size": 31,
+          "text": "Plugin 提供工具与服务",
+          "top": 769.2890625,
+          "width": 315.4609375
+        },
+        {
+          "bold": false,
+          "color": "rgb(20, 32, 57)",
+          "height": 43.5,
+          "left": 1256.140625,
+          "size": 31,
+          "text": "KeeCo 校验权限",
+          "top": 769.2890625,
+          "width": 230.859375
+        }
+      ],
+      "title": "职责分层"
+    },
+    {
+      "arrows": [
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 384.5,
+          "size": 32,
+          "text": "→",
+          "top": 393.5,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 753,
+          "size": 32,
+          "text": "→",
+          "top": 393.5,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 1121.5,
+          "size": 32,
+          "text": "→",
+          "top": 393.5,
+          "width": 41.6
+        }
+      ],
+      "boxes": [
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 78,
+          "radius": 0,
+          "top": 369.5,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 446.5,
+          "radius": 0,
+          "top": 369.5,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 815,
+          "radius": 0,
+          "top": 369.5,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 1183.5,
+          "radius": 0,
+          "top": 369.5,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(237, 243, 255)",
+          "height": 105,
+          "left": 78,
+          "radius": 14,
+          "top": 732,
+          "width": 1444
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Development Runtime / 创建",
+          "top": 169,
+          "width": 583.421875
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 84,
+          "left": 78,
+          "size": 60,
+          "text": "把需求变成草稿，",
+          "top": 222.5,
+          "width": 464
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 84,
+          "left": 542,
+          "size": 60,
+          "text": "通过测试再发布。",
+          "top": 222.5,
+          "width": 464
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 78,
+          "size": 32,
+          "text": "01",
+          "top": 395.5,
+          "width": 32.3203125
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 78,
+          "size": 38,
+          "text": "明确需求",
+          "top": 475.5,
+          "width": 152
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "目标、资料、边界",
+          "top": 557.5,
+          "width": 240
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "定义完成标准",
+          "top": 613,
+          "width": 180
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 446.5,
+          "size": 32,
+          "text": "02",
+          "top": 395.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 446.5,
+          "size": 38,
+          "text": "组织能力",
+          "top": 475.5,
+          "width": 152
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 446.5,
+          "size": 30,
+          "text": "复用或创建 Skill",
+          "top": 557.5,
+          "width": 216.6015625
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 446.5,
+          "size": 30,
+          "text": "关联 Agent 草稿",
+          "top": 613,
+          "width": 221.4921875
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 815,
+          "size": 32,
+          "text": "03",
+          "top": 395.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 815,
+          "size": 38,
+          "text": "测试与修复",
+          "top": 475.5,
+          "width": 190
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 815,
+          "size": 30,
+          "text": "按依赖运行案例",
+          "top": 557.5,
+          "width": 210
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 815,
+          "size": 30,
+          "text": "失败后有限修复",
+          "top": 613,
+          "width": 210
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 1183.5,
+          "size": 32,
+          "text": "04",
+          "top": 395.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 1183.5,
+          "size": 38,
+          "text": "确认发布",
+          "top": 475.5,
+          "width": 152
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1183.5,
+          "size": 30,
+          "text": "查看结果与限制",
+          "top": 557.5,
+          "width": 210
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1183.5,
+          "size": 30,
+          "text": "用户确认后发布",
+          "top": 613,
+          "width": 210
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 464,
+          "size": 32,
+          "text": "测试失败，进入修复；测试通过，再确认发布。",
+          "top": 762,
+          "width": 672
+        }
+      ],
+      "title": "创建流程"
+    },
+    {
+      "arrows": [
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 384.5,
+          "size": 32,
+          "text": "→",
+          "top": 387.8984375,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 753,
+          "size": 32,
+          "text": "→",
+          "top": 387.8984375,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 1121.5,
+          "size": 32,
+          "text": "→",
+          "top": 387.8984375,
+          "width": 41.6
+        }
+      ],
+      "boxes": [
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 78,
+          "radius": 0,
+          "top": 363.8984375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 446.5,
+          "radius": 0,
+          "top": 363.8984375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 815,
+          "radius": 0,
+          "top": 363.8984375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 1183.5,
+          "radius": 0,
+          "top": 363.8984375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 1,
+          "left": 78,
+          "radius": 0,
+          "top": 697.3984375,
+          "width": 1444
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 118,
+          "left": 888.640625,
+          "radius": 0,
+          "top": 727.3984375,
+          "width": 1
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Development Runtime / 自动优化 · 创建阶段",
+          "top": 169,
+          "width": 776.8984375
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 92.5,
+          "left": 78,
+          "size": 66,
+          "text": "创建遇到失败，",
+          "top": 222,
+          "width": 448
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 92.5,
+          "left": 526,
+          "size": 66,
+          "text": "先修复，再复测。",
+          "top": 222,
+          "width": 512
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 78,
+          "size": 32,
+          "text": "01",
+          "top": 389.8984375,
+          "width": 32.3203125
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 78,
+          "size": 38,
+          "text": "保留失败证据",
+          "top": 458.8984375,
+          "width": 228
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "记录实际输出",
+          "top": 540.8984375,
+          "width": 180
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "与未通过的案例",
+          "top": 596.3984375,
+          "width": 210
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 446.5,
+          "size": 32,
+          "text": "02",
+          "top": 389.8984375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 446.5,
+          "size": 38,
+          "text": "生成修改方案",
+          "top": 458.8984375,
+          "width": 228
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 446.5,
+          "size": 30,
+          "text": "调用对应优化策略",
+          "top": 540.8984375,
+          "width": 240
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 446.5,
+          "size": 30,
+          "text": "提出新指令与改进假设",
+          "top": 596.3984375,
+          "width": 300
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 815,
+          "size": 32,
+          "text": "03",
+          "top": 389.8984375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 815,
+          "size": 38,
+          "text": "更新原草稿",
+          "top": 458.8984375,
+          "width": 190
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 815,
+          "size": 30,
+          "text": "沿用已有草稿",
+          "top": 540.8984375,
+          "width": 180
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 815,
+          "size": 30,
+          "text": "刷新依赖它的 Agent",
+          "top": 596.3984375,
+          "width": 271.5
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 1183.5,
+          "size": 32,
+          "text": "04",
+          "top": 389.8984375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 1183.5,
+          "size": 38,
+          "text": "重新运行测试",
+          "top": 458.8984375,
+          "width": 228
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1183.5,
+          "size": 30,
+          "text": "保存前后指令",
+          "top": 540.8984375,
+          "width": 180
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1183.5,
+          "size": 30,
+          "text": "与修复后的测试结果",
+          "top": 596.3984375,
+          "width": 270
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 67.5,
+          "left": 78,
+          "size": 48,
+          "text": "1 ",
+          "top": 727.3984375,
+          "width": 35.6640625
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 113.6640625,
+          "size": 29,
+          "text": "次 / 草稿",
+          "top": 747.8984375,
+          "width": 120.8203125
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "每个产物的自动修复上限",
+          "top": 807.8984375,
+          "width": 297
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 67.5,
+          "left": 483.3203125,
+          "size": 48,
+          "text": "2 ",
+          "top": 727.3984375,
+          "width": 44.7890625
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 528.109375,
+          "size": 29,
+          "text": "次 / 任务",
+          "top": 747.8984375,
+          "width": 120.8203125
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 37.5,
+          "left": 483.3203125,
+          "size": 27,
+          "text": "整次创建任务的修复上限",
+          "top": 807.8984375,
+          "width": 297
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 917.640625,
+          "size": 32,
+          "text": "仍未通过，就保留结果",
+          "top": 740.3984375,
+          "width": 320
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 37.5,
+          "left": 917.640625,
+          "size": 27,
+          "text": "不自动发布，不无限重试",
+          "top": 798.3984375,
+          "width": 297
+        }
+      ],
+      "title": "自动修复"
+    },
+    {
+      "arrows": [],
+      "boxes": [
+        {
+          "fill": "rgb(245, 248, 255)",
+          "height": 454.9453125,
+          "left": 78,
+          "radius": 18,
+          "top": 360.5,
+          "width": 703
+        },
+        {
+          "fill": "#3268e7",
+          "height": 7,
+          "left": 116,
+          "radius": 4,
+          "top": 497.5,
+          "width": 7
+        },
+        {
+          "fill": "#3268e7",
+          "height": 7,
+          "left": 116,
+          "radius": 4,
+          "top": 570.6484375,
+          "width": 7
+        },
+        {
+          "fill": "#3268e7",
+          "height": 7,
+          "left": 116,
+          "radius": 4,
+          "top": 643.796875,
+          "width": 7
+        },
+        {
+          "fill": "rgb(219, 227, 242)",
+          "height": 1,
+          "left": 116,
+          "radius": 0,
+          "top": 711.9453125,
+          "width": 627
+        },
+        {
+          "fill": "rgb(247, 244, 252)",
+          "height": 454.9453125,
+          "left": 819,
+          "radius": 18,
+          "top": 360.5,
+          "width": 703
+        },
+        {
+          "fill": "#3268e7",
+          "height": 7,
+          "left": 857,
+          "radius": 4,
+          "top": 497.5,
+          "width": 7
+        },
+        {
+          "fill": "#3268e7",
+          "height": 7,
+          "left": 857,
+          "radius": 4,
+          "top": 570.6484375,
+          "width": 7
+        },
+        {
+          "fill": "#3268e7",
+          "height": 7,
+          "left": 857,
+          "radius": 4,
+          "top": 643.796875,
+          "width": 7
+        },
+        {
+          "fill": "rgb(219, 227, 242)",
+          "height": 1,
+          "left": 857,
+          "radius": 0,
+          "top": 711.9453125,
+          "width": 627
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Development Runtime / 评价",
+          "top": 169,
+          "width": 583.421875
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 84,
+          "left": 78,
+          "size": 60,
+          "text": "草稿能用之后，",
+          "top": 222.5,
+          "width": 406
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 84,
+          "left": 484,
+          "size": 60,
+          "text": "怎样判断改得更好？",
+          "top": 222.5,
+          "width": 522
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 56,
+          "left": 116,
+          "size": 40,
+          "text": "创建验收",
+          "top": 394.5,
+          "width": 160
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 43.5,
+          "left": 141,
+          "size": 31,
+          "text": "结果是否满足案例预期",
+          "top": 484,
+          "width": 310
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 43.5,
+          "left": 141,
+          "size": 31,
+          "text": "读取、保存是否有工具证据",
+          "top": 557.1484375,
+          "width": 372
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 43.5,
+          "left": 141,
+          "size": 31,
+          "text": "正常与边界情况是否通过",
+          "top": 630.296875,
+          "width": 341
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 116,
+          "size": 29,
+          "text": "创建阶段：验证任务能否完成",
+          "top": 737.9453125,
+          "width": 377
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 56,
+          "left": 857,
+          "size": 40,
+          "text": "独立优化",
+          "top": 394.5,
+          "width": 160
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 43.5,
+          "left": 882,
+          "size": 31,
+          "text": "同样条件对比原版与候选",
+          "top": 484,
+          "width": 341
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 43.5,
+          "left": 882,
+          "size": 31,
+          "text": "按规则与案例权重评分",
+          "top": 557.1484375,
+          "width": 310
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 43.5,
+          "left": 882,
+          "size": 31,
+          "text": "独立验证增益与关键失败",
+          "top": 630.296875,
+          "width": 341
+        },
+        {
+          "bold": false,
+          "color": "rgb(118, 88, 203)",
+          "height": 40.5,
+          "left": 857,
+          "size": 29,
+          "text": "优化阶段：验证修改是否带来提升",
+          "top": 737.9453125,
+          "width": 435
+        }
+      ],
+      "title": "评价体系"
+    },
+    {
+      "arrows": [
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 313.1953125,
+          "size": 32,
+          "text": "→",
+          "top": 451.5,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 607.3984375,
+          "size": 32,
+          "text": "→",
+          "top": 451.5,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 901.59375,
+          "size": 32,
+          "text": "→",
+          "top": 451.5,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 1195.796875,
+          "size": 32,
+          "text": "→",
+          "top": 451.5,
+          "width": 41.6
+        }
+      ],
+      "boxes": [
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 78,
+          "radius": 0,
+          "top": 427.5,
+          "width": 267.1953125
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 372.1953125,
+          "radius": 0,
+          "top": 427.5,
+          "width": 267.203125
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 666.3984375,
+          "radius": 0,
+          "top": 427.5,
+          "width": 267.1953125
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 960.59375,
+          "radius": 0,
+          "top": 427.5,
+          "width": 267.203125
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 1254.796875,
+          "radius": 0,
+          "top": 427.5,
+          "width": 267.203125
+        },
+        {
+          "fill": "rgb(238, 243, 254)",
+          "height": 96.5,
+          "left": 78,
+          "radius": 14,
+          "top": 753.59375,
+          "width": 1444
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Development Runtime / 自动优化 · 独立验证",
+          "top": 169,
+          "width": 776.8984375
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 84,
+          "left": 78,
+          "size": 60,
+          "text": "用同一套标准，",
+          "top": 222.5,
+          "width": 406
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 84,
+          "left": 484,
+          "size": 60,
+          "text": "比较原版与候选。",
+          "top": 222.5,
+          "width": 464
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "只改指令，固定模型、工具、执行图与 Skill 依赖。",
+          "top": 331,
+          "width": 676.59375
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 78,
+          "size": 32,
+          "text": "01",
+          "top": 453.5,
+          "width": 32.3203125
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 47.5,
+          "left": 78,
+          "size": 34,
+          "text": "建立基线",
+          "top": 527.5,
+          "width": 136
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 78,
+          "size": 28,
+          "text": "确认评测与预算",
+          "top": 603,
+          "width": 196
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 78,
+          "size": 28,
+          "text": "先测原版本",
+          "top": 654.796875,
+          "width": 140
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 372.1953125,
+          "size": 32,
+          "text": "02",
+          "top": 453.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 47.5,
+          "left": 372.1953125,
+          "size": 34,
+          "text": "提出候选",
+          "top": 527.5,
+          "width": 136
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 372.1953125,
+          "size": 28,
+          "text": "根据失败案例",
+          "top": 603,
+          "width": 168
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 372.1953125,
+          "size": 28,
+          "text": "生成改进指令",
+          "top": 654.796875,
+          "width": 168
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 666.3984375,
+          "size": 32,
+          "text": "03",
+          "top": 453.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 47.5,
+          "left": 666.3984375,
+          "size": 34,
+          "text": "比较择优",
+          "top": 527.5,
+          "width": 136
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 666.3984375,
+          "size": 28,
+          "text": "开发集上迭代",
+          "top": 603,
+          "width": 168
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 666.3984375,
+          "size": 28,
+          "text": "保留更优候选",
+          "top": 654.796875,
+          "width": 168
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 960.59375,
+          "size": 32,
+          "text": "04",
+          "top": 453.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 47.5,
+          "left": 960.59375,
+          "size": 34,
+          "text": "独立验证",
+          "top": 527.5,
+          "width": 136
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 960.59375,
+          "size": 28,
+          "text": "选定后验证一次",
+          "top": 603,
+          "width": 196
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 960.59375,
+          "size": 28,
+          "text": "诊断不回流生成",
+          "top": 654.796875,
+          "width": 196
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 1254.796875,
+          "size": 32,
+          "text": "05",
+          "top": 453.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 47.5,
+          "left": 1254.796875,
+          "size": 34,
+          "text": "确认采用",
+          "top": 527.5,
+          "width": 136
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 1254.796875,
+          "size": 28,
+          "text": "展示差异与证据",
+          "top": 603,
+          "width": 196
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 1254.796875,
+          "size": 28,
+          "text": "由用户决定",
+          "top": 654.796875,
+          "width": 140
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 110,
+          "size": 29,
+          "text": "采用门槛",
+          "top": 781.59375,
+          "width": 116
+        },
+        {
+          "bold": false,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 483,
+          "size": 29,
+          "text": "增益可信",
+          "top": 781.59375,
+          "width": 116
+        },
+        {
+          "bold": false,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 856,
+          "size": 29,
+          "text": "关键案例不失败",
+          "top": 781.59375,
+          "width": 203
+        },
+        {
+          "bold": false,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 1316,
+          "size": 29,
+          "text": "执行条件一致",
+          "top": 781.59375,
+          "width": 174
+        }
+      ],
+      "title": "独立优化"
+    },
+    {
+      "arrows": [],
+      "boxes": [
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 78,
+          "radius": 0,
+          "top": 372.5,
+          "width": 452.6640625
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 573.6640625,
+          "radius": 0,
+          "top": 372.5,
+          "width": 452.6640625
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 1069.328125,
+          "radius": 0,
+          "top": 372.5,
+          "width": 452.6640625
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Development Runtime / 交付运行",
+          "top": 169,
+          "width": 637.421875
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 84,
+          "left": 78,
+          "size": 60,
+          "text": "确认能力与版本，",
+          "top": 222.5,
+          "width": 464
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 84,
+          "left": 542,
+          "size": 60,
+          "text": "交给执行运行时。",
+          "top": 222.5,
+          "width": 464
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 78,
+          "size": 32,
+          "text": "01",
+          "top": 399.5,
+          "width": 32.0390625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 51.5,
+          "left": 78,
+          "size": 37,
+          "text": "确认后交付",
+          "top": 473.5,
+          "width": 185
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "创建通过后确认发布",
+          "top": 557.5,
+          "width": 270
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "优化有提升才采用",
+          "top": 614.5,
+          "width": 240
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 573.6640625,
+          "size": 32,
+          "text": "02",
+          "top": 399.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 51.5,
+          "left": 573.6640625,
+          "size": 37,
+          "text": "按权限运行",
+          "top": 473.5,
+          "width": 185
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 573.6640625,
+          "size": 30,
+          "text": "宿主校验资源访问",
+          "top": 557.5,
+          "width": 240
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 573.6640625,
+          "size": 30,
+          "text": "任务保留执行版本绑定",
+          "top": 614.5,
+          "width": 300
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 1069.328125,
+          "size": 32,
+          "text": "03",
+          "top": 399.5,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 51.5,
+          "left": 1069.328125,
+          "size": 37,
+          "text": "反馈带回开发",
+          "top": 473.5,
+          "width": 222
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1069.328125,
+          "size": 30,
+          "text": "保留结果与失败证据",
+          "top": 557.5,
+          "width": 270
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1069.328125,
+          "size": 30,
+          "text": "作为后续修正的依据",
+          "top": 614.5,
+          "width": 270
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 63,
+          "left": 78,
+          "size": 45,
+          "text": "进入日常使用：",
+          "top": 743,
+          "width": 308
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 63,
+          "left": 386,
+          "size": 45,
+          "text": "记住偏好，按时执行。",
+          "top": 743,
+          "width": 440
+        }
+      ],
+      "title": "从开发到执行"
+    },
+    {
+      "arrows": [
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 507.328125,
+          "size": 32,
+          "text": "→",
+          "top": 468.09375,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 998.6640625,
+          "size": 32,
+          "text": "→",
+          "top": 468.09375,
+          "width": 41.6
+        }
+      ],
+      "boxes": [
+        {
+          "fill": "rgb(243, 246, 254)",
+          "height": 87.1953125,
+          "left": 78,
+          "radius": 0,
+          "top": 329.8984375,
+          "width": 1444
+        },
+        {
+          "fill": "rgb(50, 104, 231)",
+          "height": 87.1953125,
+          "left": 78,
+          "radius": 0,
+          "top": 329.8984375,
+          "width": 4
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 78,
+          "radius": 0,
+          "top": 444.09375,
+          "width": 461.328125
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 569.328125,
+          "radius": 0,
+          "top": 444.09375,
+          "width": 461.3359375
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 1060.6640625,
+          "radius": 0,
+          "top": 444.09375,
+          "width": 461.3359375
+        },
+        {
+          "fill": "rgb(237, 243, 255)",
+          "height": 86.5,
+          "left": 78,
+          "radius": 13,
+          "top": 743.59375,
+          "width": 1444
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Execution Runtime / 记忆",
+          "top": 154,
+          "width": 543.109375
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 92.5,
+          "left": 78,
+          "size": 66,
+          "text": "每次使用，",
+          "top": 207,
+          "width": 320
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 92.5,
+          "left": 398,
+          "size": 66,
+          "text": "带上已确认的偏好。",
+          "top": 207,
+          "width": 576
+        },
+        {
+          "bold": false,
+          "color": "rgb(65, 96, 141)",
+          "height": 45,
+          "left": 111,
+          "size": 32,
+          "text": "“先给产品判断，再给证据和限制。”",
+          "top": 350.8984375,
+          "width": 498.375
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 78,
+          "size": 32,
+          "text": "01",
+          "top": 470.09375,
+          "width": 32.3203125
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 78,
+          "size": 38,
+          "text": "留下有用经验",
+          "top": 537.09375,
+          "width": 228
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "结合上下文与用户意愿",
+          "top": 615.09375,
+          "width": 300
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 78,
+          "size": 30,
+          "text": "保存偏好、经验和背景",
+          "top": 670.59375,
+          "width": 300
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 569.328125,
+          "size": 32,
+          "text": "02",
+          "top": 470.09375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 569.328125,
+          "size": 38,
+          "text": "带入后续任务",
+          "top": 537.09375,
+          "width": 228
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 569.328125,
+          "size": 30,
+          "text": "每次模型请求",
+          "top": 615.09375,
+          "width": 180
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 569.328125,
+          "size": 30,
+          "text": "读取最新的授权记忆",
+          "top": 670.59375,
+          "width": 270
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 1060.6640625,
+          "size": 32,
+          "text": "03",
+          "top": 470.09375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 1060.6640625,
+          "size": 38,
+          "text": "始终由你掌控",
+          "top": 537.09375,
+          "width": 228
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1060.6640625,
+          "size": 30,
+          "text": "查看、纠正与更新",
+          "top": 615.09375,
+          "width": 240
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 42,
+          "left": 1060.6640625,
+          "size": 30,
+          "text": "也可以停用或忘记",
+          "top": 670.59375,
+          "width": 240
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 108,
+          "size": 29,
+          "text": "保存有回执",
+          "top": 766.59375,
+          "width": 145
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 698.5,
+          "size": 29,
+          "text": "修订可追溯",
+          "top": 766.59375,
+          "width": 145
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 1289,
+          "size": 29,
+          "text": "使用受权限约束",
+          "top": 766.59375,
+          "width": 203
+        }
+      ],
+      "title": "执行时的记忆"
+    },
+    {
+      "arrows": [
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 384.5,
+          "size": 32,
+          "text": "→",
+          "top": 468.09375,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 753,
+          "size": 32,
+          "text": "→",
+          "top": 468.09375,
+          "width": 41.6
+        },
+        {
+          "bold": false,
+          "color": "rgb(160, 179, 211)",
+          "height": 41.6,
+          "left": 1121.5,
+          "size": 32,
+          "text": "→",
+          "top": 468.09375,
+          "width": 41.6
+        }
+      ],
+      "boxes": [
+        {
+          "fill": "rgb(243, 246, 254)",
+          "height": 87.1953125,
+          "left": 78,
+          "radius": 0,
+          "top": 329.8984375,
+          "width": 1444
+        },
+        {
+          "fill": "rgb(50, 104, 231)",
+          "height": 87.1953125,
+          "left": 78,
+          "radius": 0,
+          "top": 329.8984375,
+          "width": 4
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 78,
+          "radius": 0,
+          "top": 444.09375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 446.5,
+          "radius": 0,
+          "top": 444.09375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 815,
+          "radius": 0,
+          "top": 444.09375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(220, 227, 239)",
+          "height": 2,
+          "left": 1183.5,
+          "radius": 0,
+          "top": 444.09375,
+          "width": 338.5
+        },
+        {
+          "fill": "rgb(237, 243, 255)",
+          "height": 86.5,
+          "left": 78,
+          "radius": 13,
+          "top": 736.1875,
+          "width": 1444
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "灵玑 OS • Agent Execution Runtime / 定时任务",
+          "top": 154,
+          "width": 597.109375
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 92.5,
+          "left": 78,
+          "size": 66,
+          "text": "重复的任务，",
+          "top": 207,
+          "width": 384
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 92.5,
+          "left": 462,
+          "size": 66,
+          "text": "交给定时执行。",
+          "top": 207,
+          "width": 448
+        },
+        {
+          "bold": false,
+          "color": "rgb(65, 96, 141)",
+          "height": 45,
+          "left": 111,
+          "size": 32,
+          "text": "例如：每周一上午 9 点，整理过去七天的行业进展。",
+          "top": 350.8984375,
+          "width": 744.515625
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 78,
+          "size": 32,
+          "text": "01",
+          "top": 470.09375,
+          "width": 32.3203125
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 78,
+          "size": 38,
+          "text": "设定任务",
+          "top": 537.09375,
+          "width": 152
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 78,
+          "size": 28,
+          "text": "选择 Agent 与目标",
+          "top": 614.59375,
+          "width": 234.7265625
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 78,
+          "size": 28,
+          "text": "设定频率、时间和时区",
+          "top": 666.390625,
+          "width": 280
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 446.5,
+          "size": 32,
+          "text": "02",
+          "top": 470.09375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 446.5,
+          "size": 38,
+          "text": "确认启用",
+          "top": 537.09375,
+          "width": 152
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 446.5,
+          "size": 28,
+          "text": "核对来源与执行权限",
+          "top": 614.59375,
+          "width": 252
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 446.5,
+          "size": 28,
+          "text": "保存下一次运行时间",
+          "top": 666.390625,
+          "width": 252
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 815,
+          "size": 32,
+          "text": "03",
+          "top": 470.09375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 815,
+          "size": 38,
+          "text": "到期执行",
+          "top": 537.09375,
+          "width": 152
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 815,
+          "size": 28,
+          "text": "解析当前可用版本",
+          "top": 614.59375,
+          "width": 224
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 815,
+          "size": 28,
+          "text": "绑定后发起真实任务",
+          "top": 666.390625,
+          "width": 252
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 1183.5,
+          "size": 32,
+          "text": "04",
+          "top": 470.09375,
+          "width": 38.40625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 53.5,
+          "left": 1183.5,
+          "size": 38,
+          "text": "回看结果",
+          "top": 537.09375,
+          "width": 152
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 1183.5,
+          "size": 28,
+          "text": "查看运行记录与状态",
+          "top": 614.59375,
+          "width": 252
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 39,
+          "left": 1183.5,
+          "size": 28,
+          "text": "确认成果和失败原因",
+          "top": 666.390625,
+          "width": 252
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 108,
+          "size": 29,
+          "text": "把机制放进场景",
+          "top": 759.1875,
+          "width": 203
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 40.5,
+          "left": 1103.890625,
+          "size": 29,
+          "text": "以「Agent 行业报告」为例 →",
+          "top": 759.1875,
+          "width": 388.109375
+        }
+      ],
+      "title": "定时执行"
+    },
+    {
+      "arrows": [
+        {
+          "bold": false,
+          "color": "rgb(147, 169, 202)",
+          "height": 40.3,
+          "left": 517.4375,
+          "size": 31,
+          "text": "→",
+          "top": 416.296875,
+          "width": 40.3
+        },
+        {
+          "bold": false,
+          "color": "rgb(147, 169, 202)",
+          "height": 40.3,
+          "left": 1037.5546875,
+          "size": 31,
+          "text": "→",
+          "top": 416.296875,
+          "width": 40.3
+        },
+        {
+          "bold": false,
+          "color": "rgb(147, 169, 202)",
+          "height": 40.3,
+          "left": 517.4375,
+          "size": 31,
+          "text": "→",
+          "top": 726.796875,
+          "width": 40.3
+        },
+        {
+          "bold": false,
+          "color": "rgb(147, 169, 202)",
+          "height": 40.3,
+          "left": 1037.5546875,
+          "size": 31,
+          "text": "→",
+          "top": 726.796875,
+          "width": 40.3
+        }
+      ],
+      "boxes": [
+        {
+          "fill": "rgb(244, 247, 253)",
+          "height": 233.5,
+          "left": 78,
+          "radius": 15,
+          "top": 311.296875,
+          "width": 1444
+        },
+        {
+          "fill": "rgb(248, 246, 252)",
+          "height": 238,
+          "left": 78,
+          "radius": 15,
+          "top": 621.796875,
+          "width": 1444
+        }
+      ],
+      "texts": [
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 37.5,
+          "left": 78,
+          "size": 27,
+          "text": "KeeCo • 应用场景 / Agent 行业报告",
+          "top": 154,
+          "width": 448.2578125
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 80,
+          "left": 78,
+          "size": 57,
+          "text": "开发研究能力，",
+          "top": 207,
+          "width": 385
+        },
+        {
+          "bold": true,
+          "color": "rgb(50, 104, 231)",
+          "height": 80,
+          "left": 463,
+          "size": 57,
+          "text": "运行生成行业报告。",
+          "top": 207,
+          "width": 495
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 35,
+          "left": 108,
+          "size": 25,
+          "text": "灵玑 OS • Agent Development Runtime",
+          "top": 331.296875,
+          "width": 453.15625
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 35,
+          "left": 1317,
+          "size": 25,
+          "text": "把流程做成能力",
+          "top": 331.296875,
+          "width": 175
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 108,
+          "size": 29,
+          "text": "定义行业研究流程",
+          "top": 383.296875,
+          "width": 232
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 108,
+          "size": 25,
+          "text": "指定国内来源、论文与框架",
+          "top": 440.296875,
+          "width": 300
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 108,
+          "size": 25,
+          "text": "明确产品判断与报告要求",
+          "top": 482.796875,
+          "width": 275
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 567.4375,
+          "size": 29,
+          "text": "创建 Agent + 七个 Skill",
+          "top": 383.296875,
+          "width": 310.7421875
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 567.4375,
+          "size": 25,
+          "text": "Agent 组织整条研究流程",
+          "top": 440.296875,
+          "width": 276.25
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 567.4375,
+          "size": 25,
+          "text": "Skill 定义各环节的研究方法",
+          "top": 482.796875,
+          "width": 305.5
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 1087.5546875,
+          "size": 29,
+          "text": "测试、优化、确认发布",
+          "top": 383.296875,
+          "width": 290
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 1087.5546875,
+          "size": 25,
+          "text": "验证来源读取与报告链路",
+          "top": 440.296875,
+          "width": 275
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 1087.5546875,
+          "size": 25,
+          "text": "根据反馈改进，复测后确认",
+          "top": 482.796875,
+          "width": 300
+        },
+        {
+          "bold": false,
+          "color": "rgb(50, 104, 231)",
+          "height": 45,
+          "left": 525.796875,
+          "size": 32,
+          "text": "↓",
+          "top": 560.796875,
+          "width": 32
+        },
+        {
+          "bold": false,
+          "color": "rgb(83, 106, 144)",
+          "height": 35,
+          "left": 575.796875,
+          "size": 25,
+          "text": "交付：经过测试并确认的 Agent 与 Skill 版本",
+          "top": 565.796875,
+          "width": 498.40625
+        },
+        {
+          "bold": false,
+          "color": "rgb(118, 88, 203)",
+          "height": 35,
+          "left": 108,
+          "size": 25,
+          "text": "灵玑 OS • Agent Execution Runtime",
+          "top": 641.796875,
+          "width": 416.53125
+        },
+        {
+          "bold": false,
+          "color": "rgb(118, 88, 203)",
+          "height": 35,
+          "left": 1267,
+          "size": 25,
+          "text": "用能力完成每次研究",
+          "top": 641.796875,
+          "width": 225
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 108,
+          "size": 29,
+          "text": "按需提问或每周触发",
+          "top": 693.796875,
+          "width": 261
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 108,
+          "size": 25,
+          "text": "带入本次主题与时间范围",
+          "top": 750.796875,
+          "width": 275
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 108,
+          "size": 25,
+          "text": "读取“产品判断优先”的记忆",
+          "top": 793.296875,
+          "width": 301.8515625
+        },
+        {
+          "bold": true,
+          "color": "rgb(20, 32, 57)",
+          "height": 40.5,
+          "left": 567.4375,
+          "size": 29,
+          "text": "Agent 调用七个 Skill",
+          "top": 693.796875,
+          "width": 273.8828125
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 567.4375,
+          "size": 25,
+          "text": "采集 → 去重 → 论文初读 / 精读",
+          "top": 750.796875,
+          "width": 362.453125
+        },
+        {
+          "bold": false,
+          "color": "rgb(86, 100, 123)",
+          "height": 35,
+          "left": 567.4375,
+          "size": 25,
+          "text": "产品研判 → 报告撰写 → HTML",
+          "top": 793.296875,
+          "width": 353.53125
+        },
+        {
+          "bold": true,
+          "color": "rgb(118, 88, 203)",
+          "height": 45,
+          "left": 1087.5546875,
+          "size": 32,
+          "text": "HTML 行业报告",
+          "top": 693.796875,
+          "width": 229.734375
+        },
+        {
+          "bold": false,
+          "color": "rgb(20, 32, 57)",
+          "height": 35,
+          "left": 1087.5546875,
+          "size": 25,
+          "text": "值得产品跟进的核心判断",
+          "top": 755.296875,
+          "width": 275
+        },
+        {
+          "bold": false,
+          "color": "rgb(20, 32, 57)",
+          "height": 35,
+          "left": 1087.5546875,
+          "size": 25,
+          "text": "原文证据、适用边界与局限",
+          "top": 797.796875,
+          "width": 300
+        }
+      ],
+      "title": "行业报告：开发能力与执行任务"
+    }
+  ],
+  "heroRect": {
+    "height": 473.0999755859375,
+    "width": 547.7999267578125,
+    "x": 974.2562255859376,
+    "y": 261.95001220703125
+  }
+}

@@ -9,7 +9,14 @@ import type { SessionMeeting } from '@keeco/contracts';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { meetingQualityCases } from './meeting-quality-cases.js';
 
-type Provider = { baseUrl: string; apiKey: string; model: string };
+type Provider = {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  name?: string;
+  contextLength?: number | null;
+  reasoningReplayProtocol?: string;
+};
 type QualityCase = (typeof meetingQualityCases)[number];
 export async function runMeetingQuality(
   provider: Provider,
@@ -85,7 +92,7 @@ export async function runMeetingQuality(
       logging: { level: 'silent' }
     });
     host = await startPersonalLocal(config, {
-      admissionRuns: options.includeSkills ?? false,
+      admissionRuns: true,
       hostKey: {
         id: 'isolated-meeting-quality',
         state: async () => 'available',
@@ -124,7 +131,7 @@ export async function runMeetingQuality(
       '/api/v1/model-providers?scope=own',
       {
         providerKey: 'meeting-quality',
-        name: '会议质量验收模型',
+        name: provider.name ?? '会议质量验收模型',
         baseUrl: provider.baseUrl,
         apiKey: provider.apiKey
       },
@@ -136,12 +143,27 @@ export async function runMeetingQuality(
       {
         providerId: registered.data.id,
         modelId: 'meeting-quality',
-        name: { zh: '会议质量验收模型' },
+        name: provider.name ?? '会议质量验收模型',
         upstreamModelId: provider.model,
         protocol: 'openai.chat'
       },
       201
     );
+    if (provider.reasoningReplayProtocol || provider.contextLength)
+      await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, {
+        ...(provider.contextLength ? { contextLength: provider.contextLength } : {}),
+        maxOutputTokens: 4096,
+        protocolCapabilities: {
+          'openai.chat': {
+            parameterProfile: {
+              revision: 'isolated-connected-input-v1',
+              assistantReasoning:
+                provider.reasoningReplayProtocol === 'assistant-reasoning-v1' ? 'replay' : 'omit',
+              controls: []
+            }
+          }
+        }
+      });
     type PublishedSkill = {
       id: string;
       key: string;
@@ -149,15 +171,20 @@ export async function runMeetingQuality(
       latestPublicationDigest: string;
     };
     let skills: PublishedSkill[] = [];
-    if (options.includeSkills) {
+    {
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
       const { capabilities } = await call<{
         capabilities: Array<{ id: string; settingsRevision: number; definitionDigest: string }>;
       }>('GET', '/api/v1/account/capability-authorizations');
       const grants = capabilities.filter((item) =>
-        ['agent.capabilities', 'session.meeting.read'].includes(item.id)
+        [
+          'agent.capabilities',
+          'session.meeting.read',
+          'session.meeting.next',
+          'session.meeting.update'
+        ].includes(item.id)
       );
-      assert.equal(grants.length, 2);
+      assert.equal(grants.length, 4);
       await call('POST', '/api/v1/account/capability-settings/batch', {
         enabled: true,
         items: grants.map((item) => ({
@@ -166,7 +193,8 @@ export async function runMeetingQuality(
           definitionDigest: item.definitionDigest
         }))
       });
-      skills = (await call<{ data: PublishedSkill[] }>('GET', '/api/v1/skill')).data;
+      if (options.includeSkills)
+        skills = (await call<{ data: PublishedSkill[] }>('GET', '/api/v1/skill')).data;
     }
     const skillByCase: Record<string, string> = {
       'correction-and-scope': 'meeting-requirements',
@@ -206,6 +234,7 @@ export async function runMeetingQuality(
         });
       await call('POST', path, {
         action: 'state',
+        captureId: started.captureId,
         status: 'ended',
         durationMs: transcript.length * 1000
       });
@@ -214,7 +243,7 @@ export async function runMeetingQuality(
       for (;;) {
         record = (await call<{ meeting: SessionMeeting }>('GET', path)).meeting;
         if (record.analysis === 'failed') throw new Error('meeting_quality_analysis_failed');
-        if (record.finalized) break;
+        if (record.finalized && record.analysis === 'idle') break;
         await new Promise((done) => setTimeout(done, 250));
       }
       assert.equal(record.processedThrough, transcript.length);

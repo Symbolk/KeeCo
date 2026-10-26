@@ -26,3 +26,6 @@ export { SqliteArtifactReferenceIndex } from './references-sqlite.js';
 // requestKey-idempotent, digest-pinning transfer A05/delegation consumes.
 // No name collides with the exports above (types are Material*-prefixed).
 export * from './material.js';
+export * from './material-resumable.js';
+
+export { artifactHandoffSnapshot } from './handoff.js';

@@ -1,4 +1,5 @@
-import { h2hAllows } from '@keeco/contracts';
+import { authorizeMeetingResearch } from './meeting-research-authorization.js';
+import { companionBindingAllowed } from '@keeco/contracts';
 import type { PoolClient } from 'pg';
 import type { RunRecord } from '../domain/state.js';
 
@@ -34,7 +35,15 @@ export async function revalidateSessionRun(
   if (!run) return denied('run_missing');
   // Non-Session business runs keep their existing binding policy.
   if (!run.session_id) return { ok: true };
-  if (run.h2h && (!run.binding || run.binding.agent || run.binding.graph || run.binding.tools.some(t => !h2hAllows(t.capability)))) return denied('h2h_task_requires_intent_suggestion');
+  if (run.h2h) {
+    const facts = (
+      await database.query(
+        `SELECT i.authority_ceiling,c.settings,c.revision,a.source_id AS account_id FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=$1 LEFT JOIN companion_settings c ON c.account_id=a.source_id WHERE a.session_id=$2 AND a.source_kind='personal-companion'`,
+        [run.input.sessionContext?.answeringInputSeq ?? run.input.sessionContext?.sourceInputSeq ?? -1, run.session_id]
+      )
+    ).rows[0];
+    if (!companionBindingAllowed(run.binding, facts)) return denied('companion_policy_changed');
+  }
   const principal = run.input.principal;
   const context = run.input.sessionContext;
   if (
@@ -65,6 +74,24 @@ export async function revalidateSessionRun(
     ]
   );
   if (!membership.rowCount) return denied('session_authorization_revoked');
+  if (!(await authorizeMeetingResearch(async (sql, values) => {
+    let i = 0;
+    return (await database.query(sql.replace(/\?/g, () => '$' + ++i), values)).rows;
+  }, run.session_id, context.answeringInputSeq ?? context.sourceInputSeq,
+  context.executionOptions?.taskMode))) return denied('meeting_research_source_changed');
+  const peer = await database.query<{ binding: unknown }>(
+    `SELECT i.authority_ceiling->'peerAccess' AS binding
+       FROM session_inputs i WHERE i.session_id=$1 AND i.tenant_id=$2 AND i.input_seq=$3
+       AND i.authority_ceiling->'peerAccess' IS NOT NULL`,
+    [run.session_id, run.tenant_id, context.sourceInputSeq]
+  );
+  if (peer.rows.length) {
+    const permission = await database.query<{ permitted: boolean }>(
+      'SELECT keeco_peer_session_allowed($1::jsonb) AND $1::jsonb->>\'sessionId\'=$2 AS permitted',
+      [peer.rows[0]!.binding, run.session_id]
+    );
+    if (permission.rows[0]?.permitted !== true) return denied('peer_session_authorization_revoked');
+  }
   if (run.run_role === 'child') {
     const delegation = await database.query(
       `SELECT 1 FROM session_delegations d WHERE d.session_id=$1 AND d.tenant_id=$2

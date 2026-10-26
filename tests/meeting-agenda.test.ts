@@ -45,7 +45,7 @@ async function world(meeting?: AgendaMeetingPort) {
   await fiber;
   cleanup.push(() => fiber.dispose());
   const service = ctx.meetingAgenda;
-  const source = await service.createSource(owner, { provider: 'google', label: '我的日历' });
+  const source = await service.createSource(owner, { provider: 'feishu', label: '我的日历' });
   let current: string | undefined = owner;
   const app = Fastify();
   mountMeetingAgenda(
@@ -82,9 +82,57 @@ const observation = (change: object = {}) => ({
   title: '项目例会',
   startsAt: '2026-10-22T12:03:00+08:00',
   endsAt: '2026-10-22T13:00:00+08:00',
-  text: '加入 https://meet.google.com/abc-defg-hij',
+  text: '加入 https://vc.feishu.cn/j/abc',
   revisionAt: '2026-10-22T03:59:00Z',
   ...change
+});
+
+it('returns an empty agenda link for ordinary sessions without hiding account or linked-session denial', async () => {
+  const w = await world({
+    ensureProject: async () => newEntityId(),
+    assertProject: async () => {},
+    ensureSession: async () => {},
+    assertSession: async () => {
+      throw Object.assign(new Error('session denied'), { statusCode: 403 });
+    }
+  });
+  const absent = await w.app.inject({ url: `/api/v1/meeting-agenda/sessions/${newEntityId()}` });
+  expect(absent.statusCode).toBe(200);
+  expect(absent.json()).toEqual({ event: null, nativeLaunch: false });
+  const event = await w.service.ingest(w.owner, w.source.id, observation(), 'manual');
+  const linked = await w.service.prepareMeeting(w.owner, event.id);
+  await expect(w.service.sessionMeeting(w.owner, linked.sessionId)).rejects.toMatchObject({
+    statusCode: 403
+  });
+  w.actor(newEntityId());
+  expect(
+    (await w.app.inject({ url: `/api/v1/meeting-agenda/sessions/${newEntityId()}` })).statusCode
+  ).toBe(403);
+});
+
+it('opens an owned agenda directly through the host without creating a meeting session and rechecks revocation', async () => {
+  const meeting: AgendaMeetingPort = {
+    ensureProject: async () => newEntityId(),
+    assertProject: async () => {},
+    ensureSession: vi.fn(async () => {}),
+    assertSession: async () => {},
+    openExternal: vi.fn(async () => ({ requested: true as const, target: 'client' as const }))
+  };
+  const w = await world(meeting);
+  const event = await w.service.ingest(w.owner, w.source.id, observation(), 'manual');
+  const result = await w.post({ action: 'open-meeting', eventId: event.id });
+  expect(result.statusCode).toBe(200);
+  expect(result.json().launch).toEqual({ requested: true, target: 'client' });
+  expect(meeting.ensureSession).not.toHaveBeenCalled();
+  expect((await w.service.snapshot(w.owner)).events[0]!.meetingBinding).toBeUndefined();
+  expect(
+    (await w.post({ action: 'open-meeting', eventId: event.id, url: 'file:///tmp/unsafe' }))
+      .statusCode
+  ).toBe(400);
+  await expect(w.service.openMeeting(w.other, event.id)).rejects.toMatchObject({ statusCode: 404 });
+  await w.service.setEnabled(w.owner, w.source.id, false);
+  await expect(w.service.openMeeting(w.owner, event.id)).rejects.toMatchObject({ statusCode: 409 });
+  expect(meeting.openExternal).toHaveBeenCalledOnce();
 });
 
 it('routes exact cross-source observations to one shared meeting without merging their identities or cancellations', async () => {
@@ -96,7 +144,10 @@ it('routes exact cross-source observations to one shared meeting without merging
     assertSession: async () => {}
   };
   const w = await world(meeting);
-  const second = await w.service.createSource(w.owner, { provider: 'outlook', label: 'Outlook' });
+  const second = await w.service.createSource(w.owner, {
+    provider: 'tencent-meeting',
+    label: '腾讯会议'
+  });
   const first = await w.service.ingest(w.owner, w.source.id, observation(), 'manual');
   const peer = await w.service.ingest(w.owner, second.id, observation(), 'manual');
   const results = await Promise.all(
@@ -107,7 +158,7 @@ it('routes exact cross-source observations to one shared meeting without merging
   const snapshot = await w.service.snapshot(w.owner);
   expect(snapshot.events).toHaveLength(2);
   expect(snapshot.events.filter((event) => event.meetingBinding)).toHaveLength(1);
-  expect((await w.service.sessionMeeting(w.owner, results[0]!.sessionId)).event.id).toBe(first.id);
+  expect((await w.service.sessionMeeting(w.owner, results[0]!.sessionId)).event?.id).toBe(first.id);
   await w.service.ingest(
     w.owner,
     w.source.id,
@@ -120,7 +171,7 @@ it('routes exact cross-source observations to one shared meeting without merging
   await expect(w.service.prepareMeeting(w.owner, first.id)).rejects.toThrow('取消');
   const independent = await w.service.prepareMeeting(w.owner, peer.id);
   expect(independent.sessionId).not.toBe(results[0]!.sessionId);
-  expect((await w.service.sessionMeeting(w.owner, results[0]!.sessionId)).event.status).toBe(
+  expect((await w.service.sessionMeeting(w.owner, results[0]!.sessionId)).event?.status).toBe(
     'cancelled'
   );
   expect((await w.service.snapshot(w.other)).events).toEqual([]);
@@ -142,7 +193,10 @@ it('deduplicates reminder receipts and snoozes across matching sources, includin
     failed: []
   }));
   await w.service.syncReminders(w.owner, sync);
-  const second = await w.service.createSource(w.owner, { provider: 'outlook', label: '同步日历' });
+  const second = await w.service.createSource(w.owner, {
+    provider: 'tencent-meeting',
+    label: '同步日历'
+  });
   const peer = await w.service.ingest(w.owner, second.id, observation(), 'manual');
   expect(await w.service.due(w.owner)).toHaveLength(1);
   await w.service.syncReminders(w.owner, sync);
@@ -174,7 +228,10 @@ it('deduplicates reminder receipts and snoozes across matching sources, includin
 
 it('keeps conflicting occurrences, unavailable sources and distinct existing histories visible', async () => {
   const w = await world();
-  const second = await w.service.createSource(w.owner, { provider: 'outlook', label: 'Outlook' });
+  const second = await w.service.createSource(w.owner, {
+    provider: 'tencent-meeting',
+    label: '腾讯会议'
+  });
   const first = await w.service.ingest(w.owner, w.source.id, observation(), 'manual');
   const peer = { ...first, id: newEntityId(), sourceId: second.id };
   const sources = [w.source, second];
@@ -212,9 +269,7 @@ it('extracts meeting links without allowing arbitrary sites, schemes, credential
       '会议：https://meeting.tencent.com/s/Abc）。再次 https://meeting.tencent.com/s/Abc'
     )
   ).toEqual(['https://meeting.tencent.com/s/Abc']);
-  expect(meetingJoinUrl('https://teams.microsoft.com/meet/1234567890123?p=isolated')).toBe(
-    'https://teams.microsoft.com/meet/1234567890123?p=isolated'
-  );
+  expect(meetingJoinUrl('https://teams.microsoft.com/meet/1234567890123?p=isolated')).toBeNull();
   for (const link of [
     'javascript:alert(1)',
     'file:///etc/passwd',
@@ -228,7 +283,7 @@ it('extracts meeting links without allowing arbitrary sites, schemes, credential
     'https://teams.microsoft.com/meet/123/extra',
     'https://teams.microsoft.com/meet/not-a-meeting',
     'https://teams.microsoft.com.evil.test/meet/123',
-    'https://meet.google.com/abc-defg-hij#evil'
+    'https://vc.feishu.cn/j/abc#evil'
   ])
     expect(meetingJoinUrl(link)).toBeNull();
 });
@@ -370,7 +425,7 @@ it('serves through the live Cordis binding and rejects old bindings after unload
   expect(created.statusCode).toBe(200);
   expect(
     (await w.post({ action: 'join', eventId: created.json().event.id })).json().event.joinUrl
-  ).toBe('https://meet.google.com/abc-defg-hij');
+  ).toBe('https://vc.feishu.cn/j/abc');
   await w.unload();
   expect((await w.app.inject('/api/v1/meeting-agenda')).statusCode).toBe(503);
   await expect(w.service.snapshot(w.owner)).rejects.toMatchObject({ statusCode: 503 });
@@ -567,4 +622,42 @@ it('honors an explicit snooze after the initial reminder window without reviving
   expect((await w.service.due(w.owner)).map((item) => item.id)).toEqual([event.id]);
   w.time('2026-10-22T05:01:00Z');
   expect(await w.service.due(w.owner)).toEqual([]);
+});
+
+it('creates an owned KeeCo event without connecting an external calendar and deduplicates tool retries', async () => {
+  const w = await world();
+  const input = {
+    title: 'AOS 中层会议',
+    startsAt: '2026-10-29T10:00:00+08:00',
+    endsAt: '2026-10-29T11:00:00+08:00'
+  };
+  const event = await w.service.createPersonalEvent(w.owner, 'run:call', input);
+  expect((await w.service.createPersonalEvent(w.owner, 'run:call', input)).id).toBe(event.id);
+  const snapshot = await w.service.snapshot(w.owner);
+  expect(snapshot.events.filter((item) => item.id === event.id)).toHaveLength(1);
+  expect(snapshot.sources.find((source) => source.id === event.sourceId)).toMatchObject({
+    provider: 'keeco',
+    connection: 'manual'
+  });
+  expect((await w.service.snapshot(w.other)).events).toEqual([]);
+  await w.service.setEnabled(w.owner, event.sourceId, false);
+  await expect(w.service.createPersonalEvent(w.owner, 'another-call', input)).rejects.toThrow(
+    '停用'
+  );
+  await expect(w.service.createPersonalEvent(newEntityId(), 'denied-call', input)).rejects.toThrow(
+    'denied'
+  );
+});
+it('does not create a source when the requested calendar time range is invalid', async () => {
+  const w = await world();
+  await expect(
+    w.service.createPersonalEvent(w.owner, 'bad', {
+      title: '时间无效',
+      startsAt: '2026-10-29T11:00:00Z',
+      endsAt: '2026-10-29T10:00:00Z'
+    })
+  ).rejects.toThrow();
+  expect(
+    (await w.service.snapshot(w.owner)).sources.some((source) => source.provider === 'keeco')
+  ).toBe(false);
 });

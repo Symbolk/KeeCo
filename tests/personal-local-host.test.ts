@@ -732,10 +732,11 @@ async function supervisorFor(
   layout: PersonalLocalRoot,
   entry: string,
   port: number,
-  overrides: { nodeBinary?: string } = {}
+  overrides: { nodeBinary?: string; platform?: NodeJS.Platform; drainTimeoutMs?: number } = {}
 ): Promise<BackendSupervisor> {
   return new BackendSupervisor({
     nodeBinary: overrides.nodeBinary ?? process.execPath,
+    ...(overrides.platform ? { platform: overrides.platform } : {}),
     entry,
     args: ['--fixture-port', String(port)],
     cwd: layout.root,
@@ -747,7 +748,7 @@ async function supervisorFor(
     port,
     logFile: join(layout.logs, 'backend.log'),
     startupTimeoutMs: 10_000,
-    drainTimeoutMs: 5_000,
+    drainTimeoutMs: overrides.drainTimeoutMs ?? 5_000,
     maxRestarts: 3
   });
 }
@@ -757,6 +758,23 @@ async function freePort(): Promise<number> {
 }
 
 describe('managed backend supervisor', () => {
+  it.each(['close', 'ignore'] as const)('uses parent IPC for Windows drain and reports its actual outcome (%s)', async parentDisconnect => {
+    const layout = await createPersonalLocalRoot();
+    cleanups.push(layout.cleanup);
+    const port = await freePort();
+    const backend = await createFixtureBackend({ root: layout.root, port, parentDisconnect, ignoreSigterm: true });
+    const supervisor = await supervisorFor(layout, backend.entry, port, { platform: 'win32', drainTimeoutMs: parentDisconnect === 'close' ? 2000 : 150 });
+    cleanups.push(() => { supervisor.kill(); });
+    await supervisor.start();
+    const report = await supervisor.drain();
+    expect(report.clean, JSON.stringify({ report, log: await readFile(join(layout.logs, 'backend.log'), 'utf8') })).toBe(parentDisconnect === 'close');
+    if (parentDisconnect === 'close') {
+      expect(report).toMatchObject({ code: 0, signal: null });
+      expect(await readFile(join(layout.logs, 'backend.log'), 'utf8')).toContain('fixture-parent-drained');
+    } else expect(report).toMatchObject({ code: null, signal: 'SIGKILL' });
+    expect((await probeReadiness(port, 500)).ready).toBe(false);
+  });
+
   it('builds a scrubbed environment and rejects risky overrides', () => {
     const environment = buildBackendEnvironment({
       platform: 'darwin',

@@ -1,3 +1,5 @@
+import type { MeetingLaunchReceipt } from '@keeco/contracts';
+import type { CompanionNotificationBatch, CompanionNotificationReceipt } from '@keeco/contracts';
 import type { SystemCalendarPort } from '@keeco/contracts';
 import type { HostNetworkResolver } from '@keeco/contracts';
 import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
@@ -33,8 +35,11 @@ export interface HostControlServerOptions {
   files: ControlFileSelectionPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
-  openMeeting?: (url: string) => Promise<void>;
+  onBatteryPower?: () => boolean;
+  openMeeting?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
   systemCalendar?: SystemCalendarPort;
+  companionNotificationsAvailable?: () => boolean;
+  syncCompanionNotifications?: (batch: CompanionNotificationBatch) => Promise<CompanionNotificationReceipt>;
   syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   hostInfo: ControlHostInfo;
   platform: string;
@@ -64,8 +69,11 @@ export class HostControlServer {
   }
 
   static async start(options: HostControlServerOptions): Promise<HostControlServer> {
-    await mkdir(dirname(options.socketPath), { recursive: true, mode: 0o700 });
-    await chmod(dirname(options.socketPath), 0o700).catch(() => undefined);
+    // Windows named pipes live in a flat kernel namespace, not a directory.
+    if (options.platform !== 'win32') {
+      await mkdir(dirname(options.socketPath), { recursive: true, mode: 0o700 });
+      await chmod(dirname(options.socketPath), 0o700).catch(() => undefined);
+    }
     await mkdir(dirname(options.noncePath), { recursive: true, mode: 0o700 });
 
     const nonce = randomBytes(32).toString('hex');
@@ -145,9 +153,12 @@ export class HostControlServer {
         vault: this.options.vault,
         files: this.options.files,
         ...(this.options.resolveSystemProxy ? { resolveSystemProxy: this.options.resolveSystemProxy } : {}),
+        ...(this.options.onBatteryPower ? { onBatteryPower: this.options.onBatteryPower } : {}),
         ...(this.options.chooseProject ? { chooseProject: this.options.chooseProject } : {}),
         ...(this.options.openMeeting ? { openMeeting: this.options.openMeeting } : {}),
         ...(this.options.systemCalendar ? { systemCalendar: this.options.systemCalendar } : {}),
+        ...(this.options.companionNotificationsAvailable ? { companionNotificationsAvailable: this.options.companionNotificationsAvailable } : {}),
+        ...(this.options.syncCompanionNotifications ? { syncCompanionNotifications: this.options.syncCompanionNotifications } : {}),
         ...(this.options.syncAgendaReminders ? { syncAgendaReminders: this.options.syncAgendaReminders } : {}),
         hostInfo: this.options.hostInfo,
         log: this.options.log

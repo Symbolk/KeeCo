@@ -11,6 +11,14 @@
     "./portable": {
       "types": "./dist/portable.d.ts",
       "import": "./dist/portable.js"
+    },
+    "./harness-portable": {
+      "types": "./dist/harness-portable.d.ts",
+      "import": "./dist/harness-portable.js"
+    },
+    "./memory-portable": {
+      "types": "./dist/memory-portable.d.ts",
+      "import": "./dist/memory-portable.js"
     }
   },
   "files": [
@@ -63,6 +71,7 @@
     "@keeco/bench-skillsbench": "0.1.0",
     "@keeco/knowledge": "0.1.0",
     "@modelcontextprotocol/client": "2.0.0",
-    "@keeco/connections": "0.1.0"
+    "@keeco/connections": "0.1.0",
+    "@keeco/asr": "0.1.0"
   }
 }

@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'react';
+import { Button } from '@keeco/components/basic';
+import { memoryCallRecordSchema, type MemoryCallRecord } from '@keeco/contracts';
+import { apiQuery } from '@keeco/shared/api/client';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useSurfaceSignal } from '@keeco/shared/pluginUI';
+
+/** Mounted only by a recorded memory event. Content is reauthorized each time it opens. */
+export default function MemoryCallRecords({
+  sessionId,
+  itemId
+}: {
+  sessionId: string;
+  itemId: string;
+}) {
+  useInterfaceLanguage();
+  const signal = useSurfaceSignal();
+  const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    record?: MemoryCallRecord;
+    error?: boolean;
+  }>();
+  const [retry, setRetry] = useState(0);
+  const key = `${sessionId}:${itemId}`;
+  const record = loaded?.key === key ? loaded.record : undefined;
+  const error = loaded?.key === key && loaded.error;
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const request = new AbortController();
+    setLoaded(undefined);
+    void apiQuery(
+      `/api/v1/sessions/${encodeURIComponent(sessionId)}/memory-calls/${encodeURIComponent(itemId)}`,
+      {
+        signal: signal ? AbortSignal.any([signal, request.signal]) : request.signal
+      }
+    )
+      .then((value) => {
+        if (active) setLoaded({ key, record: memoryCallRecordSchema.parse(value) });
+      })
+      .catch(() => {
+        if (active) setLoaded({ key, error: true });
+      });
+    return () => {
+      active = false;
+      request.abort();
+    };
+  }, [open, sessionId, itemId, key, retry, signal]);
+  return (
+    <details
+      className="sess-memory-event"
+      data-kind="memory"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>{interfaceCopy('已载入记忆')}</summary>
+      {open ? (
+        error ? (
+          <p role="alert">
+            {interfaceCopy('记忆记录读取失败或已无访问权限。')}{' '}
+            <Button type="text" onClick={() => setRetry((value) => value + 1)}>
+              {interfaceCopy('重试')}
+            </Button>
+          </p>
+        ) : !record ? (
+          <p role="status">{interfaceCopy('正在读取记忆')}</p>
+        ) : (
+          <>
+            {record.state !== 'entered' ? (
+              <p role="status">{interfaceCopy('此调用未留存可核验的记忆记录')}</p>
+            ) : null}
+            {record.restricted ? (
+              <p role="status">{interfaceCopy('部分记忆当前不可查看。')}</p>
+            ) : null}
+            {record.state === 'entered'
+              ? record.materials.map((material) => (
+                  <section key={JSON.stringify(material.source)}>
+                    <strong>
+                      {interfaceCopy(material.label)}
+                      {material.private ? ` · ${interfaceCopy('私密')}` : ''}
+                    </strong>
+                    <p className="sess-memory-text">{material.text}</p>
+                  </section>
+                ))
+              : null}
+          </>
+        )
+      ) : null}
+    </details>
+  );
+}

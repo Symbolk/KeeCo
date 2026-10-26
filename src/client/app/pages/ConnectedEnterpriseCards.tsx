@@ -165,9 +165,6 @@ export function ConnectedEnterpriseCards({
                 />
               </div>
             </header>
-            <p className="enterprise-resource-hint">
-              {interfaceCopy('资源按企业授权提供。Token 用量与费用账单在此企业服务中查看。')}
-            </p>
             <div className="enterprise-resource-toolbar">
               <div
                 className="cap-tabs tm-option-switch"
@@ -225,7 +222,6 @@ export function ConnectedEnterpriseCards({
                       <div className="connection-resource-copy">
                         <strong>{item.name}</strong>
                         {item.providerName && <span>{item.providerName}</span>}
-                        {item.description && <p>{item.description}</p>}
                       </div>
                       <CapabilityStatus tone="success">{interfaceCopy('已授权')}</CapabilityStatus>
                     </li>

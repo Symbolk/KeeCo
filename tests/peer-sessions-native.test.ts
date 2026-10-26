@@ -1,0 +1,113 @@
+import { createServer } from 'node:http';
+import { configSchema } from '@keeco/config';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import type { PeerGrantView } from '@keeco/contracts';
+import { createIsolatedPeerHost } from './helpers/peer-host.js';
+
+it('reads authorized remote sessions through TLS, scopes original drafts, denies cross-session/config escalation and revocation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-peer-session-'));
+  const hosts: Awaited<ReturnType<typeof createIsolatedPeerHost>>[] = [];
+  try {
+    const a = await createIsolatedPeerHost(root, 'phone'); hosts.push(a);
+    const b = await createIsolatedPeerHost(root, 'computer'); hosts.push(b);
+    expect(a.accountId).not.toBe(b.accountId);
+    const invitation = await b.command<{ code: string }>('invite');
+    const { pairingId } = await a.command<{ pairingId: string }>('join', { code: invitation.code });
+    await b.command('decide', { pairingId, approve: true });
+    await a.command('sync', { pairingId });
+    const pair = await a.service.trust.owned(a.token, pairingId);
+    const ownerRow = (await b.runtime.runtime.context.sqliteDatabase.query('SELECT u.tenant_id,a.owner_user_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=?', [b.accountId])).rows[0]!;
+    const owner = { tenantId: String(ownerRow.tenant_id), userId: String(ownerRow.owner_user_id) };
+    const id = newEntityId(), other = newEntityId();
+    for (const sessionId of [id, other]) await b.runtime.runtime.context.personalLocalSessions.store.createSession({ sessionId, tenantId: owner.tenantId, workspaceId: configSchema.parse({}).runtime.workspaceId, ownerType: 'human', ownerId: owner.userId, title: sessionId === id ? 'Remote history' : 'Private history', now: new Date() });
+    let grant = await b.command<PeerGrantView>('grant', { pairingId, resourceId: pair.peerDeviceId, action: 'session.access', session: { sessionIds: [id], actions: ['read'] }, purpose: 'remote session', ttlSeconds: 3600 });
+    const request = (path: string, method = 'GET', body?: unknown, sessionId = id) => a.post('/api/v1/connectors/devices/lan/sessions-request', { version: 1, pairingId, grantId: grant.id, targetDeviceId: pair.peerDeviceId, sessionId, path, method, query: {}, ...(body === undefined ? {} : { body }) });
+    expect((await a.post('/api/v1/connectors/devices/lan/sessions-request', { version: 1, pairingId, grantId: grant.id, targetDeviceId: newEntityId(), sessionId: id, path: `/api/v1/sessions/${id}`, method: 'GET', query: {} })).statusCode).toBe(403);
+    const initial = await request(`/api/v1/sessions/${id}`);
+    expect(initial.statusCode, initial.body).toBe(200);
+    expect(initial.json().status, initial.body).toBe(200);
+    const list = await a.command<{ groups: { deviceId: string; sessions: { id: string; title: string }[] }[] }>('sessions-list');
+    expect(list.groups).toHaveLength(1);
+    expect(list.groups[0]?.sessions).toEqual([expect.objectContaining({ id, title: 'Remote history' })]);
+    expect((await request(`/api/v1/sessions/${other}`, 'GET', undefined, other)).statusCode).toBe(403);
+    expect((await request('/api/v1/session-drafts', 'POST', {})).statusCode).toBe(403);
+    expect((await request(`/api/v1/genui/sessions/${id}/questions/test/answers`, 'POST', { answer: 'yes' })).statusCode).toBe(403);
+    expect((await request('/api/v1/auth/me')).statusCode).toBe(403);
+    await b.command('revoke-grant', { pairingId, grantId: grant.id });
+    grant = await b.command<PeerGrantView>('grant', { pairingId, resourceId: pair.peerDeviceId, action: 'session.access', session: { sessionIds: [id, other], actions: ['read', 'input.submit'] }, purpose: 'remote session', ttlSeconds: 3600 });
+    const draftResponse = await request('/api/v1/session-drafts', 'POST', {});
+    expect(draftResponse.statusCode, draftResponse.body).toBe(200);
+    expect(draftResponse.json().status).toBe(201);
+    const draft = draftResponse.json().body;
+    const status = await request('/api/v1/session-submissions/' + draft.submissionToken);
+    expect(status.json()).toMatchObject({ status: 200, body: { status: 'pending' } });
+    expect((await request('/api/v1/session-submissions/' + draft.submissionToken, 'GET', undefined, other)).statusCode).toBe(403);
+    expect((await request('/api/v1/session-inputs', 'POST', { submissionToken: draft.submissionToken, sessionId: id, kind: 'advance', text: 'Hello', modelId: newEntityId() })).statusCode).toBe(400);
+    let modelCalls = 0;
+    const model = createServer(async (req, res) => {
+      const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (!body.stream) { res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Remote history' }, finish_reason: 'stop' }] })); return; }
+      modelCalls++;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: 'Remote answer' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    });
+    await new Promise<void>(resolve => model.listen(0, '127.0.0.1', resolve));
+    try {
+      const provider = await b.post('/api/v1/model-providers?scope=own', { providerKey: 'remote-session-fixture', name: 'Isolated model', baseUrl: `http://127.0.0.1:${(model.address() as { port: number }).port}/v1`, apiKey: 'isolated' });
+      expect(provider.statusCode, provider.body).toBe(201);
+      const catalog = await b.post('/api/v1/models?scope=own', { providerId: provider.json().data.id, modelId: 'remote-session-fixture', name: 'Isolated model', upstreamModelId: 'fixture', protocol: 'openai.chat' });
+      expect(catalog.statusCode, catalog.body).toBe(201);
+      expect((await b.post('/api/self/v1/models/default', { defaultModelId: catalog.json().data.id })).statusCode).toBe(200);
+      const body = { submissionToken: draft.submissionToken, sessionId: id, kind: 'advance', text: 'Answer remotely', attachmentVersionIds: [] };
+      const sent = await request('/api/v1/session-inputs', 'POST', body);
+      expect(sent.statusCode, sent.body).toBe(200);
+      expect(sent.json().status, sent.body).toBe(202);
+      const duplicate = await request('/api/v1/session-inputs', 'POST', body);
+      expect(duplicate.json().body.inputId).toBe(sent.json().body.inputId);
+      await expect.poll(async () => {
+        const result = await request(`/api/v1/sessions/${id}/items`);
+        return JSON.stringify(result.json());
+      }, { timeout: 20000, interval: 1000 }).toContain('Remote answer').catch(async error => { throw new Error(String(error) + JSON.stringify((await b.runtime.runtime.context.sqliteDatabase.query('SELECT status,failure FROM agent_runs')).rows)); });
+      expect(modelCalls).toBe(1);
+      const questionId = newEntityId();
+      const questions = b.runtime.runtime.context.personalLocalSessions.delegations;
+      await questions.createQuestion(owner, id, { questionId, question: 'Continue?', options: ['yes', 'no'], blocking: 'run', askedByRun: null, sourceInputSeq: 1, waitingDelegationIds: [], now: new Date() });
+      const answerPath = `/api/v1/genui/sessions/${id}/questions/${questionId}/answers`;
+      const answered = await request(answerPath, 'POST', { answer: 'yes', followUp: false });
+      expect(answered.json(), answered.body).toMatchObject({ status: 200, body: { outcome: 'answered', questionId } });
+      expect((await request(answerPath, 'POST', { answer: 'yes', followUp: false })).json()).toMatchObject({ status: 200, body: { outcome: 'replay' } });
+      expect((await questions.getQuestion(owner, id, questionId))?.answeredById).toBe(owner.userId);
+      const sourceCount = (await a.runtime.runtime.context.sqliteDatabase.query('SELECT count(*) AS count FROM session_inputs')).rows[0];
+      expect(Number(sourceCount?.count)).toBe(0);
+      const status = await request('/api/v1/session-submissions/' + draft.submissionToken);
+      expect(status.json()).toMatchObject({ status: 200, body: { status: 'accepted', sessionId: id } });
+      const events = await request(`/api/v1/sessions/${id}/events`);
+      expect(events.json().status).toBe(200);
+      await b.restart();
+      expect((await request('/api/v1/session-submissions/' + draft.submissionToken)).json()).toMatchObject({ status: 200, body: { status: 'accepted', sessionId: id } });
+      expect((await b.post(`/api/v1/sessions/${other}/controls`, { controlToken: 'pause-isolated-peer-queue', action: 'stop' })).statusCode).toBe(202);
+      const queuedDraft = (await request('/api/v1/session-drafts', 'POST', {}, other)).json().body;
+      const queued = await request('/api/v1/session-inputs', 'POST', { submissionToken: queuedDraft.submissionToken, sessionId: other, kind: 'queue', text: 'Must not execute after revocation', attachmentVersionIds: [] }, other);
+      expect(queued.json().status, queued.body).toBe(200);
+      await b.command('revoke-grant', { pairingId, grantId: grant.id });
+      expect((await b.post(`/api/v1/sessions/${other}/controls`, { controlToken: 'resume-isolated-peer-queue', action: 'continue' })).statusCode).toBe(202);
+      await expect.poll(async () => {
+        const input = (await b.runtime.runtime.context.sqliteDatabase.query('SELECT status,target_run_id FROM session_inputs WHERE id=?', [queued.json().body.inputId])).rows[0];
+        if (input?.status === 'rejected' || input?.status === 'withdrawn') return true;
+        if (input) {
+          const run = (await b.runtime.runtime.context.sqliteDatabase.query('SELECT status FROM agent_runs WHERE session_id=? ORDER BY created_at DESC LIMIT 1', [other])).rows[0];
+          return run?.status === 'failed' || run?.status === 'canceled';
+        }
+        return false;
+      }, { timeout: 20000, interval: 500 }).toBe(true);
+      expect(modelCalls).toBe(1);
+    } finally { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); }
+    expect((await request(`/api/v1/sessions/${id}`)).statusCode).toBe(403);
+    expect(await b.service.authorization.permitsSession({ pairingId, grantId: grant.id, revision: grant.revision, deviceId: pair.localDeviceId, sessionId: id })).toBe(false);
+  } finally { for (const host of hosts.reverse()) await host.close(); await rm(root, { recursive: true, force: true }); }
+}, 90000);

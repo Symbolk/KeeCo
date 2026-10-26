@@ -1,4 +1,4 @@
-import { accountWorld } from './helpers/account-world.js';
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -173,46 +173,77 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     );
   });
 
-  it('serves the OCI Studio snapshot projection and bounded diagnostics', async () => {
+  it('removes every OCI agent endpoint and rejects raw OCI construction requests', async () => {
+    const { server, adminCookie } = await appWithConstruction();
+    const session = await managementCookie(
+      server,
+      await adminCookie(),
+      'admin-password-1',
+      'local'
+    );
+    const agentId = await createAgent(server, session);
+    const retired = [
+      ['POST', '/api/v1/agents/oci-studio-snapshot'],
+      ['GET', '/api/v1/agents/runtime-package-draft'],
+      ...[
+        'upsert',
+        'validation',
+        'compilation',
+        'image-inspection',
+        'image-files',
+        'image-file-inventory'
+      ].map((suffix) => ['POST', '/api/v1/agents/runtime-package-draft/' + suffix]),
+      ...['inspection', 'local-inspection', 'archive-inspection'].map((suffix) => [
+        'POST',
+        '/api/v1/runtime-package-images/' + suffix
+      ]),
+      ['GET', '/api/v1/runtime-package-images/local-catalog'],
+      ['POST', '/api/v1/agent-center/sandbox-packages/install']
+    ] as const;
+    for (const [method, url] of retired) {
+      expect(server.hasRoute({ method: method as 'GET' | 'POST', url }), url).toBe(false);
+      const response = await server.inject({
+        method: method as 'GET' | 'POST',
+        url: url + '?agentId=' + agentId,
+        headers: { cookie: session, 'x-keeco-credential-audience': 'management' }
+      });
+      expect(response.statusCode, url + ': ' + response.body).toBe(404);
+    }
+    for (const acquisition of ['registry', 'local-daemon', 'docker-archive']) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/api/v1/agents/construction-runs?agentId=' + agentId,
+        headers: { cookie: session, 'x-keeco-credential-audience': 'management' },
+        payload: {
+          expectedDraftVersion: 1,
+          idempotencyKey: 'retired-' + acquisition,
+          source: {
+            kind: 'oci',
+            version: 'oci/v1',
+            oci: {
+              reference: 'registry.example.com/team/agent@sha256:' + 'a'.repeat(64),
+              acquisition,
+              inputReference: '',
+              registryAuthenticationRequired: false,
+              manifestDraftDigest: ''
+            }
+          }
+        }
+      });
+      expect(response.statusCode, response.body).toBe(422);
+      expect(response.json().error.code).toBe('construction_source_invalid');
+    }
+    const runs = await server.inject({
+      method: 'POST',
+      url: '/api/v1/agents/construction-runs/list?agentId=' + agentId,
+      headers: { cookie: session, 'x-keeco-credential-audience': 'management' }
+    });
+    expect(runs.json()).toEqual([]);
+  });
+
+  it('keeps generic builder diagnostics available', async () => {
     const { server, cookie } = await appWithConstruction();
     const member = await cookie();
-    const agentId = await createAgent(server, member);
-
-    const snapshot = await server.inject({
-      method: 'POST',
-      url: `/api/v1/agents/oci-studio-snapshot?agentId=${encodeURIComponent(agentId)}`,
-      headers: { cookie: member }
-    });
-    expect(snapshot.statusCode).toBe(200);
-    const view = snapshot.json() as {
-      agentId: string;
-      version: string;
-      stages: Array<{ key: string; status: string; reasonCode: string }>;
-    };
-    expect(view.agentId).toBe(agentId);
-    expect(view.version).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(view.stages.map((stage) => stage.key)).toEqual([
-      'source',
-      'preparation',
-      'plugins',
-      'validation',
-      'activation',
-      'operations'
-    ]);
-    // b-3 runtime package draft is not persisted: the source stage is
-    // fail-closed on the legacy branch.
-    expect(view.stages[0]).toMatchObject({
-      status: 'needs_resolution',
-      reasonCode: 'runtime_package_draft_not_persisted'
-    });
-
-    const missing = await server.inject({
-      method: 'POST',
-      url: '/api/v1/agents/oci-studio-snapshot?agentId=missing',
-      headers: { cookie: member }
-    });
-    expect(missing.statusCode).toBe(404);
-
     const diagnostics = await server.inject({
       method: 'POST',
       url: '/api/v1/build-environment/diagnostics',

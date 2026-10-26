@@ -16,3 +16,5 @@
  */
 export { SqliteRunLedgerPort, sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
 export type { SqliteRunLedgerOptions } from './run-ledger-sqlite.js';
+export { SqliteHumanDecisions } from './human-decisions-sqlite.js';
+export { SqliteRunToolApprovalPort } from './run-tool-approvals-sqlite.js';

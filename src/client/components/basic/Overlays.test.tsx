@@ -6,6 +6,18 @@ import { Button } from './Controls';
 import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackIntent';
 
 describe('shared overlay behavior', () => {
+  it('closes on Escape from its content and preserves explicit busy and keyboard guards', async () => {
+    const cancel = vi.fn();
+    const content = <button>内容操作</button>;
+    const { rerender } = render(<Modal open title="会话授权" onCancel={cancel}>{content}</Modal>);
+    fireEvent.keyDown(await screen.findByRole('button', { name: '内容操作' }), { key: 'Escape' });
+    expect(cancel).toHaveBeenCalledOnce();
+    rerender(<Modal open title="会话授权" onCancel={cancel} keyboard={false}>{content}</Modal>);
+    fireEvent.keyDown(screen.getByRole('button', { name: '内容操作' }), { key: 'Escape' });
+    rerender(<Modal open title="会话授权" onCancel={cancel} confirmLoading>{content}</Modal>);
+    fireEvent.keyDown(screen.getByRole('button', { name: '内容操作' }), { key: 'Escape' });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
   it('honors an explicit main action without changing cancellation or default confirmation', async () => {
     const confirm = vi.fn();
     render(

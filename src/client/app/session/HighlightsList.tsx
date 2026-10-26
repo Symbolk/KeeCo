@@ -282,11 +282,6 @@ export function HighlightsList({
           title={
             projectFiltered ? interfaceCopy('暂无匹配的收藏') : interfaceCopy('还没有项目收藏')
           }
-          description={
-            projectFiltered
-              ? '调整筛选条件，或查看全部收藏内容。'
-              : '收藏项目会话中的消息或文件，方便随时回顾重要内容。'
-          }
           actions={
             <ControlButton
               onClick={() =>
@@ -307,7 +302,7 @@ export function HighlightsList({
         !rows.length && (
           <p className="sess-hl-empty">
             {visibility === 'visible'
-              ? interfaceCopy('暂无匹配的收藏。你可以从消息或文件标记重要内容。')
+              ? interfaceCopy('暂无匹配的收藏')
               : visibility === 'hidden'
                 ? interfaceCopy('没有被你隐藏的收藏。')
                 : interfaceCopy('没有已取消的收藏。')}

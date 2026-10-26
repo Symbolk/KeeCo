@@ -482,13 +482,31 @@ it('validates required fields, keeps multiline drafts and submits a deliberate s
               },
               {
                 key: 'audience',
-                label: { zh: '面向人群', en: 'Audience' },
+                label: '面向人群',
                 input: 'select',
                 options: [
-                  { value: 'self', label: { zh: '自己', en: 'Myself' } },
-                  { value: 'team', label: { zh: '团队', en: 'Team' } }
+                  {
+                    value: 'self',
+                    label: '自己',
+                    i18n: {
+                      defaultLocale: 'zh-CN',
+                      translations: { 'zh-CN': { label: '自己' }, en: { label: 'Myself' } }
+                    }
+                  },
+                  {
+                    value: 'team',
+                    label: '团队',
+                    i18n: {
+                      defaultLocale: 'zh-CN',
+                      translations: { 'zh-CN': { label: '团队' }, en: { label: 'Team' } }
+                    }
+                  }
                 ],
-                required: true
+                required: true,
+                i18n: {
+                  defaultLocale: 'zh-CN',
+                  translations: { 'zh-CN': { label: '面向人群' }, en: { label: 'Audience' } }
+                }
               }
             ]
           }

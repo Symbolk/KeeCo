@@ -2,7 +2,10 @@ import { z } from 'zod';
 
 export const scheduleSchema = z
   .strictObject({
-    kind: z.enum(['daily', 'weekly', 'monthly', 'once']),
+    kind: z.enum(['daily', 'weekly', 'monthly', 'once', 'change']),
+    source: z.string().min(1).max(256).optional(),
+    resource: z.string().min(1).max(1024).optional(),
+    initialCursor: z.string().min(1).max(1024).optional(),
     time: z
       .string()
       .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
@@ -18,6 +21,11 @@ export const scheduleSchema = z
     } catch {
       ctx.addIssue({ code: 'custom', path: ['timezone'], message: 'Unknown IANA timezone' });
     }
+    if (value.kind === 'change') {
+      if (!value.source || !value.resource)
+        ctx.addIssue({ code: 'custom', message: 'Change source and resource required' });
+      return;
+    }
     const required = value.kind === 'once' ? 'runAt' : 'time';
     if (!value[required]) ctx.addIssue({ code: 'custom', path: [required], message: 'Required' });
     if (value.kind === 'weekly' && !value.weekdays)
@@ -30,6 +38,13 @@ export type Schedule = z.infer<typeof scheduleSchema>;
 export function normalizeSchedule(input: unknown): Schedule {
   const value = scheduleSchema.parse(input);
   const common = { kind: value.kind, timezone: value.timezone };
+  if (value.kind === 'change')
+    return {
+      ...common,
+      source: value.source!,
+      resource: value.resource!,
+      ...(value.initialCursor ? { initialCursor: value.initialCursor } : {})
+    };
   if (value.kind === 'once') return { ...common, runAt: new Date(value.runAt!).toISOString() };
   return {
     ...common,
@@ -92,6 +107,7 @@ function resolveWallTime(format: Intl.DateTimeFormat, wall: number): number {
 export function nextOccurrence(input: unknown, after: Date): Date | null {
   const schedule = normalizeSchedule(input);
   if (!Number.isFinite(after.getTime())) throw new Error('Invalid schedule cursor');
+  if (schedule.kind === 'change') return null;
   if (schedule.kind === 'once') {
     const due = new Date(schedule.runAt!);
     return due > after ? due : null;

@@ -13,7 +13,7 @@ body,
   --admin-ui-soft-line: var(--tlaic-color-split, var(--admin-color-split, #e2e8f0));
   --admin-ui-heading: var(--tlaic-color-text-heading, var(--admin-color-text-heading, #0f172a));
   --admin-ui-muted: var(--tlaic-color-text-secondary, var(--admin-color-text-secondary, #64748b));
-  --admin-ui-blue: var(--tlaic-color-primary, var(--admin-color-primary, #7c3aed));
+  --admin-ui-blue: var(--tlaic-color-primary, var(--admin-color-primary, #3264d6));
   --admin-ui-green: var(--tlaic-color-success, var(--admin-color-success, #22c55e));
   --admin-ui-purple: var(--tlaic-color-model, var(--admin-color-model, #722ed1));
   --admin-ui-orange: var(--tlaic-color-warning, var(--admin-color-warning, #fa8c16));

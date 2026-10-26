@@ -1,7 +1,8 @@
+import { useSessionApi } from './SessionAccess';
 import { useEffect, useRef } from 'react';
 import type { PreviewFile } from '../../shared/agent/OfficePreview';
 import { artifactKind } from './artifactPayload';
-import { describeSessionResource } from './sessionApi';
+
 import type { SessionViewState } from './sessionReducer';
 import type { SessionItemView } from './types';
 
@@ -21,6 +22,8 @@ export function useGeneratedOfficeNotice({
   isCurrent: () => boolean;
   onGenerated: (file: PreviewFile) => void;
 }) {
+ const { describeSessionResource } = useSessionApi();
+
   const visit = useRef<{ scope: string; head: number; seen: Set<string> } | undefined>(undefined);
   const latest = useRef({ scope, state, onGenerated });
   latest.current = { scope, state, onGenerated };

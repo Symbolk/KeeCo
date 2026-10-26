@@ -1,0 +1,158 @@
+import {
+  mobileControlPayloads,
+  mobileCapabilityPayloads,
+  mobileMemoryPayloads,
+  type MobileNativeBridge
+} from '@keeco/contracts/mobile-native-bridge';
+
+const payloadSchemas = {
+  ...mobileControlPayloads,
+  ...mobileCapabilityPayloads,
+  ...mobileMemoryPayloads
+};
+
+/** Keep the shared permission/decision cards on their existing HTTP contract. */
+export async function mobileNativeControlResponse(
+  bridge: MobileNativeBridge,
+  method: string,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+  query?: URLSearchParams
+): Promise<Response | null> {
+  type Operation = keyof typeof payloadSchemas;
+  let operation: Operation | undefined;
+  let payload: Record<string, unknown> = {};
+  const object =
+    body && typeof body === 'object' && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : {};
+  const account = path === '/api/v1/account/decision-preferences';
+  const session =
+    /^\/api\/v1\/sessions\/([^/]+)\/human-decisions(?:\/(preferences)|\/([^/]+)\/answer)?$/u.exec(
+      path
+    );
+  const mode = /^\/api\/v1\/runs\/([^/]+)\/approval-mode$/u.exec(path);
+  const approval = /^\/api\/v1\/runs\/([^/]+)\/approvals(?:\/([^/]+))?$/u.exec(path);
+  const permission = /^\/api\/v1\/genui\/runs\/([^/]+)\/permissions\/([^/]+)$/u.exec(path);
+  const projectMemory = /^\/api\/v1\/projects\/([^/]+)\/memory$/u.exec(path);
+  const memoryCall = /^\/api\/v1\/sessions\/([^/]+)\/memory-calls\/([^/]+)$/u.exec(path);
+  if (projectMemory && (method === 'GET' || method === 'POST')) {
+    operation = method === 'GET' ? 'memory.document.get' : 'memory.document.save';
+    const scope = { kind: 'project', id: decodeURIComponent(projectMemory[1]!) };
+    payload = method === 'GET' ? scope : { ...object, scope };
+  } else if (path === '/api/v1/memory/recall-preview' && method === 'POST') {
+    operation = 'memory.recall.preview';
+    payload = object;
+  } else if (
+    method === 'GET' &&
+    (path === '/api/v1/memory/document/history/index' ||
+      path === '/api/v1/memory/document/history/version')
+  ) {
+    operation = 'memory.document.history';
+    payload = { kind: query?.get('kind'), id: query?.get('id') };
+    if (path.endsWith('/index')) {
+      payload['view'] = 'index';
+      for (const field of ['beforeRevision', 'limit']) {
+        const value = query?.get(field);
+        if (value !== null && value !== undefined) payload[field] = Number(value);
+      }
+    } else {
+      payload['view'] = 'version';
+      payload['revision'] = Number(query?.get('revision'));
+    }
+  } else if (path === '/api/v1/memory/scopes' && method === 'GET') {
+    operation = 'memory.scopes';
+  } else if (
+    (path === '/api/v1/memory/document' || path === '/api/v1/memory/document/history') &&
+    method === 'GET'
+  ) {
+    operation = path.endsWith('/history') ? 'memory.document.history' : 'memory.document.get';
+    payload = { kind: query?.get('kind'), id: query?.get('id') };
+  } else if (path === '/api/v1/memory/document' && method === 'POST') {
+    operation = 'memory.document.save';
+    payload = object;
+  } else if (path === '/api/v1/memory/records/forget' && method === 'POST') {
+    operation = 'memory.document.forget';
+    payload = object;
+  } else if (memoryCall && method === 'GET') {
+    operation = 'memory.call';
+    payload = {
+      sessionId: decodeURIComponent(memoryCall[1]!),
+      itemId: decodeURIComponent(memoryCall[2]!)
+    };
+  } else if (path === '/api/v1/account/capability-authorizations' && method === 'GET') {
+    operation = 'capability.authorizations.list';
+  } else if (path === '/api/v1/account/capability-settings/mode' && method === 'POST') {
+    operation = 'capability.mode.set';
+    payload = object;
+  } else if (path === '/api/v1/account/capability-settings/batch' && method === 'POST') {
+    operation = 'capability.settings.batch';
+    payload = object;
+  } else if (account && (method === 'GET' || method === 'POST')) {
+    operation =
+      method === 'GET' ? 'decision.account.preferences.get' : 'decision.account.preferences.set';
+    payload = method === 'GET' ? {} : object;
+  } else if (session) {
+    payload = { ...(method === 'POST' ? object : {}), sessionId: decodeURIComponent(session[1]!) };
+    if (session[3] && method === 'POST') {
+      operation = 'decision.answer';
+      payload.decisionId = decodeURIComponent(session[3]);
+    } else if (session[2] && (method === 'GET' || method === 'POST'))
+      operation = method === 'GET' ? 'decision.preferences.get' : 'decision.preferences.set';
+    else if (!session[2] && !session[3] && method === 'GET') operation = 'decision.list';
+  } else if (mode && (method === 'GET' || method === 'POST')) {
+    operation = method === 'GET' ? 'run.approval.mode.get' : 'run.approval.mode.set';
+    payload = { ...(method === 'POST' ? object : {}), runId: decodeURIComponent(mode[1]!) };
+  } else if (approval && !approval[2] && method === 'GET') {
+    operation = 'run.approvals';
+    payload = { runId: decodeURIComponent(approval[1]!) };
+  } else if ((permission || approval?.[2]) && method === 'POST') {
+    const match = permission ?? approval!;
+    operation = 'run.approval.decide';
+    payload = {
+      ...object,
+      runId: decodeURIComponent(match[1]!),
+      callId: decodeURIComponent(match[2]!)
+    };
+  } else if (
+    method === 'GET' &&
+    /^\/api\/v1\/runs\/[^/]+\/approvals\/[^/]+\/persistent-offer$/u.test(path)
+  ) {
+    // This host implements single-call approval, with no durable permission offer owner.
+    return new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' }
+    });
+  }
+  if (!operation) return null;
+  const json = (status: number, result: unknown) =>
+    new Response(JSON.stringify(result), {
+      status,
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+    });
+  const valid = payloadSchemas[operation].safeParse(payload);
+  if (!valid.success)
+    return json(400, {
+      error: { code: 'invalid_request', message: '请求内容无效，请刷新后重试。' }
+    });
+  try {
+    const result = await bridge.request(operation, valid.data, signal ? { signal } : {});
+    if (!result || typeof result !== 'object') throw new Error('control_invalid_response');
+    const value = result as Record<string, unknown>;
+    if (value.ok === false)
+      return json(typeof value.status === 'number' ? value.status : 409, {
+        error: { code: value.code, message: value.message }
+      });
+    if (projectMemory && method === 'GET') {
+      const { private: _private, ...document } = value;
+      return json(200, document);
+    }
+    return json(200, value);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return json(503, {
+      error: { code: 'control_unavailable', message: '暂时无法读取或更新，请重试。' }
+    });
+  }
+}

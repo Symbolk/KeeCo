@@ -57,6 +57,8 @@ export interface ContextRunPort {
 export type ContextSectionRole = 'input' | 'agent' | 'summary' | 'notice';
 
 export interface ContextSection {
+  /** Owner-visible attachment references; they do not authorize byte access. */
+  readonly attachmentVersionIds?: readonly string[];
   readonly contentParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
   readonly role: ContextSectionRole;
   readonly sourceItemId: string | null;
@@ -328,6 +330,7 @@ export class SessionContextService {
         runId: input.targetRunId,
         adoptedByRequest: claim?.requestRef ?? null,
         text: textOf(input.content),
+        ...(input.attachmentVersionIds.length ? {attachmentVersionIds:[...input.attachmentVersionIds]} : {}),
         seq
       };
     });
@@ -536,9 +539,10 @@ export class SessionContextService {
     // A fork owns an explicit snapshot at its origin (event 0 / input floor
     // 1). Restricted later members never inherit it; compaction substitutes
     // it just like any other old fact. Keep all inherited sections.
+    const origin = await this.store.getSession(scope, sessionId);
     const inherited =
       compactedThroughSeq < 0 && contentVisible(position, 'members', 1)
-        ? ((await this.store.getSession(scope, sessionId))?.forkOrigin?.context ?? [])
+        ? (origin?.forkOrigin?.context ?? origin?.importOrigin?.context ?? [])
         : [];
     const inheritedSections: ContextSection[] = [];
     let inheritedChars = 0;

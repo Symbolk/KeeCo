@@ -6,7 +6,7 @@
   --cap-line: var(--ant-color-border-secondary, #e9edf2);
   --cap-surface: var(--ant-color-bg-container, #fff);
   --cap-soft: var(--ant-color-fill-quaternary, #f7f8fa);
-  --cap-accent: var(--ant-color-primary, #7c3aed);
+  --cap-accent: var(--ant-color-primary, #3264d6);
   color: var(--cap-text);
 }
 .cap-page {

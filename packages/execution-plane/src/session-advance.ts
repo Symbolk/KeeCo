@@ -1,4 +1,5 @@
-import { localizedText, assetLocalization, type AssetLocalization } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type {
   SessionAdmissionStore,
   SessionService,
@@ -11,6 +12,7 @@ import {
   type RunSettlementFacts
 } from '@keeco/plugins/builtin/sessions';
 import { reconcileSessionGoalCompletion } from './session-goal-completion.js';
+import { hasEnteredMemory } from './session-memory-event.js';
 import type { ModelContentPart } from '@keeco/agent-runtime';
 import { skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
@@ -47,8 +49,9 @@ export interface RunFacts {
   readonly skills?: readonly {
     skillId: string;
     revisionId: string;
-    name?: import('@keeco/contracts').AssetText | undefined;
-    description?: import('@keeco/contracts').AssetText | undefined;
+    name?: string | undefined;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
+    description?: string | undefined;
     enterpriseProvided?: boolean | undefined;
   }[];
   readonly failure: { readonly code: string; readonly message: string } | null;
@@ -277,7 +280,7 @@ export function createPgSkillMetadataSource(
         description: NonNullable<AssetLocalization['description']>;
         enterprise_provided: boolean;
       }>(
-        "SELECT s.id, s.name, s.description, EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=s.tenant_id AND t.kind='organization') AS enterprise_provided FROM skills s WHERE s.tenant_id=$1 AND s.id=ANY($2::text[])",
+        "SELECT s.id, s.name, s.description, s.i18n, EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=s.tenant_id AND t.kind='organization') AS enterprise_provided FROM skills s WHERE s.tenant_id=$1 AND s.id=ANY($2::text[])",
         [tenantId, [...skillIds]]
       );
       return new Map(
@@ -285,11 +288,11 @@ export function createPgSkillMetadataSource(
           row.id,
           {
             ...assetLocalization(row),
-            name: assetLocalization(row).name ?? assetLocalization({ name: row.name }).name ?? {},
+            name: assetLocalization(row).name ?? assetLocalization({ name: row.name }).name ?? '',
             description:
               assetLocalization(row).description ??
               assetLocalization({ description: row.description }).description ??
-              {},
+              '',
             enterpriseProvided: row.enterprise_provided
           }
         ])
@@ -307,8 +310,9 @@ export async function describeSessionSkills<T extends { skillId: string; revisio
   readonly (T & {
     skillId: string;
     revisionId: string;
-    name?: import('@keeco/contracts').AssetText | undefined;
-    description?: import('@keeco/contracts').AssetText | undefined;
+    name?: string | undefined;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
+    description?: string | undefined;
     enterpriseProvided?: boolean | undefined;
   })[]
 > {
@@ -330,7 +334,7 @@ export async function describeSessionSkills<T extends { skillId: string; revisio
           name:
             assetLocalization(metadata.get(pin.skillId)).name ??
             assetLocalization({ name: metadata.get(pin.skillId)!.name }).name ??
-            {},
+            '',
           enterpriseProvided: metadata.get(pin.skillId)!.enterpriseProvided,
           description:
             assetLocalization(metadata.get(pin.skillId)).description ??
@@ -364,8 +368,9 @@ export async function recordSessionSkillAdoption(
       skillId: string;
       revisionId: string;
       snapshot?: import('@keeco/contracts').SkillActivationSnapshot;
-      name?: import('@keeco/contracts').AssetText | undefined;
-      description?: import('@keeco/contracts').AssetText | undefined;
+      name?: string | undefined;
+      i18n?: import('@keeco/contracts').AssetI18n | undefined;
+      description?: string | undefined;
       enterpriseProvided?: boolean | undefined;
     })[];
   }
@@ -384,7 +389,7 @@ export async function recordSessionSkillAdoption(
         payload: {
           ...(input.parentItemId ? { parentItemId: input.parentItemId } : {}),
           runId: input.runId,
-          title: skill.name ? `载入技能 ${localizedText(skill.name)}` : '载入技能',
+          title: skill.name ? `载入技能 ${localizedAssetField(skill, 'name')}` : '载入技能',
           enterpriseProvided: skill.enterpriseProvided === true,
           status: 'succeeded',
           ...(input.occurredAt ? { timelineAt: input.occurredAt.toISOString() } : {}),
@@ -937,6 +942,9 @@ export class SessionAdvance {
             runId: run.runId,
             callId,
             tool: approval.toolName,
+            ...(run.tools?.find(tool => tool.capability === approval.toolName)?.display
+              ? { toolDisplay: run.tools.find(tool => tool.capability === approval.toolName)!.display }
+              : {}),
             kind: 'tool',
             status:
               approval.status === 'rejected' || approval.status === 'cancelled'
@@ -1063,6 +1071,25 @@ export class SessionAdvance {
           occurredAt: new Date(eventChangedAt)
         }
       ]);
+      if (hasEnteredMemory(call, { ...scope, sessionId, ...(run.principalUserId ? { userId: run.principalUserId } : {}) })) {
+        const memoryEventId = `memory:${run.runId}:${call.callId}`;
+        await this.appendCallEvent(scope, sessionId, [{
+          eventId: memoryEventId,
+          type: 'memory.used',
+          source: { kind: 'run', id: run.runId, eventId: memoryEventId },
+          actor: { type: 'service', id: 'run-projection' },
+          itemId: memoryEventId,
+          payload: {
+            ...(parentItemId ? { parentItemId } : {}),
+            runId: run.runId,
+            sourceInputSeq: run.sourceInputSeq ?? null,
+            answeringInputSeq: run.answeringInputSeq ?? null,
+            timelineAt: call.intentRecordedAt ?? changedAt,
+            memory: { callItemId: `native-call:${run.runId}:${call.callId}` }
+          },
+          occurredAt: new Date(call.intentRecordedAt ?? changedAt)
+        }]);
+      }
       await projectSessionModelMessage(this.store, scope, sessionId, run, call);
       const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
       if (

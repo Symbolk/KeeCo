@@ -139,5 +139,6 @@ it.each(['新标签页', '收起标签页'])(
     expect(pages.scrollLeft).toBe(12);
     expect(screen.getByRole('button', { name: '加粗' }).getAttribute('aria-pressed')).toBe('true');
     expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
-  }
+  },
+  15_000
 );

@@ -18,6 +18,17 @@ const render = (ui: React.ReactNode) =>
     )
   });
 const { get, command } = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
+async function selectPermission(control: HTMLElement, option: string) {
+  fireEvent.mouseDown(control);
+  const list = await screen.findByRole('listbox');
+  fireEvent.click(
+    within(list.parentElement!).getByText(option, {
+      exact: true,
+      selector: '.ant-select-item-option-content'
+    })
+  );
+}
+
 vi.mock('@keeco/shared/api', () => ({ apiGet: get, apiCommand: command }));
 afterEach(cleanup);
 beforeEach(() => {
@@ -43,6 +54,24 @@ const catalog = {
   grants: []
 };
 describe('capability authorization management', () => {
+  it('renders bilingual API descriptions in the catalog and batch confirmation', async () => {
+    get.mockResolvedValue({
+      ...catalog,
+      capabilities: [
+        {
+          ...catalog.capabilities[0],
+          id: 'project.read',
+          title: '读取项目',
+          description: { zh: '查看项目资料', en: 'Read project materials' }
+        }
+      ]
+    });
+    render(<CapabilityAuthorizationPage />);
+    expect(await screen.findByText('查看项目资料')).toBeTruthy();
+    fireEvent.click(screen.getByRole('switch', { name: '允许知识分组全部操作' }));
+    expect(within(await screen.findByRole('dialog')).getByText('查看项目资料')).toBeTruthy();
+    expect(command).not.toHaveBeenCalled();
+  });
   it('shows security independently only for a saved permission setting', async () => {
     get.mockResolvedValue({
       ...catalog,
@@ -264,16 +293,17 @@ it('uses account-wide availability switches without manufacturing a grant, resto
   });
   command.mockRejectedValue(Error('conflict'));
   render(<CapabilityAuthorizationPage />);
-  const toggle = await screen.findByRole('switch', { name: '允许使用检索知识' });
+  const toggle = await screen.findByRole('combobox', { name: '检索知识的授权方式' });
   expect(screen.queryByRole('combobox', { name: '当前管理的智能体' })).toBeNull();
-  fireEvent.click(toggle);
+  await selectPermission(toggle, '停用');
   await screen.findByText('保存失败或权限已变化，请刷新后核对。');
-  expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings', {
+  expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
     capability: 'knowledge.search',
-    enabled: false,
+    mode: 'deny',
+    definitionDigest: 'a'.repeat(64),
     revision: 4
   });
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(toggle.closest('.ant-select')?.textContent).toContain('持续允许');
 });
 
 it('shows enabled capabilities in My authorizations and revokes through the same switch', async () => {
@@ -281,14 +311,20 @@ it('shows enabled capabilities in My authorizations and revokes through the same
     ...catalog,
     capabilities: [{ ...catalog.capabilities[0], enabled: true, settingsRevision: 2 }]
   });
-  command.mockResolvedValue({ enabled: false, revision: 3 });
+  command.mockResolvedValue({
+    changes: [{ capability: 'knowledge.search', enabled: false, mode: 'deny', revision: 3 }]
+  });
   render(<CapabilityAuthorizationPage />);
   fireEvent.click(await screen.findByRole('tab', { name: /我的授权/ }));
-  fireEvent.click(await screen.findByRole('switch', { name: '允许使用检索知识' }));
+  await selectPermission(
+    await screen.findByRole('combobox', { name: '检索知识的授权方式' }),
+    '停用'
+  );
   await waitFor(() =>
-    expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings', {
+    expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
       capability: 'knowledge.search',
-      enabled: false,
+      mode: 'deny',
+      definitionDigest: 'a'.repeat(64),
       revision: 2
     })
   );
@@ -415,8 +451,8 @@ it('bulk close affects only its group and failed saves keep the dialog and serve
     items: [{ capability: 'browser.open', revision: 1, definitionDigest: 'a'.repeat(64) }]
   });
   expect(
-    screen.getByRole('switch', { name: '允许使用打开网页' }).getAttribute('aria-checked')
-  ).toBe('true');
+    screen.getByRole('combobox', { name: '打开网页的授权方式' }).closest('.ant-select')?.textContent
+  ).toContain('持续允许');
 });
 
 it('filters navigation groups with search while keeping account-wide authorization counts', async () => {
@@ -458,15 +494,19 @@ it('uses saved revisions immediately without reloading the directory after each 
     capabilities: [{ ...catalog.capabilities[0], enabled: false, settingsRevision: 2 }]
   });
   command
-    .mockResolvedValueOnce({ enabled: true, revision: 3 })
-    .mockResolvedValueOnce({ enabled: false, revision: 4 });
+    .mockResolvedValueOnce({
+      changes: [{ capability: 'knowledge.search', enabled: true, mode: 'allow', revision: 3 }]
+    })
+    .mockResolvedValueOnce({
+      changes: [{ capability: 'knowledge.search', enabled: false, mode: 'ask', revision: 4 }]
+    });
   render(<CapabilityAuthorizationPage />);
-  const toggle = await screen.findByRole('switch', { name: '允许使用检索知识' });
-  fireEvent.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  const toggle = await screen.findByRole('combobox', { name: '检索知识的授权方式' });
+  await selectPermission(toggle, '持续允许');
+  await waitFor(() => expect(toggle.closest('.ant-select')?.textContent).toContain('持续允许'));
   expect(get).toHaveBeenCalledTimes(1);
-  fireEvent.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  await selectPermission(toggle, '使用时询问');
+  await waitFor(() => expect(toggle.closest('.ant-select')?.textContent).toContain('使用时询问'));
   expect(command.mock.calls[1][1].revision).toBe(3);
   expect(get).toHaveBeenCalledTimes(1);
 });
@@ -483,17 +523,19 @@ it('coalesces focus refreshes and ignores an old read that arrives after a save'
         resolveRead = resolve;
       })
   );
-  command.mockResolvedValue({ enabled: true, revision: 3 });
+  command.mockResolvedValue({
+    changes: [{ capability: 'knowledge.search', enabled: true, mode: 'allow', revision: 3 }]
+  });
   render(<CapabilityAuthorizationPage />);
-  const toggle = await screen.findByRole('switch', { name: '允许使用检索知识' });
+  const toggle = await screen.findByRole('combobox', { name: '检索知识的授权方式' });
   fireEvent(window, new Event('focus'));
   fireEvent(window, new Event('focus'));
   expect(get).toHaveBeenCalledTimes(2);
-  fireEvent.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await selectPermission(toggle, '持续允许');
+  await waitFor(() => expect(toggle.closest('.ant-select')?.textContent).toContain('持续允许'));
   await act(async () => {
     resolveRead(initial);
   });
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(toggle.closest('.ant-select')?.textContent).toContain('持续允许');
   expect(get).toHaveBeenCalledTimes(2);
 });

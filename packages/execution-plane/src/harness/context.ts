@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 /**
  * Prompt/context/Skills contributions through the native SystemPrompt
  * registry (handoff C09, B07).
@@ -12,7 +13,8 @@
 import type { Context } from '@keeco/cordis';
 import type { AssembleContext, SystemPrompt } from '@keeco/harness/runtime/context';
 import type { AgentContextContributor, AgentReferenceRequest } from '@keeco/agent-context';
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
+const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import {
   projectReferenceAssembly,
   readReferenceProjection,
@@ -71,7 +73,7 @@ export async function resolveNativeCapacity(
     () => controller.abort(new Error('native_capacity_timed_out')),
     NATIVE_CAPACITY_TIMEOUT_MS
   );
-  timer.unref();
+  timer.unref?.();
   const bounded = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
   let onAbort: (() => void) | undefined;
   try {
@@ -162,7 +164,7 @@ export function nativeSessionHistoryContext(
       () => controller.abort(new Error('native_history_context_timed_out')),
       timeoutMs
     );
-    timer.unref();
+    timer.unref?.();
     let abort: (() => void) | undefined;
     try {
       return await Promise.race([
@@ -566,18 +568,18 @@ export function measureAssembly(assembly: {
   }[];
 }): AssemblyBudgetFacts {
   const sectionsBytes = assembly.sections.reduce(
-    (sum, section) => sum + Buffer.byteLength(section.text, 'utf8'),
+    (sum, section) => sum + utf8ByteLength(section.text),
     0
   );
   const contextsBytes = assembly.contexts.reduce(
-    (sum, context) => sum + Buffer.byteLength(context.text, 'utf8'),
+    (sum, context) => sum + utf8ByteLength(context.text),
     0
   );
   const toolsBytes = assembly.tools.reduce(
     (sum, tool) =>
       sum +
-      Buffer.byteLength(tool.description, 'utf8') +
-      Buffer.byteLength(JSON.stringify(tool.parameters ?? {}), 'utf8'),
+      utf8ByteLength(tool.description) +
+      utf8ByteLength(JSON.stringify(tool.parameters ?? {})),
     0
   );
   return {

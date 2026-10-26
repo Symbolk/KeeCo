@@ -72,7 +72,7 @@ describe('Cordis plugin surfaces share ownership and preserve distinct execution
       id: 'historical-office',
       installationHandle: 'old-installation',
       configurationRevision: 'old-digest',
-      name: 'Office',
+      name: '办公文档',
       selectable: false
     });
     expect(sealed[0]?.cordisIdentity).toBe('cordis:bundled:office');

@@ -1,47 +1,18 @@
-import { fingerprintSpec } from './spec.js';
-import { fingerprintWorkflowSpec } from './workflow-spec.js';
-import { migrateAssetDocument, assetLocalization } from '@keeco/contracts';
+import { assetLocalization, migrateAssetDocument } from '@keeco/contracts';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import { AgentPlatformError } from './types.js';
 import {
-  nativeConstructionRecords,
-  replayNativeConstruction,
-  type NativeConstructionCommand,
-  type NativeConstructionResult
-} from './native-construction.js';
-import type {
-  AgentDraftRecord,
-  AgentRecord,
-  AgentRevisionRecord,
-  DraftEditorDocumentRecord,
-  RuntimePackageDraftRecord
-} from './types.js';
-import type { AgentSpec } from './spec.js';
-import type { WorkflowSpec } from './workflow-spec.js';
-import type {
-  WorkflowDraftRecord,
-  WorkflowEditorDocumentRecord,
-  WorkflowRecord,
-  WorkflowRevisionRecord
-} from './types.js';
-import type {
-  AdmissionDecisionRecord,
-  AgentCandidateRecord,
-  AgentInstallationRecord,
-  AgentReleaseRecord,
-  AgentReleaseRevocationRecord
-} from './lifecycle.js';
-import type {
-  WorkflowAdmissionDecisionRecord,
-  WorkflowAuthoringSnapshotRecord,
-  WorkflowCandidateRecord,
-  WorkflowProductionReleaseRecord,
-  WorkflowReleaseRevocationRecord,
-  WorkflowRuntimeRevisionRecord,
-  WorkflowValidationEvidenceRecord
-} from './workflow-lifecycle.js';
-import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
+  existingAdmissionRevision,
+  prepareAdmissionCommit,
+  type AdmissionCommit
+} from './admission-commit.js';
 import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
+import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
+import {
+  decodeCandidateConfigurationSnapshot,
+  encodeCandidateConfigurationSnapshot
+} from './candidate-configuration.js';
 import type {
   AdvanceConstructionCommand,
   ArtifactRevision,
@@ -65,6 +36,35 @@ import {
   unmarshalConstructionSource,
   validConstructionTransition
 } from './construction.js';
+import type {
+  InstallationConfigurationBinding,
+  InstallationDesiredConfigurationRecord
+} from './installation-configuration.js';
+import type {
+  AdmissionDecisionRecord,
+  AgentCandidateRecord,
+  AgentInstallationRecord,
+  AgentReleaseRecord,
+  AgentReleaseRevocationRecord
+} from './lifecycle.js';
+import {
+  compileNativeBuild,
+  verifyNativeCandidate,
+  type NativeBuildCommand,
+  type NativeBuildResult
+} from './native-build.js';
+import {
+  nativeConstructionRecords,
+  replayNativeConstruction,
+  type NativeConstructionCommand,
+  type NativeConstructionResult
+} from './native-construction.js';
+import type {
+  PluginDefinitionRecord,
+  PluginProviderRevisionRecord,
+  PluginResolutionRecord,
+  WorkflowPluginResolutionRecord
+} from './plugin-resolution.js';
 import {
   decodeAgentDebugPluginSeal,
   decodePluginProviderRevisionSnapshot,
@@ -75,39 +75,37 @@ import {
   encodePluginResolutionSnapshot,
   encodeWorkflowPluginResolutionSnapshot
 } from './plugin-resolution.js';
+import type { AgentSpec } from './spec.js';
+import { fingerprintSpec } from './spec.js';
+import type { AgentPlatformStore } from './store.js';
 import type {
-  PluginDefinitionRecord,
-  PluginProviderRevisionRecord,
-  PluginResolutionRecord,
-  WorkflowPluginResolutionRecord
-} from './plugin-resolution.js';
-import {
-  decodeCandidateConfigurationSnapshot,
-  encodeCandidateConfigurationSnapshot
-} from './candidate-configuration.js';
-import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
+  AgentDraftRecord,
+  AgentRecord,
+  AgentRevisionRecord,
+  DraftEditorDocumentRecord,
+  WorkflowDraftRecord,
+  WorkflowEditorDocumentRecord,
+  WorkflowRecord,
+  WorkflowRevisionRecord
+} from './types.js';
+import { AgentPlatformError } from './types.js';
+import type { ValidationEvidenceRecord } from './validation-evidence.js';
 import {
   decodeValidationEvidenceSnapshot,
   encodeValidationEvidenceSnapshot
 } from './validation-evidence.js';
-import type { ValidationEvidenceRecord } from './validation-evidence.js';
+import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
 import type {
-  InstallationConfigurationBinding,
-  InstallationDesiredConfigurationRecord
-} from './installation-configuration.js';
-import { createHash } from 'node:crypto';
-import type { AgentPlatformStore } from './store.js';
-import {
-  compileNativeBuild,
-  verifyNativeCandidate,
-  type NativeBuildCommand,
-  type NativeBuildResult
-} from './native-build.js';
-import {
-  existingAdmissionRevision,
-  prepareAdmissionCommit,
-  type AdmissionCommit
-} from './admission-commit.js';
+  WorkflowAdmissionDecisionRecord,
+  WorkflowAuthoringSnapshotRecord,
+  WorkflowCandidateRecord,
+  WorkflowProductionReleaseRecord,
+  WorkflowReleaseRevocationRecord,
+  WorkflowRuntimeRevisionRecord,
+  WorkflowValidationEvidenceRecord
+} from './workflow-lifecycle.js';
+import type { WorkflowSpec } from './workflow-spec.js';
+import { fingerprintWorkflowSpec } from './workflow-spec.js';
 
 interface AgentRow extends QueryResultRow {
   id: string;
@@ -168,6 +166,7 @@ interface RevisionRow extends QueryResultRow {
 const toAgent = (row: AgentRow): AgentRecord => ({
   id: row.id,
   tenantId: row.tenant_id,
+  ...assetLocalization({ name: row.name, i18n: row.i18n }),
   name: assetLocalization({ name: row.name }).name,
   boundWorkflowId: row.bound_workflow_id,
   avatarRef: row.avatar_ref,
@@ -254,6 +253,7 @@ interface DecisionRow extends QueryResultRow {
 }
 
 interface ReleaseRow extends QueryResultRow {
+  i18n?: import('@keeco/contracts').AssetI18n;
   id: string;
   tenant_id: string;
   agent_id: string;
@@ -261,7 +261,7 @@ interface ReleaseRow extends QueryResultRow {
   revision_digest: string;
   channel: AgentReleaseRecord['channel'];
   audience: AgentReleaseRecord['audience'];
-  release_notes: import('@keeco/contracts').AssetText;
+  release_notes: string;
   rollout_constraints: string[];
   release_digest: string;
   created_by: string;
@@ -332,6 +332,7 @@ const toRelease = (row: ReleaseRow): AgentReleaseRecord => ({
   channel: row.channel,
   audience: row.audience,
   releaseNotes: row.release_notes,
+  ...(row.i18n ? { i18n: row.i18n } : {}),
   rolloutConstraints: row.rollout_constraints,
   releaseDigest: row.release_digest,
   createdBy: row.created_by,
@@ -375,8 +376,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
       await client.query('BEGIN');
       await client.query(
         `INSERT INTO agents (id, tenant_id, name, bound_workflow_id, avatar_ref, a2a_disabled, version,
-           idempotency_key, create_fingerprint, created_by, updated_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+           idempotency_key, create_fingerprint, created_by, updated_by, created_at, updated_at, i18n)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)`,
         [
           agent.id,
           agent.tenantId,
@@ -390,7 +391,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
           agent.createdBy,
           agent.updatedBy,
           agent.createdAt,
-          agent.updatedAt
+          agent.updatedAt,
+          JSON.stringify(agent.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
         ]
       );
       await client.query(
@@ -482,13 +484,13 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
       ).rows[0];
       if (row) {
         const spec = migrateAssetDocument(row.spec);
-        if (JSON.stringify(spec) !== JSON.stringify(row.spec)) {
+        if (!isDeepStrictEqual(spec, row.spec)) {
           const digest =
             kind === 'agent'
               ? fingerprintSpec(spec as AgentSpec).digest
               : fingerprintWorkflowSpec(spec as WorkflowSpec).digest;
           await client.query(
-            'INSERT INTO asset_authoring_localization_backup(kind, id, original) VALUES ($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',
+            'INSERT INTO asset_authoring_i18n_backup(kind, id, original) VALUES ($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',
             [kind, row.id, JSON.stringify(row)]
           );
           await client.query(
@@ -1009,8 +1011,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   async insertRelease(release: AgentReleaseRecord): Promise<AgentReleaseRecord | null> {
     const result = await this.pool.query<ReleaseRow>(
       `INSERT INTO agent_releases (id, tenant_id, agent_id, revision_id, revision_digest,
-         channel, audience, release_notes, rollout_constraints, release_digest, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         channel, audience, release_notes, rollout_constraints, release_digest, created_by, created_at, i18n)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)
        ON CONFLICT (tenant_id, agent_id, revision_id, channel, audience) DO NOTHING
        RETURNING *`,
       [
@@ -1025,7 +1027,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         JSON.stringify(release.rolloutConstraints),
         release.releaseDigest,
         release.createdBy,
-        release.createdAt
+        release.createdAt,
+        JSON.stringify(release.i18n ?? null)
       ]
     );
     const row = result.rows[0];
@@ -1171,7 +1174,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   async saveAgent(agent: AgentRecord, expectedVersion: number): Promise<void> {
     const result = await this.pool.query(
       `UPDATE agents SET name = $1, bound_workflow_id = $2, avatar_ref = $3, a2a_disabled = $4,
-         version = $5, updated_by = $6, updated_at = $7
+         version = $5, updated_by = $6, updated_at = $7, i18n = $11::jsonb
        WHERE tenant_id = $8 AND id = $9 AND version = $10`,
       [
         JSON.stringify(agent.name),
@@ -1183,7 +1186,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         agent.updatedAt,
         agent.tenantId,
         agent.id,
-        expectedVersion
+        expectedVersion,
+        JSON.stringify(agent.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
       ]
     );
     if (result.rowCount === 0) {
@@ -1206,8 +1210,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
       await client.query('BEGIN');
       await client.query(
         `INSERT INTO workflows (id, tenant_id, name, description, tags, version,
-           idempotency_key, create_fingerprint, created_by, updated_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+           idempotency_key, create_fingerprint, created_by, updated_by, created_at, updated_at, i18n)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)`,
         [
           workflow.id,
           workflow.tenantId,
@@ -1220,7 +1224,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
           workflow.createdBy,
           workflow.updatedBy,
           workflow.createdAt,
-          workflow.updatedAt
+          workflow.updatedAt,
+          JSON.stringify(workflow.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
         ]
       );
       await client.query(
@@ -1303,7 +1308,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   async saveWorkflow(workflow: WorkflowRecord, expectedVersion: number): Promise<void> {
     const result = await this.pool.query(
       `UPDATE workflows SET name = $1, description = $2, tags = $3, version = $4,
-         updated_by = $5, updated_at = $6
+         updated_by = $5, updated_at = $6, i18n = $10::jsonb
        WHERE tenant_id = $7 AND id = $8 AND version = $9`,
       [
         JSON.stringify(workflow.name),
@@ -1314,7 +1319,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         workflow.updatedAt,
         workflow.tenantId,
         workflow.id,
-        expectedVersion
+        expectedVersion,
+        JSON.stringify(workflow.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
       ]
     );
     if (result.rowCount === 0) {
@@ -1678,8 +1684,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         `INSERT INTO workflow_production_releases
          (id, tenant_id, workflow_id, revision_id, revision_digest, channel, release_notes,
           rollout_constraints, environment_id, execution_mode, provider_id, external_route_ref,
-          release_digest, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+          release_digest, created_by, created_at, i18n)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)
        ON CONFLICT (tenant_id, workflow_id, revision_id, channel) DO NOTHING
        RETURNING *`,
         [
@@ -1697,7 +1703,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
           release.externalRouteRef,
           release.releaseDigest,
           release.createdBy,
-          release.createdAt
+          release.createdAt,
+          JSON.stringify(release.i18n ?? null)
         ]
       );
       const row = result.rows[0];
@@ -2543,97 +2550,6 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     );
   }
 
-  // P12c batch 6 (b-3a): runtime package drafts.
-  async getRuntimePackageDraft(
-    tenantId: string,
-    agentId: string
-  ): Promise<RuntimePackageDraftRecord | null> {
-    const result = await this.pool.query<RuntimePackageDraftRow>(
-      'SELECT * FROM agent_runtime_package_drafts WHERE tenant_id = $1 AND agent_id = $2',
-      [tenantId, agentId]
-    );
-    const row = result.rows[0];
-    return row ? toRuntimePackageDraft(row) : null;
-  }
-
-  async createRuntimePackageDraft(draft: RuntimePackageDraftRecord): Promise<void> {
-    try {
-      await this.pool.query(
-        `INSERT INTO agent_runtime_package_drafts (tenant_id, id, agent_id, package_key,
-           manifest, digest, version, created_by, updated_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11)`,
-        [
-          draft.tenantId,
-          draft.id,
-          draft.agentId,
-          draft.packageKey,
-          draft.manifest,
-          draft.digest,
-          draft.version,
-          draft.createdBy,
-          draft.updatedBy,
-          draft.createdAt,
-          draft.updatedAt
-        ]
-      );
-    } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        (error as { code?: string }).code === '23505'
-      ) {
-        // A concurrent writer created the row first: surface the legacy CAS
-        // conflict instead of a raw driver error.
-        throw new AgentPlatformError(
-          'agent_runtime_package_draft_version_conflict',
-          'Agent runtime package draft version conflicts with the current value.'
-        );
-      }
-      throw error;
-    }
-  }
-
-  async saveRuntimePackageDraft(
-    draft: RuntimePackageDraftRecord,
-    expectedVersion: number
-  ): Promise<void> {
-    const result = await this.pool.query(
-      `UPDATE agent_runtime_package_drafts SET manifest = $1::jsonb, digest = $2,
-         version = $3, updated_by = $4, updated_at = $5
-       WHERE tenant_id = $6 AND agent_id = $7 AND version = $8`,
-      [
-        draft.manifest,
-        draft.digest,
-        draft.version,
-        draft.updatedBy,
-        draft.updatedAt,
-        draft.tenantId,
-        draft.agentId,
-        expectedVersion
-      ]
-    );
-    if (result.rowCount === 0) {
-      throw new AgentPlatformError(
-        'agent_runtime_package_draft_version_conflict',
-        'Agent runtime package draft version conflicts with the current value.'
-      );
-    }
-  }
-
-  async getRuntimePackageDraftByDigest(
-    tenantId: string,
-    agentId: string,
-    digest: string
-  ): Promise<RuntimePackageDraftRecord | null> {
-    const result = await this.pool.query<RuntimePackageDraftRow>(
-      `SELECT * FROM agent_runtime_package_drafts
-       WHERE tenant_id = $1 AND agent_id = $2 AND digest = $3`,
-      [tenantId, agentId, digest]
-    );
-    const row = result.rows[0];
-    return row ? toRuntimePackageDraft(row) : null;
-  }
-
   // P12c batch 6 (b-4b): plugin resolution plane. Snapshot payloads round-trip
   // through the domain decode functions, which re-derive and re-check the
   // persisted digest on every read (legacy closed-decoder behavior).
@@ -3195,34 +3111,6 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   }
 }
 
-interface RuntimePackageDraftRow extends QueryResultRow {
-  tenant_id: string;
-  id: string;
-  agent_id: string;
-  package_key: string;
-  manifest: unknown;
-  digest: string;
-  version: string;
-  created_by: string;
-  updated_by: string;
-  created_at: Date;
-  updated_at: Date;
-}
-
-const toRuntimePackageDraft = (row: RuntimePackageDraftRow): RuntimePackageDraftRecord => ({
-  id: row.id,
-  tenantId: row.tenant_id,
-  agentId: row.agent_id,
-  packageKey: row.package_key,
-  manifest: typeof row.manifest === 'string' ? row.manifest : JSON.stringify(row.manifest ?? null),
-  digest: row.digest,
-  version: Number(row.version),
-  createdBy: row.created_by,
-  updatedBy: row.updated_by,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at
-});
-
 interface WorkflowRow extends QueryResultRow {
   id: string;
   tenant_id: string;
@@ -3279,6 +3167,7 @@ interface WorkflowRevisionRow extends QueryResultRow {
 }
 
 const toWorkflow = (row: WorkflowRow): WorkflowRecord => ({
+  ...assetLocalization({ name: row.name, description: row.description, i18n: row.i18n }),
   id: row.id,
   tenantId: row.tenant_id,
   name: assetLocalization({ name: row.name }).name,
@@ -3407,13 +3296,14 @@ interface WorkflowDecisionRow extends QueryResultRow {
 }
 
 interface WorkflowReleaseRow extends QueryResultRow {
+  i18n?: import('@keeco/contracts').AssetI18n;
   id: string;
   tenant_id: string;
   workflow_id: string;
   revision_id: string;
   revision_digest: string;
   channel: WorkflowProductionReleaseRecord['channel'];
-  release_notes: import('@keeco/contracts').AssetText;
+  release_notes: string;
   rollout_constraints: string[];
   environment_id: string;
   execution_mode: WorkflowProductionReleaseRecord['executionMode'];
@@ -3571,6 +3461,7 @@ const toWorkflowRelease = (row: WorkflowReleaseRow): WorkflowProductionReleaseRe
   revisionDigest: row.revision_digest,
   channel: row.channel,
   releaseNotes: row.release_notes,
+  ...(row.i18n ? { i18n: row.i18n } : {}),
   rolloutConstraints: row.rollout_constraints,
   environmentId: row.environment_id,
   executionMode: row.execution_mode,

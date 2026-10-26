@@ -228,11 +228,6 @@ export function CreateProjectDialog({
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
-        <p className="sess-muted">
-          {useImmediately
-            ? interfaceCopy('创建后将选中此项目，保留当前草稿与附件。')
-            : interfaceCopy('整理相关会话与资料，不需要先关联代码仓库。')}
-        </p>
         {error ? <p role="alert">{error}</p> : null}
       </div>
     </Modal>
@@ -242,7 +237,6 @@ export function CreateProjectDialog({
 export function ProjectPicker({
   projectId,
   disabled,
-  disabledReason,
   onSelect,
   label = interfaceCopy('选择项目'),
   triggerLabel,
@@ -250,7 +244,6 @@ export function ProjectPicker({
 }: {
   projectId: string | null;
   disabled?: boolean;
-  disabledReason?: string;
   onSelect: (project: ProjectView | null) => void;
   label?: string;
   triggerLabel?: string;
@@ -387,7 +380,6 @@ export function ProjectPicker({
           aria-label={label}
           aria-expanded={open}
           disabled={disabled}
-          title={disabledReason}
         >
           <Folder size={16} />
           <span>

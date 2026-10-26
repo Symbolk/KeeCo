@@ -31,7 +31,6 @@ function meetingPlugin(service: SkillService, definitions = meetingSkillDefiniti
     store,
     sessions: new InMemorySessionStore(),
     verifyAudio: async () => undefined,
-    generate: async () => '',
     skills: service,
     skillDefinitions: definitions
   });

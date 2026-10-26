@@ -53,7 +53,7 @@ it('requires Cursor native authentication before listing or replaying its existi
   const notifications = new Set<(method: string, params: Record<string, unknown>) => void>();
   const rpc = {
     notifications,
-    request: vi.fn(async (method: string) => {
+    request: vi.fn(async (method: string): Promise<Record<string, unknown>> => {
       if (method === 'initialize')
         return {
           protocolVersion: 1,

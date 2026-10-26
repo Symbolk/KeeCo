@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@keeco/contracts/sha256';
 import { z } from 'zod';
 
 /** Provider-neutral resource memory. References describe provenance, never grant access. */
@@ -28,6 +28,20 @@ export interface ResourceMemoryRequest {
 }
 
 export interface ResourceMemoryMaterials {
+  /** Selection evidence, not proof that a model used a material in its answer. */
+  readonly selection?: {
+    readonly policy: { readonly id: string; readonly version: string };
+    readonly inputDigest: string;
+    readonly sourceDigest: string;
+    readonly queryDigest: string;
+    readonly maxBytes: number | null;
+    readonly materials: readonly {
+      readonly key: string;
+      readonly revision: string;
+      readonly digest: string;
+      readonly disposition: 'selected' | 'budget' | 'policy';
+    }[];
+  };
   readonly format: 'keeco.resource-memory.v1';
   /** This is resource-scoped memory, not independently owned account data. */
   readonly scope: {
@@ -46,6 +60,12 @@ export interface ResourceMemoryProvider {
   /** Authorize an already-recorded conversation fact against current resource/audience
    * permissions. Updates do not rewrite chat history or make it active memory.
    * Providers without this port retain exact-source authorization. */
+  /** Current viewer reading an existing call, including archived sessions.
+   * No run identity or delegated execution rights may be borrowed. */
+  authorizeInspection?(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials
+  ): Promise<boolean>;
   authorizeHistory?(
     request: ResourceMemoryRequest,
     recorded: ResourceMemoryMaterials | null
@@ -53,10 +73,27 @@ export interface ResourceMemoryProvider {
 }
 
 export function memoryMaterialDigest(text: string): string {
-  return `sha256:${createHash('sha256').update(text).digest('hex')}`;
+  return `sha256:${sha256Hex(text)}`;
 }
 
 const materialsSchema = z.strictObject({
+  selection: z
+    .strictObject({
+      policy: z.strictObject({ id: z.string().min(1), version: z.string().min(1) }),
+      inputDigest: z.string().min(1),
+      sourceDigest: z.string().min(1),
+      queryDigest: z.string().min(1),
+      maxBytes: z.number().int().nonnegative().nullable(),
+      materials: z.array(
+        z.strictObject({
+          key: z.string().min(1),
+          revision: z.string().min(1),
+          digest: z.string().min(1),
+          disposition: z.enum(['selected', 'budget', 'policy'])
+        })
+      )
+    })
+    .optional(),
   format: z.literal('keeco.resource-memory.v1'),
   scope: z.strictObject({
     kind: z.literal('resource'),
@@ -95,5 +132,6 @@ export function parseResourceMemoryMaterials(value: unknown): ResourceMemoryMate
       throw new Error('memory_material_integrity_invalid');
     sources.add(key);
   }
-  return result;
+  const { selection, ...base } = result;
+  return { ...base, ...(selection ? { selection } : {}) };
 }

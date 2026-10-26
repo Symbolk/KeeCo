@@ -1,31 +1,7 @@
 import type { PoolClient } from 'pg';
-import type {
-  AgentDraftRecord,
-  AgentRecord,
-  AgentRevisionRecord,
-  DraftEditorDocumentRecord,
-  RuntimePackageDraftRecord,
-  WorkflowDraftRecord,
-  WorkflowEditorDocumentRecord,
-  WorkflowRecord,
-  WorkflowRevisionRecord
-} from './types.js';
-import type {
-  AdmissionDecisionRecord,
-  AgentCandidateRecord,
-  AgentInstallationRecord,
-  AgentReleaseRecord,
-  AgentReleaseRevocationRecord
-} from './lifecycle.js';
-import type {
-  WorkflowAdmissionDecisionRecord,
-  WorkflowAuthoringSnapshotRecord,
-  WorkflowCandidateRecord,
-  WorkflowProductionReleaseRecord,
-  WorkflowReleaseRevocationRecord,
-  WorkflowRuntimeRevisionRecord,
-  WorkflowValidationEvidenceRecord
-} from './workflow-lifecycle.js';
+import type { AdmissionCommit } from './admission-commit.js';
+import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
+import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type {
   AdvanceConstructionCommand,
   ArtifactRevision,
@@ -42,20 +18,43 @@ import type {
   SourceKind,
   SourceSnapshot
 } from './construction.js';
-import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
-import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
+import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
+import type {
+  AdmissionDecisionRecord,
+  AgentCandidateRecord,
+  AgentInstallationRecord,
+  AgentReleaseRecord,
+  AgentReleaseRevocationRecord
+} from './lifecycle.js';
+import type { NativeBuildCommand, NativeBuildResult } from './native-build.js';
+import type { NativeConstructionCommand, NativeConstructionResult } from './native-construction.js';
 import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
   PluginResolutionRecord,
   WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
-import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
+import type {
+  AgentDraftRecord,
+  AgentRecord,
+  AgentRevisionRecord,
+  DraftEditorDocumentRecord,
+  WorkflowDraftRecord,
+  WorkflowEditorDocumentRecord,
+  WorkflowRecord,
+  WorkflowRevisionRecord
+} from './types.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
-import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
-import type { AdmissionCommit } from './admission-commit.js';
-import type { NativeBuildCommand, NativeBuildResult } from './native-build.js';
-import type { NativeConstructionCommand, NativeConstructionResult } from './native-construction.js';
+import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
+import type {
+  WorkflowAdmissionDecisionRecord,
+  WorkflowAuthoringSnapshotRecord,
+  WorkflowCandidateRecord,
+  WorkflowProductionReleaseRecord,
+  WorkflowReleaseRevocationRecord,
+  WorkflowRuntimeRevisionRecord,
+  WorkflowValidationEvidenceRecord
+} from './workflow-lifecycle.js';
 
 /**
  * Agent platform persistence port (P12a). Implementations must enforce the
@@ -378,22 +377,6 @@ export interface AgentPlatformStore {
     runId: string
   ): Promise<ArtifactRevision | null>;
   insertCandidateArtifactBinding(binding: CandidateArtifactBinding): Promise<void>;
-
-  // P12c batch 6 (b-3a): runtime package drafts — one mutable manifest draft
-  // per agent. saveRuntimePackageDraft is a CAS update (expectedVersion must
-  // match, stale writers get agent_runtime_package_draft_version_conflict);
-  // create throws the same conflict when the row appears concurrently.
-  getRuntimePackageDraft(
-    tenantId: string,
-    agentId: string
-  ): Promise<RuntimePackageDraftRecord | null>;
-  createRuntimePackageDraft(draft: RuntimePackageDraftRecord): Promise<void>;
-  saveRuntimePackageDraft(draft: RuntimePackageDraftRecord, expectedVersion: number): Promise<void>;
-  getRuntimePackageDraftByDigest(
-    tenantId: string,
-    agentId: string,
-    digest: string
-  ): Promise<RuntimePackageDraftRecord | null>;
 
   // P12c batch 6 (b-4b): plugin resolution plane. Definitions are tenant-free
   // immutable content addressed by revision digest; provider revisions are

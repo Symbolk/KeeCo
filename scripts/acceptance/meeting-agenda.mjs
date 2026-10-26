@@ -295,10 +295,8 @@ try {
   report.checks.push(
     'Plugin-owned source and invitation forms persist real API data; unknown time is not fabricated'
   );
-  assert.equal(
-    await page.getByRole('tab', { name: '日程', exact: true }).getAttribute('aria-selected'),
-    'true'
-  );
+  await page.getByRole('button', { name: '项目概览', exact: true }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: '日程', exact: true }).count(), 0);
   await page.getByRole('button', { name: '会议会话', exact: true }).click();
   await page.waitForFunction(() => Boolean(window.__agendaSession));
   const sessionId = await page.evaluate(() => window.__agendaSession);

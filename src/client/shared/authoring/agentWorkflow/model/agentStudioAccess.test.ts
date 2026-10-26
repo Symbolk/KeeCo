@@ -12,7 +12,7 @@ describe('agentStudioAccess', () => {
   });
 
   it('外部来源进入对应 Import Studio', () => {
-    expect(importStudioForAgent('oci')).toBe('oci');
+    expect(importStudioForAgent('oci')).toBeUndefined();
     expect(importStudioForAgent('git')).toBe('git');
     expect(importStudioForAgent('source')).toBe('source');
     expect(importStudioForAgent('native')).toBeUndefined();

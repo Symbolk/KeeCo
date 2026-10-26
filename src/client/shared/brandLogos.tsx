@@ -7,6 +7,7 @@ import googleMeetLogoUrl from './assets/logos/communications/google-meet.svg';
 import microsoftTeamsLogoUrl from './assets/logos/communications/microsoft-teams.svg';
 import slackLogoUrl from './assets/logos/communications/slack.svg';
 import telegramLogoUrl from './assets/logos/communications/telegram.svg';
+import tencentMeetingLogoUrl from './assets/logos/communications/tencent-meeting.png';
 import wechatLogoUrl from './assets/logos/communications/wechat.svg';
 import wecomLogoUrl from './assets/logos/communications/wecom.svg';
 import zoomLogoUrl from './assets/logos/communications/zoom.svg';
@@ -88,6 +89,15 @@ const lobeIconSource = 'https://unpkg.com/@lobehub/icons-static-svg@1.91.0/icons
 const iconifySource = 'https://api.iconify.design/';
 
 export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
+  'tencent-meeting': {
+    key: 'tencent-meeting',
+    category: 'communication',
+    name: '腾讯会议',
+    src: tencentMeetingLogoUrl,
+    sourceUrl: 'https://cdn.meeting.tencent.com/assets/next-website/logo128.png',
+    aliases: ['tencent-meeting', 'tencent meeting', 'wemeet', '腾讯会议'],
+    tone: '#0086ff'
+  },
   wecom: {
     key: 'wecom',
     category: 'communication',

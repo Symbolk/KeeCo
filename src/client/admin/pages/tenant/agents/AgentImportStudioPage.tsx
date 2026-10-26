@@ -9,11 +9,10 @@ import { ProPageContainer } from '@keeco/components/advanced';
 import { buildAgentKey } from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
 import { agentLibraryPath } from './agentRoutes';
 import { createInitialAgentSpec } from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
-import OciStudioPage from './OciStudioPage';
 import './agentImportStudio.css';
 import { useAdminRouteQuery } from '../../../routing';
 
-type ImportStudioKind = 'git' | 'oci' | 'source';
+type ImportStudioKind = 'git' | 'source';
 
 interface ImportStudioValues {
   name: string;
@@ -146,7 +145,6 @@ function GitImportStudioPage() {
 }
 
 export default function AgentImportStudioPage({ kind }: { kind: ImportStudioKind }) {
-  if (kind === 'oci') return <OciStudioPage />;
   if (kind === 'source') return <SourceImportUnavailable />;
   return <GitImportStudioPage />;
 }
@@ -159,7 +157,7 @@ function SourceImportUnavailable() {
       <ContentState
         layout="fill"
         title="源代码包导入尚未开放"
-        description="可从空白配置开始，或使用 Git 仓库、OCI 镜像导入。"
+        description="可从空白配置开始，或使用 Git 仓库导入。"
         actions={
           <Button type="text" onClick={() => navigate(agentLibraryPath(tenantId))}>
             返回智能体管理

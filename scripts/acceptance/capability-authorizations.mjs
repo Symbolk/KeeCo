@@ -1,7 +1,7 @@
 // UI inspection only: real current API, independent TEST schema, no model calls.
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { loadConfig, configSchema } from '@keeco/config';
@@ -9,6 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { builtinModules } from '@keeco/plugins/builtin';
+import { dropTestSchema } from '../../tests/helpers/bounded-test-database.ts';
 const test = await loadConfig('.local/test-database.yaml');
 if (!test.database) throw Error('Independent TEST database required');
 const daily = existsSync('config/local.yaml') ? await loadConfig('config/local.yaml') : null;
@@ -23,7 +24,9 @@ if (
   throw Error('TEST database must differ from daily database');
 const schema = `capability_ui_${randomBytes(8).toString('hex')}`;
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-capability-ui-'));
-const database = { ...test.database, schema };
+const connection = new URL(test.database.connectionString);
+connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+const database = { ...test.database, schema, connectionString: connection.href };
 const pool = createPool(database, () => {});
 let api;
 let cleaned = false;
@@ -33,9 +36,12 @@ const close = async () => {
   try {
     await api?.app.close();
   } finally {
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await pool.end();
-    rmSync(directory, { recursive: true, force: true });
+    try {
+      await dropTestSchema(pool, schema);
+    } finally {
+      await pool.end();
+      rmSync(directory, { recursive: true, force: true });
+    }
   }
   console.log('cleanup: schema=true attachments=true temporary-cookie-only=true');
 };
@@ -47,7 +53,7 @@ try {
     configSchema.parse({
       database,
       server: { host: '127.0.0.1', port: 4336 },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+      dev: { ui: { upstream: process.env.APPLICATION_UI_ORIGIN ?? 'http://127.0.0.1:5173' } },
       artifacts: { directory },
       browserUse: { launchRoot: resolve(directory, 'browser'), headless: true },
       identity: { cookieName: `test_${schema}` },
@@ -61,6 +67,43 @@ try {
     payload: { email: 'capability-ui@example.test', password: 'Capability-ui-isolated-123' }
   });
   if (response.statusCode !== 201) throw Error(`Register failed: ${response.statusCode}`);
+  const registrationCookies = response.headers['set-cookie'];
+  const accountCookie = (
+    Array.isArray(registrationCookies) ? registrationCookies : [registrationCookies]
+  )
+    .filter(Boolean)
+    .map((value) => value.split(';')[0])
+    .join('; ');
+  const accountView = await api.app.inject({
+    url: '/api/v1/me',
+    headers: { cookie: accountCookie }
+  });
+  if (
+    accountView.statusCode !== 200 ||
+    !['externalAgents', 'lanSessions', 'localPerformance', 'whiteboards'].every((feature) =>
+      accountView.json().unavailableFeatures?.includes(feature)
+    )
+  )
+    throw Error('Online account view must declare unavailable local host facilities');
+  const accountRoutes = [];
+  for (const [url, expected] of [
+    ['/api/v1/personal-todos', 200],
+    ['/api/v1/running-agents', 200],
+    ['/api/v1/meeting-research', 200],
+    ['/api/v1/session-aliases/assistant/missing-test-reference', 404]
+  ]) {
+    const anonymous = await api.app.inject({ url });
+    const authenticated = await api.app.inject({ url, headers: { cookie: accountCookie } });
+    if (anonymous.statusCode !== 401 || authenticated.statusCode !== expected)
+      throw Error(
+        `Account route ${url}: anonymous=${anonymous.statusCode}, authenticated=${authenticated.statusCode}`
+      );
+    accountRoutes.push({
+      path: url,
+      anonymous: anonymous.statusCode,
+      authenticated: authenticated.statusCode
+    });
+  }
   if (process.argv.includes('--enterprise')) {
     const account = (
       await pool.query(
@@ -189,10 +232,34 @@ try {
     await api.app.listen({ host: '127.0.0.1', port: 4336 });
     if (process.argv.includes('--verify-ui')) {
       const { verifyCapabilityAuthorizationUI } = await import('./capability-authorization-ui.mjs');
-      await verifyCapabilityAuthorizationUI('http://127.0.0.1:4336');
+      const result = await verifyCapabilityAuthorizationUI('http://127.0.0.1:4336');
       await close();
+      const evidence = resolve('.local/upgrade-pg-authorizations');
+      mkdirSync(evidence, { recursive: true });
+      for (const [source, target] of [
+        ['plugins-app-authorization.png', 'authorization-desktop.png'],
+        ['plugins-app-detail.png', 'authorization-detail.png'],
+        ['plugins-app-authorization-narrow.png', 'authorization-narrow.png']
+      ])
+        copyFileSync(resolve('.local', source), resolve(evidence, target));
+      writeFileSync(
+        resolve(evidence, 'report.json'),
+        JSON.stringify(
+          {
+            ...result,
+            passed: true,
+            cleaned,
+            backend: 'isolated-postgresql',
+            actualModelConversation: false,
+            accountRoutes,
+            unavailableHostFeatures: accountView.json().unavailableFeatures
+          },
+          null,
+          2
+        ) + '\n'
+      );
     } else {
-      console.log('Isolated UI: http://127.0.0.1:4336/settings?section=authorizations');
+      console.log('Isolated UI: http://127.0.0.1:4336/authorizations');
       console.log('Synthetic login: capability-ui@example.test / Capability-ui-isolated-123');
     }
   }

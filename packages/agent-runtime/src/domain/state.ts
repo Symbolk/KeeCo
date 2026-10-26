@@ -137,6 +137,7 @@ export interface RunRecord {
     updatedBy: string;
   } | null;
   input: {
+    materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
     context?: RunContextReference;
     sessionContext?: import('../context.js').RunSessionContext;
     approvalMode?: ToolApprovalMode;

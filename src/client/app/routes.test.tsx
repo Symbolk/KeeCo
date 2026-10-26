@@ -1,4 +1,4 @@
-import { matchRoutes } from 'react-router-dom';
+import { matchRoutes, type RouteObject } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import {
   marketAgentEditorPath,
@@ -7,6 +7,7 @@ import {
 } from './pages/marketRoutes';
 import { buildRouterRoutes, router } from './routes';
 import { managementWindowRoutes } from './workspace/managementWindowRoutes';
+import { SettingsCenter } from './settings/SettingsCenter';
 import { resolveManagementRoute } from '../shared/menu/resolve';
 
 describe('application routes', () => {
@@ -36,16 +37,18 @@ describe('application routes', () => {
       expect(resolveManagementRoute(path)?.pageId).toBe('overview');
     }
   );
-  it('opens marketplace exploration without redirecting away from its selected view', () => {
+  it('redirects the retired store overview to the plugin settings category', () => {
     const root = matchRoutes(router.routes, '/market?view=explore')?.at(-1)?.route.element as {
       type?: unknown;
-      props?: { to?: string };
+      props?: { to?: string; replace?: boolean };
     };
-    const catalog = matchRoutes(router.routes, '/market/plugins')?.at(-1)?.route.element as {
-      type?: unknown;
+    expect(root.props).toMatchObject({ to: '/market/plugins', replace: true });
+  });
+  it('redirects the retired GenUI catalog to settings', () => {
+    const element = matchRoutes(router.routes, '/market/genui')?.at(-1)?.route.element as {
+      props: { to: string; replace: boolean };
     };
-    expect(root.type).toBe(catalog.type);
-    expect(root.props?.to).toBeUndefined();
+    expect(element.props).toMatchObject({ to: '/settings', replace: true });
   });
   function matchedSurfaces(path: string) {
     return (
@@ -142,10 +145,6 @@ describe('application routes', () => {
   // 迁移期展示模式（2026-09-30 设计方案 §8.3）：classic 保留旧管理站整页
   // 外壳；desktop 宿主把 /center、/tenant、/profile 挂进桌面窗口路由表。
   it.each([
-    ['/profile', 'profile'],
-    ['/profile/token', 'profile'],
-    ['/profile/model-access', 'profile'],
-    ['/profile/api-keys', 'profile'],
     ['/tenant', 'management'],
     ['/center', 'management']
   ])('classic mode renders %s outside the user-home layout', (path, expectedSurface) => {
@@ -157,6 +156,18 @@ describe('application routes', () => {
 
     expect(surfaces).toContain(expectedSurface);
     expect(surfaces).not.toContain('app');
+  });
+
+  it.each([true, false])('keeps account settings in the app navigation in host mode %s', (mode) => {
+    for (const path of [
+      '/profile',
+      '/profile/model-access',
+      '/profile/api-keys',
+      '/profile/connections'
+    ]) {
+      const matches = matchRoutes(buildRouterRoutes(mode), path);
+      expect(matches?.some((match) => match.route.handle?.surface === 'app')).toBe(true);
+    }
   });
 
   it('desktop host keeps the legacy management surface out of the top-level table', () => {
@@ -192,14 +203,43 @@ describe('application routes', () => {
 
     expect(windowRoutes).toBeDefined();
     const windowPaths = new Set(windowRoutes?.map((route) => route.path));
-    for (const path of ['/applications', '/center', '/tenant', '/profile', '/forbidden']) {
+    for (const path of ['/applications', '/center', '/tenant', '/forbidden']) {
       expect(windowPaths.has(path), path).toBe(true);
     }
-    expect(windowRoutes?.find((route) => route.path === '/applications')?.element?.props).toMatchObject({
+    expect(
+      windowRoutes?.find((route) => route.path === '/applications')?.element?.props
+    ).toMatchObject({
       to: '/',
       replace: true
     });
   });
+
+  it.each([true, false])(
+    'shares one settings layout across every category (desktop=%s)',
+    (desktop) => {
+      const host = buildRouterRoutes(desktop)[0].children?.find(
+        (route) => (route.handle as { surface?: string } | undefined)?.surface === 'app'
+      );
+      const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
+      const layoutFor = (path: string) =>
+        matchRoutes(routes, path)?.find(
+          ({ route }) => (route.element as { type?: unknown })?.type === SettingsCenter
+        )?.route.element;
+      const layout = layoutFor('/settings');
+      expect(layout).toBeTruthy();
+      for (const path of [
+        '/memory/personal',
+        '/knowledge',
+        '/market/plugins',
+        '/notifications',
+        '/authorizations',
+        '/profile',
+        '/profile/model-access'
+      ]) {
+        expect(layoutFor(path), path).toBe(layout);
+      }
+    }
+  );
 
   it('leaves /docs to the independently served documentation site', () => {
     expect(matchRoutes(router.routes, '/docs')).toBeNull();

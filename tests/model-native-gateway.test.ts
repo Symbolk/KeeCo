@@ -83,7 +83,7 @@ async function fixture(
   const model = await service.createModel(actor, {
     providerId: provider.id,
     modelId: 'model',
-    name: { zh: 'Model' },
+    name: 'Model',
     upstreamModelId: 'upstream',
     protocol
   });

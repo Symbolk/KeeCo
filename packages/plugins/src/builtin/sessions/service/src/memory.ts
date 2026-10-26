@@ -4,7 +4,7 @@ import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.j
 import type { MembershipChangeAudit } from './ports.js';
 import { newEntityId } from '@keeco/ids';
 import { assertCurrentAliasKind } from './historical-context.js';
-import type { SessionItemView } from '@keeco/contracts';
+import { sessionImportOriginSchema, type SessionItemView } from '@keeco/contracts';
 import { SessionError, sameForkOrigin, effectiveRole, roleAllows } from './domain.js';
 import type {
   PrincipalType,
@@ -451,6 +451,8 @@ export class InMemorySessionStore
   }
 
   async createSession(input: CreateSessionInput): Promise<SessionRecord> {
+    const imported=input.importOrigin?sessionImportOriginSchema.parse(input.importOrigin):null;
+    if(imported && (imported.sourceSessionId===input.sessionId || input.ownerType!=='human')) throw new Error('session_import_identity_conflict');
     for (const alias of input.aliases ?? []) assertCurrentAliasKind(alias.sourceKind);
     return this.core.lock(input.sessionId, async () => {
       const existing = this.core.sessions.get(input.sessionId);
@@ -458,10 +460,12 @@ export class InMemorySessionStore
         if (existing.tenantId !== input.tenantId) {
           throw new SessionError('session_not_found', 'session id owned by another tenant');
         }
+        if(imported && (existing.ownerId!==input.ownerId || existing.lifecycle==='tombstoned' || JSON.stringify(existing.importOrigin)!==JSON.stringify(imported))) throw new Error('session_import_identity_conflict');
         return existing;
       }
       const record: SessionRecord = {
         id: input.sessionId,
+      importOrigin: imported,
         tenantId: input.tenantId,
         workspaceId: input.workspaceId,
         ownerType: input.ownerType,
@@ -625,11 +629,13 @@ export class InMemorySessionStore
     scope: SessionScope,
     principalId: string,
     options?: {
+      runningOnly?: boolean;
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];
     }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }> {
+    if (options?.runningOnly) throw new Error('Running session lookup requires the run ledger');
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     const subjects = options?.subjects ?? [{ tenantId: scope.tenantId, userId: principalId }];
     const principalIds = new Set(
@@ -1289,6 +1295,7 @@ export class InMemorySessionStore
       if (patch.completion !== undefined) record.completion = structuredClone(patch.completion);
       if (patch.status !== undefined) record.status = patch.status;
       if (patch.attention !== undefined) record.attention = structuredClone(patch.attention);
+      if (patch.authorization !== undefined) record.authorization = structuredClone(patch.authorization);
       if (patch.nextWake !== undefined) record.nextWake = patch.nextWake;
       record.updatedAt = patch.now;
       for (const event of [...(patch.event ? [patch.event] : []), ...(patch.events ?? [])]) {

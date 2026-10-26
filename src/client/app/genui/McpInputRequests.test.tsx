@@ -2,6 +2,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import McpInputRequests from './McpInputRequests';
 const mocks = vi.hoisted(() => ({
+  features: [] as string[],
+  queryOptions: vi.fn(),
   command: vi.fn().mockResolvedValue({}),
   refetch: vi.fn().mockResolvedValue({}),
   snapshot: {
@@ -31,12 +33,19 @@ const mocks = vi.hoisted(() => ({
   }
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ ...mocks.snapshot, refetch: mocks.refetch })
+  useQuery: (options: unknown) => {
+    mocks.queryOptions(options);
+    return { ...mocks.snapshot, refetch: mocks.refetch };
+  }
 }));
-vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: { accountId: 'account' } }) }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { accountId: 'account', unavailableFeatures: mocks.features } })
+}));
 vi.mock('@keeco/shared/api', () => ({ apiCommand: mocks.command, apiGet: vi.fn() }));
 afterEach(() => {
   cleanup();
+  mocks.features = [];
+  mocks.queryOptions.mockClear();
   mocks.command.mockClear();
   mocks.refetch.mockClear();
   mocks.snapshot.error = null;
@@ -72,4 +81,11 @@ it('keeps a child run request in its parent conversation', () => {
   render(<McpInputRequests runId="parent-run" sessionId="current-session" />);
   expect(screen.getByText('Current request')).toBeTruthy();
   expect(screen.queryByText('Other conversation')).toBeNull();
+});
+
+it('does not poll an input owner absent from this trusted host', () => {
+  mocks.features = ['mcpInputs'];
+  const { container } = render(<McpInputRequests runId="run-current" />);
+  expect(container.textContent).toBe('');
+  expect(mocks.queryOptions).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
 });

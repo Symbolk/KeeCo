@@ -876,6 +876,7 @@ export function createPersonalCreatorServices(options: {
             const draft = await agents.getDraft(actor.tenantId, agent.id);
             return {
               id: agent.id,
+              i18n: agent.i18n,
               name: agent.name,
               expectedDraftVersion: draft.version,
               spec: draft.spec
@@ -901,6 +902,7 @@ export function createPersonalCreatorServices(options: {
         skills: await Promise.all(
           inventory.map(async (skill) => ({
             id: skill.id,
+            i18n: skill.i18n,
             name: skill.name,
             description: skill.description,
             revisionId: skill.latestRevisionId,

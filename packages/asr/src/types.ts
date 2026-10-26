@@ -200,7 +200,7 @@ export interface AsrEvent {
  * ended/error or close).
  */
 export interface AsrStreamClient {
-  sendAudio(pcm: Buffer): Promise<void>;
+  sendAudio(pcm: Uint8Array): Promise<void>;
   finish(): Promise<void>;
   events(): AsyncIterable<AsrEvent>;
   close(): Promise<void>;

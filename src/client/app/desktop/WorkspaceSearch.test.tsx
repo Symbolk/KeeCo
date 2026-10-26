@@ -72,7 +72,12 @@ it.each(['application', 'web'] as const)(
 it('shows recent conversations with project context and opens the keyboard selection', async () => {
   const { close } = show();
   await results().findByRole('option', { name: /发布计划/ });
-  expect(api.query.mock.calls[0]?.[1]).toEqual({ query: '', category: 'sessions', offset: 0, language: 'zh' });
+  expect(api.query.mock.calls[0]?.[1]).toEqual({
+    query: '',
+    category: 'sessions',
+    offset: 0,
+    language: 'zh'
+  });
   expect(results().getAllByText('产品发布')).toHaveLength(2);
   fireEvent.keyDown(input(), { key: 'ArrowDown' });
   expect(
@@ -146,4 +151,22 @@ it('switches search scope through category tabs and respects the search length l
   fireEvent.click(screen.getByRole('tab', { name: '知识库' }));
   await waitFor(() => expect(api.query.mock.calls.at(-1)?.[1].category).toBe('knowledge'));
   expect(document.activeElement).toBe(input());
+});
+it('searches inline while keeping the empty home navigation and respecting the guard', async () => {
+  const guard = vi.fn(() => false);
+  show({
+    inline: true,
+    initialCategory: 'sessions',
+    emptyContent: <p>首页项目</p>,
+    beforeNavigate: guard
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('首页项目')).toBeTruthy();
+  expect(api.query).not.toHaveBeenCalled();
+  fireEvent.change(input(), { target: { value: '发布' } });
+  fireEvent.click(await screen.findByRole('option', { name: /发布计划/ }));
+  expect(guard).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText('当前路径').textContent).toBe('/');
+  fireEvent.change(input(), { target: { value: '' } });
+  expect(screen.getByText('首页项目')).toBeTruthy();
 });

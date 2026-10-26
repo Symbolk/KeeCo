@@ -45,13 +45,17 @@ const RESULT_SCHEMA = { type: 'string' as const };
 
 /** Scripted ledger: every created run is 'running'. */
 class ScriptedLedger implements SessionExecutionPort {
+  companionPolicy?: { accountId: string; revision: number };
   created: string[] = [];
   /** Cancellations are recorded so an abandon can prove it never asked to
    *  stop a local run (a pending remote row has none to stop). */
   canceled: string[] = [];
 
   async preflight() {
-    return { ok: true as const };
+    return {
+      ok: true as const,
+      ...(this.companionPolicy ? { companionPolicy: this.companionPolicy } : {})
+    };
   }
   async submitRun(input: { idempotencyKey: string; kind: string }) {
     if (input.kind === 'steer') {
@@ -156,6 +160,23 @@ const delegate = (
   });
 
 describe('W5-N2 session delegation remote routing', () => {
+  it('retains the companion policy on local children and refuses remote dispatch before creating an order', async () => {
+    const h = harness({ remote: true });
+    const { sessionId, parentRunId } = await startSession(h);
+    h.ledger.companionPolicy = { accountId: 'account-fixture', revision: 4 };
+    const remote = await delegate(h, sessionId, parentRunId, {
+      targetScope: 'device:fixture',
+      targetDeadlineMs: 1_800_000_000_000
+    });
+    expect(remote).toMatchObject({ outcome: 'refused', code: 'permission_denied' });
+    expect(h.remote!.calls).toEqual([]);
+    expect(await h.store.getDelegation(scope, sessionId, 'd-remote')).toBeNull();
+    const local = await delegate(h, sessionId, parentRunId);
+    expect(local.outcome).toBe('created');
+    expect((await h.store.getDelegation(scope, sessionId, 'd-remote'))?.authorityCeiling).toMatchObject({
+      companionPolicy: h.ledger.companionPolicy
+    });
+  });
   it('keeps the local child-run path untouched when no target is declared', async () => {
     const h = harness({ remote: true });
     const { sessionId, parentRunId } = await startSession(h);

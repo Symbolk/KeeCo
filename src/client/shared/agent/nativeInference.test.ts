@@ -384,7 +384,7 @@ describe('parseNativeInferenceResponse', () => {
         parseNativeInferenceResponse(protocol, sseResponse([event]), request)
       ).rejects.toMatchObject({
         status: 502,
-        message: 'capacity unavailable',
+        originalMessage: 'capacity unavailable',
         body,
         gatewayCode: 'E200006',
         requestId: 'request-123'
@@ -542,7 +542,7 @@ describe('invokeNativeInference', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({
       status: 502,
-      message: 'native upstream failed',
+      originalMessage: 'native upstream failed',
       body: { error: { message: 'native upstream failed' } },
       gatewayCode: 'E200006',
       requestId: 'failed-request'

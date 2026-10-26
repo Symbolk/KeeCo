@@ -1,8 +1,11 @@
 ---
 name: authoring-requirements
-description: KeeCo 会话共创的需求协作指导，在相应阶段由创建与优化插件加载。
+description: 明确创建目标、输入输出、使用边界与验收标准。
 metadata:
-  version: '1.0.0'
+  version: 1.0.0
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建需求分析","description":"明确创建目标、输入输出、使用边界与验收标准。","tags.0":"能力创建"},"en":{"name":"Authoring
+    requirements","description":"Define creation goals, inputs, outputs, usage
+    boundaries and acceptance criteria.","tags.0":"Capability authoring"}}}'
 ---
 
 复用用户在当前会话已给出的目标、输入输出、边界与成功标准。只询问会实质改变产物、验收、费用或授权的信息，每轮优先一个关键问题。低影响缺项采用说明过的合理假设；信息充分就直接生成草稿，不做固定问卷。

@@ -1,4 +1,4 @@
-import type { AssetText } from '@keeco/contracts';
+import type { AssetText, AssetI18n } from '@keeco/contracts';
 /**
  * Trusted-bundle authorized model catalog + default-model + readiness entries
  * (phase 5d enterprise, 2026-10-23).
@@ -74,7 +74,19 @@ interface DefaultModelView {
   defaultModelId: string;
   effectiveModelId: string | null;
   displayName: AssetText | null;
+  i18n?: AssetI18n | undefined;
   available: boolean;
+}
+
+/** Match the HTTP JSON projection without carrying optional undefined values into the native ABI. */
+export function nativeDefaultModelView(view: DefaultModelView): DefaultModelView {
+  return {
+    defaultModelId: view.defaultModelId,
+    effectiveModelId: view.effectiveModelId,
+    displayName: view.displayName,
+    ...(view.i18n === undefined ? {} : { i18n: view.i18n }),
+    available: view.available
+  };
 }
 
 /** Narrowing guard for the typed refusal crossing a facts computation. */
@@ -299,7 +311,7 @@ export function buildTrustedModelEntries(
               chat.stores.catalog
             )
           : await chat.stores.catalogService.defaultPreferenceView(owner.actor);
-      return view;
+      return nativeDefaultModelView(view);
     } catch (error) {
       return refusalOf(error);
     }
@@ -342,7 +354,7 @@ export function buildTrustedModelEntries(
               chat.stores.catalog
             )
           : await chat.stores.catalogService.defaultPreferenceView(owner.actor);
-      return view;
+      return nativeDefaultModelView(view);
     } catch (error) {
       return refusalOf(error);
     }

@@ -61,6 +61,9 @@ export function useUnifiedMeeting(
     }
   }, [speechKey]);
   const [busy, setBusy] = useState(false);
+  const [researchBusy, setResearchBusy] = useState(false);
+  const [researchError, setResearchError] = useState('');
+  const researchPending = useRef(false);
   const [starting, setStarting] = useState(false);
   const [recording, setRecording] = useState(false);
   const [systemAudioAvailable, setSystemAudioAvailable] = useState(false);
@@ -156,14 +159,14 @@ export function useUnifiedMeeting(
   const ref = useRef(record);
   ref.current = record;
   const model = useRef<string | undefined>(undefined);
-  const [analysisModelName, setAnalysisModelName] = useState('');
-  const setAnalysisModel = useCallback((id: string | undefined, name: string) => {
+  const setAnalysisModel = useCallback((id: string | undefined) => {
     model.current = id;
-    setAnalysisModelName(id ? name : '');
   }, []);
   const capture = useRef<MeetingTranscriptionController | undefined>(undefined);
+  const activeCaptureId = useRef<string | undefined>(undefined);
   const pending = useRef<MeetingSource[]>([]);
   const pendingFinish = useRef<{
+    captureId?: string;
     status: 'paused' | 'ended' | 'interrupted';
     durationMs: number;
     interruption?: MeetingCaptureIssue;
@@ -273,11 +276,35 @@ export function useUnifiedMeeting(
       throw cause;
     }
   }
+  async function setResearch(enabled: boolean) {
+    if (!current() || researchPending.current || !ref.current) return;
+    researchPending.current = true;
+    setResearchBusy(true);
+    try {
+      await command({
+        action: 'research',
+        enabled,
+        ...(model.current ? { modelId: model.current } : {})
+      });
+      if (current()) setResearchError('');
+    } catch (cause) {
+      if (current())
+        setResearchError(cause instanceof Error ? cause.message : '知伴跟进设置未保存，请重试。');
+    } finally {
+      if (current()) {
+        researchPending.current = false;
+        setResearchBusy(false);
+      }
+    }
+  }
   const actions = useRef({ analyze, flush });
   actions.current = { analyze, flush };
   useEffect(() => {
     epoch.current = operation;
     setRecord(null);
+    researchPending.current = false;
+    setResearchBusy(false);
+    setResearchError('');
     setStartError('');
     ref.current = null;
     try {
@@ -295,6 +322,7 @@ export function useUnifiedMeeting(
     working.current = false;
     live.current = false;
     capture.current = undefined;
+    activeCaptureId.current = undefined;
     chain.current = Promise.resolve();
     setBusy(false);
     setStarting(false);
@@ -372,6 +400,7 @@ export function useUnifiedMeeting(
       if (
         value &&
         value.analysis === 'idle' &&
+        !value.task &&
         model.current &&
         (value.processedThrough < value.sources.length ||
           (value.status === 'ended' && !value.finalized))
@@ -443,6 +472,7 @@ export function useUnifiedMeeting(
     setInterim('');
     const durationMs = Math.round(offset.current + result.elapsedMs);
     const state = {
+      captureId: activeCaptureId.current,
       status,
       durationMs,
       ...(result.interruption && ref.current?.captureId
@@ -490,6 +520,10 @@ export function useUnifiedMeeting(
   async function start(options?: { beforeCapture?: () => Promise<void> }) {
     if (!current() || !accountId || !sessionId || working.current || live.current || pendingAudio)
       return;
+    if (pendingFinish.current) {
+      setError('上一段录音尚未保存完成，请先重试保存。');
+      return;
+    }
     working.current = true;
     setBusy(true);
     setStarting(true);
@@ -537,6 +571,7 @@ export function useUnifiedMeeting(
       const value = await command({ action: 'start' });
       if (!current()) return;
       ownedCapture = value.captureId;
+      activeCaptureId.current = value.captureId;
       binding.assertActive();
       offset.current = value.durationMs;
       if (!value.captureId) throw new Error('会议服务未返回录音标识，请更新服务后重试。');
@@ -620,6 +655,7 @@ export function useUnifiedMeeting(
       )
         await command({
           action: 'state',
+          captureId: ownedCapture,
           status: 'interrupted',
           durationMs: ref.current.durationMs
         }).catch(() => undefined);
@@ -639,13 +675,21 @@ export function useUnifiedMeeting(
     setBusy(true);
     if (live.current && capture.current) await finish(await capture.current.stop(), status);
     else {
+      let release: (() => void) | undefined;
       try {
+        release = await lockMeetingAudio(audioScope);
         await flush();
-        await command({ action: 'state', status, durationMs: ref.current?.durationMs ?? 0 });
+        await command({
+          action: 'state',
+          captureId: ref.current?.captureId,
+          status,
+          durationMs: ref.current?.durationMs ?? 0
+        });
         await analyze();
       } catch (cause) {
         if (current()) setError(cause instanceof Error ? cause.message : '保存失败');
       } finally {
+        release?.();
         if (current()) {
           working.current = false;
           setBusy(false);
@@ -664,6 +708,9 @@ export function useUnifiedMeeting(
   };
   return {
     record,
+    researchBusy,
+    researchError,
+    setResearch,
     open,
     setOpen,
     speechModels,
@@ -683,6 +730,8 @@ export function useUnifiedMeeting(
     elapsed,
     error,
     pendingAudio,
+    pendingState: !!pendingFinish.current,
+    pendingTranscript: pending.current.length > 0,
     audioPending,
     audioError,
     blocked:
@@ -694,14 +743,15 @@ export function useUnifiedMeeting(
       !!pendingFinish.current ||
       pending.current.length > 0,
     model,
-    analysisModelName,
     setAnalysisModel,
     start,
     stop,
     analyze,
     flush,
     retry: async () => {
-      if (!current()) return;
+      if (!current() || working.current) return;
+      working.current = true;
+      setBusy(true);
       try {
         await drainAudio(!live.current);
         await flush();
@@ -715,6 +765,11 @@ export function useUnifiedMeeting(
         if (current()) setError('');
       } catch (cause) {
         if (current()) setError(String(cause));
+      } finally {
+        if (current()) {
+          working.current = false;
+          setBusy(false);
+        }
       }
     }
   };

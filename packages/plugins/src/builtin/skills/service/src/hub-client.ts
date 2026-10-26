@@ -1,4 +1,7 @@
-import { assetLocalization, documentAssetLocalization } from '@keeco/contracts';
+import { documentAssetLocalization, mergeAssetLocalization } from '@keeco/contracts';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { z } from 'zod';
+import { type HubTarget } from './hub-converter.js';
 import { isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
@@ -300,6 +303,67 @@ export class SkillHubClient {
     return [...this.sources.values()];
   }
 
+  /** Personal publishing calls are one-shot, uncached, and never follow redirects. */
+  async publishRequest(
+    sourceKey: string,
+    token: string,
+    path:
+      '/api/skills/token/identity' | '/api/skills/publish' | `/api/skills/packages?id=${string}`,
+    body?: unknown
+  ): Promise<unknown> {
+    const source = this.source(sourceKey);
+    if (!source.publishOrigin)
+      throw new SkillHubError(
+        'hub_source_not_configured',
+        'The publishing platform is not configured.'
+      );
+    if (!token || /[\r\n]/.test(token) || token.length > 4096)
+      throw new SkillHubError('hub_invalid_request', 'Invalid community token.');
+    const response = await this.rawFetch(new URL(path, source.publishOrigin).toString(), {
+      method: body === undefined ? 'GET' : 'POST',
+      redirect: 'error',
+      signal: this.timeoutSignal(source),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        accept: 'application/json',
+        'content-type': 'application/json'
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel();
+      throw new SkillHubError(
+        response.status === 401 ? 'hub_unauthorized' : 'hub_forbidden',
+        'The community token is invalid or cannot publish.'
+      );
+    }
+    if (response.status === 409) {
+      await response.body?.cancel();
+      throw new SkillHubError(
+        'hub_source_conflict',
+        'This version or publication key already exists.'
+      );
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new SkillHubError(
+        'hub_http_error',
+        `Community publication failed (${response.status}).`,
+        { status: response.status }
+      );
+    }
+    try {
+      return JSON.parse(
+        new TextDecoder().decode(
+          await this.readBody(response, this.limits.jsonMaxBytes, 'hub_payload_too_large')
+        )
+      );
+    } catch (error) {
+      if (error instanceof SkillHubError) throw error;
+      throw new SkillHubError('hub_protocol_error', 'Invalid community publication response.');
+    }
+  }
+
   source(sourceKey: string): HubSourceConfig {
     const source = this.sources.get(sourceKey);
     if (!source)
@@ -313,6 +377,95 @@ export class SkillHubClient {
   // -------------------------------------------------------------------------
   // Search
   // -------------------------------------------------------------------------
+
+  async searchMcp(
+    sourceKey: string,
+    query: HubSearchQuery & { target: HubTarget },
+    signal?: AbortSignal
+  ): Promise<HubSearchPage> {
+    const source = this.source(sourceKey);
+    const endpoint = new URL('/api/skills/mcp', source.origin);
+    const client = new Client({ name: 'keeco-skill-hub', version: '1.0.0' });
+    const transport = new StreamableHTTPClientTransport(endpoint, {
+      fetch: async (url, init) => {
+        if (String(url) !== endpoint.toString())
+          throw new SkillHubError('hub_redirect_refused', 'MCP endpoint changed.');
+        const response = await this.rawFetch(endpoint.toString(), {
+          ...init,
+          redirect: 'error',
+          signal: AbortSignal.any([this.timeoutSignal(source), ...(signal ? [signal] : [])])
+        });
+        if (response.ok && response.headers.get('content-type')?.includes('json')) {
+          const bytes = await this.readBody(
+            response,
+            this.limits.jsonMaxBytes,
+            'hub_payload_too_large'
+          );
+          return new Response(new Uint8Array(bytes), {
+            status: response.status,
+            headers: response.headers
+          });
+        }
+        // This source contract uses bounded JSON responses, never an unbounded event stream.
+        if (response.ok && response.status !== 202 && response.status !== 204) {
+          await response.body?.cancel();
+          throw new SkillHubError('hub_protocol_error', 'Skill Hub MCP requires JSON responses.');
+        }
+        return response;
+      }
+    });
+    try {
+      await client.connect(transport);
+      const inventory = await client.listTools();
+      const tool = inventory.tools.find((item) => item.name === 'search_skills');
+      if (
+        !tool?.inputSchema.properties?.['operatingSystem'] ||
+        !tool.inputSchema.properties['clientType']
+      )
+        throw new SkillHubError(
+          'hub_protocol_error',
+          'Skill Hub search does not declare platform parameters.'
+        );
+      const result = await client.callTool(
+        {
+          name: 'search_skills',
+          arguments: {
+            query: query.queryInfo ?? '',
+            page: query.page ?? 1,
+            rows: query.rows ?? 12,
+            ...query.target,
+            excludeAssetIds: query.excludeAssetIds ?? []
+          }
+        },
+        { ...(signal ? { signal } : {}), timeout: source.timeoutMs ?? 15000 }
+      );
+      if (result.isError)
+        throw new SkillHubError('hub_business_error', 'Skill Hub MCP search failed.');
+      const blocks = z
+        .array(z.object({ type: z.string(), text: z.string().optional() }))
+        .parse(result.content ?? []);
+      const payload =
+        result.structuredContent ??
+        JSON.parse(blocks.find((block) => block.type === 'text')?.text ?? 'null');
+      const parsed = hubSearchPageBoWire.parse(this.unwrapBo(payload));
+      if (!parsed.rows)
+        throw new SkillHubError(
+          'hub_protocol_error',
+          'Skill Hub MCP search returned no result page.'
+        );
+      return {
+        sourceKey,
+        page: query.page ?? 1,
+        rows: query.rows ?? 12,
+        total: toNumber(parsed.total) ?? 0,
+        items: parsed.rows.map((row) => this.toSummaryItem(row)),
+        stale: false,
+        fetchedAt: this.now().toISOString()
+      };
+    } finally {
+      await client.close();
+    }
+  }
 
   async search(sourceKey: string, query: HubSearchQuery): Promise<HubSearchPage> {
     const source = this.source(sourceKey);
@@ -335,6 +488,8 @@ export class SkillHubClient {
       page,
       rows,
       bo: {
+        ...query.target,
+        ...(query.excludeAssetIds?.length ? { excludeAssetIds: query.excludeAssetIds } : {}),
         ...(query.queryInfo ? { queryInfo: query.queryInfo.slice(0, 128) } : {}),
         ...(query.publishSource ? { publishSource: query.publishSource } : {}),
         ...(query.assetIds?.length ? { assetIds: query.assetIds } : {}),
@@ -372,30 +527,58 @@ export class SkillHubClient {
 
   private toSummaryItem(row: HubSearchRowWire): HubAssetSummaryItem {
     const remoteAssetId = row.assetId ?? row.id ?? '';
+    const display = mergeAssetLocalization(
+      {
+        name: row.assetName ?? row.name ?? remoteAssetId,
+        description: row.assetDescription ?? row.description ?? '',
+        i18n: row.i18n ?? {
+          defaultLocale: 'zh-CN',
+          translations: {
+            'zh-CN': {
+              name: row.assetName ?? row.name ?? remoteAssetId,
+              description: row.assetDescription ?? row.description ?? ''
+            }
+          }
+        }
+      },
+      row
+    );
     return {
       remoteAssetId,
+      compatibility: row.compatibility,
+      key: row.key,
       publishSource: asPublishSource(row.publishSource),
-      name: assetLocalization({
-        ...row,
-        name: row.assetName ?? row.name ?? remoteAssetId,
-        nameZh: row.assetName,
-        nameEn: row.assetNameEn
-      }).name!,
-
-      description: { zh: row.assetDescription ?? row.description ?? '' },
+      ...display,
+      name: display.name ?? remoteAssetId,
+      description: display.description ?? '',
       helpUrl: row.helpUrl,
       contactName: row.contactName,
       version: row.version,
       lastModifiedAt: parseHubBeijingTime(row.lastModifiedTime),
       subscribeTimes: toNumber(row.subscribeTimes) ?? 0,
       tags: (row.tags ?? [])
-        .filter((tag) => typeof tag.tagName === 'string' || typeof tag.tagEnName === 'string')
-        .map((tag) => ({
-          label: {
-            ...(tag.tagName ? { zh: tag.tagName } : {}),
-            ...(tag.tagEnName ? { en: tag.tagEnName } : {})
-          }
-        }))
+        .filter(
+          (tag) =>
+            typeof tag.label === 'string' ||
+            typeof tag.tagName === 'string' ||
+            typeof tag.tagEnName === 'string'
+        )
+        .map(
+          (tag) =>
+            mergeAssetLocalization(
+              {
+                label: tag.tagName ?? tag.tagEnName ?? '',
+                i18n: tag.i18n ?? {
+                  defaultLocale: 'zh-CN',
+                  translations: {
+                    ...(tag.tagName ? { 'zh-CN': { label: tag.tagName } } : {}),
+                    ...(tag.tagEnName ? { en: { label: tag.tagEnName } } : {})
+                  }
+                }
+              },
+              tag
+            ) as HubAssetSummaryItem['tags'][number]
+        )
     };
   }
 
@@ -414,18 +597,19 @@ export class SkillHubClient {
         `/api/capabilities/detail?id=${encodeURIComponent(remoteAssetId)}`
       );
       const parsed = hubDetailWire.parse(payload);
+      const display = mergeAssetLocalization(
+        documentAssetLocalization(parsed.catalogMetadata),
+        parsed
+      );
       const result: HubAssetDetail = {
         sourceKey,
         remoteAssetId,
-        ...documentAssetLocalization(parsed.catalogMetadata),
-        ...assetLocalization(parsed),
+        ...display,
         key: parsed.key,
-        name: assetLocalization(parsed).name ??
-          assetLocalization({ name: parsed.name }).name ?? { zh: remoteAssetId },
-        description:
-          assetLocalization(parsed).description ??
-          assetLocalization({ description: parsed.description }).description ??
-          {},
+        ownerId: parsed.ownerId ?? undefined,
+        compatibility: parsed.compatibility,
+        name: display.name ?? remoteAssetId,
+        description: display.description ?? '',
         publishSource: asPublishSource(parsed.publishSource),
         latestVersion: parsed.latestVersion ?? undefined,
         author: parsed.author ?? undefined,
@@ -438,7 +622,8 @@ export class SkillHubClient {
           .filter((version) => typeof version.version === 'string' && version.version !== '')
           .map((version) => ({
             version: version.version!,
-            changelog: version.changelog == null ? undefined : { zh: version.changelog },
+            changelog: version.changelog ?? undefined,
+            ...(version.i18n ? { i18n: version.i18n } : {}),
             publishedAt: parseHubBeijingTime(version.publishedAt),
             packageAvailable: version.packageAvailable !== false
           })),
@@ -478,6 +663,7 @@ export class SkillHubClient {
         publishSource: asPublishSource(parsed.source),
         entryPath: parsed.entryPath ?? 'SKILL.md',
         metadata: parsed.metadata,
+        compatibility: parsed.compatibility,
         originUrl: sanitizeHubUrl(parsed.originUrl),
         files: (parsed.files ?? []).map((file) => ({
           path: file.path ?? '',

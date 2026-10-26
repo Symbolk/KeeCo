@@ -1,0 +1,68 @@
+[
+  {
+    "id": "v01",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 17.44.19.mov",
+    "duration": 439.86,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 17.44.19.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T09:44:19.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:07:19.86, start: 0.000000, bitrate: 2643 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 2639 kb/s, 29.44 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T09:44:19.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v02",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 21.40.01.mov",
+    "duration": 1104.85,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 21.40.01.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T13:40:01.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:18:24.85, start: 0.000000, bitrate: 2611 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 2608 kb/s, 25.27 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T13:40:01.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v03",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 22.43.01.mov",
+    "duration": 2689.34,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 22.43.01.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T14:43:01.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:44:49.34, start: 0.000000, bitrate: 2331 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 2328 kb/s, 25.20 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T14:43:01.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v04",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 23.28.44.mov",
+    "duration": 1096.1,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-11 23.28.44.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T15:28:45.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:18:16.10, start: 0.000000, bitrate: 2930 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 2927 kb/s, 26.23 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T15:28:45.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v05",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.06.22.mov",
+    "duration": 15.59,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.06.22.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T17:07:10.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:00:15.59, start: 0.000000, bitrate: 4391 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x2160, 4367 kb/s, 19.34 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T17:07:10.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v06",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.07.44.mov",
+    "duration": 45.07,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.07.44.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T17:07:44.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:00:45.07, start: 0.000000, bitrate: 2964 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x2160, 2959 kb/s, 29.18 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T17:07:44.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v07",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.09.24.mov",
+    "duration": 810.19,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.09.24.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T17:09:24.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:13:30.19, start: 0.000000, bitrate: 4067 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x2160, 4064 kb/s, 29.35 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T17:09:24.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v08",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.23.00.mov",
+    "duration": 7674.98,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 01.23.00.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T19:31:41.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 02:07:54.98, start: 0.000000, bitrate: 3152 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 3150 kb/s, 24.85 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T19:31:41.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v09",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 03.37.28.mov",
+    "duration": 181.66,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 03.37.28.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T19:37:28.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:03:01.66, start: 0.000000, bitrate: 3032 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 3029 kb/s, 29 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T19:37:28.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v10",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 03.47.32.mov",
+    "duration": 179.96,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 03.47.32.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T19:47:32.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 00:02:59.96, start: 0.000000, bitrate: 2919 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 2916 kb/s, 17.06 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T19:47:32.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  },
+  {
+    "id": "v11",
+    "file": "/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 03.58.52.mov",
+    "duration": 15855.25,
+    "metadata": "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/sucai/录屏2026-10-12 03.58.52.mov':\n  Metadata:\n    major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n    creation_time   : 2026-10-11T19:58:52.000000Z\n    com.apple.quicktime.author: ReplayKitRecording\n    com.apple.quicktime.full-frame-rate-playback-intent: 1\n  Duration: 04:24:15.25, start: 0.000000, bitrate: 603 kb/s\n  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x1804, 602 kb/s, 7.83 fps, 30 tbr, 600 tbn (default)\n      Metadata:\n        creation_time   : 2026-10-11T19:58:52.000000Z\n        handler_name    : Core Media Video\n        vendor_id       : [0][0][0][0]\n        encoder         : H.264\nAt least one output file must be specified\n"
+  }
+]

@@ -99,7 +99,7 @@ const runtimeModes = vi.hoisted(() => ({ current: undefined as unknown }));
 const modelCatalog = vi.hoisted(() => ({ current: [] as unknown[] }));
 /** Attachment endpoint handles for restore tests. */
 const attachmentsApi = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
-vi.mock('@keeco/shared/api/client', () => ({ apiGet: get, apiCommand: command }));
+vi.mock('@keeco/shared/api/client', async (original) => ({ ...(await original<typeof import('@keeco/shared/api/client')>()), apiGet: get, apiCommand: command }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'user' }, status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
@@ -179,12 +179,18 @@ vi.mock('@keeco/components/advanced', () => ({
     permission,
     taskMode,
     permissionPending,
+    inputDisabled,
+    features,
+    onAttachmentRemove,
     onPermissionChange,
     execution
   }: {
     permission?: string;
     taskMode?: import('../../components/advanced/TaskModeControl').TaskModeSelection;
     permissionPending?: boolean;
+    inputDisabled?: boolean;
+    features?: Partial<import('../../components/advanced/AgentInputComposer').AgentInputComposerFeatures>;
+    onAttachmentRemove?: (id: string) => void;
     onPermissionChange?: (mode: 'full_access') => void;
     execution?: { busy: boolean; stop?: { disabled?: boolean; onAction: () => void } };
     value: string;
@@ -260,8 +266,10 @@ vi.mock('@keeco/components/advanced', () => ({
       {inputContext}
       {attachedTop}
       {contextControls}
+      <output data-testid="composer-features">{JSON.stringify(features)}</output>
       <textarea
         aria-label="message"
+        disabled={inputDisabled}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onValueChange(e.target.value)}
@@ -341,7 +349,7 @@ vi.mock('@keeco/components/advanced', () => ({
         </>
       ) : null}
       {(attachments ?? []).map((item) => (
-        <span key={item.localId}>{`${item.name}:${item.state}`}</span>
+        <span key={item.localId}>{`${item.name}:${item.state}`}<button onClick={() => onAttachmentRemove?.(item.localId)}>移除附件 {item.name}</button></span>
       ))}
     </>
   )
@@ -511,6 +519,7 @@ it('sends an external provider separately from published agent IDs and keeps una
 function renderWithProps(
   session: UseSessionViewResult,
   props: {
+    freshStartKey?: string;
     renderSurface?: import('react').ComponentProps<typeof SessionComposerAdapter>['renderSurface'];
     attachedTop?: import('react').ReactNode;
     projectContext?: {
@@ -540,6 +549,7 @@ function renderWithProps(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
           <SessionComposerAdapter
+            freshStartKey={props.freshStartKey}
             renderSurface={props.renderSurface}
             attachedTop={props.attachedTop}
             locked={props.locked}
@@ -564,6 +574,7 @@ function renderWithProps(
           <ConfigProvider theme={{ token: { motion: false } }}>
             <MemoryRouter>
               <SessionComposerAdapter
+                freshStartKey={next.freshStartKey}
                 renderSurface={next.renderSurface}
                 attachedTop={next.attachedTop}
                 locked={next.locked}
@@ -1139,8 +1150,15 @@ describe('unified session composer', () => {
         {
           id: 'agent-creator',
           command: '/agent-creator',
-          name: { zh: '创建智能体', en: 'Agent Creator' },
-          description: { zh: '在会话内创建' }
+          name: '创建智能体',
+          description: '在会话内创建',
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: {
+              'zh-CN': { name: '创建智能体', description: '在会话内创建' },
+              en: { name: 'Agent Creator' }
+            }
+          }
         }
       ]
     });
@@ -2048,7 +2066,6 @@ it('shows pending target annotations as removable chips and rides them on a stee
     onAnnotationsSent
   });
   expect(screen.getByText(/提交：确认按钮（观察 rev 6）/)).toBeTruthy();
-  expect(screen.getByText('目标标注将随这次补充发送。')).toBeTruthy();
 
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '点这个按钮' } });
   fireEvent.click(screen.getByText('send'));
@@ -2082,8 +2099,8 @@ it('without a live run the send stays a plain advance: annotations wait, chips r
     onRemoveAnnotation,
     onAnnotationsSent
   });
-  expect(screen.getByText('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')).toBeTruthy();
 
+  expect(screen.getByText('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '移除目标标注' }));
   expect(onRemoveAnnotation).toHaveBeenCalledWith(0);
 
@@ -2621,4 +2638,87 @@ describe('phone placeholder (R22)', () => {
       expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('补充当前任务…')
     );
   });
+});
+
+
+it.each([false, true])('protects a fresh draft through asynchronous attachment restore (compact=%s)', async compact => {
+  viewport.compact = compact;
+  const attachment = { id: 'att_restore', name: 'previous.pdf', mediaType: 'application/pdf', sizeBytes: 12, status: 'ready' };
+  let finishRestore!: (value: typeof attachment) => void;
+  attachmentsApi.get.mockImplementation(() => new Promise(resolve => { finishRestore = resolve; }));
+  localStorage.setItem('keeco.session.attachments.user.new', JSON.stringify([
+    { fileId: attachment.id, name: attachment.name, mimeType: attachment.mediaType, sizeBytes: 12 }
+  ]));
+  const submit = okSubmit();
+  const view = renderWithProps(hookWith(submit), { freshStartKey: 'new-navigation' });
+  await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('att_restore'));
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  expect(input.disabled).toBe(true);
+  expect(JSON.parse(screen.getByTestId('composer-features').textContent!)).toMatchObject({ model: false, agents: false, files: false, permission: false });
+  expect(screen.queryByRole('listbox', { name: '技能' })).toBeNull();
+  fireEvent.click(screen.getByText('send'));
+  expect(submit).not.toHaveBeenCalled();
+  await act(async () => finishRestore(attachment));
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { value: '请帮我整理今天的工作安排' } });
+  view.rerenderWith({ freshStartKey: 'new-navigation' });
+  expect(input.value).toBe('请帮我整理今天的工作安排');
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '请帮我整理今天的工作安排', attachments: [] })));
+});
+
+
+it.each(['remove-pending', 'remove-failed', 'cancel-navigation'])('keeps fresh preparation recoverable: %s', async action => {
+  const attachment = { id: 'att_restore', name: 'previous.pdf', mediaType: 'application/pdf', sizeBytes: 12, status: 'ready' };
+  let finish!: (value: typeof attachment) => void;
+  let fail!: (error: Error) => void;
+  attachmentsApi.get.mockImplementation(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
+  localStorage.setItem('keeco.session.attachments.user.new', JSON.stringify([
+    { fileId: attachment.id, name: attachment.name, mimeType: attachment.mediaType, sizeBytes: 12 }
+  ]));
+  const view = renderWithProps(hookWith(okSubmit()), { freshStartKey: 'new-navigation' });
+  await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('att_restore'));
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  expect(input.disabled).toBe(true);
+  if (action === 'cancel-navigation') view.rerenderWith({});
+  else {
+    if (action === 'remove-failed') {
+      await act(async () => fail(new Error('restore_failed')));
+      await screen.findByText('previous.pdf:error');
+    }
+    const remove = screen.getByRole('button', { name: '移除附件 previous.pdf' }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(false);
+    fireEvent.click(remove);
+  }
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { value: '继续我自己的输入' } });
+  if (action !== 'remove-failed') await act(async () => finish(attachment));
+  expect(input.value).toBe('继续我自己的输入');
+  if (action !== 'cancel-navigation') expect(screen.queryByText('previous.pdf:ready')).toBeNull();
+});
+
+
+it('handles each new-conversation intent once and keeps ordinary restoration editable', async () => {
+  let finish!: (value: unknown) => void;
+  attachmentsApi.get.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  localStorage.setItem('keeco.session.attachments.user.new', JSON.stringify([{ fileId: 'pending', name: 'old.txt', mimeType: 'text/plain', sizeBytes: 3 }]));
+  const view = renderWithProps(hookWith(okSubmit()), {});
+  await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('pending'));
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  expect(input.disabled).toBe(false);
+  fireEvent.change(input, { target: { value: '原草稿保留' } });
+  await act(async () => finish({ id: 'pending', name: 'old.txt', mediaType: 'text/plain', sizeBytes: 3, status: 'ready' }));
+  expect(input.value).toBe('原草稿保留');
+  view.rerenderWith({ freshStartKey: 'first-navigation' });
+  await waitFor(() => expect(input.disabled).toBe(false));
+  expect(input.value).toBe('');
+  fireEvent.change(input, { target: { value: '第一条新草稿' } });
+  view.rerenderWith({ freshStartKey: 'first-navigation' });
+  expect(input.value).toBe('第一条新草稿');
+  view.rerenderWith({ freshStartKey: 'second-navigation' });
+  await waitFor(() => expect(input.disabled).toBe(false));
+  expect(input.value).toBe('');
+  fireEvent.change(input, { target: { value: '第二条新草稿' } });
+  view.rerenderWith({ freshStartKey: 'second-navigation' });
+  expect(input.value).toBe('第二条新草稿');
 });

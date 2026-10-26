@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
+import { RUNTIME_SESSION_SCHEMA } from './runtime-session-schema.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase, type SqliteStatement } from '@keeco/storage';
+import type { SqliteDriverPort, SqliteDriverStatement as SqliteStatement } from '@keeco/storage/driver';
+type SqliteDatabase = SqliteDriverPort;
 import {
   SessionPersistence,
   SessionAlreadyExistsError,
@@ -63,10 +64,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
   }
   async initialize(): Promise<void> {
     await this.database.coordinate('runtime-sessions:initialize', async () => {
-      const sql = await readFile(
-        new URL('../../../migrations-sqlite/0001_runtime_sessions.sql', import.meta.url),
-        'utf8'
-      );
+      const sql = RUNTIME_SESSION_SCHEMA;
       await this.database.migrate('runtime-sessions', 1, [{ sql, script: true }]);
       if (!initialized.has(this.database)) {
         // Only a new exclusive file owner can get here. A previous process can
@@ -227,7 +225,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
         const data = row?.['checkpoint_data'];
         if (
           !(data instanceof Uint8Array) ||
-          createHash('sha256').update(data).digest('hex') !== row?.['checkpoint_digest']
+          sha256BytesHex(data) !== row?.['checkpoint_digest']
         )
           return null;
         return { seq: Number(row['checkpoint_seq']), data };
@@ -238,7 +236,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
         await guarded([
           {
             sql: 'UPDATE runtime_sessions SET checkpoint_seq=?,checkpoint_data=?,checkpoint_digest=? WHERE id=? AND event_count>=? AND (checkpoint_seq IS NULL OR checkpoint_seq<=?) RETURNING id',
-            params: [seq, data, createHash('sha256').update(data).digest('hex'), id, seq, seq],
+            params: [seq, data, sha256BytesHex(data), id, seq, seq],
             expectRows: 1
           }
         ]);

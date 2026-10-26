@@ -1,0 +1,109 @@
+.memory-document {
+  --memory-accent: var(--tlaic-color-primary, #5e4bc8);
+  --memory-muted: var(--tlaic-color-text-secondary, #737981);
+}
+.memory-document .memory-heading {
+  flex-wrap: wrap;
+}
+.memory-document .memory-actions {
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.memory-document-body {
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.memory-document-body ul {
+  list-style: disc;
+  padding-left: 24px;
+}
+.memory-document-body ol {
+  list-style: decimal;
+  padding-left: 24px;
+}
+.memory-document-body blockquote {
+  margin-inline: 0;
+  padding-left: 16px;
+  border-left: 3px solid var(--tlaic-color-split);
+  color: var(--memory-muted);
+}
+.memory-document-body a {
+  color: var(--memory-accent);
+  text-decoration: underline;
+}
+.memory-document-body h1 {
+  font-size: 20px;
+}
+.memory-document-body h2 {
+  font-size: 17px;
+}
+.memory-document-body h3 {
+  font-size: 15px;
+  margin: 16px 0 8px;
+}
+.memory-document-body pre {
+  overflow: auto;
+  padding: 12px;
+  background: var(--sess-subtle, var(--tlaic-color-fill-tertiary));
+  border-radius: 8px;
+}
+.memory-document-body table {
+  display: block;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.memory-document-body td,
+.memory-document-body th {
+  padding: 6px 10px;
+  border: 1px solid var(--sess-border, var(--tlaic-color-split));
+}
+.memory-document-body img {
+  max-width: 100%;
+}
+.memory-document-body.is-preview {
+  max-height: 180px;
+  overflow: hidden;
+}
+.memory-document-enabled {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.memory-section {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--tlaic-color-split);
+}
+.memory-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0 6px;
+}
+.memory-heading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.memory-actions {
+  display: flex;
+  gap: 8px;
+}
+.memory-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 12px;
+}
+.memory-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.memory-muted {
+  color: var(--tlaic-color-text-secondary);
+  font-size: 12px;
+}

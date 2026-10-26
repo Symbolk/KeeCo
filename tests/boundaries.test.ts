@@ -36,6 +36,118 @@ async function rendered(root: string): Promise<string[]> {
   return result.violations.map((v) => `${v.file}:${v.line}: ${v.rule}: ${v.message}`);
 }
 
+describe('shared browser exports and host configuration', () => {
+  const browserManifest = (name: string, entry = './src/client/index.ts') =>
+    JSON.stringify({
+      name,
+      exports: { './client': { browser: entry, import: entry } }
+    });
+  it('checks explicit browser exports while leaving backend entry points closed', async () => {
+    const root = await fixture('browser-exports', {
+      'packages/plugin/package.json': browserManifest('@keeco/plugin'),
+      'packages/plugin/src/client/index.ts': "export { value } from './helper.js';",
+      'packages/plugin/src/client/helper.ts': "export const value = 'portable';",
+      'packages/plugin/src/index.ts': "import 'node:fs';",
+      'src/client/app/main.ts': "import '@keeco/plugin/client';"
+    });
+    expect(await rendered(root)).toEqual([]);
+    await writeFile(join(root, 'src/client/app/main.ts'), "import '@keeco/plugin';");
+    expect((await rendered(root)).join('\n')).toContain('client-browser');
+  });
+  it.each([
+    "import 'node:fs';",
+    "import 'electron';",
+    "import '@keeco/storage';",
+    'export const next = () => crypto.randomUUID();',
+    "import '../server.js';"
+  ])('checks the complete exported plugin closure: %s', async (source) => {
+    const root = await fixture('browser-closure', {
+      'packages/plugin/package.json': browserManifest('@keeco/plugin'),
+      'packages/plugin/src/client/index.ts': "export * from './helper.js';",
+      'packages/plugin/src/client/helper.ts': source,
+      'packages/plugin/src/server.ts': 'export {};',
+      'packages/storage/package.json': manifest('@keeco/storage')
+    });
+    expect((await rendered(root)).some((line) => /client-(browser|uuid)/.test(line))).toBe(true);
+  });
+  it('rejects browser exports outside their source ownership', async () => {
+    const root = await fixture('browser-escape', {
+      'packages/plugin/package.json': browserManifest(
+        '@keeco/plugin',
+        '../../apps/api/src/index.ts'
+      ),
+      'apps/api/src/index.ts': 'export {};'
+    });
+    expect((await rendered(root)).join('\n')).toContain('invalid browser source export');
+  });
+  it('recognizes UUID validation without exempting UUID generation', async () => {
+    const root = await fixture('uuid-validation', {
+      'src/client/shared/contract.ts':
+        "import {z as schema} from 'zod'; export const id = schema.uuidv7();",
+      'src/client/app/unsafe.ts': 'const z = crypto; export const id = z.randomUUID();'
+    });
+    const violations = await rendered(root);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain('unsafe.ts');
+  });
+  it.each(['process.env.HOME', "process['env']['PATH']", 'process.env.GIT_CONFIG_NOSYSTEM'])(
+    'allows static host process input: %s',
+    async (source) => {
+      expect(
+        await rendered(
+          await fixture('host-env', { 'packages/host/src/index.ts': `const x = ${source};` })
+        )
+      ).toEqual([]);
+    }
+  );
+  it.each([
+    'process.env.API_KEY',
+    "process['env']['HTTP_PROXY']",
+    'process.env[key]',
+    'const env = process.env',
+    'const {env} = process',
+    'process.env.HOME = "overridden"',
+    "import p from 'node:process'; p.env.SECRET",
+    "import {env} from 'node:process'",
+    'import.meta.env.MODE'
+  ])('rejects ambient business configuration and dynamic access: %s', async (source) => {
+    expect(
+      (
+        await rendered(await fixture('business-env', { 'packages/host/src/index.ts': source }))
+      ).join('\n')
+    ).toContain('yaml-config');
+  });
+  it('allows host protocol contracts but rejects business imports and relative escapes', async () => {
+    const root = await fixture('host-contracts', {
+      'packages/contracts/package.json': manifest('@keeco/contracts'),
+      'packages/contracts/src/index.ts': 'export {};',
+      'apps/api/src/host-key-provider.ts': "import '@keeco/contracts'; import 'node:net';"
+    });
+    expect(await rendered(root)).toEqual([]);
+    for (const source of [
+      "import '@keeco/storage';",
+      "import './business.js';",
+      "import 'electron';"
+    ]) {
+      await writeFile(join(root, 'apps/api/src/host-key-provider.ts'), source);
+      expect((await rendered(root)).join('\n')).toContain('host-key-provider');
+    }
+  });
+  it.each([
+    ['2.4.0', '@noble/hashes/sha2.js', true],
+    ['^2.4.0', '@noble/hashes/sha2.js', false],
+    ['2.4.0', '@noble/hashes/utils.js', false]
+  ])('pins the reviewed portable hash entry %s %s', async (version, spec, allowed) => {
+    const root = await fixture('contracts-hash', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', {
+        '@noble/hashes': String(version)
+      }),
+      'packages/contracts/src/hash.ts': `import '${spec}';`
+    });
+    expect((await rendered(root)).length === 0).toBe(allowed);
+  });
+});
+
 describe('boundary guard regressions', () => {
   it('keeps grouped development packages in the workspace dependency boundary', async () => {
     const root = await fixture('development-runtime', {

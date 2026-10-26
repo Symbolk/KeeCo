@@ -170,6 +170,29 @@ describe('AuthorityHandoffCoordinator', () => {
     expect((await coordinator.complete('ab')).phase).toBe('completed');
   });
 
+  it('recovers a committed seal whose proof write was interrupted', async () => {
+    const store = new SqliteHandoffStore(db);
+    const coordinator = new AuthorityHandoffCoordinator(store);
+    const proof = await drive(coordinator, 'proof-crash', 'crash-A', 'crash-B', 'crash-doc');
+    const record = (await store.read('proof-crash'))!;
+    await store.update(record.transferId, record.revision, (r) => ({
+      ...r,
+      sealed: { ...r.sealed!, proofDigest: '' }
+    }));
+    const recovered = await new AuthorityHandoffCoordinator(new SqliteHandoffStore(db)).proof(
+      record.transferId
+    );
+    expect(recovered).toEqual(proof);
+    expect((await store.read(record.transferId))?.sealed?.proofDigest).toBe(proof.digest);
+    await coordinator.activate(record.transferId, recovered);
+    await expect(
+      coordinator.activate(record.transferId, {
+        ...recovered,
+        source: { nodeId: 'forged', epoch: 0 }
+      })
+    ).rejects.toMatchObject({ code: 'sync_handoff_seal_unproven' });
+  });
+
   it('refuses an expired prepared target without self-unsealing, then prepares forward', async () => {
     const clock = new Clock();
     const store = new SqliteHandoffStore(db);
@@ -232,8 +255,12 @@ describe('AuthorityHandoffCoordinator', () => {
     const proofBc = await drive(coordinator, 'bc-chain', 'B5', 'C5', 's9');
     expect((await store.read('ab-chain'))?.supersededBy).toBe('bc-chain');
     // Replaying the old A → B proof must not re-activate B with a new epoch.
-    const replay = await coordinator.activate('ab-chain', proofBc);
-    expect(replay.activation?.epoch).toBe(1);
+    await expect(coordinator.activate('ab-chain', proofAb)).rejects.toMatchObject({
+      code: 'sync_handoff_epoch_stale'
+    });
+    await expect(coordinator.activate('ab-chain', proofBc)).rejects.toMatchObject({
+      code: 'sync_handoff_epoch_stale'
+    });
     expect((await store.read('ab-chain'))?.supersededBy).toBe('bc-chain');
   });
 

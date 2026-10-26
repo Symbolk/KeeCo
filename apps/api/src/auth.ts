@@ -41,6 +41,7 @@ export interface AuthRouteOptions {
   accounts?: AccountIdentityService;
   resolveSession?: SessionGuard['resolve'];
   publicLoginConfig?: (request: FastifyRequest) => Promise<PublicLoginConfig>;
+  unavailableFeatures?: () => readonly string[];
 }
 
 /**
@@ -500,7 +501,11 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     const accountId = principal.accountId;
     if (options.accounts && !accountId)
       return flatError(reply, 403, 'account_unavailable', 'Account identity is unavailable');
-    return { ...toMe(principal.user), ...(accountId ? { accountId } : {}) };
+    return {
+      ...toMe(principal.user),
+      ...(accountId ? { accountId } : {}),
+      ...(options.unavailableFeatures ? { unavailableFeatures: options.unavailableFeatures() } : {})
+    };
   };
   app.get('/api/center/v1/me', meHandler);
   app.get('/api/v1/me', meHandler);

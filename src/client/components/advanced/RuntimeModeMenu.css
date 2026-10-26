@@ -84,7 +84,7 @@
 
 .runtime-mode-option-top > svg {
   flex-shrink: 0;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 
 .runtime-mode-option:hover {
@@ -92,7 +92,7 @@
 }
 
 .runtime-mode-option:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: -2px;
 }
 

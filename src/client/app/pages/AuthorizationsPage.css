@@ -24,3 +24,17 @@
 .app-authorizations-page .cap-catalog-toolbar {
   margin-bottom: 16px;
 }
+
+.settings-layout-workspace .settings-layout-content .app-authorizations-page,
+.settings-layout-workspace
+  .settings-layout-content
+  .app-authorizations-page
+  .app-settings-page-body,
+.settings-layout-workspace
+  .settings-layout-content
+  .app-authorizations-page
+  .capability-permissions {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}

@@ -17,7 +17,7 @@
  * born without the web platform. Platform parity is proven in
  * tests/trusted-engine-vm.test.ts over exactly the consumed surface.
  */
-/// <reference path="./core-js-modules.d.ts" />
+
 export async function installRealmUrlStandard(): Promise<void> {
   await import('core-js/modules/web.url.js');
 }

@@ -129,11 +129,11 @@
 }
 .workspace-rail-more-menu a:hover,
 .workspace-rail-more-menu a[aria-current='page'] {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3edff);
 }
 .workspace-rail-more-menu a:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: -2px;
 }
 .workspace-rail :is(a, button):focus-visible,
@@ -416,8 +416,20 @@
 }
 .workspace-mobile-sheet-copy {
   display: grid;
+  flex: 1;
   gap: 2px;
   min-width: 0;
+}
+.workspace-mobile-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 16px;
+}
+.workspace-mobile-account-identity strong {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .workspace-mobile-sheet-copy strong {
   font-size: 14px;
@@ -451,7 +463,9 @@
   overflow-y: visible;
   padding-bottom: 0;
 }
-.workspace-mobile-sheet-body > .workspace-mobile-sheet-group:last-of-type .workspace-mobile-sheet-list {
+.workspace-mobile-sheet-body
+  > .workspace-mobile-sheet-group:last-of-type
+  .workspace-mobile-sheet-list {
   padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
 }
 .workspace-mobile-sheet-login {

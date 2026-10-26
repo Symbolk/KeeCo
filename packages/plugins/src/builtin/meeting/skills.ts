@@ -1,14 +1,19 @@
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { loadAuthoringSkill } from '@keeco/authoring-guidance';
-import { SkillError, upsertInstructionSkill, type SkillService } from '@keeco/skills';
+import {
+  SkillError,
+  instructionSkillDisplay,
+  upsertInstructionSkill,
+  type SkillService
+} from '@keeco/skills';
 import type { Context } from '@keeco/cordis';
 
 /** Retained publication identity so existing skills keep their IDs and immutable revisions. */
 export const MEETING_SKILL_ACTOR = 'system:meeting-skills';
 export interface MeetingSkillDefinition extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: import('@keeco/contracts').AssetText;
-  description: import('@keeco/contracts').AssetText;
+  name: string;
+  description: string;
   version: string;
   instruction: string;
 }
@@ -61,9 +66,13 @@ export const meetingSkillDefinitions: readonly MeetingSkillDefinition[] = defini
     );
     return {
       key: `builtin.meeting.${key}`,
-      ...assetLocalization({
-        name: { zh: name, en: english[key]![0] },
-        description: { zh: description, en: english[key]![1] }
+      ...instructionSkillDisplay({
+        name: [name, english[key]![0]],
+        description: [description, english[key]![1]],
+        tags: [
+          ['会议', 'Meetings'],
+          ['办公', 'Office']
+        ]
       }),
       version: skill.version,
       instruction: skill.instruction
@@ -107,11 +116,11 @@ export function provideMeetingSkills(
               name:
                 assetLocalization(definition).name ??
                 assetLocalization({ name: definition.name }).name ??
-                {},
+                '',
               description:
                 assetLocalization(definition).description ??
                 assetLocalization({ description: definition.description }).description ??
-                {},
+                '',
               instruction: definition.instruction
             });
           } catch (error) {

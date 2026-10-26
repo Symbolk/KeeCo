@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgendaEvent } from '@keeco/contracts';
 import type { UnifiedMeeting } from '@keeco/plugins/builtin/meeting/client';
 import { Button } from '@keeco/components/basic';
@@ -15,28 +15,57 @@ export interface AgendaHandoffProps {
 }
 
 /** A contribution inside the existing meeting controls. It never owns a second recorder. */
-export default function AgendaHandoff({ sessionId, meeting, assertActive }: AgendaHandoffProps) {
+export default function AgendaHandoff({
+  accountId,
+  sessionId,
+  meeting,
+  assertActive
+}: AgendaHandoffProps) {
   const [handoff, setHandoff] = useState<{ event: AgendaEvent; nativeLaunch: boolean }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [launchRequested, setLaunchRequested] = useState(false);
-  const active = useRef(true);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const scope = useMemo(() => ({}), [accountId, sessionId]);
+  const active = useRef<object | null>(scope);
+  active.current = scope;
+  const current = () => active.current === scope;
   const pending = useRef(false);
   useEffect(() => {
-    active.current = true;
-    void apiGet<{ event: AgendaEvent; nativeLaunch: boolean }>(
+    let stopped = false;
+    active.current = scope;
+    pending.current = false;
+    setHandoff(undefined);
+    setBusy(false);
+    setError('');
+    setLoadError('');
+    setLaunchRequested(false);
+    void apiGet<{ event: AgendaEvent | null; nativeLaunch: boolean }>(
       `/api/v1/meeting-agenda/sessions/${encodeURIComponent(sessionId)}`
     )
       .then((value) => {
-        if (active.current) setHandoff(value);
+        if (!stopped && current())
+          setHandoff(
+            value.event ? { event: value.event, nativeLaunch: value.nativeLaunch } : undefined
+          );
       })
-      .catch(() => {
-        /* Ordinary meetings have no agenda link. Keep their controls unchanged. */
+      .catch((cause) => {
+        if (!stopped && current())
+          setLoadError(cause instanceof Error ? cause.message : '日程关联读取失败');
       });
     return () => {
-      active.current = false;
+      stopped = true;
+      if (current()) active.current = null;
     };
-  }, [sessionId]);
+  }, [scope, attempt]);
+  if (loadError)
+    return (
+      <section className="meeting-agenda-handoff" role="alert">
+        <span>{loadError}</span>
+        <Button onClick={() => setAttempt((value) => value + 1)}>重试</Button>
+      </section>
+    );
   if (!handoff) return null;
   async function join() {
     if (!handoff || pending.current || meeting.recording || meeting.busy) return;
@@ -48,24 +77,25 @@ export default function AgendaHandoff({ sessionId, meeting, assertActive }: Agen
       meeting.setOpen(true);
       await meeting.start({
         beforeCapture: async () => {
-          if (!active.current) throw new Error('会议页面已关闭');
+          if (!current()) throw new Error('会议页面已关闭');
           assertActive();
           await apiCommand('/api/v1/meeting-agenda', {
             action: 'launch-meeting',
             eventId: handoff.event.id,
             sessionId
           });
-          if (!active.current) throw new Error('会议页面已关闭');
+          if (!current()) throw new Error('会议页面已关闭');
           assertActive();
           setLaunchRequested(true);
         }
       });
     } catch (cause) {
-      if (active.current)
-        setError(cause instanceof Error ? cause.message : '无法加入会议，请重试。');
+      if (current()) setError(cause instanceof Error ? cause.message : '无法加入会议，请重试。');
     } finally {
-      pending.current = false;
-      if (active.current) setBusy(false);
+      if (current()) {
+        pending.current = false;
+        setBusy(false);
+      }
     }
   }
   return (
@@ -88,7 +118,11 @@ export default function AgendaHandoff({ sessionId, meeting, assertActive }: Agen
       {handoff.event.joinUrl && handoff.nativeLaunch ? (
         <Button
           disabled={
-            busy || meeting.busy || meeting.recording || handoff.event.calendarMissing || handoff.event.status === 'cancelled'
+            busy ||
+            meeting.busy ||
+            meeting.recording ||
+            handoff.event.calendarMissing ||
+            handoff.event.status === 'cancelled'
           }
           onClick={() => void join()}
         >

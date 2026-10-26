@@ -4,12 +4,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { electronBinary } from '../lib/electron-binary.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-const require = createRequire(import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'keeco-bilingual-followup-'));
 const data = join(root, 'data');
 const evidence = resolve('.local/bilingual-followup/acceptance');
@@ -38,7 +37,7 @@ try {
   );
   const launch = () =>
     _electron.launch({
-      executablePath: require('electron'),
+      executablePath: electronBinary(),
       args: [
         resolve('apps/desktop'),
         `--user-data-dir=${join(root, 'browser')}`,
@@ -100,7 +99,11 @@ try {
       providerId: provider.id,
       modelId: 'bilingual-chat',
       upstreamModelId: 'bilingual-chat',
-      name: { zh: '双语默认模型', en: 'Bilingual default model' },
+      name: 'bilingual-chat',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-CN': { name: '双语默认模型' }, en: { name: 'Bilingual default model' } }
+      },
       protocol: 'openai.chat'
     })
   ).data;
@@ -109,17 +112,21 @@ try {
       providerId: provider.id,
       modelId: 'bilingual-speech',
       upstreamModelId: 'paraformer-realtime-v2',
-      name: { zh: '双语转写模型', en: 'Bilingual speech model' },
+      name: 'bilingual-speech',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-CN': { name: '双语转写模型' }, en: { name: 'Bilingual speech model' } }
+      },
       protocol: 'dashscope.asr.realtime'
     })
   ).data;
   const preference = await post('/api/self/v1/models/default', { defaultModelId: model.id });
-  assert.deepEqual(preference.displayName, { zh: '双语默认模型', en: 'Bilingual default model' });
+  assert.equal(preference.displayName, 'bilingual-chat');
+  assert.equal(preference.i18n.translations.en.name, 'Bilingual default model');
   const choices = await (await page.request.get(origin + '/api/self/v1/asr-models')).json();
-  assert.deepEqual(choices.models.find((item) => item.modelId === speech.id).name, {
-    zh: '双语转写模型',
-    en: 'Bilingual speech model'
-  });
+  const speechChoice = choices.models.find((item) => item.modelId === speech.id);
+  assert.equal(speechChoice.name, 'bilingual-speech');
+  assert.equal(speechChoice.i18n.translations.en.name, 'Bilingual speech model');
   report.checks.push(
     'Default and speech model APIs preserve both names; identifiers stay stable; no provider is invoked'
   );
@@ -129,8 +136,15 @@ try {
     headers: { origin, 'X-KeeCo-Client-App': 'app', 'X-KeeCo-Credential-Audience': 'management' },
     data: {
       key: 'acceptance.localized',
-      name: { zh: '双语目录验收', en: 'Bilingual catalog check' },
-      description: { zh: '核对双语内容', en: 'Verify bilingual content' },
+      name: 'catalog-check',
+      description: 'Standard catalog description',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: {
+          'zh-CN': { name: '双语目录验收', description: '核对双语内容' },
+          en: { name: 'Bilingual catalog check', description: 'Verify bilingual content' }
+        }
+      },
       instruction: 'Read and verify authorized files.'
     }
   });
@@ -164,20 +178,21 @@ try {
   );
   await page.goto(origin + '/market/skills');
   await page.getByText('Bilingual catalog check', { exact: true }).waitFor();
-  await page.getByText('Code development and verification', { exact: true }).waitFor();
+
   report.checks.push(
     'Two language choices; owned and newly created assets render in the selected language'
   );
   await page.goto(origin + `/market/skill?id=${skill.id}`);
   await page.getByRole('button', { name: 'Edit names and descriptions', exact: true }).click();
-  await page.getByLabel('Name · English', { exact: true }).fill('Updated bilingual skill');
+  await page.getByLabel('Display name · English', { exact: true }).fill('Updated bilingual skill');
   await page.getByRole('button', { name: 'OK', exact: true }).click();
   await page.getByText('Updated bilingual skill', { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'detail-en.png') });
   const after = await page.request.get(origin + `/api/v1/skill/detail?id=${skill.id}`);
   const saved = await after.json();
-  assert.equal(saved.name.zh, '双语目录验收');
-  assert.equal(saved.name.en, 'Updated bilingual skill');
+  assert.equal(saved.name, 'catalog-check');
+  assert.equal(saved.i18n.translations['zh-CN'].name, '双语目录验收');
+  assert.equal(saved.i18n.translations.en.name, 'Updated bilingual skill');
   for (const field of ['nameZh', 'nameEn', 'descriptionZh', 'descriptionEn', 'originalText'])
     assert.equal(Object.hasOwn(saved, field), false);
   assert.equal(saved.latestRevisionId, skill.latestRevisionId);

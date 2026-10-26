@@ -364,7 +364,7 @@ describe('V48 — 缺凭据（不使用 Worker 身份或 Echo 绕过）', () => 
       const failure = await failureOf(adapter.generate(generateRequest()));
       expect(failure).toBeInstanceOf(ProviderHttpError);
       const error = failure as ProviderHttpError;
-      expect(error.code).toBe('provider_http_error');
+      expect(error.code).toBe('provider_authentication_failed');
       expect(error.status).toBe(401);
       // Terminal: exactly one request, no credential-probing retries and no
       // silent Echo/worker-identity substitute that would fabricate a reply.
@@ -402,7 +402,7 @@ describe('V49 — provider 凭据轮换', () => {
       fixture.setApiKey('v49-new-key');
       const oldFailure = await failureOf(oldAdapter.generate(generateRequest()));
       expect(oldFailure).toBeInstanceOf(ProviderHttpError);
-      expect((oldFailure as ProviderHttpError).code).toBe('provider_http_error');
+      expect((oldFailure as ProviderHttpError).code).toBe('provider_authentication_failed');
       // 后续请求取合法新凭据: a fresh adapter built from the rotated
       // credential succeeds on the very next request.
       const newAdapter = adapterFor(fixture, 'v49-new-key');

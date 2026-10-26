@@ -1,3 +1,5 @@
+import { instructionSkillDisplay } from '@keeco/plugins/builtin/skills';
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type { SkillService, SkillRecord } from '@keeco/plugins/builtin/skills';
 import { upsertInstructionSkill } from './builtin-skill-upsert.js';
 
@@ -11,7 +13,7 @@ import { upsertInstructionSkill } from './builtin-skill-upsert.js';
  * revision owner as the office builtins.
  */
 
-export interface LibrarySkillDefinition {
+export interface LibrarySkillDefinition extends AssetLocalization {
   key: string;
   name: string;
   description: string;
@@ -23,9 +25,17 @@ export const LIBRARY_SKILL_ACTOR = 'system:skill-library';
 const library: readonly LibrarySkillDefinition[] = [
   {
     key: 'doc-coauthoring',
-    name: '文档共创工作流',
-    description:
-      '三阶段共创长文档：背景收集、分节打磨、读者测试，把作者脑子里的隐性上下文变成经得起外部阅读的文稿。',
+    ...instructionSkillDisplay({
+      name: ['文档共创', 'Document coauthoring'],
+      description: [
+        '收集背景、逐节起草并检查读者理解，完成方案、规格和报告。',
+        'Collect context, draft sections and check reader understanding for plans, specifications and reports.'
+      ],
+      tags: [
+        ['写作', 'Writing'],
+        ['办公', 'Office']
+      ]
+    }),
     instruction: `# 文档共创工作流
 
 引导用户共创一份长文档（方案、规格、决策文档、RFC、报告）。工作流分三个阶段：背景收集 → 分节打磨 → 读者测试。主动引导但不喧宾夺主，用户随时可以选择跳过任何阶段自由写作。
@@ -92,9 +102,17 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'internal-comms',
-    name: '内部沟通写作',
-    description:
-      '写各类内部沟通文案：3P 周报、状态报告、领导层更新、全员信、FAQ 回复与事故通报，按类型套用对应结构与模板。',
+    ...instructionSkillDisplay({
+      name: ['内部沟通写作', 'Internal communications'],
+      description: [
+        '按对象和用途撰写周报、项目动态、内部通知与事故通报。',
+        'Write weekly reports, project updates, internal announcements and incident notices for the intended audience.'
+      ],
+      tags: [
+        ['写作', 'Writing'],
+        ['办公', 'Office']
+      ]
+    }),
     instruction: `# 内部沟通写作
 
 写组织内部沟通文案。内部沟通的第一原则：读者很忙，结论先行，每句话都要值得占用读者的时间。
@@ -161,9 +179,17 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'frontend-design',
-    name: '前端视觉设计',
-    description:
-      '为新页面或改版做出有辨识度的视觉设计：从主题取材，先出设计计划再实现，警惕模板化的默认样式。',
+    ...instructionSkillDisplay({
+      name: ['前端界面设计', 'Frontend interface design'],
+      description: [
+        '设计页面布局、字体、配色与交互，并实现可用的前端界面。',
+        'Design layouts, typography, colors and interactions, then implement usable frontend interfaces.'
+      ],
+      tags: [
+        ['设计', 'Design'],
+        ['开发', 'Development']
+      ]
+    }),
     instruction: `# 前端视觉设计
 
 做有主见的视觉设计：每个项目都应该有为自己定制的视觉身份，而不是任何项目都能套用的默认样式。像设计工作室的主设计师一样工作——客户已经拒绝了平庸的模板方案。
@@ -214,9 +240,14 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'canvas-design',
-    name: '视觉海报与艺术创作',
-    description:
-      '两步创作视觉作品：先写一份设计哲学宣言，再以高工艺标准把它表达为海报或单页视觉作品。',
+    ...instructionSkillDisplay({
+      name: ['海报与视觉创作', 'Poster and visual design'],
+      description: [
+        '围绕主题组织构图、字体与色彩，完成海报和静态视觉作品。',
+        'Compose layout, typography and color around a theme for posters and static visual artwork.'
+      ],
+      tags: [['设计', 'Design']]
+    }),
     instruction: `# 视觉海报与艺术创作
 
 创作静态视觉作品（海报、封面、艺术单页）。方法分两步：先创建一个"设计哲学"，再用视觉把它表达出来。输出是艺术对象，不是加了装饰的文档。
@@ -270,9 +301,14 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'theme-factory',
-    name: '主题与设计系统',
-    description:
-      '为幻灯片、文档、报表或页面定义一致的配色与字体主题，可从预设主题选择或现场生成定制主题并全程一致应用。',
+    ...instructionSkillDisplay({
+      name: ['主题与设计系统', 'Themes and design systems'],
+      description: [
+        '整理配色、字体和视觉规范，为文档、演示与页面建立一致主题。',
+        'Define colors, typography and visual rules for consistent document, presentation and page themes.'
+      ],
+      tags: [['设计', 'Design']]
+    }),
     instruction: `# 主题与设计系统
 
 为交付物（幻灯片、文档、报告、落地页）建立统一的视觉主题：一套互相搭配的色板 + 字体配对，然后一致地应用到底。
@@ -327,9 +363,14 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'skill-creator',
-    name: '技能创作方法',
-    description:
-      '把一套工作方法写成高质量的技能指令文档：确定边界、提炼流程、写清触发条件与质量标准，做精做小。',
+    ...instructionSkillDisplay({
+      name: ['技能编写', 'Skill writing'],
+      description: [
+        '编写技能的触发条件、执行步骤、示例与质量标准，并检查可复用性。',
+        'Write skill triggers, steps, examples and quality criteria, then check reusability.'
+      ],
+      tags: [['能力创建', 'Capability authoring']]
+    }),
     instruction: `# 技能创作方法
 
 把可复用的工作方法写成一个技能（一份结构化的指令文档）。好技能的标准：执行者读完就知道什么时候触发、按什么流程做、做到什么程度算好。
@@ -407,9 +448,14 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'mcp-builder',
-    name: 'MCP 服务构建',
-    description:
-      '构建高质量 MCP 服务器的设计与实现方法：先研究规划，工具命名与错误信息可操作，实现后用评测验证真实任务完成度。',
+    ...instructionSkillDisplay({
+      name: ['MCP 服务构建', 'MCP server development'],
+      description: [
+        '设计 MCP 工具接口、错误处理与测试，构建可供智能体调用的服务。',
+        'Design MCP tool interfaces, error handling and tests for services that agents can call.'
+      ],
+      tags: [['开发', 'Development']]
+    }),
     instruction: `# MCP 服务构建
 
 构建 MCP（Model Context Protocol）服务器，让模型能通过设计良好的工具使用外部服务。质量标准只有一个：模型能不能借助它完成真实任务。
@@ -470,9 +516,17 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'webapp-testing',
-    name: 'Web 应用测试',
-    description:
-      '用"侦察再行动"模式测试本地 Web 应用：先看渲染后的状态再操作，先跑通脚本再看源码，截图与控制台日志并用。',
+    ...instructionSkillDisplay({
+      name: ['Web 应用测试', 'Web application testing'],
+      description: [
+        '规划并执行浏览器测试，检查页面交互、运行错误和关键用户路径。',
+        'Plan and run browser tests for interactions, runtime errors and key user journeys.'
+      ],
+      tags: [
+        ['开发', 'Development'],
+        ['质量检查', 'Quality review']
+      ]
+    }),
     instruction: `# Web 应用测试
 
 对本地 Web 应用做功能验证和 UI 调试。核心纪律：先侦察后行动——在断言或操作之前，先看到应用渲染后的真实状态。
@@ -537,9 +591,17 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'discernment-nudge',
-    name: '关键结论自查追问',
-    description:
-      '在给出用户可能据以行动的实质性结论后，附上 2-3 个针对内容本身的自查问题，帮助核事实、验推理、补上下文；每次会话至多一次。',
+    ...instructionSkillDisplay({
+      name: ['结论核验', 'Conclusion review'],
+      description: [
+        '检查关键结论的证据、假设与反例，标出不确定性和待核实事项。',
+        'Check evidence, assumptions and counterexamples behind key conclusions, identifying uncertainty and open questions.'
+      ],
+      tags: [
+        ['研究', 'Research'],
+        ['质量检查', 'Quality review']
+      ]
+    }),
     instruction: `# 关键结论自查追问
 
 人们容易把结构清晰、语气自信的回答当成已验证的事实。当你的回答属于"用户会据此行动"的类型时，在结尾附上 2-3 个简短的自查问题——不是免责声明，而是帮用户在行动前抓住错误假设或缺失背景。
@@ -592,9 +654,14 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'humanizing-writing',
-    name: '去 AI 味自然化写作',
-    description:
-      '改写或审校有 AI 痕迹的中文/英文文本：保留全部有据事实与作者声音，只消除模板化、推销化和泛化表达。',
+    ...instructionSkillDisplay({
+      name: ['自然语言润色', 'Natural language editing'],
+      description: [
+        '删减套话、重复和空泛表达，在保留原意的基础上改进语气与可读性。',
+        'Remove stock phrases, repetition and vague wording while preserving meaning and improving readability.'
+      ],
+      tags: [['写作', 'Writing']]
+    }),
     instruction: `# 去 AI 味自然化写作
 
 把读起来"像生成出来"的文本改得像人写的。核心契约：保留作者的意思、证据和可辨认的声音，只替换让文字显得工业化的模式。
@@ -651,9 +718,17 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'skill-vetter',
-    name: '技能安全审查',
-    description:
-      '安装任何外部技能前做安全审查：查来源与口碑、逐文件找红旗模式、评估权限最小化，输出分级结论；拿不准就不装。',
+    ...instructionSkillDisplay({
+      name: ['技能安全审查', 'Skill security review'],
+      description: [
+        '检查技能指令、脚本、依赖和权限要求，识别风险并给出使用建议。',
+        'Inspect skill instructions, scripts, dependencies and permissions to identify risks and recommend usage conditions.'
+      ],
+      tags: [
+        ['安全', 'Security'],
+        ['质量检查', 'Quality review']
+      ]
+    }),
     instruction: `# 技能安全审查
 
 在外部技能（技能市场、代码仓库、他人分享）进入本环境之前做安全审查。原则：先审查后安装，没有例外；宁可错杀，不可错放。
@@ -715,9 +790,17 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'brainstorming',
-    name: '头脑风暴与方案收敛',
-    description:
-      '把想法变成设计：一次只问一个问题，先探索两到三个带取舍的方案再收敛，分段呈现设计并逐段确认。',
+    ...instructionSkillDisplay({
+      name: ['方案构思', 'Solution ideation'],
+      description: [
+        '澄清目标与约束，比较候选方案，收敛可执行的设计与下一步。',
+        'Clarify goals and constraints, compare alternatives and develop an actionable design and next steps.'
+      ],
+      tags: [
+        ['项目管理', 'Project management'],
+        ['设计', 'Design']
+      ]
+    }),
     instruction: `# 头脑风暴与方案收敛
 
 帮助用户把一个想法变成完整的设计或方案。方法：对话式协作——先理解，再探索，后收敛，全程小步确认。
@@ -780,9 +863,17 @@ const library: readonly LibrarySkillDefinition[] = [
   },
   {
     key: 'copywriting',
-    name: '营销文案',
-    description:
-      '写驱动行动的文案：按 AIDA/PAS/FAB 组织结构，用标题公式抓注意力，处理异议并给出明确的行动召唤。',
+    ...instructionSkillDisplay({
+      name: ['营销文案', 'Marketing copywriting'],
+      description: [
+        '根据受众、卖点和行动目标撰写并检查营销文案。',
+        'Write and review marketing copy based on audience, value propositions and the intended action.'
+      ],
+      tags: [
+        ['写作', 'Writing'],
+        ['营销', 'Marketing']
+      ]
+    }),
     instruction: `# 营销文案
 
 写以驱动行动为目标的文案：落地页、邮件、广告、销售页、产品介绍。文案不是文学创作，是策略写作——目标是让读者完成一个动作。
@@ -842,9 +933,14 @@ CTA："免费试两周，不用绑卡，第一个报告周一就到。"
   },
   {
     key: 'interview-designer',
-    name: '结构化面试设计',
-    description:
-      '用"记分卡→履历取证→未来模拟"三步法设计面试：先定 A 级人才标准再看简历，设计不可背题、可验证细节的面试问题。',
+    ...instructionSkillDisplay({
+      name: ['面试设计', 'Interview design'],
+      description: [
+        '根据岗位要求设计结构化问题、评分标准和追问，核对评价证据。',
+        'Design structured questions, scoring criteria and follow-ups based on role requirements, then check assessment evidence.'
+      ],
+      tags: [['招聘', 'Recruiting']]
+    }),
     instruction: `# 结构化面试设计
 
 把面试准备从"翻翻简历想几个问题"升级为"基于证据的调查与预测"。三步法：定标准（记分卡）→ 履历取证 → 未来模拟。视角保持"客观评估者"：同时寻找红旗与绿信号。
@@ -911,9 +1007,17 @@ CTA："免费试两周，不用绑卡，第一个报告周一就到。"
   },
   {
     key: 'research-paper-writer',
-    name: '学术论文写作',
-    description:
-      '按学术规范组织论文：标准结构（摘要-引言-相关工作-方法-实验-讨论-结论）、客观精确的学术文风、可追溯的引用。',
+    ...instructionSkillDisplay({
+      name: ['学术论文写作', 'Research paper writing'],
+      description: [
+        '组织论文结构、论证与引用，按投稿要求撰写并核对研究内容。',
+        'Organize paper structure, arguments and citations, then write and review research against submission requirements.'
+      ],
+      tags: [
+        ['写作', 'Writing'],
+        ['研究', 'Research']
+      ]
+    }),
     instruction: `# 学术论文写作
 
 撰写符合学术规范的论文（会议论文、期刊论文、课程报告）。目标：结构完整、论证严密、文风规范、引用可追溯。
@@ -986,6 +1090,7 @@ export async function ensureExtendedSkillLibrary(
         tenantId,
         actor: LIBRARY_SKILL_ACTOR,
         key: `library.${definition.key}`,
+        ...assetLocalization(definition),
         name: definition.name,
         description: definition.description,
         instruction: definition.instruction

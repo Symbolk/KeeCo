@@ -26,7 +26,7 @@ export function ComponentsProvider({
     borderRadiusSM: 6,
     borderRadiusLG: 8
   };
-  const focus = 'color-mix(in srgb, var(--ant-color-primary, #7c3aed) 18%, transparent)';
+  const focus = 'color-mix(in srgb, var(--ant-color-primary, #3264d6) 18%, transparent)';
   const fields = {
     ...controls,
     activeShadow: `0 0 0 2px ${focus}`,

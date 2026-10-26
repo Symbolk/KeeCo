@@ -1,7 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { CapabilityPermissions } from '../packages/execution-plane/src/capability-permissions.js';
-import { createSessionMeetingEvidenceReader } from '../packages/execution-plane/src/session-meeting-evidence.js';
+import {
+  createSessionMeetingEvidenceReader,
+  createSessionMeetingTaskTools
+} from '../packages/execution-plane/src/session-meeting-evidence.js';
 import { authorizeSessionMeetingReceipt } from '../packages/execution-plane/src/session-meeting-evidence.js';
 
 it('binds the current session to the resolved account and refuses revocation during the read', async () => {
@@ -81,4 +84,63 @@ it('rechecks source authority for receipt replay and refuses changed draft evide
   await expect(
     authorizeSessionMeetingReceipt(read as never, {} as RunRecord, draft)
   ).rejects.toThrow('source_changed');
+});
+
+it('meeting task tools bind the current run and recheck authority while waiting', async () => {
+  const permissions = {
+    assertCall: vi.fn(async () => undefined),
+    identity: vi.fn(async () => ({ accountId: 'owner' }))
+  };
+  const next = vi.fn(
+    async (
+      _actor: unknown,
+      _sessionId: string,
+      _after: number,
+      _signal: AbortSignal,
+      revalidate: () => Promise<void>
+    ) => {
+      await revalidate();
+      return { items: [] };
+    }
+  );
+  const update = vi.fn(async () => ({ revision: 1, through: 1, final: false }));
+  const tools = createSessionMeetingTaskTools(
+    permissions as unknown as CapabilityPermissions,
+    () => ({ next: next as never, update })
+  );
+  const run = {
+    id: 'run',
+    input: {
+      principal: { tenantId: 'tenant', subject: { kind: 'user', id: 'member' } },
+      sessionContext: { sessionId: 'session' }
+    },
+    binding: { model: { identifier: 'bound-model' } }
+  } as RunRecord;
+  const signal = new AbortController().signal;
+  await tools.next(run, 0, signal, 'next-call');
+  expect(next.mock.calls[0]?.[0]).toEqual({
+    accountId: 'owner',
+    tenantId: 'tenant',
+    userId: 'member'
+  });
+  expect(next.mock.calls[0]?.[1]).toBe('session');
+  permissions.identity
+    .mockResolvedValueOnce({ accountId: 'owner' })
+    .mockResolvedValueOnce({ accountId: 'revoked' });
+  await expect(tools.next(run, 0, signal, 'next-call')).rejects.toThrow('authority_changed');
+  const input = {
+    expectedRevision: 0,
+    through: 1,
+    digest: { notes: [], overview: [], decisions: [], actions: [], questions: [] }
+  };
+  await tools.update(run, input, signal, 'update-call');
+  expect(update).toHaveBeenCalledWith(
+    { accountId: 'owner', tenantId: 'tenant', userId: 'member' },
+    'session',
+    input,
+    { runId: 'run', callId: 'update-call', modelId: 'bound-model' }
+  );
+  permissions.assertCall.mockRejectedValueOnce(new Error('denied'));
+  await expect(tools.update(run, input, signal, 'denied-call')).rejects.toThrow('denied');
+  expect(update).toHaveBeenCalledTimes(1);
 });

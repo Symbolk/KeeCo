@@ -225,7 +225,7 @@ const tenantApplications: DesktopMenuApplication[] = [
         label: '智能体管理',
         path: 'agent',
         aliases: ['智能体'],
-        details: ['agent/studio', 'agent/git-studio', 'agent/oci-studio', 'agent/source-studio']
+        details: ['agent/studio', 'agent/git-studio', 'agent/source-studio']
       },
       {
         id: 'workflows',

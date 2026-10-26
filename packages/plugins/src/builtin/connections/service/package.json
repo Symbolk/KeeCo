@@ -7,15 +7,25 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "import": "./dist/portable.js"
     }
   },
   "files": [
     "dist"
   ],
   "dependencies": {
+    "@keeco/contracts": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "@keeco/credentials": "0.1.0",
+    "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
-    "@keeco/contracts": "0.1.0"
+    "@types/multicast-dns": "7.2.4",
+    "multicast-dns": "7.2.5",
+    "selfsigned": "5.5.0",
+    "werift": "0.25.2",
+    "ws": "8.21.3"
   }
 }

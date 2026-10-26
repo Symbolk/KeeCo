@@ -50,7 +50,7 @@ export interface RunOrchestratorOptions {
     binding: import('@keeco/agent-runtime').ExecutionBinding
   ) =>
     readonly import('@keeco/cordis').Plugin[] | Promise<readonly import('@keeco/cordis').Plugin[]>;
-  readonly bootstrap: HarnessBootstrap;
+  readonly bootstrap: Pick<HarnessBootstrap, 'activeGeneration'>;
   readonly ledger: RunLedgerPort;
   /**
    * P11/V94 (审批继续): durable bridged tool approvals. Passed through to the
@@ -294,7 +294,7 @@ export class AgentRunOrchestrator {
 
   private async settle(runId: string, attempt = 0): Promise<void> {
     const armed = this.armedSettlement.get(runId);
-    if (!armed) return;
+    if (!armed || this.closing) return;
     try {
       // F03: the immutable claim-time fence — settlement verifies the hold
       // before projecting any terminal status (writer-lost blocks).
@@ -311,6 +311,7 @@ export class AgentRunOrchestrator {
             (event.type === 'turn/end' && ['completed', 'error'].includes(event.data.reason.kind))
         );
       const completionFailure = await this.options.completionGuard?.(runId);
+      if (this.closing || this.armedSettlement.get(runId) !== armed) return;
       await armed.callback(runId, {
         writerFence: armed.run.ownership.writerFence,
         ...(end?.type === 'turn/end' && end.data.reason.kind === 'error'
@@ -421,6 +422,8 @@ export class AgentRunOrchestrator {
 
   async dispose(): Promise<void> {
     this.closing = true;
+    this.armedSettlement.clear();
+    this.settlementCallbacks.clear();
     return (this.disposal ??= this.disposePass().finally(() => {
       this.disposal = undefined;
     }));

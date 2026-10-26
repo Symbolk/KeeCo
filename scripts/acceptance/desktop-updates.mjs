@@ -4,14 +4,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { electronBinary } from '../lib/electron-binary.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron, chromium } from 'playwright';
 
 if (process.platform !== 'darwin')
   throw new Error('This isolated host smoke currently targets macOS.');
-const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
 if (args.includes('--catalog-only') && !args.includes('--live-catalog'))
   throw new Error('--catalog-only requires --live-catalog');
@@ -47,7 +46,7 @@ async function until(read) {
 try {
   await mkdir(evidence, { recursive: true });
   host = await _electron.launch({
-    executablePath: installedApp ? join(installedApp, 'Contents/MacOS/KeeCo') : require('electron'),
+    executablePath: installedApp ? join(installedApp, 'Contents/MacOS/KeeCo') : electronBinary(),
     args: [
       ...(installedApp ? [] : [resolve('apps/desktop')]),
       `--user-data-dir=${join(root, 'browser')}`,

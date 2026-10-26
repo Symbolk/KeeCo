@@ -33,7 +33,7 @@
   color: var(--app-muted, #64748b);
 }
 .os-search-categories > button[aria-selected='true'] {
-  color: var(--ant-color-primary, var(--app-primary, #7c3aed));
+  color: var(--ant-color-primary, var(--app-primary, #3264d6));
 }
 @media (max-width: 600px) {
   .os-search-categories > button,

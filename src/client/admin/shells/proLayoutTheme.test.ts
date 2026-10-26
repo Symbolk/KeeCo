@@ -18,7 +18,7 @@ describe('createAdminProLayoutToken', () => {
     const token = createAdminProLayoutToken('default', 'light');
 
     expect(token.bgLayout).toBe('#ffffff');
-    expect(token.colorPrimary).toBe('#171717');
+    expect(token.colorPrimary).toBe('#3264d6');
     expect(token.header?.heightLayoutHeader).toBe(PRO_LAYOUT_HEADER_HEIGHT);
     expect(token.header?.colorBgHeader).toBe('#ffffff');
     expect(token.sider?.colorMenuBackground).toBe('#ffffff');

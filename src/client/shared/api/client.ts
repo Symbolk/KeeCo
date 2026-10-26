@@ -205,7 +205,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     // JSON request body (when the caller set one): a MAPPED native operation
     // may consume it with its own strict payload validation; unmapped paths
     // never see it cross the bridge.
-    options.body
+    options.rawBody ?? options.body
   );
   if (nativeResponse) {
     // Same 401 observation as the fetch path: an honest 401 from the trusted

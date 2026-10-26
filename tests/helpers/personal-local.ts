@@ -186,6 +186,8 @@ export interface FixtureBackendOptions {
   exitAfterMs?: number;
   /** Ignore SIGTERM (drain-timeout tests). */
   ignoreSigterm?: boolean;
+  /** Standard parent IPC lifecycle, exercised without a Windows kernel. */
+  parentDisconnect?: 'close' | 'ignore';
   /** Exit code used by exitAfterMs. */
   exitCode?: number;
 }
@@ -204,6 +206,7 @@ export async function createFixtureBackend(
 const port = Number(process.argv[process.argv.indexOf('--fixture-port') + 1]);
 const exitAfterMs = ${options.exitAfterMs ?? 0};
 const ignoreSigterm = ${options.ignoreSigterm === true};
+const parentDisconnect = ${JSON.stringify(options.parentDisconnect ?? null)};
 const exitCode = ${options.exitCode ?? 0};
 const server = createServer((request, response) => {
   if (request.url === '/health/ready') {
@@ -227,6 +230,14 @@ if (!ignoreSigterm) {
 } else {
   process.on('SIGTERM', () => {});
 }
+if (parentDisconnect) process.on('disconnect', () => {
+  if (parentDisconnect === 'close') {
+    setTimeout(() => server.close(() => {
+      process.stdout.write('fixture-parent-drained\\n');
+      process.exit(0);
+    }), 25);
+  }
+});
 `;
   await writeFile(entry, source, { mode: 0o600 });
   return { entry, directory };

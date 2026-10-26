@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { evidenceLink, evidenceView } from '@keeco/evaluation';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -74,6 +75,7 @@ export function publicCreation(job: CreatorJob): SessionCreationView {
         key: entry.key,
         kind: entry.draft.kind,
         entityId: entry.draft.entityId,
+        i18n: entry.draft.i18n,
         name: entry.draft.name,
         summary: entry.draft.summary,
         instruction: typeof generated?.['instruction'] === 'string' ? generated['instruction'] : '',
@@ -215,8 +217,17 @@ export function registerSessionCreatorRoutes(
           ...options.registry.commands().map((command) => ({
             id: command.name,
             command: `/${command.name}`,
-            name: { zh: command.title, en: command.titleEn ?? command.name },
-            description: { zh: command.description }
+            ...assetLocalization({
+              name: command.title,
+              description: command.description,
+              i18n: {
+                defaultLocale: 'zh-CN',
+                translations: {
+                  'zh-CN': { name: command.title, description: command.description },
+                  en: { name: command.titleEn ?? command.name }
+                }
+              }
+            })
           })),
           ...(options.additionalCommands?.() ?? [])
         ]

@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { localizedText } from '@keeco/contracts';
+
 import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { lazy, Suspense, useState } from 'react';
@@ -64,7 +65,9 @@ export function PluginDocumentation({
     <>
       <article
         className="plugin-documentation-content"
-        aria-label={localizedText(current?.title, i18n.language) || interfaceCopy('插件说明')}
+        aria-label={
+          localizedAssetField(current, 'title', i18n.language) || interfaceCopy('插件说明')
+        }
       >
         {frontmatter && (
           <Suspense
@@ -143,7 +146,7 @@ export function PluginDocumentation({
             })
             .map((file) => ({
               ...file,
-              title: localizedText(file.title, i18n.language)
+              title: localizedAssetField(file, 'title', i18n.language)
             }))}
           selectedPath={current?.path}
           onSelect={setSelected}

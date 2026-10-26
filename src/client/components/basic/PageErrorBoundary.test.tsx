@@ -8,6 +8,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('page error recovery', () => {
+  it('clears a failed page on navigation without remounting healthy page state', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    function Broken(): never {
+      throw new Error('render failed');
+    }
+    const view = render(
+      <PageErrorBoundary resetKey="broken">
+        <Broken />
+      </PageErrorBoundary>
+    );
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    view.rerender(
+      <PageErrorBoundary resetKey="healthy">
+        <input aria-label="草稿" defaultValue="" />
+      </PageErrorBoundary>
+    );
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '保留输入' } });
+    view.rerender(
+      <PageErrorBoundary resetKey="next-location">
+        <input aria-label="草稿" defaultValue="" />
+      </PageErrorBoundary>
+    );
+    expect(screen.getByRole('textbox')).toBe(input);
+    expect(input.value).toBe('保留输入');
+  });
   it('identifies rejected browser module imports without treating ordinary errors as stale chunks', () => {
     for (const message of [
       'Failed to fetch dynamically imported module: /assets/memory.js',

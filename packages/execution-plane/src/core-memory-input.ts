@@ -1,12 +1,12 @@
-import { isDeepStrictEqual } from 'node:util';
+import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import {
   historyContentDigest,
   sessionToolEvidence,
   type RunStore,
   type RunToolEvidence
-} from '@keeco/agent-runtime';
-import { parseResourceMemoryMaterials } from '@keeco/plugins/builtin/memory';
+} from '@keeco/agent-runtime/portable';
+import { parseResourceMemoryMaterials } from '@keeco/plugins/builtin/memory/portable';
 import {
   validateAgentResultIndex,
   toolFailureReadbackSupported
@@ -15,7 +15,7 @@ import {
   readAgentMemory,
   type AgentMemorySource,
   type AgentMemoryContexts
-} from '@keeco/plugins/builtin/memory';
+} from '@keeco/plugins/builtin/memory/portable';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import type { SessionEvidenceOptions, SessionEvidenceReader } from './session-evidence.js';
 import {

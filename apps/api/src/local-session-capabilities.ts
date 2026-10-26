@@ -56,6 +56,7 @@ export async function openLocalSessionCapabilities(options: {
   documents?: DocumentStore;
   workspaceId: string;
   budgetReservations?: import('@keeco/quota').BudgetReservationStore;
+  remote?: import('@keeco/session').SessionRemoteDelegationPort;
   kick(): void;
 }) {
   const { app, db, context, store, workspaceId } = options;
@@ -102,10 +103,16 @@ export async function openLocalSessionCapabilities(options: {
     delegations: options.delegations,
     admission: options.admission,
     sessions: options.sessions,
-    execution: options.execution
+    execution: options.execution,
+    ...(options.remote ? { remote: options.remote } : {})
   });
   const fork = new SessionFork({ store });
-  const goals = new SessionGoalContinuation({ store, goals: store, sessions: options.sessions });
+  const goals = new SessionGoalContinuation({
+    store, goals: store, sessions: options.sessions,
+    capturePolicy: (scope, actor, sessionId) => context.h2h.execution.captureGoal(
+      { tenantId: scope.tenantId, userId: actor.id }, sessionId
+    )
+  });
   const pump = new SessionDelegationPump({
     delegations,
     store: options.delegations,

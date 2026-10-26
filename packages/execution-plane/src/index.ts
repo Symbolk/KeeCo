@@ -6,6 +6,7 @@ export * from './project-workspace.js';
 export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';
 export * from './local-code-sandbox.js';
+export type { LocalSandboxReadiness, LocalSandboxReadinessOwner } from './local-sandbox-readiness.js';
 export { createNpmDependencyRuntime } from './project-npm-download.js';
 export {
   createNpmDependencySnapshot,
@@ -40,6 +41,8 @@ export * from './model-media.js';
 export * from './attachment-understanding.js';
 export * from './session-attachment-reader.js';
 export * from './session-model-operations.js';
+export * from './model-selection-port.js';
+export * from './model-routing.js';
 export * from './collaboration-office.js';
 export { documentReviewScope } from './session-document-context.js';
 export * from './session-approval-policy.js';
@@ -81,6 +84,7 @@ export * from './session-resource-authority.js';
 export * from './session-run-port.js';
 export * from './session-auto-compaction.js';
 export * from './harness/run-compaction.js';
+export * from './harness/runtime-diagnostics.js';
 
 // Unified DSH harness bridges (C04-C10): governed LLM adapter, native tool
 // definitions, trusted invocation binding, prompt contributors, agent loop.
@@ -143,3 +147,6 @@ export * from './authoring-coding.js';
 export * from './authoring-interaction.js';
 
 export * from "./authoring-plugins.js";
+export * from './memory-call-records.js';
+export { createMeetingTaskPort } from './meeting-task.js';
+export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';

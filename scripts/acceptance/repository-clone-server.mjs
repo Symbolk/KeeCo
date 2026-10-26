@@ -269,7 +269,8 @@ try {
   assert.equal((await (await projectFile('main.ts')).json()).text, originalText);
   assert.equal((await projectFile('src/main.ts')).status(), 404);
   await page.waitForFunction(
-    () => document.querySelector('.file-navigator')?.getAttribute('aria-busy') === 'false'
+    () =>
+      globalThis.document.querySelector('.file-navigator')?.getAttribute('aria-busy') === 'false'
   );
   assert.equal(await navigator.getByRole('treeitem', { name: 'main.ts', exact: true }).count(), 1);
   assert.equal(await navigator.locator('[data-file-key="src/main.ts"]').count(), 0);
@@ -290,7 +291,8 @@ try {
       )
   ]);
   await page.waitForFunction(
-    () => document.querySelector('.file-navigator')?.getAttribute('aria-busy') === 'false'
+    () =>
+      globalThis.document.querySelector('.file-navigator')?.getAttribute('aria-busy') === 'false'
   );
   assert.equal((await (await projectFile('src/main.ts')).json()).text, originalText);
   assert.equal((await projectFile('main.ts')).status(), 404);

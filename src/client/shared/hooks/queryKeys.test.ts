@@ -65,7 +65,6 @@ describe('agent lifecycle query keys', () => {
       queryKeys.agentLifecycle.agent('project-a'),
       queryKeys.agentLifecycle.draft('project-a'),
       queryKeys.agentLifecycle.editor('project-a'),
-      queryKeys.agentLifecycle.ociStudioSnapshot('project-a'),
       queryKeys.agentLifecycle.candidateConfiguration('project-a', 'candidate-a'),
       queryKeys.agentLifecycle.construction('project-a', 'run-a'),
       queryKeys.agentLifecycle.releases('project-a')

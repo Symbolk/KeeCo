@@ -137,7 +137,9 @@ try {
   await page.getByText('export const answer = 42;', { exact: false }).waitFor();
   await page.screenshot({ path: join(evidence, 'untracked-diff.png') });
   report.checks.push('untracked file comparison and inline/split diff render real source');
-  await page.goto(`${origin}/session?project=${encodeURIComponent(id)}&tab=files`, { waitUntil: 'networkidle' });
+  await page.goto(`${origin}/session?project=${encodeURIComponent(id)}&tab=files`, {
+    waitUntil: 'networkidle'
+  });
   const tree = page.getByRole('tree', { name: '项目文件' });
   await tree.getByRole('treeitem', { name: 'hello.txt' }).click();
   await page.locator('.workspace-file-editor:visible .monaco-editor').waitFor();
@@ -150,10 +152,17 @@ try {
   await tree.getByRole('treeitem', { name: 'hello.txt' }).click();
   await page.getByRole('tab', { name: 'hello.txt', exact: true }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'new-code.ts', exact: true }).count(), 1);
-  await page.waitForFunction(() => [...document.querySelectorAll('.workspace-file-editor .view-lines')].some((element) => element.textContent?.includes('after')));
+  await page.waitForFunction(() =>
+    [...globalThis.document.querySelectorAll('.workspace-file-editor .view-lines')].some(
+      (element) => element.textContent?.includes('after')
+    )
+  );
   const splitBarBox = await bar.boundingBox();
   const splitInputBox = await composer.locator('.agent-home-composer').boundingBox();
-  assert.ok(splitBarBox && splitInputBox && splitInputBox.y - splitBarBox.y <= 42, 'split workspace project strip stays one compact row');
+  assert.ok(
+    splitBarBox && splitInputBox && splitInputBox.y - splitBarBox.y <= 42,
+    'split workspace project strip stays one compact row'
+  );
   await page.screenshot({ path: join(evidence, 'file-preview-tabs.png') });
   report.checks.push('file preview replaces a clean preview while double-clicked tabs stay open');
   const sessionId = newEntityId();
@@ -197,7 +206,9 @@ try {
   report.checks.push('existing session retains unobscured project selector and create button');
   await page.setViewportSize({ width: 390, height: 844 });
   await bar.getByRole('button', { name: '新建项目', exact: true }).waitFor();
-  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  await page.waitForFunction(
+    () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
+  );
   await page.screenshot({ path: join(evidence, 'mobile-session.png') });
   assert.ok(
     await page.evaluate(

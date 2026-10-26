@@ -19,6 +19,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({
+  getCompanion: 'keeco-host:get-companion',
+  controlCompanion: 'keeco-host:control-companion',
+  companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
   getUpdate: 'keeco-host:get-update',
@@ -28,6 +31,8 @@ const CHANNELS = Object.freeze({
   updateChanged: 'keeco-host:update-changed',
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
+  getCacheStorage: 'keeco-host:get-cache-storage',
+  clearCaches: 'keeco-host:clear-caches',
   statusChanged: 'keeco-host:status-changed',
   navigate: 'keeco-host:navigate',
   menuReady: 'keeco-host:menu-ready',
@@ -49,6 +54,14 @@ function sanitizePickOptions(options) {
 }
 
 const api = {
+  getCompanion: () => ipcRenderer.invoke(CHANNELS.getCompanion),
+  controlCompanion: (command) => ipcRenderer.invoke(CHANNELS.controlCompanion, command),
+  onCompanion: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, state) => listener(state);
+    ipcRenderer.on(CHANNELS.companionChanged, wrapped);
+    return () => ipcRenderer.removeListener(CHANNELS.companionChanged, wrapped);
+  },
   getLanguage: () => ipcRenderer.invoke(CHANNELS.getLanguage),
   setLanguage: (language) => {
     if (language !== 'zh-CN' && language !== 'en-US')
@@ -79,6 +92,8 @@ const api = {
     };
   },
   getPerformance: () => ipcRenderer.invoke(CHANNELS.getPerformance),
+  getCacheStorage: () => ipcRenderer.invoke(CHANNELS.getCacheStorage),
+  clearCaches: () => ipcRenderer.invoke(CHANNELS.clearCaches),
   getStatus: () => ipcRenderer.invoke(CHANNELS.getStatus),
   onStatus: (listener) => {
     if (typeof listener !== 'function') return () => {};

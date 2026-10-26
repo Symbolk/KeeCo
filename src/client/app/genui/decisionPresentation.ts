@@ -9,6 +9,7 @@ export const decisionChoiceLabels: Record<string, string> = {
 
 /** Render only recorded choices, without inferring a decision from an answer or error. */
 export function decisionSummary(decision: {
+  id?: string;
   point: string;
   providerKind: string;
   choice: string | null;

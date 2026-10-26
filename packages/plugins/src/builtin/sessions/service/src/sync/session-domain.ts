@@ -45,6 +45,7 @@ export interface SessionSyncItem {
   readonly ownerId: string;
   readonly lifecycle: string;
   readonly revision: number;
+  readonly contentVersion:number;
   readonly title: string;
   readonly updatedAt: string;
 }
@@ -88,7 +89,7 @@ const parsePosition = (position: string): { time: number; id: string } | null =>
 const positionOf = (time: number, id: string): string => `${time}|${id}`;
 
 const SELECT_COLUMNS = `s.id, s.tenant_id, s.workspace_id, s.owner_type, s.owner_id,
-  s.lifecycle, s.revision, s.title, s.updated_at`;
+  s.lifecycle, s.revision, s.title, s.updated_at, s.next_event_seq`;
 
 export class SessionSyncDomain implements SyncDomainPort<SessionSyncItem> {
   readonly projectionGeneration: string;
@@ -105,7 +106,7 @@ export class SessionSyncDomain implements SyncDomainPort<SessionSyncItem> {
       workspace: true
     });
     this.projectionGeneration = withSelectionGeneration(
-      options.projectionGeneration ?? 'session-v2',
+      options.projectionGeneration ?? 'session-v3',
       this.selection
     );
     this.at = options.placeholder ?? ((index) => `$${index}`);
@@ -311,13 +312,14 @@ const mapItem = (row: SessionSyncRow): SessionSyncItem => ({
   ownerId: text(row['owner_id']),
   lifecycle: text(row['lifecycle']),
   revision: num(row['revision']),
+  contentVersion: Math.max(1,num(row['next_event_seq'])),
   title: text(row['title']),
   updatedAt: iso(row['updated_at'])
 });
 
 const mapChange = (row: SessionSyncRow): SyncChange<SessionSyncItem> => {
   const id = text(row['id']);
-  const version = `r${num(row['revision'])}`;
+  const version = `r${num(row['revision'])}:e${num(row['next_event_seq'])}`;
   if (text(row['lifecycle']) === 'tombstoned')
     return {
       kind: 'delete',

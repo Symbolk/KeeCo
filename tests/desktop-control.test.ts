@@ -584,7 +584,7 @@ it('limits native meeting launch to authenticated requests and validated meeting
         )
       ).reply
     ).result
-  ).toEqual({ requested: true });
+  ).toEqual({ requested: true, target: 'external' });
   expect(opened).toEqual(['https://meeting.tencent.com/s/example']);
   const broken = session({
     openMeeting: async () => {

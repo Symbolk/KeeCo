@@ -601,3 +601,14 @@ it('presents a federated model call as generation even with a generic tool activ
   expect(view.label).toBe('生成回复');
   expect(view.category).toBe('model');
 });
+
+it('keeps capability search text in arguments instead of presenting it as an asset name', () => {
+  const view = presentCall({
+    tool: 'capabilities.search', status: 'failed',
+    toolDisplay: { provider: 'KeeCo', operation: '发现可用工具' },
+    activity: { version: 1, action: 'tool', source: 'call', identity: 'capabilities.search', query: 'PowerPoint PPT presentation create' },
+    detail: JSON.stringify({ parameters: JSON.stringify({ query: 'PowerPoint PPT presentation create' }) })
+  });
+  expect(view.subject).not.toContain('PowerPoint PPT presentation create');
+  expect(view.input).toMatchObject({ query: 'PowerPoint PPT presentation create' });
+});

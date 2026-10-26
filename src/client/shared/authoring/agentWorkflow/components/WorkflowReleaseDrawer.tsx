@@ -1,6 +1,7 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
-import { localizedText } from '@keeco/contracts';
+
 import { i18n as assetI18n } from '@keeco/shared/i18n';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -36,7 +37,8 @@ const { TextArea } = Input;
 
 interface WorkflowReleaseFormValues {
   channel: WorkflowReleaseChannel;
-  releaseNotes: import('@keeco/contracts').AssetText;
+  releaseNotes: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   rolloutConstraints?: string;
   environmentId: string;
 }
@@ -107,7 +109,8 @@ export function WorkflowReleaseDrawer({
 
   async function publish() {
     try {
-      const values = await form.validateFields();
+      await form.validateFields();
+      const values = form.getFieldsValue(true) as WorkflowReleaseFormValues;
       setPublishError(undefined);
       setPublishing(true);
       setRuntime(undefined);
@@ -136,7 +139,8 @@ export function WorkflowReleaseDrawer({
       const publication = await workflowApi.createProductionRelease(workflowId, {
         revisionId: admission.revision.id,
         channel: values.channel,
-        releaseNotes: values.releaseNotes ?? {},
+        releaseNotes: values.releaseNotes ?? '',
+        i18n: values.i18n,
         rolloutConstraints: (values.rolloutConstraints ?? '')
           .split('\n')
           .map((value) => value.trim())
@@ -210,7 +214,7 @@ export function WorkflowReleaseDrawer({
             </Form.Item>
           </Disclosure>
           <Form.Item name="releaseNotes" label={interfaceCopy('更新说明')}>
-            <LocalizedTextInput label={interfaceCopy('版本说明')} multiline />
+            <LocalizedTextInput field="releaseNotes" label={interfaceCopy('版本说明')} multiline />
           </Form.Item>
           <Disclosure>
             <Disclosure.Summary>{interfaceCopy('发布范围与环境')}</Disclosure.Summary>
@@ -280,7 +284,7 @@ export function WorkflowReleaseDrawer({
                     {release.revoked ? <Tag>{interfaceCopy('已撤销')}</Tag> : null}
                   </Space>
                   <Text type="secondary">
-                    {`${localizedText(release.releaseNotes, assetI18n.language) || '无更新说明'} · ${formatFullDateTime(
+                    {`${localizedAssetField(release, 'releaseNotes', assetI18n.language) || '无更新说明'} · ${formatFullDateTime(
                       release.createdAt
                     )}${
                       release.revoked

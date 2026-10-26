@@ -7,7 +7,8 @@ import {
   type ModelMessage
 } from '@keeco/agent-protocol';
 import type { AgentContextStrategy } from './index.js';
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
+const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentProtocolDeepEqual().deepStrictEqual(left, right);
 
 /** A complete exchange is a boundary; pending, interleaved and ambiguous calls keep full input. */
 export function eligibleWorkingSetResults(

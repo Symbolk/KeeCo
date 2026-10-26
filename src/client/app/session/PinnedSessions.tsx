@@ -10,11 +10,13 @@ import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 
 export function PinnedSessions({
+  heading,
   activeId,
   reload,
   search,
   onOpen
 }: {
+  heading?: string;
   activeId: string | null;
   reload: number;
   search: string;
@@ -49,7 +51,7 @@ export function PinnedSessions({
   return (
     <section className="sess-project-nav" aria-label={interfaceCopy('置顶会话')}>
       <div className="sess-project-heading">
-        <h2>{interfaceCopy('置顶会话')}</h2>
+        <h2>{heading ?? interfaceCopy('置顶会话')}</h2>
       </div>
       {pins.ids.map((id) => {
         const session = rows[id];

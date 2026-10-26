@@ -40,7 +40,7 @@ import type { SessionTitleGeneration } from './session-title-generation.js';
  */
 
 export interface PersonalLocalSubmissionResolverOptions {
-  readonly sandbox?: ExecutionBindingAuthorityDeps["sandbox"];
+  readonly sandbox?: ExecutionBindingAuthorityDeps['sandbox'];
   /** Same composition authority used by Web; only host-owned registrations are offered. */
   readonly sessionComposition?: ExecutionBindingAuthorityDeps['sessionComposition'];
   /** Host-composed authority for local and explicitly connected resources. */
@@ -169,7 +169,7 @@ export interface PersonalLocalSessionLoopOptions {
  */
 export function createPersonalLocalSessionLoop(
   options: PersonalLocalSessionLoopOptions
-): PersonalLocalExecutionPump {
+): PersonalLocalExecutionPump & { refreshActivity: SessionAdvance['refreshActivity'] } {
   const advance = new SessionAdvance({
     ...(options.goals ? { goals: options.goals } : {}),
     service: options.service,
@@ -191,7 +191,7 @@ export function createPersonalLocalSessionLoop(
     ...(options.schedulerLimit !== undefined ? { limit: options.schedulerLimit } : {}),
     ...(options.onSessionError ? { onError: options.onSessionError } : {})
   });
-  return createPersonalLocalExecutionPump({
+  const pump = createPersonalLocalExecutionPump({
     service: options.runs,
     schedule: async () => {
       await options.recoverCapabilities?.();
@@ -201,4 +201,8 @@ export function createPersonalLocalSessionLoop(
     ...(options.unref !== false ? {} : { unref: false }),
     ...(options.onError ? { onError: options.onError } : {})
   });
+  return {
+    ...pump,
+    refreshActivity: (scope, sessionId) => advance.refreshActivity(scope, sessionId)
+  };
 }

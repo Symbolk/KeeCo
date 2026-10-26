@@ -25,7 +25,7 @@
 .product-surface-navigation-link:hover,
 .product-surface-navigation-link:focus-visible,
 .product-surface-navigation-link.is-active {
-  color: var(--app-primary, var(--admin-color-primary, var(--ifm-color-primary, #7c3aed)));
+  color: var(--app-primary, var(--admin-color-primary, var(--ifm-color-primary, #3264d6)));
   background: var(
     --app-primary-soft,
     var(--admin-color-primary-soft, var(--docs-sidebar-active, #f3e8ff))

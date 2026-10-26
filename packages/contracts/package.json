@@ -4,6 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./mobile-attachments": {
+      "types": "./dist/mobile-attachments.d.ts",
+      "import": "./dist/mobile-attachments.js"
+    },
+    "./mobile-peer": {
+      "types": "./dist/mobile-peer.d.ts",
+      "import": "./dist/mobile-peer.js"
+    },
     "./mobile-native-bridge": {
       "types": "./dist/mobile-native-bridge.d.ts",
       "import": "./dist/mobile-native-bridge.js"
@@ -55,6 +63,26 @@
     "./session-resources": {
       "types": "./dist/session-resources.d.ts",
       "import": "./dist/session-resources.js"
+    },
+    "./mobile-control": {
+      "types": "./dist/mobile-control.d.ts",
+      "import": "./dist/mobile-control.js"
+    },
+    "./mobile-capability": {
+      "types": "./dist/mobile-capability.d.ts",
+      "import": "./dist/mobile-capability.js"
+    },
+    "./mobile-memory": {
+      "types": "./dist/mobile-memory.d.ts",
+      "import": "./dist/mobile-memory.js"
+    },
+    "./plain-transport-json": {
+      "types": "./dist/plain-transport-json.d.ts",
+      "import": "./dist/plain-transport-json.js"
+    },
+    "./mobile-transfer": {
+      "types": "./dist/mobile-transfer.d.ts",
+      "import": "./dist/mobile-transfer.js"
     }
   },
   "files": [

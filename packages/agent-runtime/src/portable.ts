@@ -58,6 +58,7 @@ export * from './store/port.js';
 export type { ModelInputTransition } from './model-input-recovery.js';
 export * from './store/memory.js';
 export * from './store/session-authorization.js';
+export { authorizeMeetingResearch } from './store/meeting-research-authorization.js';
 export * from './execution/model.js';
 export * from './execution/model-origin.js';
 export * from './execution/tool-schema.js';

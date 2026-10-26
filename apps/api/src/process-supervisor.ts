@@ -12,6 +12,7 @@ export async function startPluginHost(options: {
   heartbeatMs?: number;
   startupMs?: number;
   heapMb?: number;
+  platform?: NodeJS.Platform;
 }) {
   let child: ChildProcess | undefined,
     ready = false,
@@ -114,13 +115,16 @@ export async function startPluginHost(options: {
         const closed = new Promise<void>((resolve) => server.close(() => resolve()));
         const current = child;
         if (current && current.exitCode === null && current.signalCode === null) {
-          await new Promise<void>((resolve) => {
+          await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => current.kill('SIGKILL'), 12_000);
-            current.once('exit', () => {
+            current.once('exit', (code) => {
               clearTimeout(timer);
-              resolve();
+              if (code === 0) resolve();
+              else reject(new Error('plugin_host_shutdown_failed'));
             });
-            current.kill('SIGTERM');
+            if ((options.platform ?? process.platform) === 'win32') {
+              if (current.connected) current.disconnect();
+            } else current.kill('SIGTERM');
           });
         }
         await closed;

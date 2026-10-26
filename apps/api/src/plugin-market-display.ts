@@ -10,7 +10,7 @@ export function projectDisplay(
 ): Record<string, unknown> {
   const product = (release['product'] as Record<string, unknown>) ?? {};
   return {
-    schemaVersion: 'keeco.plugin.display/v3',
+    schemaVersion: 'keeco.plugin.display/v4',
     product: {
       ...assetLocalization(product),
       sourceNamespace,
@@ -20,13 +20,13 @@ export function projectDisplay(
         assetLocalization({
           name: typeof product['name'] === 'string' ? product['name'] : packageKey
         }).name ??
-        {},
+        packageKey,
       summary:
         assetLocalization(product).summary ??
         assetLocalization({
           summary: typeof product['summary'] === 'string' ? product['summary'] : ''
         }).summary ??
-        {},
+        '',
       publisher: typeof product['publisher'] === 'string' ? product['publisher'] : 'KeeCo',
       publisherOrigin: product['publisherOrigin'] === 'third-party' ? 'third-party' : 'first-party',
       distributionSource: 'enterprise',

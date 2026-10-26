@@ -1,0 +1,284 @@
+import { mobilePeerCommandSchema } from '@keeco/contracts/mobile-peer';
+import { PeerSessionBindingSchema } from '@keeco/contracts';
+import {
+  ConnectedPeerSessions,
+  PeerConnectionsCore,
+  PeerSessions
+} from '@keeco/connections/portable';
+import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
+import {
+  PeerTrustError,
+  SqlitePeerTrustStore,
+  SqliteAuthorityCeilingSource
+} from '@keeco/identity/portable';
+import { effectiveRole, roleAllows, SqliteSessionPeerAccess } from '@keeco/session/portable';
+import {
+  MobileSecretsOutboundSealer,
+  type TrustedAadSecretsFacility
+} from './trusted-account-connection-entries.js';
+import { buildTrustedChatEntries, type TrustedChatServices } from './trusted-chat-entries.js';
+import { mobilePeerPlatform } from './peer-platform.js';
+import type { MobileSqliteDriver } from './sqlite-driver.js';
+import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedEntryHandler } from './trusted-engine-core.js';
+import type { TrustedFacilities } from '../src/trusted-abi.js';
+
+/** Same plugin core and original session services, composed inside the native trusted realm. */
+export async function openTrustedPeers(deps: {
+  db: MobileSqliteDriver;
+  facilities: TrustedFacilities & { peer: NonNullable<TrustedFacilities['peer']> };
+  secrets: TrustedAadSecretsFacility;
+  chat: TrustedChatServices;
+  resolve(): Promise<TrustedAccountView | null>;
+  token(): string | null;
+  workspaceId: string;
+  connections?: Pick<
+    import('./trusted-account-connection-entries.js').TrustedAccountConnectionServices,
+    'links' | 'credentials'
+  >;
+}) {
+  const trust = await SqlitePeerTrustStore.open(
+    deps.db,
+    new MobileSecretsOutboundSealer(deps.secrets),
+    () => new Date(deps.facilities.clock.now()),
+    deps.facilities.crypto
+  );
+  const drafts = new SqliteSessionPeerAccess(deps.db);
+  const identity = await SqliteAuthorityCeilingSource.open(deps.db);
+  await drafts.initialize();
+  const transport = mobilePeerPlatform(deps.facilities.peer);
+  const peer = new PeerConnectionsCore(transport.platform, trust, transport.network);
+  const owner = async () => {
+    const account = await deps.resolve();
+    const local = await trust.configured();
+    if (
+      !account?.ownerUser ||
+      account.ownerUser.status !== 'active' ||
+      local?.device.accountId !== account.accountId
+    )
+      throw new PeerTrustError('peer_local_auth_required', 401);
+    return account as TrustedAccountView & {
+      ownerUser: NonNullable<TrustedAccountView['ownerUser']>;
+    };
+  };
+  const sessions = new PeerSessions(
+    peer,
+    {
+      async validate(ids, actions) {
+        if (actions?.includes('approval.respond'))
+          throw new PeerTrustError('peer_operation_unavailable', 501);
+        const account = await owner();
+        for (const id of ids) {
+          const scope = { tenantId: account.ownerUser.tenantId };
+          const session = await deps.chat.stores.sessions.getSession(scope, id);
+          const memberships = await deps.chat.stores.sessions.listMemberships(scope, id);
+          const role = effectiveRole(memberships, 'human', account.ownerUser.userId);
+          if (
+            !session ||
+            session.lifecycle === 'tombstoned' ||
+            !role ||
+            !roleAllows(role, 'session.read') ||
+            actions?.some(
+              (action) =>
+                !roleAllows(
+                  role,
+                  action === 'read'
+                    ? 'session.read'
+                    : action === 'approval.respond'
+                      ? 'interaction.respond'
+                      : action
+                )
+            )
+          )
+            throw new PeerTrustError('peer_resource_denied');
+        }
+      },
+      async request(request, binding) {
+        const account = await owner();
+        const handlers = buildTrustedChatEntries(
+          () => deps.chat,
+          deps.resolve,
+          deps.workspaceId,
+          async () => {
+            const result = await identity.ceiling({
+              subject: { kind: 'account', accountId: account.accountId },
+              workspaceId: deps.workspaceId
+            });
+            if (!result.ok) throw new PeerTrustError('peer_not_authorized');
+            return { ...result.facts, peerAccess: binding };
+          }
+        );
+        const body = request.body as { submissionToken?: string } | undefined;
+        const token = request.path.startsWith('/api/v1/session-submissions/')
+          ? request.path.split('/').at(-1)
+          : body?.submissionToken;
+        if (
+          token &&
+          !(await drafts.permitsDraft(
+            account.ownerUser.tenantId,
+            account.ownerUser.userId,
+            token,
+            binding
+          ))
+        )
+          throw new PeerTrustError('peer_resource_denied');
+        let entry: string;
+        let payload: unknown;
+        let status = 200;
+        const query = request.query;
+        const number = (key: string) =>
+          query[key] === undefined ? {} : { [key]: Number(query[key]) };
+        const base = `/api/v1/sessions/${request.sessionId}`;
+        if (request.path === base) {
+          entry = 'session.detail';
+          payload = {
+            sessionId: request.sessionId,
+            limit: 20,
+            ...number('afterInputSeq'),
+            pendingOnly: query.pendingOnly === 'true'
+          };
+        } else if (request.path === `${base}/items`) {
+          entry = 'session.items';
+          payload = {
+            sessionId: request.sessionId,
+            limit: 20,
+            ...number('after'),
+            ...number('before')
+          };
+        } else if (request.path === `${base}/events`) {
+          entry = 'session.events.poll';
+          payload = {
+            sessionId: request.sessionId,
+            limit: 20,
+            ...(query.cursor ? { cursor: query.cursor } : {}),
+            ...(query.from ? { from: query.from } : {})
+          };
+        } else if (request.path === '/api/v1/session-drafts') {
+          entry = 'session.draft.create';
+          payload = null;
+          status = 201;
+        } else if (request.path === '/api/v1/session-inputs') {
+          entry = 'session.input.submit';
+          payload = request.body;
+          status = 202;
+        } else if (request.path.startsWith('/api/v1/session-submissions/')) {
+          entry = 'session.submission.status';
+          payload = { token };
+        } else if (request.path === `${base}/controls`) {
+          entry = 'session.control';
+          payload = { ...(request.body as object), sessionId: request.sessionId };
+        } else throw new PeerTrustError('peer_operation_unavailable', 501);
+        const result = (await handlers.get(entry)!(payload)) as Record<string, unknown>;
+        if (result.ok === false)
+          return {
+            status: Number(result.status) || 403,
+            body: { error: { code: result.code, message: result.message } }
+          };
+        if (entry === 'session.draft.create')
+          await drafts.bindDraft(
+            account.ownerUser.tenantId,
+            account.ownerUser.userId,
+            String(result.submissionToken),
+            binding
+          );
+        if (entry === 'session.input.submit')
+          return {
+            status: result.disposition === 'scheduled' ? 202 : 200,
+            body: {
+              status: 'accepted',
+              commandReceiptId: result.inputId,
+              sessionId: result.sessionId,
+              inputId: result.inputId,
+              inputSeq: result.inputSeq,
+              disposition: result.disposition,
+              eventCursor: result.cursor
+            }
+          };
+        if (entry === 'session.submission.status' && result.status === 'not_found')
+          return {
+            status: 404,
+            body: { error: { code: 'submission_not_found', message: '该提交凭据不存在。' } }
+          };
+        if (entry === 'session.events.poll')
+          return {
+            status,
+            body: {
+              events: result.events,
+              cursor: result.cursor,
+              resyncRequired: result.resyncRequired,
+              policyRevision: result.policyRevision
+            }
+          };
+        return { status, body: result };
+      }
+    },
+    deps.connections
+      ? new ConnectedPeerSessions({
+          ...deps.connections,
+          verifyInstance: (connection) => verifyConnectionInstance(connection)
+        })
+      : undefined
+  );
+  peer.attachSessions(sessions);
+  const unbind = deps.chat.stores.runs.bindPeerSessionAuthorization(async (evidence) => {
+    const parsed = PeerSessionBindingSchema.safeParse(evidence);
+    return parsed.success && peer.authorization.permitsSession(parsed.data);
+  });
+  try {
+    await peer.restore();
+  } catch (error) {
+    unbind();
+    transport.close();
+    throw error;
+  }
+  const command: TrustedEntryHandler = async (payload) => {
+    const parsed = mobilePeerCommandSchema.safeParse(payload);
+    if (!parsed.success)
+      return { ok: false, status: 400, code: 'peer_request_invalid', message: '设备请求无效' };
+    const token = deps.token();
+    if (!token)
+      return {
+        ok: false,
+        status: 401,
+        code: 'peer_local_auth_required',
+        message: '请重新打开本机应用'
+      };
+    try {
+      await trust.session(token);
+      if (parsed.data.action === 'interfaces') return { addresses: transport.network.addresses() };
+      if (parsed.data.action === 'sync-resources') {
+        const account = await deps.resolve();
+        if (!account?.ownerUser) throw new PeerTrustError('peer_local_auth_required', 401);
+        const page = await deps.chat.stores.sessions.listSessions(
+          { tenantId: account.ownerUser.tenantId, workspaceId: deps.workspaceId },
+          account.ownerUser.userId,
+          { limit: 50, ...(parsed.data.input.cursor ? { cursor: parsed.data.input.cursor } : {}) }
+        );
+        return {
+          resources: page.sessions.map((s) => ({ id: s.id, name: s.title })),
+          hasMore: !!page.nextCursor,
+          nextCursor: page.nextCursor
+        };
+      }
+      return await peer.command(token, parsed.data.action, parsed.data.input);
+    } catch (error) {
+      return {
+        ok: false,
+        status: error instanceof PeerTrustError ? error.statusCode : 503,
+        code: error instanceof PeerTrustError ? error.code : 'peer_service_unavailable',
+        message: '设备连接不可用'
+      };
+    }
+  };
+  return {
+    command,
+    async close() {
+      try {
+        await peer.close();
+      } finally {
+        unbind();
+        transport.close();
+      }
+    }
+  };
+}

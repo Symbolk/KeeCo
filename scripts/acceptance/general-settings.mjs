@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { electronBinary } from '../lib/electron-binary.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-const require = createRequire(import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'keeco-general-settings-'));
 const data = join(root, 'data');
 const evidence = resolve('.local/general-settings-acceptance');
@@ -37,7 +36,7 @@ try {
   );
   const launch = () =>
     _electron.launch({
-      executablePath: require('electron'),
+      executablePath: electronBinary(),
       args: [
         resolve('apps/desktop'),
         `--user-data-dir=${join(root, 'browser')}`,
@@ -55,6 +54,9 @@ try {
     });
   host = await launch();
   page = await host.firstWindow();
+  await host.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().forEach((window) => window.hide())
+  );
   page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => report.pageErrors.push(String(error)));
   await page.waitForURL((url) => url.origin === origin, { timeout: 60000 });
@@ -63,6 +65,7 @@ try {
   await host.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 940));
   const choose = async (name, option) => {
     const control = page.getByRole('combobox', { name, exact: true });
+    await control.scrollIntoViewIfNeeded();
     await control.click();
     const listId = await control.getAttribute('aria-controls');
     const dropdown = page
@@ -77,13 +80,12 @@ try {
   const typographyMetrics = () =>
     page.evaluate(() => {
       const measure = (selector) => {
-        const element = document.querySelector(selector);
-        const style = getComputedStyle(element);
+        const element = globalThis.document.querySelector(selector);
+        const style = globalThis.getComputedStyle(element);
         return { size: parseFloat(style.fontSize), family: style.fontFamily };
       };
       return {
         row: measure('.tlaic-appearance-row-heading strong'),
-        description: measure('.tlaic-appearance-row-heading small'),
         navigation: measure('nav[aria-label="主导航"] a'),
         document: measure('html')
       };
@@ -106,8 +108,8 @@ try {
     .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
     .first()
     .evaluate((element) => ({
-      size: parseFloat(getComputedStyle(element).fontSize),
-      family: getComputedStyle(element).fontFamily
+      size: parseFloat(globalThis.getComputedStyle(element).fontSize),
+      family: globalThis.getComputedStyle(element).fontFamily
     }));
   assert.equal(portalType.size, 18);
   assert.ok(portalType.family.includes('Songti'));
@@ -115,8 +117,10 @@ try {
   await choose('执行权限', '完全访问');
   const typographyDialog = page.getByRole('dialog', { name: '启用完全访问权限' });
   const modalType = await typographyDialog.evaluate((element) => ({
-    size: parseFloat(getComputedStyle(element.querySelector('.ant-modal-body')).fontSize),
-    family: getComputedStyle(element).fontFamily
+    size: parseFloat(
+      globalThis.getComputedStyle(element.querySelector('.ant-modal-body')).fontSize
+    ),
+    family: globalThis.getComputedStyle(element).fontFamily
   }));
   assert.equal(modalType.size, 18);
   assert.ok(modalType.family.includes('Songti'));
@@ -132,8 +136,8 @@ try {
     .locator('.agent-home-composer [contenteditable="true"], .agent-home-composer textarea')
     .first()
     .evaluate((element) => ({
-      size: parseFloat(getComputedStyle(element).fontSize),
-      family: getComputedStyle(element).fontFamily
+      size: parseFloat(globalThis.getComputedStyle(element).fontSize),
+      family: globalThis.getComputedStyle(element).fontFamily
     }));
   assert.ok(composerType.size >= 18, JSON.stringify(composerType));
   assert.ok(composerType.family.includes('Songti'));
@@ -152,14 +156,14 @@ try {
     assert.equal(
       await page
         .locator('.self-theme')
-        .evaluate((el) => getComputedStyle(el).getPropertyValue('--app-primary').trim()),
+        .evaluate((el) => globalThis.getComputedStyle(el).getPropertyValue('--app-primary').trim()),
       light
     );
     await page.getByRole('button', { name: '暗色', exact: true }).click();
     assert.equal(
       await page
         .locator('.self-theme')
-        .evaluate((el) => getComputedStyle(el).getPropertyValue('--app-primary').trim()),
+        .evaluate((el) => globalThis.getComputedStyle(el).getPropertyValue('--app-primary').trim()),
       dark
     );
     await page.reload();
@@ -167,7 +171,7 @@ try {
     assert.equal(
       await page
         .locator('.self-theme')
-        .evaluate((el) => getComputedStyle(el).getPropertyValue('--app-primary').trim()),
+        .evaluate((el) => globalThis.getComputedStyle(el).getPropertyValue('--app-primary').trim()),
       dark
     );
     await page.getByRole('button', { name: '明亮', exact: true }).click();
@@ -293,6 +297,9 @@ try {
   await host.close();
   host = await launch();
   page = await host.firstWindow();
+  await host.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().forEach((window) => window.hide())
+  );
   page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => report.pageErrors.push(String(error)));
   await page.waitForURL((url) => url.origin === origin, { timeout: 60000 });

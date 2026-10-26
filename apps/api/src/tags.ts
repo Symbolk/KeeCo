@@ -1,4 +1,4 @@
-import { localizedTextSchema } from '@keeco/contracts';
+import { assetI18nSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -90,6 +90,7 @@ function tagDto(tag: Tag) {
   return {
     id: tag.id,
     label: tag.label,
+    i18n: tag.i18n,
     iconKey: tag.iconKey,
     avatarUrl: tag.avatarUrl,
     badge: tag.badge,
@@ -106,14 +107,15 @@ function tagDto(tag: Tag) {
 }
 
 const createSchema = z.object({
-  label: localizedTextSchema(200),
+  i18n: assetI18nSchema.optional(),
+  label: z.string().min(1).max(200),
   iconKey: z.string().optional(),
   avatarUrl: z.string().optional(),
   badge: z.string().optional(),
   colorTheme: z.string().optional(),
   colorHex: z.string().optional(),
   type: z.string().optional(),
-  description: localizedTextSchema().optional(),
+  description: z.string().max(8000).optional(),
   status: z.string().optional(),
   sortOrder: z.number().optional()
 });
@@ -154,13 +156,14 @@ export function registerTagsRoutes(app: FastifyInstance, options: TagsRoutesOpti
       const body = parsed.data;
       const tag = await service.create(actorOf(options, request), {
         label: body.label,
+        i18n: body.i18n,
         iconKey: body.iconKey ?? '',
         avatarUrl: body.avatarUrl ?? '',
         badge: body.badge ?? '',
         colorTheme: body.colorTheme ?? '',
         colorHex: body.colorHex ?? '',
         type: body.type ?? '',
-        description: body.description ?? {},
+        description: body.description ?? '',
         status: body.status ?? '',
         sortOrder: body.sortOrder ?? 0
       });
@@ -179,6 +182,7 @@ export function registerTagsRoutes(app: FastifyInstance, options: TagsRoutesOpti
       if (!parsed.success) throw invalidTag('Tag payload is invalid.');
       const body = parsed.data;
       const tag = await service.update(actorOf(options, request), id, {
+        ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
         ...(body.label !== undefined ? { label: body.label } : {}),
         ...(body.iconKey !== undefined ? { iconKey: body.iconKey } : {}),
         ...(body.avatarUrl !== undefined ? { avatarUrl: body.avatarUrl } : {}),

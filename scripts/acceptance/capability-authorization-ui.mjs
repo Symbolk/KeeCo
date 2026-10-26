@@ -8,10 +8,27 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
   const failures = [];
   const unavailable = [];
   const responseChecks = [];
+  const authResponses = [];
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
   page.setDefaultTimeout(15000);
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', (response) => {
+    if (response.status() === 401)
+      responseChecks.push(
+        (async () => {
+          const body = await response.json().catch(() => null);
+          const headers = await response.request().allHeaders();
+          authResponses.push({
+            path: new URL(response.url()).pathname,
+            code: body?.error?.code,
+            start: response.request().timing().startTime,
+            cookieNames: (headers.cookie ?? '')
+              .split(';')
+              .map((part) => part.trim().split('=')[0])
+              .filter(Boolean)
+          });
+        })()
+      );
     if (response.status() >= 500)
       responseChecks.push(
         (async () => {
@@ -28,14 +45,21 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
         })()
       );
   });
-  const url = `${baseUrl}/settings?section=authorizations`;
+  const url = `${baseUrl}/authorizations`;
   const catalog = async () => {
     const response = await page.request.get(`${baseUrl}/api/v1/account/capability-authorizations`);
     assert.equal(response.status(), 200);
     return (await response.json()).capabilities;
   };
-  const toggle = (name) => page.getByRole('switch', { name: `允许使用${name}`, exact: true });
-  const saved = async (action, path = '/capability-settings') => {
+  const control = (name) => page.getByRole('combobox', { name: `${name}的授权方式`, exact: true });
+  const selectMode = async (name, label) => {
+    await control(name).click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+      .getByText(label, { exact: true })
+      .click();
+  };
+  const saved = async (action, path = '/capability-settings/mode') => {
     const response = page.waitForResponse(
       (r) => r.url().endsWith(path) && r.request().method() === 'POST'
     );
@@ -43,32 +67,35 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
     assert.equal((await response).status(), 200);
   };
   try {
-    await page.goto(url);
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.getByLabel('邮箱或用户名').fill('capability-ui@example.test');
     await page.getByLabel('密码', { exact: true }).fill('Capability-ui-isolated-123');
+    const loginResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/v1/auth/login') && response.request().method() === 'POST'
+    );
     await page.getByRole('button', { name: '登录', exact: true }).click();
+    const loggedIn = await loginResponse;
+    assert.equal(loggedIn.status(), 200);
+    console.log(JSON.stringify({ loginRequestStart: loggedIn.request().timing().startTime }));
     await page.waitForURL(`${baseUrl}/`);
-    const later = page.getByRole('button', { name: '先看看工作台' });
-    if (
-      await later.waitFor({ timeout: 2000 }).then(
-        () => true,
-        () => false
-      )
-    )
-      await later.click();
-    await page.goto(url);
-    await toggle('查找知识库').waitFor();
-    // Browser fetch may cancel a failed response body. Check the exact outage
-    // via authenticated HTTP before accepting that one endpoint's 503 below.
-    const hub = await page.request.get(`${baseUrl}/api/v1/model-hub`);
-    assert.equal(hub.status(), 503);
-    assert.equal((await hub.json()).error.code, 'community_model_hub_unavailable');
+    const later = page.getByRole('button', { name: /先看看工作台/ });
+    await later.click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await control('查找知识库').waitFor();
     const initial = await catalog();
     assert.ok(initial.length >= 146);
     assert.equal(await page.locator('.cap-row').count(), initial.length);
 
     // Both panes scroll independently; scrolling the navigation must not move the list.
     await page.setViewportSize({ width: 1600, height: 600 });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))
+        )
+    );
     const scroll = await page.evaluate(() => {
       const nav = globalThis.document.querySelector('.cap-directory-nav nav');
       const list = globalThis.document.querySelector('.cap-directory-list');
@@ -80,10 +107,15 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
     assert.equal(scroll.list, scroll.before);
     await page.setViewportSize({ width: 1600, height: 900 });
 
-    await saved(() => toggle('查找知识库').click());
+    await saved(() => selectMode('查找知识库', '持续允许'));
     assert.equal((await catalog()).find((c) => c.id === 'knowledge.bases.search').enabled, true);
     await page.reload();
-    await page.waitForSelector('[aria-label="允许使用查找知识库"][aria-checked="true"]');
+    await control('查找知识库').waitFor();
+    assert.ok(
+      await control('查找知识库').evaluate((el) =>
+        el.closest('.ant-select').textContent.includes('持续允许')
+      )
+    );
     await page.getByRole('tab', { name: /我的授权/ }).click();
     await page.getByRole('button', { name: '查看查找知识库详情', exact: true }).click();
     const detail = page.getByRole('dialog');
@@ -137,28 +169,65 @@ export async function verifyCapabilityAuthorizationUI(baseUrl) {
     await page.screenshot({ path: '.local/plugins-app-detail.png', animations: 'disabled' });
     await page.keyboard.press('Escape');
     await page.getByRole('textbox', { name: '搜索系统能力' }).fill('');
-    await saved(() => toggle('查找知识库').click());
+    await saved(() => selectMode('查找知识库', '停用'));
     assert.equal((await catalog()).find((c) => c.id === 'knowledge.bases.search').enabled, false);
-    await page.waitForSelector('[aria-label="允许使用查找知识库"][aria-checked="false"]');
+    assert.ok(
+      await control('查找知识库').evaluate((el) =>
+        el.closest('.ant-select').textContent.includes('停用')
+      )
+    );
     await page.screenshot({ path: '.local/plugins-app-authorization.png', animations: 'disabled' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await control('查找知识库').scrollIntoViewIfNeeded();
+    await control('查找知识库').focus();
+    assert.equal(
+      await control('查找知识库').evaluate(
+        (element) => element === globalThis.document.activeElement
+      ),
+      true
+    );
+    assert.ok(
+      await page.evaluate(
+        () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth
+      )
+    );
+    await page.screenshot({
+      path: '.local/plugins-app-authorization-narrow.png',
+      animations: 'disabled'
+    });
     await Promise.all(responseChecks);
     assert.deepEqual(errors, []);
     assert.deepEqual(failures, []);
-    console.log(
+    const result = {
+      ui: 'passed',
+      capabilities: initial.length,
+      independentScroll: true,
+      narrowKeyboard: true,
+      persistedToggle: true,
+      grantDetails: true,
+      batchCancelAndSave: true,
+      search: true,
+      revoke: true,
+      pageErrors: errors,
+      unavailableExternalServices: [...new Set(unavailable)],
+      serverErrors: failures
+    };
+    console.log(JSON.stringify(result));
+    return result;
+  } catch (error) {
+    await Promise.all(responseChecks);
+    console.error(
       JSON.stringify({
-        ui: 'passed',
-        capabilities: initial.length,
-        independentScroll: true,
-        persistedToggle: true,
-        grantDetails: true,
-        batchCancelAndSave: true,
-        search: true,
-        revoke: true,
-        pageErrors: errors,
-        unavailableExternalServices: [...new Set(unavailable)],
-        serverErrors: failures
+        uiFailure: String(error),
+        path: new URL(page.url()).pathname,
+        visibleText: (await page.locator('body').innerText()).slice(0, 5000),
+        errors,
+        failures,
+        authResponses
       })
     );
+    await page.screenshot({ path: '.local/capability-authorization-failure.png' }).catch(() => {});
+    throw error;
   } finally {
     await browser.close();
   }

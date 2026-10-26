@@ -21,7 +21,7 @@ const treeTheme: ThemeConfig = {
       titleHeight: 32,
       indentSize: 16,
       directoryNodeSelectedBg: 'var(--resource-tree-selected-bg)',
-      directoryNodeSelectedColor: 'var(--app-primary, #7c3aed)',
+      directoryNodeSelectedColor: 'var(--app-primary, #3264d6)',
       borderRadius: 5
     }
   }

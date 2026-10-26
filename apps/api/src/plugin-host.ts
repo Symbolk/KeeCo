@@ -67,7 +67,7 @@ async function main() {
       await admission?.release();
       closed = true;
       clearInterval(heartbeat);
-      process.disconnect?.();
+      if (process.connected) process.disconnect();
     } catch {
       console.error('Shutdown failed');
       process.exitCode = 1;

@@ -131,7 +131,6 @@ export function SessionDocumentReferences({
                       {selection.name}
                     </strong>
                     <span>{selection.label}</span>
-                    <small>{interfaceCopy('点击定位到文档中的引用位置')}</small>
                   </div>
                 }
               >

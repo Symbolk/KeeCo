@@ -23,7 +23,6 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import { getProxyForUrl } from 'proxy-from-env';
 import { WebSearchError } from './types.js';
 
 export interface WebProxyOptions {
@@ -31,11 +30,11 @@ export interface WebProxyOptions {
   systemProxy?: (url: string) => Promise<string | null>;
   proxyMode?: 'auto' | 'direct' | 'proxy' | undefined;
   proxyUrl?: string | undefined;
-  /** Additional bypass destinations, merged with NO_PROXY. */
+  /** Bypass destinations supplied by validated deployment configuration. */
   noProxy?: string | undefined;
 }
 
-/** Explicit config and environment routing precede OS discovery. Abort bounds host/PAC waits. */
+/** Explicit configuration precedes trusted OS discovery. Abort bounds host/PAC waits. */
 export async function resolveWebProxyForUrl(
   url: URL,
   options: WebProxyOptions,
@@ -51,11 +50,6 @@ export async function resolveWebProxyForUrl(
     bypassesProxy(options.noProxy ?? '', url)
   )
     return configured;
-  // Existing environment proxy routing (including its bypass) remains authoritative.
-  const protocol = url.protocol.slice(0, -1);
-  const env = (name: string) => process.env[name.toLowerCase()] || process.env[name.toUpperCase()];
-  if (env(`${protocol}_proxy`) || env('all_proxy') || bypassesProxy(env('no_proxy') || '', url))
-    return undefined;
   const proxy = await new Promise<string | null>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
@@ -119,13 +113,10 @@ export function webProxyForUrl(url: URL, options: WebProxyOptions): string | und
   if (options.proxyMode === 'direct') return undefined;
   if (options.proxyMode === 'proxy' && !options.proxyUrl)
     throw new WebSearchError('unavailable', 'proxy_configuration_invalid');
-  // Bypass for explicit proxies comes from deployment configuration only.
-  // Ambient http_proxy/no_proxy still matter when NO explicit proxy is set —
-  // that discovery (and its own no_proxy handling) lives inside proxy-from-env
-  // below, never as a bypass channel over an operator-configured proxy.
+  // Only validated deployment bypass rules can override routing.
   const bypass = options.noProxy || '';
   if (bypassesProxy(bypass, url)) return undefined;
-  const candidate = options.proxyUrl ?? (getProxyForUrl(url.href) || undefined);
+  const candidate = options.proxyUrl;
   if (!candidate) return undefined;
   const parsed = URL.parse(candidate);
   if (

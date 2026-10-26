@@ -36,8 +36,7 @@
 
 import { Context, FiberState, Service, getTraceable, symbols } from '@keeco/cordis';
 import type { Events, Fiber } from '@keeco/cordis';
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { isPromise } from 'node:util/types';
+import { runtimePlatform } from './platform.js';
 import { scopeTarget } from './scope.js';
 import type { Scoped } from './scope.js';
 import type {
@@ -1220,8 +1219,8 @@ interface FactorySlot {
 export class AgentRegistry extends Service {
   private store = new Map<SessionId, AgentEntry>();
   private factory: FactorySlot | undefined;
-  private readonly initiators = new AsyncLocalStorage<Agent | undefined>();
-  private readonly initiatorRuns = new AsyncLocalStorage<InitiatorRun>();
+  private readonly initiators = runtimePlatform().asyncContext<Agent | undefined>();
+  private readonly initiatorRuns = runtimePlatform().asyncContext<InitiatorRun>();
   private initiatorState: 'active' | 'closing' | 'disposed' = 'active';
   private activeInitiatorRuns = 0;
   private initiatorDrain: { promise: Promise<void>; resolve: () => void } | undefined;
@@ -1617,7 +1616,7 @@ export class AgentRegistry extends Service {
       this.releaseInitiatorRun(run);
       throw error;
     }
-    if (isPromise(result)) {
+    if (runtimePlatform().isPromise(result)) {
       try {
         void Promise.prototype.then.call(
           result,

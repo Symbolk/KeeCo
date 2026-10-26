@@ -121,6 +121,7 @@ function toReceipt(row: Row): DelegationInboxReceipt {
 function toOrder(row: Row): DelegationInboxOrderRecord {
   return {
     ...toReceipt(row),
+    preparationWaiting: row['state'] === 'received' ? (row['preparation_waiting'] as 'materials' | 'tools' | null) : null,
     initiatorScope: text(row['initiator_scope']),
     initiatorSeq: num(row['initiator_seq']),
     orderDigest: text(row['order_digest']),
@@ -142,14 +143,14 @@ function toOrder(row: Row): DelegationInboxOrderRecord {
 const ORDER_COLUMNS = `tenant_id, order_key, initiator_scope, initiator_seq, order_digest,
   task_prompt, result_schema, context, authority_ceiling, hard_deadline, budget_reference,
   materials_digest, materials, session_ref, delegation_ref, state, reject_reason, run_id,
-  result_digest, result_retained_until, received_at, updated_at`;
+  result_digest, result_retained_until, received_at, updated_at, preparation_waiting`;
 
 export class SqliteDelegationInboxStore implements DelegationInboxStore {
   private readonly maxLiveOrders: number | undefined;
 
   constructor(
     private readonly database: SessionSqliteDatabase,
-    options?: { maxLiveOrders?: number }
+    private readonly options?: { maxLiveOrders?: number; captureUnknownCancellations?: boolean }
   ) {
     if (
       options?.maxLiveOrders !== undefined &&
@@ -164,6 +165,17 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
   }
 
   async initialize(): Promise<void> {
+    if (this.options?.captureUnknownCancellations)
+      await this.database.migrate('delegation-cancel-barriers', 1, [
+        {
+          sql: `
+      CREATE TABLE delegation_inbox_cancellations (
+        tenant_id TEXT NOT NULL, order_key TEXT NOT NULL, requested_at INTEGER NOT NULL,
+        PRIMARY KEY(tenant_id,order_key)
+      );`,
+          script: true
+        }
+      ]);
     // Restart-safe domain migration: the 'delegations' domain is shared with
     // the outbox (v2) and usage (v3) stores, and the driver REFUSES a
     // migrate() behind the recorded version
@@ -180,6 +192,9 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
       await this.database.migrate('delegations', DELEGATION_INBOX_SCHEMA_VERSION, [
         { sql: DELEGATION_INBOX_SCHEMA_SQL, script: true }
       ]);
+    await this.database.migrate('delegation-preparation', 1, [{
+      sql: "ALTER TABLE delegation_inbox_orders ADD COLUMN preparation_waiting TEXT CHECK (preparation_waiting IS NULL OR preparation_waiting IN ('materials','tools'))"
+    }]);
   }
 
   private lockKey(tenantId: string): string {
@@ -227,6 +242,21 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
             : { outcome: 'conflict', receipt: toReceipt(existing) };
         return outcome;
       }
+      if (
+        this.options?.captureUnknownCancellations &&
+        (
+          await this.database.query(
+            'SELECT 1 FROM delegation_inbox_cancellations WHERE tenant_id=? AND order_key=?',
+            [tenantId, identity.orderKey]
+          )
+        ).rows.length
+      ) {
+        await this.insertOrder(tenantId, identity, payload, 'cancel_barred', now, {});
+        return {
+          outcome: 'replay',
+          receipt: toReceipt((await this.selectOrder(tenantId, identity.orderKey))!)
+        };
+      }
       // R18: the durable watermark rejects replayed windows even after the
       // order row itself has been collected — "no row found" never implies
       // "create one".
@@ -267,14 +297,14 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
     tenantId: string,
     identity: DelegationOrderIdentity,
     payload: DelegationOrderPayload,
-    state: 'received' | 'rejected',
+    state: 'received' | 'rejected' | 'cancel_barred',
     now: Date,
     extra: { rejectReason?: string }
   ): Promise<void> {
     await this.database.query(
       `INSERT INTO delegation_inbox_orders
          (${ORDER_COLUMNS})
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         tenantId,
         identity.orderKey,
@@ -297,19 +327,54 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
         null,
         null,
         now.getTime(),
-        now.getTime()
+        now.getTime(),
+        null
       ]
+    );
+  }
+
+  async hasCancellation(tenantId: string, orderKey: string): Promise<boolean> {
+    if (!this.options?.captureUnknownCancellations) return false;
+    return (
+      (
+        await this.database.query(
+          'SELECT 1 FROM delegation_inbox_cancellations WHERE tenant_id=? AND order_key=?',
+          [tenantId, orderKey]
+        )
+      ).rows.length > 0
     );
   }
 
   async receiveCancel(
     tenantId: string,
     orderKey: string,
-    now: Date
+    now: Date,
+    captureUnknown = false
   ): Promise<ReceiveCancelOutcome> {
     return this.database.coordinate(this.lockKey(tenantId), async () => {
       const row = await this.selectOrder(tenantId, orderKey);
-      if (!row) return { outcome: 'unknown_order' } as const;
+      if (!row) {
+        if (!captureUnknown || !this.options?.captureUnknownCancellations)
+          return { outcome: 'unknown_order' } as const;
+        const existing = await this.database.query(
+          'SELECT 1 FROM delegation_inbox_cancellations WHERE tenant_id=? AND order_key=?',
+          [tenantId, orderKey]
+        );
+        if (!existing.rows.length) {
+          const count = await this.database.query(
+            'SELECT COUNT(*) AS count FROM delegation_inbox_cancellations WHERE tenant_id=?',
+            [tenantId]
+          );
+          if (Number(count.rows[0]?.['count']) >= 4096)
+            throw new Error('delegation_cancel_capacity');
+          await this.database.query('INSERT INTO delegation_inbox_cancellations VALUES(?,?,?)', [
+            tenantId,
+            orderKey,
+            now.getTime()
+          ]);
+        }
+        return { outcome: 'cancel_pending' } as const;
+      }
       const state = text(row['state']);
       // R17: cancel before accept bars the order — the accept CAS can then
       // never fire. Idempotent on repeat cancels.
@@ -439,6 +504,10 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
     });
   }
 
+  async recordPreparationWaiting(tenantId: string, orderKey: string, reason: 'materials' | 'tools', now: Date): Promise<void> {
+    await this.database.query("UPDATE delegation_inbox_orders SET preparation_waiting=?,updated_at=? WHERE tenant_id=? AND order_key=? AND state='received'", [reason, now.getTime(), tenantId, orderKey]);
+  }
+
   async acceptOrder(
     tenantId: string,
     orderKey: string,
@@ -447,7 +516,7 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
   ): Promise<DelegationInboxOrderRecord | null> {
     return this.database.coordinate(this.lockKey(tenantId), async () => {
       const result = await this.database.query(
-        `UPDATE delegation_inbox_orders SET state='accepted', run_id=?, updated_at=?
+        `UPDATE delegation_inbox_orders SET state='accepted', preparation_waiting=NULL, run_id=?, updated_at=?
          WHERE tenant_id=? AND order_key=? AND state='received'`,
         [runId, now.getTime(), tenantId, orderKey]
       );

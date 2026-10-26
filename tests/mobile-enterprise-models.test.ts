@@ -460,20 +460,6 @@ async function withFile(work: (path: string) => Promise<void>): Promise<void> {
   }
 }
 
-/** Bounded await-until (5ms probe cadence) — no fixed sleeps. */
-async function waitFor(
-  probe: () => boolean | Promise<boolean>,
-  label: string,
-  timeoutMs = 15_000
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (await probe()) return;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 /**
  * Drive pump passes with the CLIENT RETRY the product itself performs after a
  * lost ack: resubmitting the SAME token replays the accepted input and

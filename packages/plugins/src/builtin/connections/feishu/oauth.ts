@@ -1,0 +1,382 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import { newEntityId } from '@keeco/ids';
+import { credentialKey, type CredentialStore } from '@keeco/credentials';
+import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
+import { systemCalendarEvent } from '@keeco/contracts';
+export interface CalendarOAuthProvider {
+  id: 'feishu';
+  label: string;
+  appSchema: z.ZodType<Record<string, unknown>>;
+  credentialSchema: z.ZodType<Record<string, unknown>>;
+  authorizationEndpoint: string;
+  authorizationParameters?: Record<string, string>;
+  /** Explicit protocol differences; never infer support from ignored query parameters. */
+  pkce?: boolean;
+  codeParameter?: 'code' | 'authCode';
+  scopes: string[];
+  now: () => number;
+  token: (
+    app: Record<string, unknown>,
+    grant: Record<string, string>
+  ) => Promise<Record<string, unknown>>;
+}
+type Actor = { tenantId: string; userId: string; accountId: string };
+export interface CalendarAuthOptions {
+  store: CredentialStore;
+  actor: () => Promise<Actor | null>;
+  connections: Pick<
+    ConnectionsService,
+    'connect' | 'listServices' | 'disconnect' | 'invoke' | 'updateCredential'
+  >;
+  localOrigin: string;
+  /** Trusted host provisioning only; user grants and attempts remain account-bound. */
+  productApp?: Record<string, unknown>;
+}
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+
+/** Account-bound OAuth state and PKCE secrets live only in the shared encrypted store. */
+export function createCalendarAuth(options: CalendarAuthOptions, provider: CalendarOAuthProvider) {
+  const api = provider;
+  const productApp =
+    options.productApp === undefined ? undefined : provider.appSchema.parse(options.productApp);
+  const connectorId = `${provider.id}-calendar`;
+  const failure = () =>
+    Object.assign(new Error(`${provider.label}授权未完成，请重新连接`), { statusCode: 409 });
+  // Preserve the existing encrypted record address; ownership now belongs to this connector.
+  const keyFor = (accountId: string) => credentialKey(`meeting-agenda-${provider.id}`, accountId);
+  const attemptSchema = z.object({
+    stateHash: z.string(),
+    verifier: z.string(),
+    expiresAt: z.number(),
+    connectionId: z.string().uuid(),
+    phase: z.enum(['pending', 'exchanging', 'exchanged', 'complete', 'failed']),
+    credential: provider.credentialSchema.optional(),
+    renew: z.boolean().optional()
+  });
+  const recordSchema = z.object({ app: provider.appSchema, attempt: attemptSchema.optional() });
+  type Attempt = z.infer<typeof attemptSchema>;
+
+  const origin = new URL(options.localOrigin);
+  if (
+    !['http:', 'https:'].includes(origin.protocol) ||
+    origin.username ||
+    origin.password ||
+    !['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname)
+  )
+    throw new Error(`${provider.label}回调需要受信本机地址`);
+  const redirectUri = new URL(
+    `/integrations/meeting-agenda/${provider.id}/callback`,
+    origin.origin
+  ).toString();
+  const flights = new Set<string>();
+  let closed = false;
+  async function actorFor(accountId: string) {
+    const actor = await options.actor();
+    if (closed || !actor || actor.accountId !== accountId) throw failure();
+    return actor;
+  }
+  async function connections(actor: Actor) {
+    return (await options.connections.listServices(actor.tenantId, actor.userId)).filter(
+      (item) =>
+        item.connectorId === connectorId &&
+        item.ownerAccountId === actor.accountId &&
+        item.status !== 'revoked'
+    );
+  }
+  async function revokeAttempt(actor: Actor, attempt?: Attempt) {
+    if (
+      attempt &&
+      !attempt.renew &&
+      attempt.phase !== 'complete' &&
+      (await connections(actor)).some((item) => item.connectionId === attempt.connectionId)
+    )
+      await options.connections.disconnect(actor.tenantId, actor.userId, attempt.connectionId);
+  }
+  async function finish(actor: Actor, expectedHash?: string) {
+    return options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+      const record = recordSchema.parse(raw);
+      const attempt = record.attempt;
+      if (!attempt || (expectedHash && attempt.stateHash !== expectedHash)) throw failure();
+      if (attempt.phase === 'complete') return undefined;
+      if (attempt.phase !== 'exchanged' || !attempt.credential) throw failure();
+      await actorFor(actor.accountId);
+      // Reservation was persisted before exchange; a crash cannot create duplicate grants.
+      if (attempt.renew)
+        await options.connections.updateCredential(
+          actor.tenantId,
+          actor.userId,
+          attempt.connectionId,
+          attempt.credential
+        );
+      else
+        await options.connections.connect({
+          ...actor,
+          connectorId: connectorId,
+          visibility: 'personal',
+          reservedConnectionId: attempt.connectionId,
+          account: attempt.credential
+        });
+      await actorFor(actor.accountId);
+      return {
+        app: record.app,
+        attempt: { ...attempt, phase: 'complete', verifier: '', credential: undefined }
+      };
+    });
+  }
+  return {
+    async status(accountId: string) {
+      const actor = await actorFor(accountId);
+      const stored = await options.store.readRecord(actor.tenantId, keyFor(accountId));
+      let record = stored === undefined ? undefined : recordSchema.parse(stored);
+      let recoveryFailed = false;
+      if (record?.attempt?.phase === 'exchanged') {
+        try {
+          await finish(actor);
+        } catch {
+          recoveryFailed = true;
+        }
+        record = recordSchema.parse(
+          await options.store.readRecord(actor.tenantId, keyFor(accountId))
+        );
+      }
+      const attempt = record?.attempt;
+      const phase = recoveryFailed
+        ? 'failed'
+        : !attempt
+          ? 'idle'
+          : attempt.phase === 'complete'
+            ? 'complete'
+            : attempt.expiresAt <= api.now() ||
+                (attempt.phase === 'exchanging' && !flights.has(attempt.stateHash))
+              ? 'failed'
+              : attempt.phase;
+      const available = await connections(actor);
+      await actorFor(accountId);
+      return {
+        configured: !!productApp || !!record,
+        application: {
+          clientId: String((productApp ?? record?.app)?.['clientId'] ?? ''),
+          managed: !!productApp
+        },
+        redirectUri,
+        phase,
+        connections: available.map((item) => ({
+          id: item.connectionId,
+          label: item.accountLabel,
+          status: item.status
+        }))
+      };
+    },
+    async configure(accountId: string, input: unknown) {
+      await actorFor(accountId);
+      if (productApp) throw Object.assign(new Error('此连接由 KeeCo 管理'), { statusCode: 403 });
+      const parsed = provider.appSchema.safeParse(input);
+      if (!parsed.success)
+        throw Object.assign(new Error(`请检查${provider.label}应用配置`), { statusCode: 400 });
+      const actor = await actorFor(accountId);
+      await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
+        await actorFor(accountId);
+        await revokeAttempt(actor, raw === undefined ? undefined : recordSchema.parse(raw).attempt);
+        return { app: parsed.data };
+      });
+    },
+    async begin(accountId: string, connectionId?: string) {
+      const actor = await actorFor(accountId);
+      if (
+        connectionId &&
+        !(await connections(actor)).some((item) => item.connectionId === connectionId)
+      )
+        throw failure();
+      // Protocol nonces are cryptographic random values, not entity identities.
+      const state = randomBytes(32).toString('base64url');
+      const verifier = provider.pkce === false ? '' : randomBytes(32).toString('base64url');
+      const saved = recordSchema.parse(
+        await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
+          await actorFor(accountId);
+          const record = raw === undefined ? undefined : recordSchema.parse(raw);
+          const app = productApp ?? record?.app;
+          if (!app) throw failure();
+          await revokeAttempt(actor, record?.attempt);
+          return {
+            app,
+            attempt: {
+              stateHash: digest(state),
+              verifier,
+              expiresAt: api.now() + 600_000,
+              connectionId: connectionId ?? newEntityId(),
+              renew: !!connectionId,
+              phase: 'pending'
+            }
+          };
+        })
+      );
+      const url = new URL(provider.authorizationEndpoint);
+      url.search = new URLSearchParams({
+        client_id: String(saved.app['clientId']),
+        response_type: 'code',
+        redirect_uri: redirectUri,
+        scope: provider.scopes.join(' '),
+        state,
+        ...(provider.pkce === false
+          ? {}
+          : {
+              code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+              code_challenge_method: 'S256'
+            }),
+        prompt: 'consent',
+        ...provider.authorizationParameters
+      }).toString();
+      return { authorizeUrl: url.toString() };
+    },
+    async cancel(accountId: string) {
+      const actor = await actorFor(accountId);
+      await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
+        await actorFor(accountId);
+        if (!raw) return undefined;
+        const record = recordSchema.parse(raw);
+        await revokeAttempt(actor, record.attempt);
+        return { app: record.app };
+      });
+    },
+    async complete(input: unknown) {
+      const callback = z
+        .object({
+          state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+          code: z.string().min(1).max(4096).optional(),
+          authCode: z.string().min(1).max(4096).optional(),
+          error: z.string().max(1024).optional()
+        })
+        .refine((value) =>
+          provider.codeParameter === 'authCode'
+            ? value.code === undefined
+            : value.authCode === undefined
+        )
+        .safeParse(input);
+      if (!callback.success) throw failure();
+      const actor = await options.actor();
+      if (!actor) throw failure();
+      await actorFor(actor.accountId);
+      const stateHash = digest(callback.data.state);
+      const claimed = recordSchema.parse(
+        await options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+          await actorFor(actor.accountId);
+          if (!raw) throw failure();
+          const record = recordSchema.parse(raw);
+          const attempt = record.attempt;
+          if (
+            !attempt ||
+            attempt.phase !== 'pending' ||
+            attempt.expiresAt <= api.now() ||
+            !timingSafeEqual(Buffer.from(attempt.stateHash, 'hex'), Buffer.from(stateHash, 'hex'))
+          )
+            throw failure();
+          flights.add(stateHash);
+          return { ...record, attempt: { ...attempt, phase: 'exchanging' } };
+        })
+      );
+      try {
+        const code =
+          provider.codeParameter === 'authCode' ? callback.data.authCode : callback.data.code;
+        if (callback.data.error || !code) throw failure();
+        const credential = await api.token(claimed.app, {
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+          ...(provider.pkce === false ? {} : { code_verifier: claimed.attempt!.verifier })
+        });
+        await options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+          await actorFor(actor.accountId);
+          const latest = recordSchema.parse(raw);
+          if (
+            latest.attempt?.stateHash !== stateHash ||
+            latest.attempt.phase !== 'exchanging' ||
+            latest.attempt.expiresAt <= api.now()
+          )
+            throw failure();
+          return {
+            ...latest,
+            attempt: { ...latest.attempt, phase: 'exchanged', verifier: '', credential }
+          };
+        });
+        await finish(actor, stateHash);
+      } catch (cause) {
+        await options.store
+          .modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+            if (!raw) return undefined;
+            const latest = recordSchema.parse(raw);
+            if (latest.attempt?.stateHash !== stateHash) return undefined;
+            // Preserve an exchanged credential/reservation for safe storage retry, never reuse an OAuth code.
+            if (
+              latest.attempt.phase === 'exchanged' &&
+              !(cause instanceof ConnectorInvokeError) &&
+              !(cause instanceof ConnectionError)
+            )
+              return undefined;
+            return {
+              ...latest,
+              attempt: { ...latest.attempt, phase: 'failed', verifier: '', credential: undefined }
+            };
+          })
+          .catch(() => {});
+        throw failure();
+      } finally {
+        flights.delete(stateHash);
+      }
+    },
+    async calendars(accountId: string, connectionId: string) {
+      const actor = await actorFor(accountId);
+      const result = await options.connections.invoke(
+        actor.tenantId,
+        actor.userId,
+        { connectorId: connectorId, connectionId, operations: ['list-calendars'] },
+        'list-calendars',
+        {}
+      );
+      await actorFor(accountId);
+      return z
+        .object({ calendars: z.array(z.object({ id: z.string(), title: z.string() })) })
+        .parse(result);
+    },
+    async read(
+      accountId: string,
+      connectionId: string,
+      calendarId: string,
+      from: string,
+      to: string
+    ) {
+      const actor = await actorFor(accountId);
+      const result = await options.connections.invoke(
+        actor.tenantId,
+        actor.userId,
+        { connectorId: connectorId, connectionId, operations: ['read-events'] },
+        'read-events',
+        { calendarId, from, to }
+      );
+      await actorFor(accountId);
+      return z
+        .object({
+          events: z.array(systemCalendarEvent).max(5000),
+          cancelledIds: z.array(z.string().min(1).max(1024)).max(5000).default([])
+        })
+        .parse(result);
+    },
+    async assertConnection(accountId: string, connectionId: string) {
+      const actor = await actorFor(accountId);
+      const item = (await connections(actor)).find((entry) => entry.connectionId === connectionId);
+      if (!item || item.status !== 'active' || !item.grantedOperations.includes('read-events'))
+        throw failure();
+      await actorFor(accountId);
+    },
+    async disconnect(accountId: string, connectionId: string) {
+      const actor = await actorFor(accountId);
+      if (!(await connections(actor)).some((item) => item.connectionId === connectionId))
+        throw failure();
+      await options.connections.disconnect(actor.tenantId, actor.userId, connectionId);
+    },
+    dispose() {
+      closed = true;
+    }
+  };
+}
+export type CalendarAuth = ReturnType<typeof createCalendarAuth>;

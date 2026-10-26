@@ -1,3 +1,5 @@
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { assetSearchText, localizedAsset } from '@keeco/contracts';
 import { i18n } from '../i18n';
@@ -70,7 +72,9 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useState<ExactOfferRef>();
-  const [layout, setLayout] = useState<'list' | 'grid'>('list');
+  const settings = useSettingsLayout();
+  const [selectedLayout, setLayout] = useState<'list' | 'grid'>('list');
+  const layout = settings ? 'list' : selectedLayout;
   const searchKey = mode === 'library' ? 'keyword' : 'q';
   const selectedCategory = params.get('category')?.trim() ?? '';
   const selectedContract = params.get('contract')?.trim() ?? '';
@@ -196,30 +200,32 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
           aria-label={interfaceCopy('搜索插件')}
           onChange={(value) => updateFilter(searchKey, value)}
         />
-        <div
-          className="plugin-catalog-layout tm-option-switch"
-          role="group"
-          aria-label={interfaceCopy('插件布局')}
-        >
-          <ControlButton
-            htmlType="button"
-            aria-label={interfaceCopy('列表视图')}
-            title={interfaceCopy('列表视图')}
-            aria-pressed={layout === 'list'}
-            onClick={() => setLayout('list')}
+        {!settings && (
+          <div
+            className="plugin-catalog-layout tm-option-switch"
+            role="group"
+            aria-label={interfaceCopy('插件布局')}
           >
-            <List size={17} aria-hidden />
-          </ControlButton>
-          <ControlButton
-            htmlType="button"
-            aria-label={interfaceCopy('网格视图')}
-            title={interfaceCopy('网格视图')}
-            aria-pressed={layout === 'grid'}
-            onClick={() => setLayout('grid')}
-          >
-            <LayoutGrid size={16} aria-hidden />
-          </ControlButton>
-        </div>
+            <ControlButton
+              htmlType="button"
+              aria-label={interfaceCopy('列表视图')}
+              title={interfaceCopy('列表视图')}
+              aria-pressed={layout === 'list'}
+              onClick={() => setLayout('list')}
+            >
+              <List size={17} aria-hidden />
+            </ControlButton>
+            <ControlButton
+              htmlType="button"
+              aria-label={interfaceCopy('网格视图')}
+              title={interfaceCopy('网格视图')}
+              aria-pressed={layout === 'grid'}
+              onClick={() => setLayout('grid')}
+            >
+              <LayoutGrid size={16} aria-hidden />
+            </ControlButton>
+          </div>
+        )}
       </div>
       <div className="plugin-catalog-filters">
         <PluginContractFilter
@@ -377,6 +383,7 @@ function PluginCard({ item, onDetail }: { item: PluginCatalogItem; onDetail: () 
       className={`plugin-catalog-card source-${item.source}`}
       item={{
         title: friendlyName(item),
+        identifier: item.latestKnown.offerId,
         enterpriseProvided: item.enterpriseProvided,
         description: friendlySummary(item),
         icon: item.display.icon ? <img src={item.display.icon} alt="" /> : <LayoutGrid size={21} />,
@@ -445,7 +452,7 @@ function PluginDetailDrawer({
               status={detail?.availability?.status}
               reasonCode={detail?.availability?.reasonCode}
             />
-            <Text strong>{friendlyName(offer)}</Text>
+            <AssetIdentifier value={reference?.offerId} />
             <Paragraph>{friendlySummary(offer)}</Paragraph>
           </div>
           <Descriptions bordered size="small" column={1}>
@@ -600,10 +607,7 @@ export function friendlyName(item: Pick<PluginCatalogItem, 'display'>) {
 }
 
 export function friendlySummary(item: Pick<PluginCatalogItem, 'display'>) {
-  return (
-    localizedAsset(item.display, i18n.language || 'zh-CN').description.trim() ||
-    interfaceCopy('暂无说明')
-  );
+  return localizedAsset(item.display, i18n.language || 'zh-CN').description.trim();
 }
 
 function catalogSearchValue(params: URLSearchParams, searchKey: string) {

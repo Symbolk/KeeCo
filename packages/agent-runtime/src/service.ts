@@ -514,11 +514,13 @@ export class AgentRunService {
     historyDigest?: string | null,
     approvalMode = input.approvalMode,
     context?: RunContextReference,
-    model?: ModelSubmissionReference
+    model?: ModelSubmissionReference,
+    materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[]
   ): string {
     return requireDefaultAgentRuntimeHash().sha256Hex(
       JSON.stringify({
         prompt: input.prompt,
+        ...(materialParts?.length ? { materialParts } : {}),
         tools: [...(input.tools ?? [])].sort(),
         budget: input.budget ?? null,
         principal:
@@ -684,7 +686,8 @@ export class AgentRunService {
           history.history ? history.history.digest : null,
           approvalMode,
           context?.context,
-          context?.model
+          context?.model,
+          context?.materialParts
         ),
         prompt: input.prompt,
         tools: input.tools ?? [],
@@ -693,6 +696,7 @@ export class AgentRunService {
         principal,
         history: history.history,
         executionKind,
+        ...(context?.materialParts?.length ? { materialParts: context.materialParts } : {}),
         ...(context?.sessionContext ? { sessionContext: context.sessionContext } : {}),
         ...(context?.sessionAdmission ? { sessionAdmission: context.sessionAdmission } : {}),
         ...(context?.context ? { context: context.context } : {}),
@@ -1654,6 +1658,9 @@ export class AgentRunService {
     const combinedTranscript: readonly DriverTranscriptEntry[] = [
       ...hubReferences,
       ...sharedContext,
+      ...(run.input.materialParts?.length
+        ? [{ role: 'user' as const, content: 'Authorized task materials', contentParts: run.input.materialParts }]
+        : []),
       ...historyEntries,
       ...transcript
     ];

@@ -4,12 +4,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { electronBinary } from '../lib/electron-binary.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-const require = createRequire(import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'keeco-appearance-pages-'));
 const data = join(root, 'data');
 const evidence = resolve('.local/appearance-pages-acceptance');
@@ -38,7 +37,7 @@ try {
   );
   const launch = () =>
     _electron.launch({
-      executablePath: require('electron'),
+      executablePath: electronBinary(),
       args: [
         resolve('apps/desktop'),
         `--user-data-dir=${join(root, 'browser')}`,

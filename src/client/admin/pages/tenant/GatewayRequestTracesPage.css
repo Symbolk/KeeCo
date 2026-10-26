@@ -12,7 +12,7 @@
     --tlaic-color-text-secondary,
     var(--admin-color-text-secondary, rgba(0, 0, 0, 0.45))
   );
-  --gateway-blue: var(--tlaic-color-primary, var(--admin-color-primary, #7c3aed));
+  --gateway-blue: var(--tlaic-color-primary, var(--admin-color-primary, #3264d6));
   --gateway-green: var(--tlaic-color-success, var(--admin-color-success, #52c41a));
   --gateway-amber: var(--tlaic-color-warning, var(--admin-color-warning, #faad14));
   --gateway-code-fg: var(--ant-color-text, var(--gateway-heading));

@@ -1,4 +1,5 @@
 import { nodeIdentityCrypto } from './platform-crypto-node.js';
+export { PgPeerSessionAuthorization, type CloudPeerSessionBinding } from './peer-authorization-pg.js';
 export {
   readResourceAuthenticatedAccount,
   type DeviceResourceAuthentication,
@@ -483,3 +484,6 @@ export { SqliteAccountConnections, type AccountConnection } from './account-conn
 export { PgDeviceAccess } from './device-access-pg.js';
 
 export { enterpriseModelAccessAllowed } from './enterprise-model-access.js';
+export * from './peer-trust.js';
+export * from './peer-trust-sqlite.js';
+export * from './peer-authorization-sqlite.js';

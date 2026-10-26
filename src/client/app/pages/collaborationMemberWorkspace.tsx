@@ -220,7 +220,6 @@ export function CollaborationMemberWorkspace({
                 {interfaceCopy('按需能力 ')}
                 <small>{stats.onDemandCount}</small>
               </strong>
-              <small>{interfaceCopy('可随时召唤的能力')}</small>
             </span>
           </div>
         </div>

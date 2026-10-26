@@ -298,6 +298,28 @@ const toEvent = (row: EventRow): RunEventRow => ({
  * between intent and dispatch leaves a consistent, recoverable ledger.
  */
 export class PgRunStore implements RunStore {
+  /** Attest the original ledger before the Session owner freezes authority. */
+  async assertSessionAuthorityHandoffReady(tenantId: string, sessionId: string): Promise<void> {
+    await this.transaction(async (client) => {
+      const runs = await client.query<{ id: string; status: string; barrier: { active: boolean } }>(
+        'SELECT id,status,barrier FROM agent_runs WHERE tenant_id=$1 AND session_id=$2',
+        [tenantId, sessionId]
+      );
+      for (const run of runs.rows) {
+        if (!['canceled', 'failed', 'succeeded'].includes(run.status) || run.barrier.active)
+          throw new Error('session_handoff_runs_unsettled');
+        const unresolved = await client.query(
+          `SELECT
+          EXISTS(SELECT 1 FROM agent_attempts WHERE run_id=$1 AND status IN ('in-flight','external-unknown')) OR
+          EXISTS(SELECT 1 FROM agent_call_correlations WHERE run_id=$1 AND (dispatch_state NOT IN ('completed','refused','superseded') OR (kind='tool' AND dispatch_state='completed' AND receipt->>'outcome'='cancelled'))) OR
+          EXISTS(SELECT 1 FROM agent_session_mappings WHERE run_id=$1 AND released_at IS NULL) OR
+          EXISTS(SELECT 1 FROM agent_calls WHERE run_id=$1 AND status IN ('intended','dispatched','unknown')) AS pending`,
+          [run.id]
+        );
+        if (unresolved.rows[0]?.pending) throw new Error('session_handoff_reconciliation_required');
+      }
+    });
+  }
   async reserveChildBudget(
     tenantId: string,
     parentRunId: string,
@@ -707,6 +729,9 @@ export class PgRunStore implements RunStore {
               tools: input.tools,
               principal: input.principal,
               history: input.history,
+              ...(input.materialParts?.length
+                ? { materialParts: structuredClone(input.materialParts) }
+                : {}),
               ...(input.sessionContext
                 ? { sessionContext: structuredClone(input.sessionContext) }
                 : {}),

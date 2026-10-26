@@ -2,7 +2,7 @@
   container: appearance-settings / inline-size;
   --tlaic-appearance-accent: var(
     --tlaic-color-primary,
-    var(--admin-color-primary, var(--settings-accent, #7c3aed))
+    var(--admin-color-primary, var(--settings-accent, #3264d6))
   );
   --tlaic-appearance-accent-soft: var(
     --tlaic-color-primary-soft,

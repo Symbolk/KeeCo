@@ -1,0 +1,35 @@
+import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
+import { permissionSource, type CapabilityPermissions } from './capability-permissions-core.js';
+
+/** Both local and server run drivers consume the same current account grants. */
+export function withCapabilityApprovalPolicy(
+  base: ToolApprovalPolicy,
+  store: Pick<RunStore, 'getRun'>,
+  permissions: CapabilityPermissions
+): ToolApprovalPolicy {
+  return {
+    async waiver(input) {
+      const definition = permissions.definition(input.capabilityId);
+      if (definition) {
+        const run = await store.getRun(input.runId);
+        if (!run || run.tenantId !== input.tenantId || !run.input.principal)
+          return 'authorization-required';
+        const offer = await permissions.offer(run, definition.id, input.arguments);
+        if (!offer) return 'authorization-denied';
+        if (
+          !(await permissions.allows(
+            permissionSource(run.input.principal),
+            offer,
+            run,
+            input.arguments
+          ))
+        )
+          return 'authorization-required';
+        // An account grant permits use of a capability. The session policy still
+        // decides whether this concrete operation needs confirmation.
+        return base.waiver(input);
+      }
+      return base.waiver(input);
+    }
+  };
+}

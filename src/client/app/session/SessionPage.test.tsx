@@ -94,7 +94,8 @@ vi.mock('./sessionApi', () => ({
   forkSession: mocks.fork,
   answerSessionQuestions: vi.fn(),
   decideRunApproval: vi.fn(),
-  compactSessionContext: vi.fn()
+  compactSessionContext: vi.fn(),
+  createSessionDraft: vi.fn()
 }));
 vi.mock('./SessionComposerAdapter', () => ({
   default: ({
@@ -768,24 +769,18 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
   localStorage.clear();
 });
 
-it('offers the 对话/工作区 switch on phones and keeps the conversation mounted underneath', async () => {
+it('uses compact workspace navigation on phones and keeps the conversation mounted underneath', async () => {
   localStorage.clear();
   mocks.compact = true;
   open();
-  // The desktop rail button is replaced by the in-header switch on phones.
-  expect(screen.queryByRole('button', { name: '打开工作区' })).toBeNull();
-  expect(screen.getByRole('group', { name: '会话视图' })).toBeTruthy();
   expect(screen.getByText('既有正文')).toBeTruthy();
-  const conversation = screen.getByRole('button', { name: '对话' });
-  const workspace = screen.getByRole('button', { name: '工作区' });
-  expect(conversation.getAttribute('aria-pressed')).toBe('true');
-  expect(workspace.getAttribute('aria-pressed')).toBe('false');
+  const workspace = screen.getByRole('button', { name: '打开工作区' });
   // The conversation stays mounted (stacked, hidden) so composer and scroll
   // state survive the round trip through the workspace tab.
   fireEvent.click(workspace);
   expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
   expect(screen.getByText('既有正文')).toBeTruthy();
-  fireEvent.click(conversation);
+  fireEvent.click(screen.getByRole('button', { name: '对话' }));
   expect(screen.queryByRole('region', { name: '标签页首页' })).toBeNull();
   expect(screen.getByText('既有正文')).toBeTruthy();
   localStorage.clear();

@@ -1,4 +1,4 @@
-import { assetLocalization } from '@keeco/contracts';
+import { assetLocalization, projectAssetLocalization } from '@keeco/contracts';
 import type { AgentPluginView } from '@keeco/plugins/builtin/agents';
 import type { ToolCapability } from '@keeco/agent-runtime';
 import { createHash } from 'node:crypto';
@@ -178,11 +178,11 @@ export function cordisSessionItems(
       pluginKey: execution?.pluginKey ?? document.product.packageKey,
       contract: 'cordis.plugin',
       category: 'plugin',
-      ...assetLocalization(document.product),
+      ...projectAssetLocalization(document.product, { description: 'summary' }),
       name:
         assetLocalization(document.product).name ??
         assetLocalization({ name: document.product.name }).name ??
-        {},
+        '',
       summary:
         assetLocalization(document.product).summary ??
         assetLocalization({ summary: document.product.summary }).summary ??
@@ -240,12 +240,12 @@ export function cordisAgentItems(
           packageKey: document.product.packageKey,
           packageVersion: document.release?.version ?? '',
           pluginKey: cordisIdentity(document),
-          ...assetLocalization(document.product),
+          ...projectAssetLocalization(document.product, { description: 'summary' }),
           displayName: document.product.name,
           description:
             assetLocalization(document.product).description ??
             assetLocalization({ description: document.product.summary }).description ??
-            {},
+            '',
           projectionDigest: '',
           policyReceiptDigest: '',
           componentKey: document.product.packageKey,
@@ -311,16 +311,16 @@ export function cordisInstalledPackage(document: CordisPluginDocument, tenantId:
     installationState: document.context.installation,
     pluginKey: document.product.packageKey,
     pluginVersion: document.release?.version ?? '',
-    ...assetLocalization(document.product),
+    ...projectAssetLocalization(document.product, { description: 'summary' }),
     name:
       assetLocalization(document.product).name ??
       assetLocalization({ name: document.product.name }).name ??
-      {},
+      '',
     displayName: document.product.name,
     description:
       assetLocalization(document.product).description ??
       assetLocalization({ description: document.product.summary }).description ??
-      {},
+      '',
     category: 'Cordis',
     developer: { name: document.product.publisher },
     pluginCount: 1,

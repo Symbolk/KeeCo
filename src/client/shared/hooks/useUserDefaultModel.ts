@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { localizedText, type AssetText } from '@keeco/contracts';
+import { type AssetText } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@keeco/shared/auth';
@@ -23,7 +24,8 @@ export function useUserDefaultModel() {
     queryFn: ({ signal }) => apiQuery<UserDefaultModel>('/api/self/v1/models/default', { signal }),
     select: (data) => ({
       ...data,
-      displayName: data.displayName == null ? null : localizedText(data.displayName, i18n.language)
+      displayName:
+        data.displayName == null ? null : localizedAssetField(data, 'displayName', i18n.language)
     }),
     enabled: status === 'authenticated' && Boolean(accountId),
     staleTime: 0,

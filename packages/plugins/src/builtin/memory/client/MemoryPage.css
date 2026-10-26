@@ -1,0 +1,58 @@
+.scoped-memory {
+  padding: 0;
+  max-width: 960px;
+  margin: 0;
+  container-type: inline-size;
+  container-name: memory-content;
+}
+.scoped-memory-heading {
+  margin-bottom: 24px;
+}
+.scoped-memory h1 {
+  font-size: var(--tlaic-page-title-size, 24px);
+  margin: 0 0 8px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+.scoped-memory-heading p {
+  color: var(--app-muted);
+}
+.scoped-memory .content-state {
+  padding-inline: 0;
+}
+
+.scoped-memory-heading:empty {
+  display: none;
+}
+.scoped-memory .memory-section {
+  padding: 0;
+  border: 0;
+}
+.scoped-memory .memory-heading {
+  margin-bottom: 24px;
+}
+.scoped-memory h1 .memory-muted {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.scoped-memory:has(> .content-state--fill) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+}
+
+.scoped-memory:has(.memory-document.is-standalone .content-state--fill),
+.scoped-memory .memory-document.is-standalone:has(.content-state--fill) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+}

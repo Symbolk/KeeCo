@@ -1,4 +1,6 @@
+import { assetLocalization } from '@keeco/contracts';
 import { isDeepStrictEqual } from 'node:util';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
@@ -44,7 +46,6 @@ import { openLocalDataPluginHost } from './local-data-plugin.js';
 import { localDataGateway, dataGenerationBody } from './local-data-models.js';
 import {
   permissionDigest,
-  permissionSource,
   type CapabilityPermissions
 } from '@keeco/execution-plane';
 import {
@@ -113,6 +114,7 @@ export async function mountLocalDataChat(options: {
   standardReady?(service: import('@keeco/plugin-platform').StandardPluginService): void;
 }) {
   const { app, db, runs } = options;
+  const callAuthority = new AsyncLocalStorage<{ runId: string; callId: string }>();
   const validActor = async (actor: StandardActor) => {
     const who = actor.subjectKind === 'user' ? await options.identity(actor.subjectId) : null;
     return who?.tenantId === actor.tenantId ? who : null;
@@ -209,13 +211,9 @@ export async function mountLocalDataChat(options: {
     const validate = async () => {
       signal.throwIfAborted();
       const run = await runFor(pin.actor, pin.runId);
-      const offer = await options.permissions.offer(run, input.tool, args);
-      if (
-        !offer ||
-        !run.input.principal ||
-        !(await options.permissions.allows(permissionSource(run.input.principal), offer, run))
-      )
-        throw new Error('data_capability_revoked');
+      const call = callAuthority.getStore();
+      await options.permissions.assertCall(run, input.tool, args,
+        call?.runId === run.id ? call.callId : undefined);
       await host.owner.binding(pin.actor, pin.runId);
     };
     const actor = {
@@ -500,21 +498,15 @@ export async function mountLocalDataChat(options: {
           throw new Error('data_operation_not_granted');
         const { invocation: _internal, ...args } = command.input;
         dataChatSchemas[command.capabilityId as DataChatTool].parse(args);
-        const offer = await options.permissions.offer(run, command.capabilityId, args);
-        if (
-          !offer ||
-          !run.input.principal ||
-          !(await options.permissions.allows(permissionSource(run.input.principal), offer, run))
-        )
-          throw new Error('data_capability_revoked');
+        await options.permissions.assertCall(run, command.capabilityId, args, command.callId);
         const context = contextOf(entry);
         await host.owner.bind(actor, context.installationId, run.id);
-        const output = await host.owner.invoke(
+        const output = await callAuthority.run({ runId: run.id, callId: command.callId }, () => host.owner.invoke(
           actor,
           run.id,
           { tool: command.capabilityId, args },
           signal
-        );
+        ));
         return {
           ...receipt,
           outcome: 'succeeded',
@@ -567,15 +559,28 @@ export async function mountLocalDataChat(options: {
     };
     return [
       {
-        schemaVersion: 'keeco.plugin.display/v3',
+        schemaVersion: 'keeco.plugin.display/v4',
         product: {
           sourceNamespace: 'keeco-data',
           packageKey: DATA_PACKAGE_NAME,
-          name: { zh: DATA_DISPLAY_NAME, en: 'Data workspace' },
-          summary: {
-            zh: '统一接入、跨文档/关系/表格查询与原始证据核验。',
-            en: 'Connect data, query across documents, relationships and tables, and verify original evidence.'
-          },
+          ...assetLocalization({
+            name: DATA_PACKAGE_NAME,
+            summary: '统一接入、跨文档/关系/表格查询与原始证据核验。',
+            i18n: {
+              defaultLocale: 'zh-CN',
+              translations: {
+                'zh-CN': {
+                  name: DATA_DISPLAY_NAME,
+                  summary: '统一接入、跨文档/关系/表格查询与原始证据核验。'
+                },
+                en: {
+                  name: 'Data workspace',
+                  summary:
+                    'Connect data, query across documents, relationships and tables, and verify original evidence.'
+                }
+              }
+            }
+          }),
           documentation:
             '安装并启用后，加入当前会话组合并保存，即可通过聊天使用。首次安装会启用查看已接入资料、接入指定文档和跨数据查询三个能力；你可以在账号能力授权中单独撤销。\n\n当前支持已有 KeeCo 文本文档和 CSV，保留原文。关系 CSV 使用 subject、relation、object 三列；条件文档需有独立的 `Condition: relation=object` 行。可将文档条件、关系和两张表结合计算，并回看原文证据。\n\n接入文档及查询前，请配置一个可用的 embedding 模型，并在聊天中选择生成模型。多个 embedding 候选会明确报错，当前尚不支持自动选择。插件不会自动扫描全部文件。',
           publisher: 'KeeCo',

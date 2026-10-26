@@ -1,3 +1,4 @@
+import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -66,7 +67,7 @@ const relationships = [
   }
 ] as const;
 
-export default function MattersPage() {
+function MattersPage() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const embedded = useDesktopWindow()?.embedded;
@@ -110,7 +111,7 @@ export default function MattersPage() {
       <WindowToolbar as="header" className="matters-page-heading">
         <div>
           {!embedded && <h1>{interfaceCopy('历史事项')}</h1>}
-          {!embedded && <p>{interfaceCopy('查看你负责、参与的历史事项。记录已转为只读。')}</p>}
+          <span>{interfaceCopy('只读')}</span>
         </div>
         <Link className="matters-start-link" to="/">
           <SquarePen size={15} aria-hidden />
@@ -203,11 +204,6 @@ export default function MattersPage() {
                     ? interfaceCopy('已到最后一页')
                     : interfaceCopy('暂无事项')}
               </h2>
-              <p>
-                {filtered
-                  ? interfaceCopy('试试其他关键词或筛选条件。')
-                  : interfaceCopy('在会话中保存为事项后，可以在这里持续跟进。')}
-              </p>
               {filtered ? (
                 <Button onClick={() => setSearch({})}>{interfaceCopy('清除筛选')}</Button>
               ) : cursor ? (
@@ -277,3 +273,5 @@ export default function MattersPage() {
     </main>
   );
 }
+
+export default withHostFeature(MattersPage, 'matterHistory');

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { trustedSupportedSyntax, trustedForbiddenInputs } from '../../../scripts/trusted-build-policy.mjs';
 import { trustedAliases } from '../../../scripts/trusted-aliases.mjs';
 /**
  * iOS-owned prepare step (phase 4A): bundles the trusted-ABI host carrier
@@ -13,7 +14,7 @@ import { trustedAliases } from '../../../scripts/trusted-aliases.mjs';
  * reference host and the shared validators — so this artifact contains the
  * ACTUAL shared trusted engine, not a fixture. The graph rules below
  * mirror apps/mobile/scripts/build-trusted.mjs (same owner contract): no
- * Node builtins, no pg, no Cordis, pinned uuid present with its
+ * Node builtins, no pg, no Node loaders, pinned uuid present with its
  * browser-condition secure-random path, IIFE with no globalName wrapper,
  * platform browser, readable output. This script writes ONLY inside its
  * own output directory (App/Generated, git-ignored) and never touches the
@@ -56,12 +57,7 @@ const rejectNodeBuiltins = {
   }
 };
 
-const FORBIDDEN_INPUT_PATTERNS = [
-  { pattern: /(^|\/)node_modules\/pg\//u, label: 'pg (PostgreSQL client)' },
-  { pattern: /(^|\/)packages\/cordis(\/|$)/u, label: 'the workspace Cordis package' },
-  { pattern: /node_modules\/(@keeco\/)?cordis[^/]*\//u, label: 'a Cordis package' },
-  { pattern: /(^|\/)node:/u, label: 'a Node builtin import (node:)' }
-];
+const FORBIDDEN_INPUT_PATTERNS = trustedForbiddenInputs;
 
 const REQUIRED_INPUT_PATTERN = /node_modules\/uuid\//u;
 
@@ -84,6 +80,7 @@ const result = await build({
   // the shared bundle, keecoCarrier by the carrier). A wrapper would
   // publish a namespace instead.
   target: 'es2022',
+  supported: trustedSupportedSyntax,
   platform: 'browser',
   minify: false,
   write: false,
@@ -126,5 +123,5 @@ await mkdir(outDir, { recursive: true });
 await writeFile(outFile, output, 'utf8');
 console.log(`trusted carrier written: ${outFile}`);
 console.log(
-  `graph verified: ${inputs.length} modules, no Node builtins, no pg, no Cordis, uuid pinned (browser RNG)`
+  `graph verified: ${inputs.length} modules, no Node builtins, no pg, no Node loaders, uuid pinned (browser RNG)`
 );

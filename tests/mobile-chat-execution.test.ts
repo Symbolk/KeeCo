@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -333,6 +333,7 @@ async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Pr
 
 interface ChatHost {
   host: TrustedEngineHost;
+  binding: NodeSqliteBinding;
   http: FakeHttp;
   timers: FakeTimers;
   /** Direct realm evaluation (the globals the bundle itself runs with). */
@@ -404,6 +405,7 @@ async function freshChatHost(path: string, clockMs: number): Promise<ChatHost> {
   });
   return {
     host,
+    binding,
     http,
     timers,
     // Direct realm evaluation for the standard-surface proofs below (the
@@ -507,10 +509,18 @@ async function pollEvents(
   sessionId: string,
   previewSeq?: number
 ): Promise<PollResult> {
-  return (await ok(host, 'session.events.poll', {
+  let page = (await ok(host, 'session.events.poll', {
     sessionId,
     ...(previewSeq !== undefined ? { previewSeq } : {})
-  })) as unknown as PollResult;
+  })) as unknown as PollResult & { eventsPending?: boolean; cursor: string };
+  const events = [...page.events], previews = [...page.previews];
+  while (page.eventsPending) {
+    page = await ok(host, 'session.events.poll', {
+      sessionId, cursor: page.cursor, previewSeq: page.nextPreviewSeq
+    }) as unknown as typeof page;
+    events.push(...page.events); previews.push(...page.previews);
+  }
+  return { ...page, events, previews };
 }
 
 const textPreviews = (poll: PollResult): string[] =>
@@ -629,6 +639,10 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
           const items = history['items'] as Record<string, unknown>[];
           expect(items.map((item) => item['kind'])).toContain('user_message');
           expect(items.map((item) => item['kind'])).toContain('agent_message');
+          expect(items.some((item) => item['kind'] === 'agent_message' &&
+            (item['payload'] as Record<string, unknown>)['text'] === ANSWER)).toBe(true);
+          const timeline = await ok(engine.host, 'session.items', { sessionId });
+          expect(JSON.stringify(timeline['items'])).toContain(ANSWER);
 
           // Lost-ack idempotency: the SAME token replays the SAME input.
           const replay = (await ok(engine.host, 'session.input.submit', {
@@ -1468,3 +1482,158 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
       });
     });
   });
+
+describe('shared Harness mobile controls', () => {
+  it('persists a pending human completion event across restart and applies its exact answer', async () => {
+    await withFile(async path => {
+      let engine = await freshChatHost(path, Date.now());
+      let sessionId = '';
+      let pending: Record<string, unknown> = {};
+      try {
+        await ok(engine.host, 'account.bootstrap', null);
+        await configureModel(engine.host);
+        expect(await ok(engine.host, 'decision.account.preferences.set', { completion: 'human', recovery: 'automatic', revision: 0 })).toMatchObject({ completion: 'human', revision: 1 });
+        engine.http.enqueue({ kind: 'sse', mode: 'auto', chunks: [deltaChunk('Protocol completion for review.'), finishChunk()] });
+        const draft = await ok(engine.host, 'session.draft.create', null);
+        const submitted = await ok(engine.host, 'session.input.submit', { submissionToken: draft['submissionToken'], kind: 'advance', text: 'Controlled human completion regression.' });
+        sessionId = String(submitted['sessionId']);
+        await waitFor(async () => {
+          const response = await ok(engine.host, 'decision.list', { sessionId });
+          pending = (response['items'] as Record<string, unknown>[]).find(row => row['status'] === 'pending') ?? {};
+          return typeof pending['id'] === 'string';
+        }, 'human decision pending');
+        const page = await pollEvents(engine.host, sessionId);
+        expect(page.events.some(event => event['type'] === 'decision.requested')).toBe(true);
+        expect(settledPayloads(page)).toEqual([]);
+        const wrong = await ok(engine.host, 'decision.answer', { sessionId, decisionId: pending['id'], digest: 'f'.repeat(64), choice: 'complete' });
+        expect(wrong).toMatchObject({ ok: false, status: 409 });
+        expect(engine.http.opened).toHaveLength(1);
+        await engine.close();
+        engine = await freshChatHost(path, Date.now());
+        await ok(engine.host, 'account.bootstrap', null);
+        const restored = await ok(engine.host, 'decision.list', { sessionId });
+        expect(restored['items']).toEqual(expect.arrayContaining([expect.objectContaining({ id: pending['id'], status: 'pending' })]));
+        expect(engine.http.opened).toHaveLength(0);
+        expect(await ok(engine.host, 'decision.answer', { sessionId, decisionId: pending['id'], digest: pending['digest'], choice: 'complete' })).toMatchObject({ accepted: true });
+        await waitFor(async () => settledPayloads(await pollEvents(engine.host, sessionId)).some(row => row['status'] === 'succeeded'), 'answered completion settlement');
+        expect(engine.http.opened).toHaveLength(0);
+        const completed = await ok(engine.host, 'decision.list', { sessionId });
+        expect(completed['items']).toEqual(expect.arrayContaining([expect.objectContaining({ id: pending['id'], status: 'consumed' })]));
+      } finally { await engine.close(); }
+    });
+  }, 60_000);
+
+  it('keeps concurrent sessions isolated when one is canceled and late output arrives', async () => {
+    await withFile(async path => {
+      const engine = await freshChatHost(path, Date.now());
+      try {
+        await ok(engine.host, 'account.bootstrap', null);
+        await configureModel(engine.host);
+        engine.http.enqueue({ kind: 'hold', firstChunk: deltaChunk('first-session-partial') });
+        engine.http.enqueue({ kind: 'sse', mode: 'gated', chunks: [deltaChunk('second-session-complete'), finishChunk()] });
+        const submit = async (text: string) => {
+          const draft = await ok(engine.host, 'session.draft.create', null);
+          return ok(engine.host, 'session.input.submit', { submissionToken: draft['submissionToken'], kind: 'advance', text });
+        };
+        const first = await submit('First isolated run.');
+        await waitFor(() => engine.http.opened.length === 1, 'first request');
+        const firstJob = engine.http.latestJobId();
+        const second = await submit('Second isolated run.');
+        await waitFor(() => engine.http.opened.length === 2, 'second concurrent request');
+        const secondJob = engine.http.latestJobId();
+        expect(engine.http.opened[0]!.body).toContain('First isolated run.');
+        expect(engine.http.opened[1]!.body).toContain('Second isolated run.');
+        expect(engine.http.opened[1]!.body).not.toContain('First isolated run.');
+        await ok(engine.host, 'session.control', { sessionId: first['sessionId'], controlToken: 'cancel-first-only', action: 'stop' });
+        expect(engine.http.cancelled).toContain(firstJob);
+        expect(engine.http.step(firstJob)).toBe(false);
+        expect(engine.http.cancelled).not.toContain(secondJob);
+        await waitFor(() => engine.http.step(secondJob), 'second text');
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(engine.http.step(secondJob)).toBe(true);
+        await waitFor(async () => settledPayloads(await pollEvents(engine.host, String(second['sessionId']))).some(row => row['status'] === 'succeeded'), 'second completion');
+        await waitFor(async () => settledPayloads(await pollEvents(engine.host, String(first['sessionId']))).some(row => row['status'] === 'canceled'), 'first cancel');
+        expect(JSON.stringify((await ok(engine.host, 'session.history', { sessionId: first['sessionId'] }))['items'])).not.toContain('second-session-complete');
+        expect(JSON.stringify((await ok(engine.host, 'session.history', { sessionId: second['sessionId'] }))['items'])).toContain('second-session-complete');
+      } finally { await engine.close(); }
+    });
+  }, 60_000);
+});
+
+it('captures the native detail event watermark before execution facts and clears the settled live run', async () => {
+  await withFile(async path => {
+    const engine = await freshChatHost(path, Date.now());
+    try {
+      await ok(engine.host, 'account.bootstrap', null);
+      await configureModel(engine.host);
+      engine.http.enqueue({ kind: 'sse', mode: 'gated', chunks: [deltaChunk('Controlled snapshot race regression.'), finishChunk()] });
+      const draft = await ok(engine.host, 'session.draft.create', null);
+      const submitted = await ok(engine.host, 'session.input.submit', { submissionToken: draft['submissionToken'], kind: 'advance', text: 'Controlled detail watermark regression.' });
+      const sessionId = String(submitted['sessionId']);
+      await waitFor(() => engine.http.opened.length === 1, 'running model');
+      const queries = vi.spyOn(engine.binding, 'execute');
+      const running = await ok(engine.host, 'session.detail', { sessionId });
+      expect(running['liveRun']).toMatchObject({ status: 'running' });
+      const sql = queries.mock.calls.map(([query]) => query);
+      const head = sql.findIndex(query => query.startsWith('SELECT next_event_seq FROM sessions'));
+      const facts = sql.findIndex(query => query.includes('SELECT id, status FROM agent_runs'));
+      expect(head).toBeGreaterThanOrEqual(0);
+      expect(facts).toBeGreaterThan(head);
+      queries.mockRestore();
+      engine.http.step(1);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      engine.http.step(1);
+      await waitFor(async () => settledPayloads(await pollEvents(engine.host, sessionId)).some(row => row['status'] === 'succeeded'), 'settlement');
+      const settled = await ok(engine.host, 'session.detail', { sessionId });
+      expect(settled['liveRun']).toBeNull();
+      expect(Number(settled['eventHead'])).toBeGreaterThan(Number(running['eventHead']));
+    } finally { await engine.close(); }
+  });
+}, 60_000);
+
+it.each(['approved', 'rejected'] as const)('uses shared SQLite ask/deny settings and resumes one exact tool approval after native restart (%s)', async (decision) => {
+  await withFile(async path => {
+    let engine = await freshChatHost(path, Date.now());
+    try {
+      await ok(engine.host, 'account.bootstrap', null);
+      await configureModel(engine.host);
+      const snapshot = await ok(engine.host, 'capability.authorizations.list', {});
+      const capability = (snapshot['capabilities'] as Record<string, unknown>[]).find(row => row['id'] === 'agent.capabilities')!;
+      expect(capability).toMatchObject({ configured: false, defaultAllowed: true });
+      const setting = { capability: capability['id'], definitionDigest: capability['definitionDigest'], revision: capability['settingsRevision'] };
+      expect(await ok(engine.host, 'capability.mode.set', { ...setting, mode: 'ask' })).toMatchObject({ changes: [{ mode: 'ask', revision: 1 }] });
+      expect(await ok(engine.host, 'capability.mode.set', { ...setting, mode: 'deny' })).toMatchObject({ ok: false, status: 409 });
+      engine.http.enqueue({ kind: 'sse', mode: 'auto', chunks: [
+        sseData({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'discovery-once', type: 'function', function: { name: 'agent_capabilities', arguments: '{"query":"会议"}' } }] } }] }),
+        sseData({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n'
+      ] });
+      const draft = await ok(engine.host, 'session.draft.create', null);
+      const submitted = await ok(engine.host, 'session.input.submit', { submissionToken: draft['submissionToken'], kind: 'advance', text: 'Controlled exact approval regression.' });
+      const sessionId = String(submitted['sessionId']);
+      let runId = '';
+      let pending: Record<string, unknown> = {};
+      await waitFor(async () => {
+        const detail = await ok(engine.host, 'session.detail', { sessionId });
+        runId = String((detail['liveRun'] as Record<string, unknown> | undefined)?.['runId'] ?? '');
+        if (!runId) return false;
+        const approvals = await ok(engine.host, 'run.approvals', { runId });
+        pending = (approvals['approvals'] as Record<string, unknown>[]).find(row => row['status'] === 'pending') ?? {};
+        return typeof pending['callId'] === 'string';
+      }, 'exact tool approval pending');
+      expect(pending['capabilityId']).toBe('agent.capabilities');
+      await engine.close();
+      engine = await freshChatHost(path, Date.now());
+      await ok(engine.host, 'account.bootstrap', null);
+      const restored = await ok(engine.host, 'capability.authorizations.list', {});
+      expect((restored['capabilities'] as Record<string, unknown>[]).find(row => row['id'] === 'agent.capabilities')).toMatchObject({ mode: 'ask', settingsRevision: 1 });
+      expect(await ok(engine.host, 'run.approval.decide', { runId, callId: pending['callId'], requestDigest: 'f'.repeat(64), decision: 'approved' })).toMatchObject({ ok: false, status: 409 });
+      engine.http.enqueue({ kind: 'sse', mode: 'auto', chunks: [deltaChunk('The authorized discovery receipt was consumed.'), finishChunk()] });
+      expect(await ok(engine.host, 'run.approval.decide', { runId, callId: pending['callId'], requestDigest: pending['requestDigest'], decision })).not.toMatchObject({ ok: false });
+      await waitFor(async () => settledPayloads(await pollEvents(engine.host, sessionId)).some(row => row['status'] === 'succeeded'), 'approved call resumes');
+      const approvals = await ok(engine.host, 'run.approvals', { runId });
+      expect((approvals['approvals'] as Record<string, unknown>[]).filter(row => row['callId'] === pending['callId'])).toHaveLength(1);
+      expect((approvals['approvals'] as Record<string, unknown>[]).find(row => row['callId'] === pending['callId'])).toMatchObject({ status: decision });
+      expect(await ok(engine.host, 'capability.mode.set', { ...setting, revision: 1, mode: 'deny' })).toMatchObject({ changes: [{ mode: 'deny', revision: 2 }] });
+    } finally { await engine.close(); }
+  });
+}, 60_000);

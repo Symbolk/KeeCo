@@ -1,3 +1,4 @@
+import { withCapabilityApprovalPolicy } from './capability-approval-policy.js';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { CapabilityPermissions, permissionSource } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
@@ -7,23 +8,7 @@ import { isMutation } from '@keeco/plugins/builtin/office';
 import { isOfficeOperation } from '@keeco/plugins/builtin/office';
 import { authorizeSessionOffice } from './collaboration-office.js';
 
-/** Session bookkeeping and conversation surfaces: nothing outside the session changes. */
-const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
-  'agent.capabilities',
-  'agent.plan',
-  'agent.finish',
-  'agent.result',
-  'session.evidence.read',
-  'session.question',
-  'session.delegate',
-  'session.surface.publish',
-  'genui.catalog',
-  'genui.publish',
-  'session.prompt',
-  'intent.suggest',
-  'session.resource.link',
-  'session.title'
-]);
+import { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
 
 const OFFICE_TOOLS: readonly string[] = [
   'session.office',
@@ -174,26 +159,4 @@ export function createPgSessionApprovalPolicy(
   return withCapabilityApprovalPolicy(base, new PgRunStore(pool), permissions);
 }
 
-/** Both local and server run drivers consume the same current account grants. */
-export function withCapabilityApprovalPolicy(
-  base: ToolApprovalPolicy,
-  store: Pick<RunStore, 'getRun'>,
-  permissions: CapabilityPermissions
-): ToolApprovalPolicy {
-  return {
-    async waiver(input) {
-      const definition = permissions.definition(input.capabilityId);
-      if (definition) {
-        const run = await store.getRun(input.runId);
-        if (!run || run.tenantId !== input.tenantId || !run.input.principal)
-          return 'authorization-required';
-        const offer = await permissions.offer(run, definition.id, input.arguments);
-        if (!offer) return 'authorization-denied';
-        if (await permissions.allows(permissionSource(run.input.principal), offer, run))
-          return 'persistent-grant';
-        return 'authorization-denied';
-      }
-      return base.waiver(input);
-    }
-  };
-}
+export { withCapabilityApprovalPolicy } from './capability-approval-policy.js';

@@ -165,7 +165,7 @@ export function providerModelCatalogDefaults(
     : {
         modelSpecId: undefined,
         baseModelName: draft.baseModelName,
-        displayName: draft.displayName,
+        name: draft.displayName,
         contextLength: draft.contextLength == null ? '' : formatTokenWindow(draft.contextLength)
       };
   return {
@@ -253,10 +253,14 @@ function ModelsCatalogPage() {
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
-  const [modelFilters, setModelFilters] = useState<{
-    status: CatalogView['status'] | 'all';
-    modelSource: ModelSource | 'all';
-  }>({ status: 'all', modelSource: 'all' });
+  const modelFilters = {
+    status: ['enabled', 'disabled'].includes(searchParams.get('status') ?? '')
+      ? (searchParams.get('status') as CatalogView['status'])
+      : ('all' as const),
+    modelSource: ['open', 'closed', 'unknown'].includes(searchParams.get('modelSource') ?? '')
+      ? (searchParams.get('modelSource') as ModelSource)
+      : ('all' as const)
+  };
   const { user } = useAuth();
   const currentTenantId = user?.tenantId;
   const catalogDefault = useCatalogDefault();
@@ -352,7 +356,7 @@ function ModelsCatalogPage() {
     findModelReference({
       modelId: record.modelId,
       upstreamModelId: record.upstreamModelId,
-      ...assetLocalization(record),
+      ...assetLocalization({ ...record, name: record.name ?? record.displayName }),
       providerName: providerName(record.providerId)
     });
 
@@ -363,8 +367,13 @@ function ModelsCatalogPage() {
   };
 
   useEffect(() => {
-    queryFormRef.current?.setFieldValue('providerId', selectedProviderFilter);
-  }, [selectedProviderFilter]);
+    queryFormRef.current?.setFieldsValue({
+      keyword: tableState.search ?? '',
+      providerId: selectedProviderFilter,
+      status: modelFilters.status,
+      modelSource: modelFilters.modelSource
+    });
+  }, [selectedProviderFilter, tableState.search, modelFilters.status, modelFilters.modelSource]);
 
   const openCreateCatalogPage = (draft?: ProviderModelDraft) => {
     const params = new URLSearchParams();
@@ -442,7 +451,7 @@ function ModelsCatalogPage() {
       upstreamModelId: catalogVisibleModelID(record),
       upstreamModelName: record.upstreamModelName,
       baseModelName: record.baseModelName,
-      ...assetLocalization(record),
+      ...assetLocalization({ ...record, name: record.name ?? record.displayName }),
       modelVendor: record.modelVendor,
       modelTypes: record.modelTypes ?? [],
       capabilities: record.modelFeatures ?? [],
@@ -505,7 +514,12 @@ function ModelsCatalogPage() {
 
   const handleSaveCatalog = async () => {
     if (!catalogModal.record) return;
-    const values = await catalogForm.validateFields();
+    let values: CatalogForm;
+    try {
+      values = await catalogForm.validateFields();
+    } catch {
+      return;
+    }
     const payload = buildCatalogPayload(values, catalogModal.record);
     if (!payload) return;
     try {
@@ -537,6 +551,7 @@ function ModelsCatalogPage() {
     const displayName =
       localizedAsset(values, 'zh-CN').name.trim() || baseModelName || modelIdentifier;
     return {
+      ...assetLocalization(values),
       webSearchEnabled: values.webSearchEnabled ?? record.webSearchEnabled ?? true,
       inferencePricing: normalizeInferencePricing(
         values.inferencePricing ?? record.inferencePricing
@@ -694,11 +709,14 @@ function ModelsCatalogPage() {
   };
 
   const handleModelQuery = (values: ModelQueryForm) => {
-    setModelFilters({
-      status: values.status ?? 'all',
-      modelSource: values.modelSource ?? 'all'
-    });
     const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries({
+      status: values.status,
+      modelSource: values.modelSource
+    })) {
+      if (value && value !== 'all') next.set(key, value);
+      else next.delete(key);
+    }
     const providerID = values.providerId ?? 'all';
     if (providerID === 'all') {
       next.delete('provider');
@@ -722,9 +740,10 @@ function ModelsCatalogPage() {
       status: 'all',
       modelSource: 'all'
     });
-    setModelFilters({ status: 'all', modelSource: 'all' });
     const next = new URLSearchParams(searchParams);
     next.delete('provider');
+    next.delete('status');
+    next.delete('modelSource');
     next.delete('q');
     next.delete('page');
     next.delete('sort');
@@ -1011,8 +1030,8 @@ function ModelsCatalogPage() {
           initialValues: {
             keyword: tableState.search,
             providerId: selectedProviderFilter,
-            status: 'all',
-            modelSource: 'all'
+            status: modelFilters.status,
+            modelSource: modelFilters.modelSource
           }
         }}
         onSubmit={handleModelQuery}

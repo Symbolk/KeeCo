@@ -30,7 +30,14 @@ export function createMeetingPlugin(options: MeetingPluginOptions): Plugin.Objec
     provide: ['meeting', ...(options.skills ? ['meetingSkills'] : [])],
     async apply(ctx: Context) {
       const service = await createMeetingService(options);
-      ctx.effect(() => () => service.dispose());
+      const timer = setInterval(() => {
+        void service.recoverResearch().catch(() => undefined);
+      }, 5_000);
+      timer.unref();
+      ctx.effect(() => () => {
+        clearInterval(timer);
+        return service.dispose();
+      });
       ctx.provide('meeting', service);
       if (options.skills) provideMeetingSkills(ctx, options.skills, options.skillDefinitions);
     }

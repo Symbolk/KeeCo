@@ -1,3 +1,4 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -9,7 +10,7 @@ import {
   type ReplyFeedbackInput,
   type ReplyFeedbackView
 } from '@keeco/contracts';
-import { getReplyFeedback, saveReplyFeedback } from './sessionApi';
+
 import './ReplyFeedback.css';
 
 /** Mounted with the durable reply identity as its key; previews cannot be rated. */
@@ -20,6 +21,8 @@ export default function ReplyFeedback({
   sessionId: string;
   itemId: string;
 }) {
+ const { getReplyFeedback, saveReplyFeedback } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [saved, setSaved] = useState<ReplyFeedbackView | null>(null);

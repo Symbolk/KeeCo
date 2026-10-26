@@ -5,7 +5,8 @@ import {
   type DriverState
 } from '@keeco/agent-runtime';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
+const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 
 /** All work must have been observed before the final control-only batch. */
 export function nativeFinalizationRefusal(

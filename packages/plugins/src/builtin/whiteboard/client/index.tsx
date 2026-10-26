@@ -12,6 +12,7 @@ import {
 import { Pencil } from 'lucide-react';
 import { Modal } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import type { AgentInputComposerCommand } from '@keeco/components/advanced/AgentInputComposer';
 import type { WhiteboardEditorProps } from './Editor';
 export type { WhiteboardEditorProps } from './Editor';
@@ -147,7 +148,7 @@ if (import.meta.hot)
 
 /** The UI plugin owns its input contributions; the host only supplies workspace navigation. */
 export function useWhiteboardCommands({
-  enabled,
+  enabled: requestedEnabled,
   scope,
   onOpen,
   onError
@@ -157,6 +158,7 @@ export function useWhiteboardCommands({
   onOpen: (board?: { id: string; title: string }) => void;
   onError: (message: string) => void;
 }) {
+  const enabled = useHostFeature('whiteboards') && requestedEnabled;
   const [registry, setRegistry] = useState<WhiteboardUIRegistry>();
   const [available, setAvailable] = useState(false);
   const [pending, setPending] = useState(false);

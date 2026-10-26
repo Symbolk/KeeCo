@@ -137,7 +137,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
         name: 'ETL Nightly',
         actor: 'author-2'
       });
-      expect(renamed.name).toEqual({ zh: 'ETL Nightly' });
+      expect(renamed.name).toBe('ETL Nightly');
       expect(renamed.version).toBe(2);
       await expectCode(
         h.service.renameWorkflow({

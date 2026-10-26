@@ -13,7 +13,8 @@
  * shapes need, Cordis internals beyond the augmentation, or the database.
  */
 
-import { deepFreeze, randomUUID } from './values.js';
+import { deepFreeze } from './values.js';
+import { newEntityId } from '@keeco/ids';
 
 /** Nominal-typing primitive for cross-boundary ids (adopted from `dsh-brand`). */
 export type Branded<B extends string> = string & { readonly __brand: B };
@@ -530,8 +531,16 @@ export type ContextFormed =
  * single declaration site.
  */
 export interface MessageSourceMap {
+  /** Trusted process-recovery notice; its model receipt remains in the run ledger. */
+  'host-recovery': { kind: 'host-recovery'; callId: string; requestDigest: string };
   /** Host-produced historical summary; never a user input or an authorization. */
-  'run-summary': { kind: 'run-summary'; sourceDigest: string; sourceDigestKind?: 'canonical-messages-v1'; auditRequestIds: string[]; recovery?: RunContextRecovery };
+  'run-summary': {
+    kind: 'run-summary';
+    sourceDigest: string;
+    sourceDigestKind?: 'canonical-messages-v1';
+    auditRequestIds: string[];
+    recovery?: RunContextRecovery;
+  };
   /** Trusted runtime continuation notice referencing a persisted decision. */
   decision: { kind: 'decision'; decisionId: string };
   /**
@@ -651,7 +660,7 @@ export function createMessage<T extends NewMessage>(
     content: [...content],
     source,
     ...rest,
-    id: MessageId(`msg:${randomUUID()}`)
+    id: MessageId(newEntityId())
   } as unknown as Message) as unknown as T & Pick<Message, 'id'>;
 }
 

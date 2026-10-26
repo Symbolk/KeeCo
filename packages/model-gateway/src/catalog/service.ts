@@ -745,7 +745,7 @@ export class ModelCatalogService {
       userId,
       modelScope: 'personal',
       defaultModelId: input.defaultModelId,
-      defaultModelName: resolved ? (resolved.model.name ?? {}) : null
+      defaultModelName: resolved ? (resolved.model.name ?? resolved.model.modelId) : null
     });
   }
 
@@ -759,7 +759,8 @@ export class ModelCatalogService {
   async defaultPreferenceView(actor: CatalogActor): Promise<{
     defaultModelId: string;
     effectiveModelId: string | null;
-    displayName: import('@keeco/contracts').AssetText | null;
+    displayName: string | null;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
     available: boolean;
   }> {
     const userId = requireUserId(actor);
@@ -778,7 +779,8 @@ export class ModelCatalogService {
       return {
         defaultModelId,
         effectiveModelId: identifier,
-        displayName: resolved.model.name ?? {},
+        displayName: resolved.model.name ?? resolved.model.modelId,
+        i18n: resolved.model.i18n,
         available: true
       };
     } catch (error) {

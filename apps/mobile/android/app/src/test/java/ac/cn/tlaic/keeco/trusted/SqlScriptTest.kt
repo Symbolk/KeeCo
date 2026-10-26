@@ -81,19 +81,16 @@ class SqlScriptTest {
     }
 
     @Test
-    fun triggersAreRefusedBeforeAnythingRuns() {
-        assertFailsWith<SqlScript.SqlScriptException> {
-            SqlScript.split("CREATE TABLE a (x TEXT); CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END")
-        }
-        assertFailsWith<SqlScript.SqlScriptException> {
-            SqlScript.split("CREATE TEMP TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END")
-        }
-        assertFailsWith<SqlScript.SqlScriptException> {
-            SqlScript.split("CREATE TEMPORARY TRIGGER t AFTER DELETE ON a BEGIN SELECT 1; END")
-        }
-        assertFailsWith<SqlScript.SqlScriptException> {
-            SqlScript.split("CREATE/**/TRIGGER t AFTER UPDATE ON a BEGIN SELECT 1; END")
-        }
+    fun triggerBodiesRemainSingleStatements() {
+        val trigger = "CREATE TEMP TRIGGER t AFTER INSERT ON a BEGIN INSERT INTO audit VALUES(CASE WHEN NEW.x=1 THEN ';END;' ELSE 'x' END); UPDATE a SET x=2; END"
+        assertEquals(2, SqlScript.split("$trigger; CREATE TABLE b (x TEXT)").size)
+        SqlScript.assertSingleStatement(trigger)
+        assertEquals(1, SqlScript.split("CREATE/**/TRIGGER t AFTER UPDATE ON a BEGIN SELECT 1; /*end*/ END;").size)
+        assertFailsWith<SqlScript.SqlScriptException> { SqlScript.assertSingleStatement("$trigger; DROP TABLE a") }
+        assertFailsWith<SqlScript.SqlScriptException> { SqlScript.split("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1;") }
+        assertFailsWith<SqlScript.SqlScriptException> { SqlScript.split("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 'END';") }
+        assertFailsWith<SqlScript.SqlScriptException> { SqlScript.split("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; 'END';") }
+        assertFailsWith<SqlScript.SqlScriptException> { SqlScript.assertSingleStatement("SELECT 1; /* broken") }
     }
 
     @Test

@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import {
   isValidPluginDigest,
@@ -39,7 +40,9 @@ export function agentMarketOffer(
   const revisionId = `revision.${digestOf({ offerId, view }).slice(7, 47)}`;
   const source = view.protocol === 'builtin' ? 'system' : 'plugin';
   const display = {
-    name: view.displayName,
+    ...assetLocalization(view),
+    name: view.name ?? view.displayName,
+    description: view.description,
     summary: view.description,
     providerName: source === 'system' ? 'KeeCo' : 'Agent Plugins package',
     icon: '',

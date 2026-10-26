@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useAssetDisplay } from '../assetLocalization';
+import { usePluginProductDisplay } from './productPresentation';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import type { ReactNode } from 'react';
 import { Button, type TabsProps } from '@keeco/components/basic';
@@ -112,13 +112,13 @@ export function PluginProductDetail({
   documentationFiles?: PluginDocumentationFile[];
 }) {
   useInterfaceLanguage();
-  const displayAsset = useAssetDisplay();
   const { release, context } = document;
-  const product = displayAsset(document.product);
+  const product = usePluginProductDisplay(document.product);
   const actions = document.actions.filter((action) => action.code !== 'view' && onAction);
   return (
     <MarketDetailLayout
       name={product.name}
+      identifier={product.packageKey}
       description={product.summary}
       icon={
         product.icon ? (

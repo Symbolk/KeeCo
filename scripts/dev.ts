@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { configPath, loadConfig } from '@keeco/config';
 import { DevelopmentBuildGate } from './dev-build-gate.js';
+import { developmentAssetChange } from './dev-asset-change.js';
 import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
 
 const filename = configPath(process.argv.slice(2));
@@ -148,17 +149,28 @@ compiler.once('exit', (code) => {
 // Restart the same workspace API when these runtime instructions change.
 const developmentRoot = 'packages/plugins/src/builtin/authoring';
 if (desktopLocal) {
-  assetWatchers.push(watch('apps/desktop/src/preload.cjs', () => buildGate.requestRestart()));
-  assetWatchers.push(watch('apps/desktop/native', () => buildGate.requestRestart()));
-  assetWatchers.push(watch('scripts/release/build-system-calendar.mjs', () => buildGate.requestRestart()));
+  for (const path of [
+    'apps/desktop/src/preload.cjs',
+    'apps/desktop/native',
+    'scripts/release/build-system-calendar.mjs'
+  ]) {
+    assetWatchers.push(
+      watch(
+        path,
+        developmentAssetChange(path, () => buildGate.requestRestart())
+      )
+    );
+  }
 }
 for (const entry of readdirSync(developmentRoot, { withFileTypes: true })) {
   const skills = join(developmentRoot, entry.name, 'skills');
   if (!entry.isDirectory() || !existsSync(skills)) continue;
   assetWatchers.push(
-    watch(skills, { recursive: true }, () => {
-      buildGate.requestRestart();
-    })
+    watch(
+      skills,
+      { recursive: true },
+      developmentAssetChange(skills, () => buildGate.requestRestart())
+    )
   );
 }
 // Single-port development: when dev.ui is configured the gateway proxies the

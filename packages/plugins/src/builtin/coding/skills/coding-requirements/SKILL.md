@@ -1,8 +1,12 @@
 ---
 name: coding-requirements
-description: 分析现有项目中的功能需求、问题和实现边界，形成可执行、可验证的方案。
+description: 从项目文件和用户目标整理需求、边界、实施步骤与验收条件。
 metadata:
-  version: '1.0.0'
+  version: 1.0.0
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"编程需求分析","description":"从项目文件和用户目标整理需求、边界、实施步骤与验收条件。","tags.0":"开发"},"en":{"name":"Coding
+    requirements","description":"Clarify goals, scope, implementation steps and
+    acceptance criteria from project files and user
+    requirements.","tags.0":"Development"}}}'
 ---
 # 编程需求分析
 

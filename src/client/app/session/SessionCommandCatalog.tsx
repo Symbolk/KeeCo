@@ -18,8 +18,9 @@ export default function SessionCommandCatalog({ children }: { children: ReactNod
         }
       ),
     enabled: status === 'authenticated' && Boolean(user),
-    staleTime: 0,
-    refetchInterval: 3_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
     retry: false
   });
   return (

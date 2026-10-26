@@ -1,3 +1,5 @@
+import { mobileNativeControlResponse } from './mobileNativeControl';
+import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
 /**
  * Mobile trusted-host API transport (phase 5a, 2026-10-23).
  *
@@ -95,9 +97,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * ABSENCE bypasses the cache entirely (the fetch path resumes), so nothing
  * needs explicit clearing on disappearance.
  */
-let readyCache:
-  | { carrier: MobileNativeBridgeCarrier; ready: boolean; until: number }
-  | undefined;
+let readyCache: { carrier: MobileNativeBridgeCarrier; ready: boolean; until: number } | undefined;
 
 function resetReadyCache(): void {
   readyCache = undefined;
@@ -133,7 +133,9 @@ function callerAborted(): Error {
 async function describeTransport(
   carrier: MobileNativeBridgeCarrier,
   signal: AbortSignal | undefined
-): Promise<{ ready: true; bridge: MobileNativeBridge } | { ready: false; transportFailed: boolean }> {
+): Promise<
+  { ready: true; bridge: MobileNativeBridge } | { ready: false; transportFailed: boolean }
+> {
   const bridge = createMobileNativeBridge({ carrier });
   try {
     const handshake = await bridge.describe({
@@ -177,7 +179,17 @@ function unavailableResponse(path: string): Response {
   return jsonResponse(UNAVAILABLE_STATUS, {
     error: {
       code: 'mobile_native_unavailable',
-      message: '此能力尚未接入移动端受信宿主',
+      message: '此功能暂不支持在手机上使用。',
+      path
+    }
+  });
+}
+
+function runtimeNotReadyResponse(path: string): Response {
+  return jsonResponse(UNAVAILABLE_STATUS, {
+    error: {
+      code: 'mobile_native_runtime_not_ready',
+      message: '手机运行服务暂不可用，请稍后重试。',
       path
     }
   });
@@ -187,7 +199,7 @@ function transportFailureResponse(path: string): Response {
   return jsonResponse(UNAVAILABLE_STATUS, {
     error: {
       code: 'mobile_native_transport_failed',
-      message: '移动端受信宿主暂时无法应答，请稍后重试',
+      message: '暂时无法完成操作，请稍后重试。',
       path
     }
   });
@@ -201,7 +213,12 @@ function readAccountView(raw: unknown): NativeAccountView | null {
   if (typeof accountId !== 'string' || typeof displayName !== 'string') return null;
   const owner = raw['ownerUser'];
   if (owner === null) {
-    return { accountId, displayName, email: typeof email === 'string' ? email : '', ownerUser: null };
+    return {
+      accountId,
+      displayName,
+      email: typeof email === 'string' ? email : '',
+      ownerUser: null
+    };
   }
   if (
     !isObject(owner) ||
@@ -253,7 +270,23 @@ function meResponseFromAccount(view: NativeAccountView): Response | null {
     // LOCAL_UNAVAILABLE_FEATURES): report the login-presence heartbeat
     // unavailable so the auth layer never opens a WebSocket from a container
     // document. Removed only when a trusted presence source actually exists.
-    unavailableFeatures: ['loginPresence']
+    unavailableFeatures: [
+      'mcpInputs',
+      'meetingAgenda',
+      'loginPresence',
+      'communityModelHub',
+      'homeOverview',
+      'externalAgents',
+      'localPerformance',
+      'whiteboards',
+      'sessionRecommendations',
+      'personalCompanion',
+      'knowledge',
+      'notifications',
+      'matterHistory',
+      'workflowCatalog',
+      'enterpriseDeviceApproval'
+    ]
   });
 }
 
@@ -268,17 +301,11 @@ function meResponseFromAccount(view: NativeAccountView): Response | null {
  *    handler failure) → transport failure.
  */
 function bridgeFailureResponse(error: unknown, path: string): Response {
-  if (
-    isMobileNativeBridgeError(error) &&
-    error.code === 'mobile_bridge_cancelled'
-  ) {
+  if (isMobileNativeBridgeError(error) && error.code === 'mobile_bridge_cancelled') {
     throw callerAborted();
   }
-  if (
-    isMobileNativeBridgeError(error) &&
-    error.code === 'mobile_bridge_operation_unavailable'
-  ) {
-    return unavailableResponse(path);
+  if (isMobileNativeBridgeError(error) && error.code === 'mobile_bridge_operation_unavailable') {
+    return runtimeNotReadyResponse(path);
   }
   return transportFailureResponse(path);
 }
@@ -287,6 +314,12 @@ function bridgeFailureResponse(error: unknown, path: string): Response {
 
 /** Mirrors the desktop stream route: poll the durable tail every second. */
 const STREAM_POLL_INTERVAL_MS = 1000;
+const STREAM_IDLE_INTERVAL_MS = 5000;
+// Local hints carry no authority or data; every awakened read still goes through the host.
+const sessionStreamWakes = new Map<string, Set<() => void>>();
+function wakeSessionStreams(sessionId: string) {
+  for (const wake of sessionStreamWakes.get(sessionId) ?? []) wake();
+}
 /** Mirrors the desktop stream route: heartbeat every 15s while connected. */
 const STREAM_HEARTBEAT_MS = 15_000;
 /** Mirrors the desktop route's 2 MiB writable bound: buffered stream bytes. */
@@ -334,6 +367,9 @@ async function sessionEventsStreamResponse(
   let cursor = startCursor;
   let previewSeq = 0;
   let closed = false;
+  let quietRounds = 0;
+  let activeUntil = 0;
+  let removeWake = () => {};
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -346,6 +382,7 @@ async function sessionEventsStreamResponse(
   const close = (): void => {
     if (closed) return;
     closed = true;
+    removeWake();
     if (pollTimer !== undefined) clearTimeout(pollTimer);
     if (heartbeatTimer !== undefined) clearInterval(heartbeatTimer);
     if (linked) signal?.removeEventListener('abort', forwardAbort);
@@ -389,6 +426,14 @@ async function sessionEventsStreamResponse(
     controllerRef.enqueue(encoder.encode(frame(envelope, sseId)));
   };
   const applyOutcome = (outcome: Record<string, unknown>): void => {
+    const changed =
+      (Array.isArray(outcome['events']) && outcome['events'].length > 0) ||
+      (Array.isArray(outcome['previews']) && outcome['previews'].length > 0) ||
+      outcome['resyncRequired'] === true;
+    if (changed) {
+      quietRounds = 0;
+      activeUntil = Date.now() + 30_000;
+    } else quietRounds++;
     const pageCursor = outcome['cursor'];
     const policyRevision = outcome['policyRevision'];
     if (typeof pageCursor !== 'string' || typeof policyRevision !== 'number') {
@@ -451,7 +496,9 @@ async function sessionEventsStreamResponse(
       return 'stop';
     }
     applyOutcome(outcome);
-    return outcome['previewPending'] === true ? 'again' : 'done';
+    return outcome['previewPending'] === true || outcome['eventsPending'] === true
+      ? 'again'
+      : 'done';
   };
   // Serialized tail: poll bursts and heartbeats keep their sequence.
   let tail: Promise<void> = Promise.resolve();
@@ -496,7 +543,15 @@ async function sessionEventsStreamResponse(
       pollTimer = undefined;
       run(async () => {
         await pollBurst();
-        if (!closed) schedulePoll(STREAM_POLL_INTERVAL_MS);
+        if (!closed)
+          schedulePoll(
+            Date.now() < activeUntil
+              ? STREAM_POLL_INTERVAL_MS
+              : Math.min(
+                  STREAM_IDLE_INTERVAL_MS,
+                  STREAM_POLL_INTERVAL_MS * Math.max(1, quietRounds)
+                )
+          );
       });
     }, delay);
   };
@@ -577,6 +632,24 @@ async function sessionEventsStreamResponse(
           return;
         }
         schedulePoll(STREAM_POLL_INTERVAL_MS);
+        const wake = () => {
+          quietRounds = 0;
+          activeUntil = Date.now() + 30_000;
+          if (!tailBusy) {
+            if (pollTimer !== undefined) {
+              clearTimeout(pollTimer);
+              pollTimer = undefined;
+            }
+            schedulePoll(0);
+          }
+        };
+        const listeners = sessionStreamWakes.get(sessionId) ?? new Set<() => void>();
+        listeners.add(wake);
+        sessionStreamWakes.set(sessionId, listeners);
+        removeWake = () => {
+          listeners.delete(wake);
+          if (!listeners.size) sessionStreamWakes.delete(sessionId);
+        };
         heartbeatTimer = setInterval(() => {
           // One heartbeat in flight at a time, and never queued behind a
           // busy tail (the poll lane keeps its own re-arming cadence).
@@ -617,8 +690,7 @@ function entryRefusalResponse(result: Record<string, unknown>): Response | null 
   if (result['ok'] !== false) return null;
   const status = typeof result['status'] === 'number' ? result['status'] : 409;
   const code = typeof result['code'] === 'string' ? result['code'] : 'session_refused';
-  const message =
-    typeof result['message'] === 'string' ? result['message'] : '受信宿主拒绝了该请求。';
+  const message = typeof result['message'] === 'string' ? result['message'] : '暂时无法完成操作。';
   return jsonResponse(status, { error: { code, message } });
 }
 
@@ -715,16 +787,19 @@ export async function handleMobileNativeApiRequest(
   // The cache is valid ONLY for the exact carrier object it was earned from;
   // a swapped carrier always re-describes (a new, unverified carrier must
   // never inherit a previous carrier's READY).
-  const cached = readyCache !== undefined && readyCache.carrier === carrier ? readyCache : undefined;
+  const cached =
+    readyCache !== undefined && readyCache.carrier === carrier ? readyCache : undefined;
   if (cached === undefined || Date.now() >= cached.until) {
     const verdict = await describeTransport(carrier, signal);
     if (!verdict.ready) {
       readyCache = { carrier, ready: false, until: Date.now() + REPROBE_INTERVAL_MS };
-      return verdict.transportFailed ? transportFailureResponse(path) : unavailableResponse(path);
+      return verdict.transportFailed
+        ? transportFailureResponse(path)
+        : runtimeNotReadyResponse(path);
     }
     readyCache = { carrier, ready: true, until: Date.now() + REPROBE_INTERVAL_MS };
   } else if (!cached.ready) {
-    return unavailableResponse(path);
+    return runtimeNotReadyResponse(path);
   }
 
   const bridge = createMobileNativeBridge({ carrier });
@@ -736,11 +811,111 @@ export async function handleMobileNativeApiRequest(
   // for route matching and read the few the mapped routes consume.
   const querySeparator = path.indexOf('?');
   const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
-  const query = new URLSearchParams(
-    querySeparator >= 0 ? path.slice(querySeparator + 1) : ''
-  );
+  const query = new URLSearchParams(querySeparator >= 0 ? path.slice(querySeparator + 1) : '');
   const route = `${method} ${barePath}`;
+  if (route === 'GET /api/v1/ui-plugins') {
+    try { return jsonResponse(200, await bridge.request('runtime.ui.snapshot', null, options)); }
+    catch (error) { return bridgeFailureResponse(error, path); }
+  }
+  const controlResponse = await mobileNativeControlResponse(
+    bridge,
+    method,
+    barePath,
+    body,
+    signal,
+    query
+  );
+  if (controlResponse) return controlResponse;
+  const attachmentResponse = await mobileNativeAttachmentResponse(
+    bridge,
+    method,
+    barePath,
+    query,
+    body,
+    signal
+  );
+  if (attachmentResponse) return attachmentResponse;
+  const speechOperation =
+    route === 'GET /api/self/v1/asr-models'
+      ? 'speech.models'
+      : route === 'GET /api/self/v1/asr-preference'
+        ? 'speech.preference.get'
+        : route === 'POST /api/self/v1/asr-preference/update'
+          ? 'speech.preference.save'
+          : null;
+  if (speechOperation) {
+    try {
+      const result = await bridge.request(
+        speechOperation,
+        speechOperation === 'speech.preference.save' && isObject(body) ? body : {},
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return transportFailureResponse(path);
+    }
+  }
+
+  if (
+    method === 'POST' &&
+    (barePath.startsWith('/api/v1/connectors/devices/lan/') ||
+      barePath === '/api/v1/connectors/devices/discovery/interfaces')
+  ) {
+    try {
+      const outcome = await bridge.request(
+        'peer.command',
+        {
+          action: barePath.endsWith('/discovery/interfaces')
+            ? 'interfaces'
+            : barePath.slice('/api/v1/connectors/devices/lan/'.length),
+          input: body ?? {}
+        },
+        options
+      );
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      return entryRefusalResponse(outcome) ?? jsonResponse(200, outcome);
+    } catch (error) {
+      return bridgeFailureResponse(error, path);
+    }
+  }
   try {
+    const projectRoute = barePath.match(/^\/api\/v1\/projects\/([^/]+)(\/sessions)?$/u);
+    const navigationOperation =
+      route === 'GET /api/v1/projects'
+        ? 'project.list'
+        : route === 'POST /api/v1/projects'
+          ? 'project.create'
+          : method === 'GET' && projectRoute
+            ? projectRoute[2]
+              ? 'project.sessions'
+              : 'project.get'
+            : route === 'POST /api/v1/search/query' &&
+                isObject(body) &&
+                (body['category'] === 'sessions' || body['category'] === 'all')
+              ? 'session.search'
+              : null;
+    if (navigationOperation) {
+      const payload =
+        navigationOperation === 'project.list'
+          ? null
+          : navigationOperation === 'project.create'
+            ? body
+            : navigationOperation === 'session.search' && isObject(body)
+              ? { query: body['query'], offset: body['offset'] ?? 0 }
+              : { projectId: decodeURIComponent(projectRoute![1]!) };
+      const result = await bridge.request(
+        navigationOperation,
+        payload as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload | null,
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      return (
+        entryRefusalResponse(result) ??
+        jsonResponse(navigationOperation === 'project.create' ? 201 : 200, result)
+      );
+    }
     if (route === 'GET /api/public/v1/auth-mode') {
       // This host's real posture: the trusted engine's identity bootstrap IS
       // the local default (SqliteAccountIdentityStore.localDefault).
@@ -761,7 +936,7 @@ export async function handleMobileNativeApiRequest(
       const view = readAccountView(result);
       if (view === null) return transportFailureResponse(path);
       const me = meResponseFromAccount(view);
-      return me ?? unavailableResponse(path);
+      return me ?? runtimeNotReadyResponse(path);
     }
     if (route === 'GET /api/v1/sessions') {
       // Durable session rows from the trusted store, mapped to the shared
@@ -777,44 +952,46 @@ export async function handleMobileNativeApiRequest(
           ? null
           : {
               ...(listCursor !== null && listCursor.length > 0 ? { cursor: listCursor } : {}),
-              ...(listLimit !== null && /^\d+$/u.test(listLimit) ? { limit: Number(listLimit) } : {})
+              ...(listLimit !== null && /^\d+$/u.test(listLimit)
+                ? { limit: Number(listLimit) }
+                : {})
             },
         options
       );
       if (!isObject(page) || !Array.isArray(page['sessions'])) {
         return transportFailureResponse(path);
       }
-      const sessions = page['sessions']
-        .map((raw) => {
-          if (!isObject(raw)) return null;
-          const id = raw['sessionId'];
-          const title = raw['title'];
-          const lifecycle = raw['lifecycle'];
-          const revision = raw['revision'];
-          const mainRunId = raw['mainRunId'];
-          const createdAt = raw['createdAt'];
-          const updatedAt = raw['updatedAt'];
-          if (
-            typeof id !== 'string' ||
-            typeof title !== 'string' ||
-            typeof lifecycle !== 'string' ||
-            typeof revision !== 'number' ||
-            (mainRunId !== null && typeof mainRunId !== 'string') ||
-            typeof createdAt !== 'string' ||
-            typeof updatedAt !== 'string'
-          ) {
-            return null;
-          }
-          return {
-            id,
-            title,
-            lifecycle,
-            revision,
-            mainRunId,
-            createdAt,
-            updatedAt
-          };
-        });
+      const sessions = page['sessions'].map((raw) => {
+        if (!isObject(raw)) return null;
+        const id = raw['sessionId'];
+        const title = raw['title'];
+        const lifecycle = raw['lifecycle'];
+        const revision = raw['revision'];
+        const mainRunId = raw['mainRunId'];
+        const createdAt = raw['createdAt'];
+        const updatedAt = raw['updatedAt'];
+        if (
+          typeof id !== 'string' ||
+          typeof title !== 'string' ||
+          typeof lifecycle !== 'string' ||
+          typeof revision !== 'number' ||
+          (mainRunId !== null && typeof mainRunId !== 'string') ||
+          typeof createdAt !== 'string' ||
+          typeof updatedAt !== 'string'
+        ) {
+          return null;
+        }
+        return {
+          id,
+          projectId: typeof raw['projectId'] === 'string' ? raw['projectId'] : null,
+          title,
+          lifecycle,
+          revision,
+          mainRunId,
+          createdAt,
+          updatedAt
+        };
+      });
       // A malformed row is a TRANSPORT failure, not a silently dropped
       // session — the trusted entry's contract is exact, so anything else
       // means the seam itself is broken and must be reported.
@@ -831,6 +1008,29 @@ export async function handleMobileNativeApiRequest(
     // → sessionApi): detail page, item timeline, the events stream, controls,
     // drafts, canonical submit and submission recovery.
     const segments = barePath.split('/').filter((segment) => segment.length > 0);
+    if (
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      segments[4] === 'meeting' &&
+      (method === 'GET' || method === 'POST')
+    ) {
+      if (method === 'POST' && !isObject(body))
+        return jsonResponse(400, { error: 'invalid_meeting_command' });
+      const result = await bridge.request(
+        method === 'GET' ? 'meeting.get' : 'meeting.command',
+        {
+          sessionId: segments[3]!,
+          ...(method === 'GET' ? { history: query.get('history') === 'true' } : { command: body })
+        },
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(result);
+      return refusal ?? jsonResponse(200, result);
+    }
+
     if (
       method === 'GET' &&
       segments.length === 4 &&
@@ -935,7 +1135,8 @@ export async function handleMobileNativeApiRequest(
         events: Array.isArray(outcome['events']) ? outcome['events'] : [],
         cursor: outcome['cursor'],
         resyncRequired: outcome['resyncRequired'] === true,
-        policyRevision: typeof outcome['policyRevision'] === 'number' ? outcome['policyRevision'] : 0
+        policyRevision:
+          typeof outcome['policyRevision'] === 'number' ? outcome['policyRevision'] : 0
       });
     }
     if (
@@ -959,6 +1160,7 @@ export async function handleMobileNativeApiRequest(
       if (!isObject(control)) return transportFailureResponse(path);
       const refusal = entryRefusalResponse(control);
       if (refusal !== null) return refusal;
+      wakeSessionStreams(segments[3]!);
       return jsonResponse(200, control);
     }
     if (route === 'POST /api/v1/session-drafts') {
@@ -993,6 +1195,7 @@ export async function handleMobileNativeApiRequest(
       ) {
         return transportFailureResponse(path);
       }
+      wakeSessionStreams(sessionIdResult);
       return jsonResponse(disposition === 'scheduled' ? 202 : 200, {
         status: 'accepted',
         commandReceiptId: inputId,
@@ -1235,10 +1438,7 @@ export async function handleMobileNativeApiRequest(
       if (!isObject(view)) return transportFailureResponse(path);
       return jsonResponse(200, view);
     }
-    if (
-      route === 'GET /api/self/v1/maas/providers' ||
-      route === 'GET /api/self/v1/maas/models'
-    ) {
+    if (route === 'GET /api/self/v1/maas/providers' || route === 'GET /api/self/v1/maas/models') {
       // The SAME service views the desktop catalog routes return, from the
       // one trusted `model.settings.get` read; wrapped in the shared list
       // envelope. Nothing is synthesized per-row.
@@ -1340,45 +1540,44 @@ export async function handleMobileNativeApiRequest(
       // readiness report; the real default native chat lane is what the
       // composer runs. launchQuery carries no agentId — a launch that cannot
       // honor one must not mint one.
-      const agents = catalog['agents']
-        .map((raw) => {
-          if (!isObject(raw)) return null;
-          const id = raw['id'];
-          const name = raw['name'];
-          const description = raw['description'];
-          const executionAvailable = raw['executionAvailable'];
-          if (
-            typeof id !== 'string' ||
-            typeof name !== 'string' ||
-            typeof description !== 'string' ||
-            typeof executionAvailable !== 'boolean'
-          ) {
-            return null;
-          }
-          return {
-            enterpriseProvided: false,
-            id,
-            key: id,
-            name,
-            subtitle: '内置智能体',
-            description,
-            plugin: 'builtin',
-            department: 'personal',
-            tags: [],
-            listTags: [],
-            icon: 'sparkles',
-            accent: '#3b82f6',
-            // Neutral presentation defaults required by the shared view
-            // shape; no user-facing rating or usage claim exists natively.
-            rating: 0,
-            usageCount: 0,
-            launchMode: 'session',
-            launchRoute: '/session',
-            launchQuery: {},
-            status: 'disabled',
-            source: 'builtin'
-          };
-        });
+      const agents = catalog['agents'].map((raw) => {
+        if (!isObject(raw)) return null;
+        const id = raw['id'];
+        const name = raw['name'];
+        const description = raw['description'];
+        const executionAvailable = raw['executionAvailable'];
+        if (
+          typeof id !== 'string' ||
+          typeof name !== 'string' ||
+          typeof description !== 'string' ||
+          typeof executionAvailable !== 'boolean'
+        ) {
+          return null;
+        }
+        return {
+          enterpriseProvided: false,
+          id,
+          key: id,
+          name,
+          subtitle: '内置智能体',
+          description,
+          plugin: 'builtin',
+          department: 'personal',
+          tags: [],
+          listTags: [],
+          icon: 'sparkles',
+          accent: '#3b82f6',
+          // Neutral presentation defaults required by the shared view
+          // shape; no user-facing rating or usage claim exists natively.
+          rating: 0,
+          usageCount: 0,
+          launchMode: 'session',
+          launchRoute: '/session',
+          launchQuery: {},
+          status: 'disabled',
+          source: 'builtin'
+        };
+      });
       // Same rule as sessions: one malformed row fails the whole response
       // typed instead of shrinking the catalog behind the user's back.
       if (agents.some((agent) => agent === null)) {

@@ -540,14 +540,12 @@ export class RemoteDelegationInitiator {
     // reconcile never re-sends a cancel intent — this mechanism does not
     // repair R02 redelivery.
     this.clearRefusal(sessionId, delegationId);
+    await this.options.outbox.markCancelRequested(scope.tenantId, orderKey, this.now());
     const answer = await this.portFor(record.executionScope).receiveCancel(
       scope.tenantId,
       orderKey
     );
     if (answer.outcome === 'unreachable') return answer;
-    if (answer.outcome !== 'unknown_order') {
-      await this.options.outbox.markCancelRequested(scope.tenantId, orderKey, this.now());
-    }
     return answer;
   }
 
@@ -660,6 +658,25 @@ export class RemoteDelegationInitiator {
         record = await this.options.delegations.getDelegation(scope, sessionId, order.delegationId);
         if (!record || record.executionScope == null) continue;
         const executionScope = record.executionScope;
+        if (order.cancelRequestedAt !== null) {
+          const canceled = await this.portFor(executionScope).receiveCancel(
+            scope.tenantId,
+            order.orderKey
+          );
+          if (canceled.outcome === 'unreachable' || canceled.outcome === 'unknown_order') {
+            results.push({
+              orderKey: order.orderKey,
+              outcome: canceled.outcome === 'unreachable' ? 'unreachable' : 'still_pending'
+            });
+            continue;
+          }
+          // Only an explicit durable pre-order barrier permits delivery after cancel.
+          // The exact original bytes establish its receipt; they cannot execute.
+          if (canceled.outcome === 'cancel_pending')
+            await this.sendOrder(scope, sessionId, order.orderKey);
+          await this.driveDispatched(scope, sessionId, order, record, executionScope, results);
+          continue;
+        }
         if (record.state === 'pending') {
           // F-A residual 2 (option (c)): a deterministic-refusal episode
           // diverts the beat — forget-window probe, or a read-only stall.

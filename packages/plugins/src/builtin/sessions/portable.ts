@@ -13,3 +13,7 @@
  */
 export * from '@keeco/session/portable';
 export * from './goal-completion-evidence.js';
+export * from './failure-readback.js';
+export { capabilityDiscoveryTool } from './capability-discovery.js';
+
+export { validateAgentResultIndex } from './result-index.js';

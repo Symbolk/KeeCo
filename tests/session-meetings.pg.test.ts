@@ -1,3 +1,4 @@
+import { meetingModelReply, sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -44,52 +45,25 @@ afterEach(async () => {
 
 it('uses the shared conversation and meeting plugin through the online Web composition with real account authentication', async () => {
   const requests: string[] = [];
-  let releaseModel: (() => void) | undefined;
-  let holdModel = false;
   const modelServer = createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const chunk of request) parts.push(chunk);
     const body = JSON.parse(Buffer.concat(parts).toString());
     const text = JSON.stringify(body.messages);
     requests.push(text);
-    const meeting = text.includes('你是会议记录助手。');
-    if (meeting && holdModel)
-      await new Promise<void>((done) => {
-        releaseModel = done;
-      });
-    const content = meeting
-      ? JSON.stringify({
-          notes: [{ text: '先完成统一会话验收', sources: [1] }],
-          overview: [],
-          decisions: [],
-          actions: [],
-          questions: []
-        })
-      : '会话继续正常，已读取会议资料。';
-    const usage = { prompt_tokens: 50, completion_tokens: 20, total_tokens: 70 };
-    if (body.stream) {
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(
-        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\n`
-      );
-      response.end(
-        `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage })}\n\ndata: [DONE]\n\n`
-      );
-    } else {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }],
-          usage
-        })
-      );
-    }
+    sendMeetingModelReply(
+      response,
+      body,
+      meetingModelReply(body, {
+        notes: '先完成统一会话验收',
+        chat: '会话继续正常，已读取会议资料。'
+      })
+    );
   });
   await new Promise<void>((done) => modelServer.listen(0, '127.0.0.1', done));
   cleanup.push(
     () =>
       new Promise<void>((done) => {
-        releaseModel?.();
         modelServer.close(() => done());
       })
   );
@@ -160,6 +134,24 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   const post = (url: string, payload: object) =>
     world.app.inject({ method: 'POST', url, headers, payload });
   const me = (await get('/api/v1/me')).json();
+  const capabilities = (await get('/api/v1/account/capability-authorizations')).json().capabilities;
+  await post('/api/v1/account/capability-settings/batch', {
+    enabled: true,
+    items: capabilities
+      .filter((item: { id: string }) =>
+        [
+          'agent.capabilities',
+          'session.meeting.read',
+          'session.meeting.next',
+          'session.meeting.update'
+        ].includes(item.id)
+      )
+      .map((item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+        capability: item.id,
+        revision: item.settingsRevision,
+        definitionDigest: item.definitionDigest
+      }))
+  });
   const provider = await post('/api/v1/model-providers?scope=own', {
     providerKey: 'meeting-test',
     name: '会议测试',
@@ -208,6 +200,8 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.getByLabel('API Key', { exact: true }).fill('isolated-speech-test');
   await page.getByRole('button', { name: '保存语音服务' }).click();
   await page.getByText('个人语音服务已保存', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
+  await page.getByRole('option', { name: '立即追加', exact: true }).click();
   await page.goto(origin);
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('保留原草稿');
@@ -235,7 +229,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     .getByText('先完成统一会话验收', { exact: true })
     .waitFor({ timeout: 30000 });
   await input.fill('根据会议资料继续回答');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await page.getByRole('button', { name: /^(发送|立即执行)$/ }).click();
   await page
     .getByText('会话继续正常，已读取会议资料。', { exact: true })
     .waitFor({ timeout: 30000 });
@@ -320,15 +314,11 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   // A second plugin owner shares the durable store, not an alternate domain implementation.
   const root = new Context();
   const serviceStore = createPgMeetingStore(world.pool);
-  const generated = vi.fn(async () => {
-    throw new Error('duplicate model call');
-  });
   const plugin = root.plugin(
     createMeetingPlugin({
       store: serviceStore,
       sessions: new PgSessionStore(world.pool),
-      verifyAudio: async () => {},
-      generate: generated
+      verifyAudio: async () => {}
     })
   );
   await plugin;
@@ -344,50 +334,11 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   report.checks.push(
     'postgres_meeting_evidence_matches_original_sources_and_rejects_other_account'
   );
-  await post(path, { action: 'start' });
-  await post(path, {
-    action: 'append',
-    position: saved.sources.length + 1,
-    elapsedMs: saved.durationMs + 1,
-    text: '并发整理验证'
-  });
-  holdModel = true;
-  cleanup.push(async () => {
-    releaseModel?.();
-  });
-  await post(path, { action: 'analyze', modelId: model.json().data.id });
-  await vi.waitFor(() => expect(releaseModel).toBeTypeOf('function'));
-  expect(
-    (
-      await root.meeting.command(actor, sessionId, {
-        action: 'analyze',
-        modelId: model.json().data.id
-      })
-    ).meeting.analysis
-  ).toBe('running');
-  expect(generated).not.toHaveBeenCalled();
-  // Expired jobs are recovered without rewriting a live job during plugin startup.
-  await world.pool.query(
-    "UPDATE session_meeting_calls SET created_at=now()-interval '160 seconds' WHERE status='running'"
-  );
-  expect((await root.meeting.get(actor, sessionId)).meeting?.analysis).toBe('failed');
-  releaseModel!();
-  await vi.waitFor(async () =>
-    expect(
-      (
-        await world.pool.query(
-          "SELECT count(*)::int AS n FROM session_meeting_calls WHERE status='running'"
-        )
-      ).rows[0].n
-    ).toBe(0)
-  );
-  report.checks.push('cross_instance_analysis_deduplication_and_expired_call_recovery');
-  const calls = (
-    await world.pool.query('SELECT status,model_fingerprint,usage FROM session_meeting_calls')
-  ).rows;
-  expect(
-    calls.some((call) => call.status === 'succeeded' && call.model_fingerprint && call.usage)
-  ).toBe(true);
+  // Shared task history is the audit source; the legacy meeting-call table remains read-only.
+  expect((await world.pool.query('SELECT * FROM session_meeting_calls')).rows).toHaveLength(0);
+  expect(saved.task.inputId).toBeTruthy();
+  expect(saved.revision).toBeGreaterThan(0);
+  report.checks.push('ordinary_task_keeps_meeting_revisions_without_separate_model_jobs');
   expect(
     (
       await world.pool.query('SELECT count(*)::int AS n FROM sessions WHERE tenant_id=$1', [

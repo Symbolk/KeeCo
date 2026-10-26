@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { Tabs } from '@keeco/components/basic';
 import { useActiveTenantScope } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
@@ -19,11 +20,21 @@ export default function PluginsPage() {
 function PluginsContent() {
   const tenantId = useActiveTenantScope() ?? '';
   const canManage = useCan('tenant.manage');
+  const [params, setParams] = useSearchParams();
+  const requestedTab = params.get('pluginTab') ?? 'catalog';
+  const activeTab = ['installed', 'catalog', 'sources', 'runtime', 'contracts'].includes(requestedTab)
+    ? requestedTab : 'catalog';
 
   return (
     <ProPageContainer surface="admin" className="plugin-market-page">
       <Tabs
-        defaultActiveKey="catalog"
+        activeKey={activeTab}
+        onChange={(tab) => {
+          const next = new URLSearchParams(params);
+          if (tab === 'catalog') next.delete('pluginTab');
+          else next.set('pluginTab', tab);
+          setParams(next, { replace: true });
+        }}
         items={[
           {
             key: 'installed',

@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { localizedText } from '@keeco/contracts';
+
 import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
@@ -413,9 +414,9 @@ function SurfaceContents({
                 {component.fields.map((sourceField) => {
                   const field = {
                     ...sourceField,
-                    label: localizedText(sourceField.label, i18n.language),
-                    help: localizedText(sourceField.help, i18n.language),
-                    placeholder: localizedText(sourceField.placeholder, i18n.language)
+                    label: localizedAssetField(sourceField, 'label', i18n.language),
+                    help: localizedAssetField(sourceField, 'help', i18n.language),
+                    placeholder: localizedAssetField(sourceField, 'placeholder', i18n.language)
                   };
                   const value = draftParams[field.key] ?? field.initialValue;
                   const disabled =
@@ -467,7 +468,7 @@ function SurfaceContents({
                             label:
                               typeof option === 'string'
                                 ? option
-                                : localizedText(option.label, i18n.language)
+                                : localizedAssetField(option, 'label', i18n.language)
                           }))}
                         />
                       ) : (

@@ -38,6 +38,7 @@ function world(
             id: 'model',
             modelId: 'glm',
             name: 'Enterprise model',
+            i18n: { defaultLocale: 'en', translations: { 'zh-CN': { name: '企业模型' } } },
             providerName: 'Provider',
             providerId: 'actual-provider',
             preferred: true,
@@ -201,6 +202,8 @@ it.each(['organization', 'personal'] as const)(
     expect((await w.service.views(w.principal))[0]).toMatchObject({
       enterpriseProvided: kind === 'organization',
       providerId: 'actual-provider',
+      name: 'Enterprise model',
+      i18n: { defaultLocale: 'en', translations: { 'zh-CN': { name: '企业模型' } } },
       providerName: 'Provider'
     });
     const identifier = (await w.service.list(w.principal))[0]!.identifier;

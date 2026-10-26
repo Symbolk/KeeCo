@@ -1,8 +1,12 @@
 ---
 name: coding-git
-description: 核对真实 Git 状态、暂存范围和提交历史，在明确授权下完成版本管理操作。
+description: 核对分支、变更和暂存范围，在当前授权下执行版本管理。
 metadata:
-  version: '1.0.3'
+  version: 1.0.3
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"Git
+    版本管理","description":"核对分支、变更和暂存范围，在当前授权下执行版本管理。","tags.0":"开发"},"en":{"name":"Git
+    version control","description":"Check branches, changes and staging scope
+    before authorized version control operations.","tags.0":"Development"}}}'
 ---
 # Git 版本管理
 

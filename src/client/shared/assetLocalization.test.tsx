@@ -7,8 +7,15 @@ import { presentCall } from '../app/session/callPresentation';
 
 const asset = {
   id: 'stable-key',
-  name: { zh: '项目文件', en: 'Project files' },
-  description: { zh: '浏览目录', en: 'Browse directories' }
+  name: '项目文件',
+  description: '浏览目录',
+  i18n: {
+    defaultLocale: 'zh-CN',
+    translations: {
+      'zh-CN': { name: '项目文件', description: '浏览目录' },
+      en: { name: 'Project files', description: 'Browse directories' }
+    }
+  }
 };
 afterEach(cleanup);
 
@@ -35,11 +42,22 @@ describe('localized asset presentation', () => {
       await i18n.changeLanguage('en-US');
     });
     expect(screen.getByText('Project files · Browse directories')).toBeTruthy();
-    expect(asset.name).toEqual({ zh: '项目文件', en: 'Project files' });
+    expect(asset.name).toBe('项目文件');
+    expect(asset.i18n.translations.en.name).toBe('Project files');
     expect(assetDisplayView(asset, 'en-US').id).toBe('stable-key');
     expect(
       assetDisplayView(
-        { name: { zh: 'Legacy' }, description: { en: 'New English description' } },
+        {
+          name: 'Legacy',
+          description: 'New English description',
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: {
+              'zh-CN': { name: 'Legacy' },
+              en: { description: 'New English description' }
+            }
+          }
+        },
         'en-US'
       )
     ).toMatchObject({ description: 'New English description' });
@@ -56,4 +74,16 @@ describe('localized asset presentation', () => {
     expect(presentCall({ ...payload, toolDisplay: display }, 'en-US').label).toBe('Project files');
     expect(presentCall({ ...payload, toolDisplay: display }, 'zh-CN').label).toBe('项目文件');
   });
+});
+
+it('retains standard displayName and stable keys across repeated localized views', () => {
+  const original = {
+    displayName: 'Standard model',
+    i18n: { defaultLocale: 'en', translations: { 'zh-CN': { name: '模型' } } }
+  };
+  const chinese = assetDisplayView(original, 'zh-CN');
+  expect(chinese.displayName).toBe('模型');
+  expect(assetDisplayView(chinese, 'fr').displayName).toBe('Standard model');
+  const keyed = { name: '', key: 'stable-fallback' };
+  expect(assetDisplayView(assetDisplayView(keyed, 'en'), 'fr').name).toBe('stable-fallback');
 });

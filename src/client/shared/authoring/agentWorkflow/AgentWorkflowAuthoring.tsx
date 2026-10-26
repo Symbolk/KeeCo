@@ -1,6 +1,7 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { localizedText } from '@keeco/contracts';
+
 import { localizedAsset } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { AssetLocalizationEditor } from '@keeco/components/advanced/AssetLocalizationEditor';
@@ -774,7 +775,7 @@ function AgentCreateStudio({
         return;
       }
     }
-    const name = localizedText(spec.metadata.name).trim() || '未命名智能体';
+    const name = localizedAssetField(spec.metadata, 'name').trim() || '未命名智能体';
     // Soft save: persist incomplete drafts. Model / channel / AgentSpec gates belong to publish.
     const persisted: AgentSpec = {
       ...spec,
@@ -782,7 +783,7 @@ function AgentCreateStudio({
         ...spec.metadata,
         key: spec.metadata.key?.trim() || buildAgentKey(name),
         name,
-        description: localizedText(spec.metadata.description).trim() ?? ''
+        description: localizedAssetField(spec.metadata, 'description').trim() ?? ''
       },
       experience: {
         ...spec.experience,
@@ -2866,7 +2867,8 @@ function AuthoringWorkbench({
   };
 
   async function publishCurrentAgent(input: {
-    releaseNotes: import('@keeco/contracts').AssetText;
+    releaseNotes: string;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
     onProgress: (progress: AgentPublishProgress) => void;
   }) {
     if (target.kind !== 'agent') throw new Error('工作流不能进入智能体发布链路。');
@@ -2900,6 +2902,7 @@ function AuthoringWorkbench({
       draftVersion: draft.version,
       digest: draft.digest,
       releaseNotes: input.releaseNotes,
+      i18n: input.i18n,
       pluginProviderSelections,
       onProgress: input.onProgress
     });

@@ -16,12 +16,27 @@ import { PgMemoryScopeAuthority, type ScopedMemoryActor } from './scoped-memory-
 /** The same records used by the editor, returned as untrusted reference material.
  * Session/identity remain the authorities for the destination and its audience. */
 export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryCommands {
-  readonly core: CoreMemory<ScopedMemoryActor>;
+  core: CoreMemory<ScopedMemoryActor>;
   constructor(private readonly pool: Pool) {
-    this.core = new CoreMemory(pool, new PgMemoryScopeAuthority());
+    this.core = this.createCore();
+  }
+  private handoffAccess: Parameters<CoreMemory<ScopedMemoryActor>['authorityHandoff']['bindAccess']>[0] | undefined;
+  bindHandoffAccess(check: NonNullable<PgCoreMemoryProvider['handoffAccess']>) {
+    if (this.handoffAccess) throw new Error('memory_authority_already_bound');
+    this.handoffAccess = check;
+    this.core.authorityHandoff.bindAccess(check);
+  }
+  private createCore() {
+    const core = new CoreMemory(this.pool,new PgMemoryScopeAuthority());
+    if (this.handoffAccess) core.authorityHandoff.bindAccess(this.handoffAccess);
+    return core;
   }
   close() {
     this.core.close();
+  }
+  reopen() {
+    if (this.core.closed) this.core = this.createCore();
+    return this.core;
   }
   drain() {
     return this.core.drain();
@@ -125,7 +140,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     return { user: { id: request.userId, tenantId: request.tenantId } };
   }
 
-  private async destination(request: ResourceMemoryRequest) {
+  private async destination(request: ResourceMemoryRequest, inspection = false) {
     request.signal?.throwIfAborted();
     const actor = await this.actorFor(request);
     const scopes = await this.core.scopes(actor);
@@ -138,8 +153,8 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
         await this.pool.query<{ owner_type: string; owner_id: string; kind: string }>(
           `SELECT s.owner_type,s.owner_id,t.kind FROM sessions s JOIN identity_tenants t ON t.id=s.tenant_id AND t.status='active'
          JOIN session_memberships m ON m.session_id=s.id AND m.principal_type='human' AND m.principal_id=$3 AND m.status='active'
-         WHERE s.id=$1 AND s.tenant_id=$2 AND s.lifecycle='open'`,
-          [request.sessionId, request.tenantId, request.userId]
+         WHERE s.id=$1 AND s.tenant_id=$2 AND (s.lifecycle='open' OR ($4::boolean AND s.lifecycle='archived'))`,
+          [request.sessionId, request.tenantId, request.userId, inspection]
         )
       ).rows[0];
       if (!session) throw new Error('memory_destination_denied');
@@ -207,7 +222,21 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     request: ResourceMemoryRequest,
     recorded: ResourceMemoryMaterials | null
   ): Promise<boolean> {
-    const { scopes, privateTask } = await this.destination(request);
+    return this.authorizeRecorded(request, recorded, false);
+  }
+  async authorizeInspection(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials
+  ): Promise<boolean> {
+    if (request.runId || request.delegated) return false;
+    return this.authorizeRecorded(request, recorded, true);
+  }
+  private async authorizeRecorded(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials | null,
+    inspection: boolean
+  ): Promise<boolean> {
+    const { scopes, privateTask } = await this.destination(request, inspection);
     if (!recorded) return true;
     if (
       recorded.scope.tenantId !== request.tenantId ||

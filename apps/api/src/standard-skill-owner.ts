@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { documentAssetLocalization } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
@@ -201,7 +202,9 @@ export class StandardSkillOwner implements StandardResourceOwner {
           skill = await this.skills.createSkill({
             tenantId: context.actor.tenantId,
             key: row.skill_key,
-            ...documentAssetLocalization(parsed.metadata),
+            ...assetLocalization(
+              context.component.descriptor['display'] ?? documentAssetLocalization(parsed.metadata)
+            ),
             name: parsed.name,
             description: String(parsed.metadata['description']),
             actor: context.actor.subjectId
@@ -213,7 +216,9 @@ export class StandardSkillOwner implements StandardResourceOwner {
         }
       }
       const manifest: SkillManifest = {
-        ...documentAssetLocalization(parsed.metadata),
+        ...assetLocalization(
+          context.component.descriptor['display'] ?? documentAssetLocalization(parsed.metadata)
+        ),
         entry: SKILL_ENTRY_PATH,
         assets,
         inputSchemaDigest: digest('{}'),

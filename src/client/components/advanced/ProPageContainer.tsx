@@ -38,6 +38,7 @@ export function ProPageContainer({
   breadcrumb,
   breadcrumbRender,
   extra,
+  subTitle,
   ...rest
 }: ProPageContainerProps) {
   const embedded = useDesktopWindow()?.embedded;
@@ -65,6 +66,7 @@ export function ProPageContainer({
           .filter(Boolean)
           .join(' ')}
         {...rest}
+        subTitle={surface === 'admin' ? subTitle : undefined}
         extra={embedded ? undefined : extra}
         title={shellOwnsHeader ? false : title}
         breadcrumb={shellOwnsHeader ? undefined : breadcrumb}

@@ -656,8 +656,15 @@ describe('Agent Creator domain integration', () => {
   it('compiles a real graph and publishes tested Skill dependencies only after combined confirmation', async () => {
     const f = setup();
     const localization = {
-      name: { zh: '销售周报', en: 'Sales report' },
-      description: { zh: '分析销售', en: 'Analyze sales' }
+      name: '销售周报',
+      description: '分析销售',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: {
+          'zh-CN': { name: '销售周报', description: '分析销售' },
+          en: { name: 'Sales report', description: 'Analyze sales' }
+        }
+      }
     };
     Object.assign(f.input, localization);
     Object.assign(f.input.newSkills[0]!, localization);

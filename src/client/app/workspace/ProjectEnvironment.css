@@ -66,7 +66,7 @@
   border-top: 1px solid var(--app-border-soft, #e5e9f0);
 }
 .project-environment .project-environment-primary {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 .project-environment details {
   margin-top: 20px;

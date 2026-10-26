@@ -396,7 +396,7 @@
 .office-word-overflow-row .ant-btn[aria-pressed='true'],
 .office-word-overflow-row .ant-btn[aria-pressed='mixed'] {
   background: var(--ant-color-fill-tertiary);
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 .office-word-overflow-print {
   padding-left: 6px;
@@ -482,7 +482,7 @@
 }
 .office-word-list-gallery > span:focus-visible,
 .office-word-underline-options > span:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: 2px;
 }
 .office-word-auto-number {
@@ -549,7 +549,7 @@
 }
 .office-word-color-grid > .ant-btn:hover,
 .office-word-color-grid > .ant-btn:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: 1px;
   z-index: 1;
 }

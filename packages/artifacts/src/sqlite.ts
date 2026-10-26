@@ -1,4 +1,6 @@
-import { SqliteDatabase, type SqliteValue } from '@keeco/storage';
+import type { ArtifactHandoffMetadata, ArtifactHandoffActor } from './handoff.js';
+import { ArtifactError } from './types.js';
+import type { SqliteDriverPort, SqliteDriverValue as SqliteValue } from '@keeco/storage/driver';
 import type { ArtifactMetaStore } from './store.js';
 import type { ArtifactRecord } from './types.js';
 
@@ -15,6 +17,99 @@ const decode = (row: Record<string, SqliteValue> | undefined): ArtifactRecord | 
 
 /** Same domain protocol as PG. This adapter borrows the desktop's sole DB owner. */
 export class SqliteArtifactMetaStore implements ArtifactMetaStore {
+  private authorityAccess:
+    ((actor: ArtifactHandoffActor, id: string, write: boolean) => Promise<void>) | undefined;
+  readonly authorityHandoff: ArtifactHandoffMetadata = {
+    bindAccess: (check) => {
+      if (this.authorityAccess) throw new Error('artifact_authority_already_bound');
+      this.authorityAccess = check;
+    },
+    assertVacant: async (id) => {
+      if (await this.findById(id))
+        throw new ArtifactError('artifact_invalid', 'Artifact identity already exists');
+    },
+    stage: async (actor, id, transferId, digest, record, publicationId) => {
+      await this.database.transaction([
+        {
+          sql: `INSERT INTO artifact_handoff_staging(transfer_id,tenant_id,owner_user_id,artifact_id,digest,record,publication_id)
+          VALUES(?,?,?,?,?,?,?) ON CONFLICT(transfer_id) DO UPDATE SET transfer_id=excluded.transfer_id,publication_id=excluded.publication_id
+          WHERE tenant_id=excluded.tenant_id AND owner_user_id=excluded.owner_user_id AND artifact_id=excluded.artifact_id
+          AND digest=excluded.digest AND record=excluded.record AND (publication_id IS NULL OR publication_id=excluded.publication_id) RETURNING transfer_id`,
+          params: [
+            transferId,
+            actor.tenantId,
+            actor.userId,
+            id,
+            digest,
+            JSON.stringify(record),
+            publicationId
+          ],
+          expectRows: 1
+        }
+      ]);
+    },
+    activation: async (actor, id, transferId, digest) => {
+      const row = (
+        await this.database.query(
+          `SELECT record,publication_id FROM artifact_handoff_staging
+        WHERE transfer_id=? AND tenant_id=? AND owner_user_id=? AND artifact_id=? AND digest=?`,
+          [transferId, actor.tenantId, actor.userId, id, digest]
+        )
+      ).rows[0];
+      if (!row) throw new ArtifactError('artifact_not_found', 'Artifact preparation unavailable');
+      const record = decode(row)!;
+      return [
+        {
+          sql: `INSERT INTO artifacts(id,tenant_id,idempotency_key,status,digest,blob_key,updated_at,record)
+          SELECT ?,?,NULL,'available',?,?,?,? WHERE EXISTS
+          (SELECT 1 FROM artifacts WHERE tenant_id=? AND id=? AND status='available' AND blob_key=? AND digest=?) RETURNING id`,
+          params: [
+            id,
+            actor.tenantId,
+            record.digest,
+            record.blobKey,
+            record.updatedAt.getTime(),
+            JSON.stringify(record),
+            actor.tenantId,
+            String(row.publication_id),
+            record.blobKey,
+            record.digest
+          ],
+          expectRows: 1
+        },
+        this.retireHandoffPublication(actor, transferId),
+        { sql: 'DELETE FROM artifact_handoff_staging WHERE transfer_id=?', params: [transferId] }
+      ];
+    },
+    discard: async (actor, transferId) => {
+      await this.database.transaction([
+        this.retireHandoffPublication(actor, transferId),
+        {
+          sql: 'DELETE FROM artifact_handoff_staging WHERE transfer_id=? AND tenant_id=? AND owner_user_id=?',
+          params: [transferId, actor.tenantId, actor.userId]
+        }
+      ]);
+    }
+  };
+  private retireHandoffPublication(actor: ArtifactHandoffActor, transferId: string) {
+    const now = new Date();
+    return {
+      sql: `UPDATE artifacts SET status='deleted',blob_key=NULL,updated_at=?,
+      record=json_set(record,'$.status','deleted','$.blobKey',NULL,'$.deletedAt',?,'$.updatedAt',?)
+      WHERE id=(SELECT publication_id FROM artifact_handoff_staging WHERE transfer_id=? AND tenant_id=? AND owner_user_id=?)
+      AND tenant_id=? AND created_by=?`,
+      params: [
+        now.getTime(),
+        now.toISOString(),
+        now.toISOString(),
+        transferId,
+        actor.tenantId,
+        actor.userId,
+        actor.tenantId,
+        actor.userId
+      ]
+    };
+  }
   async storageUsage(owner?: { tenantId: string; createdBy?: string }) {
     const result = await this.database.query(
       `SELECT
@@ -33,7 +128,12 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
       uploads: Number(result.rows[0]?.['uploads'] ?? 0)
     };
   }
-  constructor(private readonly database: SqliteDatabase) {}
+  constructor(
+    private readonly database: Pick<
+      SqliteDriverPort,
+      'query' | 'transaction' | 'coordinate' | 'migrate'
+    >
+  ) {}
   async initialize(): Promise<void> {
     const version = Number(
       (
@@ -55,6 +155,16 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
         { sql: 'CREATE INDEX IF NOT EXISTS artifacts_blob_live ON artifacts(blob_key,status)' },
         { sql: 'CREATE INDEX IF NOT EXISTS artifacts_interrupted ON artifacts(status,updated_at)' }
       ]);
+    await this.database.migrate('artifact-authority-staging', 1, [
+      {
+        sql: `CREATE TABLE artifact_handoff_staging(
+      transfer_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,artifact_id TEXT NOT NULL,
+      digest TEXT NOT NULL,record TEXT NOT NULL CHECK(json_valid(record)))`
+      }
+    ]);
+    await this.database.migrate('artifact-handoff-publication', 1, [
+      { sql: 'ALTER TABLE artifact_handoff_staging ADD COLUMN publication_id TEXT' }
+    ]);
     // Keep the JSON record authoritative; expose its metadata through generated
     // columns for the shared sync projection without duplicating mutable data.
     await this.database.migrate('artifacts', 2, [
@@ -163,6 +273,8 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
     patch: Parameters<ArtifactMetaStore['updateStatus']>[2],
     now: Date
   ): Promise<boolean> {
+    const current = await this.get(tenantId, id);
+    if (current) await this.authorityAccess?.({ tenantId, userId: current.createdBy }, id, true);
     const json = JSON.stringify({ ...patch, updatedAt: now.toISOString() });
     const sets = ['status=?', 'updated_at=?', 'record=json_patch(record,?)'];
     const params: SqliteValue[] = [patch.status, now.getTime(), json];

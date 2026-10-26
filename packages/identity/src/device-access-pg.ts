@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import { hashSessionToken } from './store.js';
 import type { DeviceAuthorizationPort } from './device-authorization.js';
 
@@ -8,6 +9,13 @@ export class PgDeviceAccess {
     private readonly pool: Pool,
     private readonly devices: DeviceAuthorizationPort
   ) {}
+
+  /** Persisted issuer identity; independent installations never share tenant-based credentials. */
+  async instanceId(): Promise<string> {
+    await this.pool.query("INSERT INTO identity_system_instances(id,slot) VALUES($1,'local') ON CONFLICT(slot) DO NOTHING", [newEntityId()]);
+    const result = await this.pool.query<{ id: string }>("SELECT id FROM identity_system_instances WHERE slot='local'");
+    return result.rows[0]!.id;
+  }
 
   async list(accountId: string) {
     return (
@@ -45,6 +53,7 @@ export class PgDeviceAccess {
     ).rows[0];
     return row
       ? {
+          instanceId: await this.instanceId(),
           accountId: row.account_id,
           displayName: row.display_name,
           tenantId: row.tenant_id,
@@ -65,6 +74,7 @@ export class PgDeviceAccess {
       [principal.accountId]
     );
     return {
+      instanceId: await this.instanceId(),
       accountId: principal.accountId,
       deviceId: principal.deviceId,
       enterprises: result.rows

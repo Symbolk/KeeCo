@@ -1,154 +1,409 @@
 import { z } from 'zod';
 
 export const ASSET_SOURCE_TEXT = Symbol('asset-source-text');
+/** Read/migration input only. New assets store scalar fields plus AssetI18n. */
 export type LocalizedText = { zh?: string | undefined; en?: string | undefined };
-/** Strings are accepted only when reading pre-localization documents. */
 export type AssetText = string | LocalizedText;
+const first = (...values: (string | undefined)[]) => values.find((value) => value?.trim()) ?? '';
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+export function assetLocale(language: string): string {
+  try {
+    return Intl.getCanonicalLocales(language.replaceAll('_', '-'))[0] ?? language;
+  } catch {
+    return language;
+  }
+}
+const localeSchema = z
+  .string()
+  .min(2)
+  .max(64)
+  .regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/);
+/** Public schemas must also be usable as tool JSON Schema (no transforms). */
+export const assetI18nSchema = z.strictObject({
+  defaultLocale: localeSchema,
+  translations: z.record(
+    localeSchema,
+    z.record(
+      z
+        .string()
+        .min(1)
+        .max(500)
+        .refine((key) => !['__proto__', 'constructor', 'prototype'].includes(key)),
+      z.string().max(128 * 1024)
+    )
+  )
+});
+export type AssetI18n = z.infer<typeof assetI18nSchema>;
+export function normalizeAssetI18n(value: unknown): AssetI18n {
+  const input = record(value);
+  const locales = record(input?.translations);
+  if (!input || !locales) return assetI18nSchema.parse(value);
+  return assetI18nSchema.parse({
+    ...input,
+    defaultLocale:
+      typeof input.defaultLocale === 'string'
+        ? assetLocale(input.defaultLocale)
+        : input.defaultLocale,
+    translations: Object.fromEntries(
+      Object.entries(locales).map(([locale, messages]) => [
+        assetLocale(locale),
+        record(messages)
+          ? Object.fromEntries(
+              Object.entries(messages as Record<string, unknown>).filter(
+                ([, text]) => text !== undefined
+              )
+            )
+          : messages
+      ])
+    )
+  });
+}
+function optionalAssetI18n(value: unknown): AssetI18n | undefined {
+  try {
+    return normalizeAssetI18n(value);
+  } catch {
+    return undefined;
+  }
+}
 export const localizedTextSchema = (max = 8000) =>
   z.strictObject({
-    zh: z.string().trim().max(max).optional(),
-    en: z.string().trim().max(max).optional()
+    zh: z.string().max(max).optional(),
+    en: z.string().max(max).optional()
   });
+/** Historical readers only; canonical writes use scalar fields and i18n. */
 export const compatibleTextSchema = (max = 8000) =>
   z.union([z.string().max(max), localizedTextSchema(max)]);
 export const assetLocalizationShape = {
-  name: localizedTextSchema(200).optional(),
-  label: localizedTextSchema(200).optional(),
-  description: localizedTextSchema().optional(),
-  summary: localizedTextSchema(1000).optional()
+  name: z.string().max(200).optional(),
+  label: z.string().max(200).optional(),
+  description: z
+    .string()
+    .max(128 * 1024)
+    .optional(),
+  summary: z.string().max(8000).optional(),
+  i18n: assetI18nSchema.optional()
 };
 export const assetLocalizationSchema = z.strictObject(assetLocalizationShape);
 export type AssetLocalization = z.infer<typeof assetLocalizationSchema>;
+
+/** Category values stay in the source locale so language changes preserve filters. */
+export function localizedAssetTags(
+  value: unknown,
+  language: string
+): Array<{ value: string; label: string }> {
+  const source = sourceOf(value);
+  const i18n = optionalAssetI18n(source.i18n);
+  const defaults = i18n?.translations[i18n.defaultLocale] ?? {};
+  const fields = Object.keys(defaults)
+    .filter((key) => /^tags\.\d+$/.test(key))
+    .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)));
+  const tags = fields.length
+    ? fields.map((field) => ({ field, text: defaults[field] ?? '' }))
+    : Array.isArray(source.tags)
+      ? source.tags.flatMap((tag, index) =>
+          typeof tag === 'string' ? [{ field: `tags.${index}`, text: tag }] : []
+        )
+      : [];
+  const seen = new Set<string>();
+  return tags.flatMap(({ field, text }) => {
+    const key = text.trim();
+    if (!key || seen.has(key)) return [];
+    seen.add(key);
+    return [{ value: key, label: localizedAssetField(value, field, language, key) }];
+  });
+}
 export type AssetPresentation = {
   name?: AssetText | undefined;
+  label?: AssetText | undefined;
   description?: AssetText | undefined;
   summary?: AssetText | undefined;
   displayName?: AssetText | undefined;
   title?: AssetText | undefined;
+  i18n?: AssetI18n | undefined;
 };
-const first = (...values: (string | undefined)[]) => values.find((value) => value?.trim()) ?? '';
+const fields = ['name', 'label', 'description', 'summary'] as const;
+type AssetField = (typeof fields)[number];
+function sourceOf(value: unknown): Record<string, unknown> {
+  const source = record(value) ?? {};
+  return record((value as { [ASSET_SOURCE_TEXT]?: unknown } | null)?.[ASSET_SOURCE_TEXT]) ?? source;
+}
+function localeCandidates(language: string): string[] {
+  const locale = assetLocale(language);
+  return [...new Set([locale, locale.split('-')[0]!])];
+}
+function translation(
+  i18n: AssetI18n | undefined,
+  language: string,
+  field: string,
+  fallbackField?: string
+): string {
+  if (!i18n) return '';
+  for (const locale of localeCandidates(language)) {
+    const aliases = fallbackField
+      ? [field, fallbackField]
+      : field === 'displayName'
+        ? [field, 'name']
+        : [field];
+    for (const key of aliases) {
+      const value = i18n.translations[locale]?.[key];
+      if (value?.trim()) return value;
+    }
+  }
+  return '';
+}
+/** Legacy leaf reader. Canonical assets must use localizedAssetField with their owner. */
 export function localizedText(
   value: AssetText | undefined,
   language = 'zh-CN',
   original?: string
 ): string {
-  if (typeof value === 'string') return value;
-  const key = language.toLowerCase().startsWith('en') ? 'en' : 'zh';
-  return first(value?.[key], original, value?.[key === 'en' ? 'zh' : 'en']);
+  if (typeof value === 'string') return first(value, original);
+  const locale = assetLocale(language).split('-')[0];
+  return first(
+    locale === 'en' ? value?.en : locale === 'zh' ? value?.zh : undefined,
+    value?.zh,
+    original,
+    value?.en
+  );
 }
-/** Pure, idempotent migration. Legacy scalar text migrates into its previous default locale. */
-type Migrated<T> = AssetLocalization &
-  (T extends { name: AssetText } ? { name: LocalizedText } : unknown) &
-  (T extends { description: AssetText } ? { description: LocalizedText } : unknown);
-export function assetLocalization<T>(value: T): Migrated<T>;
+function mergeI18n(
+  base: AssetI18n | undefined,
+  next: AssetI18n | undefined
+): AssetI18n | undefined {
+  if (!base) return next ? structuredClone(next) : undefined;
+  if (!next) return structuredClone(base);
+  const translations = structuredClone(base.translations);
+  for (const [locale, messages] of Object.entries(next.translations))
+    translations[locale] = { ...translations[locale], ...messages };
+  return { defaultLocale: next.defaultLocale, translations };
+}
+/** Normalize mutable input. Existing scalar source fields are never replaced by translations. */
+export function assetLocalization<T>(
+  value: T
+): AssetLocalization &
+  (T extends { name: AssetText } ? { name: string } : unknown) &
+  (T extends { description: AssetText } ? { description: string } : unknown) &
+  (T extends { summary: AssetText } ? { summary: string } : unknown) &
+  (T extends { label: AssetText } ? { label: string } : unknown);
 export function assetLocalization(value: unknown): AssetLocalization {
-  const source =
-    value && typeof value === 'object' && ASSET_SOURCE_TEXT in value
-      ? (value as { [ASSET_SOURCE_TEXT]: unknown })[ASSET_SOURCE_TEXT]
-      : value;
-  if (source == null) return {};
-  if (typeof source !== 'object' || Array.isArray(source))
-    throw new TypeError('Asset metadata must be an object');
-  const input = source as Record<string, unknown>;
-  const original =
-    input.originalText && typeof input.originalText === 'object'
-      ? (input.originalText as Record<string, unknown>)
-      : {};
+  if (value == null) return {};
+  if (!record(value)) throw new TypeError('Asset metadata must be an object');
+  const input = sourceOf(value);
+  const original = record(input.originalText) ?? {};
   const result: AssetLocalization = {};
-  for (const field of ['name', 'label', 'description', 'summary'] as const) {
+  let i18n = input.i18n === undefined ? undefined : normalizeAssetI18n(input.i18n);
+  const legacy: AssetI18n = { defaultLocale: 'zh-CN', translations: {} };
+  for (const field of fields) {
     const raw = input[field] ?? original[field];
-    const legacyZh = input[field + 'Zh'];
-    const legacyEn = input[field + 'En'];
-    if (raw === undefined && legacyZh === undefined && legacyEn === undefined) continue;
-    // Pre-localization KeeCo text uses its original default (Simplified Chinese).
-    // This preserves the source verbatim; it is not an automatically produced translation.
-    result[field] = localizedTextSchema(
-      field === 'name' ? 200 : field === 'summary' ? 1000 : 8000
-    ).parse({
-      ...(typeof raw === 'string' ? { zh: raw } : {}),
-      ...(legacyZh === undefined ? {} : { zh: legacyZh }),
-      ...(legacyEn === undefined ? {} : { en: legacyEn }),
-      ...(raw && typeof raw === 'object' ? raw : {})
-    });
+    const old =
+      raw !== undefined && typeof raw !== 'string'
+        ? localizedTextSchema(128 * 1024).parse(raw)
+        : {};
+    for (const [language, locale] of [
+      ['zh', 'zh-CN'],
+      ['en', 'en']
+    ] as const) {
+      const text = old[language] ?? input[field + (language === 'zh' ? 'Zh' : 'En')];
+      if (text !== undefined) {
+        if (typeof text !== 'string') throw new TypeError('Invalid localized text');
+        (legacy.translations[locale] ??= {})[field] = text;
+      }
+    }
     if (
-      raw !== undefined &&
-      typeof raw !== 'string' &&
-      (typeof raw !== 'object' || raw === null || Array.isArray(raw))
-    )
-      throw new TypeError('Invalid localized text');
+      raw !== undefined ||
+      input[field + 'Zh'] !== undefined ||
+      input[field + 'En'] !== undefined
+    ) {
+      result[field] =
+        typeof raw === 'string'
+          ? raw
+          : first(
+              old.zh,
+              old.en,
+              legacy.translations['zh-CN']?.[field],
+              legacy.translations.en?.[field]
+            );
+    }
+  }
+  if (Object.keys(legacy.translations).length) i18n = mergeI18n(legacy, i18n);
+  if (i18n) {
+    result.i18n = i18n;
   }
   return result;
 }
-/** Field-wise patch merge: editing English never discards Chinese. Empty text clears one translation. */
+/** Partial translations preserve other locales and do not overwrite established source fields. */
 export function mergeAssetLocalization(current: unknown, patch: unknown): AssetLocalization {
   const base = assetLocalization(current),
-    next = assetLocalization(patch);
-  return {
-    ...base,
-    ...next,
-    ...Object.fromEntries(
-      ['name', 'label', 'description', 'summary']
-        .filter((k) => k in base || k in next)
-        .map((k) => [
-          k,
-          { ...(base[k as 'name'] as LocalizedText), ...(next[k as 'name'] as LocalizedText) }
-        ])
-    )
-  };
+    next = assetLocalization(patch),
+    raw = sourceOf(patch);
+  const result = { ...base, ...next };
+  for (const field of fields) {
+    if (base[field] !== undefined && typeof raw[field] !== 'string') result[field] = base[field];
+  }
+  const nextI18n =
+    next.i18n && !raw.i18n && !Object.keys(next.i18n.translations).length ? undefined : next.i18n;
+  const i18n = mergeI18n(base.i18n, nextI18n);
+  if (i18n) result.i18n = i18n;
+  return result;
+}
+/** Rename equivalent presentation fields at a projection boundary, including every locale. */
+export function projectAssetLocalization(
+  value: unknown,
+  aliases: Partial<Record<AssetField, AssetField>>
+): AssetLocalization {
+  const result = assetLocalization(value);
+  for (const [target, source] of Object.entries(aliases) as [AssetField, AssetField][]) {
+    // An independently authored target must retain its own fallback semantics.
+    if (result[target] !== undefined && result[target] !== result[source]) continue;
+    if (result[source] !== undefined) result[target] = result[source];
+    if (result.i18n)
+      for (const messages of Object.values(result.i18n.translations)) {
+        if (messages[target] === undefined && messages[source] !== undefined)
+          messages[target] = messages[source]!;
+      }
+  }
+  return result;
+}
+/** Client language → configured language → standard scalar field. Blank translations fall through. */
+export function localizedAssetField(
+  asset: unknown,
+  field: string,
+  language = 'zh-CN',
+  fallback?: string
+): string {
+  const raw = sourceOf(asset);
+  const canonical = fields.includes(field as AssetField) ? assetLocalization(raw) : raw;
+  const i18n = optionalAssetI18n(canonical.i18n);
+  const base = canonical[field as keyof typeof canonical];
+  const alias =
+    field === 'summary' && (!raw.summary || raw.summary === raw.description)
+      ? 'description'
+      : undefined;
+  return first(
+    translation(i18n, language, field, alias),
+    i18n ? translation(i18n, i18n.defaultLocale, field, alias) : undefined,
+    typeof base === 'string' ? base : localizedText(base as AssetText | undefined, language),
+    fallback,
+    field === 'name'
+      ? first(
+          ...['key', 'packageKey', 'modelId', 'id'].map((key) =>
+            typeof raw[key] === 'string' ? (raw[key] as string) : undefined
+          )
+        )
+      : undefined
+  );
 }
 export function localizedAsset(asset: AssetPresentation, language: string) {
-  const data = assetLocalization(asset);
   return {
-    name: localizedText(
-      data.name,
+    name: localizedAssetField(
+      asset,
+      'name',
       language,
-      first(localizedText(asset.displayName, language), localizedText(asset.title, language))
+      first(
+        localizedAssetField(asset, 'displayName', language),
+        localizedAssetField(asset, 'title', language)
+      )
     ),
-    description: localizedText(
-      data.description,
+    description: localizedAssetField(
+      asset,
+      'description',
       language,
-      first(localizedText(data.summary, language))
+      localizedAssetField(asset, 'summary', language)
     ),
-    summary: localizedText(data.summary, language, undefined)
+    summary: localizedAssetField(asset, 'summary', language)
   };
 }
 export function assetSearchText(asset: AssetPresentation): string {
   const data = assetLocalization(asset);
-  return [data.name, data.description, data.summary, asset.displayName, asset.title]
-    .flatMap((value) => (typeof value === 'object' && value ? Object.values(value) : [value]))
+  return [
+    data.name,
+    data.label,
+    data.description,
+    data.summary,
+    localizedText(asset.displayName),
+    localizedText(asset.title),
+    ...Object.values(data.i18n?.translations ?? {}).flatMap(Object.values)
+  ]
     .filter(Boolean)
     .join(' ')
     .toLocaleLowerCase();
 }
-/** External protocol fields remain untouched; their extension is adapted into KeeCo display metadata. */
+/** KeeCo client namespace; extension fields never alter standard manifest fields. */
+export const ASSET_I18N_NAMESPACE = 'cn.ac.tlaic.keeco';
+/** Display adaptation only. Never call while deciding whether a core protocol manifest is valid. */
 export function documentAssetLocalization(value: unknown): AssetLocalization {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const doc = value as Record<string, unknown>;
-  const extensions = doc['extensions'] as Record<string, unknown> | undefined;
-  const metadata = doc['metadata'];
-  return mergeAssetLocalization(
-    mergeAssetLocalization(doc, metadata && typeof metadata === 'object' ? metadata : {}),
-    extensions?.['keeco.localization']
-  );
+  const doc = record(value);
+  if (!doc) return {};
+  const extensions = record(doc.extensions);
+  const extension = record(extensions?.[ASSET_I18N_NAMESPACE]);
+  const metadata = record(doc.metadata);
+  let skillI18n: unknown;
+  const encoded = metadata?.[`${ASSET_I18N_NAMESPACE}.i18n`];
+  if (typeof encoded === 'string') {
+    try {
+      skillI18n = JSON.parse(encoded);
+    } catch {
+      /* Invalid optional display data falls back to standard fields. */
+    }
+  }
+  const parsedInline = optionalAssetI18n(doc.$schema ? undefined : (doc.i18n ?? skillI18n));
+  let data = assetLocalization({
+    name: doc.name,
+    description: doc.description,
+    summary: doc.summary,
+    ...(parsedInline ? { i18n: parsedInline } : {})
+  });
+  if (extension?.i18n) {
+    const parsed = optionalAssetI18n(extension.i18n);
+    if (parsed) data = mergeAssetLocalization(data, { i18n: parsed });
+  }
+  return data;
 }
-
-/** Old signed documents retain their exact localization wire shape and digest. New writes use assetLocalization. */
+/** A plugin's single dictionary can also name its components without changing protocol identity. */
+export function componentAssetLocalization(
+  manifest: unknown,
+  kind: 'skills' | 'tools' | 'agents' | 'servers',
+  name: string,
+  standard: unknown
+): AssetLocalization {
+  const base = documentAssetLocalization(standard);
+  const i18n = documentAssetLocalization(manifest).i18n;
+  if (!i18n) return base;
+  const prefix = `${kind}.${name}.`;
+  const translations = Object.fromEntries(
+    Object.entries(i18n.translations).map(([locale, messages]) => [
+      locale,
+      Object.fromEntries(
+        Object.entries(messages)
+          .filter(([key]) => key.startsWith(prefix))
+          .map(([key, text]) => [key.slice(prefix.length), text])
+      )
+    ])
+  );
+  if (!Object.values(translations).some((messages) => Object.keys(messages).length)) return base;
+  return mergeAssetLocalization(base, {
+    i18n: { defaultLocale: i18n.defaultLocale, translations }
+  });
+}
+/** Verification preserves historical bytes. Do not use to create new mutable catalog data. */
 export function historicalAssetLocalization(
   value: unknown
 ): AssetLocalization & Record<string, unknown> {
-  const input = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  const result: Record<string, unknown> = {};
-  // This decoder is exclusively for verifying immutable bytes written by previous releases.
-  for (const field of ['nameZh', 'nameEn', 'descriptionZh', 'descriptionEn', 'originalText']) {
+  const input = record(value) ?? {},
+    result: Record<string, unknown> = {};
+  for (const field of ['nameZh', 'nameEn', 'descriptionZh', 'descriptionEn', 'originalText'])
     if (input[field] !== undefined) result[field] = input[field];
+  for (const field of fields) {
+    if (input[field] && (typeof input[field] === 'object' || input.i18n))
+      result[field] = input[field];
   }
-  for (const field of Object.keys(assetLocalizationShape)) {
-    if (input[field] && typeof input[field] === 'object') result[field] = input[field];
-  }
+  if (input.i18n !== undefined) result.i18n = input.i18n;
   return result as AssetLocalization & Record<string, unknown>;
 }
-
-/** Mutable catalog records only. Never apply to immutable revisions or signed package bytes. */
+/** Mutable records only. Owner-level storage migration backs up genuine user data. */
 export function migrateAssetRecord<T extends object>(value: T): T & AssetLocalization {
   const raw = value as Record<string, unknown>;
   const result = {
@@ -173,53 +428,104 @@ export function migrateAssetRecord<T extends object>(value: T): T & AssetLocaliz
     delete (result as Record<string, unknown>)[key];
   return result;
 }
-
-/** Upgrade mutable authoring documents before saving. Verification never calls this adapter. */
-export function migrateAssetDocument<T>(value: T): T {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-  const result = structuredClone(value) as Record<string, unknown>;
-  if (result.metadata && typeof result.metadata === 'object') {
-    const metadata = result.metadata as Record<string, unknown>;
-    result.metadata = migrateAssetRecord({
-      ...metadata,
-      ...(metadata.name === undefined && metadata.displayName !== undefined
-        ? { name: metadata.displayName }
-        : {})
-    });
-    delete (result.metadata as Record<string, unknown>).displayName;
+/** Migrate an owned presentation object, preserving its scalar fields and translation context. */
+export function migratePresentation<T extends object>(
+  value: T,
+  keys: readonly string[]
+): T & { i18n?: AssetI18n } {
+  const result = structuredClone(value) as T & { i18n?: AssetI18n };
+  const raw = result as Record<string, unknown>;
+  let i18n = raw.i18n === undefined ? undefined : normalizeAssetI18n(raw.i18n);
+  for (const key of keys) {
+    if (raw[key] === undefined || typeof raw[key] === 'string') continue;
+    const old = localizedTextSchema(128 * 1024).parse(raw[key]);
+    const translations: AssetI18n['translations'] = {};
+    if (old.zh !== undefined) translations['zh-CN'] = { [key]: old.zh };
+    if (old.en !== undefined) translations.en = { [key]: old.en };
+    i18n = mergeI18n({ defaultLocale: 'zh-CN', translations }, i18n);
+    raw[key] = first(old.zh, old.en);
   }
-  const text = (raw: unknown) => assetLocalization({ description: raw }).description;
-  if (result.conversation && typeof result.conversation === 'object') {
-    const conversation = result.conversation as Record<string, unknown>;
-    if (conversation.greeting !== undefined) conversation.greeting = text(conversation.greeting);
-    if (Array.isArray(conversation.suggestedQuestions))
-      conversation.suggestedQuestions = conversation.suggestedQuestions.map(text);
-  }
-  const graph = result.graph as { nodes?: Record<string, unknown>[] } | undefined;
-  for (const node of graph?.nodes ?? [])
-    if (node.displayName !== undefined) node.displayName = text(node.displayName);
-  const experience = result.experience as { surfaces?: Record<string, unknown>[] } | undefined;
-  for (const surface of experience?.surfaces ?? [])
-    if (surface.title !== undefined) surface.title = text(surface.title);
-  return result as T;
-}
-
-/** Boundary adapter for tool declarations and historical call presentation. */
-export function migrateToolDisplay<T extends object>(value: T) {
-  const raw = value as Record<string, unknown>;
-  const result = {
-    ...migrateAssetRecord(value),
-    provider: assetLocalization({ name: raw.providerLabel ?? raw.provider }).name ?? {},
-    operation: assetLocalization({ name: raw.operationLabel ?? raw.operation }).name ?? {}
-  };
-  delete (result as Record<string, unknown>).providerLabel;
-  delete (result as Record<string, unknown>).operationLabel;
+  if (i18n) result.i18n = i18n;
   return result;
 }
+export function migrateAssetDocument<T>(value: T): T {
+  if (!record(value)) return value;
+  const result = structuredClone(value) as Record<string, unknown>;
+  if (record(result.metadata)) result.metadata = migrateAssetRecord(result.metadata as object);
+  if (record(result.conversation)) {
+    const conversation = migratePresentation(result.conversation as Record<string, unknown>, [
+      'greeting'
+    ]);
+    // Suggested questions are content; the owning conversation carries their display translations.
+    if (Array.isArray(conversation.suggestedQuestions)) {
+      const entries = conversation.suggestedQuestions;
+      entries.forEach((text, index) => {
+        if (typeof text === 'string') return;
+        const key = `suggestedQuestions.${index}`;
+        const migrated = migratePresentation({ [key]: text, i18n: conversation.i18n }, [key]);
+        entries[index] = migrated[key];
+        if (migrated.i18n) conversation.i18n = migrated.i18n;
+      });
+    }
+    result.conversation = conversation;
+  }
+  const graph = record(result.graph);
+  if (Array.isArray(graph?.nodes))
+    graph.nodes = graph.nodes.map((node) => migratePresentation(node, ['displayName']));
+  const experience = record(result.experience);
+  if (Array.isArray(experience?.surfaces))
+    experience.surfaces = experience.surfaces.map((surface) =>
+      migratePresentation(surface, ['title'])
+    );
+  const visitSchema = (value: unknown): void => {
+    const schema = record(value);
+    if (!schema) return;
+    if (record(schema.presentation)) {
+      const presentation = migratePresentation(schema.presentation as Record<string, unknown>, [
+        'label',
+        'help',
+        'placeholder'
+      ]);
+      if (Array.isArray(presentation.options))
+        presentation.options = presentation.options.map((option) =>
+          migratePresentation(option, ['label'])
+        );
+      schema.presentation = presentation;
+    }
+    if (record(schema.properties)) Object.values(schema.properties as object).forEach(visitSchema);
+    if (schema.items) visitSchema(schema.items);
+  };
+  const visit = (owner: Record<string, unknown>): void => {
+    for (const key of ['inputSchema', 'outputSchema', 'stateSchema']) visitSchema(owner[key]);
+  };
+  visit(result);
+  if (graph) {
+    visit(graph);
+    if (Array.isArray(graph.nodes)) for (const node of graph.nodes) visit(node);
+  }
+  return result as T;
+}
+export function migrateToolDisplay<T extends object>(value: T) {
+  const raw = value as Record<string, unknown>;
+  const result = migratePresentation(
+    {
+      ...migrateAssetRecord(value),
+      provider: raw.providerLabel ?? raw.provider ?? '',
+      operation: raw.operationLabel ?? raw.operation ?? ''
+    },
+    ['provider', 'operation']
+  );
+  delete (result as Record<string, unknown>).providerLabel;
+  delete (result as Record<string, unknown>).operationLabel;
+  return result as Omit<typeof result, 'provider' | 'operation'> & {
+    provider: string;
+    operation: string;
+  };
+}
 export function readSessionActivityText(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  if (!record(value)) return value;
   const result = migrateAssetRecord(value as Record<string, unknown>);
-  if (result.toolDisplay && typeof result.toolDisplay === 'object')
-    result.toolDisplay = migrateToolDisplay(result.toolDisplay);
+  if (record(result.toolDisplay))
+    result.toolDisplay = migrateToolDisplay(result.toolDisplay as object);
   return result;
 }

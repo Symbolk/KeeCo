@@ -7,6 +7,8 @@ export function toolFailureReadbackSupported(tool: string): boolean {
     'memory.read',
     'session.office',
     'session.meeting.read',
+    'session.meeting.next',
+    'session.meeting.update',
     'agent.result',
     'session.evidence.read'
   ].includes(tool);

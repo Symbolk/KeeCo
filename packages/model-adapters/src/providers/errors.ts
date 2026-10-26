@@ -10,6 +10,8 @@ export type ProviderErrorCode =
   | 'model_dlp_transport_unsupported'
   | 'model_dlp_policy_unavailable'
   | 'provider_http_error'
+  | 'provider_authentication_failed'
+  | 'provider_permission_denied'
   | 'provider_context_exceeded'
   | 'provider_subscription_invalid'
   | 'provider_timeout'

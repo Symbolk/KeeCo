@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
+import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
 import {
   validateAgentResultIndex,
   toolFailureReadbackSupported
@@ -10,7 +10,7 @@ import {
   type RunStore,
   type RunToolEvidence,
   type SessionToolEvidence
-} from '@keeco/agent-runtime';
+} from '@keeco/agent-runtime/portable';
 import type { SessionEvidenceReader } from './session-evidence.js';
 
 const record = (value: unknown): value is Record<string, unknown> =>

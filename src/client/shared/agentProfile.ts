@@ -1,3 +1,6 @@
+import { localizedAsset } from '@keeco/contracts';
+import { catalogCategories } from './catalogPresentation';
+import { i18n } from './i18n';
 import type { AgentCatalogView } from './api';
 
 type AgentProfileSource = Partial<AgentCatalogView>;
@@ -13,13 +16,15 @@ export interface AgentEffectiveProfile {
 export function resolveAgentEffectiveProfile(
   agent?: AgentProfileSource | null
 ): AgentEffectiveProfile {
-  const tags = stringListFrom(agent?.tags);
+  const source = { ...agent, tags: stringListFrom(agent?.tags) };
+  const tags = catalogCategories(source).map((tag) => tag.label);
+  const display = localizedAsset(agent ?? {}, i18n.language);
   const avatarUrl = textFrom(agent?.avatarUrl);
 
   return {
-    name: textFrom(agent?.name, 'Agent'),
+    name: textFrom(display.name, agent?.name, 'Agent'),
     subtitle: textFrom(agent?.subtitle),
-    description: textFrom(agent?.description),
+    description: textFrom(display.description, agent?.description),
     tags,
     avatarUrl: avatarUrl
   };

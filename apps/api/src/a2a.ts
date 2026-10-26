@@ -197,8 +197,11 @@ export function installedAgentCardSource(deps: {
           if (await lifecycle.isA2ADisabled(scope.tenantId, installation.agentId)) continue;
           published.push({
             agentKey: installation.agentId,
-            name: localizedAsset(spec.metadata, 'en-US').name || installation.agentId,
-            description: localizedAsset(spec.metadata, 'zh-CN').description,
+            name:
+              localizedAsset(spec.metadata, spec.metadata.i18n?.defaultLocale ?? 'zh-CN').name ||
+              installation.agentId,
+            description: localizedAsset(spec.metadata, spec.metadata.i18n?.defaultLocale ?? 'zh-CN')
+              .description,
             // The immutable revision identity is the honest card version.
             version: resolved.revision.revisionDigest,
             skills: spec.dependencyRequirements

@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import type { EvaluationPort, EvaluationModelCall, EvaluationCandidate } from '@keeco/evaluation';
 import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
 import { newEntityId } from '@keeco/ids';
@@ -1159,7 +1160,7 @@ export class CreatorService {
               artifact.evidence.results.some((result) => !result.passed)
             ) {
               job.state = 'test_failed';
-              job.failure = `测试未通过：${localizedText(artifact.draft.name)}`;
+              job.failure = `测试未通过：${localizedAssetField(artifact.draft, 'name')}`;
               await this.checkpoint(job, save);
               return structuredClone(job);
             }

@@ -1,26 +1,26 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
 import {
   AgentAuthoringService,
-  baselinePackageManifestYaml,
   ConstructionService,
   InMemoryAgentPlatformStore,
   PgAgentPlatformStore,
   marshalConstructionSource,
   parseAgentSpec,
-  RuntimePackageDraftService,
   unmarshalConstructionSource,
   type AgentPlatformStore,
   type AgentSpec,
   type ConstructionCoordinator,
   type ConstructionSource
 } from '@keeco/agent-platform';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 /**
- * P12c batch 6 b-1 construction (build plane) contract: the four source
+ * P12c batch 6 b-1 construction (build plane) contract: the supported source
  * adapters, the run state machine, idempotent start, draft-drift blocking,
  * bounded artifact-build retry and the sensitive-material gates. Runs
  * identically against the in-memory and PostgreSQL adapters. No build
@@ -49,7 +49,7 @@ const ARTIFACT_SPEC: AgentSpec = parseAgentSpec({
   ]
 });
 
-const GIT_SOURCE: ConstructionSource = {
+const GIT_SOURCE: Extract<ConstructionSource, { kind: 'git' }> = {
   kind: 'git',
   version: 'git/v2',
   git: {
@@ -208,7 +208,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       expect(items.map((item) => item.code)).toEqual(['git_native_manifest_missing']);
     });
 
-    it('ends an OCI source whose manifest digest disagrees in needs_resolution', async () => {
+    it('rejects retired OCI sources before persisting or dispatching a run', async () => {
       const h = await make();
       const { agent } = await agentWithDraft(h);
       const source: ConstructionSource = {
@@ -223,20 +223,20 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
           manifestDraftDigest: ''
         }
       };
-      const { run } = await h.construction.startConstruction(
-        { tenantId: 't1', userId: 'author-1' },
-        {
-          agentId: agent.id,
-          expectedDraftVersion: 1,
-          idempotencyKey: 'oci-1',
-          source
-        }
-      );
-      await h.construction.executeConstruction('t1', run.id);
-      const done = await h.construction.getConstruction('t1', agent.id, run.id);
-      expect(done.status).toBe('needs_resolution');
-      const items = await h.construction.listResolutionItems('t1', agent.id, run.id);
-      expect(items.map((item) => item.code)).toContain('oci_artifact_digest_mismatch');
+      await expect(
+        h.construction.startConstruction(
+          { tenantId: 't1', userId: 'author-1' },
+          {
+            agentId: agent.id,
+            expectedDraftVersion: 1,
+            idempotencyKey: 'oci-1',
+            // @ts-expect-error Retired clients may still send the archival source envelope.
+            source
+          }
+        )
+      ).rejects.toMatchObject({ code: 'construction_source_invalid' });
+      expect(h.coordinator.dispatched).toEqual([]);
+      expect(await h.construction.listConstructions('t1', agent.id, undefined, 20)).toEqual([]);
     });
 
     it('releases an artifact-pending git source for bounded retry without a sandbox', async () => {
@@ -326,157 +326,6 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
         code: 'construction_invalid'
       });
     });
-
-    /**
-     * P12c batch 6 b-3c: the oci.manifestDraftDigest binding to the persisted
-     * runtime package draft (legacy construction.go:60-86).
-     */
-    describe('oci studio manifestDraftDigest binding', () => {
-      const BASELINE_YAML = (() => {
-        const yaml = baselinePackageManifestYaml('tl-claw');
-        if (yaml === null) throw new Error('embedded baseline tl-claw is missing');
-        return yaml;
-      })();
-      const ADMISSIBLE_YAML = BASELINE_YAML.replace(
-        `sha256:${'0'.repeat(64)}`,
-        `sha256:${'a'.repeat(64)}`
-      );
-      // OCI Studio spec: tagged, package key matches the baseline, exactly one
-      // pinned model dependency (legacy resource-configuration gate).
-      const OCI_STUDIO_SPEC = {
-        ...SPEC,
-        metadata: { key: 'tl-claw', name: 'Claw Bot', tags: ['oci-studio'] },
-        dependencyRequirements: [
-          { id: 'model-1', kind: 'model', revisionDigest: `sha256:${'c'.repeat(64)}` }
-        ]
-      };
-      const ociSource = (manifestDraftDigest: string): ConstructionSource => ({
-        kind: 'oci',
-        version: 'oci/v1',
-        oci: {
-          reference: `registry.invalid/tlaic/tl-claw@sha256:${'a'.repeat(64)}`,
-          inputReference: '',
-          acquisition: 'registry',
-          registryAuthenticationRequired: false,
-          manifest: parseAgentSpec(OCI_STUDIO_SPEC),
-          manifestDraftDigest
-        }
-      });
-      function withDrafts(h: Harness): {
-        construction: ConstructionService;
-        drafts: RuntimePackageDraftService;
-      } {
-        const drafts = new RuntimePackageDraftService(h.store);
-        return {
-          drafts,
-          construction: new ConstructionService(h.store, {
-            coordinator: h.coordinator,
-            sleep: () => Promise.reject(STOP),
-            runtimePackageDrafts: drafts
-          })
-        };
-      }
-      const startOci = (
-        construction: ConstructionService,
-        agentId: string,
-        digest: string,
-        key = 'oci-draft-1'
-      ) =>
-        construction.startConstruction(
-          { tenantId: 't1', userId: 'author-1' },
-          {
-            agentId,
-            expectedDraftVersion: 1,
-            idempotencyKey: key,
-            source: ociSource(digest)
-          }
-        );
-
-      it('still rejects an empty digest with oci_runtime_injection_missing', async () => {
-        const h = await make();
-        const { agent } = await agentWithDraft(h, OCI_STUDIO_SPEC);
-        await expect(startOci(h.construction, agent.id, '')).rejects.toMatchObject({
-          code: 'construction_invalid'
-        });
-        await expect(startOci(h.construction, agent.id, '', 'oci-draft-2')).rejects.toThrow(
-          /oci_runtime_injection_missing/
-        );
-      });
-
-      it('fails closed when the draft service is not configured', async () => {
-        const h = await make();
-        const { agent } = await agentWithDraft(h, OCI_STUDIO_SPEC);
-        await expect(
-          startOci(h.construction, agent.id, `sha256:${'d'.repeat(64)}`)
-        ).rejects.toMatchObject({ code: 'construction_unavailable' });
-      });
-
-      it('rejects a pinned digest while only the baseline package exists', async () => {
-        const h = await make();
-        const { agent } = await agentWithDraft(h, OCI_STUDIO_SPEC);
-        const { construction } = withDrafts(h);
-        await expect(
-          startOci(construction, agent.id, `sha256:${'d'.repeat(64)}`)
-        ).rejects.toMatchObject({ code: 'oci_runtime_package_draft_mismatch' });
-      });
-
-      it('rejects a stale pinned digest after the draft moved on', async () => {
-        const h = await make();
-        const { agent } = await agentWithDraft(h, OCI_STUDIO_SPEC);
-        const { construction, drafts } = withDrafts(h);
-        await drafts.upsertDraft(
-          { tenantId: 't1', userId: 'author-1' },
-          { agentId: agent.id, expectedVersion: 0, manifest: ADMISSIBLE_YAML }
-        );
-        await expect(
-          startOci(construction, agent.id, `sha256:${'f'.repeat(64)}`)
-        ).rejects.toMatchObject({ code: 'oci_runtime_package_draft_mismatch' });
-      });
-
-      it('rejects a pinned draft that fails the admission decode', async () => {
-        const h = await make();
-        const { agent } = await agentWithDraft(h, OCI_STUDIO_SPEC);
-        const { construction, drafts } = withDrafts(h);
-        // Authoring-valid but admission-invalid (unresolved image digest).
-        const created = await drafts.upsertDraft(
-          { tenantId: 't1', userId: 'author-1' },
-          { agentId: agent.id, expectedVersion: 0, manifest: BASELINE_YAML }
-        );
-        await expect(startOci(construction, agent.id, created.digest)).rejects.toMatchObject({
-          code: 'agent_runtime_package_manifest_invalid'
-        });
-      });
-
-      it('rejects a spec whose model dependency is not pinned exactly once', async () => {
-        const h = await make();
-        const { agent } = await agentWithDraft(h, {
-          ...OCI_STUDIO_SPEC,
-          dependencyRequirements: []
-        });
-        const { construction, drafts } = withDrafts(h);
-        const created = await drafts.upsertDraft(
-          { tenantId: 't1', userId: 'author-1' },
-          { agentId: agent.id, expectedVersion: 0, manifest: ADMISSIBLE_YAML }
-        );
-        await expect(startOci(construction, agent.id, created.digest)).rejects.toThrow(
-          /oci_resource_configuration_incomplete/
-        );
-      });
-
-      it('admits the run when the persisted draft digest matches', async () => {
-        const h = await make();
-        const { agent } = await agentWithDraft(h, OCI_STUDIO_SPEC);
-        const { construction, drafts } = withDrafts(h);
-        const created = await drafts.upsertDraft(
-          { tenantId: 't1', userId: 'author-1' },
-          { agentId: agent.id, expectedVersion: 0, manifest: ADMISSIBLE_YAML }
-        );
-        const { run, replayed } = await startOci(construction, agent.id, created.digest);
-        expect(replayed).toBe(false);
-        expect(run.status).toBe('accepted');
-        expect(h.coordinator.dispatched).toEqual([`construction:t1:${run.id}`]);
-      });
-    });
   });
 }
 
@@ -489,22 +338,96 @@ describePg('agent construction (PostgreSQL)', () => {
   async function makePg(): Promise<Harness> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    await pool.query(
-      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots,
-       agent_installations, agent_release_revocations, agent_releases,
-       agent_admission_decisions, agent_candidates, agent_revisions,
-       agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-    );
+    const schema = 'oci_retirement_' + randomBytes(8).toString('hex');
+    const database = boundedTestDatabase(fileConfig.database, schema);
+    const pool = createPool(database, () => {});
+    cleanup.push(async () => {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     return makeHarness(new PgAgentPlatformStore(pool));
   }
 
   contractSuite('pg', makePg);
+});
+
+describe('retired OCI archive boundary', () => {
+  it('preserves opaque historical drafts during snapshot round trips without exposing draft operations', () => {
+    const store = new InMemoryAgentPlatformStore();
+    const history = new Map([
+      ['tenant:agent', { version: 3, digest: 'historical', canonicalJson: '{}' }]
+    ]);
+    store.restore({ runtimePackageDrafts: history });
+    const restored = new InMemoryAgentPlatformStore();
+    restored.restore(store.snapshot());
+    expect(restored.snapshot().runtimePackageDrafts).toEqual(history);
+    for (const method of [
+      'getRuntimePackageDraft',
+      'createRuntimePackageDraft',
+      'saveRuntimePackageDraft',
+      'getRuntimePackageDraftByDigest'
+    ])
+      expect(method in restored).toBe(false);
+  });
+});
+
+it.each([
+  'accepted',
+  'parsing',
+  'resolving_dependencies',
+  'building_artifacts',
+  'validating'
+] as const)('cannot resume a historical OCI run from %s', async (status) => {
+  const store = new InMemoryAgentPlatformStore();
+  const h = makeHarness(store);
+  const { agent } = await agentWithDraft(h);
+  const { run } = await startNative(h, agent.id);
+  const snapshot = structuredClone(store.snapshot());
+  const inputs = snapshot.constructionInputs as Map<
+    string,
+    import('@keeco/agent-platform').ConstructionInput
+  >;
+  const runs = snapshot.constructionRuns as Map<
+    string,
+    import('@keeco/agent-platform').ConstructionRun
+  >;
+  for (const [key, input] of inputs)
+    inputs.set(key, {
+      ...input,
+      source: {
+        kind: 'oci',
+        version: 'oci/v1',
+        oci: {
+          reference: 'registry.example.com/retired@sha256:' + 'a'.repeat(64),
+          inputReference: '',
+          acquisition: 'registry',
+          registryAuthenticationRequired: false,
+          manifestDraftDigest: ''
+        }
+      }
+    });
+  for (const [key, saved] of runs) runs.set(key, { ...saved, status });
+  store.restore(snapshot);
+  let buildCalls = 0;
+  const construction = new ConstructionService(store, {
+    buildSandbox: {
+      build: async () => {
+        buildCalls++;
+        throw new Error('retired OCI must never reach the sandbox');
+      }
+    }
+  });
+  await construction.executeConstruction('t1', run.id);
+  const result = await construction.getConstruction('t1', agent.id, run.id);
+  expect(result).toMatchObject({
+    status: 'failed_permanent',
+    lastErrorCode: 'construction_source_invalid',
+    candidateId: null
+  });
+  expect(buildCalls).toBe(0);
+  expect(await store.getArtifactRevisionForConstruction('t1', run.id)).toBeNull();
 });

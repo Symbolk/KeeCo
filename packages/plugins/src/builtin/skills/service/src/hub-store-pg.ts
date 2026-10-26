@@ -314,7 +314,7 @@ export class PgSkillHubStore implements SkillHubStore {
     const rows = await this.pool.query<AcquisitionRow>(
       `SELECT ${ACQUISITION_COLUMNS} FROM skill_hub_acquisitions
          WHERE ${conditions.join(' AND ')}
-         ORDER BY created_at DESC LIMIT $${values.length}`,
+         ORDER BY created_at DESC, id DESC LIMIT $${values.length}`,
       values
     );
     return rows.rows.map(toAcquisition);

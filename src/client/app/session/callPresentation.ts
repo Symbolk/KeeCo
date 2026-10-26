@@ -1,7 +1,8 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
-import { localizedText } from '@keeco/contracts';
+
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
 import {
   sessionActivitySchema,
@@ -299,10 +300,14 @@ const names: Record<string, string> = {
   'model.generate': '生成回复',
   'agent.plan': '更新计划',
   'agent.capabilities': '查看可用能力',
+  'capabilities.search': '查看可用能力',
   'agent.result': '读取完整结果',
   'memory.read': '读取记忆',
   'memory.write': '保存记忆',
   'text.normalize': '规范化文本',
+  'session.meeting.read': '读取会议原文',
+  'session.meeting.next': '等待新增转写',
+  'session.meeting.update': '更新会议记录',
   'session.question': '询问用户',
   'session.delegate': '分派子任务',
   'session.delegations': '查看子任务进度',
@@ -418,8 +423,8 @@ function toolDisplayLabel(
 ): string {
   const display = {
     ...source,
-    provider: localizedText(source.provider, language),
-    operation: localizedText(source.operation, language)
+    provider: localizedAssetField(source, 'provider', language),
+    operation: localizedAssetField(source, 'operation', language)
   };
   const localized = localizedAsset(source, language).name;
   if (localized) return localized;
@@ -505,7 +510,7 @@ export function presentCall(value: unknown, language = i18n.language) {
           ? toolDisplay
             ? toolDisplayLabel(toolDisplay, language)
             : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
-              readableToolName(localizedText(activity.name, language), language) ??
+              readableToolName(localizedAssetField(activity, 'name', language), language) ??
               humanTitle ??
               fallbackToolLabel(tool, language))
           : interfaceCopy(activityLabels[activity.action][0], {}, language)
@@ -804,16 +809,17 @@ export function presentCall(value: unknown, language = i18n.language) {
       ? (documentFacts?.['文件名'] as string | undefined)
       : activity
         ? [
-            readableToolName(localizedText(activity.name, language), language) === label
+            readableToolName(localizedAssetField(activity, 'name', language), language) === label
               ? undefined
-              : readableToolName(localizedText(activity.name, language), language),
+              : readableToolName(localizedAssetField(activity, 'name', language), language),
             resourceCall ||
             identity === 'skill.read' ||
             skillRevisionRead ||
             (activity.result && activity.action === 'normalize')
               ? undefined
               : activity.target,
-            activity.query ? `“${activity.query}”` : undefined
+            // Search text is an argument, never the catalog name of a tool.
+            activity.query && !['capabilities.search', 'agent.capabilities'].includes(identity) ? `“${activity.query}”` : undefined
           ]
             .filter(Boolean)
             .join(' · ')

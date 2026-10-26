@@ -5,12 +5,11 @@ import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
+import { electronBinary } from '../lib/electron-binary.mjs';
 import { build } from 'esbuild';
 import { _electron } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 
-const require = createRequire(import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-audio-storage-'));
 const evidence = resolve('.local/meeting-audio-storage');
 const report = { isolated: true, passed: false, cleaned: false, result: null };
@@ -43,7 +42,7 @@ try {
     `const {app,BrowserWindow}=require('electron');app.whenReady().then(()=>{new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}}).loadURL(${JSON.stringify(origin)});});`
   );
   app = await _electron.launch({
-    executablePath: require('electron'),
+    executablePath: electronBinary(),
     args: [entry, `--user-data-dir=${join(root, 'browser')}`],
     env: { ...process.env, NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '' }
   });

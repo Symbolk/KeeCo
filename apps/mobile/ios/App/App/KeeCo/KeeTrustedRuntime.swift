@@ -128,6 +128,7 @@ public struct KeeCoContainer {
  * No background-residency promises.
  */
 public final class KeeTrustedRuntime {
+  public typealias ResultTransferRelease = (String, String) -> Void
   public let queue: DispatchQueue
   public let admission: KeeAdmissionControl
   /** Nil exactly when the application container is unresolvable — a
@@ -164,6 +165,7 @@ public final class KeeTrustedRuntime {
    * Optional clock injected into the shared engine (identity epoch ms).
    * Nil — the production default — uses the wall clock.
    */
+  private let networkConfiguration: URLSessionConfiguration
   private let engineClock: (() -> Double)?
 
   /** Lifecycle phase visible in facts; never a promise about iOS scheduling. */
@@ -336,7 +338,8 @@ public final class KeeTrustedRuntime {
     edgeFactory: ((KeeSqliteDatabase) -> KeeTrustedSqliteEdge)? = nil,
     nativeVault: KeeCredentialVault? = nil,
     engineClock: (() -> Double)? = nil,
-    carrierPatchSource: String? = nil
+    carrierPatchSource: String? = nil,
+    networkConfiguration: URLSessionConfiguration = .ephemeral
   ) {
     self.container = container
     self.keychainStore = keychainStore
@@ -344,6 +347,7 @@ public final class KeeTrustedRuntime {
     self.edgeFactory = edgeFactory
     self.engineClock = engineClock
     self.carrierPatchSource = carrierPatchSource
+    self.networkConfiguration = networkConfiguration
     queue = DispatchQueue(label: "co.keeco.trusted", qos: .userInitiated)
     admission = KeeAdmissionControl()
     snapshot = Facts(
@@ -579,6 +583,7 @@ public final class KeeTrustedRuntime {
       patchSource: carrierPatchSource,
       sqlite: openedEdge,
       nativeVault: nativeVault,
+      networkConfiguration: networkConfiguration,
       queue: queue,
       clock: engineClock ?? { Date().timeIntervalSince1970 * 1000 }
     )
@@ -589,6 +594,14 @@ public final class KeeTrustedRuntime {
     // seam at dispatch time (on the engine queue). `facts()` is a
     // nonblocking lock-guarded snapshot, so the closure never hops queues
     // or blocks — the engine's seam contract.
+    openedEngine.asyncFailureHandler = { [weak self] in
+      self?.publishFacts { facts in
+        facts.identityReady = false
+        facts.engineStatus = "unavailable"
+        facts.engineReason = "trusted_async_failed"
+        facts.lifecycleFailureCode = "trusted_async_failed"
+      }
+    }
     openedEngine.bridgeContextProvider = { [weak self] in
       self?.nativeBridgeContextJSON() ?? ""
     }
@@ -1004,6 +1017,7 @@ public final class KeeTrustedRuntime {
   public func submitNativeBridgeEnvelope(
     _ envelopeJSON: String,
     deadlineMs: Int = KeeTrustedRuntime.invokeDeadlineMs,
+    resultTransferCleanup: ((@escaping ResultTransferRelease) -> Void)? = nil,
     completion: @escaping (Result<String, KeeCoHostError>) -> Void
   ) -> RequestToken {
     let token = RequestToken()
@@ -1024,7 +1038,8 @@ public final class KeeTrustedRuntime {
       entry: Self.nativeBridgeEntry,
       payloadJSON: envelopeJSON,
       deadlineAt: DispatchTime.now() + .milliseconds(deadlineMs),
-      gate: .nativeBridgeEnvelope
+      gate: .nativeBridgeEnvelope,
+      resultTransferCleanup: resultTransferCleanup
     ) { result in
       switch result {
       case .failure(let error):
@@ -1094,6 +1109,7 @@ public final class KeeTrustedRuntime {
     payloadJSON: String?,
     deadlineAt: DispatchTime,
     gate: InvokeGate = .admittedEntry,
+    resultTransferCleanup: ((@escaping ResultTransferRelease) -> Void)? = nil,
     completion: @escaping (Result<String?, KeeCoHostError>) -> Void
   ) {
     lock.lock()
@@ -1209,6 +1225,13 @@ public final class KeeTrustedRuntime {
         // Terminal delivery releases the token's engine binding (retention
         // note): a settled request no longer keeps the engine alive.
         token?.settle()
+        // Bind cleanup to this exact engine generation, never a later runtime.engine.
+        resultTransferCleanup? { [weak engine] transferId, sourceCallId in
+          guard let engine,
+            let data = try? JSONSerialization.data(withJSONObject: ["transferId": transferId, "sourceCallId": sourceCallId]),
+            let payload = String(data: data, encoding: .utf8) else { return }
+          engine.invoke("result.release", payloadJSON: payload, deadlineMs: 1000) { _ in }
+        }
         if settlement.isFailure {
           completion(
             .failure(

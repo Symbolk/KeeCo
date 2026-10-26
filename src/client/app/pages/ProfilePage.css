@@ -1401,11 +1401,6 @@ team path and personal quota in one card. */
 .profile-api-key-purpose-option strong {
   color: var(--app-heading);
 }
-.profile-api-key-purpose-option small {
-  color: var(--app-muted);
-  font-size: 12px;
-  line-height: 1.4;
-}
 .profile-api-key-created-body {
   display: grid;
   gap: 10px;

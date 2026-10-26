@@ -1,7 +1,6 @@
 /**
  * Pending approvals described in the user's terms.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase.
  * What is asserted: an approval names the action and the real target, lists
  * the concrete changes instead of raw parameters, explains the reason in the
  * terms of the mode that asked, and only actionable pending calls qualify.
@@ -44,6 +43,44 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it('keeps a native file write fully reviewable and explains create versus replacement', () => {
+    const content = 'first line\nsecond line\n'.repeat(100);
+    const request = (expectedVersion: number) =>
+      describeApproval(
+        item('write', {
+          tool: 'project.files.write',
+          status: 'intended',
+          runId: 'run',
+          callId: 'write',
+          approval: { status: 'pending', requestDigest: digest },
+          receipt: { parameters: { path: 'notes.md', content, expectedVersion } }
+        }),
+        []
+      );
+    expect(request(0)).toMatchObject({
+      fileContent: content,
+      target: 'notes.md',
+      changes: ['新建文件', '文件版本发生变化时，本次写入将被拒绝。']
+    });
+    expect(request(3)?.changes).toContain('替换文件内容');
+    expect(request(3)?.changes.join(' ')).not.toContain('expectedVersion');
+  });
+  it('attributes an external file approval to its registered executor, not a payload label', () => {
+    const request = describeApproval(
+      item('external', {
+        tool: 'external.codex.file.edit',
+        status: 'intended',
+        runId: 'run',
+        callId: 'edit',
+        approval: { status: 'pending', requestDigest: digest },
+        receipt: {
+          parameters: { provider: 'workbuddy', path: 'code.ts', before: 'old', after: 'new' }
+        }
+      }),
+      []
+    );
+    expect(request?.action).toBe('Codex · 修改文件');
+  });
   it('shows exact external file contents without flattening or truncating code', () => {
     const after = 'export const answer = 2;\n'.repeat(100);
     const approval = describeApproval(
@@ -165,8 +202,8 @@ describe('describeApproval', () => {
       changes: ['替换文字：“旧标题” → “新标题”'],
       more: 0
     });
-    expect(request?.reason).toContain('「季度报告.docx」不是本会话中由 AI 生成的文件');
-    expect(request?.reason).toContain('需要你确认');
+    expect(request?.reason).toContain('将对「季度报告.docx」执行所列操作');
+    expect(request?.reason).toContain('仅授权本次调用');
     expect(JSON.stringify(request)).not.toContain('doc-1');
   });
 
@@ -197,7 +234,7 @@ describe('describeApproval', () => {
     const request = describeApproval(fetch, [fetch]);
     expect(request?.action).toBe('阅读网页');
     expect(request?.changes).toEqual(['网址：https://example.com/guide']);
-    expect(request?.reason).toContain('访问互联网');
+    expect(request?.reason).toContain('访问所列网址');
     expect(request?.reason).toContain('「请求批准」');
   });
 
@@ -214,7 +251,7 @@ describe('describeApproval', () => {
     expect(request?.mode).toBeUndefined();
     expect(request?.target).toBe('ls -la');
     expect(request?.changes).toEqual([]);
-    expect(request?.reason).toBe('这一步会在你的电脑上运行命令，需要你确认。');
+    expect(request?.reason).toBe('将执行所列命令。仅授权本次调用，不会开启持续授权。');
   });
 });
 

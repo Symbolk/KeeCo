@@ -1,37 +1,10 @@
-import { AgentPlatformError } from './types.js';
 import {
-  nativeConstructionRecords,
-  replayNativeConstruction,
-  type NativeConstructionCommand,
-  type NativeConstructionResult
-} from './native-construction.js';
-import type {
-  AgentDraftRecord,
-  AgentRecord,
-  AgentRevisionRecord,
-  DraftEditorDocumentRecord,
-  RuntimePackageDraftRecord,
-  WorkflowDraftRecord,
-  WorkflowEditorDocumentRecord,
-  WorkflowRecord,
-  WorkflowRevisionRecord
-} from './types.js';
-import type {
-  AdmissionDecisionRecord,
-  AgentCandidateRecord,
-  AgentInstallationRecord,
-  AgentReleaseRecord,
-  AgentReleaseRevocationRecord
-} from './lifecycle.js';
-import type {
-  WorkflowAdmissionDecisionRecord,
-  WorkflowAuthoringSnapshotRecord,
-  WorkflowCandidateRecord,
-  WorkflowProductionReleaseRecord,
-  WorkflowReleaseRevocationRecord,
-  WorkflowRuntimeRevisionRecord,
-  WorkflowValidationEvidenceRecord
-} from './workflow-lifecycle.js';
+  existingAdmissionRevision,
+  prepareAdmissionCommit,
+  type AdmissionCommit
+} from './admission-commit.js';
+import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
+import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type {
   AdvanceConstructionCommand,
   ArtifactRevision,
@@ -48,31 +21,60 @@ import type {
   SourceKind,
   SourceSnapshot
 } from './construction.js';
-import { isTerminalConstructionStatus, validConstructionTransition } from './construction.js';
-import type {
-  PluginDefinitionRecord,
-  PluginProviderRevisionRecord,
-  PluginResolutionRecord,
-  WorkflowPluginResolutionRecord
-} from './plugin-resolution.js';
-import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
-import type { ValidationEvidenceRecord } from './validation-evidence.js';
+import {
+  isTerminalConstructionStatus,
+  newCandidateArtifactBinding,
+  validConstructionTransition
+} from './construction.js';
 import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
-import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
-import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
-import type { AgentPlatformStore } from './store.js';
+import type {
+  AdmissionDecisionRecord,
+  AgentCandidateRecord,
+  AgentInstallationRecord,
+  AgentReleaseRecord,
+  AgentReleaseRevocationRecord
+} from './lifecycle.js';
 import {
   compileNativeBuild,
   verifyNativeCandidate,
   type NativeBuildCommand,
   type NativeBuildResult
 } from './native-build.js';
-import { newCandidateArtifactBinding } from './construction.js';
 import {
-  existingAdmissionRevision,
-  prepareAdmissionCommit,
-  type AdmissionCommit
-} from './admission-commit.js';
+  nativeConstructionRecords,
+  replayNativeConstruction,
+  type NativeConstructionCommand,
+  type NativeConstructionResult
+} from './native-construction.js';
+import type {
+  PluginDefinitionRecord,
+  PluginProviderRevisionRecord,
+  PluginResolutionRecord,
+  WorkflowPluginResolutionRecord
+} from './plugin-resolution.js';
+import type { AgentPlatformStore } from './store.js';
+import type {
+  AgentDraftRecord,
+  AgentRecord,
+  AgentRevisionRecord,
+  DraftEditorDocumentRecord,
+  WorkflowDraftRecord,
+  WorkflowEditorDocumentRecord,
+  WorkflowRecord,
+  WorkflowRevisionRecord
+} from './types.js';
+import { AgentPlatformError } from './types.js';
+import type { ValidationEvidenceRecord } from './validation-evidence.js';
+import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
+import type {
+  WorkflowAdmissionDecisionRecord,
+  WorkflowAuthoringSnapshotRecord,
+  WorkflowCandidateRecord,
+  WorkflowProductionReleaseRecord,
+  WorkflowReleaseRevocationRecord,
+  WorkflowRuntimeRevisionRecord,
+  WorkflowValidationEvidenceRecord
+} from './workflow-lifecycle.js';
 
 /**
  * In-memory store: single-process/dev adapter honoring the same contract as
@@ -1274,66 +1276,8 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   }
 
   // P12c batch 6 (b-3a): runtime package drafts.
-  private readonly runtimePackageDrafts = new Map<string, RuntimePackageDraftRecord>();
-
-  getRuntimePackageDraft(
-    tenantId: string,
-    agentId: string
-  ): Promise<RuntimePackageDraftRecord | null> {
-    return Promise.resolve(
-      structuredClone(this.runtimePackageDrafts.get(this.key(tenantId, agentId)) ?? null)
-    );
-  }
-
-  createRuntimePackageDraft(draft: RuntimePackageDraftRecord): Promise<void> {
-    const key = this.key(draft.tenantId, draft.agentId);
-    if (this.runtimePackageDrafts.has(key)) {
-      return Promise.reject(
-        new AgentPlatformError(
-          'agent_runtime_package_draft_version_conflict',
-          'Agent runtime package draft version conflicts with the current value.'
-        )
-      );
-    }
-    this.runtimePackageDrafts.set(key, structuredClone(draft));
-    return Promise.resolve();
-  }
-
-  saveRuntimePackageDraft(
-    draft: RuntimePackageDraftRecord,
-    expectedVersion: number
-  ): Promise<void> {
-    const key = this.key(draft.tenantId, draft.agentId);
-    const current = this.runtimePackageDrafts.get(key);
-    if (!current) {
-      return Promise.reject(
-        new AgentPlatformError(
-          'agent_runtime_package_draft_version_conflict',
-          'Agent runtime package draft version conflicts with the current value.'
-        )
-      );
-    }
-    if (current.version !== expectedVersion) {
-      return Promise.reject(
-        new AgentPlatformError(
-          'agent_runtime_package_draft_version_conflict',
-          `expected runtime package draft version ${expectedVersion}, current is ${current.version}`
-        )
-      );
-    }
-    this.runtimePackageDrafts.set(key, structuredClone(draft));
-    return Promise.resolve();
-  }
-
-  getRuntimePackageDraftByDigest(
-    tenantId: string,
-    agentId: string,
-    digest: string
-  ): Promise<RuntimePackageDraftRecord | null> {
-    const current = this.runtimePackageDrafts.get(this.key(tenantId, agentId));
-    if (!current || current.digest !== digest) return Promise.resolve(null);
-    return Promise.resolve(structuredClone(current));
-  }
+  // Opaque historical snapshot data only; retired OCI drafts have no read/write service.
+  private readonly runtimePackageDrafts = new Map<string, unknown>();
 
   // P12c batch 6 (b-4b): plugin resolution plane.
   private readonly pluginDefinitions = new Map<string, PluginDefinitionRecord>();

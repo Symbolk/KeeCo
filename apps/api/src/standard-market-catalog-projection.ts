@@ -31,11 +31,11 @@ export function standardMarketRelease(revision: StandardRevision): {
     ...(revision.originalVersion ? { version: revision.originalVersion } : {}),
     standardSequence: revision.sequence,
     product: {
-      ...documentAssetLocalization(manifest),
       sourceNamespace,
       packageKey: revision.packageKey,
       name,
       summary,
+      ...documentAssetLocalization(manifest),
       publisher: command ? 'KeeCo' : 'Agent Plugins package',
       publisherOrigin: command ? 'first-party' : 'third-party',
       sceneTags: command

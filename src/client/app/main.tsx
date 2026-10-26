@@ -1,3 +1,4 @@
+import { ApplicationUIProvider } from './plugins/runtime';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { CommunityModelHubBootstrap } from '../shared/hooks/useCommunityModelHub';
 import 'reflect-metadata';
@@ -41,7 +42,9 @@ async function startApplication() {
       <BrandingProvider app="app">
         <AuthProvider>
           <CommunityModelHubBootstrap />
-          <RouterProvider router={router} />
+          <ApplicationUIProvider synchronize>
+            <RouterProvider router={router} />
+          </ApplicationUIProvider>
           {import.meta.env.DEV && new URLSearchParams(location.search).has('designSuite') ? (
             <aside
               aria-label={interfaceCopy('设计联调数据')}

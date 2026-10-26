@@ -102,7 +102,7 @@ it.each(['loop', 'graph'])(
         {
           providerId: provider.data.id,
           modelId: 'fixture',
-          name: { zh: '隔离模型' },
+          name: '隔离模型',
           upstreamModelId: 'fixture',
           protocol: 'openai.chat'
         },

@@ -249,8 +249,9 @@ export interface WorkflowInterface {
 }
 
 export interface ConversationSpec {
-  greeting?: AssetText;
-  suggestedQuestions?: AssetText[];
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
+  greeting?: string;
+  suggestedQuestions?: string[];
   followUp?: FollowUpSpec;
 }
 
@@ -356,6 +357,7 @@ export interface ExperienceSpec {
 }
 
 export interface ExperienceSurface {
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
   id: string;
   kind: ExperienceSurfaceKind;
   title: AssetText;
@@ -412,6 +414,7 @@ export interface WorkflowLimits {
 interface NodeSpecBase {
   id: string;
   /** User-facing business step name. The stable node id remains the execution identity. */
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
   displayName?: AssetText;
   kindVersion: typeof NODE_KIND_VERSION;
   inputs: InputBinding[];
@@ -951,13 +954,16 @@ export interface NamedSchema {
 }
 
 export interface ValueSchema {
+  i18n?: import('./asset-localization.js').AssetI18n | undefined;
   presentation?: {
-    label?: import('./asset-localization.js').LocalizedText;
-    help?: import('./asset-localization.js').LocalizedText;
-    placeholder?: import('./asset-localization.js').LocalizedText;
+    i18n?: import('./asset-localization.js').AssetI18n | undefined;
+    label?: AssetText;
+    help?: AssetText;
+    placeholder?: AssetText;
     options?: {
       value: string | number | boolean | null;
-      label: import('./asset-localization.js').LocalizedText;
+      label: AssetText;
+      i18n?: import('./asset-localization.js').AssetI18n | undefined;
     }[];
   };
   type: SchemaType;

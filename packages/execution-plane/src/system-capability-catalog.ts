@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import type { AssetLocalization } from '@keeco/contracts';
 import {
   mcpVariants,
@@ -55,19 +56,25 @@ function domainOf(id: string, provider?: string): string {
 
 /** Projection of registrations, never a second executable registry. Disposing a
  * registration immediately removes its catalogue entry. No process-global state. */
+export type CatalogToolDefinition = Pick<ToolDefinition, 'name' | 'description' | 'parameters' | 'display' | 'capabilityProvider' | 'executionPin' | 'catalogScope' | 'sideEffect'>;
+
 export class SystemCapabilityCatalog {
   private readonly registrations = new Map<object, readonly SystemCapability[]>();
   constructor(private readonly runtimeTools?: () => readonly ToolDefinition[] | undefined) {}
 
-  private project(tool: ToolDefinition): SystemCapability {
+  private project(tool: CatalogToolDefinition): SystemCapability {
     const provider = tool.capabilityProvider ?? builtinCapabilityProvider(tool);
     return {
       id: tool.name,
       registered: true,
       ...capabilityPresentation(tool.name, tool.display),
-      ...capabilityLocalization(tool.name, tool.display, tool.description),
+      ...capabilityLocalization(
+        tool.name,
+        tool.display,
+        localizedAssetField(capabilityPresentation(tool.name, tool.display), 'description')
+      ),
       ...(provider ? { provider: { ...provider } } : {}),
-      domain: domainOf(tool.name, localizedText(tool.display?.provider)),
+      domain: domainOf(tool.name, localizedAssetField(tool.display, 'provider')),
       capability: tool.executionPin?.capability ?? tool.name,
       ...(tool.executionPin?.operation ? { operation: tool.executionPin.operation } : {}),
       ...(tool.catalogScope ? { tenantId: tool.catalogScope.tenantId } : {}),
@@ -85,7 +92,7 @@ export class SystemCapabilityCatalog {
     };
   }
 
-  register(definitions: readonly ToolDefinition[]): () => void {
+  register(definitions: readonly CatalogToolDefinition[]): () => void {
     const token = {};
     this.registrations.set(
       token,

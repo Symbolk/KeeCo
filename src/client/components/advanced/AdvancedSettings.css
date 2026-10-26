@@ -127,7 +127,7 @@
 }
 
 .tlaic-advanced-settings-nav nav > button[aria-current='page'] {
-  color: var(--tlaic-color-primary, #7c3aed);
+  color: var(--tlaic-color-primary, #3264d6);
   font-weight: 650;
   background: transparent;
   border-radius: 0;
@@ -135,7 +135,7 @@
 
 .tlaic-advanced-settings-nav nav > button[aria-current='page'] > span[aria-hidden] {
   opacity: 1;
-  color: var(--tlaic-color-primary, #7c3aed);
+  color: var(--tlaic-color-primary, #3264d6);
 }
 
 .tlaic-advanced-settings-panel {
@@ -167,10 +167,10 @@
   width: 42px;
   height: 42px;
   place-items: center;
-  color: var(--tlaic-color-primary, #7c3aed);
+  color: var(--tlaic-color-primary, #3264d6);
   background: color-mix(
     in srgb,
-    var(--tlaic-color-primary, #7c3aed) 11%,
+    var(--tlaic-color-primary, #3264d6) 11%,
     var(--tlaic-settings-surface)
   );
   border-radius: 11px;
@@ -289,6 +289,6 @@
   width: 24px;
   height: 2px;
   transform: translateX(-50%);
-  background: var(--tlaic-color-primary, #7c3aed);
+  background: var(--tlaic-color-primary, #3264d6);
   border-radius: 0;
 }

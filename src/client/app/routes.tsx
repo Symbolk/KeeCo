@@ -1,9 +1,12 @@
+import { SettingsCenter } from './settings/SettingsCenter';
+import { isSettingsManagedPath } from './settings/settingsNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { ManagementCredentialBoundary } from '../shared/auth/ManagementCredentialBoundary';
 import { lazy, useEffect } from 'react';
 import {
   Navigate,
+  Outlet,
   createBrowserRouter,
   useLocation,
   useParams,
@@ -39,6 +42,7 @@ import { managementWindowRoutes } from './workspace/managementWindowRoutes';
 import { ManagementSurfaceBoundary, useManagementSurface } from '../shared/auth/productSurface';
 import { uxReviewBasename } from './ux/reviewRouting';
 
+const CompanionWidget = lazy(() => import('./companion/CompanionWidget'));
 const AppLayout = lazy(() => import('./shells/AppLayout'));
 const SessionLayout = lazy(() => import('./session/SessionLayout'));
 const SessionPage = lazy(() => import('./session/SessionPage'));
@@ -48,7 +52,6 @@ const MeetingAgendaPage = lazy(() =>
   }))
 );
 const PersonalCompanionEntry = lazy(() => import('./session/PersonalCompanionEntry'));
-const ProfileLayout = lazy(() => import('./shells/ProfileLayout'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
 const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect'));
@@ -71,9 +74,9 @@ const FilesPage = lazy(() => import('./pages/FilesPage'));
 const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
 const DeviceAuthorizationPage = lazy(() => import('./pages/DeviceAuthorizationPage'));
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
-const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
 const AuthorizationsPage = lazy(() => import('./pages/AuthorizationsPage'));
+const CompanionSettingsPage = lazy(() => import('./settings/CompanionSettings'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MattersPage = lazy(() => import('./pages/MattersPage'));
@@ -81,7 +84,7 @@ const MatterPage = lazy(() => import('./pages/MatterHistoryPage'));
 const AdminApp = lazy(() => import('../admin/App'));
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 
-export const applicationRoutes: RouteObject[] = [
+const applicationPageRoutes: RouteObject[] = [
   { path: '/download', element: <DesktopDownloadsPage /> },
   // The unified workspace is the home surface; /desktop remains an alias.
   { path: '/', element: <DesktopHomePage /> },
@@ -93,6 +96,7 @@ export const applicationRoutes: RouteObject[] = [
     children: [
       { index: true, element: <SessionPage /> },
       { path: 'agenda', element: <MeetingAgendaPage /> },
+      { path: 'companion', element: <PersonalCompanionEntry /> },
       { path: 'heart-to-heart', element: <PersonalCompanionEntry /> },
       { path: ':sessionId', element: <SessionPage /> }
     ]
@@ -103,14 +107,14 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/automations/new', element: <AutomationPage /> },
   { path: '/automations/edit', element: <AutomationPage /> },
   { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
-  { path: '/market', element: <MarketPage /> },
+  { path: '/market', element: <Navigate to="/market/plugins" replace /> },
   { path: '/market/agents', element: <MarketPage /> },
   { path: '/market/agents/detail', element: <MarketAgentDetailPage /> },
   { path: '/market/workflows/detail', element: <MarketWorkflowDetailPage /> },
   { path: '/market/models/detail', element: <MaasPage view="detail" /> },
   { path: marketModelsPath, element: <MarketPage /> },
   { path: '/market/skills', element: <MarketPage /> },
-  { path: '/market/genui', element: <MarketPage /> },
+  { path: '/market/genui', element: <Navigate to="/settings" replace /> },
   { path: marketWorkflowsPath, element: <MarketPage /> },
   { path: marketPluginsPath, element: <MarketPage /> },
   { path: marketPluginDetailPath, element: <MarketPluginDetailPage /> },
@@ -161,8 +165,11 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
   { path: '/notifications', element: <NotificationsPage /> },
   { path: '/authorizations', element: <AuthorizationsPage /> },
-  { path: '/settings', element: <SettingsPage /> }
+  { path: '/settings', element: <SettingsPage /> },
+  { path: '/settings/companion', element: <CompanionSettingsPage /> }
 ];
+
+export const applicationRoutes = applicationPageRoutes;
 
 // Historical /?cid and /agent translate to the same neutral Session entry.
 // Home is mounted by DesktopWorkspace, outside these routes.
@@ -175,25 +182,44 @@ const windowRoutes: RouteObject[] = [
   legacyApplicationsRoute,
   {
     element: <AppLayout />,
-    children: applicationRoutes.map((route) =>
-      route.path === '/' ? { ...route, element: <LegacySessionRedirect /> } : route
-    )
+    children: [
+      ...applicationRoutes
+        .filter((route) => !isSettingsManagedPath(route.path ?? ''))
+        .map((route) =>
+          route.path === '/' ? { ...route, element: <LegacySessionRedirect /> } : route
+        ),
+      {
+        element: (
+          <SettingsCenter>
+            <Outlet />
+          </SettingsCenter>
+        ),
+        children: [
+          ...applicationRoutes.filter((route) => isSettingsManagedPath(route.path ?? '')),
+          ...managementWindowRoutes.filter((route) => route.path === '/profile')
+        ]
+      }
+    ]
   }
 ];
 
 /**
  * 迁移期展示模式（设计方案 §8.3）：统一宿主模式下，平台管理 / 控制台 /
- * 个人中心在固定导航右侧由 DesktopWorkspace 挂载（managementWindowRoutes）；
- * classic 模式保留旧管理站与个人中心整页外壳。切换偏好后由设置入口整页
+ * 个人设置始终在固定导航右侧由 DesktopWorkspace 挂载；
+ * classic 模式仅保留管理站的整页外壳。切换偏好后由设置入口整页
  * 刷新，路由表在模块初始化时读取一次。
  */
 export function buildRouterRoutes(managementHost: boolean, uxReview = false): RouteObject[] {
   managementHost = managementHost || uxReview;
+  const settingsAndManagementRoutes = managementHost
+    ? managementWindowRoutes
+    : managementWindowRoutes.filter((route) => route.path === '/profile');
   return [
     {
       element: <App />,
       errorElement: <RouteErrorBoundary />,
       children: [
+        { path: '/companion-widget', element: <CompanionWidget /> },
         { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
         { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
         { path: '/welcome', element: <WelcomePage /> },
@@ -219,22 +245,6 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
                   </ManagementSurfaceBoundary>
                 ),
                 children: adminRouteChildren
-              },
-              {
-                handle: { surface: 'profile' },
-                element: <ProfileLayout />,
-                children: [
-                  { path: '/profile', element: <ProfilePage /> },
-                  { path: '/profile/downloads', element: <ProfilePage /> },
-                  { path: '/profile/token', element: <ProfilePage /> },
-                  { path: '/profile/billing', element: <ProfilePage /> },
-                  { path: '/profile/model-access', element: <ProfilePage /> },
-                  { path: '/profile/api-keys', element: <ProfilePage /> },
-                  { path: '/profile/devices', element: <ProfilePage /> },
-                  { path: '/profile/connections', element: <ProfilePage /> },
-                  { path: '/profile/delegations', element: <Navigate to="/profile" replace /> },
-                  { path: '/profile/exit', element: <Navigate to="/profile" replace /> }
-                ]
               }
             ]),
         ...['memory', 'experiences', 'materials'].map((section) => ({
@@ -262,15 +272,16 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
           element: (
             <DesktopWorkspace
               uxReview={uxReview}
-              routes={managementHost ? [...windowRoutes, ...managementWindowRoutes] : windowRoutes}
+              routes={[
+                ...windowRoutes,
+                ...settingsAndManagementRoutes.filter((route) => route.path !== '/profile')
+              ]}
             />
           ),
           // 统一宿主模式下管理端路径也归 DesktopWorkspace 匹配：子路由仅参与
           // URL 匹配（DesktopWorkspace 不渲染 Outlet），右侧内容由 useRoutes
           // 按 routes prop 渲染，原有守卫与页面继续生效。
-          children: managementHost
-            ? [...applicationRoutes, legacyApplicationsRoute, ...managementWindowRoutes]
-            : [...applicationRoutes, legacyApplicationsRoute]
+          children: [...applicationRoutes, legacyApplicationsRoute, ...settingsAndManagementRoutes]
         }
       ]
     }

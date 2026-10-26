@@ -103,7 +103,7 @@
 }
 
 .resource-markdown a {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 
 .resource-markdown :not(pre) > code {

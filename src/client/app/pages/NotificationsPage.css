@@ -76,6 +76,17 @@
   border-bottom: 0;
 }
 
+.app-notifications-row > button,
+.app-notifications-row > small {
+  grid-column: 4;
+}
+
+.app-notifications-row > .app-notifications-action-error {
+  grid-column: 2 / -1;
+  grid-row: auto;
+  color: var(--app-error, #ff4d4f);
+}
+
 .app-notifications-row > :not(.app-notifications-dot) {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -95,7 +106,7 @@
 .app-notifications-dot {
   width: 7px;
   height: 7px;
-  background: var(--app-primary, #7c3aed);
+  background: var(--app-primary, #3264d6);
   border-radius: 999px;
 }
 
@@ -124,11 +135,17 @@
     grid-row: 2;
   }
 
-  .app-notifications-row > :last-child {
+  .app-notifications-row > button,
+  .app-notifications-row > small {
     grid-column: 2;
     grid-row: 3;
     justify-self: start;
     max-width: 100%;
+  }
+
+  .app-notifications-row > .app-notifications-action-error {
+    grid-column: 2;
+    grid-row: 4;
   }
 }
 

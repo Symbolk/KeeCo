@@ -14,6 +14,7 @@
 export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
 
 export interface SessionSummary {
+  liveRun?: { runId: string; status: string } | null;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
   personalCompanion?: boolean;
   projectId?: string | null;
@@ -58,6 +59,7 @@ export interface SessionRecoveryView {
 }
 
 export interface SessionView {
+  remoteAccess?: { deviceId: string; label?: string; actions: ('read' | 'input.submit' | 'control.stop' | 'approval.respond')[] };
   lastTaskMode?: import('@keeco/contracts').SessionTaskMode;
   nativeHistory?: import('@keeco/contracts').NativeAgentHistory;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
@@ -267,12 +269,13 @@ export type SurfaceComponent =
       component: 'form';
       fields: {
         key: string;
-        label: import('@keeco/contracts').AssetText;
+        label: string;
+        i18n?: import('@keeco/contracts').AssetI18n;
         input: 'text' | 'textarea' | 'number' | 'select' | 'multiselect';
         required?: boolean;
-        placeholder?: import('@keeco/contracts').AssetText;
-        help?: import('@keeco/contracts').AssetText;
-        options?: (string | { value: string; label: import('@keeco/contracts').AssetText })[];
+        placeholder?: string;
+        help?: string;
+        options?: (string | { value: string; label: string; i18n?: import('@keeco/contracts').AssetI18n })[];
         initialValue?: unknown;
       }[];
     }

@@ -1,0 +1,197 @@
+import { Context, type Fiber, type Plugin } from '@keeco/cordis';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { z } from 'zod';
+import { apiQuery } from '@keeco/shared/api/client';
+import { useAuth } from '@keeco/shared/auth';
+import {
+  UISurfaceRegistry,
+  UISurfaceProvider,
+  PluginSurface,
+  RegistryContext,
+  UIAvailabilityContext,
+  type SurfaceProps
+} from '@keeco/shared/pluginUI';
+import { createMemoryUIPlugin } from '@keeco/plugins/builtin/memory/client';
+import { createAutomationUIPlugin } from '@keeco/plugins/builtin/automation/client';
+import { createModelRoutingUIPlugin } from '@keeco/plugins/builtin/model-routing/client';
+import { ResourceExplorer } from '../workspace/ResourceExplorer';
+import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
+import SessionMessageText from '../session/SessionMessageText';
+
+const snapshotSchema = z.object({
+  bindings: z.array(
+    z.object({
+      pluginKey: z.string(),
+      version: z.string(),
+      active: z.boolean(),
+      generation: z.string().nullable()
+    })
+  )
+});
+export type UIPluginSnapshot = z.infer<typeof snapshotSchema>;
+/** The composition root maps an authenticated descriptor to a trusted local module, never a URL. */
+export function createApplicationUI() {
+  const root = new Context(),
+    registry = new UISurfaceRegistry(root);
+  const factories = new Map<string, () => Plugin.Object>([
+    ['keeco.memory', () => createMemoryUIPlugin({ Frame: ResourceExplorer, QueryMessage })],
+    ['keeco.model-routing', createModelRoutingUIPlugin],
+    [
+      'keeco.automation',
+      () =>
+        createAutomationUIPlugin({
+          Frame: ResourceExplorer,
+          QueryMessage,
+          MessageText: SessionMessageText
+        })
+    ]
+  ]);
+  const fibers = new Map<string, { fiber: Fiber; generation: string }>();
+  let closed = false;
+  let chain: Promise<void> = Promise.resolve();
+  const reconcile = (snapshot: UIPluginSnapshot) => {
+    chain = chain
+      .catch(() => {})
+      .then(async () => {
+        if (closed) return;
+        const active = new Map(
+          snapshot.bindings
+            .filter(
+              (b) => b.active && b.version === '0.1.0' && b.generation && factories.has(b.pluginKey)
+            )
+            .map((b) => [b.pluginKey, b])
+        );
+        for (const [key, binding] of fibers)
+          if (active.get(key)?.generation !== binding.generation) {
+            await binding.fiber.dispose();
+            fibers.delete(key);
+          }
+        for (const [key, binding] of active)
+          if (!fibers.has(key)) {
+            const fiber = root.plugin(factories.get(key)!());
+            try {
+              await fiber;
+              fibers.set(key, { fiber, generation: binding.generation! });
+            } catch (error) {
+              await fiber.dispose();
+              throw error;
+            }
+          }
+      });
+    return chain;
+  };
+  // Standalone adapters also use Cordis; production is gated on authenticated backend state below.
+  const ready = reconcile({
+    bindings: [...factories.keys()].map((pluginKey) => ({
+      pluginKey,
+      version: '0.1.0',
+      active: true,
+      generation: 'bundled'
+    }))
+  });
+  return {
+    registry,
+    ready,
+    reconcile,
+    async dispose() {
+      closed = true;
+      await chain.catch(() => {});
+      await Promise.all([...fibers.values()].map((b) => b.fiber.dispose()));
+      fibers.clear();
+    }
+  };
+}
+let runtime: ReturnType<typeof createApplicationUI> | undefined;
+function current() {
+  return (runtime ??= createApplicationUI());
+}
+function SynchronizedUI({ children }: { children: ReactNode }) {
+  const instance = current();
+  const { user, status } = useAuth();
+  const key = user?.accountId;
+  const [applied, setApplied] = useState<{
+    snapshot: UIPluginSnapshot;
+    account: string | undefined;
+  }>();
+  const [failed, setFailed] = useState(false);
+  const query = useQuery({
+    queryKey: ['ui-plugin-state', key],
+    enabled: status === 'authenticated',
+    retry: false,
+    staleTime: 0,
+    refetchInterval: 2000,
+    refetchOnWindowFocus: 'always',
+    queryFn: async ({ signal }) =>
+      snapshotSchema.parse(await apiQuery('/api/v1/ui-plugins', { signal }))
+  });
+  useEffect(() => {
+    let alive = true;
+    if (status === 'authenticated' && query.isError) return;
+    setFailed(false);
+    const data = status === 'authenticated' && !query.isError ? query.data : undefined;
+    void instance.reconcile(data ?? { bindings: [] }).then(
+      () => {
+        if (alive) setApplied(data ? { snapshot: data, account: key } : undefined);
+      },
+      () => {
+        if (alive) setFailed(true);
+      }
+    );
+    return () => {
+      alive = false;
+    };
+  }, [instance, key, status, query.data, query.isError]);
+  useEffect(
+    () => () => {
+      void instance.reconcile({ bindings: [] });
+    },
+    [instance]
+  );
+  return (
+    <UIAvailabilityContext.Provider
+      value={{
+        ready:
+          status === 'authenticated' &&
+          !failed &&
+          !!applied?.snapshot &&
+          applied?.account === key &&
+          !!query.data,
+        error: query.isError || failed,
+        managementHref: '/market/plugins?manage=runtime',
+        retry: () => {
+          void query.refetch();
+        }
+      }}
+    >
+      {children}
+    </UIAvailabilityContext.Provider>
+  );
+}
+export function ApplicationUIProvider({
+  children,
+  synchronize = false
+}: {
+  children: ReactNode;
+  synchronize?: boolean;
+}) {
+  const existing = useContext(RegistryContext);
+  if (existing && !synchronize) return <>{children}</>;
+  return (
+    <UISurfaceProvider value={current().registry}>
+      {synchronize ? <SynchronizedUI>{children}</SynchronizedUI> : children}
+    </UISurfaceProvider>
+  );
+}
+export function ApplicationSurface(props: SurfaceProps & { slot: string; id: string }) {
+  return (
+    <ApplicationUIProvider>
+      <PluginSurface {...props} />
+    </ApplicationUIProvider>
+  );
+}
+if (import.meta.hot)
+  import.meta.hot.dispose(() => {
+    void runtime?.dispose();
+    runtime = undefined;
+  });

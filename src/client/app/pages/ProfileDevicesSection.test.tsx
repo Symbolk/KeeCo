@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProfileDevicesSection from './ProfileDevicesSection';
 const request = vi.hoisted(() => vi.fn());
@@ -52,9 +53,11 @@ function mount() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <App>
-        <ProfileDevicesSection />
-      </App>
+      <MemoryRouter>
+        <App>
+          <ProfileDevicesSection />
+        </App>
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -134,5 +137,42 @@ describe('login device management', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '禁止访问' }));
     expect(await screen.findByText('请先将其他设备设为主设备。')).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+  it('retains the failed target, retries once and prevents duplicate writes', async () => {
+    let writes = 0;
+    let finish!: () => void;
+    const pendingWrite = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    request.mockImplementation((_path: string, options?: unknown) => {
+      if (!options) return Promise.resolve({ data: devices });
+      writes++;
+      if (writes === 1) return Promise.reject(Error('暂时无法更新设备'));
+      return pendingWrite;
+    });
+    mount();
+    const phone = await screen.findByRole('article', { name: 'iOS · Safari' });
+    fireEvent.click(within(phone).getByRole('button', { name: '禁止访问' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '禁止访问' }));
+    await within(dialog).findByText('暂时无法更新设备');
+    expect(within(dialog).getByText('iOS · Safari')).toBeTruthy();
+    const submit = within(dialog).getByRole('button', { name: '禁止访问' });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await waitFor(() => expect(writes).toBe(2));
+    expect(
+      (within(dialog).getByRole('button', { name: '取消' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    await act(async () => {
+      finish();
+      await pendingWrite;
+    });
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter(([path]) => path === '/api/v1/account/devices')
+      ).toHaveLength(2)
+    );
+    expect(writes).toBe(2);
   });
 });

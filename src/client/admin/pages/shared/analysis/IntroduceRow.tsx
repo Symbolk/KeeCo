@@ -57,7 +57,7 @@ export function IntroduceRow({
   const { token } = theme.useToken();
   const rate = successRate(trend);
   const healthPct = healthProgress(health);
-  const primary = token.colorPrimary || '#7c3aed';
+  const primary = token.colorPrimary || '#3264d6';
   const isPlatform = scope === 'platform';
   const periodLabel = analysisPeriodLabel(range, period);
   const averageLabel = analysisAverageLabel(range, period);

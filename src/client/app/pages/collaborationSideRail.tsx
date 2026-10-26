@@ -158,7 +158,7 @@ export function CollaborationMemorySection({ items }: { items: CollaborationMemo
       ) : (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={interfaceCopy('查看当前会话检索和保存的记忆，了解任务使用了哪些上下文。')}
+          description={interfaceCopy('暂无记忆记录')}
         />
       )}
     </section>
@@ -178,7 +178,7 @@ export function CollaborationReferenceSection({
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={interfaceCopy('上传的文件、引用的消息，以及执行过程产生的文件会汇总在这里。')}
+        description={interfaceCopy('暂无引用')}
       />
     );
   }

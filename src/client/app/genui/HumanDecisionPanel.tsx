@@ -20,10 +20,12 @@ type Snapshot = {
 /** Replies echo the server's exact identity and candidates, never free-text commands or UI IDs. */
 export default function HumanDecisionPanel({
   sessionId,
+  decisionId,
   active = true,
   onWaiting
 }: {
   sessionId: string;
+  decisionId?: string;
   active?: boolean;
   onWaiting?: (waiting: boolean) => void;
 }) {
@@ -93,7 +95,11 @@ export default function HumanDecisionPanel({
     };
   }, [refresh, active]);
   const pending =
-    snapshot?.items.filter((item) => item.status === 'pending' || item.status === 'answered') ?? [];
+    snapshot?.items.filter(
+      (item) =>
+        (!decisionId || item.id === decisionId) &&
+        (item.status === 'pending' || item.status === 'answered')
+    ) ?? [];
   useEffect(() => {
     onWaiting?.(pending.length > 0);
   }, [pending.length, onWaiting]);
@@ -113,10 +119,23 @@ export default function HumanDecisionPanel({
       if (mounted.current) setBusy(null);
     }
   };
-  if (unavailable || (!error && !readError && !pending.length)) return null;
+  if (unavailable)
+    return decisionId ? <p role="status">{interfaceCopy('此决策请求已不可用。')}</p> : null;
+  if (!snapshot && decisionId && !readError)
+    return <p role="status">{interfaceCopy('正在读取…')}</p>;
+  if (!error && !readError && !pending.length) return null;
   return (
     <section className="human-decision-panel" aria-label={interfaceCopy('任务决策')}>
-      {(error || readError) && <p role="alert">{error || readError}</p>}
+      {(error || readError) && (
+        <p role="alert">
+          {error || readError}
+          {readError ? (
+            <Button type="text" onClick={() => void act('refresh', () => refresh())}>
+              {interfaceCopy('重试')}
+            </Button>
+          ) : null}
+        </p>
+      )}
       {pending.map((item) => (
         <article
           key={item.id}
@@ -131,11 +150,9 @@ export default function HumanDecisionPanel({
               ? interfaceCopy('任务是否已经完成？')
               : interfaceCopy('执行遇到问题，接下来怎么处理？')}
           </strong>
-          <p>
-            {item.status === 'answered'
-              ? interfaceCopy('你的选择已保存，正在恢复任务。关闭页面不会丢失答复。')
-              : interfaceCopy('任务已暂停等待你的决定，关闭页面或重启后仍可继续处理。')}
-          </p>
+          {item.status === 'answered' ? (
+            <p role="status">{interfaceCopy('你的选择已保存，正在恢复任务。')}</p>
+          ) : null}
           {item.context && (
             <details>
               <summary>{interfaceCopy('查看本次结果与失败信息')}</summary>

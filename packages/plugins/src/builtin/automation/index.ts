@@ -4,3 +4,4 @@ export * from './session-tools.js';
 export * from './tools.js';
 
 export * from '@keeco/automation';
+export * from './management.js';

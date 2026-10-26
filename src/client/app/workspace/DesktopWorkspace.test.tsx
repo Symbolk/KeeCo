@@ -1,11 +1,14 @@
+import { App as ComponentsApp } from '@keeco/components/basic';
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
+import { SettingsCenter } from '../settings/SettingsCenter';
 import {
   createMemoryRouter,
   RouterProvider,
   Link,
   Navigate,
+  Outlet,
   useLocation,
   useOutletContext,
   type RouteObject
@@ -15,6 +18,12 @@ import DesktopWorkspace from './DesktopWorkspace';
 import SessionLayout, { type SessionLayoutContext } from '../session/SessionLayout';
 import { applicationForLocation } from './applications';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+
+vi.mock('../../shared/hooks/useAccountConnection', () => ({
+  useAccountConnection: () => ({ data: { mode: 'local' } })
+}));
+
+vi.mock('@keeco/shared/hooks', () => ({ useAppNotifications: () => ({ data: { data: [] } }) }));
 
 const state = vi.hoisted(() => ({
   user: {
@@ -106,8 +115,8 @@ function HomeRoute() {
     <div />
   );
 }
-function setup(initial = '/') {
-  const routes: RouteObject[] = [
+function setup(initial = '/', settingsRoutes?: RouteObject[]) {
+  const routes: RouteObject[] = settingsRoutes ?? [
     { path: '/', element: <HomeRoute /> },
     { path: '/desktop', element: <div /> },
     {
@@ -134,7 +143,11 @@ function setup(initial = '/') {
     [{ element: <DesktopWorkspace routes={routes} />, children: routes }],
     { initialEntries: [initial] }
   );
-  render(<RouterProvider router={router} />);
+  render(
+    <ComponentsApp>
+      <RouterProvider router={router} />
+    </ComponentsApp>
+  );
   return router;
 }
 afterEach(() => {
@@ -151,86 +164,42 @@ afterEach(() => {
 });
 
 describe('unified application shell', () => {
-  it('exposes work destinations directly without an application launcher', () => {
+  it('keeps daily work on the rail and moves management into settings', () => {
     setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    for (const [name, href] of [
-      ['文件与资料', '/files'],
-      ['记忆', '/memory/personal'],
-      ['智能体中心', '/market/agents'],
-      ['技能', '/market/skills'],
-      ['插件', '/market/plugins'],
-      ['会话', '/'],
-      ['自动化任务', '/automations']
-    ]) {
-      expect(within(rail).getByRole('link', { name }).getAttribute('href')).toBe(href);
-    }
-    for (const name of ['全部应用', '此刻', '事项', '知识库', '应用商店', '能力转化'])
-      expect(within(rail).queryByRole('link', { name })).toBeNull();
-    expect(within(rail).getAllByRole('link', { name: '会话' })).toHaveLength(1);
     expect(
       Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
         link.getAttribute('aria-label')
       )
-    ).toEqual([
-      '会话',
-      '文件与资料',
-      '记忆',
-      '智能体中心',
-      '技能',
-      '插件',
-      '自动化任务',
-      '能力与授权'
-    ]);
-    expect(rail.querySelector('.workspace-rail-primary > a:last-of-type')?.nextElementSibling).toBe(
-      within(rail).getByRole('button', { name: '更多' })
-    );
+    ).toEqual(['会话', '文件与资料', '自动化任务']);
+    for (const name of ['记忆', '智能体中心', '技能', '插件', '能力与授权', '系统设置'])
+      expect(within(rail).queryByRole('link', { name })).toBeNull();
+    expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();
   });
 
-  it('opens the remaining catalogs on hover and closes after choosing one', async () => {
-    const router = setup('/market/skills');
-    const more = screen.getByRole('button', { name: '更多' });
-    fireEvent.mouseEnter(more);
-    const menu = await screen.findByRole('menu', { name: '更多功能' });
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent)
-    ).toEqual(['GenUI', '模型', '工作流']);
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'GenUI' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/market/genui'));
-    expect(more.getAttribute('aria-expanded')).toBe('false');
-    expect(more.classList.contains('is-active')).toBe(true);
+  it('opens settings from the account menu and closes the menu after navigation', async () => {
+    const router = setup();
+    const trigger = screen.getByRole('button', { name: '账户菜单' });
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole('menu', { name: '账户菜单' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '设置' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('supports keyboard navigation and Escape in the more menu', async () => {
+  it('supports keyboard traversal and restores focus after Escape in the account menu', async () => {
     setup();
-    const more = screen.getByRole('button', { name: '更多' });
-    more.focus();
-    fireEvent.keyDown(more, { key: 'ArrowDown' });
-    const menu = await screen.findByRole('menu', { name: '更多功能' });
-    const links = within(menu).getAllByRole('menuitem');
-    await waitFor(() => expect(document.activeElement).toBe(links[0]));
-    fireEvent.keyDown(links[0], { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(links[1]);
-    fireEvent.keyDown(links[1], { key: 'Escape' });
-    expect(more.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(more);
-  });
-
-  it('keeps agent and skill destinations independently reachable', async () => {
-    setup('/market/agents');
-    const rail = screen.getByRole('navigation', { name: '主导航' });
-    const agents = within(rail).getByRole('link', { name: '智能体中心' });
-    const store = within(rail).getByRole('link', { name: '技能' });
-    expect(agents.getAttribute('aria-current')).toBe('page');
-    expect(store.getAttribute('aria-current')).toBeNull();
-    fireEvent.click(store);
-    await waitFor(() =>
-      expect(screen.getByLabelText('商店地址').textContent).toBe('/market/skills')
-    );
-    expect(store.getAttribute('aria-current')).toBe('page');
-    expect(agents.getAttribute('href')).toBe('/market/agents');
+    const trigger = screen.getByRole('button', { name: '账户菜单' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const menu = await screen.findByRole('menu', { name: '账户菜单' });
+    const items = within(menu).getAllByRole('menuitem');
+    await waitFor(() => expect(document.activeElement).toBe(items[0]));
+    fireEvent.keyDown(items[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(items[1], { key: 'Escape' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
   });
 
   it.each(['/tenant/users', '/tenant/unregistered'])(
@@ -290,7 +259,7 @@ describe('unified application shell', () => {
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const history = screen.getByRole('navigation', { name: '会话历史' });
     fireEvent.click(await within(history).findByRole('button', { name: '未归入项目' }));
-    for (const name of ['文件与资料', '记忆', '自动化任务', '技能', '系统设置']) {
+    for (const name of ['文件与资料', '自动化任务']) {
       fireEvent.click(within(rail).getByRole('link', { name }));
       await waitFor(() =>
         expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
@@ -318,25 +287,15 @@ describe('unified application shell', () => {
     expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
   });
 
-  it('removes the mobile history overlay when switching applications from the bottom bar', async () => {
+  it('closes pushed navigation when switching applications', async () => {
     state.appearance = { style: 'android', compact: true };
-    setup();
-    const bar = screen.getByRole('navigation', { name: '主导航' });
-    // On the session surface the 会话 tab reveals the existing 项目与会话
-    // panel — the SAME single history content inside the shared drawer.
-    fireEvent.click(within(bar).getByRole('link', { name: '会话' }));
-    const history = await screen.findByRole('navigation', { name: '会话历史' });
-    expect(screen.getByRole('dialog', { name: '项目与会话' })).toBeTruthy();
-    expect(within(history).getByRole('link', { name: '新会话' })).toBeTruthy();
-    expect(within(history).getByRole('button', { name: '搜索会话' })).toBeTruthy();
-    // Applications open through the SAME catalog via the 应用 sheet.
-    fireEvent.click(within(bar).getByRole('button', { name: '全部应用' }));
-    const sheet = await screen.findByRole('dialog', { name: '全部应用' });
-    fireEvent.click(within(sheet).getByRole('link', { name: /^文件与资料/ }));
+    setup('/session/one');
+    fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
+    const sidebar = screen.getByRole('complementary', { name: '主导航' });
+    expect(screen.getByRole('navigation', { name: '会话历史' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(within(sidebar).getByRole('link', { name: '资料' }));
     await screen.findByLabelText('文件草稿');
-    await waitFor(() =>
-      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
-    );
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
@@ -387,52 +346,42 @@ describe('unified application shell', () => {
     }
   });
 
-  it('toggles compact conversation history from the bottom bar while preserving its draft', async () => {
+  it('toggles compact navigation while preserving the conversation draft', async () => {
     state.appearance = { style: 'android', compact: true };
     const router = setup('/session/one');
     const input = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '窄屏会话草稿' } });
     const location = router.state.location;
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    const bar = screen.getByRole('navigation', { name: '主导航' });
-    const sessionsTab = within(bar).getByRole('link', { name: '会话' });
-    fireEvent.click(sessionsTab);
-    expect(screen.getByRole('navigation', { name: '会话历史' })).toBeTruthy();
-    fireEvent.click(sessionsTab);
-    await waitFor(() =>
-      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
-    );
+    fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
+    const sidebar = screen.getByRole('complementary', { name: '主导航' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: '收起导航' }));
     expect(router.state.location).toBe(location);
     expect(input.value).toBe('窄屏会话草稿');
+    expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
-  it('restores retained surfaces and drafts when switching groups on phones', async () => {
+  it('restores retained surfaces and drafts through the mobile menu', async () => {
     state.appearance = { style: 'android', compact: true };
     const router = setup('/session/one');
-    const sessionInput = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
-    fireEvent.change(sessionInput, { target: { value: '会话里的草稿' } });
-    const bar = screen.getByRole('navigation', { name: '主导航' });
-    // Open a resource detail route with state-bearing search inside the app.
+    fireEvent.change(await screen.findByLabelText('会话草稿'), {
+      target: { value: '会话里的草稿' }
+    });
     await act(async () => {
       await router.navigate('/files?id=first');
     });
-    const fileInput = (await screen.findByLabelText('文件草稿')) as HTMLInputElement;
-    fireEvent.change(fileInput, { target: { value: '文件里的草稿' } });
-    // Switch to the third group (我的 → 系统设置), then back to 应用 → 文件与资料.
-    fireEvent.click(within(bar).getByRole('button', { name: '个人中心' }));
-    const accountSheet = await screen.findByRole('dialog', { name: '个人中心' });
-    fireEvent.click(within(accountSheet).getByRole('link', { name: /^系统设置/ }));
+    fireEvent.change(await screen.findByLabelText('文件草稿'), {
+      target: { value: '文件里的草稿' }
+    });
+    const open = () => {
+      fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
+      return screen.getByRole('complementary', { name: '主导航' });
+    };
+    fireEvent.click(within(open()).getByRole('link', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
-    fireEvent.click(within(bar).getByRole('button', { name: '全部应用' }));
-    const appsSheet = await screen.findByRole('dialog', { name: '全部应用' });
-    fireEvent.click(within(appsSheet).getByRole('link', { name: /^文件与资料/ }));
-    // The retained document/detail route AND its draft come back — the sheet
-    // selection went through the host's activation authority.
+    fireEvent.click(within(open()).getByRole('link', { name: '资料' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
-    // Back on 会话: the retained session route and draft return, not a bare
-    // home href that would strand the conversation.
-    fireEvent.click(within(bar).getByRole('link', { name: '会话' }));
+    fireEvent.click(within(open()).getByRole('link', { name: '会话' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/session/one'));
     expect((screen.getByLabelText('会话草稿') as HTMLInputElement).value).toBe('会话里的草稿');
   });
@@ -498,6 +447,60 @@ describe('unified application shell', () => {
     expect((input as HTMLInputElement).value).toBe('筛选条件');
   });
 
+  it('keeps the settings menu mounted during lazy category loading, repeat clicks and back navigation', async () => {
+    let finishLoading!: (module: { default: () => React.JSX.Element }) => void;
+    const delayedPage = new Promise<{ default: () => React.JSX.Element }>((resolve) => {
+      finishLoading = resolve;
+    });
+    const loadPage = vi.fn(() => delayedPage);
+    const LazyPage = lazy(loadPage);
+    const routes: RouteObject[] = [
+      {
+        element: (
+          <SettingsCenter>
+            <Outlet />
+          </SettingsCenter>
+        ),
+        children: [
+          { path: '/settings', element: <Editor name="常规" /> },
+          { path: '/memory/personal', element: <LazyPage /> },
+          { path: '/profile', element: <Editor name="账号" /> }
+        ]
+      }
+    ];
+    const router = setup('/settings', routes);
+    const nav = screen.getByRole('navigation', { name: '设置分类' });
+    nav.scrollTop = 140;
+    const search = screen.getByRole('searchbox', { name: '搜索设置' });
+    fireEvent.change(search, { target: { value: '记忆' } });
+    fireEvent.click(within(nav).getByRole('link', { name: '记忆' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/memory/personal'));
+    await waitFor(() => expect(loadPage).toHaveBeenCalledOnce());
+    expect(document.querySelector('.unified-loading')).toBeNull();
+    expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
+    expect(nav.scrollTop).toBe(140);
+    expect((search as HTMLInputElement).value).toBe('记忆');
+    await act(async () => {
+      finishLoading({ default: () => <Editor name="记忆" /> });
+    });
+    const draft = await screen.findByLabelText('记忆草稿');
+    fireEvent.change(draft, { target: { value: '尚未保存的内容' } });
+    fireEvent.click(within(nav).getByRole('link', { name: '记忆' }));
+    expect(await screen.findByLabelText('记忆草稿')).toBe(draft);
+    expect((draft as HTMLInputElement).value).toBe('尚未保存的内容');
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.click(within(nav).getByRole('link', { name: '账号与企业' }));
+    await screen.findByLabelText('账号草稿');
+    expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await screen.findByLabelText('记忆草稿');
+    expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
+    expect(screen.queryByText('正在打开…')).toBeNull();
+    expect(document.querySelectorAll('.settings-layout')).toHaveLength(1);
+  });
+
   it('clears retained application state when the account changes', async () => {
     const router = setup('/files');
     fireEvent.change(await screen.findByLabelText('文件草稿'), {
@@ -523,19 +526,16 @@ describe('unified application shell', () => {
     expect(await screen.findByLabelText('会话地址')).toBeTruthy();
   });
 
-  it('makes the shared sidebar accessible when starting on a compact viewport', async () => {
+  it('pushes the retained application aside and opens settings from compact navigation', async () => {
     state.appearance = { style: 'android', compact: true };
-    setup();
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    const bar = screen.getByRole('navigation', { name: '主导航' });
-    fireEvent.click(within(bar).getByRole('link', { name: '会话' }));
-    const history = await screen.findByRole('navigation', { name: '会话历史' });
-    // The panel stays searchable on phones through the same session search.
-    fireEvent.click(within(history).getByRole('button', { name: '搜索会话' }));
-    expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
-    fireEvent.click(await within(history).findByRole('link', { name: '已有会话' }));
-    await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
+    setup('/files');
+    fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
+    const sidebar = screen.getByRole('complementary', { name: '主导航' });
+    expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(within(sidebar).getByRole('link', { name: '设置' }));
+    await screen.findByLabelText('设置草稿');
+    expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
   it('assigns resources and historical management links to their authoritative applications', () => {

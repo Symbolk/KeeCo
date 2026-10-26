@@ -213,12 +213,12 @@ describe('first-use guide eligibility', () => {
 
   it('opens when no model is available and remembers skip', async () => {
     mount();
-    await screen.findByText('欢迎使用 KeeCo');
+    await screen.findByRole('heading', { name: '连接模型' });
     fireEvent.click(screen.getByRole('button', { name: /先看看工作台/ }));
     expect(localStorage.getItem('test-user')).toBe('dismissed');
     cleanup();
     mount();
-    expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+    expect(screen.queryByRole('heading', { name: '连接模型' })).toBeNull();
   });
   it('does not prompt when a model is already authorized', async () => {
     vi.mocked(selfModelsApi.listExecution).mockResolvedValue({
@@ -226,20 +226,20 @@ describe('first-use guide eligibility', () => {
     } as never);
     const qc = mount();
     await waitFor(() => expect(qc.isFetching()).toBe(0));
-    expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+    expect(screen.queryByRole('heading', { name: '连接模型' })).toBeNull();
   });
   it('does not treat a model-list error as an empty workspace', async () => {
     vi.mocked(selfModelsApi.listExecution).mockRejectedValue(new Error('offline'));
     const qc = mount();
     await waitFor(() => expect(qc.isFetching()).toBe(0));
-    expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+    expect(screen.queryByRole('heading', { name: '连接模型' })).toBeNull();
   });
   it('offers the same optional setup to enterprise members without an available model', async () => {
     vi.mocked(authApi.workContexts).mockResolvedValue({
       contexts: [{ tenantId: 't1', kind: 'organization', state: 'active' }]
     } as never);
     mount();
-    await screen.findByText('欢迎使用 KeeCo');
+    await screen.findByRole('heading', { name: '连接模型' });
     expect(authApi.workContexts).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /先看看工作台/ }));
     expect(localStorage.getItem('test-user')).toBe('dismissed');
@@ -247,7 +247,7 @@ describe('first-use guide eligibility', () => {
   it('reopens explicitly after skipping', async () => {
     localStorage.setItem('test-user', 'dismissed');
     mount(true);
-    await screen.findByText('欢迎使用 KeeCo');
+    await screen.findByRole('heading', { name: '连接模型' });
   });
 });
 
@@ -260,13 +260,13 @@ it('does not reopen first-use setup after an existing model authorization is rev
   cleanup();
   vi.mocked(selfModelsApi.listExecution).mockResolvedValue({ data: [] } as never);
   mount();
-  expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+  expect(screen.queryByRole('heading', { name: '连接模型' })).toBeNull();
 });
 
 it('does not require model onboarding when an installed agent already has native login', async () => {
   nativeAgents.ready = true;
   const qc = mount();
   await waitFor(() => expect(qc.isFetching()).toBe(0));
-  expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+  expect(screen.queryByRole('heading', { name: '连接模型' })).toBeNull();
   await waitFor(() => expect(localStorage.getItem('test-user')).toBe('completed'));
 });

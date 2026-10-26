@@ -75,8 +75,9 @@ function reference(
   return {
     kind: 'agent',
     entityId: id,
-    name: assetLocalization(spec.metadata).name ?? {},
-    summary: assetLocalization(spec.metadata).description ?? {},
+    ...assetLocalization(spec.metadata),
+    name: assetLocalization(spec.metadata).name ?? '',
+    summary: assetLocalization(spec.metadata).description ?? '',
     version,
     digest: creatorDigest({ specDigest: canonicalizeSpec(spec).digest, authoring }),
     authoring

@@ -1,3 +1,6 @@
+import { pgTransaction } from '@keeco/storage';
+import { PgMemoryHandoff } from './handoff-pg.js';
+import type { MemoryAuthorityHandoffPort } from './handoff-sqlite.js';
 import { CallGate } from './admission.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -11,20 +14,12 @@ import {
   type MemoryScopeRef,
   type MemoryDocumentView,
   type SaveMemoryDocument,
-  type MemoryScopeView
+  type MemoryDocumentHistory,
+  type MemoryDocumentHistoryIndex
 } from '@keeco/contracts';
 
-export class CoreMemoryError extends Error {
-  constructor(
-    readonly code: 'memory_denied' | 'memory_conflict' | 'memory_invalid' | 'memory_deleted'
-  ) {
-    super(code);
-  }
-}
-export interface MemoryScopeAccess extends MemoryScopeView {
-  accountId?: string;
-  tenantId?: string;
-}
+import { CoreMemoryError, type MemoryScopeAccess } from './core-memory-contract.js';
+export { CoreMemoryError, type MemoryScopeAccess } from './core-memory-contract.js';
 /** Current identity/resource authority, supplied by the application boundary. */
 export interface MemoryScopeAuthority<Actor> {
   scopes(db: PoolClient, actor: Actor, write: boolean): Promise<MemoryScopeAccess[]>;
@@ -44,7 +39,7 @@ interface Row extends QueryResultRow {
   created_at: Date;
   updated_at: Date;
 }
-const wire = (row: Row): ScopedMemoryRecord => ({
+export const memoryRecordView = (row: Row): ScopedMemoryRecord => ({
   id: row.id,
   scope: { kind: row.scope_kind, id: row.scope_id },
   title: row.title,
@@ -74,7 +69,11 @@ export class CoreMemory<Actor> {
   constructor(
     private readonly pool: Pool,
     private readonly authority: MemoryScopeAuthority<Actor>
-  ) {}
+  ) { this.authorityHandoff = new PgMemoryHandoff(pool,{scopes:(db,actor,write)=>{
+    if (this.gate.closed) throw new Error('core_memory_closed');
+    return authority.scopes(db,actor,write);
+  }}); }
+  readonly authorityHandoff: MemoryAuthorityHandoffPort<Actor>;
 
   private async within<T>(
     actor: Actor,
@@ -84,22 +83,13 @@ export class CoreMemory<Actor> {
     return this.gate.run(
       () => new Error('core_memory_closed'),
       async () => {
-        const db = await this.pool.connect();
-        try {
-          await db.query('BEGIN');
-          const scopes = await this.authority.scopes(db, actor, write);
-          const result = await work(db, scopes);
-          const current = await this.authority.scopes(db, actor, false);
-          if (JSON.stringify(current) !== JSON.stringify(scopes))
-            throw new CoreMemoryError('memory_denied');
-          await db.query('COMMIT');
+        return pgTransaction(this.pool,async db => {
+          const scopes = await this.authority.scopes(db,actor,write);
+          const result = await work(db,scopes);
+          const current = await this.authority.scopes(db,actor,false);
+          if (JSON.stringify(current)!==JSON.stringify(scopes)) throw new CoreMemoryError('memory_denied');
           return result;
-        } catch (error) {
-          await db.query('ROLLBACK').catch(() => undefined);
-          throw error;
-        } finally {
-          db.release();
-        }
+        });
       }
     );
   }
@@ -122,7 +112,7 @@ export class CoreMemory<Actor> {
          AND ($3='' OR strpos(lower(title||E'\n'||coalesce(body,'')),lower($3))>0) ORDER BY created_at,id`,
         [scope.kind, scope.id, query]
       );
-      return rows.rows.map(wire);
+      return rows.rows.map(memoryRecordView);
     });
   }
   async current(actor: Actor, scope: MemoryScopeRef): Promise<ScopedMemoryRecord | null> {
@@ -151,8 +141,8 @@ export class CoreMemory<Actor> {
         const matching = rows.rows.filter(
           (row) => row.scope_kind === scope.kind && row.scope_id === scope.id
         );
-        const records = matching.filter((row) => !row.deleted).map(wire);
-        if (!records.length) return matching[0] ? wire(matching[0]) : null;
+        const records = matching.filter((row) => !row.deleted).map(memoryRecordView);
+        if (!records.length) return matching[0] ? memoryRecordView(matching[0]) : null;
         return {
           ...records[0]!,
           updatedAt: records
@@ -185,6 +175,7 @@ export class CoreMemory<Actor> {
       actor,
       {
         commandId: input.commandId,
+        expectedRevision: input.expectedRevision,
         scope: input.scope,
         body: input.memory.text,
         title: '',
@@ -221,6 +212,47 @@ export class CoreMemory<Actor> {
       }));
     });
   }
+  historyIndex(actor: Actor, scope: MemoryScopeRef, options: { beforeRevision?: number; limit?: number } = {}): Promise<MemoryDocumentHistoryIndex> {
+    const limit = options.limit ?? 20;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 || (options.beforeRevision !== undefined && (!Number.isSafeInteger(options.beforeRevision) || options.beforeRevision < 1))) throw new CoreMemoryError('memory_invalid');
+    return this.within(actor, false, async (db, scopes) => {
+      if (!scopes.some(item => sameScope(item, scope))) throw new CoreMemoryError('memory_denied');
+      const rows = (await db.query<{
+        revision: number; command_id: string | null; enabled: boolean; updated_at: string; erased: boolean;
+      }>(
+        `SELECT v.revision,c.command_id,(v.data->>'enabled')::boolean AS enabled,
+         v.data->>'updatedAt' AS updated_at,
+         COALESCE((v.data->>'erased')::boolean,(v.data->>'deleted')::boolean,false) AS erased
+         FROM memory_versions v JOIN memory_records r ON r.id=v.record_id
+         LEFT JOIN memory_commands c ON c.record_id=v.record_id AND c.revision=v.revision
+         WHERE r.id=(SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2
+           ORDER BY deleted,updated_at DESC,id LIMIT 1)
+         AND ($3::bigint IS NULL OR v.revision<$3::bigint)
+         ORDER BY v.revision DESC LIMIT $4`,
+        [scope.kind, scope.id, options.beforeRevision ?? null, limit + 1]
+      )).rows;
+      const items = rows.slice(0, limit).map(row => ({ revision: row.revision, commandId: row.command_id,
+        enabled: row.enabled, updatedAt: row.updated_at, erased: row.erased }));
+      return { items, nextBeforeRevision: rows.length > limit ? items.at(-1)!.revision : null };
+    });
+  }
+  historyVersion(actor: Actor, scope: MemoryScopeRef, revision: number): Promise<MemoryDocumentHistory | null> {
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new CoreMemoryError('memory_invalid');
+    return this.within(actor, false, async (db, scopes) => {
+      if (!scopes.some(item => sameScope(item, scope))) throw new CoreMemoryError('memory_denied');
+      const row = (await db.query<{ revision: number; data: ScopedMemoryRecord & { erased?: boolean }; command_id: string | null }>(
+        `SELECT v.revision,v.data,c.command_id FROM memory_versions v
+         JOIN memory_records r ON r.id=v.record_id
+         LEFT JOIN memory_commands c ON c.record_id=v.record_id AND c.revision=v.revision
+         WHERE r.id=(SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2
+           ORDER BY deleted,updated_at DESC,id LIMIT 1) AND v.revision=$3::bigint LIMIT 1`,
+        [scope.kind, scope.id, revision]
+      )).rows[0];
+      if (!row) return null;
+      return { revision: row.revision, memory: { text: row.data.body ?? '' }, enabled: row.data.enabled,
+        updatedAt: row.data.updatedAt, commandId: row.command_id, erased: row.data.erased ?? row.data.deleted };
+    });
+  }
   async save(actor: Actor, input: SaveScopedMemory, source?: { sessionId?: string }) {
     const labels = {
       global: '全局记忆',
@@ -255,6 +287,8 @@ export class CoreMemory<Actor> {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         JSON.stringify(['memory', input.scope])
       ]);
+      const owned = await db.query<{id:string}>('SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2',[input.scope.kind,input.scope.id]);
+      for (const row of owned.rows) await this.authorityHandoff.checkWrite(actor,row.id);
       const prior = (
         await db.query<{ digest: string; record_id: string; revision: number }>(
           'SELECT * FROM memory_commands WHERE scope_kind=$1 AND scope_id=$2 AND command_id=$3',
@@ -300,7 +334,7 @@ export class CoreMemory<Actor> {
         throw new CoreMemoryError('memory_conflict');
       if (documents.length > 1 && current && !forgotten) {
         const combined = {
-          ...wire(current),
+          ...memoryRecordView(current),
           body: documents.map((row) => `# ${row.title}\n\n${row.body ?? ''}`).join('\n\n'),
           revision: documents.reduce((sum, row) => sum + row.revision, 0),
           enabled: documents.every((row) => row.enabled),
@@ -361,7 +395,7 @@ export class CoreMemory<Actor> {
       await db.query('INSERT INTO memory_versions(record_id,revision,data) VALUES($1,$2,$3)', [
         id,
         revision,
-        wire(row)
+        memoryRecordView(row)
       ]);
       await db.query(
         'INSERT INTO memory_commands(scope_kind,scope_id,command_id,digest,record_id,revision) VALUES($1,$2,$3,$4,$5,$6)',

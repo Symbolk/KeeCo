@@ -1,0 +1,123 @@
+import type { AgendaEvent } from '@keeco/contracts';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@keeco/components/basic/Controls';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+export const dateKey = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export function eventOnDate(event: AgendaEvent, day: string) {
+  if (event.calendarDates) return event.calendarDates.start <= day && event.calendarDates.end > day;
+  if (!event.startsAt) return false;
+  const start = new Date(`${day}T00:00:00`),
+    end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  const eventStart = Date.parse(event.startsAt),
+    eventEnd = event.endsAt ? Date.parse(event.endsAt) : eventStart + 1;
+  return eventStart < end.getTime() && eventEnd > start.getTime();
+}
+export function weekDates(start: string) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(`${start}T12:00:00`);
+    day.setDate(day.getDate() + index);
+    return day;
+  });
+}
+export function HomeCalendar({
+  events,
+  start,
+  today,
+  selected,
+  onSelect,
+  onStart
+}: {
+  events: AgendaEvent[];
+  start: string;
+  today: string;
+  selected?: string;
+  onSelect: (day?: string) => void;
+  onStart: (day: string) => void;
+}) {
+  useInterfaceLanguage();
+  const days = weekDates(start);
+  const move = (step: number) => {
+    const next = new Date(`${start}T12:00:00`);
+    next.setDate(next.getDate() + step * 7);
+    onStart(dateKey(next));
+  };
+  const label = (day: Date) =>
+    day.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric' });
+  return (
+    <section className="home-week" aria-label={interfaceCopy('日历')}>
+      <header className="home-week-header">
+        <strong>{interfaceCopy(start === today ? '接下来7天' : '7天日程')}</strong>
+        <span className="home-week-range">
+          {label(days[0]!)} — {label(days[6]!)}
+        </span>
+        <div className="home-week-actions">
+          <Button
+            onClick={() => {
+              onStart(today);
+            }}
+          >
+            {interfaceCopy('今天')}
+          </Button>
+          <Button
+            aria-label={interfaceCopy('前7天')}
+            icon={<ChevronLeft size={17} aria-hidden />}
+            onClick={() => move(-1)}
+          />
+          <Button
+            aria-label={interfaceCopy('后7天')}
+            icon={<ChevronRight size={17} aria-hidden />}
+            onClick={() => move(1)}
+          />
+        </div>
+      </header>
+      <div className="home-week-days">
+        {days.map((day, index) => {
+          const key = dateKey(day),
+            count = events.filter((event) => eventOnDate(event, key)).length;
+          return (
+            <button
+              key={key}
+              type="button"
+              className={key === today ? 'is-today' : undefined}
+              aria-pressed={selected === key}
+              aria-current={key === today ? 'date' : undefined}
+              aria-label={`${label(day)}${count ? interfaceCopy('，{{count}} 项日程', { count }) : ''}`}
+              onClick={() => onSelect(selected === key ? undefined : key)}
+              onKeyDown={(event) => {
+                const target =
+                  event.key === 'ArrowRight'
+                    ? index + 1
+                    : event.key === 'ArrowLeft'
+                      ? index - 1
+                      : event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? 6
+                          : -1;
+                if (target >= 0 && target < 7) {
+                  event.preventDefault();
+                  (
+                    event.currentTarget.parentElement?.children[target] as HTMLButtonElement
+                  )?.focus();
+                }
+              }}
+            >
+              <span className="home-week-weekday">
+                {key === today
+                  ? interfaceCopy('今天')
+                  : day.toLocaleDateString(interfaceLocale(), { weekday: 'short' })}
+              </span>
+              <span className="home-week-number">{day.getDate()}</span>
+              <span className="home-week-count">
+                {count ? interfaceCopy('{{count}}项', { count }) : '\u00a0'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

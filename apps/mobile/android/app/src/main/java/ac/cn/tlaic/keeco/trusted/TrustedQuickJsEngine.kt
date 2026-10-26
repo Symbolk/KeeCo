@@ -4,6 +4,7 @@ import androidx.annotation.VisibleForTesting
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
@@ -68,6 +69,12 @@ class TrustedQuickJsEngine private constructor(
 
     /** Pending-value slot read (once) by the fixed dispatch script. */
     private val pendingJson = AtomicReference<String?>(null)
+    private var peerTls: TrustedPeerTls? = null
+    private var sockets: TrustedSocket? = null
+    private var socketSslFactory: javax.net.ssl.SSLSocketFactory? = null
+    @VisibleForTesting
+    fun setSocketFactoryForTest(factory: javax.net.ssl.SSLSocketFactory?) { check(sockets == null); socketSslFactory = factory }
+    private var privateFiles: TrustedFiles? = null
 
     // -- phase 5d: bounded native HTTP + timers over the async event pump ----
 
@@ -266,6 +273,19 @@ class TrustedQuickJsEngine private constructor(
     @Volatile
     private var quarantined = false
 
+    @VisibleForTesting
+    fun memoryForTest(collect: Boolean = false): String {
+        if (collect) quickJs.gc()
+        val usage = quickJs.memoryUsage
+        return "used=${usage.memoryUsedSize},allocated=${usage.mallocSize},limit=${usage.mallocLimit},objects=${usage.objCount},strings=${usage.strSize}"
+    }
+
+    /** Bounded classification only: never stores JS error text, requests or credentials. */
+    @get:VisibleForTesting
+    @Volatile var lastAsyncFailureForTest: String? = null
+        private set
+
+
     @Volatile
     private var closed = false
 
@@ -298,14 +318,15 @@ class TrustedQuickJsEngine private constructor(
 
     // Fixed dispatch expressions: the ONLY sources ever evaluated after
     // adoption, each a compile-time constant — no interpolation, ever.
-    private val callInitialize = "__keecoCall('initialize')"
+    private val callInitialize = "__keecoLifecycle('initialize')"
     private val callInvoke = "__keecoCall('invoke')"
     private val callCancel = "__keecoCall('cancel')"
     private val callState = "__keecoCall('state')"
-    private val callDrain = "__keecoCall('drain')"
-    private val callSuspend = "__keecoCall('suspend')"
-    private val callResume = "__keecoCall('resume')"
-    private val callClose = "__keecoCall('close')"
+    private val callDrain = "__keecoLifecycle('drain')"
+    private val callSuspend = "__keecoLifecycle('suspend')"
+    private val callResume = "__keecoLifecycle('resume')"
+    private val callClose = "__keecoLifecycle('close')"
+    private val lifecycleSettlement = AtomicReference<CompletableDeferred<String?>?>(null)
     // The async event pump (phase 5d): native pushes timer/http events by
     // evaluating this FIXED expression; the dispatch script drains the event
     // queue through __keecoTakeAsyncEvents() and forwards to the bundle's
@@ -316,7 +337,9 @@ class TrustedQuickJsEngine private constructor(
         /** Host ABI this native side speaks (TRUSTED_HOST_ABI mirror). */
         val HOST_ABI = Pair(1, 0)
 
-        private const val MEMORY_LIMIT_BYTES = 64L * 1024 * 1024
+        // Full shared Harness: measured 64 MiB allocator exhaustion during
+        // ordinary multi-tool meeting analysis. Keep a finite 128 MiB cap.
+        private const val MEMORY_LIMIT_BYTES = 128L * 1024 * 1024
         private const val STACK_LIMIT_BYTES = 1L * 1024 * 1024
         private const val EVALUATION_TIMEOUT_MS = 30_000L
 
@@ -428,7 +451,23 @@ class TrustedQuickJsEngine private constructor(
             val engine = TrustedQuickJsEngine(dispatcher, quickJs, rawBinding, secretBox, onSettlement)
             try {
                 engine.installBindings()
-                engine.evaluateFixed(bundleSource, "keeco/trusted-identity.js")
+                // quickjs-kt checks its native async-eval result with instanceof
+                // global Promise. Zone preserves native Promise under its symbol,
+                // but replaces the public constructor for async context tracking.
+                // Recognize both real constructors without altering continuations.
+                val promiseInterop = """
+                    ;(() => {
+                      const native = globalThis.__zone_symbol__Promise;
+                      const tracked = globalThis.Promise;
+                      if (native && tracked !== native) {
+                        const test = Function.prototype[Symbol.hasInstance];
+                        Object.defineProperty(tracked, Symbol.hasInstance, {
+                          value(value) { return test.call(tracked, value) || test.call(native, value); }
+                        });
+                      }
+                    })();
+                """.trimIndent()
+                engine.evaluateFixed(bundleSource + "\n" + promiseInterop, "keeco/trusted-identity.js")
                 engine.evaluateFixed(dispatchSource, "keeco/trusted-dispatch.js")
                 engine.verifyAndAdopt()
                 return engine
@@ -442,6 +481,13 @@ class TrustedQuickJsEngine private constructor(
     // -- adoption -----------------------------------------------------------
 
     private fun installBindings() {
+        quickJs.function("__keecoAsyncFail") { args: Array<Any?> ->
+            if (args.size != 1 || args[0] != "unhandled_rejection") throw IllegalArgumentException("invalid async failure reason")
+            lastAsyncFailureForTest = "unhandled_rejection"
+            abortAsyncLane()
+            null
+        }
+
         quickJs.function("__keecoSettle") { args: Array<Any?> ->
             val callId = args.getOrNull(0) as? String
                 ?: throw IllegalArgumentException("settle requires a callId")
@@ -457,6 +503,10 @@ class TrustedQuickJsEngine private constructor(
             null
         }
         quickJs.function("__keecoTakePending") { _: Array<Any?> -> pendingJson.getAndSet(null) }
+        quickJs.function("__keecoLifecycleSettled") { args: Array<Any?> ->
+            lifecycleSettlement.get()?.complete(args.firstOrNull() as? String)
+            null
+        }
         quickJs.function("__keecoRandomBytes") { args: Array<Any?> ->
             // STRICT count: a non-number, non-integer, or out-of-range count
             // is refused — never coerced to 0 (zero-entropy disaster).
@@ -549,6 +599,21 @@ class TrustedQuickJsEngine private constructor(
         }
         // Bounded native HTTP (phase 5d). JSON-in/JSON-out like sqlite: the
         // result envelope is {"jobId": n} / {"id": n} or {"__error__": code}.
+        quickJs.function("__keecoFiles") { args: Array<Any?> ->
+            val files = privateFiles ?: TrustedFiles(rawBinding.path).also { privateFiles = it }
+            files.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
+        }
+        quickJs.function("__keecoSocket") { args: Array<Any?> ->
+            val socket = sockets ?: TrustedSocket(socketSslFactory).also { sockets = it }
+            socket.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
+        }
+        quickJs.function("__keecoPeer") { args: Array<Any?> ->
+            val operation = args.getOrNull(0) as? String ?: ""
+            val facility = peerTls ?: TrustedPeerTls().also { peerTls = it }
+            val response = facility.call(operation, args.getOrNull(1) as? String ?: "{}")
+            if (operation == "close") peerTls = null
+            response
+        }
         quickJs.function("__keecoHttpOpen") { args: Array<Any?> ->
             TrustedWire.write(
                 engineHttpOpen(
@@ -600,17 +665,17 @@ class TrustedQuickJsEngine private constructor(
             when (op) {
                 "path" -> TrustedWire.write(mapOf("value" to rawBinding.path))
                 "execute" -> {
-                    val params = (TrustedWire.parse(paramsJson ?: "[]") as? List<Any?>)
+                    val params = (TrustedWire.parseFacility(paramsJson ?: "[]", 8 * 1024 * 1024) as? List<Any?>)
                         ?: throw KeecoSqliteBinding.BindingFailure(
                             "sqlite_param_invalid", "parameters must be an array"
                         )
                     val outcome = rawBinding.execute(sql ?: "", unwrapParams(params))
-                    TrustedWire.write(
+                    TrustedWire.writeFacility(
                         mapOf(
                             "read" to outcome.read,
                             "rows" to outcome.rows.map { row -> row.mapValues { wireValue(it.value) } },
                             "changes" to outcome.changes
-                        )
+                        ), 16 * 1024 * 1024
                     )
                 }
                 "script" -> {
@@ -625,6 +690,8 @@ class TrustedQuickJsEngine private constructor(
                     "sqlite_param_invalid", "unknown sqlite operation"
                 )
             }
+        } catch (_: TrustedWire.WireException) {
+            TrustedWire.write(mapOf("__error__" to "sqlite_result_limit"))
         } catch (e: KeecoSqliteBinding.BindingFailure) {
             TrustedWire.write(mapOf("__error__" to e.code))
         } catch (e: SqlScript.SqlScriptException) {
@@ -1277,7 +1344,19 @@ class TrustedQuickJsEngine private constructor(
                     kotlinx.coroutines.runBlocking {
                         quickJs.evaluate<Any?>(callPumpAsync, "keeco/dispatch")
                     }
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    val message = error.message.orEmpty()
+                    lastAsyncFailureForTest = when {
+                        message.contains("out of memory", ignoreCase = true) -> "memory_limit"
+                        message.contains("stack overflow", ignoreCase = true) -> "stack_limit"
+                        error.javaClass.simpleName.contains("Interrupted") -> "evaluation_interrupted"
+                        message.contains("Require the async eval flag") -> "promise_brand"
+                        message.startsWith("ReferenceError") -> "javascript_reference_error:" +
+                            (Regex("ReferenceError: [\"']?([A-Za-z_$][A-Za-z0-9_$]{0,80})[\"']? is not defined").find(message)?.groupValues?.get(1) ?: "unclassified")
+                        message.startsWith("TypeError") -> "javascript_type_error"
+                        message.startsWith("InternalError") -> "javascript_internal_error"
+                        else -> "async_evaluation_" + error.javaClass.simpleName
+                    }
                     // The realm could not consume this batch: delivery FAILED.
                     // Never fabricate completion and never let sockets, timers
                     // and waiters linger on an unrelated future event — fail
@@ -1409,7 +1488,12 @@ class TrustedQuickJsEngine private constructor(
         try {
             return kotlinx.coroutines.runBlocking {
                 withTimeout(LIFECYCLE_DEADLINE_MS) {
+                    val settlement = CompletableDeferred<String?>()
+                    check(lifecycleSettlement.compareAndSet(null, settlement))
                     quickJs.evaluate<Any?>(source, "keeco/dispatch")
+                    val failure = settlement.await()
+                    if (failure != null) throw EngineFailure("trusted_lifecycle_failed", failure)
+                    null
                 }
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
@@ -1421,6 +1505,8 @@ class TrustedQuickJsEngine private constructor(
                 "trusted_lifecycle_deadline",
                 "lifecycle deadline elapsed; outcome unknown — realm quarantined"
             )
+        } finally {
+            lifecycleSettlement.set(null)
         }
     }
 
@@ -1608,6 +1694,9 @@ class TrustedQuickJsEngine private constructor(
      * close/shutdown double call.
      */
     private fun cancelAsyncFacilities(): Boolean {
+        peerTls?.close(); peerTls = null
+        sockets?.close(); sockets = null
+        privateFiles?.close(); privateFiles = null
         // A fresh close attempt starts with a clean failure slate: a failed
         // disconnect re-arms its per-job CAS, so this attempt genuinely
         // retries it rather than inheriting the previous attempt's verdict.

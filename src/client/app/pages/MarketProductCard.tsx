@@ -1,3 +1,5 @@
+import { localizedAssetTags } from '@keeco/contracts';
+import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { BookOpen, Plug, type LucideIcon } from 'lucide-react';
 import { formatFullDateTime } from '@keeco/shared/domain';
@@ -65,12 +67,13 @@ export function MarketProductCard({
       selected={selected}
       item={{
         title: product.name,
+        identifier: product.key,
         enterpriseProvided: product.enterpriseProvided,
         description: product.description,
         icon: <Icon size={22} strokeWidth={1.75} />,
         source:
           openSkillSource ?? (kind === 'skill' ? interfaceCopy('技能') : interfaceCopy('插件')),
-        tags: product.operations ?? [],
+        tags: localizedAssetTags(product, i18n.language).map((tag) => tag.label),
         status: status.label,
         meta: versionLabel
       }}

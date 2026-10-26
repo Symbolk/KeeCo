@@ -243,8 +243,9 @@ export interface WorkflowInterface {
 }
 
 export interface ConversationSpec {
-  greeting?: import('@keeco/contracts').AssetText;
-  suggestedQuestions?: import('@keeco/contracts').AssetText[];
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
+  greeting?: string;
+  suggestedQuestions?: string[];
   followUp?: FollowUpSpec;
 }
 
@@ -339,7 +340,7 @@ export interface ExecutionRequirements {
   maxNodeRuns: number;
   networkPolicy: 'denied' | 'declared';
   sandbox?: boolean;
-  /** Immutable workload placement selected by OCI Studio. */
+  /** Legacy workload placement; unsupported targets are rejected at admission. */
   deploymentTarget?: 'docker' | 'kubernetes';
   /** Immutable isolation runtime selected independently from workload placement. */
   sandboxProvider?: 'docker' | 'opensandbox';
@@ -350,6 +351,7 @@ export interface ExperienceSpec {
 }
 
 export interface ExperienceSurface {
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   id: string;
   kind: ExperienceSurfaceKind;
   title: import('@keeco/contracts').AssetText;
@@ -406,6 +408,7 @@ export interface WorkflowLimits {
 interface NodeSpecBase {
   id: string;
   /** User-facing business step name. The stable node id remains the execution identity. */
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   displayName?: import('@keeco/contracts').AssetText;
   kindVersion: typeof NODE_KIND_VERSION;
   inputs: InputBinding[];
@@ -945,13 +948,16 @@ export interface NamedSchema {
 }
 
 export interface ValueSchema {
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   presentation?: {
-    label?: import('@keeco/contracts').LocalizedText;
-    help?: import('@keeco/contracts').LocalizedText;
-    placeholder?: import('@keeco/contracts').LocalizedText;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
+    label?: import('@keeco/contracts').AssetText;
+    help?: import('@keeco/contracts').AssetText;
+    placeholder?: import('@keeco/contracts').AssetText;
     options?: {
       value: string | number | boolean | null;
-      label: import('@keeco/contracts').LocalizedText;
+      label: import('@keeco/contracts').AssetText;
+      i18n?: import('@keeco/contracts').AssetI18n | undefined;
     }[];
   };
   type: SchemaType;

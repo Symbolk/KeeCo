@@ -29,6 +29,10 @@ export const systemCalendarEvent = z
     externalId: reference,
     title: z.string().min(1).max(500),
     text: z.string().max(4000),
+    meetingCode: z
+      .string()
+      .regex(/^\d{9,12}$/)
+      .optional(),
     startsAt: instant,
     endsAt: instant,
     revisionAt: instant,

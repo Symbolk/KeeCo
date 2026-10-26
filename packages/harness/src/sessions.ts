@@ -334,7 +334,8 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
         reason.kind !== 'interrupted' &&
         reason.kind !== 'forked' &&
         reason.kind !== 'blocked' &&
-        reason.kind !== 'waiting-decision'
+        reason.kind !== 'waiting-decision' &&
+        !(reason.kind === 'aborted' && reason.reason?.kind === 'disposed')
       ) {
         for (const id of claims.get(event.data.turn) ?? []) {
           completed.set(id, event.seq);

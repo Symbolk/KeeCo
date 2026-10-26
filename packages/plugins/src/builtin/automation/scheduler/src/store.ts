@@ -201,7 +201,8 @@ export class PgAutomationStore {
       const now = this.now();
       const next = definition.enabled ? nextOccurrence(definition.schedule, now) : null;
       // Exhausted one-shots are valid definitions, but no longer enabled.
-      definition.enabled = definition.enabled && next !== null;
+      definition.enabled =
+        definition.enabled && (next !== null || definition.schedule.kind === 'change');
       const definitionHash = definitionDigest(actor, definition);
       const task = taskId ?? id('auto');
       const result = current
@@ -350,6 +351,66 @@ export class PgAutomationStore {
         );
       }
       return due.rowCount ?? 0;
+    });
+  }
+  async watched(limit = 200, afterId = ''): Promise<AutomationTask[]> {
+    return (
+      await this.pool.query<TaskRow>(
+        `SELECT * FROM automation_tasks WHERE keeco_owns_execution(execution_scope) AND enabled AND deleted_at IS NULL AND definition->'schedule'->>'kind'='change' AND id>$2 ORDER BY id LIMIT $1`,
+        [boundedLimit(limit), afterId]
+      )
+    ).rows.map(taskOf);
+  }
+  async observeChange(observed: AutomationTask, cursor: string): Promise<boolean> {
+    return this.transaction(async (client) => {
+      const row = (
+        await client.query<TaskRow>(
+          'SELECT * FROM automation_tasks WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND deleted_at IS NULL AND keeco_owns_execution(execution_scope) FOR UPDATE',
+          [observed.id, observed.tenantId, observed.ownerUserId]
+        )
+      ).rows[0];
+      if (!row || !row.enabled || row.version !== observed.version) return false;
+      const task = taskOf(row);
+      if (task.schedule.kind !== 'change') return false;
+      const prior = (
+        await client.query('SELECT * FROM automation_change_cursors WHERE task_id=$1', [task.id])
+      ).rows[0];
+      const sourceDigest = digest({
+        source: task.schedule.source,
+        resource: task.schedule.resource
+      });
+      const before =
+        prior?.definition_digest === sourceDigest
+          ? String(prior.cursor)
+          : task.schedule.initialCursor;
+      if (before === cursor) return false;
+      if (
+        (
+          await client.query(
+            "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status IN ('pending','running') LIMIT 1",
+            [task.id]
+          )
+        ).rows.length
+      )
+        return false;
+      const now = this.now();
+      await client.query(
+        'INSERT INTO automation_change_cursors VALUES($1,$2,$3) ON CONFLICT(task_id) DO UPDATE SET definition_digest=excluded.definition_digest,cursor=excluded.cursor',
+        [task.id, sourceDigest, cursor]
+      );
+      if (before !== undefined)
+        await client.query(
+          `INSERT INTO automation_runs(id,tenant_id,owner_user_id,task_id,status,scheduled_at,input,available_at,created_at,reason) VALUES($1,$2,$3,$4,'pending',$5,$6,$5,$5,'source_changed')`,
+          [
+            newEntityId(),
+            task.tenantId,
+            task.ownerUserId,
+            task.id,
+            now,
+            JSON.stringify(definitionOf(task))
+          ]
+        );
+      return before !== undefined;
     });
   }
 

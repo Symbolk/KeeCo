@@ -1,8 +1,10 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { assetLocalization, localizedText } from '@keeco/contracts';
+import { assetLocalization } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import {
+  Alert,
   App,
   Button,
   ColorPicker,
@@ -19,7 +21,8 @@ import {
 } from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { Copy, Plus, Search, Trash2 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '@keeco/components';
 import {
@@ -69,7 +72,7 @@ const tagTypeOptions = [
 ];
 
 const defaultTagColor = '#7c3aed';
-const systemPrimaryColor = 'var(--admin-color-primary, #7c3aed)';
+const systemPrimaryColor = 'var(--admin-color-primary, #3264d6)';
 
 const tagThemeHex: Record<string, string> = {
   system: defaultTagColor,
@@ -90,9 +93,24 @@ export default function TagsPage() {
 
   const queryFormRef = useRef<ProFormInstance<TagQueryForm> | undefined>(undefined);
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
-  const [filters, setFilters] = useState<TagQueryForm>(DEFAULT_TAG_FILTERS);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filters: TagQueryForm = {
+    keyword: tableState.search ?? '',
+    type: tagTypeOptions.some((option) => option.value === searchParams.get('type'))
+      ? (searchParams.get('type') as GlobalTagType)
+      : 'all',
+    status:
+      searchParams.get('status') === 'active' || searchParams.get('status') === 'disabled'
+        ? (searchParams.get('status') as GlobalTagStatus)
+        : 'all'
+  };
+  useEffect(() => {
+    queryFormRef.current?.setFieldsValue(filters);
+  }, [filters.keyword, filters.type, filters.status]);
   const [form] = Form.useForm<TagFormValues>();
   const [modalOpen, setModalOpen] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const submitting = useRef(false);
   const [editing, setEditing] = useState<GlobalTagView | null>(null);
   const [templateTag, setTemplateTag] = useState<GlobalTagView | null>(null);
   const watchedColorHex = Form.useWatch('colorHex', form) || '';
@@ -121,25 +139,32 @@ export default function TagsPage() {
   const total = tagsQuery.data?.pagination?.total ?? rows.length;
 
   const handleTagQuery = (values: TagQueryForm) => {
-    setTableState({ page: 1 });
-    setFilters({
-      keyword: values.keyword?.trim() ?? '',
-      type: values.type ?? 'all',
-      status: values.status ?? 'all'
-    });
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries({
+      q: values.keyword?.trim(),
+      type: values.type,
+      status: values.status
+    })) {
+      if (value && value !== 'all') next.set(key, value);
+      else next.delete(key);
+    }
+    next.delete('page');
+    setSearchParams(next, { replace: true });
   };
 
   const resetTagQuery = () => {
     queryFormRef.current?.setFieldsValue(DEFAULT_TAG_FILTERS);
-    setTableState({ page: 1, search: undefined, sort: undefined, order: undefined });
-    setFilters(DEFAULT_TAG_FILTERS);
+    const next = new URLSearchParams(searchParams);
+    for (const key of ['q', 'type', 'status', 'page', 'sort', 'order']) next.delete(key);
+    setSearchParams(next, { replace: true });
   };
 
   function openCreate() {
     setEditing(null);
     setTemplateTag(null);
     form.setFieldsValue({
-      label: {},
+      label: '',
+      i18n: { defaultLocale: 'zh-CN', translations: {} },
       type: 'custom',
       status: 'active',
       colorTheme: 'system',
@@ -147,9 +172,10 @@ export default function TagsPage() {
       sortOrder: 100,
       badge: '',
       badgeEnabled: false,
-      description: {},
+      description: '',
       statusEnabled: true
     });
+    setSaveError('');
     setModalOpen(true);
   }
 
@@ -158,13 +184,15 @@ export default function TagsPage() {
     setTemplateTag(null);
     form.setFieldsValue({
       ...record,
-      label: assetLocalization(record).label ?? {},
-      description: assetLocalization(record).description ?? {},
+      i18n: assetLocalization(record).i18n,
+      label: assetLocalization(record).label ?? '',
+      description: assetLocalization(record).description ?? '',
       colorTheme: record.colorHex ? 'custom' : record.colorTheme || 'system',
       colorHex: record.colorHex || '',
       badgeEnabled: Boolean(record.badge),
       statusEnabled: record.status === 'active'
     });
+    setSaveError('');
     setModalOpen(true);
   }
 
@@ -172,12 +200,10 @@ export default function TagsPage() {
     setEditing(null);
     setTemplateTag(record);
     form.setFieldsValue({
-      label: {
-        zh: nextSimilarLabel(
-          record.label,
-          rows.map((tag) => tag.label)
-        )
-      },
+      label: nextSimilarLabel(
+        record.label,
+        rows.map((tag) => tag.label)
+      ),
       type: record.type || 'custom',
       status: record.status || 'active',
       colorTheme: record.colorHex ? 'custom' : record.colorTheme || 'system',
@@ -185,40 +211,55 @@ export default function TagsPage() {
       sortOrder: record.sortOrder || 100,
       badge: record.badge || '',
       badgeEnabled: Boolean(record.badge),
-      description: assetLocalization(record).description ?? {},
+      description: assetLocalization(record).description ?? '',
       statusEnabled: record.status !== 'disabled'
     });
+    setSaveError('');
     setModalOpen(true);
   }
 
   async function submitTag() {
-    const values = await form.validateFields();
-    const visualSource = editing ?? templateTag;
-    const colorHex = String(values.colorHex ?? '').trim();
-    const payload: CreateGlobalTagRequest = {
-      label: values.label,
-      iconKey: visualSource?.iconKey ?? '',
-      avatarUrl: visualSource?.avatarUrl ?? '',
-      badge: values.badgeEnabled ? values.badge?.trim() || '' : '',
-      colorTheme: colorHex ? 'custom' : values.colorTheme || 'system',
-      colorHex: colorHex,
-      type: values.type || 'custom',
-      description: values.description ?? {},
-      status: values.statusEnabled === false ? 'disabled' : 'active',
-      sortOrder: visualSource?.sortOrder ?? values.sortOrder ?? 100
-    };
-    if (editing) {
-      await updateTag.mutateAsync({ id: editing.id, body: payload });
-      message.success('标签已更新');
-    } else {
-      await createTag.mutateAsync(payload);
-      message.success('标签已创建');
+    if (submitting.current) return;
+    submitting.current = true;
+    setSaveError('');
+    try {
+      await form.validateFields();
+      const values = form.getFieldsValue(true);
+      const visualSource = editing ?? templateTag;
+      const colorHex = String(values.colorHex ?? '').trim();
+      const payload: CreateGlobalTagRequest = {
+        label: values.label,
+        i18n: values.i18n,
+        iconKey: visualSource?.iconKey ?? '',
+        avatarUrl: visualSource?.avatarUrl ?? '',
+        badge: values.badgeEnabled ? values.badge?.trim() || '' : '',
+        colorTheme: colorHex ? 'custom' : values.colorTheme || 'system',
+        colorHex: colorHex,
+        type: values.type || 'custom',
+        description: values.description ?? '',
+        status: values.statusEnabled === false ? 'disabled' : 'active',
+        sortOrder: visualSource?.sortOrder ?? values.sortOrder ?? 100
+      };
+      if (editing) {
+        await updateTag.mutateAsync({ id: editing.id, body: payload });
+        message.success('标签已更新');
+      } else {
+        await createTag.mutateAsync(payload);
+        message.success('标签已创建');
+      }
+      setModalOpen(false);
+      setEditing(null);
+      setTemplateTag(null);
+      form.resetFields();
+      void tagsQuery.refetch();
+    } catch (error) {
+      // Validation already marks the corresponding fields.
+      if (!(error && typeof error === 'object' && 'errorFields' in error)) {
+        setSaveError(error instanceof Error ? error.message : '保存失败，请重试');
+      }
+    } finally {
+      submitting.current = false;
     }
-    setModalOpen(false);
-    setEditing(null);
-    setTemplateTag(null);
-    form.resetFields();
-    void tagsQuery.refetch();
   }
 
   const columns: ProColumns<GlobalTagView>[] = [
@@ -390,7 +431,12 @@ export default function TagsPage() {
   const visualSource = editing ?? templateTag;
   const previewTag: GlobalTagView = {
     id: editing?.id ?? 'preview',
-    label: localizedText(watchedLabel, i18n.language) || '标签文本',
+    label:
+      localizedAssetField(
+        { label: watchedLabel, i18n: Form.useWatch('i18n', form) },
+        'label',
+        i18n.language
+      ) || '标签文本',
     iconKey: visualSource?.iconKey ?? '',
     avatarUrl: visualSource?.avatarUrl ?? '',
     badge: badgeEnabled ? watchedBadge.trim() : '',
@@ -426,7 +472,7 @@ export default function TagsPage() {
             : null
         }
         formRef={queryFormRef}
-        form={{ initialValues: DEFAULT_TAG_FILTERS }}
+        form={{ initialValues: filters }}
         onSubmit={handleTagQuery}
         onReset={resetTagQuery}
         options={{
@@ -481,6 +527,7 @@ export default function TagsPage() {
         title={editing ? '编辑标签' : templateTag ? '复制标签' : '新增标签'}
         open={modalOpen}
         onCancel={() => {
+          if (submitting.current) return;
           setModalOpen(false);
           setEditing(null);
           setTemplateTag(null);
@@ -492,7 +539,13 @@ export default function TagsPage() {
         cancelText="取消"
         overlaySize="standard"
       >
-        <Form form={form} layout="vertical" className="tag-editor-form">
+        {saveError && <Alert type="error" showIcon title="标签保存失败" description={saveError} />}
+        <Form
+          form={form}
+          layout="vertical"
+          className="tag-editor-form"
+          disabled={createTag.isPending || updateTag.isPending}
+        >
           <div className="tag-editor-primary">
             <Form.Item className="tag-editor-label-field" label="标签文本" required>
               <div className="tag-editor-composer">
@@ -540,7 +593,7 @@ export default function TagsPage() {
                   noStyle
                   rules={[{ required: true, message: '请输入标签文本' }]}
                 >
-                  <LocalizedTextInput label="标签文本" maxLength={200} />
+                  <LocalizedTextInput field="label" label="标签文本" maxLength={200} />
                 </Form.Item>
                 <div className="tag-editor-composer-preview">
                   <GlobalTag tag={previewTag} size="small" />
@@ -566,7 +619,7 @@ export default function TagsPage() {
             </div>
 
             <Form.Item label="描述" name="description">
-              <LocalizedTextInput label="描述" multiline />
+              <LocalizedTextInput field="description" label="描述" multiline />
             </Form.Item>
 
             <Form.Item label="启用状态" name="statusEnabled" valuePropName="checked">

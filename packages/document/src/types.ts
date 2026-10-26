@@ -266,7 +266,7 @@ export interface DocumentRevisionMetadata {
 }
 
 /** Legacy domain.Attachment: bytes on the attachment data plane. */
-export interface DocumentAttachment {
+export interface DocumentAttachmentBytes<TBytes extends Uint8Array = Uint8Array> {
   readonly id: string;
   /** Canonical immutable byte-store id; the public attachment id may be an alias. */
   readonly artifactId?: string;
@@ -274,7 +274,14 @@ export interface DocumentAttachment {
   readonly importKey?: string;
   readonly name: string;
   readonly mediaType: string;
-  readonly content: Buffer;
+  readonly content: TBytes;
+}
+
+export type DocumentAttachment = DocumentAttachmentBytes<Buffer>;
+
+export interface DocumentAttachmentsPort<TBytes extends Uint8Array = Uint8Array> {
+  read(actor: DocumentActor, id: string): Promise<DocumentAttachmentBytes<TBytes>>;
+  publish(actor: DocumentActor, attachment: DocumentAttachmentBytes<TBytes>): Promise<DocumentAttachmentBytes<TBytes>>;
 }
 
 /**

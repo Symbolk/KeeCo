@@ -1,5 +1,96 @@
 /** Maintained alongside the bundled Chinese catalog; keys are stable package aliases. */
 export const bundledPluginEnglish: Readonly<Record<string, readonly [string, string]>> = {
+  'benchmark-registry': [
+    'Benchmark catalog',
+    'Register evaluation benchmarks and their versions for skill evaluation.'
+  ],
+  evaluation: [
+    'Skill evaluation',
+    'Run skill evaluation plans and record trial results, progress and evidence.'
+  ],
+  'bench-skillsbench': [
+    'SkillsBench evaluation',
+    'Use SkillsBench tasks for skill development and independent validation.'
+  ],
+  genui: [
+    'Interactive cards',
+    'Show forms, choices and data cards in conversations using registered protocols, and handle user responses.'
+  ],
+  h2h: [
+    'Personal companion',
+    'Maintain personal companion conversations and their relationship context.'
+  ],
+  'intent-router': [
+    'Conversation navigation',
+    'Suggest projects and conversations based on user intent, leaving the destination choice to the user.'
+  ],
+  knowledge: ['Knowledge base', 'Import, index and search authorized knowledge base material.'],
+  directory: ['Directory', 'Look up authorized member, department and organization information.'],
+  browser: [
+    'Browser control',
+    'Read pages and perform authorized actions through a connected browser.'
+  ],
+  computer: [
+    'Computer control',
+    'View the screen and perform authorized keyboard and mouse actions through the trusted host.'
+  ],
+  speech: [
+    'Speech transcription',
+    'Transcribe audio using configured speech services and manage transcription connections.'
+  ],
+  'meeting-agenda': [
+    'Meeting agenda',
+    'Sync meetings from connected calendars and manage reminders and linked conversations.'
+  ],
+  connections: [
+    'Connection management',
+    'Manage external service connections, account grants and credential updates, and invoke authorized operations.'
+  ],
+  'connector-devices': [
+    'Device connections',
+    'List paired devices and their connection status in the connection catalog.'
+  ],
+  'host-network': [
+    'Host network',
+    'Read local network addresses for device discovery and connections.'
+  ],
+  'device-discovery': [
+    'LAN device discovery',
+    'Discover KeeCo devices on the local network for the user to select and pair.'
+  ],
+  'peer-connections': [
+    'Device pairing',
+    'Manage device pairing, encrypted connections and resource access grants.'
+  ],
+  'connector-http-request': [
+    'HTTP requests',
+    'Send GET or POST requests to authorized HTTPS services and return their responses.'
+  ],
+  'connector-github': [
+    'GitHub connection',
+    'Connect a GitHub account to read repositories and branches and perform supported repository operations within granted scopes.'
+  ],
+  'connector-gitee': [
+    'Gitee connection',
+    'Connect a Gitee account to read repositories and branches and perform supported repository operations within granted scopes.'
+  ],
+  'personal-local-storage': [
+    'Local data storage',
+    'Store application data in the local SQLite database.'
+  ],
+  'personal-local-sessions': [
+    'Local conversation storage',
+    'Store local projects, conversations, messages and resource links.'
+  ],
+  'personal-local-model-catalog': [
+    'Local model catalog',
+    'Store local model settings, catalog entries and published versions.'
+  ],
+  'personal-local-runs': [
+    'Local task execution',
+    'Record local tasks, tool calls and execution state to support recovery after interruption.'
+  ],
+  whiteboard: ['Whiteboard', 'Create and edit whiteboards with shapes, connectors and text.'],
   meeting: [
     'Meetings',
     'Record, transcribe and organize meetings in shared conversations, with bundled review and analysis skills.'
@@ -41,23 +132,26 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Improve skill instructions using development cases and independent validation.'
   ],
   foundation: [
-    'Cordis foundation',
-    'Observe activation and disposal of the Cordis foundation scope.'
+    'Plugin lifecycle',
+    'Record plugin loading and disposal events for runtime diagnostics.'
   ],
-  skills: ['Skill runtime', 'Compose skill publication, reading and authorization services.'],
+  skills: ['Skill runtime', 'Manage skill publication, content access and usage grants.'],
   'workflow-runs': [
     'Workflow runtime',
-    'Execute workflow graphs using the durable execution ledger.'
+    'Execute workflow steps, persist runtime state and handle waiting and recovery.'
   ],
   monitor: ['Runtime monitoring', 'Record bounded diagnostics and expose runtime status.'],
   'agent-context': ['Agent context', 'Provide conversation, memory and task context to agents.'],
-  identity: ['Account identity', 'Maintain account and session identities.'],
+  identity: ['Account identity', 'Manage accounts, sign-in methods and login sessions.'],
   'team-spaces': ['Team membership', 'Manage team membership and resource scopes.'],
-  document: ['Document', 'Store document versions, proposals and verifiable change receipts.'],
-  office: ['Office', 'Create, inspect and modify Office files within Document.'],
+  document: [
+    'Document management',
+    'Store document versions, change proposals and operation receipts.'
+  ],
+  office: ['Office documents', 'Create, inspect and modify Word, Excel and PowerPoint files.'],
   credentials: [
     'Credentials',
-    'Seal credentials by plugin and installation. Configuration views expose only configured status.'
+    'Encrypt credentials for plugins and service connections and provide authorized access.'
   ],
   'channel-registry': ['Channel registry', 'Register, replace and revoke channel adapters.'],
   'feishu-channel': ['Feishu channel', 'Receive and send authorized Feishu messages.'],
@@ -76,8 +170,11 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Resolve resource and plugin bindings for execution.'
   ],
   'agent-driver': ['Agent driver', 'Provide trusted model invocation and execution drivers.'],
-  'agent-loop': ['Agent loop', 'Drive durable runs, calls and failure recovery.'],
-  memory: ['KeeCoMem', 'Store conversation memories for retrieval by authorized agents.'],
+  'agent-loop': [
+    'Agent execution',
+    'Advance agent tasks, record call results and handle failure recovery.'
+  ],
+  memory: ['Memory', 'Store conversation memories for retrieval by authorized agents.'],
   automation: ['Scheduled tasks', 'Schedule tasks and recover execution from the durable ledger.'],
   tags: ['Tag service', 'Maintain tags used by capability and model catalogs.'],
   websearch: [
@@ -87,4 +184,65 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
   conversion: ['Skill conversion', 'Turn task experience into skill candidates for review.'],
   'governed-keys': ['Managed gateway keys', 'Manage model gateway keys for service accounts.'],
   a2a: ['A2A protocol', 'Provide authorized A2A access to published agents.']
+};
+
+export const bundledPluginTagEnglish: Readonly<Record<string, string>> = {
+  会议: 'Meetings',
+  技能: 'Skills',
+  代码: 'Code',
+  评测: 'Evaluation',
+  目录: 'Catalog',
+  交互: 'Interaction',
+  会话: 'Conversations',
+  陪伴: 'Companionship',
+  导航: 'Navigation',
+  创建: 'Creation',
+  运行: 'Runtime',
+  优化: 'Optimization',
+  自动化: 'Automation',
+  执行: 'Execution',
+  智能体: 'Agents',
+  诊断: 'Diagnostics',
+  授权: 'Authorization',
+  工作流: 'Workflows',
+  上下文: 'Context',
+  账号: 'Accounts',
+  身份: 'Identity',
+  团队: 'Teams',
+  文档: 'Documents',
+  编辑: 'Editing',
+  办公: 'Office',
+  白板: 'Whiteboard',
+  绘图: 'Drawing',
+  知识: 'Knowledge',
+  检索: 'Search',
+  通讯录: 'Directory',
+  协作: 'Collaboration',
+  浏览器: 'Browser',
+  工具: 'Tools',
+  桌面: 'Desktop',
+  语音: 'Speech',
+  转写: 'Transcription',
+  日程: 'Agenda',
+  连接: 'Connections',
+  设备: 'Devices',
+  网络: 'Network',
+  发现: 'Discovery',
+  数据: 'Data',
+  存储: 'Storage',
+  模型: 'Models',
+  任务: 'Tasks',
+  凭据: 'Credentials',
+  渠道: 'Channels',
+  飞书: 'Feishu',
+  企业微信: 'WeCom',
+  微信: 'WeChat',
+  钉钉: 'DingTalk',
+  Telegram: 'Telegram',
+  预算: 'Budgets',
+  用量: 'Usage',
+  记忆: 'Memory',
+  定时: 'Scheduling',
+  标签: 'Tags',
+  协议: 'Protocols'
 };

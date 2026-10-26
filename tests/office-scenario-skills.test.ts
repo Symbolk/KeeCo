@@ -117,7 +117,7 @@ describe('office scenario skills', () => {
     expect(pins[0]!.revisionId).not.toBe(stale.latestRevisionId);
     const upgraded = await service.getSkill(tenant, { id: stale.id });
     // The profile follows the shipped definition; the old revision stays intact.
-    expect(upgraded.name).toEqual({ zh: '任务理解与材料整理' });
+    expect(upgraded.name).toBe('任务分析');
     expect(upgraded.latestRevisionNumber).toBe(2);
     const instruction = await service.readInstruction(tenant, pins[0]!.revisionId);
     expect(instruction.text).toContain('任务画像');
@@ -228,4 +228,46 @@ describe('office scenario skills', () => {
       await app.close();
     }
   });
+});
+
+it('refreshes existing builtin display metadata without installing other skills or changing old pins', async () => {
+  const { refreshOfficeSkillCatalog } = await import('../apps/api/src/office-scenario-skills.js');
+  const { localizedAssetTags, localizedAsset } = await import('@keeco/contracts');
+  const service = new SkillService(new InMemorySkillStore());
+  const old = await service.createFromInstruction({
+    tenantId: tenant,
+    actor: 'system:office-scenarios',
+    key: 'builtin.office.v1.task-understanding',
+    name: '旧名称',
+    description: '旧描述',
+    instruction: '保留旧版本指令。'
+  });
+  const user = await service.createFromInstruction({
+    tenantId: tenant,
+    actor: 'user',
+    key: 'library.copywriting',
+    name: '我的写作技能',
+    instruction: '用户指令。'
+  });
+  await refreshOfficeSkillCatalog(service, tenant, await service.listSkills(tenant));
+  const skills = await service.listSkills(tenant);
+  expect(skills).toHaveLength(2);
+  const current = skills.find((skill) => skill.id === old.id)!;
+  expect(current.key).toBe(old.key);
+  expect(localizedAsset(current, 'en-US').name).toBe('Task analysis');
+  expect(localizedAssetTags(current, 'zh-CN').map((tag) => tag.label)).toEqual([
+    '办公',
+    '项目管理'
+  ]);
+  expect((await service.readInstruction(tenant, old.latestRevisionId!)).text).toBe(
+    '保留旧版本指令。'
+  );
+  expect(await service.getSkill(tenant, { id: user.id })).toEqual(user);
+  await refreshOfficeSkillCatalog(service, tenant, skills);
+  expect((await service.getSkill(tenant, { id: old.id })).latestRevisionId).toBe(
+    current.latestRevisionId
+  );
+  await service.archiveSkill(tenant, old.id);
+  await refreshOfficeSkillCatalog(service, tenant, await service.listSkills(tenant));
+  expect((await service.getSkill(tenant, { id: old.id })).status).toBe('archived');
 });

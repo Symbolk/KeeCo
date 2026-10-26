@@ -1,17 +1,13 @@
+import { useSessionApi } from './SessionAccess';
+import { CompanionGoalCloud } from '../settings/CompanionGoalCloud';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
-import {
-  controlSessionGoal,
-  createSessionDraft,
-  createSessionGoal,
-  listSessionGoals,
-  type CreateSessionGoalRequest
-} from './sessionApi';
+import type { CreateSessionGoalRequest } from './sessionApi';
 import type { SessionGoalView } from './types';
 import './GoalPane.css';
 import { GoalCompletion } from './GoalCompletion';
@@ -22,6 +18,8 @@ interface GoalPaneProps {
   role: string | null;
   revision: number;
   paused: boolean;
+  companion?: boolean;
+  heading?: boolean;
 }
 
 function validLimit(value: unknown, maximum: number, minimum = 1): value is number {
@@ -66,16 +64,21 @@ function GoalPaneContent({
   role,
   revision,
   paused,
-  userId
+  userId,
+  companion,
+  heading = true
 }: GoalPaneProps & { userId: string | undefined }) {
+  const { controlSessionGoal, createSessionDraft, createSessionGoal, listSessionGoals } =
+    useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [goals, setGoals] = useState<SessionGoalView[]>([]);
   const [objective, setObjective] = useState('');
-  const [maxWakes, setMaxWakes] = useState(3);
-  const [intervalMinutes, setIntervalMinutes] = useState(10);
-  const [validMinutes, setValidMinutes] = useState(60);
-  const [maxTokens, setMaxTokens] = useState('');
+  const [maxWakes, setMaxWakes] = useState(companion ? 96 : 3);
+  const [intervalMinutes, setIntervalMinutes] = useState(companion ? 5 : 10);
+  const [validMinutes, setValidMinutes] = useState(companion ? 1440 : 60);
+  const [maxTokens, setMaxTokens] = useState(companion ? '100000' : '');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -91,29 +94,33 @@ function GoalPaneContent({
     };
   }, [storageKey]);
   const canWrite = role === 'owner' || role === 'editor';
-  const reload = async (clearError = false) => {
-    const version = ++readVersion.current;
-    const result = await listSessionGoals(sessionId);
-    if (active.current !== storageKey || readVersion.current !== version) return;
-    setGoals(result.goals);
-    setLoading(false);
-    if (clearError) setError(undefined);
-    if (
-      pending.current &&
-      result.goals.some(
-        (goal) => goal.id === (pending.current!.draftId ?? `goal:${pending.current!.creationToken}`)
-      )
-    ) {
-      pending.current = null;
-      try {
-        window.sessionStorage.removeItem(storageKey);
-      } catch {
-        /* memory acknowledgement remains valid */
+  const reload = useCallback(
+    async (clearError = false) => {
+      const version = ++readVersion.current;
+      const result = await listSessionGoals(sessionId);
+      if (active.current !== storageKey || readVersion.current !== version) return;
+      setGoals(result.goals);
+      setLoading(false);
+      if (clearError) setError(undefined);
+      if (
+        pending.current &&
+        result.goals.some(
+          (goal) =>
+            goal.id === (pending.current!.draftId ?? `goal:${pending.current!.creationToken}`)
+        )
+      ) {
+        pending.current = null;
+        try {
+          window.sessionStorage.removeItem(storageKey);
+        } catch {
+          /* memory acknowledgement remains valid */
+        }
+        setObjective('');
+        setError(undefined);
       }
-      setObjective('');
-      setError(undefined);
-    }
-  };
+    },
+    [sessionId, storageKey]
+  );
   useEffect(() => {
     let closed = false;
     const version = ++readVersion.current;
@@ -242,6 +249,15 @@ function GoalPaneContent({
       if (active.current === storageKey) setBusy(false);
     }
   };
+  useEffect(() => {
+    if (!companion) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !lock.current)
+        void reload().catch(() => setError('无法刷新目标状态。'));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [companion, reload]);
+
   const control = async (
     goal: SessionGoalView,
     status: 'active' | 'paused' | 'complete' | 'stopped'
@@ -267,10 +283,7 @@ function GoalPaneContent({
   return (
     <section className="sess-goal-pane" aria-label={interfaceCopy('目标续行')}>
       <header className="sess-goal-heading">
-        <div>
-          <h3>{interfaceCopy('目标')}</h3>
-          <p>{interfaceCopy('按设定的预算继续推进，忙碌时等待当前任务结束。')}</p>
-        </div>
+        <div>{heading && <h2>{interfaceCopy('持续目标')}</h2>}</div>
         <ControlButton
           htmlType="button"
           disabled={busy || loading}
@@ -313,6 +326,9 @@ function GoalPaneContent({
             </p>
           ) : null}
           {goal.status === 'complete' ? <GoalCompletion completion={goal.completion} /> : null}
+          {companion && canWrite && (
+            <CompanionGoalCloud goal={goal} sessionId={sessionId} onMoved={() => reload()} />
+          )}
           <dl className="sess-goal-limits">
             <div>
               <dt>{interfaceCopy('最多续行')}</dt>
@@ -414,9 +430,15 @@ function GoalPaneContent({
             void create();
           }}
         >
-          <h4>{interfaceCopy('新目标')}</h4>
+          <h2>{interfaceCopy('新目标')}</h2>
           {paused ? (
-            <p role="status">{interfaceCopy('会话已暂停，继续会话后可开启目标。')}</p>
+            <p role="status">
+              {interfaceCopy(
+                companion
+                  ? '保存并启用持续推进后可开启目标。'
+                  : '会话已暂停，继续会话后可开启目标。'
+              )}
+            </p>
           ) : null}
           <label>
             {interfaceCopy('目标内容')}

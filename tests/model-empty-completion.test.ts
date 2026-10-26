@@ -41,7 +41,51 @@ const request = (extra: Partial<ModelGenerateRequest> = {}): ModelGenerateReques
 const reasoningFrame = (text: string) =>
   JSON.stringify({ choices: [{ delta: { reasoning_content: text } }] });
 
+describe('permanent provider authorization failures', () => {
+  it.each([401, 502])(
+    'does not retry structured authentication denial over HTTP %i',
+    async (status) => {
+      let calls = 0;
+      const server = createServer((_req, res) => {
+        calls++;
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: { code: 'provider_authentication_failed', message: 'private upstream detail' }
+          })
+        );
+      });
+      servers.push(server);
+      await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+      const adapter = new OpenAIChatModelAdapter({
+        baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        model: 'm',
+        apiKey: 'isolated'
+      });
+      await expect(
+        generateWithEmptyCompletionRetry((next) => adapter.generate(next), request())
+      ).rejects.toMatchObject({
+        code: 'provider_authentication_failed',
+        message: '模型认证失败，请检查模型连接凭据。'
+      });
+      expect(calls).toBe(1);
+    }
+  );
+});
+
 describe('empty completion classification', () => {
+  it('rejects partial text and a complete-looking tool when the stream has no terminal marker', async () => {
+    for (const delta of [
+      { content: '尚未完成的答案' },
+      { tool_calls: [{ index: 0, id: 'call', function: { name: 'write', arguments: '{}' } }] }
+    ]) {
+      const baseUrl = await sse([JSON.stringify({ choices: [{ delta, finish_reason: null }] })]);
+      await expect(
+        new OpenAIChatModelAdapter({ baseUrl, model: 'm', apiKey: 'isolated' }).generate(request())
+      ).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
+    }
+  });
+
   it('keeps tool identities when argument continuation chunks carry empty ids or names', async () => {
     const chunk = (tool_calls: unknown[], finish_reason: string | null = null) =>
       JSON.stringify({ choices: [{ delta: { tool_calls }, finish_reason }] });
@@ -101,14 +145,6 @@ describe('empty completion classification', () => {
     ).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
   });
 
-  it('still accepts streamed text that arrived without a finish reason', async () => {
-    const baseUrl = await sse([JSON.stringify({ choices: [{ delta: { content: '答案' } }] })]);
-    const turn = await new OpenAIChatModelAdapter({ baseUrl, model: 'm', apiKey: 'k' }).generate(
-      request()
-    );
-    expect(turn.content).toBe('答案');
-  });
-
   it('skips a Gemini frame that carries only the finish reason', async () => {
     const baseUrl = await sse([
       JSON.stringify({ candidates: [{ content: { parts: [{ text: '你好' }] } }] }),
@@ -165,17 +201,17 @@ describe('empty completion retry', () => {
     expect(response.usage).toEqual({ promptTokens: 30, completionTokens: 18, totalTokens: 48 });
   });
 
-  it('retries past the old bound without changing the input', async () => {
-    let attempts = 0;
+  it('stops persistent empty responses within three unchanged attempts', async () => {
     const original = request();
     const generate = vi.fn(async (next: ModelGenerateRequest) => {
       expect(next.transcript).toEqual(original.transcript);
-      if (++attempts < 5) throw empty();
-      return { content: 'complete', toolCalls: [] };
+      throw empty();
     });
-    const result = await generateWithEmptyCompletionRetry(generate, original);
-    expect(generate).toHaveBeenCalledTimes(5);
-    expect(result.usage?.totalTokens).toBe(60);
+    await expect(generateWithEmptyCompletionRetry(generate, original)).rejects.toMatchObject({
+      code: 'provider_empty_completion',
+      usage: { totalTokens: 45 }
+    });
+    expect(generate).toHaveBeenCalledTimes(3);
   });
 
   it('resets partial text and withholds incomplete tools when retrying', async () => {

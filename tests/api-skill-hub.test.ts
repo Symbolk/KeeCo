@@ -345,7 +345,7 @@ describe('skill hub REST surface (route contract, in-memory ports)', () => {
     const sources = await h.app.inject({ method: 'GET', url: '/api/v1/skills/hub/sources' });
     expect(sources.statusCode).toBe(200);
     expect(sources.json()).toEqual({
-      data: [{ key: 'community', origin: 'https://linkee.ac.cn' }]
+      data: [{ key: 'community', origin: 'https://linkee.ac.cn', tokenSettingsUrl: null }]
     });
 
     const search = await h.app.inject({

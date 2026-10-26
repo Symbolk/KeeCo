@@ -31,6 +31,7 @@ import type { LocalMaintenanceStatus } from '@keeco/contracts';
 const TICK_MS = 5 * 60_000;
 export const DEFAULT_MAINTENANCE_INTERVAL_MS = 6 * 60 * 60_000;
 export const DEFAULT_MAINTENANCE_MAX_SNAPSHOTS = 8;
+export const DEFAULT_MAINTENANCE_MAX_BYTES = 256 * 1024 * 1024;
 export const DEFAULT_MAINTENANCE_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
 /** S23: "more than one day without a backup" is the stale warning threshold. */
 export const DEFAULT_MAINTENANCE_STALE_AFTER_MS = 24 * 60 * 60_000;
@@ -43,6 +44,8 @@ const SNAPSHOT_PATTERN = /^keeco-snapshot-(\d{13})(?:-\d+)?\.sqlite3$/;
  * composition never widens its dependency to the whole owner transport.
  */
 export interface LocalMaintenanceBackupPort {
+  /** Changes include schema and writes; an owner restart must invalidate the token. */
+  changeToken?(): Promise<string>;
   verifiedBackup(filename: string): Promise<{
     integrity: 'ok';
     createdAt: string;
@@ -59,6 +62,9 @@ export interface LocalMaintenanceSweepOptions {
   readonly intervalMs?: number;
   readonly maxSnapshots?: number;
   readonly maxAgeMs?: number;
+  readonly maxBytes?: number;
+  /** Trusted host may defer heavy work; the maximum recovery age still wins. */
+  readonly deferHeavyWork?: () => Promise<boolean>;
   readonly staleAfterMs?: number;
   /** Clock seam for tests; production uses Date.now. */
   readonly now?: () => number;
@@ -73,9 +79,11 @@ interface Snapshot {
   /** Creation stamp encoded in the name; tie-break only (never the fact). */
   readonly nameAt: number;
   readonly bytes: number;
+  readonly changeToken?: string;
 }
 
 interface SnapshotManifest {
+  readonly changeToken?: string;
   readonly integrity: string;
   readonly createdAt: string;
   readonly bytes?: number;
@@ -89,6 +97,8 @@ export class LocalMaintenanceSweep {
   private readonly intervalMs: number;
   private readonly maxSnapshots: number;
   private readonly maxAgeMs: number;
+  private readonly maxBytes: number;
+  private readonly deferHeavyWork: (() => Promise<boolean>) | undefined;
   private readonly staleAfterMs: number;
   private readonly now: () => number;
   private readonly onError: ((error: unknown) => void) | undefined;
@@ -96,6 +106,7 @@ export class LocalMaintenanceSweep {
   private running: Promise<void> | undefined;
   private timer: ReturnType<typeof setInterval> | null = null;
   private started = false;
+  private nextCheckAt = 0;
   private lastError: string | null = null;
 
   constructor(options: LocalMaintenanceSweepOptions) {
@@ -105,6 +116,8 @@ export class LocalMaintenanceSweep {
     this.intervalMs = options.intervalMs ?? DEFAULT_MAINTENANCE_INTERVAL_MS;
     this.maxSnapshots = options.maxSnapshots ?? DEFAULT_MAINTENANCE_MAX_SNAPSHOTS;
     this.maxAgeMs = options.maxAgeMs ?? DEFAULT_MAINTENANCE_MAX_AGE_MS;
+    this.maxBytes = options.maxBytes ?? DEFAULT_MAINTENANCE_MAX_BYTES;
+    this.deferHeavyWork = options.deferHeavyWork;
     this.staleAfterMs = options.staleAfterMs ?? DEFAULT_MAINTENANCE_STALE_AFTER_MS;
     this.now = options.now ?? (() => Date.now());
     this.onError = options.onError;
@@ -153,19 +166,20 @@ export class LocalMaintenanceSweep {
       lastRecoveryPointAt: newest?.at ?? null,
       recoveryPoints: this.snapshots.length,
       intervalMs: this.intervalMs,
-      // The NEXT SNAPSHOT's due instant, derived from the same fact `due()`
-      // uses (the newest point's file time + interval) — never "the last tick
-      // + interval", which every 5-minute tick would slide forward forever
-      // (A05 static finding, 2026-10-18). No point yet ⇒ the boot pass is
-      // still producing one or failed: the next tick retries, so the honest
-      // answer is "imminently", not "in 6h". Already due ⇒ "now".
+      // Next eligible check, based on the real recovery point's time. Once
+      // due, unchanged data or battery deferral retries at the next tick;
+      // skipping a copy never advances the reported recovery point.
       nextSweepAt: !this.started
         ? null
         : newest
-          ? Math.max(newest.at + this.intervalMs, this.now())
+          ? Math.max(newest.at + this.intervalMs, this.nextCheckAt, this.now())
           : this.now() + TICK_MS,
       staleAfterMs: this.staleAfterMs,
-      retention: { maxSnapshots: this.maxSnapshots, maxAgeMs: this.maxAgeMs },
+      retention: {
+        maxSnapshots: this.maxSnapshots,
+        maxAgeMs: this.maxAgeMs,
+        maxBytes: this.maxBytes
+      },
       lastError: this.lastError
     };
   }
@@ -194,10 +208,17 @@ export class LocalMaintenanceSweep {
   }
 
   private async runOnce(): Promise<void> {
+    this.nextCheckAt = this.now() + TICK_MS;
     try {
       const before = await this.scan();
       if (this.due(before)) {
-        await this.createSnapshot();
+        const token = await this.database.changeToken?.();
+        const newest = before[0];
+        const overdue = !newest || this.now() - newest.at >= this.staleAfterMs;
+        const changed = token === undefined || token !== newest?.changeToken;
+        if (overdue || (changed && !(await this.deferHeavyWork?.().catch(() => false)))) {
+          await this.createSnapshot(token);
+        }
       }
       await this.applyRetention();
       this.snapshots = await this.scan();
@@ -226,14 +247,16 @@ export class LocalMaintenanceSweep {
       const path = join(this.backupsDir, entry.name);
       const manifestName = `${entry.name}.manifest.json`;
       if (!present.has(manifestName)) continue;
-      if (!(await this.manifestIsVerified(join(this.backupsDir, manifestName)))) continue;
+      const manifest = await this.verifiedManifest(join(this.backupsDir, manifestName));
+      if (!manifest) continue;
       const facts = await stat(path);
       if (!facts.isFile() || facts.size <= 0) continue;
       snapshots.push({
         path,
         at: facts.mtimeMs,
         nameAt: Number(match[1]),
-        bytes: facts.size
+        bytes: facts.size,
+        ...(typeof manifest.changeToken === 'string' ? { changeToken: manifest.changeToken } : {})
       });
     }
     // Newest file time wins; equal mtimes (a burst inside one millisecond)
@@ -243,21 +266,21 @@ export class LocalMaintenanceSweep {
     return snapshots;
   }
 
-  private async manifestIsVerified(path: string): Promise<boolean> {
+  private async verifiedManifest(path: string): Promise<SnapshotManifest | null> {
     try {
       const parsed = JSON.parse(await readFile(path, 'utf8')) as Partial<SnapshotManifest>;
-      return (
-        parsed.integrity === 'ok' &&
+      return parsed.integrity === 'ok' &&
         typeof parsed.createdAt === 'string' &&
         parsed.diskScope === 'same-disk'
-      );
+        ? (parsed as SnapshotManifest)
+        : null;
     } catch {
       // A manifest we cannot parse proves nothing; the snapshot is not a fact.
-      return false;
+      return null;
     }
   }
 
-  private async createSnapshot(): Promise<void> {
+  private async createSnapshot(changeToken?: string): Promise<void> {
     const at = this.now();
     let attempt = 0;
     let path: string;
@@ -281,6 +304,7 @@ export class LocalMaintenanceSweep {
             createdAt: manifest.createdAt,
             bytes: manifest.bytes,
             schemaVersions: manifest.schemaVersions,
+            ...(changeToken === undefined ? {} : { changeToken }),
             // The literal scope of THIS producer; a future offsite producer
             // writes its own manifest rather than relabeling this one.
             diskScope: 'same-disk'
@@ -307,14 +331,21 @@ export class LocalMaintenanceSweep {
   private async applyRetention(): Promise<void> {
     const snapshots = await this.scan();
     const now = this.now();
+    let retainedBytes = snapshots[0]?.bytes ?? 0;
     for (let index = 1; index < snapshots.length; index += 1) {
       const snapshot = snapshots[index]!;
       const tooMany = index >= this.maxSnapshots;
       const tooOld = now - snapshot.at > this.maxAgeMs;
-      if (!tooMany && !tooOld) continue;
+      const tooLarge = retainedBytes + snapshot.bytes > this.maxBytes;
+      if (!tooMany && !tooOld && !tooLarge) {
+        retainedBytes += snapshot.bytes;
+        continue;
+      }
       const name = snapshot.path.slice(this.backupsDir.length + 1);
       await rm(snapshot.path, { force: true });
       await rm(join(this.backupsDir, `${name}.manifest.json`), { force: true });
+      await rm(`${snapshot.path}-wal`, { force: true });
+      await rm(`${snapshot.path}-shm`, { force: true });
     }
   }
 

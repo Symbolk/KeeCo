@@ -1,3 +1,4 @@
+import { documentHandoffState } from './handoff.js';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { DocumentState } from './state.js';
@@ -6,16 +7,77 @@ import {
   validActor,
   validDocumentDigest,
   validId,
+  documentDigest,
   type DocumentActor
 } from './types.js';
 import { identityAliases, existingIdentity } from './identity-aliases.js';
-import type { DocumentStore } from './store.js';
+import type { DocumentStore, DocumentAuthorityHandoffPort } from './store.js';
 /** Per-document durable transaction over the shared document transition rules.
  * Memory is a disposable transaction working copy, never the authority. SQLite
  * CAS commits revisions/proposals/receipts together before returning success.
  */
 export class SqliteDocumentStore implements DocumentStore {
   constructor(private readonly db: SqliteDatabase) {}
+  private authorityAccess:
+    ((actor: DocumentActor, id: string, write: boolean) => Promise<void>) | undefined;
+  readonly authorityHandoff: DocumentAuthorityHandoffPort = {
+    bindAccess: (check) => {
+      if (this.authorityAccess) throw new Error('document_authority_already_bound');
+      this.authorityAccess = check;
+    },
+    coordinate: (actor, id, work) =>
+      this.db.coordinate(`document:${JSON.stringify([actor.tenantId, actor.userId, id])}`, work),
+    snapshot: (actor, id) =>
+      this.call(actor, id, false, async (state) => state.exportHandoff(actor, id)),
+    assertVacant: async (actor,id) => {
+      const row=(await this.db.query('SELECT document_id FROM local_document_states WHERE tenant_id=? AND owner_user_id=? AND document_id=?',[actor.tenantId,actor.userId,id])).rows[0];
+      if(row) throw new DocumentError('document_identity_conflict','document: target already owns this identity');
+    },
+    stage: async (actor, id, transferId, snapshot) => {
+      const state = documentHandoffState(actor, id, snapshot);
+      const digest = documentDigest(Buffer.from(snapshot));
+      await this.db.transaction([
+        {
+          sql: `INSERT INTO local_document_handoff_staging(transfer_id,tenant_id,owner_user_id,document_id,digest,state)
+          VALUES(?,?,?,?,?,?) ON CONFLICT(transfer_id) DO UPDATE SET transfer_id=excluded.transfer_id
+          WHERE tenant_id=excluded.tenant_id AND owner_user_id=excluded.owner_user_id AND document_id=excluded.document_id AND digest=excluded.digest RETURNING transfer_id`,
+          params: [transferId, actor.tenantId, actor.userId, id, digest, state],
+          expectRows: 1
+        }
+      ]);
+      return digest;
+    },
+    activation: async (actor, id, transferId, digest) => {
+      const row = (
+        await this.db.query(
+          `SELECT state FROM local_document_handoff_staging WHERE transfer_id=? AND tenant_id=? AND owner_user_id=? AND document_id=? AND digest=?`,
+          [transferId, actor.tenantId, actor.userId, id, digest]
+        )
+      ).rows[0];
+      if (!row)
+        throw new DocumentError('document_not_found', 'document: handoff staging unavailable');
+      const state = new DocumentState();
+      state.importState(String(row.state));
+      const metadata = await this.metadata(state, actor, id);
+      return [
+        {
+          sql: 'INSERT INTO local_document_states(tenant_id,owner_user_id,document_id,revision,state,metadata) VALUES(?,?,?,1,?,?) RETURNING document_id',
+          params: [actor.tenantId, actor.userId, id, String(row.state), metadata],
+          expectRows: 1
+        },
+        {
+          sql: 'DELETE FROM local_document_handoff_staging WHERE transfer_id=?',
+          params: [transferId]
+        }
+      ];
+    },
+    discard: async (actor, transferId) => {
+      await this.db.query(
+        'DELETE FROM local_document_handoff_staging WHERE transfer_id=? AND tenant_id=? AND owner_user_id=?',
+        [transferId, actor.tenantId, actor.userId]
+      );
+    }
+  };
   async initialize() {
     await this.db.migrate('documents', 1, [
       {
@@ -26,6 +88,25 @@ export class SqliteDocumentStore implements DocumentStore {
     ]);
     await this.db.migrate('document-browse', 1, [
       { sql: 'ALTER TABLE local_document_states ADD COLUMN metadata TEXT' }
+    ]);
+    await this.db.migrate('document-sync-projection', 1, [
+      { sql: 'UPDATE local_document_states SET metadata=NULL' },
+      {
+        sql: `CREATE VIEW document_sync_heads AS SELECT tenant_id,owner_user_id,document_id,
+        CAST(json_extract(metadata,'$.version') AS INTEGER) AS version,
+        json_extract(metadata,'$.digest') AS content_digest,
+        json_extract(metadata,'$.format') AS format,
+        json_extract(metadata,'$.name') AS source_name,
+        CAST(json_extract(metadata,'$.updatedAtMs') AS INTEGER) AS created_at
+        FROM local_document_states WHERE metadata IS NOT NULL`
+      }
+    ]);
+    await this.db.migrate('document-authority-staging', 1, [
+      {
+        sql: `CREATE TABLE local_document_handoff_staging(
+      transfer_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, owner_user_id TEXT NOT NULL,
+      document_id TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL CHECK(json_valid(state)))`
+      }
     ]);
     // Rebuild only missing projections, preserving authoritative revision history.
     const rows = (
@@ -54,7 +135,9 @@ export class SqliteDocumentStore implements DocumentStore {
         format: d.format,
         sizeBytes: d.content.length,
         version: d.version,
-        updatedAt: m.recordedAt.toISOString()
+        updatedAt: m.recordedAt.toISOString(),
+        updatedAtMs: m.recordedAt.getTime(),
+        digest: d.digest
       });
     } catch (error) {
       if (error instanceof DocumentError && error.code === 'document_not_found') return null;
@@ -101,6 +184,7 @@ export class SqliteDocumentStore implements DocumentStore {
       throw new DocumentError('document_invalid', 'document: invalid request');
     const key = JSON.stringify([actor.tenantId, actor.userId, id]);
     return this.db.coordinate(`document:${key}`, async () => {
+      await this.authorityAccess?.(actor, id, write);
       const params = [actor.tenantId, actor.userId, id];
       const row = (
         await this.db.query(

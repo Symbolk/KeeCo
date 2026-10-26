@@ -6,10 +6,18 @@ import { CompanionError, type SessionService } from '@keeco/plugins/builtin/sess
 
 export function registerPersonalCompanionRoutes(
   app: FastifyInstance,
-  pool: Pool,
+  pool: Pool | null,
   workspaceId: string,
   sessions: SessionService,
-  h2h: H2hService
+  h2h: H2hService,
+  options?: {
+    actor?(request: import('fastify').FastifyRequest): { tenantId: string; userId: string } | null;
+    failed?(inputId: string): Promise<boolean>;
+    canStartGreeting?(
+      actor: { tenantId: string; userId: string },
+      request: import('fastify').FastifyRequest
+    ): Promise<boolean>;
+  }
 ) {
   const service = h2h.sessions;
   const use =
@@ -22,9 +30,11 @@ export function registerPersonalCompanionRoutes(
     async (request: import('fastify').FastifyRequest, reply: import('fastify').FastifyReply) => {
       reply.header('cache-control', 'private, no-store');
       const user = request.sessionPrincipal?.user;
-      if (!user) return reply.code(401).send({ error: { code: 'authentication_required' } });
+      const actor =
+        options?.actor?.(request) ?? (user ? { tenantId: user.tenantId, userId: user.id } : null);
+      if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
       try {
-        return await work({ tenantId: user.tenantId, userId: user.id }, request);
+        return await work(actor, request);
       } catch (error) {
         if (error instanceof z.ZodError)
           return reply
@@ -36,8 +46,8 @@ export function registerPersonalCompanionRoutes(
             code: error.code,
             message:
               error.code === 'companion_denied'
-                ? '当前账号无法访问此交心会话。'
-                : '交心状态已变化，请刷新后重试。'
+                ? '当前账号无法访问此知伴会话。'
+                : '知伴状态已变化，请刷新后重试。'
           }
         });
       }
@@ -72,7 +82,13 @@ export function registerPersonalCompanionRoutes(
             })
         })
         .parse(request.body);
-      const greeting = await service.visit(actor, timeZone, new Date(), retry);
+      const greeting = await service.visit(
+        actor,
+        timeZone,
+        new Date(),
+        retry,
+        options?.canStartGreeting ? () => options.canStartGreeting!(actor, request) : undefined
+      );
       if (!greeting) return { status: 'skipped' };
       const result = await sessions.submit(
         { tenantId: actor.tenantId, workspaceId },
@@ -85,8 +101,13 @@ export function registerPersonalCompanionRoutes(
             trigger: 'companion-greeting',
             greetingAfterInputSeq: greeting.afterInputSeq,
             onBehalfOf: { userId: actor.userId, source: 'http-session' },
-            ...(request.sessionPrincipal?.accountAuthentication
-              ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+            ...((request.sessionPrincipal?.accountAuthentication ??
+            request.accountPrincipal?.authentication)
+              ? {
+                  accountAuthentication:
+                    request.sessionPrincipal?.accountAuthentication ??
+                    request.accountPrincipal?.authentication
+                }
               : {})
           }
         },
@@ -97,15 +118,28 @@ export function registerPersonalCompanionRoutes(
           content: { text: greeting.text }
         }
       );
+      // An automatic visit is not a user submission. A fresh local account
+      // with no model has nothing to greet with; it must not report a stale
+      // conversation conflict or continually ask the user to retry it.
+      if (
+        !result.ok &&
+        result.code === 'model_admission_refused' &&
+        result.message === 'model_unavailable'
+      )
+        return { status: 'skipped', reason: 'model_unavailable' };
+      if (!result.ok && result.code === 'session_not_writable')
+        return { status: 'skipped', reason: 'conversation_changed' };
       if (!result.ok) throw new CompanionError('companion_unavailable');
-      const failed = (
-        await pool.query(
-          `SELECT 1 FROM session_inputs i LEFT JOIN agent_runs r
+      const failed = options?.failed
+        ? await options.failed(result.inputId)
+        : (
+            await pool!.query(
+              `SELECT 1 FROM session_inputs i LEFT JOIN agent_runs r
           ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
           WHERE i.id=$1 AND (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled'))`,
-          [result.inputId]
-        )
-      ).rowCount;
+              [result.inputId]
+            )
+          ).rowCount;
       return { status: failed ? 'failed' : 'started', inputId: result.inputId };
     })
   );
@@ -154,18 +188,14 @@ export function registerPersonalCompanionRoutes(
       return;
     if (!(await service.isSession(decodeURIComponent(match[1]!)))) return;
     const user = request.sessionPrincipal?.user;
-    if (
-      !user ||
-      !(await service.read(
-        { tenantId: user.tenantId, userId: user.id },
-        decodeURIComponent(match[1]!)
-      ))
-    )
+    const actor =
+      options?.actor?.(request) ?? (user ? { tenantId: user.tenantId, userId: user.id } : null);
+    if (!actor || !(await service.read(actor, decodeURIComponent(match[1]!))))
       return reply.code(404).send({ error: { code: 'session_not_found' } });
     return reply.code(409).send({
       error: {
         code: 'personal_companion_reserved',
-        message: '交心是你的常驻个人会话，不能归档、移动到项目或添加参与者。'
+        message: '知伴是你的常驻个人会话，不能归档、移动到项目或添加参与者。'
       }
     });
   });

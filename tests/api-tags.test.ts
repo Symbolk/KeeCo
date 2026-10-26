@@ -34,20 +34,21 @@ const brokenPort: TagsPermissionPort = {
 
 const tag = (id: string, label: string, over: Partial<Tag> = {}): Tag => ({
   id,
-  label: { zh: label },
+  label: label,
   iconKey: '',
   avatarUrl: '',
   badge: '',
   colorTheme: 'system',
   colorHex: '',
   type: 'general',
-  description: { zh: '' },
+  description: '',
   status: 'active',
   sortOrder: 1,
   usageCount: 0,
   createdAt: FIXED_NOW,
   updatedAt: FIXED_NOW,
-  ...over
+  ...over,
+  i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: label, description: '' } } }
 });
 
 const SEEDS: readonly Tag[] = [
@@ -144,20 +145,21 @@ describe('POST /api/v1/tags/list', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.pagination).toEqual({ current: 1, pageSize: 100, total: 3 });
-    expect(body.data.map((entry: { label: { zh: string } }) => entry.label.zh)).toEqual([
+    expect(body.data.map((entry: { label: string }) => entry.label)).toEqual([
       'Gamma',
       'Beta',
       'Alpha'
     ]);
     expect(body.data[0]).toMatchObject({
       id: 'cccccccccccc',
-      label: { zh: 'Gamma' },
+      label: 'Gamma',
       type: 'feature',
       status: 'active',
       sortOrder: 3,
       usageCount: 0,
       createdAt: FIXED_NOW.toISOString(),
-      updatedAt: FIXED_NOW.toISOString()
+      updatedAt: FIXED_NOW.toISOString(),
+      i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: 'Gamma' } } }
     });
     // No usage reader wired: the envelope discloses it instead of faking zeros.
     expect(body.usageUnavailable).toEqual(['models', 'agents']);
@@ -181,8 +183,8 @@ describe('POST /api/v1/tags/list', () => {
     const body = response.json();
     expect(body.usageUnavailable).toBeUndefined();
     expect(
-      body.data.map((entry: { label: { zh: string }; usageCount: number }) => [
-        entry.label.zh,
+      body.data.map((entry: { label: string; usageCount: number }) => [
+        entry.label,
         entry.usageCount
       ])
     ).toEqual([
@@ -200,9 +202,7 @@ describe('POST /api/v1/tags/list', () => {
       headers: { 'x-test-principal': PRINCIPAL },
       payload: {}
     });
-    expect(filtered.json().data.map((entry: { label: { zh: string } }) => entry.label.zh)).toEqual([
-      'Gamma'
-    ]);
+    expect(filtered.json().data.map((entry: { label: string }) => entry.label)).toEqual(['Gamma']);
     const disabled = await app.inject({
       method: 'POST',
       url: '/api/v1/tags/list?status=disabled',
@@ -220,15 +220,21 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       method: 'POST',
       url: '/api/v1/tags',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: { zh: '  Vision ' }, badge: 'HOT', type: 'feature' }
+      payload: {
+        label: '  Vision ',
+        badge: 'HOT',
+        type: 'feature',
+        i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: '  Vision ' } } }
+      }
     });
     expect(response.statusCode).toBe(201);
     expect(isEntityId(response.json().id)).toBe(true);
     expect(response.json()).toMatchObject({
-      label: { zh: 'Vision' },
+      label: 'Vision',
       badge: 'HOT',
       type: 'feature',
-      status: 'active'
+      status: 'active',
+      i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: '  Vision ' } } }
     });
     // The transport DTO never leaks the storage key.
     expect(response.json().labelKey).toBeUndefined();
@@ -240,12 +246,16 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       method: 'POST',
       url: '/api/v1/tags',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: { zh: 'alpha' }, badge: 'KEPT?' }
+      payload: {
+        label: 'alpha',
+        badge: 'KEPT?',
+        i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: 'alpha' } } }
+      }
     });
     expect(response.statusCode).toBe(201);
     const body = response.json();
     expect(body.id).not.toBe('aaaaaaaaaaaa');
-    expect(body.label).toEqual({ zh: 'alpha' }); // display case follows the newest create
+    expect(body.label).toEqual('alpha'); // display case follows the newest create
     expect(body.badge).toBe('KEPT?'); // non-empty replaces
   });
 
@@ -263,7 +273,11 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       method: 'POST',
       url: '/api/v1/tags',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: { zh: 'ok' }, colorHex: 'purple' }
+      payload: {
+        label: 'ok',
+        colorHex: 'purple',
+        i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: 'ok' } } }
+      }
     });
     expect(badColor.statusCode).toBe(400);
   });
@@ -280,7 +294,7 @@ describe('POST /api/v1/tags (create), update, delete', () => {
     const body = updated.json();
     expect(body.badge).toBe('NEW');
     expect(body.colorTheme).toBe('system'); // explicit blank resets to default
-    expect(body.label).toEqual({ zh: 'Alpha' }); // untouched field keeps stored value
+    expect(body.label).toEqual('Alpha'); // untouched field keeps stored value
     const missingId = await app.inject({
       method: 'POST',
       url: '/api/v1/tags/update',
@@ -292,10 +306,17 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       method: 'POST',
       url: '/api/v1/tags/update?id=aaaaaaaaaaaa',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: { zh: 'beta' } }
+      payload: {
+        label: 'beta',
+        i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: 'beta' } } }
+      }
     });
     expect(conflict.statusCode).toBe(200);
-    expect(conflict.json()).toMatchObject({ id: 'aaaaaaaaaaaa', label: { zh: 'beta' } });
+    expect(conflict.json()).toMatchObject({
+      id: 'aaaaaaaaaaaa',
+      label: 'beta',
+      i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { label: 'beta' } } }
+    });
   });
 
   it('deletes with 200 {id, status:"deleted"} and 404 for unknown ids', async () => {

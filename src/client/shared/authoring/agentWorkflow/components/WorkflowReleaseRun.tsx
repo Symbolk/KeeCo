@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { localizedText } from '@keeco/contracts';
+
 import { useTranslation } from 'react-i18next';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, Button, Input, InputNumber, Select, Space, Spin } from '@keeco/components/basic';
@@ -178,7 +179,7 @@ function WorkflowReleaseRunForViewer({
           if (value === undefined || value === '') {
             if (field.required && field.schema.type !== 'null')
               throw new Error(
-                `请填写${localizedText(field.schema.presentation?.label, i18n.language) || fieldLabel(field.name)}。`
+                `请填写${localizedAssetField(field.schema.presentation, 'label', i18n.language) || fieldLabel(field.name)}。`
               );
             if (field.required) parsed[field.name] = null;
             continue;
@@ -248,16 +249,16 @@ function WorkflowReleaseRunForViewer({
           ) : null}
           {fields.map((field) => (
             <label key={field.name} style={{ display: 'block' }}>
-              {localizedText(field.schema.presentation?.label, i18n.language) ||
+              {localizedAssetField(field.schema.presentation, 'label', i18n.language) ||
                 fieldLabel(field.name)}
               {field.required ? interfaceCopy('（必填）') : ''}
               {field.schema.presentation?.help ? (
-                <p>{localizedText(field.schema.presentation.help, i18n.language)}</p>
+                <p>{localizedAssetField(field.schema.presentation, 'help', i18n.language)}</p>
               ) : null}
               <WorkflowInput
                 schema={field.schema}
                 label={
-                  localizedText(field.schema.presentation?.label, i18n.language) ||
+                  localizedAssetField(field.schema.presentation, 'label', i18n.language) ||
                   fieldLabel(field.name)
                 }
                 value={displayedValue(field.name)}
@@ -324,7 +325,7 @@ function WorkflowInput({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { i18n } = useTranslation();
-  const placeholder = localizedText(schema.presentation?.placeholder, i18n.language);
+  const placeholder = localizedAssetField(schema.presentation, 'placeholder', i18n.language);
   if (schema.presentation?.options?.length)
     return (
       <Select
@@ -340,7 +341,7 @@ function WorkflowInput({
         }
         options={schema.presentation.options.map((entry) => ({
           value: JSON.stringify(entry.value),
-          label: localizedText(entry.label, i18n.language)
+          label: localizedAssetField(entry, 'label', i18n.language)
         }))}
       />
     );

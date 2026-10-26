@@ -77,6 +77,67 @@ async function snapshotNames(dir: string): Promise<string[]> {
 }
 
 describe('data: personal local maintenance sweep (S23)', () => {
+  it('skips unchanged copies, defers on battery, but never beyond the maximum recovery age', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now(),
+      revision = 0,
+      battery = false;
+    const { port, harness } = fakeBackups(() => clock);
+    port.changeToken = async () => String(revision);
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: HOUR,
+      staleAfterMs: 4 * HOUR,
+      now: () => clock,
+      deferHeavyWork: async () => battery
+    });
+    try {
+      await sweep.sweepNow();
+      clock += HOUR_PLUS;
+      await sweep.sweepNow();
+      expect(harness.calls).toHaveLength(1);
+      revision++;
+      battery = true;
+      await sweep.sweepNow();
+      expect(harness.calls).toHaveLength(1);
+      clock += 4 * HOUR;
+      await sweep.sweepNow();
+      expect(harness.calls).toHaveLength(2);
+      battery = false;
+      revision++;
+      clock += HOUR_PLUS;
+      await sweep.sweepNow();
+      expect(harness.calls).toHaveLength(3);
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('applies a byte budget, keeps the newest oversized recovery point and removes its retired sidecars', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: 1,
+      maxBytes: 1,
+      now: () => clock
+    });
+    try {
+      await sweep.sweepNow();
+      await writeFile(`${harness.calls[0]}-shm`, 'sidecar');
+      clock += 10;
+      await sweep.sweepNow();
+      expect(await snapshotNames(dir)).toHaveLength(1);
+      expect((await readdir(dir)).some((name) => name.endsWith('-shm'))).toBe(false);
+      expect(sweep.facts().recoveryPoints).toBe(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it('boot produces one verified same-disk pair and reports its file time', async () => {
     const dir = await newBackupsDir();
     const clock = Date.now();

@@ -17,29 +17,36 @@ beforeEach(() => {
         }
   );
   state.command.mockImplementation(async (_path, input) => {
-    if (input.action === 'connect-caldav') state.connected = true;
+    if (input.action === 'connect-calendar') state.connected = true;
     return { connectionId: 'backend-connection' };
   });
 });
-it.each(['wecom', 'tencent-meeting'] as const)(
-  'does not ask for sync credentials when %s web authorization is unavailable',
-  async (provider) => {
-    render(
-      <CaldavConnectionDialog
-        provider={provider}
-        open
-        onClose={() => {}}
-        onConnected={async () => {}}
-        assertActive={() => {}}
-      />
-    );
-    await screen.findByText('网页授权暂不可用，可通过已接入的系统日历同步。');
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByText('同步密码')).toBeNull();
-    expect(state.command).not.toHaveBeenCalled();
-  }
-);
-it.each(['wecom', 'tencent-meeting'] as const)(
+it('connects with explicit calendar credentials and clears the password before choosing a calendar', async () => {
+  render(
+    <CaldavConnectionDialog
+      provider="tencent-meeting"
+      open
+      onClose={() => {}}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  fireEvent.change(await screen.findByLabelText('同步账号'), {
+    target: { value: 'calendar-user' }
+  });
+  fireEvent.change(screen.getByLabelText('日历同步密码'), {
+    target: { value: 'isolated-sync-password' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '连接并读取日历' }));
+  await screen.findByText('我的日历');
+  expect(state.command).toHaveBeenCalledWith('/api/v1/connectors/tencent-meeting', {
+    action: 'connect-calendar',
+    username: 'calendar-user',
+    password: 'isolated-sync-password'
+  });
+  expect((screen.getByLabelText('日历同步密码') as HTMLInputElement).value).toBe('');
+});
+it.each(['tencent-meeting'] as const)(
   'retains selection and disconnection for an existing %s connection',
   async (provider) => {
     state.connected = true;
@@ -66,9 +73,8 @@ it.each(['wecom', 'tencent-meeting'] as const)(
     });
     fireEvent.click(screen.getByRole('button', { name: '断开' }));
     await waitFor(() =>
-      expect(state.command).toHaveBeenLastCalledWith('/api/v1/meeting-agenda', {
-        action: 'disconnect-caldav',
-        provider,
+      expect(state.command).toHaveBeenLastCalledWith('/api/v1/connectors/tencent-meeting', {
+        action: 'disconnect-calendar',
         connectionId: 'backend-connection'
       })
     );

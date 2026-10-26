@@ -322,6 +322,7 @@ function NodeCard(props: WorkflowNodeProps) {
       value={{
         id,
         displayName: nodeData.displayName,
+        i18n: nodeData.i18n,
         readOnly: nodeActions.readOnly,
         selected,
         expanded,

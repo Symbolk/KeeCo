@@ -1,7 +1,10 @@
+import { localizedAssetTags } from '@keeco/contracts';
+import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SkillProfileEditor } from '@keeco/components/advanced/SkillProfileEditor';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
+import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs, Tag } from '@keeco/components/basic';
@@ -28,6 +31,7 @@ import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';
 import './MarketSkillDetailPage.css';
 import { MarketDetailBack } from './MarketDetailBack';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
+import { SkillCommunityContribution } from './SkillCommunityContribution';
 
 export default function MarketSkillDetailPage() {
   useInterfaceLanguage();
@@ -108,6 +112,7 @@ export default function MarketSkillDetailPage() {
             {(item) => (
               <div className="market-skill-detail">
                 <SkillProfileEditor skill={item} />
+                <SkillCommunityContribution skillId={item.id} />
                 <MarketDetailBack
                   onBack={() => navigate(marketPathForTab('skills'), { replace: true })}
                   label={interfaceCopy('返回技能集市')}
@@ -217,7 +222,10 @@ function SkillHero({
   catalog: SkillCatalogDetail | null;
 }) {
   useInterfaceLanguage();
+  const Title = useSettingsLayout() ? 'h2' : 'h1';
   const status = marketProductStatus(skill);
+  const tags = localizedAssetTags(skill, i18n.language);
+  const categoryLabels = tags.length ? tags.map((tag) => tag.label) : (catalog?.tags ?? []);
   return (
     <section className="market-skill-hero is-skill" aria-labelledby="market-skill-product-title">
       <div className="market-skill-hero-identity">
@@ -227,10 +235,10 @@ function SkillHero({
       </div>
       <div className="market-skill-hero-copy">
         <div className="market-skill-hero-title">
-          <h1 id="market-skill-product-title">
+          <Title id="market-skill-product-title">
             <EnterpriseResourceMark enterprise={skill.enterpriseProvided === true} />
             {skill.name}
-          </h1>
+          </Title>
           <Tag
             className={`market-skill-status market-skill-status-${status.tone}`}
             variant="filled"
@@ -238,12 +246,15 @@ function SkillHero({
             {status.label}
           </Tag>
         </div>
-        <p className="market-skill-hero-description">
-          {skill.description.split(/\n\s*来源:/)[0] || interfaceCopy('暂无说明')}
-        </p>
-        {catalog?.tags.length ? (
+        <AssetIdentifier value={skill.key} />
+        {skill.description.split(/\n\s*来源:/)[0] ? (
+          <p className="market-skill-hero-description">
+            {skill.description.split(/\n\s*来源:/)[0]}
+          </p>
+        ) : null}
+        {categoryLabels.length ? (
           <ul className="market-skill-scenario-tags" aria-label={interfaceCopy('适用场景')}>
-            {catalog.tags.map((tag) => (
+            {categoryLabels.map((tag) => (
               <li key={tag}>{tag}</li>
             ))}
           </ul>
@@ -687,3 +698,4 @@ function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`;
   return `${(size / 1024).toFixed(1)} KB`;
 }
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';

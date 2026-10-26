@@ -14,15 +14,9 @@ export interface AppRootNavItem {
 }
 
 const rootApplications = [
-  'desktop',
   'session',
-  'automation',
-  'conversion',
-  'market',
-  'knowledge',
-  'memory',
-  'notifications',
-  'authorizations'
+  'files',
+  'automation'
 ] as const satisfies readonly ApplicationId[];
 export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
   const application = applicationCatalog[key];
@@ -35,7 +29,7 @@ export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
       return application.description;
     },
     icon: application.icon,
-    to: key === 'market' ? '/market' : key === 'memory' ? '/memory' : application.href,
+    to: application.href,
     ...(key === 'automation' ? { action: 'automation' as const } : {})
   };
 });

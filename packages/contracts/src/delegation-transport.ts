@@ -191,6 +191,7 @@ export const delegationCancelOutcomeSchema = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('barred'), receipt: delegationInboxReceiptSchema }).strict(),
   z.object({ outcome: z.literal('canceling'), receipt: delegationInboxReceiptSchema }).strict(),
   z.object({ outcome: z.literal('terminal'), receipt: delegationInboxReceiptSchema }).strict(),
+  z.object({ outcome: z.literal('cancel_pending') }).strict(),
   z.object({ outcome: z.literal('unknown_order') }).strict()
 ]);
 export type DelegationCancelOutcomeDto = z.infer<typeof delegationCancelOutcomeSchema>;

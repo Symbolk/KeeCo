@@ -412,7 +412,6 @@ export default function GatewayRequestTracesPage() {
           type="error"
           showIcon
           title="统计数据加载失败"
-          description="KPI 与趋势仅展示接口返回的真实聚合结果，当前未展示任何占位数值。"
           action={
             <Button size="small" onClick={() => void statisticsQuery.refetch()}>
               重试
@@ -3283,7 +3282,7 @@ function traceChartPalette() {
   const token = (name: string, fallback: string) =>
     styles.getPropertyValue(name).trim() || fallback;
   return {
-    blue: token('--tlaic-color-primary', '#7c3aed'),
+    blue: token('--tlaic-color-primary', '#3264d6'),
     green: token('--tlaic-color-success', '#52c41a'),
     amber: token('--tlaic-color-warning', '#faad14'),
     muted: token('--tlaic-color-text-secondary', 'rgba(0, 0, 0, 0.45)'),

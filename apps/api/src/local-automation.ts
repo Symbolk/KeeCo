@@ -1,3 +1,4 @@
+import type { RuntimePluginControls } from '@keeco/plugins/composition';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -23,6 +24,7 @@ import type { openLocalAgents } from './local-agents.js';
 import { registerAutomationRoutes } from './automations.js';
 
 export async function openLocalAutomation(options: {
+  controls?: RuntimePluginControls;
   app: FastifyInstance;
   context: Context;
   db: SqliteDatabase;
@@ -103,22 +105,23 @@ export async function openLocalAutomation(options: {
     outcome: async (work) => (await engine()).outcome(work),
     cancel: async (run) => (await engine()).cancel(run)
   };
+  const plugin = createAutomationPlugin({
+    store,
+    execution,
+    onError: (error) =>
+      options.app.log.warn(
+        { err: error },
+        'automation pass failed; persisted work remains recoverable'
+      )
+  });
   const fiber = options.context.plugin(
-    createAutomationPlugin({
-      store,
-      execution,
-      onError: (error) =>
-        options.app.log.warn(
-          { err: error },
-          'automation pass failed; persisted work remains recoverable'
-        )
-    })
+    options.controls?.wrap('keeco.automation', plugin) ?? plugin
   );
   await fiber;
   const service = options.context.automation;
   options.app.addHook('onClose', () => fiber.dispose());
   registerAutomationRoutes(options.app, {
-    service,
+    currentService: () => options.context.get('automation') ?? null,
     resolveActor: (request) =>
       request.localActor
         ? { tenantId: request.localActor.tenantId, userId: request.localActor.userId }
@@ -130,7 +133,7 @@ export async function openLocalAutomation(options: {
     execution,
     entry,
     tools: createSessionAutomationTools({
-      service: () => service,
+      service: () => options.context.get('automation') ?? null,
       lifecycle: options.agents.lifecycle,
       resolver,
       workspaceId: options.workspaceId

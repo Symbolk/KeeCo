@@ -42,13 +42,13 @@
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
-  border: 2px solid var(--app-primary, #7c3aed);
+  border: 2px solid var(--app-primary, #3264d6);
   border-radius: 3px;
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 16%, transparent);
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 16%, transparent);
   pointer-events: none;
 }
 .office-pdf-page.has-ai-proposal {
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--app-primary, #7c3aed) 55%, #ffffff);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--app-primary, #3264d6) 55%, #ffffff);
 }
 .office-pdf-page canvas {
   display: block;
@@ -126,7 +126,7 @@
 .office-guides-popover strong {
   display: block;
   margin-bottom: 4px;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 .office-guides-popover ul {
   margin: 0;
@@ -643,7 +643,7 @@
   padding: 4px 5px;
   color: var(--app-text, #273142);
   background: color-mix(in srgb, var(--app-surface, #fff) 94%, transparent);
-  border: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 18%, #d9dee8);
+  border: 1px solid color-mix(in srgb, var(--app-primary, #3264d6) 18%, #d9dee8);
   border-radius: 12px;
   box-shadow:
     0 10px 30px rgb(15 23 42 / 0.16),
@@ -674,7 +674,7 @@
   width: 26px;
   height: 26px;
   flex: 0 0 26px;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f4efff);
   border-radius: 8px;
 }
@@ -768,7 +768,7 @@
   bottom: 14px;
   color: var(--app-primary, #6d28d9);
   background: color-mix(in srgb, var(--app-primary-soft, #f4efff) 95%, transparent);
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 22%, #e4e7ec);
+  border-color: color-mix(in srgb, var(--app-primary, #3264d6) 22%, #e4e7ec);
 }
 .office-ppt-proposal-decision.is-elevated {
   bottom: 68px;
@@ -828,13 +828,13 @@
   border: 1px solid transparent;
 }
 .office-ppt-object.is-selected {
-  border-color: var(--app-primary, #7c3aed);
+  border-color: var(--app-primary, #3264d6);
 }
 .office-ppt-object.has-ai-proposal {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 72%, #ffffff);
+  border-color: color-mix(in srgb, var(--app-primary, #3264d6) 72%, #ffffff);
   box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--app-primary, #7c3aed) 14%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, var(--app-primary, #7c3aed) 12%, transparent);
+    0 0 0 2px color-mix(in srgb, var(--app-primary, #3264d6) 14%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--app-primary, #3264d6) 12%, transparent);
 }
 .office-ppt-proposal-marker {
   position: absolute;
@@ -847,9 +847,9 @@
   gap: 3px;
   padding: 0 6px;
   color: #ffffff;
-  background: var(--app-primary, #7c3aed);
+  background: var(--app-primary, #3264d6);
   border-radius: 6px 6px 0 0;
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--app-primary, #7c3aed) 24%, transparent);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--app-primary, #3264d6) 24%, transparent);
   font-size: 9px;
   font-weight: 700;
   pointer-events: none;
@@ -884,12 +884,12 @@
 @keyframes office-annotation-processing {
   0%,
   100% {
-    box-shadow: 0 5px 14px color-mix(in srgb, var(--app-primary, #7c3aed) 24%, transparent);
+    box-shadow: 0 5px 14px color-mix(in srgb, var(--app-primary, #3264d6) 24%, transparent);
   }
   50% {
     box-shadow:
-      0 5px 16px color-mix(in srgb, var(--app-primary, #7c3aed) 34%, transparent),
-      0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 9%, transparent);
+      0 5px 16px color-mix(in srgb, var(--app-primary, #3264d6) 34%, transparent),
+      0 0 0 3px color-mix(in srgb, var(--app-primary, #3264d6) 9%, transparent);
   }
 }
 .office-ppt-object > .office-ppt-hit-target {
@@ -908,7 +908,7 @@
   touch-action: none;
 }
 .office-ppt-hit-target:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: 2px;
 }
 .office-ppt-draft-text {
@@ -956,15 +956,15 @@
   border-top: 1px solid var(--app-border-soft, #edf0f4);
 }
 .office-proposal-change.is-active-change {
-  border-inline-start: 2px solid var(--app-accent, #7c3aed);
+  border-inline-start: 2px solid var(--app-accent, #3264d6);
   padding-inline-start: 8px;
-  background: color-mix(in srgb, var(--app-accent, #7c3aed) 5%, transparent);
+  background: color-mix(in srgb, var(--app-accent, #3264d6) 5%, transparent);
 }
 .office-proposal-change.is-active-change > .office-source-current-marker {
   display: inline-block;
   margin-inline-start: 8px;
   font-size: 11px;
-  color: var(--app-accent, #7c3aed);
+  color: var(--app-accent, #3264d6);
 }
 .office-proposal-locate {
   float: right;
@@ -1009,7 +1009,7 @@
   margin: 0;
   padding: 8px 16px;
   color: var(--app-text-secondary, #5b6b7c);
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 6%, var(--app-surface, #fff));
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 6%, var(--app-surface, #fff));
   border-bottom: 1px solid var(--app-border-soft, #edf0f4);
   font-size: 12px;
 }
@@ -1018,7 +1018,7 @@
 }
 .office-word-block.has-ai-proposal .office-word-paragraph,
 .office-grid-table td.has-ai-proposal {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary, #7c3aed) 55%, #ffffff);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary, #3264d6) 55%, #ffffff);
 }
 /* Only existing notes and pending review markers occupy the page gutter. */
 .office-word-block-tools {
@@ -1138,7 +1138,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--app-primary, #7c3aed);
+  background: var(--app-primary, #3264d6);
   pointer-events: none;
 }
 .office-word-editor {
@@ -1177,7 +1177,7 @@
   border-color: #e7ebf0;
 }
 .office-word-paragraph:focus {
-  outline: 1px solid var(--app-primary, #7c3aed);
+  outline: 1px solid var(--app-primary, #3264d6);
   background: #faf9fe;
 }
 .office-word-paragraph.is-title {
@@ -1230,11 +1230,11 @@
   border-radius: 2px;
 }
 .office-word-editable-picture:hover {
-  outline: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 45%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--app-primary, #3264d6) 45%, transparent);
 }
 .office-word-editable-picture.is-selected,
 .office-word-editable-picture:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: 2px;
 }
 .office-word-picture-tools {
@@ -1276,7 +1276,7 @@
   content: '\200b';
 }
 .office-word-text-segment:focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 40%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--app-primary, #3264d6) 40%, transparent);
 }
 .office-document-editor .office-preview-stage:has(.office-grid-editor) {
   padding: 0;
@@ -1393,7 +1393,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 .office-annotation-popover > header strong {
   color: var(--app-heading, #182235);
@@ -1640,18 +1640,18 @@
 
 /* Keep a selected source visible while the user writes in the other pane. */
 .office-word-reference-highlight {
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 13%, transparent);
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 13%, transparent);
   border-radius: 2px;
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--app-primary, #7c3aed) 38%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--app-primary, #3264d6) 38%, transparent);
 }
 
 .office-grid-table td[data-focus-cell]:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: -2px;
 }
 .office-pdf-note-marker[aria-pressed='true'] {
   border-radius: 5px;
-  box-shadow: 0 0 0 2px var(--app-primary, #7c3aed);
+  box-shadow: 0 0 0 2px var(--app-primary, #3264d6);
 }
 
 ::highlight(office-word-cross-selection) {

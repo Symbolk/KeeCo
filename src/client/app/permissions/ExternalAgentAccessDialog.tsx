@@ -278,7 +278,7 @@ export function ExternalAgentAccessDialog({
         if (!busy && !directoryLoading) onClose();
       }}
       closable={!busy && !directoryLoading}
-      maskClosable={!busy && !directoryLoading}
+      mask={{ closable: !busy && !directoryLoading }}
       keyboard={!busy && !directoryLoading}
       footer={
         <>

@@ -1,3 +1,6 @@
+import { CompanionNotifications, createCompanionWebPush } from '@keeco/h2h';
+import { SecretsBox } from '@keeco/secrets';
+import { NotificationService, PgNotificationStore } from '@keeco/notifications';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { readResourceIdentity } from '@keeco/identity';
 import { createMeetingContextReader, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
@@ -28,6 +31,7 @@ import {
   PgSessionModelMessages,
   PgSessionArtifacts,
   recordSessionSkillAdoption,
+  recordSessionDecisions,
   describeSessionSkills,
   SessionScheduler,
   archivedWorkerCapabilitySources,
@@ -70,6 +74,7 @@ import { catalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
   PgRunToolApprovalPort,
+  PgHumanDecisions,
   createPgSessionPersistencePlugin
 } from '@keeco/plugin-platform';
 import { boundModelToAgentOptions, catalogInvocationResolver } from '@keeco/execution-plane';
@@ -403,6 +408,9 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   // the ledger. The bridge mounts the approval service on the generation, so
   // this worker's ask decisions persist and survive its restarts.
   const workerToolApprovals = bootstrapPool ? new PgRunToolApprovalPort(bootstrapPool) : null;
+  const workerDecisionRuns = bootstrapPool ? new PgRunStore(bootstrapPool) : null;
+  const workerDecisions = bootstrapPool ? new PgHumanDecisions(bootstrapPool, workerDecisionRuns!) : null;
+  if (workerDecisions) harness.registerDecisionProvider(workerDecisions.provider);
   const workerRunOrchestrator =
     lifecycleSurface && workerRunLedger
       ? new AgentRunOrchestrator({
@@ -412,6 +420,12 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           ),
           bootstrap: harness,
           ledger: workerRunLedger,
+          decisionSetup: (agent, runId) => workerDecisions!.setup(agent, runId),
+          decisionIdle: async (agent, runId) => {
+            await workerDecisions!.sync(agent);
+            const run = await workerDecisionRuns!.getRun(runId);
+            if (run) await recordSessionDecisions(new PgSessionStore(bootstrapPool!), run, agent);
+          },
           ...(workerToolApprovals
             ? {
                 approvals: {
@@ -439,6 +453,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   let workerSessionLanes: {
     scheduler: SessionScheduler;
     goals: SessionGoalContinuation;
+    notifications: CompanionNotifications;
     delegationPump: SessionDelegationPump;
     surfaces: GenuiSurfacePort;
     repairDocuments: () => Promise<number>;
@@ -453,6 +468,21 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     // Session admission to a fully assembled peer instead of consuming input.
     if (!lane.resolveAgent) return;
     if (!workerSessionLanes) {
+      if (config.notificationPush && (!config.secrets || config.secrets.allowDevFallback))
+        throw new Error('Web Push requires a managed encryption key');
+      const companionPush =
+        config.notificationPush && config.secrets
+          ? await createCompanionWebPush({
+              pool: bootstrapPool,
+              config: config.notificationPush,
+              cipher: new SecretsBox({
+                ...(config.secrets.masterKey ? { masterKey: config.secrets.masterKey } : {}),
+                previousMasterKeys: config.secrets.previousMasterKeys,
+                allowDevFallback: false
+              }),
+              readable: (actor, sessionId) => lane.h2h.read(actor, sessionId)
+            })
+          : null;
       const store = new PgSessionStore(bootstrapPool);
       const meetingContext = createMeetingContextReader({
         sessions: store,
@@ -485,6 +515,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
       });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
+        h2h: lane.h2h,
         sessionNotices: async (principal, sessionId) => {
           if (principal.subject.kind !== 'user') return [];
           const identity = await readResourceIdentity(bootstrapPool!, {
@@ -811,7 +842,19 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           onError: (sessionId, error) =>
             observeFailure('session_scheduler.advance_failed', sessionId, error)
         }),
-        goals: new SessionGoalContinuation({ store, goals: store, sessions }),
+        goals: new SessionGoalContinuation({
+          store, goals: store, sessions,
+          canWake: (goal) => !goal.authorization?.companionPolicy || !config.companionWorkerAuthority || config.companionWorkerAuthority === config.runtime.authority,
+          capturePolicy: (scope, actor, sessionId) => lane.h2h.execution.captureGoal(
+            { tenantId: scope.tenantId, userId: actor.id }, sessionId
+          )
+        }),
+        notifications: CompanionNotifications.postgres(bootstrapPool, {
+          ...(companionPush ? { push: companionPush } : {}),
+          notifications: new NotificationService(new PgNotificationStore(bootstrapPool)),
+          readable: (actor, sessionId) => lane.h2h.read(actor, sessionId),
+          onError: (error) => observeFailure('companion_notification.delivery_failed', '', error)
+        }),
         delegationPump: new SessionDelegationPump({
           delegations,
           store,
@@ -821,9 +864,19 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         })
       };
     }
+    // Notification failures cannot stop goal execution, and executor recovery failures
+    // cannot prevent an already durable result from notifying its owner.
+    try {
+      await workerSessionLanes.notifications.pump();
+    } catch {
+      console.error(JSON.stringify({ layer: 'L3', component: 'notifications', name: 'companion_notification.sweep_failed' }));
+    }
     await workerSessionLanes.repairDocuments();
     await workerSessionLanes.delivery?.recoverPending();
     await workerSessionLanes.scheduler.pump();
+    if (config.companionWorkerAuthority === config.runtime.authority)
+      await bootstrapPool.query(`INSERT INTO companion_worker_presence(authority,seen_at) VALUES($1,now())
+        ON CONFLICT(authority) DO UPDATE SET seen_at=excluded.seen_at`,[config.runtime.authority]);
     const woken = await workerSessionLanes.goals.wakeDue();
     for (const outcome of woken) {
       if (outcome.outcome === 'error') {
@@ -870,6 +923,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     }
   ): Promise<'bridge' | 'legacy' | 'unrouted'> => {
     if (!workerRunOrchestrator || !workerRunLedger || !bootstrapPool) return 'legacy';
+    if (await workerDecisions?.waiting(run.id)) return 'unrouted';
     // The run's sealed binding carries the bound model facts; load them from
     // the ledger row (tenant + binding.model) — never from any caller input.
     const row = await bootstrapPool.query<{

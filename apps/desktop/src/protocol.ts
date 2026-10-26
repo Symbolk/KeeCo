@@ -1,3 +1,4 @@
+import type { DesktopCompanionCommand, DesktopCompanionState } from '@keeco/contracts';
 /**
  * Contracts shared by the Electron main process, the preload bridge and the
  * renderer's typed `window.keecoHost` surface, plus the private host-control
@@ -11,6 +12,9 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 
 /** IPC channels the renderer is allowed to use. Nothing else is registered. */
 export const HOST_IPC = {
+  getCompanion: 'keeco-host:get-companion',
+  controlCompanion: 'keeco-host:control-companion',
+  companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
   getUpdate: 'keeco-host:get-update',
@@ -20,6 +24,8 @@ export const HOST_IPC = {
   updateChanged: 'keeco-host:update-changed',
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
+  getCacheStorage: 'keeco-host:get-cache-storage',
+  clearCaches: 'keeco-host:clear-caches',
   statusChanged: 'keeco-host:status-changed',
   navigate: 'keeco-host:navigate',
   menuReady: 'keeco-host:menu-ready',
@@ -128,6 +134,9 @@ export interface PickFilesOptions {
 
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
+  getCompanion(): Promise<DesktopCompanionState>;
+  controlCompanion(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
+  onCompanion(listener: (state: DesktopCompanionState) => void): () => void;
   getLanguage?(): Promise<'zh-CN' | 'en-US'>;
   setLanguage?(language: 'zh-CN' | 'en-US'): Promise<void>;
   getUpdate(): Promise<DesktopUpdateSnapshot>;
@@ -136,6 +145,8 @@ export interface DesktopHostBridge {
   installUpdate(): Promise<DesktopUpdateSnapshot>;
   onUpdate(listener: (state: DesktopUpdateSnapshot) => void): () => void;
   readonly version: 1;
+  getCacheStorage(): Promise<{ httpBytes: number; codeBytes: number | null; httpBudget: number; codeBudget: number }>;
+  clearCaches(): Promise<{ httpBytes: number; codeBytes: number | null; httpBudget: number; codeBudget: number }>;
   getPerformance(): Promise<{
     cpuPercent: number;
     memoryBytes: number;
@@ -177,6 +188,7 @@ export const CONTROL_OPS = [
   'project.choose',
   'meeting.open',
   'agenda.reminders',
+  'companion.notifications',
   'agenda.calendar'
 ] as const;
 

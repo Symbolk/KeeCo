@@ -1,7 +1,7 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { builtinCapabilityProvider } from './capability-plugins.js';
 import {
-  localizedText,
-  assetLocalization,
+  migrateToolDisplay,
   mergeAssetLocalization,
   type AssetLocalization
 } from '@keeco/contracts';
@@ -24,7 +24,16 @@ const copy: Record<string, readonly [string, string]> = {
     '查找合适的会话或项目，提供由你点击确认的打开或创建建议。'
   ],
   'session.continuation': ['推荐后续会话', '查找你有权访问的会话，提供继续工作的入口。'],
+  'session.meeting.read': ['读取会议原文', '核对当前会议的转写和记录。'],
+  'agenda.events.read': ['读取日程', '读取当前账号的 KeeCo 日程与已连接日历。'],
+  'agenda.events.create': ['创建 KeeCo 日程', '创建个人日程；不会发送会议邀请。'],
+  'session.meeting.next': ['等待新增转写', '接收当前会议后续的转写内容。'],
+  'session.meeting.update': ['更新会议记录', '保存会议要点及对应的原文依据。'],
   'session.attachment.read': ['读取会话附件', '读取你提供的附件内容，包括文档结构和 PDF 页面。'],
+  'session.delegation.events': ['查看委托事件', '读取任务事件与待审批操作。'],
+  'session.delegation.respond': ['回应委托审批', '回应具体操作的审批请求。'],
+  'session.targets': ['查找任务执行设备', '查看已获准的执行设备及授权范围。'],
+  'session.delegation.cancel': ['取消委托任务', '请求停止委托任务，结果以执行端回执为准。'],
   'session.delegate': ['分派协作子任务', '将明确的子任务交给其他智能体，沿用当前任务的权限范围。'],
   'session.delegations': ['查看协作任务进度', '查看已分派子任务的状态和已完成的结果。'],
   'session.evidence.read': ['查阅历史操作依据', '读取仍有权访问的历史操作记录，核对原始结果。'],
@@ -117,6 +126,34 @@ const copy: Record<string, readonly [string, string]> = {
   'computer.close': ['结束计算机连接', '结束当前计算机操作并释放相关资源。']
 };
 const english: Record<string, readonly [string, string]> = {
+  'session.delegation.events': [
+    'Read delegation events',
+    'Read task events and pending approvals.'
+  ],
+  'session.delegation.respond': [
+    'Respond to delegation approval',
+    'Decide a specific pending operation.'
+  ],
+  'session.targets': [
+    'Find task execution devices',
+    'Read authorized execution targets and their limits.'
+  ],
+  'session.delegation.cancel': [
+    'Cancel a delegated task',
+    'Request cancellation; the target receipt confirms the outcome.'
+  ],
+  'session.meeting.read': [
+    'Read meeting transcript',
+    'Read the current meeting transcript and notes.'
+  ],
+  'session.meeting.next': [
+    'Wait for new transcript',
+    'Receive subsequent transcript from the current meeting.'
+  ],
+  'session.meeting.update': [
+    'Update meeting notes',
+    'Save meeting points with their source references.'
+  ],
   'agent.capabilities': ['Discover tools', 'Find authorized tools by purpose or exact name.'],
   'agent.finish': [
     'Deliver task results',
@@ -313,8 +350,8 @@ Object.assign(english, {
   'office.create': ['Create an Office document', 'Create a document, spreadsheet or presentation.'],
   'office.export': ['Export a document', 'Export a document in a supported format.'],
   'office.generatepage': [
-    'Generate a document page',
-    'Generate page content according to confirmed requirements.'
+    'Generate a presentation slide',
+    'Generate one slide from the saved presentation outline.'
   ],
   'office.inspect': [
     'Inspect document content and structure',
@@ -332,8 +369,8 @@ Object.assign(english, {
     'Render page previews to inspect layout and content.'
   ],
   'office.startgeneration': [
-    'Start document generation',
-    'Start generating a document from confirmed requirements.'
+    'Start presentation generation',
+    'Start a presentation from its confirmed outline.'
   ],
   'office.transact': [
     'Edit a document',
@@ -341,8 +378,8 @@ Object.assign(english, {
   ],
   'office.undo': ['Undo document changes', 'Undo eligible document changes.'],
   'office.updateoutline': [
-    'Update document outline',
-    'Edit the structure and ordering of document sections.'
+    'Update presentation outline',
+    'Update the presentation outline without rewriting completed slides.'
   ],
   'skills-admin.create_candidate': [
     'Create a skill candidate',
@@ -519,16 +556,36 @@ export function capabilityLocalization(
     operation: import('@keeco/contracts').AssetText;
     summary?: import('@keeco/contracts').AssetText | undefined;
   },
-  description?: string
+  _modelInstructions?: string
 ): AssetLocalization {
   const zh = copy[id];
   const en = english[id];
+  const registeredName = (language: string) =>
+    localizedAssetField(
+      display,
+      'name',
+      language,
+      localizedAssetField(display, 'operation', language, id)
+    );
   return mergeAssetLocalization(
     {
-      name: { ...(zh ? { zh: zh[0] } : {}), ...(en ? { en: en[0] } : {}) },
-      description: {
-        ...(zh ? { zh: zh[1] } : description ? { zh: description } : {}),
-        ...(en ? { en: en[1] } : {})
+      name: registeredName('zh-CN'),
+      description:
+        en?.[1] ??
+        zh?.[1] ??
+        localizedAssetField(capabilityPresentation(id, display), 'description'),
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: {
+          'zh-CN': {
+            name: zh?.[0] ?? registeredName('zh-CN'),
+            ...(zh ? { description: zh[1] } : {})
+          },
+          en: {
+            name: en?.[0] ?? registeredName('en'),
+            ...(en ? { description: en[1] } : {})
+          }
+        }
       }
     },
     display
@@ -540,17 +597,17 @@ const office: Record<string, readonly [string, string]> = {
   confirm: ['确认文档修改方案', '确认待处理的文档修改方案，沿用原有确认权限。'],
   create: ['新建办公文档', '创建文档、表格或演示文稿。'],
   export: ['导出办公文档', '将文档导出为支持的文件格式。'],
-  generatepage: ['生成文档页面', '根据已确定的要求生成指定页面内容。'],
+  generatepage: ['生成幻灯片', '根据已保存的演示大纲生成一页幻灯片。'],
   inspect: ['读取文档内容与结构', '查看文档正文、表格、页面和选中范围。'],
   listproposals: ['查看文档修改方案', '查阅文档待确认的修改建议。'],
   open: ['打开办公文档', '打开你有权访问的文档以便查看或处理。'],
   propose: ['提出文档修改方案', '准备文档修改建议，供后续确认和处理。'],
   reject: ['拒绝文档修改方案', '拒绝尚未应用的文档修改建议。'],
   render: ['预览文档页面', '生成文档的页面预览，查看版式与内容。'],
-  startgeneration: ['开始生成文档', '根据确定的要求启动文档生成。'],
+  startgeneration: ['开始生成演示文稿', '根据确定的大纲启动演示文稿生成。'],
   transact: ['编辑办公文档', '按指定范围修改文档，保留版本与冲突检查。'],
   undo: ['撤销文档修改', '撤销符合条件的文档修改。'],
-  updateoutline: ['调整文档大纲', '修改文档章节与内容安排。']
+  updateoutline: ['调整演示大纲', '更新演示大纲，保留已完成的幻灯片。']
 };
 for (const [operation, text] of Object.entries(office)) copy[`office.${operation}`] = text;
 const skills: Record<string, readonly [string, string]> = {
@@ -617,16 +674,16 @@ export function capabilityPresentation(
 ) {
   if (copy[id]) return { title: copy[id][0], description: copy[id][1] };
   if (display?.summary && workManagementIds.has(id))
-    return { title: localizedText(display.operation), description: display.summary };
+    return { title: localizedAssetField(display, 'operation'), description: display.summary };
   // Browser and future owners can supply product copy without duplicating it.
   if (display?.summary)
     return {
-      title: `${localizedText(display.provider)} · ${localizedText(display.operation)}`,
+      title: `${localizedAssetField(display, 'provider')} · ${localizedAssetField(display, 'operation')}`,
       description: display.summary
     };
   return {
     title: display
-      ? `${localizedText(display.provider)} · ${localizedText(display.operation)}`
+      ? `${localizedAssetField(display, 'provider')} · ${localizedAssetField(display, 'operation')}`
       : '扩展工具',
     description: '使用已安装工具提供的能力；调用时仍需满足资源权限和当前会话规则。'
   };
@@ -659,20 +716,18 @@ export function capabilityDisplay(
     网页检索: 'Web search'
   };
   return base
-    ? {
+    ? migrateToolDisplay({
         ...base,
-        provider: assetLocalization({ name: base.provider }).name,
-        operation: assetLocalization({ name: base.operation }).name,
-        ...(providerEnglish[localizedText(base.provider)]
+        ...(providerEnglish[localizedAssetField(base, 'provider')]
           ? {
               provider: {
-                zh: localizedText(base.provider),
-                en: providerEnglish[localizedText(base.provider)]
+                zh: localizedAssetField(base, 'provider'),
+                en: providerEnglish[localizedAssetField(base, 'provider')]
               }
             }
           : {}),
         ...(copy[id] && english[id] ? { operation: { zh: copy[id][0], en: english[id][0] } } : {}),
         ...capabilityLocalization(id, display, description)
-      }
+      })
     : undefined;
 }

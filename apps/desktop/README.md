@@ -136,7 +136,7 @@ without simulated update transport.
 
 ## Test installer pipeline (2026-10-19)
 
-The current desktop version is **`0.0.9-beta`**. Use canonical SemVer
+The current desktop version comes from `apps/desktop/package.json`. Use canonical SemVer
 `MAJOR.MINOR.PATCH[-prerelease][+build]`, with each numeric core component from
 0 to 999 and no leading zeroes. The version in `apps/desktop/package.json` is
 the default for packaging and installed-app acceptance. The host, installer
@@ -151,7 +151,7 @@ under standard SemVer. Moving those installations to the reset version series
 requires a complete installer and separate installed-upgrade acceptance; do not
 reinterpret their versions or enable automatic downgrades.
 
-`npm run desktop:package -- --platform darwin --arch arm64 --version 0.0.9-beta`
+`npm run desktop:package -- --platform darwin --arch arm64 --version <version>`
 builds the current workspace in a fresh `.local/desktop-release/<version>/<target>`
 directory. Use `--platform win32 --arch x64` for NSIS and `--platform darwin --arch x64`
 for Intel DMG. `--work <new-directory>` chooses a new build directory; existing
@@ -170,7 +170,7 @@ Mount the DMG read-only, copy KeeCo.app into a temporary installation directory,
 unmount it, then run:
 
 ```sh
-node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --version 0.0.9-beta --evidence .local/desktop-acceptance
+node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --version <version> --evidence .local/desktop-acceptance
 ```
 
 This launches the **installed binary** without a development backend override,
@@ -268,7 +268,7 @@ macOS 需在系统隐私设置允许 KeeCo 使用麦克风。隔离验收见 `sc
 
 | Platform                            | Host code                                                                                                                                                                          | OS keychain                                                                                                                                 | Evidence                                                      |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| macOS 14+ (arm64/x64)               | implemented                                                                                                                                                                        | Keychain via `safeStorage`                                                                                                                  | development platform; **not yet verified** (pending A01 gate) |
+| macOS 14+ (arm64/x64)               | implemented                                                                                                                                                                        | Keychain via `safeStorage`                                                                                                                  | development host verified; installed package and signing need separate acceptance |
 | Windows 11 (x64/arm64)              | implemented                                                                                                                                                                        | DPAPI via `safeStorage`                                                                                                                     | **not verified**; no signing certificate                      |
 | Linux (AppImage/deb)                | implemented                                                                                                                                                                        | libsecret/kwallet only; `basic_text` is refused                                                                                             | **not verified**                                              |
 | Mobile (iOS/Android)                | not Electron; see `apps/mobile` (M0 entry + shell surface; M1 driver bridge, offline queue, drafts, authorization cache, local default and host composition; M2 ledger adaptation) | platform keystore required; the M1 loop and M2 execution are written but **unverified on a device**, blocked on toolchain/device validation |
@@ -277,10 +277,7 @@ macOS 需在系统隐私设置允许 KeeCo 使用麦克风。隔离验收见 `sc
 Desktop support is not "macOS only": Windows/Linux code paths exist and are
 listed as unverified until run on real machines.
 
-## Build and run (A01 integrates the scripts)
-
-The manifest and tsconfig are owned by A01; exact content is in
-`.local/edge-cloud-agents/A05.md`. Once present:
+## Build and run
 
 ```sh
 npm run build:server                      # packages + apps/api dist
@@ -324,8 +321,7 @@ Launch flags owned by the host:
 `electron-builder.yml` consumes staged inputs produced by the release step:
 `staging/node` (official Node 24, SHA-256 pinned in the release manifest) and
 `staging/backend` (production-only install of the backend workspace, native
-modules rebuilt for the bundled Node ABI). The staging step and lockfile are
-A01-owned; A05 does not install dependencies.
+modules rebuilt for the bundled Node ABI).
 
 ```sh
 node apps/desktop/scripts/verify-package.mjs --resources <staged-resources> [--app <bundle>] [--strict]
@@ -344,10 +340,10 @@ drill is listed as blocked until a signed release exists. Backups live under
 and takes effect only after explicit user enablement (no overwrite of the live
 personal database).
 
-## Host drills (D / 06b、08 — written down, not executed)
+## Host acceptance drills
 
 The host-side half of the failure/upgrade/recovery drills. Backend-run
-semantics belong to A04's ledger; the host verifies process, permissions and
+semantics belong to the shared execution ledger; the host verifies process, permissions and
 honest status around them:
 
 - crash mid-run → the supervisor reports `restarting` then `ready` with a
@@ -365,16 +361,12 @@ honest status around them:
 - budget reconciliation is displayed from backend receipts, never recomputed
   or released by the host.
 
-None of these can be claimed until the isolated acceptance batch runs; they
-are listed so the acceptance matrix (138 items: 101 base + 32 guard
-supplements + R25–R29) can map them to concrete commands. The
-per-item procedures and evidence rules for every A05-owned matrix entry
-(H02/S13/S23/U01–U04, the blocked hardware/network rows and the test rows)
-are in `MANUAL-ACCEPTANCE.md` — `manual`/`blocked` never count as passed.
+Each drill requires its own isolated acceptance result. Procedures and evidence
+rules are in `MANUAL-ACCEPTANCE.md`; `manual` and `blocked` never count as passed.
 
-## Version lock list (A05 proposes; A01 owns the lockfile)
+## Runtime versions
 
-| Component        | Proposed pin                                                | Verification                                                                  |
+| Component        | Version                                                     | Verification                                                                  |
 | ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Electron         | `44.5.1` (exact)                                            | `electron --version` in the staged app; mismatch is a startup/package failure |
 | electron-builder | `26.17.0` (dev)                                             | build step version, recorded in the release manifest                          |
@@ -382,19 +374,13 @@ are in `MANUAL-ACCEPTANCE.md` — `manual`/`blocked` never count as passed.
 | SQLite           | `node:sqlite` from the bundled Node                         | create + `VACUUM INTO` restore drill in `verify-package.mjs`                  |
 | Client build     | existing `src/client` toolchain, unchanged                  | `dist/client/index.html` asset check                                          |
 
-A05 does not edit `package.json`, `tsconfig` or lockfiles; the exact manifest
-request is in `.local/edge-cloud-agents/A05.md`. A version that cannot be
-verified on a platform stays listed as unverified there.
+The package manifests and lockfile are authoritative. A version that cannot be
+verified on a platform stays unverified in that platform's acceptance results.
 
 ## Known external blockers
 
 - Windows/macOS signing certificates and notarization credentials.
 - Windows and Linux real-machine runs (including tray/keychain backends).
-- Mobile device/toolchain availability and platform keystore/signing. The M0
-  shell surface, the M1 port seams plus host composition, and the M2 ledger
-  adaptation plus executor lane are **written** (`apps/mobile/README.md`) but
-  there is no device implementation and no mobile app loop running on hardware.
-- Real IoT/wearable hardware models for device-host validation.
 
 
 ### 工作区系统日历

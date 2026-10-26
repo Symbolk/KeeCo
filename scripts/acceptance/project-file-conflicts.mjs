@@ -31,9 +31,13 @@ try {
   const directory = join(root, '文件冲突验收');
   await mkdir(directory);
   await writeFile(join(directory, 'source.ts'), 'export const answer = 1;\n');
-  vite = await createViteServer({ root: resolve('src/client'), configFile: resolve('src/client/vite.config.ts'),
-    cacheDir: join(root, 'vite-cache'), logLevel: 'error',
-    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
+  vite = await createViteServer({
+    root: resolve('src/client'),
+    configFile: resolve('src/client/vite.config.ts'),
+    cacheDir: join(root, 'vite-cache'),
+    logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null }
+  });
   await vite.listen();
   const uiUpstream = `http://127.0.0.1:${vite.httpServer.address().port}`;
   const key = randomBytes(32);
@@ -82,21 +86,35 @@ try {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
-  page.on('pageerror', error => report.uiErrors.push(error.message));
+  page.on('pageerror', (error) => report.uiErrors.push(error.message));
   await page.goto(`${origin}/session?project=${project.id}`, { waitUntil: 'networkidle' });
   const welcome = page.getByRole('heading', { name: '欢迎使用 KeeCo', exact: true });
-  if (await welcome.isVisible()) { await page.keyboard.press('Escape'); await welcome.waitFor({ state: 'hidden' }); }
+  if (await welcome.isVisible()) {
+    await page.keyboard.press('Escape');
+    await welcome.waitFor({ state: 'hidden' });
+  }
   await page.getByRole('tab', { name: '文件', exact: true }).click();
-  await page.getByRole('tree', { name: '项目文件' }).getByText('source.ts', { exact: true }).click();
+  await page
+    .getByRole('tree', { name: '项目文件' })
+    .getByText('source.ts', { exact: true })
+    .click();
   const editor = page.locator('.workspace-file-editor:visible .monaco-editor');
   await editor.waitFor();
   await editor.click();
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type('export const answer = 42;');
-  const dirtyTab = page.locator('[data-tab-key][data-dirty="true"]').filter({ has: page.getByRole('tab', { name: /^source\.ts/ }) });
+  const dirtyTab = page
+    .locator('[data-tab-key][data-dirty="true"]')
+    .filter({ has: page.getByRole('tab', { name: /^source\.ts/ }) });
   await dirtyTab.waitFor();
   await writeFile(join(directory, 'source.ts'), 'export const answer = 2;\n');
-  await page.evaluate(id => window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: id })), project.id);
+  await page.evaluate(
+    (id) =>
+      globalThis.window.dispatchEvent(
+        new globalThis.CustomEvent('keeco-project-files-changed', { detail: id })
+      ),
+    project.id
+  );
   const comparison = page.getByRole('region', { name: '文件最新版本与未保存草稿差异' });
   await comparison.locator('diffs-container').waitFor();
   await comparison.getByText('export const answer = 2;', { exact: false }).waitFor();
@@ -107,13 +125,25 @@ try {
   await page.screenshot({ path: join(evidence, 'draft-comparison.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
   await comparison.getByRole('button', { name: '切换内联', exact: true }).click();
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-  await page.screenshot({ path: join(evidence, 'draft-comparison-narrow.png'), animations: 'disabled' });
-  await page.evaluate(() => document.documentElement.classList.add('theme-dark'));
-  await page.screenshot({ path: join(evidence, 'draft-comparison-dark.png'), animations: 'disabled' });
-  await page.evaluate(() => document.documentElement.classList.remove('theme-dark'));
+  assert.ok(
+    await page.evaluate(
+      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
+    )
+  );
+  await page.screenshot({
+    path: join(evidence, 'draft-comparison-narrow.png'),
+    animations: 'disabled'
+  });
+  await page.evaluate(() => globalThis.document.documentElement.classList.add('theme-dark'));
+  await page.screenshot({
+    path: join(evidence, 'draft-comparison-dark.png'),
+    animations: 'disabled'
+  });
+  await page.evaluate(() => globalThis.document.documentElement.classList.remove('theme-dark'));
   await page.setViewportSize({ width: 1512, height: 982 });
-  report.checks.push('Real external edit preserves the draft, disables save, renders both highlighted versions in inline/split views, keeps global navigation and fits 390px');
+  report.checks.push(
+    'Real external edit preserves the draft, disables save, renders both highlighted versions in inline/split views, keeps global navigation and fits 390px'
+  );
   await page.getByRole('button', { name: '保留草稿并继续编辑', exact: true }).click();
   await page.getByRole('button', { name: '返回核对', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
@@ -124,10 +154,15 @@ try {
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await dirtyTab.waitFor({ state: 'hidden' });
   assert.equal(await readFile(join(directory, 'source.ts'), 'utf8'), 'export const answer = 42;');
-  report.checks.push('Cancel leaves the actual file unchanged; explicit confirmation and version-checked save persist the draft to the actual project');
+  report.checks.push(
+    'Cancel leaves the actual file unchanged; explicit confirmation and version-checked save persist the draft to the actual project'
+  );
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('tab', { name: '文件', exact: true }).click();
-  await page.getByRole('tree', { name: '项目文件' }).getByText('source.ts', { exact: true }).click();
+  await page
+    .getByRole('tree', { name: '项目文件' })
+    .getByText('source.ts', { exact: true })
+    .click();
   await editor.getByText('export const answer = 42;', { exact: false }).waitFor();
   assert.equal(await dirtyTab.count(), 0);
   report.checks.push('Reload restores the saved file with no stale conflict or dirty marker');

@@ -1,4 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useFileReadOnlyPresentation } from '../hooks/useFileReadOnlyPresentation';
+import { OfficeReadOnlyPreview } from './OfficeReadOnlyPreview';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -381,7 +383,12 @@ export interface OfficeProposalReviewActions {
   navigate: (proposalId: string, changeKey: string) => void;
 }
 
-export function OfficeDocumentEditor({
+export function OfficeDocumentEditor(props: Props) {
+  const readOnly = useFileReadOnlyPresentation();
+  return readOnly ? <OfficeReadOnlyPreview {...props} /> : <EditableOfficeDocument {...props} />;
+}
+
+function EditableOfficeDocument({
   onLoadFailure,
   onDocumentReady,
   onClose,

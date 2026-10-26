@@ -1184,6 +1184,45 @@
     "sandbox_unavailable": "No agent debugging sandbox is available in this environment.",
     "permission_denied": "You do not have permission to perform this operation.",
     "incomplete_gateway_stream": "The model stream ended before completion. Please retry.",
-    "language_save_failed": "Could not save the language preference. Please retry."
+    "language_save_failed": "Could not save the language preference. Please retry.",
+    "hub_source_not_configured": "The skill community source or publishing address is not configured.",
+    "hub_invalid_request": "Check the skill, version and platform fields.",
+    "hub_credential_unavailable": "The skill source credentials are unavailable. Check the connection.",
+    "hub_artifact_unavailable": "The skill package or an attachment is unavailable. Restore it and retry.",
+    "hub_unreachable": "Could not connect to the skill community. Retry.",
+    "hub_timeout": "The skill community request timed out. Retry.",
+    "hub_rate_limited": "Too many requests. Retry later.",
+    "hub_unauthorized": "The community credentials or token are invalid. Configure them again.",
+    "hub_forbidden": "The community denied this operation. Check token permissions and account status.",
+    "hub_not_found": "The skill does not exist or is inaccessible.",
+    "hub_version_not_found": "This version is unavailable. Select another version.",
+    "hub_payload_too_large": "The community response exceeds the size limit.",
+    "hub_http_error": "The community request failed. Retry later.",
+    "hub_business_error": "The community could not complete this operation. Check and retry.",
+    "hub_protocol_error": "The community response format is incompatible.",
+    "hub_redirect_refused": "The community address redirected unexpectedly. Check the source configuration.",
+    "hub_package_too_large": "The skill package is too large to install or publish.",
+    "hub_digest_mismatch": "The skill package does not match its checksum. Fetch it again.",
+    "hub_archive_unsafe": "The skill package contains unsafe or damaged files and was rejected.",
+    "hub_source_conflict": "This version has conflicting content. Preview again or use a new version.",
+    "hub_entry_invalid": "SKILL.md does not follow the skill format. Correct it and retry.",
+    "hub_asset_bounds_exceeded": "Skill attachments exceed the import limits.",
+    "hub_import_failed": "Skill installation failed. Preview again and retry."
+  },
+  "skillHub": {
+    "findings": {
+      "compatibility_unknown": "Platform compatibility has not been fully declared.",
+      "already_installed": "This exact version is already installed.",
+      "file_too_large": "File {{path}} exceeds the community limit of 8 MiB per file.",
+      "too_many_entries": "The package has {{count}} files; the community limit is {{limit}}.",
+      "package_too_large": "Uncompressed content exceeds the community limit of 16 MiB.",
+      "unrelated_file": "File {{path}} is outside the skill directory and will not be imported.",
+      "unsupported_asset_type": "File {{path}} has an unsupported type and will not be imported.",
+      "entry_too_large": "SKILL.md is {{bytes}} bytes; the import limit is {{limit}} bytes.",
+      "too_many_assets": "The skill has {{count}} attachments; the import limit is {{limit}}.",
+      "asset_too_large": "Attachment {{path}} exceeds the import limit of {{limit}} bytes.",
+      "reference_budget_exceeded": "Reference files exceed the import limit of 4 MiB.",
+      "invalid_manifest": "Skill file paths, types or sizes do not meet import requirements."
+    }
   }
 }

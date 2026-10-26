@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,9 +34,16 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
   it('serves the catalog reads, write receipts and honest boundaries', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = 'retired_center_' + randomBytes(8).toString('hex');
+    const pool: Pool = createPool(boundedTestDatabase(fileConfig.database, schema), () => {});
+    cleanup.push(async () => {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
 
     const app: FastifyInstance = Fastify({ logger: false });
     app.decorateRequest('sessionPrincipal', null);
@@ -108,7 +117,6 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
       url: '/api/v1/agent-center/sandbox-packages/install',
       payload: { packageKey: 'it-package' }
     });
-    expect(install.statusCode).toBe(503);
-    expect(install.json().error.code).toBe('sandbox_package_install_unavailable');
+    expect(install.statusCode).toBe(404);
   });
 });

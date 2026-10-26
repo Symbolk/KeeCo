@@ -9,6 +9,7 @@ export interface AccountConnection {
   deviceId: string | null;
   baseUrl: string;
   targetScope: string;
+  instanceId?: string;
   state: 'connecting' | 'connected' | 'revocation_pending' | 'revoked';
 }
 
@@ -36,16 +37,28 @@ export class SqliteAccountConnections {
       deviceId: r.device_id === null ? null : String(r.device_id),
       baseUrl: String(r.base_url),
       targetScope: String(r.target_scope),
+      ...(r.instance_id == null ? {} : { instanceId: String(r.instance_id) }),
       state: r.state as AccountConnection['state']
     }));
   }
 
   async begin(input: Omit<AccountConnection, 'id' | 'state'>): Promise<AccountConnection> {
     const links = await this.list(input.localAccountId);
-    if (links.some((link) => link.accountId !== input.accountId))
+    if (
+      links.some(
+        (link) =>
+          (!input.instanceId || link.instanceId === input.instanceId) &&
+          link.accountId !== input.accountId
+      )
+    )
       throw new Error('本地主体已关联其他统一账号，请先单独处理数据归属。');
     const existing = links.find((c) => c.baseUrl === input.baseUrl);
-    if (existing && (existing.accountId !== input.accountId || existing.state !== 'revoked'))
+    if (
+      existing &&
+      (existing.accountId !== input.accountId ||
+        existing.instanceId !== input.instanceId ||
+        existing.state !== 'revoked')
+    )
       throw new Error('请先撤销原连接；关联其他账号需要单独处理本地数据归属。');
     const connection = {
       ...input,
@@ -55,8 +68,8 @@ export class SqliteAccountConnections {
     const now = new Date().toISOString();
     await this.db.transaction([
       {
-        sql: `INSERT INTO identity_account_connections(id,local_account_id,remote_account_id,device_id,base_url,target_scope,state,created_at,updated_at) VALUES(?,?,?,?,?,?,'connecting',?,?)
-        ON CONFLICT(id) DO UPDATE SET device_id=excluded.device_id,target_scope=excluded.target_scope,state='connecting',updated_at=excluded.updated_at`,
+        sql: `INSERT INTO identity_account_connections(id,local_account_id,remote_account_id,device_id,base_url,target_scope,instance_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'connecting',?,?)
+        ON CONFLICT(id) DO UPDATE SET device_id=excluded.device_id,target_scope=excluded.target_scope,instance_id=excluded.instance_id,state='connecting',updated_at=excluded.updated_at`,
         params: [
           connection.id,
           input.localAccountId,
@@ -64,6 +77,7 @@ export class SqliteAccountConnections {
           input.deviceId,
           input.baseUrl,
           input.targetScope,
+          input.instanceId ?? null,
           now,
           now
         ]

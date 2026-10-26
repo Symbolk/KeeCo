@@ -103,7 +103,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 8L
+    private const val PROTOCOL_MINOR = 15L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -127,13 +127,29 @@ object KeecoNativeBridge {
         "providerId", "modelId", "displayName", "contextLength", "maxOutputTokens"
     )
     private val OPERATIONS = setOf(
+        "peer.command",
         "host.describe",
         "host.events",
         "account.bootstrap",
         "account.current",
+        "project.list", "project.get", "project.create", "project.sessions", "session.search",
         "session.list",
         "session.create",
         "session.history",
+        "memory.recall.preview",
+        "memory.scopes",
+        "memory.document.get",
+        "memory.document.save",
+        "memory.document.history",
+        "memory.document.forget",
+        "memory.call",
+        "capability.authorizations.list",
+        "capability.mode.set",
+        "capability.settings.batch",
+        "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set", "decision.list", "decision.answer", "decision.preferences.get", "decision.preferences.set", "decision.account.preferences.get", "decision.account.preferences.set",
+        "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close",
+        "speech.models", "speech.open", "speech.send", "speech.poll", "speech.finish", "speech.close", "speech.preference.get", "speech.preference.save",
+        "meeting.get", "meeting.command",
         "session.draft.create",
         "session.input.submit",
         "session.submission.status",
@@ -141,6 +157,9 @@ object KeecoNativeBridge {
         "session.detail",
         "session.items",
         "session.events",
+        "result.read",
+        "result.release",
+        "runtime.ui.snapshot",
         "runtime.modes",
         "model.settings.get",
         "model.settings.save",
@@ -160,11 +179,55 @@ object KeecoNativeBridge {
         "navigation.back.consume"
     )
     private val TRUSTED_ENTRIES = mapOf(
+        "peer.command" to "peer.command",
         "account.bootstrap" to "account.bootstrap",
         "account.current" to "account.current",
+        "project.list" to "project.list",
+        "project.get" to "project.get",
+        "project.create" to "project.create",
+        "project.sessions" to "project.sessions",
+        "session.search" to "session.search",
         "session.list" to "session.list",
         "session.create" to "session.create",
         "session.history" to "session.history",
+        "memory.recall.preview" to "memory.recall.preview",
+        "memory.scopes" to "memory.scopes",
+        "memory.document.get" to "memory.document.get",
+        "memory.document.save" to "memory.document.save",
+        "memory.document.history" to "memory.document.history",
+        "memory.document.forget" to "memory.document.forget",
+        "memory.call" to "memory.call",
+        "capability.authorizations.list" to "capability.authorizations.list",
+        "capability.mode.set" to "capability.mode.set",
+        "capability.settings.batch" to "capability.settings.batch",
+        "run.approvals" to "run.approvals",
+        "run.approval.decide" to "run.approval.decide",
+        "run.approval.mode.get" to "run.approval.mode.get",
+        "run.approval.mode.set" to "run.approval.mode.set",
+        "decision.list" to "decision.list",
+        "decision.answer" to "decision.answer",
+        "decision.preferences.get" to "decision.preferences.get",
+        "decision.preferences.set" to "decision.preferences.set",
+        "decision.account.preferences.get" to "decision.account.preferences.get",
+        "decision.account.preferences.set" to "decision.account.preferences.set",
+        "attachment.begin" to "attachment.begin",
+        "attachment.append" to "attachment.append",
+        "attachment.commit" to "attachment.commit",
+        "attachment.cancel" to "attachment.cancel",
+        "attachment.metadata" to "attachment.metadata",
+        "attachment.read.open" to "attachment.read.open",
+        "attachment.read" to "attachment.read",
+        "attachment.read.close" to "attachment.read.close",
+        "speech.models" to "speech.models",
+        "speech.open" to "speech.open",
+        "speech.send" to "speech.send",
+        "speech.poll" to "speech.poll",
+        "speech.finish" to "speech.finish",
+        "speech.close" to "speech.close",
+        "speech.preference.get" to "speech.preference.get",
+        "speech.preference.save" to "speech.preference.save",
+        "meeting.get" to "meeting.get",
+        "meeting.command" to "meeting.command",
         "session.draft.create" to "session.draft.create",
         "session.input.submit" to "session.input.submit",
         "session.submission.status" to "session.submission.status",
@@ -172,6 +235,9 @@ object KeecoNativeBridge {
         "session.detail" to "session.detail",
         "session.items" to "session.items",
         "session.events" to "session.events.poll",
+        "result.read" to "result.read",
+        "result.release" to "result.release",
+        "runtime.ui.snapshot" to "runtime.ui.snapshot",
         "runtime.modes" to "runtime.modes",
         "model.settings.get" to "model.settings.get",
         "model.settings.save" to "model.settings.save",
@@ -217,7 +283,7 @@ object KeecoNativeBridge {
      * operations answer when the engine settlement arrives — never later
      * than the caller's own bridge deadline, which the shim/page owns.
      */
-    fun handleMessage(raw: String, reply: (String) -> Unit) {
+    fun handleMessage(raw: String, invokeTrusted: ((String, String?) -> java.util.concurrent.CompletableFuture<ac.cn.tlaic.keeco.trusted.TrustedSettlements.Settlement>?)? = TrustedHostHolder.captureInvoker(), reply: (String) -> Unit) {
         if (TrustedWire.utf8Bytes(raw) > MAX_ENVELOPE_BYTES) {
             reply(failureResponse(null, "mobile_bridge_envelope_too_large"))
             return
@@ -278,6 +344,10 @@ object KeecoNativeBridge {
                 return
             }
         }
+        if (operation in TRUSTED_ENTRIES) {
+            dispatchTrustedEntry(operation, payload as Map<*, *>?, keyString, invokeTrusted, reply)
+            return
+        }
         when (operation) {
             "host.describe" -> {
                 if (payload != null) {
@@ -314,21 +384,6 @@ object KeecoNativeBridge {
                     )
                 }
             }
-            "account.bootstrap", "account.current", "session.list", "session.create",
-            "session.history", "session.draft.create", "session.input.submit",
-            "session.submission.status", "session.control", "session.detail",
-            "session.items", "session.events", "runtime.modes",
-            "model.settings.get", "model.settings.save",
-            "model.provider.save", "model.model.save",
-            "model.catalog", "model.default.get", "model.default.save",
-            "agent.catalog",
-            "account.connection.list", "account.connection.authorization.start",
-            "account.connection.authorization.status",
-            "account.connection.authorization.cancel",
-            "account.connection.preview", "account.connection.connect",
-            "account.connection.revoke" ->
-                // The guard above proved payload is null or a map.
-                dispatchTrustedEntry(operation, payload as Map<*, *>?, keyString, reply)
             "navigation.back.consume" -> consumeBackIntent(payload, keyString, reply)
             else -> reply(failureResponse(keyString, "mobile_bridge_unknown_operation"))
         }
@@ -397,16 +452,29 @@ object KeecoNativeBridge {
      *     failed, with the engine's failure CODE mapped to a fixed
      *     explanation; the engine's detail text never crosses.
      */
+    internal fun validTransferBinding(result: Any?, callId: String, entry: String): Boolean {
+        if (result !is Map<*, *> || result["kind"] != "keeco.result-transfer") return true
+        return result["sourceCallId"] == callId && result["sourceEntry"] == entry
+    }
+
     private fun dispatchTrustedEntry(
         operation: String,
         payload: Map<*, *>?,
         key: String,
+        invokeTrusted: ((String, String?) -> java.util.concurrent.CompletableFuture<ac.cn.tlaic.keeco.trusted.TrustedSettlements.Settlement>?)?,
         reply: (String) -> Unit
     ) {
         val entry = TRUSTED_ENTRIES.getValue(operation)
         val payloadJson = when (operation) {
-            "account.current", "model.settings.get", "model.default.get", "agent.catalog",
-            "session.draft.create", "runtime.modes",
+            "peer.command" -> {
+                val actions = setOf("interfaces", "sync-resources", "status", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-request")
+                if (payload == null || payload.keys != setOf("action", "input") || payload["action"] !in actions || payload["input"] !is Map<*, *>) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
+                }
+                TrustedWire.write(payload)
+            }
+            "project.list", "account.current", "model.settings.get", "model.default.get", "agent.catalog",
+            "session.draft.create", "runtime.modes", "runtime.ui.snapshot",
             "account.connection.list", "account.connection.authorization.status",
             "account.connection.authorization.cancel" -> {
                 if (payload != null) {
@@ -414,6 +482,13 @@ object KeecoNativeBridge {
                     return
                 }
                 "null"
+            }
+            "project.get", "project.create", "project.sessions", "session.search" -> {
+                if (payload == null || !validNavigationPayload(operation, payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
             }
             "session.list" -> {
                 // v1.5 paging lane: null or { cursor?, limit? } (the shared
@@ -436,6 +511,33 @@ object KeecoNativeBridge {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
                 }
+                TrustedWire.write(payload)
+            }
+            "result.read", "result.release", "memory.recall.preview", "memory.scopes", "memory.document.get", "memory.document.save", "memory.document.history", "memory.document.forget", "memory.call",
+            "capability.authorizations.list", "capability.mode.set", "capability.settings.batch" -> {
+                if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
+                TrustedWire.write(payload)
+            }
+            "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set", "decision.list", "decision.answer", "decision.preferences.get", "decision.preferences.set", "decision.account.preferences.get", "decision.account.preferences.set" -> {
+                if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
+                TrustedWire.write(payload)
+            }
+            "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close" -> {
+                if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
+                TrustedWire.write(payload)
+            }
+            "speech.models", "speech.open", "speech.send", "speech.poll", "speech.finish", "speech.close", "speech.preference.get", "speech.preference.save" -> {
+                if (payload == null || !validSpeechPayload(operation, payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
+                }
+                TrustedWire.write(payload)
+            }
+            "meeting.get", "meeting.command" -> {
+                val allowed = if (operation == "meeting.get") setOf("sessionId", "history") else setOf("sessionId", "command")
+                val valid = payload != null && payload.keys.all { it in allowed } &&
+                    (payload["sessionId"] as? String)?.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")) == true &&
+                    (if (operation == "meeting.get") !payload.containsKey("history") || payload["history"] is Boolean else payload["command"] is Map<*, *>)
+                if (!valid) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
             }
             "session.detail", "session.items", "session.events" -> {
@@ -588,7 +690,7 @@ object KeecoNativeBridge {
             )
             return
         }
-        val future = TrustedHostHolder.invokeIfHeld(entry, payloadJson)
+        val future = invokeTrusted?.invoke(entry, payloadJson)
         if (future == null) {
             reply(
                 failureResponse(
@@ -606,6 +708,8 @@ object KeecoNativeBridge {
                     "mobile_bridge_operation_failed",
                     "the trusted entry call did not settle"
                 )
+            } else if (settlement.ok && !validTransferBinding(settlement.result, settlement.callId, entry)) {
+                failureResponse(key, "mobile_bridge_response_invalid", "the transferred result does not belong to this call")
             } else if (settlement.ok) {
                 TrustedWire.write(
                     linkedMapOf(
@@ -683,6 +787,40 @@ object KeecoNativeBridge {
      * string of 8..4096 chars that the trusted engine seals in the OS
      * keystore before storage; it is never read back across this bridge.
      */
+    private fun validSpeechPayload(operation: String, payload: Map<*, *>): Boolean {
+        val allowed = when(operation) {
+            "speech.models", "speech.preference.get" -> emptySet()
+            "speech.open" -> setOf("modelId")
+            "speech.send" -> setOf("streamId", "pcmBase64")
+            "speech.preference.save" -> setOf("mode", "provider", "providerConfig")
+            else -> setOf("streamId")
+        }
+        if (payload.keys.any { it !in allowed }) return false
+        if ("streamId" in allowed && (payload["streamId"] as? String)?.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")) != true) return false
+        if (operation == "speech.send" && ((payload["pcmBase64"] as? String)?.length ?: 100000) > 87384) return false
+        if (operation == "speech.open" && payload.containsKey("modelId") && (payload["modelId"] !is String || (payload["modelId"] as String).length !in 1..512)) return false
+        if (operation == "speech.preference.save" && payload["mode"] !in setOf("browser", "stream")) return false
+        return true // Shared trusted-owner schema performs the final strict field validation.
+    }
+
+    private fun validNavigationPayload(operation: String, payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        if (operation == "project.get" || operation == "project.sessions") {
+            return keys.toSet() == setOf("projectId") && payload["projectId"] is String &&
+                Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}").matches(payload["projectId"] as String)
+        }
+        if (operation == "project.create") {
+            return keys.all { it in setOf("name", "description", "commandKey") } &&
+                payload["name"] is String && (payload["name"] as String).trim().length in 1..120 &&
+                (!payload.containsKey("description") || bounded(payload["description"], 0, 12000)) &&
+                bounded(payload["commandKey"], 1, 200)
+        }
+        return keys.all { it in setOf("query", "offset", "limit") } &&
+            payload["query"] is String && (payload["query"] as String).trim().length <= 200 &&
+            (!payload.containsKey("offset") || payload["offset"] is Long && payload["offset"] as Long in 0L..10000L) &&
+            (!payload.containsKey("limit") || payload["limit"] is Long && payload["limit"] as Long in 1L..50L)
+    }
+
     private fun validAssetText(value: Any?, limit: Int): Boolean {
         if (value is String) return value.length <= limit
         if (value !is Map<*, *>) return false

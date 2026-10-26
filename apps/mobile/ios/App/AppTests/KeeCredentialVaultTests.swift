@@ -70,6 +70,28 @@ final class KeeCredentialVaultTests: XCTestCase {
 
   // MARK: - Real CryptoKit round trips
 
+  func testBoundEnvelopePreservesOwnerAndRotation() throws {
+    let vault = makeVault(makeBackend())
+    let envelope = try vault.sealAad("bound-fixture", aad: "identity-peer:device-one")
+    XCTAssertTrue(try vault.openAad(envelope, aad: "identity-peer:device-one") == "bound-fixture")
+    XCTAssertTrue(try vault.sealedByActiveKey(envelope, aad: "identity-peer:device-one"))
+    assertVaultFailure({ try vault.openAad(envelope, aad: "identity-peer:device-two") },
+      .vaultAuthenticationFailed, "another owner cannot open the credential")
+    assertVaultFailure({ try vault.open(envelope) }, .vaultEnvelopeUnsupported,
+      "an owner-bound envelope cannot fall back to an unbound read")
+    let legacy = try vault.seal("legacy-fixture")
+    assertVaultFailure({ try vault.openAad(legacy, aad: "identity-peer:device-one") },
+      .vaultEnvelopeUnsupported, "legacy ciphertext cannot silently gain an owner binding")
+    let previous = try vault.activeKeyId()
+    try vault.rotateMasterKey()
+    XCTAssertNotEqual(try vault.activeKeyId(), previous)
+    XCTAssertFalse(try vault.sealedByActiveKey(envelope, aad: "identity-peer:device-one"))
+    XCTAssertTrue(try vault.openAad(envelope, aad: "identity-peer:device-one") == "bound-fixture")
+    XCTAssertTrue(try vault.open(legacy) == "legacy-fixture")
+    assertVaultFailure({ try vault.sealAad("fixture", aad: "") }, .vaultEnvelopeInvalid,
+      "empty owner binding is refused")
+  }
+
   func testSealOpenRoundTripIncludingUnicode() throws {
     let vault = makeVault(makeBackend())
     let plaintext = "sk-fixture-credential-金鑰-🔑-値"

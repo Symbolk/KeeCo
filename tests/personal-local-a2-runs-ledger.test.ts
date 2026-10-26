@@ -144,7 +144,7 @@ describe('A2 runs-ledger boot (real entry)', () => {
       upstreamModelId: 'a2-runs-upstream-1',
       upstreamModelName: null,
       baseModelName: null,
-      name: { zh: 'A2 Runs Model 1' },
+      name: 'A2 Runs Model 1',
       modelVendor: null,
       modelTypes: ['chat'],
       modelFeatures: [],

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { SessionEventsPage, SessionStreamEnvelope } from '@keeco/contracts';
+import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane';
 import {
   SessionEventReader,
   withSessionActivity,
@@ -31,6 +32,7 @@ interface RouteFailure {
 }
 
 export interface SessionEventRouteOptions {
+  memoryCalls?: () => MemoryCallReader | undefined;
   /** Reconcile existing execution receipts into rebuildable Session events. */
   reconcileMessages?: (scope: SessionTenantScope, sessionId: string) => Promise<void>;
   /** Read-model refresh independent of the long-running dispatch pump. */
@@ -65,6 +67,28 @@ export function registerSessionEventRoutes(
   options: SessionEventRouteOptions
 ): void {
   const { store, reader, projection, hub, resolveActor } = options;
+  app.get('/api/v1/sessions/:sessionId/memory-calls/:itemId', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const actor = resolveActor(request);
+    if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
+    const service = options.memoryCalls?.();
+    if (!service) return reply.code(503).send({ error: { code: 'memory_call_unavailable' } });
+    const { sessionId, itemId } = request.params as { sessionId: string; itemId: string };
+    try {
+      return await service.read(actor, sessionId, itemId);
+    } catch (error) {
+      if (!(error instanceof MemoryCallError)) throw error;
+      return reply
+        .code(
+          error.code === 'memory_call_denied'
+            ? 403
+            : error.code === 'memory_call_unavailable'
+              ? 503
+              : 409
+        )
+        .send({ error: { code: error.code, message: '无法读取本次记忆记录，请刷新后重试。' } });
+    }
+  });
   const maxStreams = options.maxStreams ?? 200;
   const pollIntervalMs = options.pollIntervalMs ?? 1_000;
   const heartbeatMs = options.heartbeatMs ?? 15_000;
@@ -103,7 +127,7 @@ export function registerSessionEventRoutes(
     scope: SessionTenantScope,
     userId: string,
     sessionId: string
-  ): Promise<{ ok: true; access: SessionEventAccess } | RouteFailure> => {
+  ): Promise<{ ok: true; access: SessionEventAccess; policyRevision: number } | RouteFailure> => {
     const session = await store.getSession(scope, sessionId);
     if (!session || session.lifecycle === 'tombstoned') {
       return { status: 404, code: 'session_not_found', message: '会话不存在。' };
@@ -113,7 +137,7 @@ export function registerSessionEventRoutes(
     if (!position) {
       return { status: 403, code: 'permission_denied', message: '无权访问该会话。' };
     }
-    return { ok: true, access: position };
+    return { ok: true, access: position, policyRevision: session.policyRevision };
   };
 
   // ---- Durable tail: JSON pages + SSE stream on one path -----------------------------
@@ -284,6 +308,11 @@ export function registerSessionEventRoutes(
     reply.raw.flushHeaders();
 
     let closed = false;
+    let lastHead: number | undefined;
+    let lastPolicyRevision: number | undefined;
+    let lastDataRead = 0;
+    let lastActivityRefresh = 0;
+    let previewActiveUntil = 0;
     let pollTimer: ReturnType<typeof setInterval> | undefined = undefined;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined = undefined;
     let unsubscribe: () => void = () => {};
@@ -336,13 +365,24 @@ export function registerSessionEventRoutes(
         close();
         return;
       }
-      if (
+      const accessChanged =
         rederived.access.audience !== access.audience ||
-        rederived.access.historyFromInputSeq !== access.historyFromInputSeq
-      )
+        rederived.access.historyFromInputSeq !== access.historyFromInputSeq;
+      if (accessChanged)
         previewRuns.clear();
       access = rederived.access;
-      await options.refreshActivity?.(scope, sessionId);
+      const now = Date.now();
+      if (now - lastActivityRefresh >= (now < previewActiveUntil ? pollIntervalMs : 5_000)) {
+        await options.refreshActivity?.(scope, sessionId);
+        lastActivityRefresh = now;
+      }
+      const head = await store.eventHead(scope, sessionId);
+      // Revocation is still checked every beat. Skip expensive projection reads
+      // only when the durable head and access are unchanged; periodic repair remains.
+      if (!accessChanged && rederived.policyRevision === lastPolicyRevision && head === lastHead && now - lastDataRead < 15_000) return;
+      lastHead = head;
+      lastPolicyRevision = rederived.policyRevision;
+      lastDataRead = now;
       // Drain a backlog in one tick instead of one bounded page per second.
       for (let pages = 0; pages < 20 && !closed; pages++) {
         const { page, resync } = await reader.pageWithReason(
@@ -386,6 +426,8 @@ export function registerSessionEventRoutes(
         cursor = page.cursor;
         if (page.events.length < 100 || !advanced) return;
       }
+      // A full batch may leave a backlog; continue next beat even if the head is unchanged.
+      lastHead = undefined;
     };
 
     // Live preview frames ride their own subscription; they are transient and
@@ -436,6 +478,7 @@ export function registerSessionEventRoutes(
     };
     unsubscribe = hub.subscribe(sessionId, (frame) => {
       if (closed) return;
+      previewActiveUntil = Date.now() + 5_000;
       const key = JSON.stringify([
         frame.itemId,
         frame.attemptId,

@@ -99,7 +99,7 @@ describe('AppRoot site preferences', () => {
 
     renderRoot();
 
-    await waitFor(() => expect(screen.getByText('system:default:#7c3aed:yahei:2')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('system:default:#3264d6:yahei:2')).toBeTruthy());
     expect(window.localStorage.getItem('tlaic.app.themePalette')).toBeNull();
     expect(window.localStorage.getItem('tlaic.app.themePaletteVersion')).toBeNull();
 
@@ -107,7 +107,7 @@ describe('AppRoot site preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: '切换宋体' }));
     fireEvent.click(screen.getByRole('button', { name: '放大字号' }));
 
-    await waitFor(() => expect(screen.getByText('system:deepsea:#7c3aed:songti:3')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('system:deepsea:#3264d6:songti:3')).toBeTruthy());
     expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('deepsea');
     expect(window.localStorage.getItem('tlaic.app.fontId')).toBe('songti');
     expect(window.localStorage.getItem('tlaic.app.fontSize')).toBe('3');
@@ -118,14 +118,14 @@ describe('AppRoot site preferences', () => {
 
     renderRoot();
 
-    await waitFor(() => expect(screen.getByText('system:default:#7c3aed:yahei:2')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('system:default:#3264d6:yahei:2')).toBeTruthy());
     expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('default');
 
     cleanup();
     window.localStorage.setItem('tlaic.app.themePackageId', 'forest');
     renderRoot();
 
-    await waitFor(() => expect(screen.getByText('system:forest:#7c3aed:yahei:2')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('system:forest:#3264d6:yahei:2')).toBeTruthy());
   });
 
   it('persists and restores a custom primary color theme', async () => {
@@ -151,7 +151,7 @@ describe('AppRoot site preferences', () => {
       localStorage.setItem('tlaic.app.fontSize', '3');
       window.dispatchEvent(new StorageEvent('storage', { key: null }));
     });
-    await waitFor(() => expect(screen.getByText('dark:forest:#7c3aed:songti:3')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('dark:forest:#3264d6:songti:3')).toBeTruthy());
     expect(document.documentElement.classList.contains('theme-dark')).toBe(true);
     expect(document.documentElement.style.getPropertyValue('--app-primary')).toBe('#4ade80');
   });

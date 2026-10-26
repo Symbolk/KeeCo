@@ -1,7 +1,12 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
-import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
+import {
+  localizedAsset,
+  assetLocalization,
+  normalizeAssetI18n,
+  type AssetLocalization
+} from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { App, Button, Form, Input, Popover, Select, Upload } from '@keeco/components/basic';
@@ -97,10 +102,11 @@ export interface ConversationalConfigPanelProps {
 }
 
 interface ConfigFormValues extends Omit<AssetLocalization, 'name' | 'description'> {
-  greeting?: import('@keeco/contracts').AssetText;
-  suggestedQuestions?: import('@keeco/contracts').AssetText[];
-  name: import('@keeco/contracts').AssetText;
-  description: import('@keeco/contracts').AssetText;
+  conversationI18n?: import('@keeco/contracts').AssetI18n | undefined;
+  greeting?: string;
+  suggestedQuestions?: string[];
+  name: string;
+  description: string;
   systemPrompt: string;
   modelCatalogId?: string;
   sandbox: boolean;
@@ -124,6 +130,7 @@ function valuesFromSpec(
       name: spec.metadata.name || agentName,
       description: spec.metadata.description ?? ''
     }),
+    conversationI18n: spec.conversation?.i18n,
     greeting: spec.conversation?.greeting,
     suggestedQuestions: spec.conversation?.suggestedQuestions ?? [],
     systemPrompt: spec.instructions.system,
@@ -207,11 +214,10 @@ export function ConversationalConfigPanel({
     }
   }, [agentName, form, modelDependencyId, models, sandboxLocked, spec]);
 
-  function commit(changed: Partial<ConfigFormValues>) {
+  function commit() {
     const values = {
       ...valuesFromSpec(spec, agentName, models, modelDependencyId),
-      ...form.getFieldsValue(),
-      ...changed,
+      ...form.getFieldsValue(true),
       ...(sandboxLocked ? { sandbox: true } : {})
     };
     const sandbox = sandboxLocked ? true : values.sandbox;
@@ -227,6 +233,7 @@ export function ConversationalConfigPanel({
       },
       conversation: {
         ...spec.conversation,
+        ...(values.conversationI18n ? { i18n: normalizeAssetI18n(values.conversationI18n) } : {}),
         greeting: values.greeting,
         suggestedQuestions: values.suggestedQuestions
       },
@@ -248,9 +255,6 @@ export function ConversationalConfigPanel({
         )
       }
     };
-    if (next.conversation !== undefined) {
-      delete next.conversation;
-    }
 
     if (!hideSystemPrompt) {
       next = applySystemPromptToGraph(next, systemPrompt);
@@ -327,7 +331,7 @@ export function ConversationalConfigPanel({
             form.setFieldValue('sandbox', true);
             return;
           }
-          commit(changed);
+          commit();
         }}
       >
         <div className="agent-conversation-form">
@@ -398,7 +402,13 @@ export function ConversationalConfigPanel({
               </div>
             </div>
             <Form.Item name="greeting" label={interfaceCopy('欢迎语')}>
-              <LocalizedTextInput label={interfaceCopy('欢迎语')} maxLength={4000} multiline />
+              <LocalizedTextInput
+                field="greeting"
+                translationPath={['conversationI18n']}
+                label={interfaceCopy('欢迎语')}
+                maxLength={4000}
+                multiline
+              />
             </Form.Item>
             <Form.List name="suggestedQuestions">
               {(fields, { add, remove }) => (
@@ -406,19 +416,73 @@ export function ConversationalConfigPanel({
                   {fields.map((field) => (
                     <div key={field.key}>
                       <Form.Item name={field.name} label={interfaceCopy('推荐问题')}>
-                        <LocalizedTextInput label={interfaceCopy('推荐问题')} maxLength={200} />
+                        <Input aria-label={interfaceCopy('推荐问题')} maxLength={200} />
                       </Form.Item>
-                      <Button type="text" onClick={() => remove(field.name)}>
+                      <Button
+                        type="text"
+                        onClick={() => {
+                          const current = form.getFieldValue('conversationI18n') as
+                            import('@keeco/contracts').AssetI18n | undefined;
+                          if (current) {
+                            const translations = Object.fromEntries(
+                              Object.entries(current.translations).map(([locale, messages]) => [
+                                locale,
+                                Object.fromEntries(
+                                  Object.entries(messages).flatMap(([key, text]) => {
+                                    const match = /^suggestedQuestions\.(\d+)$/.exec(key);
+                                    if (!match) return [[key, text]];
+                                    const index = Number(match[1]);
+                                    return index === field.name
+                                      ? []
+                                      : [
+                                          [
+                                            `suggestedQuestions.${index > field.name ? index - 1 : index}`,
+                                            text
+                                          ]
+                                        ];
+                                  })
+                                )
+                              ])
+                            );
+                            form.setFieldValue('conversationI18n', { ...current, translations });
+                          }
+                          remove(field.name);
+                        }}
+                      >
                         {interfaceCopy('移除')}
                       </Button>
                     </div>
                   ))}
-                  <Button type="text" disabled={fields.length >= 8} onClick={() => add({})}>
+                  <Button type="text" disabled={fields.length >= 8} onClick={() => add('')}>
                     {interfaceCopy('添加推荐问题')}
                   </Button>
                 </div>
               )}
             </Form.List>
+            <Form.Item noStyle shouldUpdate>
+              {() =>
+                (form.getFieldValue('suggestedQuestions') as string[] | undefined)?.map(
+                  (_, index) => (
+                    <div key={index}>
+                      {(['zh-CN', 'en'] as const).map((locale) => (
+                        <Form.Item
+                          key={locale}
+                          name={[
+                            'conversationI18n',
+                            'translations',
+                            locale,
+                            `suggestedQuestions.${index}`
+                          ]}
+                          label={`${interfaceCopy('推荐问题')} ${index + 1} · ${locale}`}
+                        >
+                          <Input maxLength={200} />
+                        </Form.Item>
+                      ))}
+                    </div>
+                  )
+                )
+              }
+            </Form.Item>
             {hideSystemPrompt ? null : (
               <Form.Item
                 label={interfaceCopy('系统提示词')}

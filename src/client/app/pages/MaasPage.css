@@ -102,9 +102,9 @@
 
 .maas-page .maas-create-card:hover,
 .maas-page .maas-create-card:focus-visible {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
-  border-color: var(--app-primary, #7c3aed);
+  border-color: var(--app-primary, #3264d6);
   outline: none;
 }
 
@@ -113,7 +113,7 @@
   width: 100%;
   min-height: 88px;
   background: var(--app-primary-soft, #f3e8ff);
-  border-bottom: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 8%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--app-primary, #3264d6) 8%, transparent);
 }
 
 .maas-page .maas-model-logo-float {
@@ -331,13 +331,13 @@
   align-items: center;
   padding: 3px 8px;
   overflow: hidden;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
   background: var(--app-primary-soft, #f3e8ff);
-  border: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-primary, #3264d6) 14%, transparent);
   border-radius: 6px;
 }
 
@@ -386,7 +386,7 @@
   width: 34px;
   height: 34px;
   flex: 0 0 auto;
-  color: var(--brand-logo-color, var(--app-primary, #7c3aed));
+  color: var(--brand-logo-color, var(--app-primary, #3264d6));
   background: var(--app-surface, #fff);
   border: 1px solid color-mix(in srgb, var(--app-border-soft, #e5e7eb) 92%, transparent);
   border-radius: 8px;

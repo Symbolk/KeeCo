@@ -19,7 +19,7 @@
 .app-app-sidebar-settings:hover,
 .app-app-sidebar-settings:focus-visible,
 .app-app-sidebar-settings.is-active {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
@@ -50,7 +50,7 @@
 
 .app-settings-page-heading h1 {
   margin: 0 0 8px;
-  font-size: 26px;
+  font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.035em;
 }
@@ -99,6 +99,12 @@
 
 .app-settings-page .tlaic-appearance-choice-grid {
   gap: 10px;
+}
+.app-settings-page .app-settings-subheading {
+  margin: 28px 0 4px;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 600;
 }
 
 @media (max-width: 720px) {
@@ -401,7 +407,7 @@
 }
 
 .settings-resource-links a:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: 2px;
 }
 

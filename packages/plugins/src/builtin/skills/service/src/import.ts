@@ -86,8 +86,10 @@ export class SkillImportService {
           tenantId,
           key: draft.key,
           ...assetLocalization(draft),
-          name: assetLocalization(draft).name ??
-            assetLocalization({ name: draft.name }).name ?? { zh: draft.key },
+          name:
+            assetLocalization(draft).name ??
+            assetLocalization({ name: draft.name }).name ??
+            draft.key,
           actor
         });
       } catch (createError) {

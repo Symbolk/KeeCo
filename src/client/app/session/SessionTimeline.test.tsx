@@ -1,7 +1,7 @@
+import { ApplicationUIProvider } from '../plugins/runtime';
 /**
  * 统一 Session — SessionTimeline natural alternation (US10; UX §5).
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
  * What is asserted: the timeline renders the ONE store's semantic items in
  * order (user text from the admission excerpt, agent summary, call row,
  * question card); live preview fragments stream as their own bubble while
@@ -500,6 +500,27 @@ describe('SessionTimeline', () => {
     expect(screen.queryByText(/完成判断|确认完成/)).toBeNull();
     expect(container.querySelector('[data-kind="decision"]')).toBeNull();
     expect(container.querySelectorAll('.sess-turn')).toHaveLength(1);
+  });
+
+  it('keeps the applied human completion receipt below the answer it confirmed', () => {
+    const answer = '会议录音已保存，负责人待确认。';
+    const items = [
+      item('reply1', 'agent_message', { runId: 'r1', text: answer }),
+      item('decision1', 'notice', {
+        runId: 'r1', lastEventType: 'decision.recorded',
+        decision: {
+          id: 'd1', point: 'agent.turn.complete', providerKind: 'human',
+          choice: 'complete', status: 'applied'
+        }
+      })
+    ];
+    const { container } = render(
+      <SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />
+    );
+    const receipt = container.querySelector('[data-kind="decision"]');
+    expect(receipt).not.toBeNull();
+    expect(screen.getByText(answer).compareDocumentPosition(receipt!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(receipt!.closest('.sess-process')).toBeNull();
   });
 
   it('shows an unknown model failure once without presenting automatic termination as recovery', () => {
@@ -1242,7 +1263,7 @@ describe('SessionTimeline', () => {
 /**
  * 2026-10-05: rounds keep their question reachable, settled replies offer
  * copy and branch, a question can be rewritten in a new session, and a fork
- * names its source. WRITTEN, NOT RUN.
+ * names its source.
  */
 describe('SessionTimeline rounds and branching', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -1653,67 +1674,97 @@ describe('SessionTimeline rounds and branching', () => {
   });
 });
 
-it.each(Object.entries(externalAgentIcons))('uses the %s avatar from the reply source instead of the session fallback', (provider, avatarUrl) => {
-  render(
-    <SessionTimeline
-      state={stateWith([item('reply', 'agent_message', {
-        runId: 'external-run', text: 'External answer', phase: 'final_answer',
-        externalActivity: { provider }
-      })])}
-      draft={false}
-      onSurfaceApplied={vi.fn()}
-      agentProfile={{ name: 'Another agent', avatarUrl: '/different-agent.svg' }}
-    />
-  );
-  const name = externalAgentNames[provider as keyof typeof externalAgentNames];
-  const reply = screen.getByRole('article', { name: `${name} 的回复` });
-  expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(avatarUrl);
-});
+it.each(Object.entries(externalAgentIcons))(
+  'uses the %s avatar from the reply source instead of the session fallback',
+  (provider, avatarUrl) => {
+    render(
+      <SessionTimeline
+        state={stateWith([
+          item('reply', 'agent_message', {
+            runId: 'external-run',
+            text: 'External answer',
+            phase: 'final_answer',
+            externalActivity: { provider }
+          })
+        ])}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        agentProfile={{ name: 'Another agent', avatarUrl: '/different-agent.svg' }}
+      />
+    );
+    const name = externalAgentNames[provider as keyof typeof externalAgentNames];
+    const reply = screen.getByRole('article', { name: `${name} 的回复` });
+    expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(avatarUrl);
+  }
+);
 
-it.each(Object.entries(externalAgentNames))('keeps the %s avatar while external processing has no final answer', (provider, name) => {
-  render(
-    <SessionTimeline
-      state={stateWith([item('processing', 'call', {
-        runId: 'external-run', tool: `external.${provider}.commandExecution`, status: 'running',
-        externalActivity: { provider }
-      })])}
-      draft={false}
-      onSurfaceApplied={vi.fn()}
-    />
-  );
-  const reply = screen.getByRole('article', { name: `${name} 的回复` });
-  expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
-    externalAgentIcons[provider as keyof typeof externalAgentIcons]
-  );
-});
+it.each(Object.entries(externalAgentNames))(
+  'keeps the %s avatar while external processing has no final answer',
+  (provider, name) => {
+    render(
+      <SessionTimeline
+        state={stateWith([
+          item('processing', 'call', {
+            runId: 'external-run',
+            tool: `external.${provider}.commandExecution`,
+            status: 'running',
+            externalActivity: { provider }
+          })
+        ])}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    const reply = screen.getByRole('article', { name: `${name} 的回复` });
+    expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
+      externalAgentIcons[provider as keyof typeof externalAgentIcons]
+    );
+  }
+);
 
-it.each(Object.entries(externalAgentNames))('attributes %s native history to its source agent in the shared timeline', (provider, name) => {
-  render(
-    <SessionTimeline
-      state={stateWith([])}
-      draft={false}
-      onSurfaceApplied={() => {}}
-      agentProfile={externalAgentProfile(provider)}
-      inheritedMessages={[
-        { role: 'input', text: 'Native question', index: 0 },
-        { role: 'agent', text: 'Native answer', index: 1 }
-      ]}
-    />
-  );
-  expect(screen.getByText(name)).toBeTruthy();
-  expect(document.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
-    externalAgentIcons[provider as keyof typeof externalAgentIcons]
-  );
-  expect(screen.getByText('Native answer')).toBeTruthy();
-  expect(screen.queryByText('暂无可展示的记录')).toBeNull();
-});
+it.each(Object.entries(externalAgentNames))(
+  'attributes %s native history to its source agent in the shared timeline',
+  (provider, name) => {
+    render(
+      <SessionTimeline
+        state={stateWith([])}
+        draft={false}
+        onSurfaceApplied={() => {}}
+        agentProfile={externalAgentProfile(provider)}
+        inheritedMessages={[
+          { role: 'input', text: 'Native question', index: 0 },
+          { role: 'agent', text: 'Native answer', index: 1 }
+        ]}
+      />
+    );
+    expect(screen.getByText(name)).toBeTruthy();
+    expect(document.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
+      externalAgentIcons[provider as keyof typeof externalAgentIcons]
+    );
+    expect(screen.getByText('Native answer')).toBeTruthy();
+    expect(screen.queryByText('暂无可展示的记录')).toBeNull();
+  }
+);
 
 it('distinguishes goals from plans and service continuations from human messages', () => {
-  render(<SessionTimeline state={stateWith([
-    item('goal:g1', 'plan', { goalId: 'g1', objective: '修复并验证', status: 'budget_exhausted' }),
-    item('input:automatic', 'user_message', { origin: 'goal-continuation', excerpt: '[goal continuation 1] 修复并验证' }),
-    item('input:human', 'user_message', { text: '请修复并验证' })
-  ])} draft={false} onSurfaceApplied={vi.fn()} />);
+  render(
+    <SessionTimeline
+      state={stateWith([
+        item('goal:g1', 'plan', {
+          goalId: 'g1',
+          objective: '修复并验证',
+          status: 'budget_exhausted'
+        }),
+        item('input:automatic', 'user_message', {
+          origin: 'goal-continuation',
+          excerpt: '[goal continuation 1] 修复并验证'
+        }),
+        item('input:human', 'user_message', { text: '请修复并验证' })
+      ])}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
   const goal = screen.getByRole('region', { name: '目标' });
   expect(goal.textContent).toContain('已达到预算限制');
   expect(goal.textContent).not.toContain('已完成');
@@ -1724,11 +1775,83 @@ it('distinguishes goals from plans and service continuations from human messages
 });
 
 it('renders paused goal recovery guidance without raw admission diagnostics', () => {
-  render(<SessionTimeline state={stateWith([item('goal:g1', 'plan', { goalId: 'g1', objective: '修复项目', status: 'paused',
-    attention: { kind: 'admission_refused', reason: 'model_unavailable', occurredAt: '2026-10-21T00:00:00Z' } })])} draft={false} onSurfaceApplied={vi.fn()} />);
+  render(
+    <SessionTimeline
+      state={stateWith([
+        item('goal:g1', 'plan', {
+          goalId: 'g1',
+          objective: '修复项目',
+          status: 'paused',
+          attention: {
+            kind: 'admission_refused',
+            reason: 'model_unavailable',
+            occurredAt: '2026-10-21T00:00:00Z'
+          }
+        })
+      ])}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
   const goal = screen.getByRole('region', { name: '目标' });
   expect(goal.textContent).toContain('等待处理');
   expect(goal.textContent).toContain('检查模型连接与授权');
   expect(goal.textContent).toContain('目标与续行');
   expect(goal.textContent).not.toContain('model_unavailable');
+});
+
+it.each(['running', 'succeeded'])(
+  'keeps actual memory records reachable for a %s model call',
+  async (status) => {
+    const state = stateWith(
+      [
+        item('memory-user', 'user_message', { text: '按我的偏好回答', sourceInputSeq: 1 }),
+        item('native-call:memory-run:memory-model', 'call', {
+          kind: 'model',
+          runId: 'memory-run',
+          callId: 'memory-model',
+          sourceInputSeq: 1,
+          tool: 'model.generate',
+          status
+        }),
+        item('memory:memory-run:memory-model', 'notice', { runId: 'memory-run', sourceInputSeq: 1, memory: { callItemId: 'native-call:memory-run:memory-model' } }),
+        ...(status === 'succeeded'
+          ? [
+              item('memory-answer', 'agent_message', {
+                text: '已完成',
+                runId: 'memory-run',
+                sourceInputSeq: 1,
+                status
+              })
+            ]
+          : [])
+      ],
+      status === 'running'
+        ? {
+            session: { ...detail.session, mainRunId: 'memory-run' },
+            liveRun: { runId: 'memory-run' }
+          }
+        : {}
+    );
+    render(<ApplicationUIProvider><SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} /></ApplicationUIProvider>);
+    expect(await screen.findByText('已载入记忆')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '使用的记忆' })).toBeNull();
+    if (status === 'running') expect(screen.queryByRole('button', { name: '复制回复' })).toBeNull();
+  }
+);
+
+it('assistant presentation keeps the current exchange while the full session preserves history', () => {
+  const state = stateWith([
+    item('u1', 'user_message', { inputSeq: 1, text: '上一件事情', timelineAt: '2026-10-26T01:00:00Z' }),
+    item('a1', 'agent_message', { runId: 'r1', answeringInputSeq: 1, text: '上一件事情的结果' }),
+    item('u2', 'user_message', { inputSeq: 2, text: '安排中层会议', timelineAt: '2026-10-26T02:00:00Z' }),
+    item('a2', 'agent_message', { runId: 'r2', answeringInputSeq: 2, text: '会议具体几点开始？' })
+  ]);
+  const view = render(<SessionTimeline presentation="assistant" state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+  expect(screen.queryByText('上一件事情')).toBeNull();
+  expect(screen.getByText('安排中层会议')).toBeTruthy();
+  expect(screen.getByText('会议具体几点开始？')).toBeTruthy();
+  expect(screen.queryByLabelText('模型与 token 用量')).toBeNull();
+  view.rerender(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+  expect(screen.getByText('上一件事情')).toBeTruthy();
 });

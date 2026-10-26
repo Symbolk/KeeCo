@@ -53,3 +53,16 @@ export function sha256BytesHex(bytes: Uint8Array): string {
   }
   return hex;
 }
+
+/** Streaming form of the same audited SHA-256 implementation. */
+export function createSha256Hasher() {
+  const hash = sha256.create();
+  return {
+    update(bytes: Uint8Array) {
+      hash.update(bytes);
+    },
+    digestHex() {
+      return Array.from(hash.digest(), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+  };
+}

@@ -10,6 +10,15 @@ export interface CompanionActor {
 export interface PersonalCompanion {
   sessionId: string;
 }
+export interface PersonalCompanionRepository {
+  read(actor: CompanionActor, sessionId?: string): Promise<PersonalCompanion | null>;
+  ensure(actor: CompanionActor): Promise<PersonalCompanion>;
+  isSession(sessionId: string): Promise<boolean>;
+  accountOf(actor: CompanionActor): Promise<string | null>;
+  visit(actor: CompanionActor, timeZone: string, now?: Date, retry?: boolean, canStart?: () => Promise<boolean>): Promise<{sessionId: string; text: string; token: string; afterInputSeq: number} | null>;
+  handoffs(actor: CompanionActor): Promise<{id: string; title: string}[]>;
+  link(actor: CompanionActor, targetId: string): Promise<void>;
+}
 export class CompanionError extends Error {
   constructor(readonly code: 'companion_denied' | 'companion_conflict' | 'companion_unavailable') {
     super(code);
@@ -59,10 +68,23 @@ export class PgPersonalCompanion {
     private readonly pool: Pool,
     private readonly workspaceId: string
   ) {}
+  accountOf(actor: CompanionActor) { return accountOf(this.pool, actor); }
   read(actor: CompanionActor, sessionId?: string) {
     return readPersonalCompanion(this.pool, actor, sessionId);
   }
-  async visit(actor: CompanionActor, timeZone: string, now = new Date(), retry = false) {
+  async visit(actor: CompanionActor, timeZone: string, now = new Date(), retry = false, canStart?: () => Promise<boolean>) {
+    // The catalog uses this pool too. Resolve outside the row transaction so
+    // a one-connection pool cannot deadlock. Defer any refusal until needed:
+    // an already accepted receipt must still replay if readiness is unavailable.
+    const readiness = canStart
+      ? await Promise.resolve().then(canStart).then(
+          available => ({ available }), error => ({ error })
+        )
+      : { available: true };
+    const ready = async () => {
+      if ('error' in readiness) throw readiness.error;
+      return readiness.available;
+    };
     const day = companionDay(now, timeZone);
     const db = await this.pool.connect();
     try {
@@ -88,18 +110,25 @@ export class PgPersonalCompanion {
         )
       ).rows[0];
       if (previous && companionDay(previous.occurred_at, timeZone) === day) {
-        const failed =
-          retry &&
-          (
-            await db.query(
-              `SELECT 1 FROM session_submissions sub JOIN session_inputs i ON i.id=sub.input_id
-            LEFT JOIN agent_runs r ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
-            WHERE sub.tenant_id=$1 AND sub.actor_id=$2 AND sub.submission_token=$3
-            AND (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled'))`,
-              [actor.tenantId, companion.sessionId, previous.payload.token]
-            )
-          ).rowCount;
-        if (!failed) {
+        const submitted = (await db.query<{ failed: boolean }>(
+          `SELECT (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled')) IS TRUE AS failed
+           FROM session_submissions sub JOIN session_inputs i ON i.id=sub.input_id
+           LEFT JOIN agent_runs r ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
+           WHERE sub.tenant_id=$1 AND sub.actor_id=$2 AND sub.submission_token=$3`,
+          [actor.tenantId, companion.sessionId, previous.payload.token]
+        )).rows[0];
+        // A prepared greeting may never have reached admission (for example,
+        // before a default model was configured). Do not replay it over newer
+        // conversation input. Accepted receipts, including failures, still replay.
+        if (!submitted && Number(session.next_input_seq) - 1 !== previous.payload.afterInputSeq) {
+          await db.query('COMMIT');
+          return null;
+        }
+        if (!retry || !submitted?.failed || !(await ready())) {
+          if (!submitted && !(await ready())) {
+            await db.query('COMMIT');
+            return null;
+          }
           await db.query('COMMIT');
           return { sessionId: companion.sessionId, ...previous.payload };
         }
@@ -117,6 +146,10 @@ export class PgPersonalCompanion {
           )
         ).rowCount;
       if (busy) {
+        await db.query('COMMIT');
+        return null;
+      }
+      if (!(await ready())) {
         await db.query('COMMIT');
         return null;
       }
@@ -200,7 +233,7 @@ export class PgPersonalCompanion {
         const sessionId = newEntityId();
         await db.query(
           `INSERT INTO sessions(id,tenant_id,workspace_id,owner_type,owner_id,title,title_source)
-          VALUES($1,$2,$3,'human',$4,'交心','manual')`,
+          VALUES($1,$2,$3,'human',$4,'知伴','manual')`,
           [sessionId, actor.tenantId, this.workspaceId, actor.userId]
         );
         await db.query(

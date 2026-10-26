@@ -62,7 +62,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'sessions',
     entrypoint: '@keeco/plugins/builtin/sessions',
-    operationCount: 18,
+    operationCount: 25,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/sessions',
     capabilities: [
@@ -78,7 +78,14 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'session.attachment.read',
       'session.evidence.read',
       'session.meeting.read',
+      'session.meeting.next',
+      'session.meeting.update',
+      'session.targets',
+      'session.delegation.events',
+      'session.delegation.respond',
+      'session.delegation.cancel',
       'session.delegate',
+      'session.continue.remote',
       'session.delegations',
       'session.surface.publish',
       'session.resource.read',
@@ -177,7 +184,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'project-files',
     entrypoint: '@keeco/plugins/builtin/project-files',
-    operationCount: 15,
+    operationCount: 31,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/project-files',
     capabilities: [
@@ -195,7 +202,23 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.process.run',
       'project.process.review',
       'project.environment.review',
-      'project.environment.prepare'
+      'project.environment.prepare',
+      'device.files.devices',
+      'device.files.grants',
+      'device.files.list',
+      'device.material.receive',
+      'device.material.status',
+      'device.material.resume',
+      'device.material.abort',
+      'device.sync.grants',
+      'device.sync.pull',
+      'device.sync.read',
+      'device.sync.content',
+      'device.sync.import',
+      'device.handoff.grants',
+      'device.handoff.receive',
+      'device.handoff.status',
+      'device.handoff.abort'
     ],
     load: lazy(() => import('./project-files/index.js'))
   },
@@ -221,11 +244,13 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'skills',
     entrypoint: '@keeco/plugins/builtin/skills',
-    operationCount: 28,
+    operationCount: 30,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/skills',
     capabilities: [
       'skill.read',
+      'skill-hub.search',
+      'skill-hub.request_install',
       'skills-admin.list_skills',
       'skills-admin.get_skill',
       'skills-admin.create_skill',
@@ -354,7 +379,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 168;
+export const BUILTIN_OPERATION_BASELINE = 193;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

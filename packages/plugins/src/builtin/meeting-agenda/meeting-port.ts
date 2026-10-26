@@ -1,3 +1,4 @@
+import type { MeetingLaunchReceipt } from '@keeco/contracts';
 import { effectiveRole, type SessionStore, type ProjectRepository } from '../sessions/index.js';
 
 export interface AgendaMeetingPort {
@@ -9,21 +10,21 @@ export interface AgendaMeetingPort {
   ): Promise<void>;
   assertSession(accountId: string, sessionId: string, projectId: string): Promise<void>;
   /** Trusted host, not an arbitrary renderer URL or shell bridge. */
-  openExternal?: (url: string) => Promise<void>;
+  openExternal?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
 }
 
 /** Uses the same session identity, membership and lifecycle authority as the meeting plugin. */
 export function createAgendaMeetingPort(options: {
   sessions: SessionStore;
   projects: Pick<ProjectRepository, 'create' | 'get' | 'sessionProjects'>;
-  actor: () => Promise<{ accountId?: string; tenantId: string; userId: string } | null>;
+  actor: (accountId: string) => Promise<{ accountId?: string; tenantId: string; userId: string } | null>;
   workspaceId: string;
-  openExternal?: (url: string) => Promise<void>;
+  openExternal?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
 }): AgendaMeetingPort {
   const fail = () =>
     Object.assign(new Error('当前账号不能访问这场会议的会话。'), { statusCode: 403 });
   const actorFor = async (accountId: string) => {
-    const actor = await options.actor();
+    const actor = await options.actor(accountId);
     if (!actor || actor.accountId !== accountId) throw fail();
     return actor;
   };

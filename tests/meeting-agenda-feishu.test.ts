@@ -4,20 +4,25 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
+import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqliteCredentialStore, credentialKey, createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { ConnectionsService } from '@keeco/connections';
+import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
 import {
   createAgendaService,
-  createSqliteAgendaStore,
+  createMeetingAgendaPlugin,
+  createSqliteAgendaStore
+} from '@keeco/plugins/builtin/meeting-agenda';
+import {
+  createFeishuConnectionPlugin,
   createFeishuApi,
   createFeishuAuth,
   createFeishuCalendarConnector,
   FEISHU_CALLBACK_PATH
-} from '@keeco/plugins/builtin/meeting-agenda';
-import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
+} from '@keeco/plugins/builtin/connections/feishu';
+import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
 
 const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -51,7 +56,7 @@ async function world() {
       status: 'confirmed',
       start_time: { timestamp: String(now / 1000 + 120) },
       end_time: { timestamp: String(now / 1000 + 3600) },
-      vchat: { meeting_url: 'https://meet.google.com/abc-defg-hij' }
+      vchat: { meeting_url: 'https://vc.feishu.cn/j/abc' }
     }
   ];
   let tokenGate: ReturnType<typeof gate> | undefined;
@@ -68,7 +73,7 @@ async function world() {
         refresh_token: 'isolated-refresh',
         expires_in: 3600,
         refresh_token_expires_in: 86400,
-        scope: 'calendar:calendar:readonly offline_access'
+        scope: 'calendar:calendar:read calendar:calendar.event:read offline_access'
       });
     }
     expect((init?.headers as Record<string, string>).authorization).toBe('Bearer isolated-access');
@@ -200,9 +205,9 @@ it('exchanges account-bound PKCE once, encrypts secrets, and uses a fixed non-lo
     }
   });
   clean.push(() => app.close());
-  mountMeetingAgenda(
+  mountFeishuConnection(
     app,
-    () => w.agenda,
+    () => w.auth(),
     () => w.actor.accountId
   );
   const callback = `${FEISHU_CALLBACK_PATH}?state=${url.searchParams.get('state')}&code=isolated-code`;
@@ -319,7 +324,7 @@ it('keeps instance IDs stable, distinguishes all-day/cancelled events, and stops
   const first = (await w.agenda.snapshot(w.actor.accountId)).events[0]!;
   expect(first).toMatchObject({
     title: '评审会',
-    joinUrl: 'https://meet.google.com/abc-defg-hij',
+    joinUrl: 'https://vc.feishu.cn/j/abc',
     evidence: 'calendar'
   });
   expect((await w.agenda.due(w.actor.accountId)).map((item) => item.id)).toEqual([first.id]);
@@ -420,4 +425,81 @@ it('does not reuse a connection reservation for another account, changed grants 
   await expect(w.connections.connect(request)).rejects.toMatchObject({
     code: 'connector_invalid_input'
   });
+});
+
+it('keeps the native connector registered and its grant usable when the agenda consumer unloads', async () => {
+  const w = await world();
+  const ctx = new Context();
+  clean.push(() => ctx.fiber.dispose());
+  await ctx.plugin(createCredentialsPlugin(w.store));
+  await ctx.plugin(createConnectionsPlugin({ resolveAccountId: async () => w.actor.accountId }));
+  const connector = ctx.plugin(
+    createFeishuConnectionPlugin({
+      api: w.api,
+      actor: async () => w.actor,
+      localOrigin: 'http://127.0.0.1:4310'
+    })
+  );
+  await connector;
+  const auth = ctx.feishuConnection;
+  await auth.configure(w.actor.accountId, appInput);
+  const url = new URL((await auth.begin(w.actor.accountId)).authorizeUrl);
+  await auth.complete({ state: url.searchParams.get('state'), code: 'isolated-code' });
+  const id = (await auth.status(w.actor.accountId)).connections[0]!.id;
+  const consumer = ctx.plugin(
+    createMeetingAgendaPlugin({
+      store: w.agendaStore,
+      feishu: auth,
+      validateAccount: async () => {}
+    })
+  );
+  await consumer;
+  await consumer.dispose();
+  expect(ctx.connections.catalog().map((item) => item.connectorId)).toContain('feishu-calendar');
+  expect((await auth.calendars(w.actor.accountId, id)).calendars).toHaveLength(1);
+  await connector.dispose();
+  expect(ctx.connections.catalog().map((item) => item.connectorId)).not.toContain(
+    'feishu-calendar'
+  );
+  await expect(auth.calendars(w.actor.accountId, id)).rejects.toThrow();
+  expect((await ctx.connections.list(w.actor.tenantId, w.actor.userId))[0]?.connectionId).toBe(id);
+});
+
+it('mounts native authorization without agenda routes and refuses unauthenticated or cross-origin mutations', async () => {
+  const w = await world();
+  const app = Fastify();
+  clean.push(() => app.close());
+  let account: string | undefined;
+  mountFeishuConnection(
+    app,
+    () => w.auth(),
+    () => account
+  );
+  expect((await app.inject('/api/v1/connectors/feishu')).statusCode).toBe(401);
+  account = w.actor.accountId;
+  expect((await app.inject('/api/v1/meeting-agenda/feishu')).statusCode).toBe(404);
+  const headers = { host: '127.0.0.1:4310', origin: 'http://127.0.0.1:4310' };
+  const post = (payload: object, origin = headers.origin) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/v1/connectors/feishu',
+      headers: { ...headers, origin },
+      payload
+    });
+  expect(
+    (await post({ action: 'configure', ...appInput }, 'https://untrusted.invalid')).statusCode
+  ).toBe(403);
+  expect((await w.auth().status(account)).configured).toBe(false);
+  const saved = await post({ action: 'configure', ...appInput });
+  expect(saved.statusCode).toBe(200);
+  expect(saved.headers['cache-control']).toBe('no-store');
+  expect(saved.body).not.toContain(appInput.clientSecret);
+  const auth = await post({ action: 'authorize' });
+  expect(auth.statusCode).toBe(200);
+  expect(new URL(auth.json().authorizeUrl).searchParams.get('scope')).toBe(
+    'calendar:calendar:read calendar:calendar.event:read offline_access'
+  );
+  expect((await post({ action: 'cancel' })).statusCode).toBe(200);
+  account = newEntityId();
+  expect((await app.inject('/api/v1/connectors/feishu')).statusCode).toBe(409);
 });

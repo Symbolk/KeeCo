@@ -110,6 +110,11 @@ export interface AgentRunDelegationExecutionOptions {
    */
   readonly principalFor?: DelegationExecutionPrincipalSource;
   /** Bounded retries when cancelRun loses an optimistic-version race. */
+  /** Trusted composition prepares admitted context and budgets, never wire-supplied RunSubmit. */
+  readonly prepare?: (
+    order: Parameters<RemoteDelegationExecutionPort['submit']>[0],
+    input: RunSubmit
+  ) => Promise<(RunSubmit & { materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[] }) | null>;
   readonly cancelRetries?: number;
   /** Bounded retries when extendRunBudget loses an optimistic-version race. */
   readonly extendRetries?: number;
@@ -152,7 +157,7 @@ export function createAgentRunDelegationExecution(
       // so a wall-clock-derived value would flip a same-order replay from
       // duplicate to conflict and break R01.
       const remaining = order.hardDeadline - order.receivedAt;
-      const input: RunSubmit = {
+      let input: RunSubmit = {
         // The delegation order's key is the run's idempotency key: R01's
         // "原键查回同 Run" is the ledger's own duplicate/conflict split.
         idempotencyKey: order.orderKey,
@@ -160,12 +165,20 @@ export function createAgentRunDelegationExecution(
         tools: [],
         budget: { runDeadlineMs: Math.max(1000, remaining) }
       };
+      let materialParts: readonly import('@keeco/agent-protocol').ModelContentPart[] | undefined;
+      if (options.prepare) {
+        const prepared = await options.prepare(order, input);
+        if (!prepared) return { outcome: 'refused', reason: 'materials_missing' };
+        const { materialParts: parts, ...wire } = prepared;
+        materialParts = parts;
+        input = wire;
+      }
       let outcome;
       try {
         outcome =
-          principal === null
+          principal === null && !materialParts?.length
             ? await options.service.submit(input)
-            : await options.service.submit(input, { principal });
+            : await options.service.submit(input, { principal, ...(materialParts?.length ? { materialParts } : {}) });
       } catch {
         // The ledger cannot answer — never guess, never queue.
         return { outcome: 'unavailable' };

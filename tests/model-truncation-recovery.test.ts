@@ -72,6 +72,18 @@ describe('unchanged-request provider recovery', () => {
     });
     expect(generate).toHaveBeenCalledTimes(1);
   });
+  it('bounds persistent transport outages and retains all spent usage', async () => {
+    const { ProviderHttpError } = await import('@keeco/agent-runtime');
+    const generate = vi
+      .fn()
+      .mockRejectedValue(new ProviderHttpError('provider_http_error', 502, 'unavailable', usage));
+    await expect(generateWithEmptyCompletionRetry(generate, request)).rejects.toMatchObject({
+      code: 'provider_http_error',
+      status: 502,
+      usage: { totalTokens: 90 }
+    });
+    expect(generate).toHaveBeenCalledTimes(3);
+  });
   it('cancels while waiting to retry and retains spent usage', async () => {
     const controller = new AbortController();
     const generate = vi.fn(async () => {

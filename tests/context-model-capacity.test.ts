@@ -329,7 +329,7 @@ describe('assembly-time model capacity (four-module separation D-1/C-1)', () => 
       modelId: 'gpt-capacity-gateway',
       legacyModelIds: [],
       upstreamModelId: 'gpt-capacity-gateway-upstream',
-      name: { zh: 'Capacity' },
+      name: 'Capacity',
       protocol: 'openai.chat',
       contextLength: 200_000,
       maxOutputTokens: 8_192

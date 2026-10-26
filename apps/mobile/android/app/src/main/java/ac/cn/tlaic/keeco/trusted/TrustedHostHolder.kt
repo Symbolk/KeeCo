@@ -117,6 +117,15 @@ object TrustedHostHolder {
      * bridge payload as plain JSON; the settlement carries only bounded
      * plain-JSON results and fixed failure codes.
      */
+    /** Captures one existing realm; cleanup never follows a later replacement. */
+    fun captureInvoker(): ((String, String?) -> CompletableFuture<TrustedSettlements.Settlement>?)? {
+        val owner = held.get()?.host ?: return null
+        if (owner.isCloseStarted) return null
+        return { entry, payload ->
+            if (owner.isCloseStarted) null else try { owner.invoke(entry, payload) } catch (_: Exception) { null }
+        }
+    }
+
     fun invokeIfHeld(
         entry: String,
         payloadJson: String?

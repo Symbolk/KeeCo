@@ -12,6 +12,7 @@ import { useFileEditingState } from '../../shared/agent/FileEditingState';
 import { writeProjectFile } from '../session/projectApi';
 import { readProjectFileContent } from './projectFileContent';
 import { FileTextPreview, filePreviewKind } from './FileVisualPreview';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 import '../../shared/agent/OfficeSourceEditor.css';
 import './WorkspaceFiles.css';
 
@@ -29,19 +30,71 @@ const OfficeCodeEditor = lazy(() =>
   }))
 );
 
-export function ProjectFileEditor({
-  projectId,
-  path,
-  tabKey,
-  actionsContainer,
-  registerGuard
-}: {
+export function ProjectFileEditor(props: ProjectFileEditorProps) {
+  const readOnly = useFileReadOnlyPresentation();
+  return readOnly ? (
+    <ProjectFileReader key={`${props.projectId}:${props.path}`} {...props} />
+  ) : (
+    <EditableProjectFile {...props} />
+  );
+}
+
+interface ProjectFileEditorProps {
   projectId: string;
   path: string;
   tabKey: string;
   actionsContainer: HTMLElement | null;
   registerGuard: RegisterFileGuard;
-}) {
+}
+
+function ProjectFileReader({ projectId, path }: ProjectFileEditorProps) {
+  const [content, setContent] = useState<string>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setContent(undefined);
+    setError('');
+    void readProjectFileContent(projectId, path)
+      .then((value) => {
+        if (!active) return;
+        if (value.formatClass === 'binary') setError(interfaceCopy('此文件暂不支持文本预览'));
+        else setContent(value.text);
+      })
+      .catch((cause: unknown) => {
+        if (active)
+          setError(cause instanceof Error ? cause.message : interfaceCopy('文件读取失败'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, path, attempt]);
+  return (
+    <section className="workspace-file-editor" aria-label={interfaceCopy('文件预览')}>
+      <div>
+        <span>{interfaceCopy('只读')}</span>
+        <Button type="text" onClick={() => setAttempt((value) => value + 1)}>
+          {interfaceCopy('刷新')}
+        </Button>
+      </div>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : content === undefined ? (
+        <p role="status">{interfaceCopy('正在读取文件…')}</p>
+      ) : (
+        <FileTextPreview name={path} kind={filePreviewKind(path)} text={content} />
+      )}
+    </section>
+  );
+}
+
+function EditableProjectFile({
+  projectId,
+  path,
+  tabKey,
+  actionsContainer,
+  registerGuard
+}: ProjectFileEditorProps) {
   useInterfaceLanguage();
   const { modal } = App.useApp();
   const { store, error: recoveryError } = useEditorDraft<{

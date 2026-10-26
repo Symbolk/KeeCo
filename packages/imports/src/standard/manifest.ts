@@ -1,4 +1,4 @@
-import { documentAssetLocalization } from '@keeco/contracts';
+import { ASSET_I18N_NAMESPACE, assetI18nSchema } from '@keeco/contracts';
 import { decodeUtf8 } from '../formats/util.js';
 import { PLUGIN_SCHEMA, diagnostic, isObject } from './types.js';
 import type { StandardDiagnostic } from './types.js';
@@ -20,7 +20,6 @@ export function parseStandardManifest(bytes: Uint8Array): {
   if (!isObject(raw)) throw new Error('plugin.json must contain an object');
   if (raw['$schema'] !== PLUGIN_SCHEMA)
     throw new Error('Unsupported or missing Agent Plugins schema');
-  documentAssetLocalization(raw);
   const name = raw['name'];
   if (
     typeof name !== 'string' ||
@@ -91,16 +90,34 @@ export function parseStandardManifest(bytes: Uint8Array): {
         configurable: true
       });
       if (key === 'extensions' && isObject(value)) {
-        // No namespaces are implemented. Spec §8.1 says not to validate their values.
-        if (schemaConformant !== false && Object.keys(value).length > 0) schemaConformant = null;
-        diagnostics.push(
-          diagnostic(
-            'admission',
-            'extensions_not_implemented',
-            'plugin.json/extensions',
-            'Extension namespaces preserved without execution or authority'
-          )
-        );
+        // Unknown namespaces remain opaque. Validate only the display contract we implement.
+        const extension = value[ASSET_I18N_NAMESPACE];
+        if (
+          isObject(extension) &&
+          extension.i18n !== undefined &&
+          !assetI18nSchema.safeParse(extension.i18n).success
+        ) {
+          schemaConformant = false;
+          diagnostics.push(
+            diagnostic(
+              'format',
+              'invalid_asset_i18n',
+              `plugin.json/extensions/${ASSET_I18N_NAMESPACE}/i18n`,
+              'Invalid display translations; standard fields remain available'
+            )
+          );
+        }
+        if (Object.keys(value).some((namespace) => namespace !== ASSET_I18N_NAMESPACE)) {
+          if (schemaConformant !== false) schemaConformant = null;
+          diagnostics.push(
+            diagnostic(
+              'admission',
+              'extensions_not_implemented',
+              'plugin.json/extensions',
+              'Extension namespaces preserved without execution or authority'
+            )
+          );
+        }
       }
     }
   }

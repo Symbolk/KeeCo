@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   AutomationEnablementRequest,
   AutomationTask,
@@ -94,19 +95,25 @@ function LocationProbe() {
   );
 }
 
-function renderAutomation(initialEntry = '/automations') {
-  return render(
-    <AntdApp>
-      <MemoryRouter initialEntries={[initialEntry]}>
-        <Routes>
-          <Route path="/automations" element={<AutomationPage />} />
-          <Route path="/automations/new" element={<AutomationPage />} />
-          <Route path="/automations/edit" element={<AutomationPage />} />
-          <Route path="/" element={<LocationProbe />} />
-        </Routes>
-      </MemoryRouter>
-    </AntdApp>
+async function renderAutomation(initialEntry = '/automations') {
+  const rendered = render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <AntdApp>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <Routes>
+            <Route path="/automations" element={<AutomationPage />} />
+            <Route path="/automations/new" element={<AutomationPage />} />
+            <Route path="/automations/edit" element={<AutomationPage />} />
+            <Route path="/" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    </QueryClientProvider>
   );
+  await waitFor(() => expect(rendered.container.querySelector('.automation-page')).not.toBeNull(),{timeout:5000});
+  return rendered;
 }
 
 function task(overrides: Partial<AutomationTask> = {}): AutomationTask {
@@ -165,8 +172,8 @@ describe('AutomationPage interactions', () => {
     vi.unstubAllGlobals();
   });
 
-  it('opens the dedicated conversation page from suggestions', () => {
-    renderAutomation();
+  it('opens the dedicated conversation page from suggestions', async () => {
+    await renderAutomation();
     fireEvent.click(screen.getByRole('button', { name: /每日简报/ }));
     expect(screen.getByTestId('location').textContent).toContain('/?purpose=automation');
     expect(screen.getByTestId('location').textContent).toContain('每日工作简报自动化');
@@ -185,7 +192,7 @@ describe('AutomationPage interactions', () => {
         agentExecutionId: 'actual-execution'
       }
     ];
-    renderAutomation('/automations?tab=runs');
+    await renderAutomation('/automations?tab=runs');
     fireEvent.click(screen.getByRole('button', { name: '查看结果' }));
     expect(await screen.findByText('来自实际运行的报告')).toBeTruthy();
     expect(screen.getByRole('dialog').textContent).toContain('每日简报 · 执行结果');
@@ -198,7 +205,7 @@ describe('AutomationPage interactions', () => {
   });
 
   it('offers conversation and manual creation from the create menu', async () => {
-    const first = renderAutomation();
+    const first = await renderAutomation();
 
     expect(screen.queryByRole('button', { name: '选择创建方式' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
@@ -208,7 +215,7 @@ describe('AutomationPage interactions', () => {
     expect(screen.getByTestId('location').textContent).toBe('/?purpose=automation');
 
     first.unmount();
-    renderAutomation();
+    await renderAutomation();
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /手动创建/ }));
 
@@ -216,7 +223,7 @@ describe('AutomationPage interactions', () => {
   });
 
   it('creates a task through the platform contract', async () => {
-    renderAutomation('/automations/new');
+    await renderAutomation('/automations/new');
 
     expect(screen.getByRole('dialog', { name: '手动创建自动化' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('任务名称'), {
@@ -243,11 +250,11 @@ describe('AutomationPage interactions', () => {
 
   it('filters paused tasks and edits an existing task in the same modal', async () => {
     tenant.tasks = [task(), task({ id: 'automation-weekly', name: '每周回顾', enabled: false })];
-    renderAutomation();
+    await renderAutomation();
 
     fireEvent.click(screen.getByRole('button', { name: '已暂停' }));
     expect(screen.queryByRole('button', { name: '编辑 每日简报' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: '编辑 每周回顾' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: '编辑 每周回顾' })).toHaveLength(1);
 
     fireEvent.click(screen.getAllByRole('button', { name: '编辑 每周回顾' })[0]);
     expect(screen.getByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
@@ -273,7 +280,7 @@ describe('AutomationPage interactions', () => {
       task({ id: 'automation-b', name: 'B任务' }),
       task({ id: 'automation-a', name: 'A任务' })
     ];
-    const { container } = renderAutomation();
+    const { container } = await renderAutomation();
     const list = container.querySelector('.automation-task-list');
 
     expect(list?.getAttribute('data-layout')).toBe('list');
@@ -298,7 +305,7 @@ describe('AutomationPage interactions', () => {
         enabled: false
       })
     ];
-    renderAutomation('/automations/edit?id=automation-model-only');
+    await renderAutomation('/automations/edit?id=automation-model-only');
 
     fireEvent.change(screen.getByLabelText('任务名称'), {
       target: { value: '每天教我一句新单词' }
@@ -317,13 +324,13 @@ describe('AutomationPage interactions', () => {
 
   it('does not silently rewrite a legacy task without an execution agent', async () => {
     tenant.tasks = [task({ agentId: undefined })];
-    renderAutomation();
+    await renderAutomation();
     await screen.findAllByText('每日简报');
     expect(tenant.updated).toHaveLength(0);
   });
   it('opens the editor instead of enabling an unbound task', async () => {
     tenant.tasks = [task({ enabled: false, agentId: undefined })];
-    renderAutomation();
+    await renderAutomation();
     fireEvent.click(screen.getByRole('switch', { name: '开启 每日简报' }));
     expect(await screen.findByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
     expect(tenant.enablement).toHaveLength(0);
@@ -332,7 +339,7 @@ describe('AutomationPage interactions', () => {
   it('explains a stale enablement as a refresh, never a raw error', async () => {
     tenant.tasks = [task({ enabled: false, version: 3, definitionDigest: 'sha256:live' })];
     tenant.enablementFailure = { body: { code: 'automation_definition_conflict' } };
-    renderAutomation('/automations');
+    await renderAutomation('/automations');
 
     fireEvent.click(screen.getByRole('switch', { name: '开启 每日简报' }));
 
@@ -352,7 +359,7 @@ describe('AutomationPage interactions', () => {
 
   it('pauses a task through the platform contract', async () => {
     tenant.tasks = [task()];
-    renderAutomation();
+    await renderAutomation();
 
     fireEvent.click(screen.getByRole('switch', { name: '暂停 每日简报' }));
 

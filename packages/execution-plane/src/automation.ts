@@ -284,6 +284,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       throw new Error('Publication changed during automation preparation; retry resolution');
     if (
       work.input.modelId &&
+      work.input.modelId !== 'auto' &&
       binding.model?.identifier !== work.input.modelId &&
       binding.model?.modelCatalogId !== work.input.modelId
     )

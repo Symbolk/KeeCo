@@ -107,15 +107,6 @@ const launch = await call('POST', '/api/self/v1/agent-center/agents/launch', coo
 if (launch.status !== 503 || launch.json?.['error']?.['code'] !== 'agent_launch_unavailable') {
   fail(`agents/launch honest boundary: ${launch.status}`);
 }
-const install = await call('POST', '/api/v1/agent-center/sandbox-packages/install', cookie, {
-  packageKey: `batch17-${runKey}`
-});
-if (
-  install.status !== 503 ||
-  install.json?.['error']?.['code'] !== 'sandbox_package_install_unavailable'
-) {
-  fail(`sandbox-packages/install honest boundary: ${install.status}`);
-}
 
 if (failures > 0) {
   console.error(`P19 batch 17: ${failures} failure(s)`);

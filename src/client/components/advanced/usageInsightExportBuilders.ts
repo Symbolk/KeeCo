@@ -881,7 +881,7 @@ function exportHtmlStyles(): string {
     }
     .uie-export-chapter-title {
       margin: 0;
-      color: var(--uie-accent, #7c3aed);
+      color: var(--uie-accent, #3264d6);
       font-size: 18px;
       font-weight: 820;
       letter-spacing: 0.01em;
@@ -903,9 +903,9 @@ function exportHtmlStyles(): string {
         var(--uie-softer, #ffffff) 58%,
         #ffffff 100%
       );
-      border-color: color-mix(in srgb, var(--uie-accent, #7c3aed) 28%, #e2e8f0);
+      border-color: color-mix(in srgb, var(--uie-accent, #3264d6) 28%, #e2e8f0);
       box-shadow:
-        inset 4px 0 0 var(--uie-accent, #7c3aed),
+        inset 4px 0 0 var(--uie-accent, #3264d6),
         0 1px 2px rgba(15, 23, 42, 0.03);
     }
     .uie-export-panel-title {
@@ -915,7 +915,7 @@ function exportHtmlStyles(): string {
       font-weight: 800;
     }
     .uie-export-card-value {
-      color: var(--uie-accent, #7c3aed);
+      color: var(--uie-accent, #3264d6);
       font-size: 34px;
       font-weight: 820;
       letter-spacing: -0.02em;

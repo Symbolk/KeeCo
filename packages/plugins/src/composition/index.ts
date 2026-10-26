@@ -137,3 +137,10 @@ export {
   type PersonalLocalModelCatalogServices,
   type PersonalLocalRunLedgerServices
 } from './personal-local.js';
+export {
+  RuntimePluginControls,
+  RuntimePluginControlError,
+  type RuntimePluginControlStore,
+  type RuntimePluginState,
+  type RuntimePluginManagementEntry
+} from './control.js';

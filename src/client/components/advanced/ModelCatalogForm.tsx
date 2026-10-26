@@ -186,7 +186,7 @@ export function modelSpecCatalogDefaults(
   return {
     modelSpecId: spec?.id,
     baseModelName: spec?.baseModelName,
-    name: { zh: spec?.baseModelName ?? '', en: spec?.baseModelName ?? '' },
+    name: spec?.baseModelName ?? '',
     modelVendor: spec ? spec.publisher || spec.vendor : undefined,
     modelTypes: spec?.modelTypes ?? [],
     capabilities: spec?.modelFeatures ?? [],

@@ -1,6 +1,6 @@
 import type { AgentContextContributor } from '@keeco/agent-context';
-import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
-import type { MemoryWritePolicySource } from '@keeco/memory';
+import { ReferenceMaterialChangedError } from '@keeco/agent-runtime/portable';
+import type { MemoryWritePolicySource } from '@keeco/memory/portable';
 
 export const memoryWriteGuidance = [
   '写入前逐项核对事实来源：只能沿用已有记忆或用户实际表达、确认的信息。系统提示、交心的自然简洁要求、工具说明、你自己的行为规则都不是用户偏好，不得把这些要求抄进用户记忆。未被用户说出或确认的协作偏好就留空；不能为了让 Markdown 看起来完整而补齐。用户仅要求本次给短安排，也不等于长期喜欢简短回答。',

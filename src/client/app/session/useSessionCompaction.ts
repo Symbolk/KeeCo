@@ -1,5 +1,6 @@
+import { useSessionApi } from './SessionAccess';
 import { useEffect, useRef, useState } from 'react';
-import { compactSessionContext } from './sessionApi';
+
 
 export function useSessionCompaction(options: {
   sessionId?: string;
@@ -7,6 +8,8 @@ export function useSessionCompaction(options: {
   disabled: boolean;
   refresh: () => Promise<unknown>;
 }) {
+ const { compactSessionContext } = useSessionApi();
+
   const active = useRef<AbortController | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');

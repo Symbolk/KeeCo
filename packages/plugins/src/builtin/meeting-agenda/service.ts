@@ -1,13 +1,11 @@
-import {
-  systemCalendarReply,
-  type SystemCalendarPort,
-  type SystemCalendarEvent
-} from '@keeco/contracts';
+import type { SystemCalendarEvent } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
-  agendaProviders,
+  supportedAgendaProviders,
+  isSupportedAgendaProvider,
+  agendaProviderLabels,
   type AgendaEvent,
   type AgendaEvidenceKind,
   type AgendaSnapshot,
@@ -17,14 +15,16 @@ import { z } from 'zod';
 import type { AgendaStore } from './store.js';
 import { extractMeetingLinks, meetingJoinUrl } from './links.js';
 import type { AgendaMeetingPort } from './meeting-port.js';
-import type { FeishuAuth } from './feishu-auth.js';
-import type { GoogleAuth } from './google-auth.js';
-import type { OutlookAuth } from './outlook-auth.js';
-import type { DingTalkAuth } from './dingtalk-auth.js';
-import type { CaldavAuth } from './caldav-auth.js';
+import type { FeishuCalendarPort } from '../connections/feishu/index.js';
+import type {
+  TencentCaldavPort,
+  TencentCliCalendarPort
+} from '../connections/tencent-meeting/index.js';
+import { TENCENT_CLI_CALENDAR } from './tencent-cli-driver.js';
 import { groupAgendaOccurrences } from './occurrences.js';
 import { discoverCalendars, calendarReferenceKey } from './discovery.js';
 import type { AgendaCalendarReference, AgendaBatchConnection } from '@keeco/contracts';
+import { agendaTextDraftSchema, agendaTextPrompt, parseAgendaTextOutput } from './text-parser.js';
 
 const instant = z.iso
   .datetime({ offset: true })
@@ -54,7 +54,7 @@ const newEventInput = z
   })
   .strict();
 const sourceInput = z
-  .object({ provider: z.enum(agendaProviders), label: z.string().trim().min(1).max(100) })
+  .object({ provider: z.enum(supportedAgendaProviders), label: z.string().trim().min(1).max(100) })
   .strict();
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
@@ -70,17 +70,22 @@ export interface AgendaServiceOptions {
   validateAccount: (accountId: string) => Promise<void>;
   now?: () => Date;
   meeting?: AgendaMeetingPort;
-  systemCalendar?: SystemCalendarPort;
-  feishu?: FeishuAuth;
-  google?: GoogleAuth;
-  outlook?: OutlookAuth;
-  dingtalk?: DingTalkAuth;
-  wecom?: CaldavAuth;
-  tencentMeeting?: CaldavAuth;
+  feishu?: FeishuCalendarPort;
+  tencentMeeting?: TencentCaldavPort;
+  tencentCli?: TencentCliCalendarPort;
+  /** A tool-free temporary model conversation through the host's governed gateway. */
+  parseText?: (
+    accountId: string,
+    prompt: string,
+    requestId: string,
+    signal: AbortSignal,
+    revalidate: () => Promise<void>
+  ) => Promise<string>;
 }
 
 export function createAgendaService(options: AgendaServiceOptions) {
   let closed = false;
+  const parsing = new Map<string, AbortController>();
   const now = () => (options.now?.() ?? new Date()).toISOString();
   const active = () => {
     if (closed) throw fail(503, '日程插件暂不可用。');
@@ -109,6 +114,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
   async function sourceFor(accountId: string, sourceId: string) {
     const source = (await options.store.sources(accountId)).find((item) => item.id === sourceId);
     if (!source) throw fail(404, '日程来源不存在。');
+    if (source.provider !== 'keeco' && !isSupportedAgendaProvider(source.provider))
+      throw fail(409, '该日程来源已停止支持。');
     return source;
   }
   async function eventFor(accountId: string, eventId: string) {
@@ -188,6 +195,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       joinUrl,
+      ...(calendar?.meetingCode && /^\d{9,12}$/.test(calendar.meetingCode)
+        ? { meetingCode: calendar.meetingCode }
+        : {}),
       status: input.status,
       evidence,
       observedAt: now(),
@@ -199,34 +209,23 @@ export function createAgendaService(options: AgendaServiceOptions) {
     return event;
   }
   const syncFlights = new Map<string, Promise<void>>();
-  function providerFor(provider: string) {
+  function providerFor(provider: string, calendarId?: string) {
+    if (!isSupportedAgendaProvider(provider)) throw fail(400, '仅支持飞书会议和腾讯会议。');
     const service =
       provider === 'feishu'
         ? options.feishu
-        : provider === 'google'
-          ? options.google
-          : provider === 'outlook'
-            ? options.outlook
-            : provider === 'dingtalk'
-              ? options.dingtalk
-              : provider === 'wecom'
-                ? options.wecom
-                : provider === 'tencent-meeting'
-                  ? options.tencentMeeting
-                  : undefined;
+        : calendarId === TENCENT_CLI_CALENDAR
+          ? options.tencentCli
+          : options.tencentMeeting;
     if (!service) throw fail(503, '日历连接不可用');
     return service;
   }
   async function assertProvider(accountId: string, source: AgendaSource) {
     if (!source.providerCalendar) throw fail(503, '日历连接不可用');
-    await providerFor(source.provider).assertConnection(
+    await providerFor(source.provider, source.providerCalendar.calendarId).assertConnection(
       accountId,
       source.providerCalendar.connectionId
     );
-  }
-  async function calendarCall(request: Parameters<SystemCalendarPort>[0]) {
-    if (!options.systemCalendar) return { permission: 'unavailable' as const };
-    return systemCalendarReply.parse(await options.systemCalendar(request));
   }
   async function syncCalendar(accountId: string, sourceId: string): Promise<void> {
     const key = `${accountId}:${sourceId}`;
@@ -236,18 +235,18 @@ export function createAgendaService(options: AgendaServiceOptions) {
       const source = await authorized(accountId, async () => ({
         ...(await sourceFor(accountId, sourceId))
       }));
-      if (!source.enabled || (!source.systemCalendarId && !source.providerCalendar))
-        throw fail(409, '日历来源已停用');
+      if (!source.enabled || !source.providerCalendar) throw fail(409, '日历来源已停用');
       const from = new Date(Date.parse(now()) - 86400000).toISOString();
       const to = new Date(Date.parse(from) + 31 * 86400000).toISOString();
       try {
         const events: SystemCalendarEvent[] = [];
         const cancelledIds = new Set<string>();
-        let cursor: string | undefined;
-        const cursors = new Set<string>();
         if (source.providerCalendar) {
           await assertProvider(accountId, source);
-          const result = await providerFor(source.provider).read(
+          const result = await providerFor(
+            source.provider,
+            source.providerCalendar.calendarId
+          ).read(
             accountId,
             source.providerCalendar.connectionId,
             source.providerCalendar.calendarId,
@@ -259,33 +258,13 @@ export function createAgendaService(options: AgendaServiceOptions) {
             if (cancelledIds.has(id)) throw fail(502, '日历返回重复取消记录');
             cancelledIds.add(id);
           }
-        } else
-          do {
-            active();
-            await options.validateAccount(accountId);
-            const page = await calendarCall({
-              action: 'read',
-              calendarId: source.systemCalendarId!,
-              from,
-              to,
-              ...(cursor ? { cursor } : {})
-            });
-            if (page.permission !== 'granted' || !page.events)
-              throw fail(403, '请授权读取系统日历');
-            events.push(...page.events);
-            if (events.length > 5000) throw fail(400, '日程数量超过同步限制');
-            cursor = page.cursor;
-            if (cursor && cursors.has(cursor)) throw fail(502, '日历分页异常');
-            if (cursor) cursors.add(cursor);
-          } while (cursor);
+        }
         const seen = new Set<string>(cancelledIds);
         for (const event of events) {
           if (seen.has(event.externalId)) throw fail(502, '日历返回了重复的会议实例');
           seen.add(event.externalId);
         }
         if (source.providerCalendar) await assertProvider(accountId, source);
-        else if ((await calendarCall({ action: 'status' })).permission !== 'granted')
-          throw fail(403, '系统日历授权已失效');
         await authorized(accountId, async () => {
           const current = await sourceFor(accountId, sourceId);
           if (!current.enabled || current.revision !== source.revision)
@@ -294,7 +273,12 @@ export function createAgendaService(options: AgendaServiceOptions) {
           current.connection = 'connected';
           await options.store.saveSource(accountId, current);
           for (const event of events) {
-            const { allDay: _allDay, calendarDates: _calendarDates, ...value } = event;
+            const {
+              allDay: _allDay,
+              calendarDates: _calendarDates,
+              meetingCode: _meetingCode,
+              ...value
+            } = event;
             const input = parse(observation, value);
             const links = extractMeetingLinks(input.text);
             await writeObservation(
@@ -336,9 +320,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
           const current = await sourceFor(accountId, sourceId);
           if (current.revision !== source.revision || !current.enabled) return;
           current.connection = 'error';
-          current.syncError = source.providerCalendar
-            ? '同步失败，请检查日历授权后重试'
-            : '同步失败，请检查系统日历权限后重试';
+          current.syncError = '同步失败，请检查日历授权后重试';
           await options.store.saveSource(accountId, current);
         }).catch(() => {});
         throw cause;
@@ -347,39 +329,15 @@ export function createAgendaService(options: AgendaServiceOptions) {
     syncFlights.set(key, work);
     return work;
   }
-  async function connectSystemCalendar(accountId: string, calendarId: string) {
-    await authorized(accountId, async () => {});
-    const result = await calendarCall({ action: 'list' });
-    const calendar = result.calendars?.find((item) => item.id === calendarId);
-    if (result.permission !== 'granted' || !calendar)
-      throw fail(403, '日历不可用，请重新授权并选择');
-    return authorized(accountId, async () => {
-      const old = (await options.store.sources(accountId)).find(
-        (item) => item.systemCalendarId === calendarId
-      );
-      const source: AgendaSource = {
-        ...old,
-        id: old?.id ?? newEntityId(),
-        provider: 'system-calendar',
-        label: calendar.title.slice(0, 100) || '系统日历',
-        createdAt: old?.createdAt ?? now(),
-        enabled: true,
-        connection: 'disconnected',
-        systemCalendarId: calendarId,
-        revision: (old?.revision ?? 0) + 1
-      };
-      await options.store.saveSource(accountId, source);
-      return source;
-    });
-  }
   async function connectProviderCalendar(
     accountId: string,
-    provider: 'feishu' | 'google' | 'outlook' | 'dingtalk' | 'wecom' | 'tencent-meeting',
+    provider: string,
     connectionId: string,
     calendarId: string
   ) {
+    if (!isSupportedAgendaProvider(provider)) throw fail(400, '仅支持飞书会议和腾讯会议。');
     await authorized(accountId, async () => {});
-    const remote = providerFor(provider);
+    const remote = providerFor(provider, calendarId);
     const result = await remote.calendars(accountId, connectionId);
     const calendar = result.calendars.find((item) => item.id === calendarId);
     if (!calendar) throw fail(403, '日历不可用，请重新选择');
@@ -408,7 +366,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
   }
   let reminderStatus: 'unavailable' | 'ready' | 'failed' = 'unavailable';
   async function snapshotSources(accountId: string) {
-    const sources = (await options.store.sources(accountId)).map((source) => ({ ...source }));
+    const sources = (await options.store.sources(accountId))
+      .filter((source) => source.provider === 'keeco' || isSupportedAgendaProvider(source.provider))
+      .map((source) => ({ ...source }));
     for (const source of sources)
       if (source.enabled && source.providerCalendar) {
         try {
@@ -460,44 +420,41 @@ export function createAgendaService(options: AgendaServiceOptions) {
   }
   return {
     feishu: options.feishu,
-    google: options.google,
-    outlook: options.outlook,
-    dingtalk: options.dingtalk,
-    wecom: options.wecom,
     'tencent-meeting': options.tencentMeeting,
+    tencentCli: options.tencentCli,
     capabilities: () => ({
       meetingSession: !!options.meeting,
       nativeLaunch: !!options.meeting?.openExternal,
       feishuCalendar: !!options.feishu,
-      googleCalendar: !!options.google,
-      outlookCalendar: !!options.outlook,
-      dingtalkCalendar: !!options.dingtalk,
-      wecomCalendar: !!options.wecom,
       tencentMeetingCalendar: !!options.tencentMeeting,
+      tencentMeetingCli: !!options.tencentCli,
+      textParsing: !!options.parseText,
       nativeReminders: reminderStatus
     }),
-    async systemCalendars(accountId: string, authorize = false) {
-      await authorized(accountId, async () => {});
-      if (authorize) await calendarCall({ action: 'authorize' });
-      const result = await calendarCall({ action: 'list' });
-      await authorized(accountId, async () => {});
-      return result;
-    },
-    connectSystemCalendar,
     async discoverCalendars(accountId: string) {
       const sources = await authorized(accountId, () => options.store.sources(accountId));
       return discoverCalendars({
         accountId,
         sources,
-        systemCalendar: calendarCall,
         validate: () => authorized(accountId, async () => {}),
         providers: {
           feishu: options.feishu,
-          google: options.google,
-          outlook: options.outlook,
-          dingtalk: options.dingtalk,
-          wecom: options.wecom,
-          'tencent-meeting': options.tencentMeeting
+          'tencent-meeting': options.tencentCli
+            ? {
+                status: async (id) => {
+                  const cli = await options.tencentCli!.status(id);
+                  const calendar = await options.tencentMeeting?.status(id);
+                  return { connections: [...cli.connections, ...(calendar?.connections ?? [])] };
+                },
+                calendars: async (id, connectionId) => {
+                  const cli = await options.tencentCli!.status(id);
+                  if (cli.connections.some((connection) => connection.id === connectionId))
+                    return options.tencentCli!.calendars(id, connectionId);
+                  if (!options.tencentMeeting) throw fail(409, '腾讯会议连接不存在。');
+                  return options.tencentMeeting.calendars(id, connectionId);
+                }
+              }
+            : options.tencentMeeting
         }
       });
     },
@@ -516,7 +473,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
         try {
           const source =
             reference.provider === 'system-calendar'
-              ? await connectSystemCalendar(accountId, reference.calendarId)
+              ? (() => {
+                  throw fail(410, '系统日历接入已移除。');
+                })()
               : await connectProviderCalendar(
                   accountId,
                   reference.provider,
@@ -541,7 +500,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
     async syncCalendars(accountId: string) {
       const sources = await authorized(accountId, () => options.store.sources(accountId));
       for (const source of sources) {
-        if (source.enabled && (source.systemCalendarId || source.providerCalendar))
+        if (isSupportedAgendaProvider(source.provider) && source.enabled && source.providerCalendar)
           await syncCalendar(accountId, source.id).catch(() => {});
       }
     },
@@ -558,9 +517,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
         const sources = await snapshotSources(accountId);
         return {
           sources,
-          events: (await options.store.events(accountId)).sort((a, b) =>
-            (a.startsAt ?? a.observedAt).localeCompare(b.startsAt ?? b.observedAt)
-          )
+          events: (await options.store.events(accountId))
+            .filter((event) => sources.some((source) => source.id === event.sourceId))
+            .sort((a, b) => (a.startsAt ?? a.observedAt).localeCompare(b.startsAt ?? b.observedAt))
         };
       });
     },
@@ -570,7 +529,6 @@ export function createAgendaService(options: AgendaServiceOptions) {
       connection: AgendaSource['connection'] = 'manual'
     ) {
       const input = parse(sourceInput, body);
-      if (input.provider === 'system-calendar') throw fail(400, '请从系统日历选择来源');
       return authorized(accountId, async () => {
         const source: AgendaSource = {
           ...input,
@@ -593,6 +551,133 @@ export function createAgendaService(options: AgendaServiceOptions) {
       });
     },
     ingest,
+    async parseInvitation(accountId: string, body: unknown) {
+      const input = parse(
+        z.strictObject({
+          text: z.string().trim().min(1).max(20000),
+          timeZone: z.string().min(1).max(100)
+        }),
+        body
+      );
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: input.timeZone });
+      } catch {
+        throw fail(400, '时区无效，请重新打开日程。');
+      }
+      await authorized(accountId, async () => {});
+      if (!options.parseText) throw fail(503, '日程解析暂不可用，请检查默认会话模型。');
+      if (parsing.has(accountId)) throw fail(409, '正在解析，请稍候。');
+      const controller = new AbortController();
+      parsing.set(accountId, controller);
+      const timer = setTimeout(() => controller.abort(), 90000);
+      try {
+        const revalidate = async () => {
+          active();
+          await options.validateAccount(accountId);
+        };
+        const output = await options.parseText(
+          accountId,
+          agendaTextPrompt(input.text, now(), input.timeZone),
+          newEntityId(),
+          controller.signal,
+          revalidate
+        );
+        await revalidate();
+        if (controller.signal.aborted) throw fail(408, '解析超时，请重试。');
+        try {
+          return { draft: parseAgendaTextOutput(output, input.text) };
+        } catch {
+          throw fail(422, '未能解析为有效日程，请补充会议主题、时间或邀请链接后重试。');
+        }
+      } finally {
+        clearTimeout(timer);
+        parsing.delete(accountId);
+      }
+    },
+    async saveInvitation(accountId: string, commandKey: string, body: unknown) {
+      const draft = parse(agendaTextDraftSchema, body);
+      if (!draft.provider || !draft.title) throw fail(400, '请填写会议主题并选择会议平台。');
+      const provider = draft.provider;
+      const key = parse(z.string().trim().min(1).max(200), commandKey);
+      const joinUrl = draft.joinUrl ? meetingJoinUrl(draft.joinUrl) : null;
+      if (draft.joinUrl && !joinUrl) throw fail(400, '请填写飞书会议或腾讯会议的 HTTPS 入会链接。');
+      if (
+        joinUrl &&
+        (new URL(joinUrl).hostname === 'meeting.tencent.com') !== (provider === 'tencent-meeting')
+      )
+        throw fail(400, '会议平台与入会链接不一致。');
+      return authorized(accountId, async () => {
+        const previous = (await options.store.events(accountId)).find(
+          (event) => event.externalId === `invitation:${key}`
+        );
+        if (previous) return { event: previous };
+        let source = (await options.store.sources(accountId)).find(
+          (item) => item.provider === provider && item.enabled && item.connection === 'manual'
+        );
+        if (!source) {
+          source = {
+            id: newEntityId(),
+            provider,
+            label: agendaProviderLabels[provider],
+            enabled: true,
+            connection: 'manual',
+            createdAt: now()
+          };
+          await options.store.saveSource(accountId, source);
+        }
+        const event = await writeObservation(
+          accountId,
+          source.id,
+          {
+            externalId: `invitation:${key}`,
+            title: draft.title,
+            startsAt: draft.startsAt,
+            endsAt: draft.endsAt,
+            text: '',
+            joinUrl,
+            status: 'scheduled',
+            revisionAt: now()
+          },
+          'manual',
+          joinUrl
+        );
+        return { event };
+      });
+    },
+    /** Personal KeeCo entry, not a claim that a provider calendar or attendee was notified. */
+    async createPersonalEvent(accountId: string, commandKey: string, body: unknown) {
+      const input = parse(newEventInput, body);
+      const key = parse(z.string().trim().min(1).max(200), commandKey);
+      const observationInput = parse(observation, {
+        ...input,
+        externalId: `task:${key}`,
+        revisionAt: now()
+      });
+      return authorized(accountId, async () => {
+        let source = (await options.store.sources(accountId)).find(
+          (item) => item.provider === 'keeco'
+        );
+        if (!source) {
+          source = {
+            id: newEntityId(),
+            provider: 'keeco',
+            label: 'KeeCo 日程',
+            enabled: true,
+            connection: 'manual',
+            createdAt: now()
+          };
+          await options.store.saveSource(accountId, source);
+        }
+        if (!source.enabled) throw fail(409, 'KeeCo 日程已停用。');
+        const externalId = `task:${key}`;
+        const sourceId = source.id;
+        const previous = (await options.store.events(accountId)).find(
+          (item) => item.sourceId === sourceId && item.externalId === externalId
+        );
+        if (previous) return previous;
+        return writeObservation(accountId, source.id, observationInput, 'manual', null);
+      });
+    },
     async createEvent(accountId: string, sourceId: string, commandKey: string, body: unknown) {
       const input = parse(newEventInput, body);
       const key = parse(z.string().trim().min(1).max(200), commandKey);
@@ -625,6 +710,19 @@ export function createAgendaService(options: AgendaServiceOptions) {
         const event = await joinable(accountId, eventId);
         // This is a validated handoff, not evidence that the external application joined or recorded.
         return { event };
+      });
+    },
+    async openMeeting(accountId: string, eventId: string) {
+      return authorized(accountId, async () => {
+        const event = await joinable(accountId, eventId);
+        active();
+        const launch = options.meeting?.openExternal
+          ? ((await options.meeting.openExternal(event.joinUrl!, event.meetingCode)) ?? {
+              requested: true as const,
+              target: 'external' as const
+            })
+          : null;
+        return { event, launch };
       });
     },
     async prepareMeeting(accountId: string, eventId: string) {
@@ -662,7 +760,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
           (item) =>
             item.meetingBinding?.sessionId === sessionId && item.meetingBinding.state === 'ready'
         );
-        if (!event || !options.meeting) throw fail(404, '该会话没有关联日程。');
+        if (!event) return { event: null, nativeLaunch: false };
+        if (!options.meeting) throw fail(503, '此宿主暂不支持日程会议。');
         const projectId = await projectFor(accountId);
         if (!projectId) throw fail(409, '日程项目关联不存在。');
         await options.meeting.assertSession(accountId, sessionId, projectId);
@@ -684,7 +783,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
           !event.launchRequestedAt ||
           Date.parse(now()) - Date.parse(event.launchRequestedAt) >= 5000
         ) {
-          await meeting.openExternal(event.joinUrl!);
+          await meeting.openExternal(event.joinUrl!, event.meetingCode);
           event.launchRequestedAt = now();
           await options.store.saveEvent(accountId, event);
         }
@@ -775,6 +874,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
     },
     dispose() {
       closed = true;
+      for (const controller of parsing.values()) controller.abort();
     }
   };
 }

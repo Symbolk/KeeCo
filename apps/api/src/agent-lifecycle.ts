@@ -127,6 +127,7 @@ function toReleaseView(release: AgentReleaseRecord) {
     channel: release.channel,
     audience: release.audience,
     releaseNotes: release.releaseNotes,
+    i18n: release.i18n,
     rolloutConstraints: release.rolloutConstraints,
     releaseDigest: release.releaseDigest,
     createdBy: release.createdBy,
@@ -273,7 +274,8 @@ export function registerAgentLifecycleRoutes(
     const body = (request.body ?? {}) as {
       revisionId?: string;
       channel?: ReleaseChannel;
-      releaseNotes?: import('@keeco/contracts').AssetText;
+      releaseNotes?: string;
+      i18n?: import('@keeco/contracts').AssetI18n | undefined;
       rolloutConstraints?: string[];
     };
     try {
@@ -282,6 +284,7 @@ export function registerAgentLifecycleRoutes(
         agentId: queryOf(request, 'agentId'),
         revisionId: body.revisionId ?? '',
         channel: body.channel ?? 'stable',
+        ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
         ...(body.releaseNotes !== undefined ? { releaseNotes: body.releaseNotes } : {}),
         ...(body.rolloutConstraints !== undefined
           ? { rolloutConstraints: body.rolloutConstraints }

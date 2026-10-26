@@ -5,6 +5,13 @@ export default tseslint.config(
   {
     ignores: [
       '**/dist/**',
+      // Generated Capacitor assets are rebuilt from the checked shared UI.
+      'apps/mobile/dist-ui/**',
+      'apps/mobile/dist-trusted/**',
+      'apps/mobile/android/app/src/main/assets/keeco/trusted-identity.js',
+      'apps/mobile/android/**/build/**',
+      'apps/mobile/android/app/src/main/assets/public/**',
+      'apps/mobile/ios/App/Generated/**',
       '**/node_modules/**',
       'public/**',
       '.local/**',

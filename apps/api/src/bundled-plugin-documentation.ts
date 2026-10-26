@@ -70,19 +70,25 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
       path,
       language,
       documentPath,
-      title: {
-        zh: title,
-        en:
-          (
-            {
-              插件说明: 'Overview',
-              技能指令: 'Skill instructions',
-              工作流程与结果解读: 'Workflow and results',
-              '权限、预算与限制': 'Permissions, budgets and limits',
-              插件清单: 'Plugin manifest',
-              配置逻辑与表单: 'Configuration'
-            } as Record<string, string>
-          )[title] ?? title
+      title,
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: {
+          'zh-CN': { title },
+          en: {
+            title:
+              (
+                {
+                  插件说明: 'Overview',
+                  技能指令: 'Skill instructions',
+                  工作流程与结果解读: 'Workflow and results',
+                  '权限、预算与限制': 'Permissions, budgets and limits',
+                  插件清单: 'Plugin manifest',
+                  配置逻辑与表单: 'Configuration'
+                } as Record<string, string>
+              )[title] ?? title
+          }
+        }
       },
       content: bytes.toString('utf8'),
       digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`

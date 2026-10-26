@@ -192,14 +192,14 @@ class SqliteBindingInstrumentedTest {
     }
 
     @Test
-    fun triggersAreRefusedBeforeAnythingRuns() {
+    fun incompleteTriggersAreRefusedAndCompleteTriggersExecuteAtomically() {
         val file = fixture("trigger.sqlite")
         try {
             val db = KeecoSqliteBinding.open(file)
             assertThrows(SqlScript.SqlScriptException::class.java) {
                 db.executeScript(
                     "CREATE TABLE a (x TEXT);" +
-                        "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END"
+                        "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1;"
                 )
             }
             // The preflight refused the WHOLE script: the earlier CREATE
@@ -211,6 +211,12 @@ class SqliteBindingInstrumentedTest {
                     emptyList()
                 ).rows[0]["n"]
             )
+            db.executeScript("CREATE TABLE a(x INTEGER); CREATE TABLE audit(value TEXT); CREATE TRIGGER t AFTER INSERT ON a BEGIN INSERT INTO audit VALUES(CASE WHEN NEW.x=1 THEN ';END;' ELSE 'other' END); INSERT INTO audit VALUES('second'); END; INSERT INTO a VALUES(1)")
+            assertEquals(2, db.execute("SELECT value FROM audit", emptyList()).rows.size)
+            assertEquals(";END;", db.execute("SELECT value FROM audit LIMIT 1", emptyList()).rows[0]["value"])
+            db.execute("CREATE TRIGGER deny BEFORE INSERT ON a WHEN NEW.x=2 BEGIN SELECT RAISE(ABORT,'denied'); END", emptyList())
+            assertThrows(Exception::class.java) { db.execute("INSERT INTO a VALUES(2)", emptyList()) }
+            assertEquals(1L, db.execute("SELECT count(*) AS n FROM a", emptyList()).rows[0]["n"])
             db.close()
         } finally {
             file.parentFile?.deleteRecursively()

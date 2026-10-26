@@ -21,12 +21,12 @@
   color: var(--app-text-secondary, #667085);
   font-size: 12px;
   font-weight: 600;
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 3%, var(--app-surface, #fff));
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 3%, var(--app-surface, #fff));
   border-bottom: 1px solid var(--app-border-soft, #e3e7ee);
 }
 
 .message-file-group-head svg {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 
 .message-file-group-list {
@@ -71,22 +71,22 @@
 }
 
 .message-file-group-icon.is-pptx {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-group-icon.is-docx {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-group-icon.is-xlsx {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-group-icon.is-pdf {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 

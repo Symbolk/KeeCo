@@ -1,6 +1,7 @@
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Switch, Alert, Modal, Input } from '@keeco/components/basic';
+import { Button, Switch, Select, Alert, Modal, Input } from '@keeco/components/basic';
 import { Search } from 'lucide-react';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import {
@@ -19,10 +20,14 @@ interface Context {
   name: string;
   canRemember: boolean;
 }
+type PermissionMode = 'ask' | 'allow' | 'deny';
 interface Capability extends CapabilityItem {
   delegated: boolean;
   contexts: Context[];
   enabled?: boolean;
+  configured?: boolean;
+  defaultAllowed?: boolean;
+  mode?: PermissionMode;
   canAuthorize?: boolean;
   authorizationContextIds?: string[];
   settingsRevision?: number;
@@ -35,6 +40,7 @@ interface SettingChange {
   capability: string;
   enabled: boolean;
   revision: number;
+  mode?: PermissionMode;
 }
 interface BatchChange {
   label: string;
@@ -45,6 +51,7 @@ interface BatchChange {
 const endpoint = '/api/v1/account/capability-authorizations';
 
 export default function CapabilityAuthorizationPage() {
+  const settings = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [data, setData] = useState<Catalog>();
@@ -133,18 +140,25 @@ export default function CapabilityAuthorizationPage() {
           capabilities: current.capabilities.map((c) => {
             const change = byId.get(c.id);
             return change
-              ? { ...c, enabled: change.enabled, settingsRevision: change.revision }
+              ? {
+                  ...c,
+                  configured: true,
+                  defaultAllowed: false,
+                  enabled: change.enabled,
+                  mode: change.mode ?? (change.enabled ? 'allow' : 'deny'),
+                  settingsRevision: change.revision
+                }
               : c;
           })
         }
     );
   };
-  const mutate = async (work: () => Promise<SettingChange>, success: string) => {
+  const mutate = async (work: () => Promise<SettingChange[]>, success: string) => {
     if (!beginWrite()) return;
     setError('');
     setNotice('');
     try {
-      applyChanges([await work()]);
+      applyChanges(await work());
       setNotice(success);
     } catch {
       // A failed response can follow a committed write; read back authoritative state.
@@ -167,28 +181,43 @@ export default function CapabilityAuthorizationPage() {
   const status = (c: Capability) => {
     if (c.registered === false)
       return <CapabilityStatus tone="muted">{interfaceCopy('暂不可用')}</CapabilityStatus>;
+    if (c.mode === 'allow' && !c.enabled)
+      return <CapabilityStatus tone="warning">{interfaceCopy('需重新授权')}</CapabilityStatus>;
     if (c.canAuthorize === false)
-      return <CapabilityStatus tone="warning">{interfaceCopy('当前无法授权')}</CapabilityStatus>;
+      return <CapabilityStatus tone="warning">{interfaceCopy('不支持持续授权')}</CapabilityStatus>;
     return (
-      <CapabilityStatus tone={c.enabled ? 'success' : 'muted'}>
-        {c.enabled ? interfaceCopy('已允许') : interfaceCopy('未允许')}
+      <CapabilityStatus tone={c.enabled || c.defaultAllowed ? 'success' : 'muted'}>
+        {interfaceCopy(
+          c.enabled
+            ? '持续允许'
+            : c.defaultAllowed
+              ? '默认允许'
+              : c.mode === 'deny' || (c.configured && c.mode !== 'ask')
+                ? '已停用'
+                : '使用时询问'
+        )}
       </CapabilityStatus>
     );
   };
-  const toggle = (c: Capability, enabled: boolean) =>
+  const changeMode = (c: Capability, mode: PermissionMode) =>
     mutate(
-      async () => ({
-        capability: c.id,
-        ...(await apiCommand<{ enabled: boolean; revision: number }>(
-          '/api/v1/account/capability-settings',
-          {
-            capability: c.id,
-            enabled,
-            revision: c.settingsRevision ?? 0
-          }
-        ))
-      }),
-      enabled ? '已允许，智能体使用这项能力时不会重复询问。' : '已关闭，智能体不能再使用这项能力。'
+      async () =>
+        (
+          await apiCommand<{ changes: SettingChange[] }>(
+            '/api/v1/account/capability-settings/mode',
+            {
+              capability: c.id,
+              mode,
+              definitionDigest: c.definitionDigest,
+              revision: c.settingsRevision ?? 0
+            }
+          )
+        ).changes,
+      mode === 'allow'
+        ? '已保存持续授权；执行时仍会检查资源范围、会话审批方式和企业策略。'
+        : mode === 'ask'
+          ? '已设为使用时询问。后续调用将单独请求授权。'
+          : '已关闭，智能体不能再使用这项能力。'
     );
   const canEnable = (c: Capability) => c.registered !== false && c.canAuthorize !== false;
   const prepareBatch = (scope: Capability[], label: string, enabled: boolean) => {
@@ -243,7 +272,7 @@ export default function CapabilityAuthorizationPage() {
     return (
       <div className="cap-bulk-control">
         <div className="cap-bulk-label">
-          <span>{interfaceCopy('全部允许')}</span>
+          <span>{interfaceCopy('全部持续允许')}</span>
           <small>
             {eligible.length
               ? interfaceCopy('{{v0}}/{{v1}} 已允许', { v0: count, v1: eligible.length })
@@ -271,17 +300,18 @@ export default function CapabilityAuthorizationPage() {
   };
   return (
     <section className="capability-permissions cap-page" aria-label={interfaceCopy('能力与授权')}>
-      <header className="cap-page-header cap-page-header--inline">
-        <div>
-          <h1>{interfaceCopy('允许智能体借助 KeeCo 完成以下操作')}</h1>
-          <p>{interfaceCopy('允许使用这些功能，不会增加对知识库、文件等资料的访问权限。')}</p>
-        </div>
-      </header>
+      {!settings && (
+        <header className="cap-page-header cap-page-header--inline">
+          <div>
+            <h1>{interfaceCopy('能力与授权')}</h1>
+          </div>
+        </header>
+      )}
       {error && !capability && (
         <Alert
           type="error"
           showIcon
-          message={error}
+          title={error}
           action={
             <Button type="text" onClick={() => void load().catch(() => setError('读取失败'))}>
               {interfaceCopy('重试')}
@@ -290,7 +320,12 @@ export default function CapabilityAuthorizationPage() {
         />
       )}
       {notice && (
-        <Alert type="success" showIcon message={notice} closable afterClose={() => setNotice('')} />
+        <Alert
+          type="success"
+          showIcon
+          title={notice}
+          closable={{ afterClose: () => setNotice('') }}
+        />
       )}
       <div className="cap-catalog-toolbar">
         <div className="cap-tabs" role="tablist" aria-label={interfaceCopy('授权管理')}>
@@ -303,7 +338,6 @@ export default function CapabilityAuthorizationPage() {
             onClick={() => setTab('catalog')}
           >
             {interfaceCopy('系统能力')}
-            <small>{data?.capabilities.length ?? '—'}</small>
           </button>
           <button
             type="button"
@@ -314,7 +348,6 @@ export default function CapabilityAuthorizationPage() {
             onClick={() => setTab('grants')}
           >
             {interfaceCopy('我的授权')}
-            <small>{allowed.length}</small>
           </button>
         </div>
         <Input
@@ -335,9 +368,7 @@ export default function CapabilityAuthorizationPage() {
           aria-labelledby={tab === 'catalog' ? 'cap-catalog-tab' : 'cap-grants-tab'}
         >
           {tab === 'grants' && !allowed.length ? (
-            <CapabilityEmpty title={interfaceCopy('还没有允许使用的能力')}>
-              {interfaceCopy('在“系统能力”中打开需要的能力，即可在这里管理。')}
-            </CapabilityEmpty>
+            <CapabilityEmpty title={interfaceCopy('暂无持续授权')} />
           ) : (
             <CapabilityDirectory
               key={tab}
@@ -360,17 +391,45 @@ export default function CapabilityAuthorizationPage() {
                     securityConfigured={(c.settingsRevision ?? 0) > 0}
                     onClick={() => open(c)}
                   />
-                  <div className="cap-row-status">
-                    {status(c)}
-                    {c.registered === false && <small>{interfaceCopy('查看启用条件')}</small>}
-                  </div>
-                  <Switch
-                    aria-label={interfaceCopy('允许使用{{v0}}', { v0: c.title })}
-                    checked={c.registered !== false && c.enabled === true}
-                    disabled={
-                      busy || c.registered === false || (!c.enabled && c.canAuthorize === false)
+                  {(c.registered === false ||
+                    c.canAuthorize === false ||
+                    (c.mode === 'allow' && !c.enabled)) && (
+                    <div className="cap-row-status">
+                      {status(c)}
+                      {c.registered === false && <small>{interfaceCopy('查看启用条件')}</small>}
+                    </div>
+                  )}
+                  <Select
+                    className="cap-permission-mode"
+                    aria-label={interfaceCopy('{{v0}}的授权方式', {
+                      v0: capabilityCopy(c).title
+                    })}
+                    value={
+                      c.defaultAllowed
+                        ? 'default'
+                        : c.mode === 'allow' && !c.enabled
+                          ? 'stale'
+                          : (c.mode ?? (c.enabled ? 'allow' : c.configured ? 'deny' : 'ask'))
                     }
-                    onChange={(enabled) => void toggle(c, enabled)}
+                    disabled={busy || c.registered === false}
+                    options={[
+                      ...(c.defaultAllowed
+                        ? [{ value: 'default', label: interfaceCopy('默认允许'), disabled: true }]
+                        : []),
+                      ...(c.mode === 'allow' && !c.enabled
+                        ? [{ value: 'stale', label: interfaceCopy('需重新授权'), disabled: true }]
+                        : []),
+                      { value: 'ask', label: interfaceCopy('使用时询问') },
+                      {
+                        value: 'allow',
+                        label: interfaceCopy('持续允许'),
+                        disabled: c.canAuthorize === false
+                      },
+                      { value: 'deny', label: interfaceCopy('停用') }
+                    ]}
+                    onChange={(mode: PermissionMode | 'default' | 'stale') => {
+                      if (mode !== 'default' && mode !== 'stale') void changeMode(c, mode);
+                    }}
                   />
                 </>
               )}
@@ -396,13 +455,13 @@ export default function CapabilityAuthorizationPage() {
         confirmLoading={busy}
         cancelButtonProps={{ disabled: busy }}
         closable={!busy}
-        maskClosable={!busy}
+        mask={{ closable: !busy }}
         keyboard={!busy}
         destroyOnHidden
       >
         {batch && (
           <div className="cap-batch-notice">
-            {batchError && <Alert type="error" showIcon message={batchError} />}
+            {batchError && <Alert type="error" showIcon title={batchError} />}
             <h3>
               {batch.enabled ? interfaceCopy('将允许') : interfaceCopy('将关闭')}「{batch.label}
               {interfaceCopy('」中的 ')}
@@ -418,7 +477,7 @@ export default function CapabilityAuthorizationPage() {
               <ul>
                 <li>
                   {interfaceCopy(
-                    '确认后，所有代表你的智能体都可以使用这些功能完成任务，不再逐项询问。你可以随时关闭。'
+                    '确认后，代表你的智能体可在授权范围内使用这些能力；仍须遵守会话审批方式和企业策略。你可以随时关闭。'
                   )}
                 </li>
                 <li>
@@ -452,7 +511,7 @@ export default function CapabilityAuthorizationPage() {
                 {interfaceCopy('另有 ')}
                 {batch.skipped.length}
                 {interfaceCopy(' 项暂时不可用或不允许授权，本次不会开启：')}
-                {batch.skipped.map((c) => c.title).join('、')}。
+                {batch.skipped.map((c) => capabilityCopy(c).title).join('、')}。
               </p>
             )}
             <div
@@ -463,7 +522,7 @@ export default function CapabilityAuthorizationPage() {
             >
               {batch.items.map((c) => (
                 <div className="cap-batch-item" key={c.id}>
-                  <strong>{c.title}</strong>
+                  <strong>{capabilityCopy(c).title}</strong>
                   <span>
                     {c.domain}
                     {batch.enabled && c.sideEffect !== 'none'

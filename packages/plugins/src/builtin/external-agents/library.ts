@@ -1,3 +1,4 @@
+import { NativeHistoryCollector, nativeMessageText } from './native-history.js';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
@@ -70,8 +71,9 @@ export class DesktopExternalAgentLibrary {
   ): Promise<NativeAgentHistory> {
     if (this.closed) throw new Error('native_catalog_plugin_closed');
     const protocol = this.protocols[provider];
-    if (!protocol?.history) return { state: 'unsupported', messages: [], truncated: false };
     try {
+      if (provider === 'claude-code' && this.metadata.includes(provider)) return await this.claudeHistory(ref);
+      if (!protocol?.history) return { state: 'unsupported', messages: [], truncated: false };
       return await protocol.history(ref, omitTurns);
     } catch {
       return { state: 'unavailable', messages: [], truncated: false };
@@ -221,6 +223,51 @@ export class DesktopExternalAgentLibrary {
     } catch (error) {
       return { ...result, state: missing(error) ? 'not-found' : 'unavailable' };
     }
+  }
+
+  /** Explicit read-only compatibility for Claude's local transcript format.
+   * This is conversation content only; never a source for execution status. */
+  private async claudeHistory(ref: string): Promise<NativeAgentHistory> {
+    if (!/^[a-zA-Z0-9-]{1,256}$/.test(ref)) throw new Error('invalid_native_reference');
+    const root = join(this.home, '.claude/projects');
+    await this.checked(root);
+    const directories = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory());
+    if (directories.length > LIMIT) throw new Error('native_history_search_limit');
+    const candidates: string[] = [];
+    for (const directory of directories) {
+      const parent = join(root, directory.name);
+      await this.checked(parent);
+      const path = join(parent, `${ref}.jsonl`);
+      try { await this.checked(path); candidates.push(path); }
+      catch (error) { if (!missing(error)) throw error; }
+    }
+    if (candidates.length !== 1) throw new Error('native_history_not_found');
+    const handle = await open(candidates[0]!, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || (process.platform !== 'win32' && info.uid !== userInfo().uid))
+        throw new Error('native_history_owner_mismatch');
+      const limit = 4 * 1024 * 1024;
+      const offset = Math.max(0, info.size - limit);
+      const buffer = Buffer.alloc(Math.min(info.size, limit));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+      const lines = buffer.subarray(0, bytesRead).toString('utf8').split('\n');
+      if (offset) lines.shift();
+      const history = new NativeHistoryCollector();
+      const seen = new Set<string>();
+      for (const line of lines) {
+        let row: Row;
+        try { row = JSON.parse(line) as Row; } catch { continue; }
+        if (!row || row.sessionId !== ref || row.isSidechain || row.isMeta ||
+          !['user', 'assistant'].includes(String(row.type))) continue;
+        if (typeof row.uuid !== 'string' || seen.has(row.uuid)) continue;
+        seen.add(row.uuid);
+        const message = row.message as Row | undefined;
+        if (!message || typeof message !== 'object') continue;
+        history.add(row.type === 'user' ? 'input' : 'agent', nativeMessageText(message.content));
+      }
+      return history.result(offset > 0);
+    } finally { await handle.close(); }
   }
 
   private async claude(): Promise<MetadataRows> {

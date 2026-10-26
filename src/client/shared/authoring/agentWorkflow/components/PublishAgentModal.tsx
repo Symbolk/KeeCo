@@ -19,7 +19,8 @@ import { AgentPublishFlowError, type AgentPublishProgress } from '../model/agent
 const { Paragraph, Text } = Typography;
 
 interface PublishAgentFormValues {
-  releaseNotes?: import('@keeco/contracts').AssetText;
+  releaseNotes?: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
 }
 
 interface PublishAgentModalProps {
@@ -35,7 +36,8 @@ interface PublishAgentModalProps {
    */
   onUsePersonal?: () => Promise<void>;
   onPublish: (input: {
-    releaseNotes: import('@keeco/contracts').AssetText;
+    releaseNotes: string;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
     onProgress: (progress: AgentPublishProgress) => void;
   }) => Promise<unknown>;
 }
@@ -67,12 +69,14 @@ export function PublishAgentModal({
   }, [form, open]);
 
   async function publish() {
-    const values = await form.validateFields();
+    await form.validateFields();
+    const values = form.getFieldsValue(true) as PublishAgentFormValues;
     setError(undefined);
     setProgress({ stage: 'saving', title: interfaceCopy('正在保存当前配置') });
     try {
       await onPublish({
-        releaseNotes: values.releaseNotes ?? {},
+        releaseNotes: values.releaseNotes ?? '',
+        i18n: values.i18n,
         onProgress: setProgress
       });
       setPublished(true);
@@ -190,7 +194,11 @@ export function PublishAgentModal({
               label={interfaceCopy('发布说明（可选）')}
               extra={interfaceCopy('记录本次主要变化，便于后续审计和回滚判断。')}
             >
-              <LocalizedTextInput label={interfaceCopy('版本说明')} multiline />
+              <LocalizedTextInput
+                field="releaseNotes"
+                label={interfaceCopy('版本说明')}
+                multiline
+              />
             </Form.Item>
           </Form>
 

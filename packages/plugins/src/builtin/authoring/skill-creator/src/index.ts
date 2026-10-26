@@ -1,4 +1,3 @@
-import { compatibleTextSchema } from '@keeco/contracts';
 import { assetLocalization, assetLocalizationShape } from '@keeco/contracts';
 import { authoringExecutionSchema } from '@keeco/contracts';
 
@@ -26,8 +25,8 @@ export const skillCreatorInput = z.strictObject({
     .regex(/^[a-z][a-z0-9._-]{0,63}$/)
     .default('skill'),
   ...assetLocalizationShape,
-  name: compatibleTextSchema(200),
-  description: compatibleTextSchema(2000),
+  name: z.string().max(200),
+  description: z.string().max(2000),
   instruction: z.string().trim().min(1).max(60000),
   references: creatorReferenceMaterials.optional(),
   examples: z
@@ -88,11 +87,11 @@ export function skillCreatorContribution(): CreatorContribution {
               ...(data.authoringExecution ? { authoringExecution: data.authoringExecution } : {}),
               ...assetLocalization(data),
               name:
-                assetLocalization(data).name ?? assetLocalization({ name: data.name }).name ?? {},
+                assetLocalization(data).name ?? assetLocalization({ name: data.name }).name ?? '',
               description:
                 assetLocalization(data).description ??
                 assetLocalization({ description: data.description }).description ??
-                {},
+                '',
               instruction: data.instruction,
               ...(data.references ? { references: data.references } : {})
             },

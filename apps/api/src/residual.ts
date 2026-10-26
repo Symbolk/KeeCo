@@ -464,16 +464,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (reply.sent) return reply;
     return unavailable(reply);
   });
-  app.post('/api/v1/agent-center/sandbox-packages/install', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.code(503).send({
-      error: {
-        code: 'sandbox_package_install_unavailable',
-        message: 'Requires the sandbox fleet adapter.'
-      }
-    });
-  });
 
   // ==================== identity governance ====================
   app.get('/api/v1/identity/sso-governance', async (request, reply) => {

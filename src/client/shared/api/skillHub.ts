@@ -14,9 +14,19 @@
 import { apiCommand, apiGet } from './client';
 import type { ListResponse } from './types';
 
+export interface SkillHubUpdate {
+  skillId: string;
+  sourceKey: string;
+  remoteAssetId: string;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  status: 'checked' | 'unavailable';
+}
 export interface SkillHubSourceView {
   key: string;
   origin: string;
+  tokenSettingsUrl?: string | null;
 }
 
 export interface SkillHubInstalledRef {
@@ -26,10 +36,15 @@ export interface SkillHubInstalledRef {
 }
 
 export interface SkillHubAssetTag {
-  label: import('@keeco/contracts').LocalizedText;
+  label: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
 }
 
 export interface SkillHubSearchItem {
+  key?: string;
+  i18n?: import('@keeco/contracts').AssetI18n;
+  compatibility?: { operatingSystems?: string[]; clientTypes?: string[] };
+
   /** The backend-configured source this item was found through. */
   sourceKey: string;
   remoteAssetId: string;
@@ -60,12 +75,16 @@ export interface SkillHubSearchPage {
 
 export interface SkillHubVersionEntry {
   version: string;
-  changelog?: import('@keeco/contracts').LocalizedText;
+  changelog?: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   publishedAt: string | null;
   packageAvailable: boolean;
 }
 
 export interface SkillHubDetail {
+  i18n?: import('@keeco/contracts').AssetI18n;
+  compatibility?: { operatingSystems?: string[]; clientTypes?: string[] };
+
   sourceKey: string;
   remoteAssetId: string;
   key?: string;
@@ -107,6 +126,7 @@ export interface SkillHubAcquisitionFinding {
   code: string;
   message: string;
   severity: string;
+  details?: Record<string, string | number>;
 }
 
 export interface SkillHubAcquisitionView {
@@ -144,7 +164,15 @@ export interface SkillHubInstalledView {
   remoteAssetId: string;
   version: string | null;
   archiveDigest: string | null;
-  skill: { id: string; key: string; name: string; status: string } | null;
+  skill: {
+    id: string;
+    key: string;
+    name: string;
+    description?: string;
+    status: string;
+    latestRevisionId?: string | null;
+    i18n?: import('@keeco/contracts').AssetI18n;
+  } | null;
   revisionId: string | null;
   revision: { id: string; status: 'ready' | 'needs_resolution'; revoked: boolean } | null;
   publicationDigest: string | null;
@@ -165,6 +193,7 @@ export interface SkillHubUseFactView {
 }
 
 export interface SkillHubSearchInput {
+  uninstalledOnly?: boolean;
   sourceKey: string;
   page?: number;
   rows?: number;
@@ -176,10 +205,15 @@ export interface SkillHubSearchInput {
 const encoded = (value: string): string => encodeURIComponent(value);
 
 export const skillHubApi = {
+  checkUpdates: () =>
+    apiCommand<{ data: SkillHubUpdate[] }>('/api/v1/skills/hub/updates/check', {}),
+  uninstall: (skillId: string) =>
+    apiCommand('/api/v1/skills/hub/installed/' + encoded(skillId) + '/uninstall', {}),
   listSources: () => apiGet<{ data: SkillHubSourceView[] }>('/api/v1/skills/hub/sources'),
   search: (input: SkillHubSearchInput) =>
     apiCommand<{ data: SkillHubSearchPage }>('/api/v1/skills/hub/search', {
       sourceKey: input.sourceKey,
+      ...(input.uninstalledOnly !== undefined ? { uninstalledOnly: input.uninstalledOnly } : {}),
       ...(input.page ? { page: input.page } : {}),
       ...(input.rows ? { rows: input.rows } : {}),
       ...(input.queryInfo ? { queryInfo: input.queryInfo } : {}),

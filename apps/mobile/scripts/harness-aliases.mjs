@@ -1,0 +1,25 @@
+import { resolve } from 'node:path';
+
+/** Closed runtime services; Node package loaders and Node platform defaults stay outside. */
+export function harnessAliases(repoRoot) {
+  const aliases = {
+    '@keeco/contracts/mobile-capability': resolve(repoRoot, 'packages/contracts/src/mobile-capability.ts'),
+    '@keeco/plugins/builtin/directory/capabilities': resolve(repoRoot, 'packages/plugins/src/builtin/directory/capabilities.ts'),
+    '@keeco/plugins/builtin/knowledge/capabilities': resolve(repoRoot, 'packages/plugins/src/builtin/knowledge/capabilities.ts'),
+    '@keeco/plugins/builtin/work-management': resolve(repoRoot, 'packages/plugins/src/builtin/work-management/specs.ts'),
+    '@keeco/plugins/builtin/permissions': resolve(repoRoot, 'packages/plugins/src/builtin/permissions/index.ts'),
+    '@keeco/harness': resolve(repoRoot, 'packages/harness/src/core.ts'),
+    '@keeco/harness/core': resolve(repoRoot, 'packages/harness/src/core.ts'),
+    '@keeco/harness/platform-portable': resolve(repoRoot, 'packages/harness/src/runtime/platform-portable.ts'),
+    '@keeco/execution-plane/harness-portable': resolve(repoRoot, 'packages/execution-plane/src/harness-portable.ts'),
+    '@keeco/plugin-platform/harness-portable': resolve(repoRoot, 'packages/plugin-platform/src/harness-portable.ts'),
+    '@keeco/agent-context': resolve(repoRoot, 'packages/agent-context/src/index.ts'),
+    '@keeco/config/context-schema': resolve(repoRoot, 'packages/config/src/context-schema.ts'),
+    '@keeco/harness/portable': resolve(repoRoot, 'packages/harness/src/portable.ts'),
+    '@keeco/cordis-plugin-loader/portable': resolve(repoRoot, 'packages/cordis-plugin-loader/src/core.ts'),
+    '@keeco/agent-context/working-set': resolve(repoRoot, 'packages/agent-context/src/working-set.ts')
+  };
+  for (const name of ['agent', 'agent-loop', 'session', 'models', 'tools', 'types', 'context', 'scope', 'decision'])
+    aliases[`@keeco/harness/runtime/${name}`] = resolve(repoRoot, `packages/harness/src/runtime/${name}.ts`);
+  return aliases;
+}

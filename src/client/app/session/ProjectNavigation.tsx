@@ -18,6 +18,7 @@ import {
   Plus,
   SquarePen
 } from 'lucide-react';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { listProjectSessions, projectHref } from './projectApi';
@@ -91,6 +92,8 @@ export function ProjectNavigation({
   knownSessions?: SessionSummary[];
 }) {
   useInterfaceLanguage();
+  const mobile = useCompactViewport();
+  const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
   const catalog = useProjectsCatalog();
   const groupedProjects = useMemo(
     () => projectNavigationGroups(catalog.projects),
@@ -123,8 +126,8 @@ export function ProjectNavigation({
       ?.members.map((member) => member.id) ?? []
   );
   useEffect(() => {
-    onModeChange?.(preferences.mode);
-  }, [preferences.mode, onModeChange]);
+    onModeChange?.(mobile ? 'project' : preferences.mode);
+  }, [preferences.mode, onModeChange, mobile]);
   useEffect(() => {
     if (!currentProject) return;
     setPreferences((value) => ({
@@ -422,13 +425,22 @@ export function ProjectNavigation({
               }
               activeId={activeId}
               selected={!activeId && currentProject === project.id}
-              expanded={preferences.mode === 'project' && !isCollapsed(project)}
+              expanded={
+                mobile
+                  ? (mobileExpanded[project.id] ?? currentProject === project.id)
+                  : preferences.mode === 'project' && !isCollapsed(project)
+              }
               onToggle={() =>
-                change({
-                  collapsed: isCollapsed(project)
-                    ? preferences.collapsed.filter((id) => !memberIds(project).includes(id))
-                    : [...preferences.collapsed, project.id]
-                })
+                mobile
+                  ? setMobileExpanded((expanded) => ({
+                      ...expanded,
+                      [project.id]: !(expanded[project.id] ?? currentProject === project.id)
+                    }))
+                  : change({
+                      collapsed: isCollapsed(project)
+                        ? preferences.collapsed.filter((id) => !memberIds(project).includes(id))
+                        : [...preferences.collapsed, project.id]
+                    })
               }
               pinned={isPinned(project)}
               onPin={() =>
@@ -523,6 +535,7 @@ function ProjectTreeRow({
   search: string;
 }) {
   useInterfaceLanguage();
+  const mobile = useCompactViewport();
   const [sessions, setSessions] = useState<
     (Awaited<ReturnType<typeof listProjectSessions>>['sessions'][number] & { projectId: string })[]
   >([]);
@@ -661,24 +674,32 @@ function ProjectTreeRow({
               }
             }}
           >
-            <SidebarIconButton
-              htmlType="button"
-              className="sess-icon-button sess-project-toggle"
-              aria-label={interfaceCopy('{{v0}}项目 {{v1}}', {
-                v0: expanded ? interfaceCopy('收起') : interfaceCopy('展开'),
-                v1: project.name
-              })}
-              aria-expanded={expanded}
-              onClick={onToggle}
-            >
-              {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            </SidebarIconButton>
+            {!mobile && (
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button sess-project-toggle"
+                aria-label={interfaceCopy('{{v0}}项目 {{v1}}', {
+                  v0: expanded ? interfaceCopy('收起') : interfaceCopy('展开'),
+                  v1: project.name
+                })}
+                aria-expanded={expanded}
+                onClick={onToggle}
+              >
+                {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              </SidebarIconButton>
+            )}
             <SidebarLink
               kind="project"
               draggable={false}
               className="sess-project-tree-name"
               to={projectHref(project.id)}
-              onClick={onOpen}
+              aria-expanded={mobile ? expanded : undefined}
+              onClick={(event) => {
+                if (mobile) {
+                  event.preventDefault();
+                  onToggle();
+                } else onOpen();
+              }}
               aria-current={selected ? 'page' : undefined}
               title={
                 project.localFolder?.path ?? project.externalAgent?.projectPath ?? project.name
@@ -701,7 +722,7 @@ function ProjectTreeRow({
                   <SquarePen size={14} />
                 </SidebarLink>
               ) : null}
-              {menuTrigger}
+              {!mobile && menuTrigger}
             </div>
           </div>
         )}

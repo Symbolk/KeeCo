@@ -1,4 +1,4 @@
-import type { LocalizedText } from '@keeco/contracts';
+import type { AssetI18n } from '@keeco/contracts';
 import type { Tag } from './types.js';
 
 /**
@@ -39,28 +39,30 @@ export interface ListResult {
 }
 
 export interface CreateCommand {
-  label: LocalizedText;
+  i18n?: AssetI18n | undefined;
+  label: string;
   iconKey: string;
   avatarUrl: string;
   badge: string;
   colorTheme: string;
   colorHex: string;
   type: string;
-  description: LocalizedText;
+  description: string;
   status: string;
   sortOrder: number;
 }
 
 /** Partial update: undefined means "not sent", explicit value (even '') means set. */
 export interface UpdateCommand {
-  label?: LocalizedText;
+  i18n?: AssetI18n | undefined;
+  label?: string;
   iconKey?: string;
   avatarUrl?: string;
   badge?: string;
   colorTheme?: string;
   colorHex?: string;
   type?: string;
-  description?: LocalizedText;
+  description?: string;
   status?: string;
   sortOrder?: number;
 }

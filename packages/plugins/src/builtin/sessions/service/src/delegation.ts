@@ -751,8 +751,17 @@ export class SessionDelegation {
     });
     if (!parent.ok)
       return { outcome: 'refused', code: 'permission_denied', message: parent.reason };
+    // The companion's policy is enforced by this host on every child effect.
+    // Remote orders do not yet carry that revocable policy authority.
+    if (parent.companionPolicy && input.targetScope !== undefined)
+      return {
+        outcome: 'refused',
+        code: 'permission_denied',
+        message: '数字分身暂不支持将子任务委派到其他设备；可在当前运行节点执行。'
+      };
     childCeiling = {
       ...(childCeiling && typeof childCeiling === 'object' ? childCeiling : {}),
+      ...(parent.companionPolicy ? { companionPolicy: parent.companionPolicy } : {}),
       ...(parent.executionBinding ? { executionBinding: parent.executionBinding } : {}),
       ...(parent.executionOptions ? { executionOptions: parent.executionOptions } : {}),
       ...(parent.historyFromInputSeq !== undefined

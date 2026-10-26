@@ -1,11 +1,23 @@
+import { artifactHandoffSnapshot, type ArtifactHandoffActor } from './handoff.js';
 import { newEntityId } from '@keeco/ids';
-import { createHash } from 'node:crypto';
+import { createSha256Hasher, sha256Hex } from '@keeco/contracts/sha256';
+import { encodeBase64Text } from '@keeco/contracts/base64';
 import { ArtifactError } from './types.js';
 import type { ArtifactRecord } from './types.js';
-import type { ArtifactBlobStore, ArtifactByteReader } from './blob.js';
+import type { ArtifactBlobStore, ArtifactByteReader } from './blob-port.js';
 import type { ArtifactMetaStore } from './store.js';
 import type { ArtifactReferenceFact, ArtifactReferenceRetainer } from './references.js';
-import { blobKeyForDigest } from './blob.js';
+import { blobKeyForDigest } from './blob-port.js';
+
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const result = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return result;
+}
 
 const newId = () => newEntityId();
 const DIGEST_PREFIX = 'sha256:';
@@ -50,6 +62,86 @@ export class ArtifactService {
     private readonly references?: ArtifactReferenceRetainer
   ) {}
 
+  /** Uses the original publication/byte owners; activation is committed by the shared handoff transaction. */
+  get authorityHandoff() {
+    const metadata = this.meta.authorityHandoff;
+    if (!metadata) return undefined;
+    return {
+      bindAccess: metadata.bindAccess,
+      coordinate: <T>(actor: ArtifactHandoffActor, id: string, work: () => Promise<T>) =>
+        this.meta.coordinate(`record:${id}`, () => work()),
+      assertVacant: (_actor: ArtifactHandoffActor, id: string) => metadata.assertVacant(id),
+      snapshot: async (actor: ArtifactHandoffActor, id: string) => {
+        const { record, stream } = await this.open(actor.tenantId, id);
+        if (record.createdBy !== actor.userId)
+          throw new ArtifactError('artifact_not_found', 'Artifact unavailable');
+        if ((record.sizeBytes * 4) / 3 > 32 * 1024 * 1024 - 4096)
+          throw new ArtifactError(
+            'artifact_invalid',
+            'Artifact handoff snapshot exceeds material limit'
+          );
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of stream) {
+          size += chunk.length;
+          if (size > record.sizeBytes)
+            throw new ArtifactError('artifact_digest_mismatch', 'Artifact size differs');
+          chunks.push(new Uint8Array(chunk));
+        }
+        const snapshot = JSON.stringify({
+          version: 1,
+          id,
+          name: record.name,
+          mediaType: record.mediaType,
+          sizeBytes: record.sizeBytes,
+          digest: record.digest,
+          createdAt: record.createdAt.toISOString(),
+          updatedAt: record.updatedAt.toISOString(),
+          content: encodeBase64Text(concatBytes(chunks))
+        });
+        artifactHandoffSnapshot(id, snapshot);
+        return snapshot;
+      },
+      stage: async (
+        actor: ArtifactHandoffActor,
+        id: string,
+        transferId: string,
+        snapshot: string
+      ) => {
+        const { data, bytes } = artifactHandoffSnapshot(id, snapshot);
+        const digest = sha256Hex(snapshot);
+        const content = async function* () {
+          yield bytes;
+        };
+        const prepared = await this.resumeMaterial({
+          tenantId: actor.tenantId,
+          createdBy: actor.userId,
+          name: data.name,
+          mediaType: data.mediaType,
+          expectedDigest: data.digest,
+          content: content(),
+          idempotencyKey: `authority-handoff:${transferId}:${digest}`
+        });
+        await metadata.stage(
+          actor,
+          id,
+          transferId,
+          digest,
+          {
+            ...prepared.record,
+            id,
+            createdAt: new Date(data.createdAt),
+            updatedAt: new Date(data.updatedAt)
+          },
+          prepared.record.id
+        );
+        return digest;
+      },
+      activation: metadata.activation,
+      discard: metadata.discard
+    };
+  }
+
   async put(input: {
     tenantId: string;
     name: string;
@@ -93,6 +185,63 @@ export class ArtifactService {
       record = await this.insertFresh(input, name, mediaType, null);
     }
 
+    return this.write(record, input);
+  }
+
+  /** Called only by the serialized durable material owner after recovering its transfer.
+   * Keeps the original artifact identity/key; ordinary uploads cannot take over another writer. */
+  async resumeMaterial(input: Parameters<ArtifactService['put']>[0]) {
+    const record = input.idempotencyKey
+      ? await this.meta.findByIdempotencyKey(input.tenantId, input.idempotencyKey)
+      : null;
+    if (!record) return this.put(input);
+    if (
+      record.createdBy !== input.createdBy ||
+      record.name !== input.name ||
+      record.mediaType !== input.mediaType ||
+      !input.expectedDigest ||
+      (record.digest !== null && record.digest !== input.expectedDigest) ||
+      record.status === 'deleted'
+    )
+      throw new ArtifactError('artifact_invalid', 'Material publication identity conflict');
+    if (record.status === 'available') return { record, replayed: true };
+    await this.meta.coordinate(`record:${record.id}`, async (store) => {
+      await this.blobs.discardStaging(record.id);
+      await store.coordinate('storage-admission', async (locked) => {
+        if (record.status === 'failed')
+          for (const [owner, capacity, slots] of [
+            [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
+            [
+              { tenantId: record.tenantId, createdBy: record.createdBy },
+              this.limits.maxOwnerStoredBytes,
+              this.limits.maxOwnerUploads
+            ]
+          ] as const) {
+            const usage = await locked.storageUsage(owner);
+            if (
+              usage.uploads >= slots ||
+              usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
+            )
+              throw new ArtifactError(
+                'artifact_invalid',
+                'Artifact storage or upload capacity exceeded'
+              );
+          }
+        await locked.updateStatus(
+          record.tenantId,
+          record.id,
+          { status: 'uploading', failureReason: null, digest: null, sizeBytes: 0, blobKey: null },
+          this.now()
+        );
+      });
+    });
+    return this.write(record, input);
+  }
+
+  private async write(
+    record: ArtifactRecord,
+    input: Parameters<ArtifactService['put']>[0]
+  ): Promise<{ record: ArtifactRecord; replayed: boolean }> {
     let staged;
     try {
       staged = await this.blobs.putStaging(
@@ -251,6 +400,26 @@ export class ArtifactService {
       }
       const updated = await store.get(tenantId, id);
       return updated ?? { ...record, status: 'deleted', deletedAt: now };
+    });
+  }
+
+  /** Retire only an unpublished material; an available receipt survives deadline cleanup. */
+  async retireMaterial(tenantId: string, key: string): Promise<ArtifactRecord | null> {
+    const initial = await this.meta.findByIdempotencyKey(tenantId, key);
+    if (!initial) return null;
+    return this.meta.coordinate(`record:${initial.id}`, async (store) => {
+      const r = await store.get(tenantId, initial.id);
+      if (!r || r.status === 'available') return r;
+      await this.blobs.discardStaging(r.id);
+      await store.updateStatus(
+        tenantId,
+        r.id,
+        { status: 'deleted', deletedAt: this.now() },
+        this.now()
+      );
+      if (r.blobKey && (await this.releaseBlobIfOrphaned(r.blobKey, store, r)))
+        await store.updateStatus(tenantId, r.id, { status: 'deleted', blobKey: null }, this.now());
+      return store.get(tenantId, r.id);
     });
   }
 
@@ -546,9 +715,9 @@ export class ArtifactService {
 
   private async hashBlob(blobKey: string): Promise<string | null> {
     try {
-      const hash = createHash('sha256');
+      const hash = createSha256Hasher();
       for await (const chunk of await this.blobs.openRead(blobKey)) hash.update(chunk);
-      return `${DIGEST_PREFIX}${hash.digest('hex')}`;
+      return `${DIGEST_PREFIX}${hash.digestHex()}`;
     } catch {
       return null;
     }

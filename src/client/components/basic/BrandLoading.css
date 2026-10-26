@@ -1,6 +1,6 @@
 .brand-loading {
   --brand-loading-fg: var(--app-muted, var(--admin-color-text-secondary, #64748b));
-  --brand-loading-bar: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  --brand-loading-bar: var(--app-primary, var(--admin-color-primary, #3264d6));
   --brand-loading-track: color-mix(in srgb, var(--brand-loading-bar) 16%, transparent);
   --brand-loading-logo-max-width: min(320px, 68vw);
   --brand-loading-logo-max-height: 96px;

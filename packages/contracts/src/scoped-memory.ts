@@ -65,12 +65,10 @@ export const memoryDocumentViewSchema = projectMemoryViewSchema.extend({
   private: z.boolean().default(false)
 });
 export type MemoryDocumentView = z.infer<typeof memoryDocumentViewSchema>;
-export const saveMemoryDocumentSchema = saveProjectMemorySchema
-  .omit({ expectedRevision: true })
-  .extend({
-    scope: memoryScopeRefSchema,
-    private: z.boolean().optional()
-  });
+export const saveMemoryDocumentSchema = saveProjectMemorySchema.extend({
+  scope: memoryScopeRefSchema,
+  private: z.boolean().optional()
+});
 export type SaveMemoryDocument = z.infer<typeof saveMemoryDocumentSchema>;
 export const memoryDocumentHistorySchema = z.object({
   revision: z.number().int().positive(),
@@ -80,3 +78,24 @@ export const memoryDocumentHistorySchema = z.object({
   commandId: z.string().nullable(),
   erased: z.boolean()
 });
+export type MemoryDocumentHistory = z.infer<typeof memoryDocumentHistorySchema>;
+export const memoryDocumentHistoryIndexItemSchema = memoryDocumentHistorySchema.omit({ memory: true });
+export type MemoryDocumentHistoryIndexItem = z.infer<typeof memoryDocumentHistoryIndexItemSchema>;
+export const memoryDocumentHistoryIndexSchema = z.object({
+  items: z.array(memoryDocumentHistoryIndexItemSchema),
+  nextBeforeRevision: z.number().int().positive().nullable()
+});
+export type MemoryDocumentHistoryIndex = z.infer<typeof memoryDocumentHistoryIndexSchema>;
+export const memoryOrganizationSchema = z.object({
+  base: memoryDocumentViewSchema,
+  proposed: memoryTextSchema,
+  strategy: z.object({ id: z.string(), version: z.string() }),
+  changed: z.boolean()
+});
+
+export const memoryRecallPreviewSchema = z.strictObject({
+  query: z.string().max(8192),
+  scopes: z.array(memoryScopeRefSchema).min(1).max(32),
+  maxBytes: z.number().int().min(1).max(1_000_000).default(16384)
+});
+export type MemoryRecallPreviewInput = z.infer<typeof memoryRecallPreviewSchema>;

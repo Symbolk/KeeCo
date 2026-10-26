@@ -25,6 +25,8 @@ import type {
 import { isDriverState, toolUserArguments, approvalDigest } from '@keeco/agent-runtime';
 
 export interface RunRoutesOptions {
+  /** A private transport adapter may reuse the already-bound original interaction owner. */
+  bindInteractions?: boolean;
   capabilityPermissions?: CapabilityPermissions;
   genui?: GenuiService;
   service: Pick<AgentRunService, 'submit' | 'cancel' | 'rewind'>;
@@ -500,7 +502,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       });
     }
   });
-  genuiInteractions.bind({
+  if (options.bindInteractions !== false) genuiInteractions.bind({
     permission: async ({ runId, callId, requestDigest, decision, principal }) => {
       // Per-run authorization stays in the authoritative execution store.
       const run = await store.getRun(runId);

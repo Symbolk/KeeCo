@@ -92,143 +92,9 @@ export function parseTrustedAbiVersion(
   return { ok: true, major, minor };
 }
 
-/** Mutable budget shared by one whole-envelope validation pass. */
-interface PlainJsonBudget {
-  nodes: number;
-}
-
-/** Canonical array index text: `'0'` or digits without a leading zero. */
-const ARRAY_INDEX_PATTERN = /^(0|[1-9][0-9]*)$/u;
-
-/**
- * Structural plain-JSON check for settlement envelopes, REALM-AGNOSTIC by
- * design: it never compares against THIS realm's `Object.prototype`, so a
- * plain object created inside the evaluated bundle's realm validates
- * normally. Rules:
- *
- * - allowed leaves: string, finite number, boolean, null;
- * - rejected: functions, bigint, symbol, `undefined`, NaN/Infinity;
- * - objects only: prototype is `null`, or ANY realm's root object prototype
- *   (recognisable without a host-realm identity comparison because its own
- *   prototype is `null`);
- * - arrays only: ANY realm's ordinary array shape — `Array.prototype` whose
- *   own prototype is that realm's `Object.prototype` (NOT `null`: an array
- *   prototype's prototype is Object.prototype in every realm). Null-proto,
- *   re-rooted or subclass-of-Array instances are refused like every other
- *   class instance;
- * - every own property is a DATA property — an accessor (getter/setter) is
- *   rejected WITHOUT being executed, and no property getter, inherited
- *   `toJSON` or array iterator runs during validation: array elements are
- *   read through their own data descriptors by canonical index, never via
- *   `for…of` or element access;
- * - bounded: depth ≤ KEECO_TRUSTED_SETTLEMENT_MAX_DEPTH, ≤
- *   KEECO_TRUSTED_SETTLEMENT_MAX_NODES nodes (LEAVES CHARGED like
- *   containers, so an enormous primitive array cannot outrun the work
- *   budget), no cycles (the depth bound stops them);
- * - any reflection THROW against a hostile value (e.g. a revoked proxy)
- *   refuses validation instead of propagating.
- *
- * The engine validates each envelope with this BEFORE settling (trusted
- * side); the host re-validates with the same helper.
- */
-export function isPlainTrustedJsonValue(
-  value: unknown,
-  depth = 0,
-  budget?: PlainJsonBudget
-): boolean {
-  const spend = budget ?? { nodes: KEECO_TRUSTED_SETTLEMENT_MAX_NODES };
-  // EVERY node is charged, leaves included — see the bounds rule above.
-  if (spend.nodes <= 0) return false;
-  if (value === null) {
-    spend.nodes -= 1;
-    return true;
-  }
-  const type = typeof value;
-  if (type === 'string') {
-    spend.nodes -= 1;
-    return true;
-  }
-  if (type === 'number') {
-    spend.nodes -= 1;
-    return Number.isFinite(value);
-  }
-  if (type === 'boolean') {
-    spend.nodes -= 1;
-    return true;
-  }
-  if (type !== 'object') return false; // bigint, symbol, function, undefined
-  if (depth >= KEECO_TRUSTED_SETTLEMENT_MAX_DEPTH) return false;
-  spend.nodes -= 1;
-  // All reflection is guarded — from the FIRST trap on: a hostile value
-  // that throws under reflection (a revoked proxy throws already in
-  // Array.isArray, at the ROOT just like nested) is refused, never
-  // propagated as an error.
-  try {
-    const isarray = Array.isArray(value);
-    const prototype = Object.getPrototypeOf(value);
-    // Prototype chains JSON can stay faithful to, WITHOUT comparing to this
-    // realm's intrinsics. Objects: [], [proto] or [proto, null]. Arrays:
-    // [Array.prototype, Object.prototype, null] — one hop DEEPER than a
-    // root object, because an array prototype's own prototype is that
-    // realm's Object.prototype, not null.
-    if (isarray) {
-      if (prototype === null) return false; // stripped array
-      const above = Object.getPrototypeOf(prototype);
-      if (above === null) return false; // re-rooted array (skipped Array.prototype)
-      if (Object.getPrototypeOf(above) !== null) return false; // subclass-of-Array
-      // An inherited `toJSON` would execute during the size serialization:
-      // refuse it by OWN descriptor (a descriptor read runs no code).
-      if (Object.getOwnPropertyDescriptor(prototype, 'toJSON') !== undefined) return false;
-      if (Object.getOwnPropertyDescriptor(above, 'toJSON') !== undefined) return false;
-    } else {
-      if (prototype !== null) {
-        if (Object.getPrototypeOf(prototype) !== null) return false; // class/foreign instance
-        if (Object.getOwnPropertyDescriptor(prototype, 'toJSON') !== undefined) return false;
-      }
-    }
-    // Own-property descriptors as a MAP (NOT an iterable): reading a
-    // descriptor never invokes a getter — the accessor decision below is
-    // made from descriptor SHAPE, so validation executes no untrusted code.
-    const descriptors = Object.getOwnPropertyDescriptors(value);
-    const keys = Object.keys(descriptors);
-    if (keys.length > spend.nodes) return false; // more own props than budget remains
-    for (const key of keys) {
-      const descriptor = descriptors[key];
-      if (descriptor === undefined) return false;
-      if (descriptor.get !== undefined || descriptor.set !== undefined) return false;
-    }
-    if (isarray) {
-      // Dense canonical indices only, read from descriptors: sparse arrays
-      // and non-index own properties are refused; no iterator protocol and
-      // no element access ever runs.
-      const length = descriptors['length']?.value;
-      if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
-        return false;
-      }
-      let indices = 0;
-      for (const key of keys) {
-        if (key === 'length') continue;
-        if (!ARRAY_INDEX_PATTERN.test(key)) return false;
-        indices += 1;
-      }
-      if (indices !== length) return false; // sparse (or length lie)
-      for (let index = 0; index < length; index += 1) {
-        const descriptor = descriptors[String(index)];
-        if (descriptor === undefined) return false;
-        if (!isPlainTrustedJsonValue(descriptor.value, depth + 1, spend)) return false;
-      }
-      return true;
-    }
-    for (const key of keys) {
-      const descriptor = descriptors[key];
-      if (descriptor === undefined) return false;
-      if (!isPlainTrustedJsonValue(descriptor.value, depth + 1, spend)) return false;
-    }
-    return true;
-  } catch {
-    return false; // hostile reflection refused, never an unhandled error
-  }
-}
+/** The physical envelope and logical transfers share one structural validator. */
+export { isPlainTransportJsonValue as isPlainTrustedJsonValue } from '@keeco/contracts/plain-transport-json';
+import { isPlainTransportJsonValue as isPlainTrustedJsonValue } from '@keeco/contracts/plain-transport-json';
 
 /** Call ids are native-minted opaque correlation strings, never entities. */
 const CALL_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
@@ -325,7 +191,7 @@ export function validateTrustedSettlement(
   const envelope = checked;
   // Whole-envelope structural pass FIRST (accessors refused unexecuted,
   // cycles/depth/nodes bounded, hostile reflection refused internally).
-  const budget = { nodes: KEECO_TRUSTED_SETTLEMENT_MAX_NODES };
+  const budget = { nodes: KEECO_TRUSTED_SETTLEMENT_MAX_NODES, bytes: KEECO_TRUSTED_SETTLEMENT_MAX_BYTES };
   if (!isPlainTrustedJsonValue(raw, 0, budget)) {
     return { ok: false, reason: 'settlement envelope must be bounded plain JSON' };
   }
@@ -394,7 +260,11 @@ export interface TrustedSqliteFacility {
   execute(
     sql: string,
     params: readonly (string | number | null | Uint8Array)[]
-  ): { read: boolean; rows: Record<string, string | number | null | Uint8Array>[]; changes: number };
+  ): {
+    read: boolean;
+    rows: Record<string, string | number | null | Uint8Array>[];
+    changes: number;
+  };
   executeScript(sql: string): void;
   close(): void;
 }
@@ -439,6 +309,9 @@ export interface TrustedSecretsFacility {
 }
 
 export interface TrustedFacilities {
+  peer?: import('./trusted-peer.js').TrustedPeerFacility;
+  socket?: import('./trusted-socket.js').TrustedSocketFacility;
+  files?: import('./trusted-files.js').TrustedFileFacility;
   crypto: TrustedCryptoFacility;
   sqlite: TrustedSqliteFacility;
   clock: TrustedClockFacility;
@@ -549,6 +422,8 @@ export interface TrustedTimerFacility {
 
 export interface TrustedAsyncEventsFacility {
   setSink(sink: (events: readonly TrustedAsyncEvent[]) => void): void;
+  /** Native fail-closed lane; no error text or payload crosses this boundary. */
+  fail?(reason: 'unhandled_rejection'): void;
 }
 
 export interface TrustedEngineSettings {
@@ -582,7 +457,10 @@ export function validateTrustedInitializePayload(
     typeof crypto['sha256Hex'] !== 'function' ||
     typeof crypto['randomUrlSafeToken'] !== 'function'
   ) {
-    return { ok: false, reason: 'crypto facility must provide getRandomValues, sha256Hex and randomUrlSafeToken' };
+    return {
+      ok: false,
+      reason: 'crypto facility must provide getRandomValues, sha256Hex and randomUrlSafeToken'
+    };
   }
   const sqlite = facilities['sqlite'];
   if (
@@ -610,6 +488,28 @@ export function validateTrustedInitializePayload(
     }
   }
   const http = facilities['http'];
+  const files = facilities['files'];
+  if (
+    files !== undefined &&
+    files !== null &&
+    (!isPlainObject(files) || typeof files['call'] !== 'function')
+  )
+    return { ok: false, reason: 'files facility must provide call()' };
+  const socket = facilities['socket'];
+  if (
+    socket !== undefined &&
+    socket !== null &&
+    (!isPlainObject(socket) || typeof socket['call'] !== 'function')
+  )
+    return { ok: false, reason: 'socket facility must provide call()' };
+  const peer = facilities['peer'];
+  if (
+    peer !== undefined &&
+    peer !== null &&
+    (!isPlainObject(peer) || typeof peer['call'] !== 'function')
+  ) {
+    return { ok: false, reason: 'peer facility must provide call()' };
+  }
   if (http !== undefined && http !== null) {
     if (
       !isPlainObject(http) ||
@@ -634,6 +534,9 @@ export function validateTrustedInitializePayload(
   if (asyncEvents !== undefined && asyncEvents !== null) {
     if (!isPlainObject(asyncEvents) || typeof asyncEvents['setSink'] !== 'function') {
       return { ok: false, reason: 'async facility must provide setSink()' };
+    }
+    if (asyncEvents['fail'] !== undefined && typeof asyncEvents['fail'] !== 'function') {
+      return { ok: false, reason: 'async failure facility must be a function' };
     }
   }
   // The async event pump is the delivery lane for BOTH facility families: an
@@ -662,7 +565,10 @@ export function validateTrustedInitializePayload(
     !Number.isSafeInteger(rememberMeTtlMs) ||
     rememberMeTtlMs < sessionTtlMs
   ) {
-    return { ok: false, reason: 'settings must be positive integer TTLs with rememberMe >= session' };
+    return {
+      ok: false,
+      reason: 'settings must be positive integer TTLs with rememberMe >= session'
+    };
   }
   // Every member was checked above; the double cast is the single
   // post-validation trust step from the checked plain object to the payload

@@ -68,22 +68,7 @@ export type AgentPlatformErrorCode =
   | 'construction_output_unavailable'
   | 'construction_candidate_ineligible'
   | 'source_snapshot_binding_conflict'
-  | 'agent_runtime_package_key_missing'
-  | 'agent_runtime_package_manifest_required'
-  | 'agent_runtime_package_manifest_invalid'
-  | 'agent_runtime_package_draft_version_conflict'
-  | 'agent_runtime_package_draft_digest_mismatch'
   | 'agent_authoring_draft_invalid'
-  | 'runtime_package_compiler_unavailable'
-  | 'runtime_package_compile_agent_required'
-  | 'runtime_package_compile_invalid'
-  | 'oci_runtime_package_draft_mismatch'
-  | 'runtime_package_image_unavailable'
-  | 'agent_runtime_package_image_file_source_invalid'
-  | 'agent_runtime_package_image_reference_invalid'
-  | 'agent_runtime_package_image_registry_unauthorized'
-  | 'agent_runtime_package_image_not_found'
-  | 'agent_runtime_package_image_registry_unavailable'
   | 'plugin_catalog_unavailable'
   | 'plugin_catalog_query_invalid'
   | 'plugin_invalid'
@@ -144,9 +129,10 @@ export class AgentPlatformError extends Error {
 }
 
 export interface AgentRecord {
+  readonly i18n?: import('@keeco/contracts').AssetI18n | undefined;
   readonly id: string;
   readonly tenantId: string;
-  readonly name: import('@keeco/contracts').LocalizedText;
+  readonly name: string;
   readonly boundWorkflowId: string | null;
   /**
    * Server-side avatar identity (T1): a bundled static path or
@@ -256,10 +242,11 @@ export interface AgentRevisionRecord {
 
 /** P12c workflow records: same authoring idiom, presentation-free spec. */
 export interface WorkflowRecord {
+  readonly i18n?: import('@keeco/contracts').AssetI18n | undefined;
   readonly id: string;
   readonly tenantId: string;
-  readonly name: import('@keeco/contracts').LocalizedText;
-  readonly description: import('@keeco/contracts').LocalizedText;
+  readonly name: string;
+  readonly description: string;
   readonly tags: readonly string[];
   readonly version: number;
   readonly idempotencyKey: string | null;
@@ -309,24 +296,4 @@ export interface WorkflowRevisionRecord {
   readonly decisionId: string | null;
   readonly createdBy: string;
   readonly createdAt: Date;
-}
-
-/**
- * Mutable per-agent draft of the sandbox AgentRuntimePackage manifest
- * (P12c batch 6 b-3a; legacy agent_runtime_package_drafts). manifest holds
- * the canonical JSON produced by the package-manifest codec; admission of the
- * draft always flows through construction, never an in-place rewrite.
- */
-export interface RuntimePackageDraftRecord {
-  readonly id: string;
-  readonly tenantId: string;
-  readonly agentId: string;
-  readonly packageKey: string;
-  readonly manifest: string;
-  readonly digest: string;
-  readonly version: number;
-  readonly createdBy: string;
-  readonly updatedBy: string;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
 }

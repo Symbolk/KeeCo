@@ -189,7 +189,6 @@ export const tenantPageRoutes: RouteObject[] = [
   { path: 'tags', element: <TagsPage /> },
   { path: 'agent/studio', element: <AgentWorkbenchPage /> },
   { path: 'agent/git-studio', element: <AgentImportStudioPage kind="git" /> },
-  { path: 'agent/oci-studio', element: <AgentImportStudioPage kind="oci" /> },
   { path: 'agent/source-studio', element: <AgentImportStudioPage kind="source" /> },
   {
     path: 'agent/sorcestudio',

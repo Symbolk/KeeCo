@@ -34,8 +34,15 @@ it('switches a pinned bilingual skill receipt without losing its name or stringi
       action: 'skillRead',
       identity: 'skill.read',
       source: 'skill',
-      name: { zh: '证据核查', en: 'Evidence review' },
-      description: { zh: '读取资料', en: 'Read materials' }
+      name: '证据核查',
+      description: '读取资料',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: {
+          'zh-CN': { name: '证据核查', description: '读取资料' },
+          en: { name: 'Evidence review', description: 'Read materials' }
+        }
+      }
     }
   };
   const original = JSON.stringify(payload);
@@ -100,17 +107,25 @@ it('selects declared document bodies and preserves logical selection on language
       path: 'README.md',
       documentPath: 'README.md',
       language: 'zh' as const,
-      title: { zh: '插件说明', en: 'Overview' },
+      title: '插件说明',
       content: '# 中文说明',
-      digest: 'sha256:a'
+      digest: 'sha256:a',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-CN': { title: '插件说明' }, en: { title: 'Overview' } }
+      }
     },
     {
       path: 'en/README.md',
       documentPath: 'README.md',
       language: 'en' as const,
-      title: { zh: '插件说明', en: 'Overview' },
+      title: '插件说明',
       content: '# English overview',
-      digest: 'sha256:b'
+      digest: 'sha256:b',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-CN': { title: '插件说明' }, en: { title: 'Overview' } }
+      }
     }
   ];
   render(<PluginDocumentation files={files} />);
@@ -144,8 +159,12 @@ it('keeps user-defined asset names verbatim when English metadata is absent', as
       action: 'skillRead',
       identity: 'skill.read',
       source: 'skill',
-      name: { zh: '保存' },
-      description: { zh: '这是用户自己的名称' }
+      name: '保存',
+      description: '这是用户自己的名称',
+      i18n: {
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-CN': { name: '保存', description: '这是用户自己的名称' } }
+      }
     }
   };
   render(<RunTree item={item(payload)} />);

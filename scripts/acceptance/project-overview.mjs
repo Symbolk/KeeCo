@@ -8,11 +8,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
+import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-overview-')));
-const evidence = resolve('.local/project-overview-acceptance');
+const evidence = resolve(
+  process.env.PROJECT_OVERVIEW_EVIDENCE ?? '.local/project-overview-acceptance'
+);
 await mkdir(evidence, { recursive: true });
 const socket = createServer();
 await new Promise((done) => socket.listen(0, '127.0.0.1', done));
@@ -25,6 +28,7 @@ const report = {
   nativeChooser: 'deterministic host port',
   realModel: false,
   checks: [],
+  pageErrors: [],
   passed: false,
   cleaned: false
 };
@@ -56,9 +60,18 @@ try {
         localOrigin: origin,
         cookieName: `folder_${randomBytes(6).toString('hex')}`
       },
-      personal: { dataRoot: join(root, 'data') },
+      personal: {
+        dataRoot: join(root, 'data'),
+        externalAgents: {
+          codex: null,
+          claudeCode: null,
+          opencode: null,
+          zcode: null,
+          workbuddy: null
+        }
+      },
       artifacts: { directory: join(root, 'attachments') },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+      dev: { ui: { upstream: process.env.PROJECT_OVERVIEW_UI_ORIGIN ?? 'http://127.0.0.1:5173' } },
       logging: { level: 'error' }
     }),
     {
@@ -103,18 +116,22 @@ try {
   ).project;
   assert.equal(linked.localFolder.path, repository);
   page = await context.newPage();
-  const errors = [];
+  const errors = report.pageErrors;
   page.on('pageerror', (error) => errors.push(String(error)));
   for (const project of [plain, linked]) {
     await page.goto(`${origin}/session?project=${project.id}`, { waitUntil: 'networkidle' });
+    if (project === plain) {
+      const skip = page.getByRole('button', { name: /先看看工作台/ });
+      await skip.click();
+      await skip.waitFor({ state: 'hidden' });
+    }
     const overview = page.getByRole('region', { name: '项目概览' });
     await overview.getByRole('heading', { name: project.name, exact: true }).waitFor();
     await overview
-      .getByRole('heading', {
-        name: project.localFolder ? '已关联文件夹' : '未关联文件夹',
-        exact: true
-      })
+      .getByText(project.localFolder ? repository : '未关联文件夹', { exact: true })
       .waitFor();
+    assert.equal(await overview.getByRole('tablist').count(), 0);
+    await overview.getByRole('button', { name: '项目设置', exact: true }).waitFor();
     for (const name of ['项目目标', '继续工作', '项目记忆', '最近资料']) {
       assert.equal(await overview.getByRole('heading', { name, exact: true }).count(), 0);
     }
@@ -134,11 +151,10 @@ try {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await overview
-      .getByRole('heading', {
-        name: project.localFolder ? '已关联文件夹' : '未关联文件夹',
-        exact: true
-      })
+      .getByText(project.localFolder ? repository : '未关联文件夹', { exact: true })
       .waitFor();
+    assert.equal(await overview.getByRole('tablist').count(), 0);
+    await overview.getByRole('button', { name: '项目设置', exact: true }).waitFor();
     report.checks.push(`${project.name}: authoritative folder state and reload`);
   }
   await page
@@ -183,7 +199,7 @@ try {
   }
   await overview.getByRole('button', { name: '取消关联', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).click();
-  await overview.getByRole('heading', { name: '未关联文件夹', exact: true }).waitFor();
+  await overview.getByText('未关联文件夹', { exact: true }).waitFor();
   const detached = await context.request.get(
     `${origin}/api/v1/projects/${plain.id}/files/entry?path=marker.txt`
   );
@@ -193,12 +209,69 @@ try {
     'second directory'
   );
   await page.reload({ waitUntil: 'networkidle' });
-  await overview.getByRole('heading', { name: '未关联文件夹', exact: true }).waitFor();
+  await overview.getByText('未关联文件夹', { exact: true }).waitFor();
   report.checks.push('unlink persists, stops directory routing and leaves physical files intact');
   await page.screenshot({ path: join(evidence, 'unlinked-after-save.png') });
-  await page.goto(`${origin}/session?project=${linked.id}`, { waitUntil: 'networkidle' });
+  const me = await (await context.request.get(origin + '/api/v1/me')).json();
+  const sessionIds = [];
+  for (let index = 0; index < 6; index += 1) {
+    const sessionId = newEntityId();
+    sessionIds.push(sessionId);
+    await host.runtime.context.personalLocalSessions.store.createSession({
+      sessionId,
+      tenantId: me.tenantId,
+      workspaceId: 'default',
+      ownerType: 'human',
+      ownerId: me.id,
+      title: '项目讨论 ' + index,
+      now: new Date(Date.now() + index * 1000),
+      management: { commandKey: 'project-card-session-' + index, projectId: linked.id }
+    });
+  }
+  await page.goto(origin + '/session?project=' + linked.id, { waitUntil: 'networkidle' });
+  await overview.getByRole('link', { name: /项目讨论 5/ }).waitFor();
+  assert.equal(await overview.getByRole('link').count(), 4);
+  await overview.getByRole('button', { name: '查看全部会话', exact: true }).click();
+  const search = overview.getByRole('textbox', { name: '搜索项目会话' });
+  await search.fill('项目讨论 2');
+  assert.equal(await overview.getByRole('link').count(), 1);
+  await overview.getByRole('button', { name: '项目概览', exact: true }).click();
+  assert.equal(
+    await overview
+      .getByRole('button', { name: '查看全部会话', exact: true })
+      .evaluate((el) => el === document.activeElement),
+    true
+  );
+  await overview.getByRole('button', { name: '查看全部会话', exact: true }).click();
+  assert.equal(await search.inputValue(), '项目讨论 2');
+  await overview.getByRole('link', { name: /项目讨论 2/ }).click();
+  await page.waitForURL('**/session/' + sessionIds[2]);
+  await page.goBack();
+  await overview.getByRole('button', { name: '项目概览', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '消息输入' });
+  await input.fill('项目卡片验收草稿，不发送');
+  await overview.getByRole('button', { name: '项目设置', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await overview.getByRole('button', { name: '添加项目说明', exact: true }).waitFor();
+  await overview.getByRole('button', { name: '项目概览', exact: true }).click();
+  assert.equal(await input.inputValue(), '项目卡片验收草稿，不发送');
+  assert.equal(
+    await overview
+      .getByRole('button', { name: '项目设置', exact: true })
+      .evaluate((el) => el === document.activeElement),
+    true
+  );
+  report.checks.push(
+    'recent four sessions, full-list search, real session navigation, keyboard card entry, focus restoration and composer draft preservation'
+  );
+  await page.screenshot({ path: join(evidence, 'cards-desktop.png') });
+  await page.goto(origin + '/settings', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '暗色', exact: true }).click();
+  await page.goto(origin + '/session?project=' + linked.id, { waitUntil: 'networkidle' });
+  await overview.getByRole('link', { name: /项目讨论 5/ }).waitFor();
+  await page.screenshot({ path: join(evidence, 'cards-dark.png') });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('heading', { name: '已关联文件夹', exact: true }).waitFor();
+  await overview.getByText(repository, { exact: true }).waitFor();
   assert.ok(
     await page.evaluate(
       () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
@@ -206,6 +279,26 @@ try {
   );
   await page.screenshot({ path: join(evidence, 'narrow.png') });
   report.checks.push('long folder path wraps without horizontal page overflow');
+  for (const name of ['记忆', '收藏夹', '项目设置']) {
+    const entry = overview.getByRole('button', { name, exact: true });
+    await entry.scrollIntoViewIfNeeded();
+    await entry.click();
+    if (name === '记忆') {
+      await overview.getByRole('heading', { name: '项目记忆', exact: true }).waitFor();
+      await overview.getByRole('button', { name: '编辑记忆', exact: true }).waitFor();
+    } else if (name === '收藏夹') {
+      await overview.getByRole('textbox', { name: '搜索收藏夹', exact: true }).waitFor();
+    } else {
+      await overview.getByRole('button', { name: '添加项目说明', exact: true }).waitFor();
+    }
+    await overview.getByRole('button', { name: '项目概览', exact: true }).click();
+    assert.equal(await entry.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await input.inputValue(), '项目卡片验收草稿，不发送');
+  }
+  await page.screenshot({ path: join(evidence, 'narrow-shortcuts.png') });
+  report.checks.push(
+    'dark theme and 390px card entry to memory, highlights and settings; return focus and draft preserved'
+  );
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

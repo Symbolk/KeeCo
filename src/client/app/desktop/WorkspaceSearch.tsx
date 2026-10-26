@@ -6,7 +6,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal } from '@keeco/components/basic';
 import { BookOpen, FileText, LayoutGrid, Sparkles, Target, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
@@ -15,6 +15,8 @@ import { hasManagementSurface } from '../../shared/auth/productSurface';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
+import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 
 type Category =
   'all' | 'files' | 'knowledge' | 'sessions' | 'matters' | 'memory' | 'capabilities' | 'other';
@@ -71,6 +73,9 @@ const icons = {
   other: LayoutGrid
 };
 interface SearchProps {
+  headerContent?: ReactNode;
+  inline?: boolean;
+  emptyContent?: ReactNode;
   open: boolean;
   signedIn: boolean;
   onClose: () => void;
@@ -98,10 +103,14 @@ function WorkspaceSearchPanel({
   onClose,
   onLogin,
   initialCategory = 'all',
-  beforeNavigate
+  beforeNavigate,
+  inline = false,
+  emptyContent,
+  headerContent
 }: SearchProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  useNativeOverlayBackClaim(inline, onClose);
   const { i18n } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -140,7 +149,10 @@ function WorkspaceSearchPanel({
     };
   }, []);
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || (inline && !query.trim())) {
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     if (offset === 0) setResponse({ items: [], unavailable: [], hasMore: false });
     setLoading(true);
@@ -190,7 +202,7 @@ function WorkspaceSearchPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [requestCategory, offset, query, signedIn, retry, i18n.language]);
+  }, [requestCategory, offset, query, signedIn, retry, i18n.language, inline]);
 
   // 功能入口与该身份可见的管理菜单共用全局搜索。
   const apps = useMemo(() => {
@@ -266,120 +278,106 @@ function WorkspaceSearchPanel({
     input.current?.focus();
   }
   const title = sessionsOnly ? interfaceCopy('搜索会话') : interfaceCopy('搜索工作空间');
-  return (
-    <Modal
-      open
-      centered
-      overlaySize="standard"
-      footer={null}
-      closable={false}
-      onCancel={onClose}
-      className="os-search-modal"
-      title={title}
-      headerHidden
-      zIndex={1500}
-      afterOpenChange={(visible) => {
-        if (visible) input.current?.focus();
+  const panel = (
+    <section
+      className="os-search-panel"
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        } else if (event.target === input.current && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+          event.preventDefault();
+          setActive((value) =>
+            Math.max(0, Math.min(value + (event.key === 'ArrowDown' ? 1 : -1), items.length - 1))
+          );
+        } else if (event.target === input.current && event.key === 'Enter' && selected) {
+          event.preventDefault();
+          openHref(selected.href);
+        } else if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
+          const item = items[Number(event.key) - 1];
+          if (item) {
+            event.preventDefault();
+            event.stopPropagation();
+            openHref(item.href);
+          }
+        }
       }}
     >
-      <section
-        className="os-search-panel"
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-          } else if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-          } else if (
-            event.target === input.current &&
-            ['ArrowDown', 'ArrowUp'].includes(event.key)
-          ) {
-            event.preventDefault();
-            setActive((value) =>
-              Math.max(0, Math.min(value + (event.key === 'ArrowDown' ? 1 : -1), items.length - 1))
-            );
-          } else if (event.target === input.current && event.key === 'Enter' && selected) {
-            event.preventDefault();
-            openHref(selected.href);
-          } else if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
-            const item = items[Number(event.key) - 1];
-            if (item) {
-              event.preventDefault();
-              event.stopPropagation();
-              openHref(item.href);
-            }
+      <div className="os-search-toolbar">
+        {!sessionsOnly ? (
+          <div
+            className="os-search-categories"
+            role="tablist"
+            aria-label={interfaceCopy('搜索范围')}
+          >
+            {categories.map(({ id, label }, index) => (
+              <ControlButton
+                key={id}
+                id={`${listId}-tab-${id}`}
+                htmlType="button"
+                role="tab"
+                aria-selected={category === id}
+                aria-controls={`${listId}-panel`}
+                tabIndex={category === id ? 0 : -1}
+                onClick={() => changeCategory(id)}
+                onKeyDown={(event) => {
+                  const nextIndex =
+                    event.key === 'ArrowRight'
+                      ? (index + 1) % categories.length
+                      : event.key === 'ArrowLeft'
+                        ? (index + categories.length - 1) % categories.length
+                        : event.key === 'Home'
+                          ? 0
+                          : event.key === 'End'
+                            ? categories.length - 1
+                            : -1;
+                  if (nextIndex < 0) return;
+                  event.preventDefault();
+                  const next = categories[nextIndex].id;
+                  changeCategory(next);
+                  document.getElementById(`${listId}-tab-${next}`)?.focus();
+                }}
+              >
+                {label}
+              </ControlButton>
+            ))}
+          </div>
+        ) : null}
+        <ControlButton htmlType="button" aria-label={interfaceCopy('关闭搜索')} onClick={onClose}>
+          <X size={16} />
+        </ControlButton>
+      </div>
+      <div className="os-search-input-row">
+        <UnifiedSearchInput
+          inputRef={input}
+          autoFocus
+          type="search"
+          role="combobox"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-activedescendant={selected ? `${listId}-${selectedIndex}` : undefined}
+          aria-label={interfaceCopy('搜索工作空间内容')}
+          placeholder={
+            category === 'sessions'
+              ? interfaceCopy(hasMobileNativeCarrier() ? '搜索会话标题' : '搜索会话')
+              : interfaceCopy('搜索会话、文件或其他内容')
           }
-        }}
-      >
-        <div className="os-search-toolbar">
-          {!sessionsOnly ? (
-            <div
-              className="os-search-categories"
-              role="tablist"
-              aria-label={interfaceCopy('搜索范围')}
-            >
-              {categories.map(({ id, label }, index) => (
-                <ControlButton
-                  key={id}
-                  id={`${listId}-tab-${id}`}
-                  htmlType="button"
-                  role="tab"
-                  aria-selected={category === id}
-                  aria-controls={`${listId}-panel`}
-                  tabIndex={category === id ? 0 : -1}
-                  onClick={() => changeCategory(id)}
-                  onKeyDown={(event) => {
-                    const nextIndex =
-                      event.key === 'ArrowRight'
-                        ? (index + 1) % categories.length
-                        : event.key === 'ArrowLeft'
-                          ? (index + categories.length - 1) % categories.length
-                          : event.key === 'Home'
-                            ? 0
-                            : event.key === 'End'
-                              ? categories.length - 1
-                              : -1;
-                    if (nextIndex < 0) return;
-                    event.preventDefault();
-                    const next = categories[nextIndex].id;
-                    changeCategory(next);
-                    document.getElementById(`${listId}-tab-${next}`)?.focus();
-                  }}
-                >
-                  {label}
-                </ControlButton>
-              ))}
-            </div>
-          ) : null}
-          <ControlButton htmlType="button" aria-label={interfaceCopy('关闭搜索')} onClick={onClose}>
-            <X size={16} />
-          </ControlButton>
-        </div>
-        <div className="os-search-input-row">
-          <UnifiedSearchInput
-            inputRef={input}
-            autoFocus
-            type="search"
-            role="combobox"
-            aria-expanded="true"
-            aria-autocomplete="list"
-            aria-controls={listId}
-            aria-activedescendant={selected ? `${listId}-${selectedIndex}` : undefined}
-            aria-label={interfaceCopy('搜索工作空间内容')}
-            placeholder={
-              category === 'sessions'
-                ? interfaceCopy('搜索会话')
-                : interfaceCopy('搜索会话、文件或其他内容')
-            }
-            maxLength={120}
-            value={query}
-            onChange={changeQuery}
-          />
-        </div>
+          maxLength={120}
+          value={query}
+          onChange={changeQuery}
+        />
+      </div>
+      {headerContent}
+      {inline && !query.trim() ? (
+        emptyContent
+      ) : (
         <div
           className="os-search-scroll"
           id={`${listId}-panel`}
@@ -496,7 +494,28 @@ function WorkspaceSearchPanel({
             )
           ) : null}
         </div>
-      </section>
+      )}
+    </section>
+  );
+  return inline ? (
+    <div className="mobile-inline-search">{panel}</div>
+  ) : (
+    <Modal
+      open
+      centered
+      overlaySize="standard"
+      footer={null}
+      closable={false}
+      onCancel={onClose}
+      className="os-search-modal"
+      title={title}
+      headerHidden
+      zIndex={1500}
+      afterOpenChange={(visible) => {
+        if (visible) input.current?.focus();
+      }}
+    >
+      {panel}
     </Modal>
   );
 }

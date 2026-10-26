@@ -193,10 +193,7 @@ function renderSection(
   onChange = vi.fn(),
   skills: TenantSkillView[] = [],
   workflow?: { currentAgentId?: string; boundWorkflowId?: string },
-  extra?: Pick<
-    PluginConfigSectionProps,
-    'hideHeader' | 'hideWorkflow' | 'renderVariableRows' | 'simple'
-  >,
+  extra?: Pick<PluginConfigSectionProps, 'hideHeader' | 'hideWorkflow' | 'simple'>,
   plugins: AgentPluginView[] = [tenantPlugin, memoryPlugin]
 ) {
   render(
@@ -216,7 +213,6 @@ function renderSection(
             simple={extra?.simple}
             hideHeader={extra?.hideHeader}
             hideWorkflow={extra?.hideWorkflow}
-            renderVariableRows={extra?.renderVariableRows}
             onPluginCatalogRequest={vi.fn()}
             onChange={onChange}
           />
@@ -495,36 +491,6 @@ describe('PluginConfigSection', () => {
       expect(hookState.unbindWorkflow).toHaveBeenCalledWith({ agentId: 'agent-1' })
     );
     expect(hookState.bindWorkflow).not.toHaveBeenCalled();
-  });
-
-  it('places picker actions beside variable rows and stores selected ids', () => {
-    const onChange = renderSection(vi.fn(), [], undefined, {
-      hideHeader: true,
-      hideWorkflow: true,
-      renderVariableRows: ({ actions, selected }) => (
-        <div>
-          <span>{'{{ .Values.plugins }}'}</span>
-          {selected('plugin')}
-          {actions('plugin')}
-        </div>
-      )
-    });
-
-    expect(screen.getByText('{{ .Values.plugins }}')).toBeTruthy();
-    expect(screen.getByText('未选择')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    fireEvent.click(screen.getByRole('button', { name: /天气查询/ }));
-
-    expect(onChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        pluginBindings: expect.arrayContaining([
-          expect.objectContaining({
-            id: 'plugin-weather',
-            pluginDependencyId: 'weather'
-          })
-        ])
-      })
-    );
   });
 });
 

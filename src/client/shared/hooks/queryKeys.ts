@@ -35,10 +35,6 @@ export const queryKeys = {
     agent: (agentId: string) => ['tenant', 'agentLifecycle', 'agents', agentId] as const,
     draft: (agentId: string) => ['tenant', 'agentLifecycle', 'agents', agentId, 'draft'] as const,
     editor: (agentId: string) => ['tenant', 'agentLifecycle', 'agents', agentId, 'editor'] as const,
-    runtimePackageDraft: (agentId: string) =>
-      ['tenant', 'agentLifecycle', 'agents', agentId, 'runtimePackageDraft'] as const,
-    ociStudioSnapshot: (agentId: string) =>
-      ['tenant', 'agentLifecycle', 'agents', agentId, 'ociStudioSnapshot'] as const,
     candidateConfiguration: (agentId: string, candidateId: string) =>
       [
         'tenant',

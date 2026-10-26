@@ -12,7 +12,7 @@ import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@kee
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { App, Button, Drawer, Empty, Space, Tag, Typography } from '@keeco/components/basic';
 import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PluginCompositionSelector, PluginIdentity, PluginStatus } from '../../../pluginMarket';
 import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
 import { ConnectorConfigRow } from './ConnectorConfigRow';
@@ -52,11 +52,6 @@ export interface PluginConfigSectionProps {
   layout?: 'rows' | 'tiles' | 'compact';
   /** Limit the embedded section to specific source types. */
   sources?: PluginSource[];
-  /** Host-owned layout for OCI variable rows: name on the left, picker actions on the right. */
-  renderVariableRows?: (helpers: {
-    actions: (source: PluginSource) => ReactNode;
-    selected: (source: PluginSource) => ReactNode;
-  }) => ReactNode;
   onPluginCatalogRequest: (source: PluginSource) => void;
   onChange: (spec: AgentSpec) => void;
 }
@@ -310,7 +305,6 @@ export function PluginConfigSection({
   simple = false,
   layout = 'rows',
   sources = ['skill', 'plugin'],
-  renderVariableRows,
   onPluginCatalogRequest,
   onChange
 }: PluginConfigSectionProps) {
@@ -678,15 +672,7 @@ export function PluginConfigSection({
         </header>
       )}
 
-      {renderVariableRows
-        ? renderVariableRows({
-            actions: (kind) => renderPluginActions(kind, 'small'),
-            selected: (kind) =>
-              renderSelected(kind, kind === 'plugin' ? allPluginProjects : skillProjects, {
-                emptyLabel: '未选择'
-              })
-          })
-        : sources.map((kind) => renderPluginSource(kind))}
+      {sources.map((kind) => renderPluginSource(kind))}
 
       {sources.includes('plugin') ? (
         <>

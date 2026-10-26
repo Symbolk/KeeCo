@@ -1,4 +1,9 @@
-import { assetLocalizationShape, compatibleTextSchema, localizedAsset } from '@keeco/contracts';
+import {
+  assetI18nSchema,
+  assetLocalizationShape,
+  compatibleTextSchema,
+  localizedAsset
+} from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -120,6 +125,7 @@ export const legacyAgentSpecSchema = z.strictObject({
     .default({ system: '', guardrails: [] }),
   conversation: z
     .strictObject({
+      i18n: assetI18nSchema.optional(),
       greeting: compatibleTextSchema(4000).default(''),
       suggestedQuestions: z.array(compatibleTextSchema(200)).max(8).default([]),
       followUp: z

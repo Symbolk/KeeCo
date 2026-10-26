@@ -399,3 +399,16 @@ describe('desktop settings', () => {
     expect(await readFile(path, 'utf8')).toBe('{\n  "ok": true\n}\n');
   });
 });
+
+it('persists companion preferences with the existing local data root and language', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-companion-settings-'));
+  try {
+    const file = join(root, 'desktop-settings.json');
+    const settings = { v: 1 as const, dataRoot: root, language: 'en-US' as const, companion: { enabled: false, quiet: true, anchor: { x: -920, y: 420 } } };
+    await writeDesktopSettings(file, settings, process.platform);
+    expect(await readDesktopSettings(file)).toEqual(settings);
+    await writeFile(file, JSON.stringify({ ...settings, companion: { enabled: true, anchor: { x: 'bad', y: 0 } } }));
+    expect((await readDesktopSettings(file)).companion).toBeUndefined();
+    expect((await readDesktopSettings(file)).dataRoot).toBe(root);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

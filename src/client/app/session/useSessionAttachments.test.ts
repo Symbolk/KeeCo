@@ -136,3 +136,124 @@ it('does not resurrect a removed file when upload completes', async () => {
   expect(result.current.attachments).toEqual([]);
   expect(loadSessionAttachmentRefs('owner', 'project:a')).toEqual([]);
 });
+
+it.each(['success', 'failure'])(
+  'releases removed restoration work before a late %s without resurrecting it',
+  async (outcome) => {
+    let finish!: (value: unknown) => void;
+    let fail!: (error: Error) => void;
+    api.get.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        })
+    );
+    const refs = ['first', 'second'].map((fileId) => ({
+      fileId,
+      name: `${fileId}.txt`,
+      mimeType: 'text/plain',
+      sizeBytes: 12
+    }));
+    const { result } = renderHook(() =>
+      useSessionAttachments({
+        userId: 'owner',
+        scope: 'new',
+        scopeKey: 'owner:new',
+        restoreRefs: () => refs
+      })
+    );
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('first'));
+    act(() => result.current.removeAttachment(result.current.attachments[0]!.localId));
+    expect(result.current.restoreSettled).toBe(false);
+    act(() => result.current.removeAttachment(result.current.attachments[0]!.localId));
+    expect(result.current.restoreSettled).toBe(true);
+    expect(result.current.attachments).toEqual([]);
+    await act(async () => (outcome === 'success' ? finish(view) : fail(new Error('offline'))));
+    expect(result.current.attachments).toEqual([]);
+    expect(result.current.uploadedRefs).toEqual([]);
+    expect(api.get).toHaveBeenCalledTimes(1);
+  }
+);
+
+it.each(['account', 'scope', 'same-scope-reload'])(
+  'fences old restore completion when changing %s',
+  async (change) => {
+    const completions: ((value: unknown) => void)[] = [];
+    api.get.mockImplementation(() => new Promise((resolve) => completions.push(resolve)));
+    const { result, rerender } = renderHook(
+      ({ userId, scope }: { userId: string; scope: import('./sessionDraft').SessionDraftScope }) =>
+        useSessionAttachments({
+          userId,
+          scope,
+          scopeKey: `${userId}:${scope}`,
+          restoreRefs: () => [
+            {
+              fileId: `${userId}:${scope}`,
+              name: '保留.txt',
+              mimeType: 'text/plain',
+              sizeBytes: 12
+            }
+          ]
+        }),
+      { initialProps: { userId: 'owner', scope: 'new' } }
+    );
+    await waitFor(() => expect(completions).toHaveLength(1));
+    if (change === 'same-scope-reload')
+      act(() =>
+        window.dispatchEvent(
+          new CustomEvent('keeco-session-attachments-changed', {
+            detail: { userId: 'owner', scope: 'new' }
+          })
+        )
+      );
+    else
+      rerender({
+        userId: change === 'account' ? 'other' : 'owner',
+        scope: change === 'scope' ? 'project:b' : 'new'
+      });
+    await waitFor(() => expect(completions).toHaveLength(2));
+    const pendingId = result.current.attachments[0]!.localId;
+    await act(async () => completions[0]!({ ...view, name: '旧附件.txt' }));
+    expect(result.current.restoreSettled).toBe(false);
+    expect(result.current.attachments[0]!.localId).toBe(pendingId);
+    expect(result.current.attachments[0]!.state).toBe('uploading');
+    await act(async () => completions[1]!(view));
+    expect(result.current.restoreSettled).toBe(true);
+    expect(result.current.attachments[0]!.name).toBe('保留.txt');
+  }
+);
+
+it('removing a restore does not settle an unrelated in-flight upload', async () => {
+  let upload!: (value: unknown) => void;
+  api.get.mockImplementation(() => new Promise(() => {}));
+  api.upload.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        upload = resolve;
+      })
+  );
+  const { result } = renderHook(() =>
+    useSessionAttachments({
+      userId: 'owner',
+      scope: 'new',
+      scopeKey: 'owner:new',
+      restoreRefs: () => [{ fileId: 'old', name: 'old.txt', mimeType: 'text/plain', sizeBytes: 12 }]
+    })
+  );
+  await waitFor(() => expect(api.get).toHaveBeenCalled());
+  const restoreId = result.current.attachments[0]!.localId;
+  let uploading!: Promise<void>;
+  act(() => {
+    uploading = result.current.handleFiles([new File(['new'], 'new.txt')]);
+  });
+  act(() => result.current.removeAttachment(restoreId));
+  expect(result.current.restoreSettled).toBe(true);
+  expect(result.current.attachments).toHaveLength(1);
+  expect(result.current.attachments[0]!.state).toBe('uploading');
+  await act(async () => {
+    upload(view);
+    await uploading;
+  });
+  expect(result.current.attachments[0]!.state).toBe('ready');
+});

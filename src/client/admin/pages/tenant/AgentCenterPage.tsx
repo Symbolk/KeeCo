@@ -2,7 +2,7 @@ import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { App, Button, Drawer, Modal, Space, Tag, Typography } from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { Boxes, Code2, GitBranch, Pencil, Plus, Rocket } from 'lucide-react';
+import { Code2, GitBranch, Pencil, Plus, Rocket } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api';
@@ -49,7 +49,7 @@ export function canEditAgentFromLibrary(agent: Agent) {
   return isPlatformNativeAgent(agent.sourceKind) || Boolean(importStudioForAgent(agent.sourceKind));
 }
 
-type AgentAccessKind = 'native' | 'git' | 'oci';
+type AgentAccessKind = 'native' | 'git';
 
 const AGENT_ACCESS_METHODS = [
   {
@@ -57,12 +57,6 @@ const AGENT_ACCESS_METHODS = [
     title: '从空白开始',
     description: '配置目标、模型和可用工具',
     icon: Code2
-  },
-  {
-    kind: 'oci',
-    title: 'OCI 镜像',
-    description: '导入 Docker 或 OCI 容器镜像',
-    icon: Boxes
   },
   {
     kind: 'git',

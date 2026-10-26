@@ -32,7 +32,6 @@ export function parseAgentSkill(
     throw new Error('Invalid SKILL.md YAML aliases');
   }
   if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
-  documentAssetLocalization(metadata);
   const name = metadata['name'];
   if (
     typeof name !== 'string' ||

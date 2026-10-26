@@ -1,0 +1,55 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ConfigProvider } from 'antd';
+import { createApplicationUI } from './runtime';
+import { PluginSurface, UISurfaceProvider } from '@keeco/shared/pluginUI';
+const api = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api/client', () => ({ apiQuery: api }));
+afterEach(() => {
+  cleanup();
+  api.mockReset();
+});
+it('memory owns all four surfaces and unload cancels an open call record request', async () => {
+  const runtime = createApplicationUI();
+  try {
+    await runtime.ready;
+    expect(runtime.registry.snapshot().map((entry) => entry.id)).toEqual([
+      'memory.calls',
+      'memory.directory',
+      'memory.project',
+      'memory.preview',
+      'model-routing.settings',
+      'automation.directory',
+      'automation.preview'
+    ]);
+    let options: { signal: AbortSignal } | undefined;
+    api.mockImplementation((_path, requestOptions) => {
+      options = requestOptions;
+      return new Promise(() => {});
+    });
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <UISurfaceProvider value={runtime.registry}>
+          <PluginSurface
+            slot="session.event"
+            event={{ kind: 'memory', sessionId: 'session', callItemId: 'model' }}
+          />
+        </UISurfaceProvider>
+      </ConfigProvider>
+    );
+    const details = (await screen.findByText('已载入记忆')).closest('details')!;
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    await waitFor(() => expect(api).toHaveBeenCalledOnce());
+    expect(api.mock.calls[0]?.[0]).toContain('/memory-calls/model');
+    expect(options?.signal.aborted).toBe(false);
+    await act(async () => {
+      await runtime.dispose();
+    });
+    expect(options?.signal.aborted).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: '使用的记忆' })).toBeNull();
+  } finally {
+    await runtime.dispose();
+  }
+});

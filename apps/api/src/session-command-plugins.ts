@@ -1,4 +1,6 @@
-import { localizedText } from '@keeco/contracts';
+import { ASSET_I18N_NAMESPACE, assetLocalization } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
@@ -25,8 +27,10 @@ const hash = (value: string | Uint8Array) =>
 /** These supplies come only from installed application code. Imports cannot supply a command owner. */
 export function sessionCommandSupply(definition: SessionCommandDefinition): StandardPackageSupply {
   const manifest = {
-    name: `${localizedText(definition.name, 'zh-CN')}指令`,
-    description: `${definition.command} · ${localizedText(definition.description, 'zh-CN')}`,
+    $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+    name: `keeco-command-${definition.id}`,
+    extensions: { [ASSET_I18N_NAMESPACE]: { i18n: assetLocalization(definition).i18n } },
+    description: `${definition.command} · ${localizedAssetField(definition, 'description', 'zh-CN')}`,
     version: definition.version
   };
   const content = Buffer.from(JSON.stringify(manifest));

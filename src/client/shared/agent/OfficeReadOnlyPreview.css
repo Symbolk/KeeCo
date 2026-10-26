@@ -1,0 +1,39 @@
+.office-readonly-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+.office-readonly-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  flex-shrink: 0;
+}
+.office-readonly-actions > span {
+  color: var(--app-muted);
+  margin-right: auto;
+  font-size: 12px;
+}
+.office-readonly-content {
+  padding: 12px;
+  overflow: auto;
+}
+.office-readonly-content table {
+  border-collapse: collapse;
+}
+.office-readonly-content :is(th, td) {
+  padding: 6px 10px;
+  border: 1px solid var(--app-border);
+  vertical-align: top;
+}
+.office-readonly-content p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.office-readonly-content img {
+  max-width: 100%;
+  height: auto;
+}

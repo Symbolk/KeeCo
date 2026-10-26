@@ -197,7 +197,7 @@ suite('unified capability authorization, isolated database', () => {
         });
       for (const mode of ['always_ask', 'on_demand', 'full_access'] as const) {
         run.input.approvalMode = mode;
-        expect((await decision()).kind).toBe('allow');
+        expect((await decision()).kind).toBe(mode === 'always_ask' ? 'ask' : 'allow');
       }
       const offer = (await permissions.offer(run, 'knowledge.search', request))!;
       expect(offer.accountAuthorized).toBe(true);
@@ -261,7 +261,7 @@ suite('unified capability authorization, isolated database', () => {
         decidedBy: 'policy:authorization-denied'
       });
       revision = await allow('knowledge.search', revision);
-      expect(await legacyPolicy.waiver(legacyInput)).toBe('persistent-grant');
+      expect(await legacyPolicy.waiver(legacyInput)).toBeNull();
       expect(
         createCallApproval(
           { ...run, input: { ...run.input, approvalMode: 'always_ask' } },
@@ -432,7 +432,7 @@ suite('unified capability authorization, isolated database', () => {
             signal: new AbortController().signal
           })
         ).kind
-      ).toBe('allow');
+      ).toBe('ask');
       const generalOffer = (await dynamic.offer(run, 'workflow-authoring.create', {
         displayName: 'Different workflow'
       }))!;
@@ -500,9 +500,9 @@ suite('unified capability authorization, isolated database', () => {
           name: '隔离测试插件',
           kind: 'plugin'
         });
-        expect((await pluginPolicy(pluginInput)).kind).toBe('deny');
+        expect((await pluginPolicy(pluginInput)).kind).toBe('ask');
         const granted = await allow(extensionTool.name);
-        expect((await pluginPolicy(pluginInput)).kind).toBe('allow');
+        expect((await pluginPolicy(pluginInput)).kind).toBe('ask');
         expect((await switchUse(extensionTool.name, false, granted)).statusCode).toBe(200);
         expect((await pluginPolicy(pluginInput)).kind).toBe('deny');
         await allow(extensionTool.name, granted + 1);
@@ -609,10 +609,10 @@ suite('unified capability authorization, isolated database', () => {
         expect(mine).toHaveLength(1);
         expect(mine[0].instances).toHaveLength(2);
         expect(JSON.stringify(mine)).not.toContain('privateOtherAccount');
-        expect((await checkInstance(mineA)).kind).toBe('deny');
+        expect((await checkInstance(mineA)).kind).toBe('ask');
         const revision = await allow(mcpName);
-        expect((await checkInstance(mineA)).kind).toBe('allow');
-        expect((await checkInstance(mineB)).kind).toBe('allow');
+        expect((await checkInstance(mineA)).kind).toBe('ask');
+        expect((await checkInstance(mineB)).kind).toBe('ask');
         // An account-wide operation switch cannot authorize another account's connection.
         expect((await checkInstance(theirs)).kind).toBe('deny');
         const before = (await readCatalog()).capabilities.find(
@@ -633,13 +633,13 @@ suite('unified capability authorization, isolated database', () => {
         );
         expect(after.definitionDigest).toBe(before.definitionDigest);
         expect(after.enabled).toBe(true);
-        expect((await checkInstance(mineB)).kind).toBe('allow');
+        expect((await checkInstance(mineB)).kind).toBe('ask');
         // The switch grants the operation, not a specific connection. Another
         // authorized installation with the same contract needs no duplicate grant.
         const equivalent = { ...mineA, installationId: newEntityId() };
         instances.push(equivalent);
         mcpSync.resync();
-        expect((await checkInstance(equivalent)).kind).toBe('allow');
+        expect((await checkInstance(equivalent)).kind).toBe('ask');
         // Changing one accessible contract does not silently authorize its new inputs,
         // and does not invalidate the other installation's already-granted contract.
         const changed = {
@@ -654,7 +654,7 @@ suite('unified capability authorization, isolated database', () => {
         instances = [mineA, changed];
         mcpSync.resync();
         expect((await checkInstance(changed)).kind).toBe('deny');
-        expect((await checkInstance(mineA)).kind).toBe('allow');
+        expect((await checkInstance(mineA)).kind).toBe('ask');
         expect((await switchUse(mcpName, false, revision)).statusCode).toBe(200);
         expect((await checkInstance(mineA)).kind).toBe('deny');
         const onlyOther = [theirs];
@@ -803,6 +803,33 @@ suite('unified capability authorization, isolated database', () => {
       } finally {
         await singlePool.end();
       }
+      const resetCapability = 'knowledge.search';
+      const setting = await permissions.contexts(auth, resetCapability);
+      const resetItem = {
+        capability: resetCapability,
+        revision: setting.settingsRevision,
+        definitionDigest: permissionDigest(permissions.definition(resetCapability))
+      };
+      const reset = await permissions.setMode(auth, resetItem, 'ask');
+      expect(reset.changes[0]).toMatchObject({
+        enabled: false,
+        mode: 'ask',
+        revision: resetItem.revision + 1
+      });
+      const offerAfterReset = await permissions.offer(run, resetCapability, {});
+      expect(offerAfterReset).not.toBeNull();
+      expect(await permissions.allows(auth, offerAfterReset!, run)).toBe(false);
+      await expect(permissions.setMode(auth, resetItem, 'allow')).rejects.toThrow(
+        'capability_setting_conflict'
+      );
+      expect(
+        (
+          await pool.query(
+            'SELECT mode,revision,authorization_scope FROM account_capability_setting_events WHERE account_id=$1 AND capability=$2 ORDER BY revision DESC LIMIT 1',
+            [owner.account_id, resetCapability]
+          )
+        ).rows[0]
+      ).toMatchObject({ mode: 'ask', revision: resetItem.revision + 1, authorization_scope: null });
     } finally {
       await api?.app.close();
       await dropTestSchema(pool, schema);

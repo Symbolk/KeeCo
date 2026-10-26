@@ -883,7 +883,7 @@ function buildCatalogUpdatePayload(
     upstreamModelId: modelIdentifier,
     upstreamModelName,
     baseModelName: baseModelName || modelIdentifier,
-    ...assetLocalization({ ...values, name: values.name ?? { zh: displayName } }),
+    ...assetLocalization({ ...values, name: values.name ?? displayName }),
     modelVendor: values.modelVendor?.trim() || undefined,
     modelTypes: values.modelTypes ?? [],
     modelFeatures: values.capabilities ?? [],

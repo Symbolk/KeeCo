@@ -11,7 +11,7 @@ import { KimiWorkNativeLibrary } from './kimi-work-library.js';
 
 export interface NativeAgentCatalog {
   library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
-  links: Pick<NativeAgentCatalogLinks, 'sources' | 'sync' | 'history' | 'freezeHistory'>;
+  links: Pick<NativeAgentCatalogLinks, 'sources' | 'sync' | 'history' | 'freezeHistory' | 'linkObservedSession'>;
 }
 declare module '@keeco/cordis' {
   interface Context {
@@ -90,6 +90,7 @@ export function createNativeAgentCatalogPlugin(input: {
           history: (...args) => own(() => library.history(...args))
         },
         links: {
+          linkObservedSession: (...args) => own(() => links.linkObservedSession(...args)),
           sources: (...args) => own(() => links.sources(...args)),
           sync: (...args) => own(() => links.sync(...args)),
           freezeHistory: (...args) => own(() => links.freezeHistory(...args)),

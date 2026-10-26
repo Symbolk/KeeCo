@@ -44,11 +44,11 @@
 }
 .office-zoom-control:hover,
 .office-zoom-control:focus-within {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f5f1fe);
 }
 .office-zoom-control:focus-within {
-  outline: 2px solid var(--app-primary, #7c3aed);
+  outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: 1px;
 }
 .office-word-editor {
@@ -910,7 +910,7 @@
 }
 .office-word-format-actions .ant-btn[aria-pressed='mixed'],
 .office-word-format-section .ant-btn[aria-pressed='mixed'] {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--ant-color-fill-tertiary);
 }
 

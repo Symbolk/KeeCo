@@ -1,6 +1,6 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
+  adapterForKind,
   type ArtifactRevision,
   type ConstructionRun,
   type ConstructionRunSummary,
@@ -8,16 +8,15 @@ import {
   type ConstructionSource,
   type ConstructionSourceRequest,
   type NativeAgentBuildService,
-  type OciStudioService,
-  type OciStudioSnapshot,
   type ResolutionItem
 } from '@keeco/plugins/builtin/agents';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
  * Construction (build plane) REST surface (P12c batch 6). Paths and wire
  * shapes follow the legacy frontend contract
  * (`/api/v1/agents/construction-runs*`):
- * - `POST /construction-runs?agentId=` starts a run for any of the four source
+ * - `POST /construction-runs?agentId=` starts a run for any of the supported source
  *   kinds (202; idempotent replay returns the existing run);
  * - `POST /construction-runs/list` and `GET /construction-runs/detail` are the
  *   read surface (detail assembles resolution items, the recorded source and
@@ -26,15 +25,10 @@ import {
  *   `POST /build-environment/diagnostics` the builder health probe; this
  *   profile ships no sandbox reader, so both fail bounded with the legacy
  *   503 codes instead of fabricating chunks;
- * - `POST /agents/oci-studio-snapshot` is the six-stage OCI Studio authority
- *   projection (b-2); the runtime package draft (b-3) and the candidate
- *   configuration plane stay fail-closed on the legacy "not persisted"
- *   branches until their batches land.
  */
 
 export interface AgentConstructionRouteOptions {
   construction: ConstructionService;
-  ociStudio: OciStudioService;
   nativeBuild: NativeAgentBuildService;
   resolveActor: (
     request: FastifyRequest
@@ -59,8 +53,6 @@ const ERROR_STATUS: Record<string, number> = {
   construction_source_invalid: 422,
   construction_candidate_ineligible: 422,
   construction_draft_version_conflict: 409,
-  oci_runtime_package_draft_mismatch: 409,
-  agent_runtime_package_manifest_invalid: 400,
   construction_idempotency_conflict: 409,
   construction_execution_conflict: 409,
   construction_source_snapshot_binding_conflict: 409,
@@ -68,31 +60,6 @@ const ERROR_STATUS: Record<string, number> = {
   construction_unavailable: 503,
   construction_output_unavailable: 503
 };
-
-/** Wire shape: optional digest/revision are omitted when empty. */
-function toSnapshotView(snapshot: OciStudioSnapshot) {
-  return {
-    agentId: snapshot.agentId,
-    ...(snapshot.activeConstructionRunId !== undefined
-      ? { activeConstructionRunId: snapshot.activeConstructionRunId }
-      : {}),
-    ...(snapshot.candidateId !== undefined ? { candidateId: snapshot.candidateId } : {}),
-    version: snapshot.version,
-    stages: snapshot.stages.map((item) => ({
-      key: item.key,
-      status: item.status,
-      reasonCode: item.reasonCode,
-      sources: item.sources.map((source) => ({
-        kind: source.kind,
-        id: source.id,
-        ...(source.digest !== undefined && source.digest !== '' ? { digest: source.digest } : {}),
-        ...(source.revision !== undefined && source.revision !== ''
-          ? { revision: source.revision }
-          : {})
-      }))
-    }))
-  };
-}
 
 function fail(
   reply: FastifyReply,
@@ -142,27 +109,7 @@ function toResolutionItemView(item: ResolutionItem) {
 }
 
 function toSourceView(source: ConstructionSource) {
-  const view: {
-    kind: string;
-    version: string;
-    oci?: {
-      reference: string;
-      inputReference?: string;
-      acquisition: string;
-      registryAuthenticationRequired: boolean;
-    };
-  } = { kind: source.kind, version: source.version };
-  if (source.kind === 'oci') {
-    view.oci = {
-      reference: source.oci.reference,
-      ...(source.oci.inputReference.trim() !== ''
-        ? { inputReference: source.oci.inputReference }
-        : {}),
-      acquisition: source.oci.acquisition,
-      registryAuthenticationRequired: source.oci.registryAuthenticationRequired
-    };
-  }
-  return view;
+  return { kind: source.kind, version: source.version };
 }
 
 function toArtifactInspectionView(revision: ArtifactRevision) {
@@ -208,7 +155,7 @@ export function registerAgentConstructionRoutes(
   app: FastifyInstance,
   options: AgentConstructionRouteOptions
 ): void {
-  const { construction, ociStudio, nativeBuild, resolveActor } = options;
+  const { construction, nativeBuild, resolveActor } = options;
 
   app.post('/api/v1/agents/construction-runs', async (request, reply) => {
     const who = await resolveActor(request);
@@ -222,6 +169,12 @@ export function registerAgentConstructionRoutes(
         throw new AgentPlatformError(
           'construction_invalid',
           'expectedDraftVersion and source are required'
+        );
+      }
+      if (!adapterForKind(body.source.kind)) {
+        throw new AgentPlatformError(
+          'construction_source_invalid',
+          'construction source adapter is unavailable'
         );
       }
       if (body.source.kind === 'native') {
@@ -342,17 +295,5 @@ export function registerAgentConstructionRoutes(
       'build_environment_diagnostics_unavailable',
       'Build environment diagnostics are unavailable.'
     );
-  });
-
-  /** OCI Studio six-stage authority projection (read surface). */
-  app.post('/api/v1/agents/oci-studio-snapshot', async (request, reply) => {
-    const who = await resolveActor(request);
-    try {
-      const snapshot = await ociStudio.getSnapshot(who.tenantId, queryOf(request, 'agentId'));
-      return reply.send(toSnapshotView(snapshot));
-    } catch (error) {
-      if (sendError(error, request, reply)) return reply;
-      throw error;
-    }
   });
 }

@@ -1,5 +1,5 @@
-import type { AssetDisplayMetadata } from '../assetLocalization';
 import type { AssetLocalization } from '@keeco/contracts';
+import type { AssetDisplayMetadata } from '../assetLocalization';
 import type { AgentReleaseChannel } from './agentLifecycle';
 /**
  * Wire DTOs — exact JSON shapes returned by the Go handlers. Platform-owned
@@ -259,14 +259,15 @@ export interface GlobalTagView {
 }
 
 export interface CreateGlobalTagRequest {
-  label: import('@keeco/contracts').LocalizedText;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
+  label: string;
   iconKey?: string;
   avatarUrl?: string;
   badge?: string;
   colorTheme?: string;
   colorHex?: string;
   type?: GlobalTagType;
-  description?: import('@keeco/contracts').LocalizedText;
+  description?: string;
   status?: GlobalTagStatus;
   sortOrder?: number;
 }
@@ -626,383 +627,6 @@ export interface UpdateAgentGrantRequest {
 
 export interface UpgradeAgentGrantRequest {
   releaseId: string;
-}
-
-export type SandboxPackageEnvironmentSource =
-  'literal' | 'systemService' | 'managedProjection' | 'modelEgress';
-export type SandboxPackageServiceProtocol = 'http' | 'tcp';
-export type SandboxPackageProbeKind = 'http' | 'tcp' | 'websocket';
-export type SandboxPackageStorageClass =
-  'persistent' | 'managedProjection' | 'secretProjection' | 'ephemeral';
-export type SandboxPackageStorageWriter = 'workload' | 'platform' | 'none';
-export type SandboxPackageInitializationKind =
-  'ensureDirectories' | 'copyIfAbsent' | 'managedProjection' | 'dataMigration';
-export type SandboxPackageOperatorConfigType = 'string' | 'number' | 'bool';
-export type SandboxPackageConfigurationStrategy = 'merge' | 'replace';
-export type SandboxPackageConfigurationImpact = 'reload' | 'restart';
-export type SandboxPackageStopSignal = 'SIGTERM' | 'SIGINT';
-
-export interface SandboxPackageRuntimeIdentity {
-  uid: number;
-  gid: number;
-}
-
-export interface SandboxPackageProbe {
-  kind?: SandboxPackageProbeKind;
-  path?: string;
-  timeoutSeconds?: number;
-}
-
-export interface SandboxPackageEnvironmentVariable {
-  name: string;
-  source: SandboxPackageEnvironmentSource;
-  value?: string;
-  binding?: string;
-}
-
-export interface SandboxPackageServiceSpec {
-  name: string;
-  protocol: SandboxPackageServiceProtocol;
-  containerPort: number;
-  primary: boolean;
-  required: boolean;
-  webSocket: boolean;
-  readiness?: SandboxPackageProbe;
-  liveness?: SandboxPackageProbe;
-  transport?: SandboxPackageProbe;
-}
-
-export interface SandboxPackageStorageSlotSpec {
-  slot: string;
-  class: SandboxPackageStorageClass;
-  mountPath: string;
-  owner: SandboxPackageRuntimeIdentity;
-  /** POSIX permission bits as a number, e.g. 0o750 === 488. */
-  mode: number;
-  writer: SandboxPackageStorageWriter;
-  capacityMB?: number;
-  readOnly?: boolean;
-  atomicWriteRequired?: boolean;
-}
-
-export interface SandboxPackageInitializationAction {
-  id: string;
-  kind: SandboxPackageInitializationKind;
-  sourcePath?: string;
-  targetPaths: string[];
-  revision: string;
-}
-
-export interface SandboxPackageModelEgressSpec {
-  protocols?: string[];
-  bindingProfile?: string;
-  recommendedDefault?: string;
-  recommendedModels?: string[];
-}
-
-export interface SandboxPackageOperatorConfigItem {
-  name: string;
-  type: SandboxPackageOperatorConfigType;
-  required: boolean;
-  default?: string;
-  sensitive: boolean;
-  changeImpact: SandboxPackageConfigurationImpact;
-}
-
-export interface SandboxPackageConfigProjectionMapping {
-  source: string;
-  pointer: string;
-  merge?: '' | 'replace' | 'append-by-key';
-}
-
-export interface SandboxPackageConfigProjectionTarget {
-  /** Operator-facing name for this image-declared receiving file. */
-  name?: string;
-  /** Platform data categories assembled into this file. */
-  contentTypes?: Array<'environment' | 'mcp' | 'plugin' | 'skill' | 'hook'>;
-  targetPath: string;
-  format: 'json';
-  strategy: SandboxPackageConfigurationStrategy;
-  mappings: SandboxPackageConfigProjectionMapping[];
-}
-
-export type SandboxPackageInjectedFileSource = 'paste' | 'upload' | 'image';
-
-/** Whole-file injection: path + content with `{{ .Values.* }}` placeholders. */
-export interface SandboxPackageInjectedFile {
-  path: string;
-  content: string;
-  source?: SandboxPackageInjectedFileSource;
-}
-
-export interface SandboxPackageConfigurationSpec {
-  strategy: SandboxPackageConfigurationStrategy;
-  /** Rejected unless true. */
-  atomicWrite: boolean;
-  changeImpact: SandboxPackageConfigurationImpact;
-  sensitiveFields?: string[];
-}
-
-export interface SandboxPackageLifecycleSpec {
-  stopSignal: SandboxPackageStopSignal;
-  startupGraceSeconds: number;
-  stopDeadlineSeconds: number;
-  /** All three are rejected unless true. */
-  preserveDataOnRestart: boolean;
-  preserveDataOnReplace: boolean;
-  preserveDataOnRollback: boolean;
-}
-
-export interface SandboxPackageResourceRequirements {
-  cpuUnits: number;
-  memoryMB: number;
-  pidsLimit: number;
-  ephemeralStorageMB: number;
-  shmSizeMB?: number;
-  openFilesSoftLimit?: number;
-  openFilesHardLimit?: number;
-}
-
-export interface SandboxPackageSecurityRequirements {
-  runAs: SandboxPackageRuntimeIdentity;
-  bootstrap?: SandboxPackageRuntimeIdentity;
-  dropBeforeWorkload?: boolean;
-  /** Rejected unless true. */
-  noNewPrivileges: boolean;
-  readOnlyRootFS?: boolean;
-  /** Must contain ALL. */
-  capabilityDrop: string[];
-  capabilityAdd?: string[];
-  seccompProfile: string;
-  userNamespace?: boolean;
-  additionalGroups?: number[];
-}
-
-export interface SandboxPackageCompatibility {
-  minPlatformVersion: string;
-  maxPlatformVersion?: string;
-  dataSchemaVersion: string;
-}
-
-export interface SandboxPackageEnvironmentTarget {
-  key: string;
-  os: 'linux';
-  architecture: 'amd64' | 'arm64';
-  runtimeAPI: string;
-  cgroupMode: 'v1' | 'v2' | 'any';
-  dnsRequired?: boolean;
-  timezone?: string;
-  locale?: string;
-  filesystemFeatures?: string[];
-}
-
-export interface SandboxPackageEnhancedSurface {
-  serviceName: string;
-  path: string;
-}
-
-export interface SandboxPackageEnhancedCapabilities {
-  internalGateway?: SandboxPackageEnhancedSurface;
-  runtimeInfo?: SandboxPackageEnhancedSurface;
-  revisionAck?: SandboxPackageEnhancedSurface;
-  applicationControl?: SandboxPackageEnhancedSurface;
-}
-
-export interface SandboxPackageProcessSpec {
-  useImageDefaults: boolean;
-  /** Required when useImageDefaults is false; rejected when it is true. */
-  entrypoint?: string[];
-  arguments?: string[];
-  workingDirectory?: string;
-  environment?: SandboxPackageEnvironmentVariable[];
-}
-
-export interface SandboxPackageImageSpec {
-  /** Only an immutable `repo@sha256:<64 hex>` reference is admissible. */
-  ref: string;
-}
-
-export interface SandboxPackageManifestMetadata extends Omit<AssetLocalization, 'description'> {
-  key: string;
-  version: string;
-  displayName?: string;
-  description?: import('@keeco/contracts').AssetText;
-}
-
-export interface SandboxPackageManifestSpec {
-  image: SandboxPackageImageSpec;
-  process: SandboxPackageProcessSpec;
-  services: SandboxPackageServiceSpec[];
-  storage?: SandboxPackageStorageSlotSpec[];
-  initialization?: SandboxPackageInitializationAction[];
-  modelEgress?: SandboxPackageModelEgressSpec;
-  configuration: SandboxPackageConfigurationSpec;
-  operatorConfig?: SandboxPackageOperatorConfigItem[];
-  configProjection?: SandboxPackageConfigProjectionTarget[];
-  injectedFiles?: SandboxPackageInjectedFile[];
-  lifecycle: SandboxPackageLifecycleSpec;
-  resources: SandboxPackageResourceRequirements;
-  security: SandboxPackageSecurityRequirements;
-  compatibility: SandboxPackageCompatibility;
-  environments: SandboxPackageEnvironmentTarget[];
-  enhanced?: SandboxPackageEnhancedCapabilities;
-}
-
-/** The `deploy/sandbox/packages/*.yaml` contract as canonical JSON. */
-export interface SandboxPackageManifest {
-  apiVersion: 'sandbox.tlaic.io/v1alpha1';
-  kind: 'AgentRuntimePackage';
-  metadata: SandboxPackageManifestMetadata;
-  spec: SandboxPackageManifestSpec;
-}
-
-export interface SandboxRuntimePackageDraft {
-  agentId: string;
-  packageKey: string;
-  manifest: SandboxPackageManifest;
-  digest: string;
-  /** 0 means no draft row exists yet and the baseline package is being shown. */
-  version: number;
-  source: 'draft' | 'package';
-}
-
-export interface SandboxRuntimePackageDraftIssue {
-  code: string;
-  /** JSON Pointer into the manifest, e.g. `/spec/services/1/name`. */
-  path: string;
-  message: string;
-}
-
-export interface SandboxRuntimePackageDraftValidation {
-  valid: boolean;
-  digest: string;
-  canonicalJson: string;
-  issues: SandboxRuntimePackageDraftIssue[];
-}
-
-export type RuntimePackageDeploymentTarget = 'docker' | 'kubernetes';
-
-export interface RuntimePackageCompiledOutput {
-  target: RuntimePackageDeploymentTarget;
-  format: 'yaml';
-  content: string;
-  valid: boolean;
-  executable: boolean;
-  reasonCode?: string;
-}
-
-export interface RuntimePackageCompatibilityNotice {
-  target: RuntimePackageDeploymentTarget;
-  level: 'info' | 'warning' | 'error';
-  code: string;
-  message: string;
-}
-
-export interface RuntimePackageCompilation {
-  digest: string;
-  compiler: string;
-  outputs: RuntimePackageCompiledOutput[];
-  compatibility: RuntimePackageCompatibilityNotice[];
-}
-
-export interface SandboxRuntimePackageImageFile {
-  path: string;
-  content: string;
-}
-
-export interface SandboxRuntimePackageImageFileEntry {
-  path: string;
-  name: string;
-  kind: 'directory' | 'file';
-  sizeBytes: number;
-  editable: boolean;
-}
-
-export interface SandboxRuntimePackageImageFileInventory {
-  directory: string;
-  entries: SandboxRuntimePackageImageFileEntry[];
-  truncated: boolean;
-}
-
-export interface SandboxRuntimePackageImageInspection {
-  requestedReference: string;
-  resolvedImageRef: string;
-  digest: string;
-  architecture: string;
-  os: string;
-  metadata: {
-    manifestMediaType: string;
-    manifestSizeBytes: number;
-    artifactType: string;
-    config: {
-      digest: string;
-      mediaType: string;
-      sizeBytes: number;
-    };
-    layers: Array<{
-      position: number;
-      digest: string;
-      mediaType: string;
-      sizeBytes: number;
-    }>;
-    compressedLayerSizeBytes: number;
-    totalDescriptorSizeBytes: number;
-    labelCount: number;
-    annotationCount: number;
-    historyEntryCount: number;
-    createdAt: string;
-    author: string;
-    variant: string;
-    osVersion: string;
-  };
-  config: {
-    exposedPorts: string[];
-    env: string[];
-    entrypoint: string[];
-    cmd: string[];
-    workingDir: string;
-    user: string;
-    stopSignal: string;
-    volumes: string[];
-    labels: Record<string, string>;
-  };
-  suggestions: {
-    image: { ref: string };
-    process: {
-      entrypoint: string[];
-      arguments: string[];
-      workingDirectory: string;
-      environment: Array<{ name: string; source: string; value: string }>;
-    };
-    services: Array<{ name: string; protocol: string; containerPort: number }>;
-    lifecycle: { stopSignal: string };
-    environments: Array<{ key: string; os: string; architecture: string }>;
-  };
-}
-
-export interface UpdateSandboxRuntimePackageDraftRequest {
-  expectedVersion: number;
-  manifest: SandboxPackageManifest;
-}
-
-export interface InstallSandboxAgentPackageRequest {
-  /** Existing Docker AgentHub authoring identity to publish. */
-  agentId: string;
-  /** Applies a saved manifest draft as a new artifact revision. */
-  manifestDraftDigest: string;
-  artifactReference?: string;
-  displayName?: string;
-  pinned?: boolean;
-}
-
-export interface InstallSandboxAgentPackageResult {
-  packageKey: string;
-  agentId: string;
-  releaseId: string;
-  grantId: string;
-  grant: AgentGrant;
-  replayed: boolean;
-  artifactReference: string;
 }
 
 /** @deprecated Use AgentGrant. */
@@ -2112,7 +1736,7 @@ export interface ProviderProtocolCheckEvidence {
 
 // ---- Modelhub: catalog ----
 
-export interface ModelSpecView {
+export interface ModelSpecView extends AssetDisplayMetadata {
   protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
   id: string;
   vendor: string;
@@ -5144,6 +4768,7 @@ export interface WorkflowExecutionObservationSummary {
 }
 
 export interface WorkflowNodeRunView {
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   id: string;
   nodeId: string;
   displayName?: string;

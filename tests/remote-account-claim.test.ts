@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { defaultCompanionSettings } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAccountClaimWrites } from '@keeco/identity';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
@@ -104,6 +105,21 @@ it.each([false, true])(
         expectedVersion: 0
       });
       expect(beforeFile.statusCode, beforeFile.body).toBe(200);
+      const todo = await send('/api/v1/personal-todos', {
+        title: 'Preserved personal todo',
+        commandKey: 'claim-todo'
+      });
+      expect(todo.statusCode, todo.body).toBeLessThan(300);
+      const companion = await send('/api/v1/personal-companion', {});
+      expect(companion.statusCode, companion.body).toBe(200);
+      const companionId = companion.json().companion.sessionId;
+      const draftSettings = defaultCompanionSettings();
+      draftSettings.model = { mode: 'fixed', modelId: preferredModel };
+      const configured = await send('/api/v1/personal-companion/settings', {
+        expectedRevision: 0,
+        settings: draftSettings
+      });
+      expect(configured.statusCode, configured.body).toBe(200);
       const material = { targetScope: `cloud:${tenantId}`, materialId, token };
       const bad = await send('/api/v1/account-claims/remote', { ...material, token: 'wrong' });
       expect(bad.statusCode).toBe(403);
@@ -188,6 +204,29 @@ it.each([false, true])(
       expect(projects.statusCode, projects.body).toBe(200);
       expect(
         projects.json().projects.some((project: { id: string }) => project.id === projectId)
+      ).toBe(true);
+      const kept = await host.app.inject({
+        url: '/api/v1/personal-companion',
+        headers: { host: '127.0.0.1', cookie: `isolated_claim=${login.login.token}` }
+      });
+      expect(kept.json().companion.sessionId).toBe(companionId);
+      const keptSettings = await host.app.inject({
+        url: '/api/v1/personal-companion/settings',
+        headers: { host: '127.0.0.1', cookie: `isolated_claim=${login.login.token}` }
+      });
+      expect(keptSettings.json().record).toMatchObject({
+        accountId,
+        revision: 2,
+        settings: { enabled: false, model: draftSettings.model }
+      });
+      const keptTodos = await host.app.inject({
+        url: '/api/v1/personal-todos',
+        headers: { host: '127.0.0.1', cookie: `isolated_claim=${login.login.token}` }
+      });
+      expect(
+        keptTodos
+          .json()
+          .todos.some((item: { title: string }) => item.title === 'Preserved personal todo')
       ).toBe(true);
       const afterFile = await send(`/api/v1/projects/${projectId}/files/write`, {
         path: 'preserved.txt',

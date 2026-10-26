@@ -1,6 +1,7 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
-import { localizedText } from '@keeco/contracts';
+
 import { i18n } from '@keeco/shared/i18n';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AdaptiveFormPanel } from '@keeco/components/advanced/AdaptiveFormPanel';
@@ -57,6 +58,7 @@ interface FlowgramNodeFormProps {
 
 export interface FlowgramNodeRenderState {
   id: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   displayName?: import('@keeco/contracts').AssetText;
   readOnly: boolean;
   selected: boolean;
@@ -98,7 +100,6 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
   }
   const {
     id,
-    displayName,
     readOnly,
     selected,
     expanded,
@@ -119,7 +120,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
   const isAuthorizationGroup = Boolean(authorizationGroup);
   const nodeTitle = isAuthorizationGroup
     ? '授权 SDK'
-    : localizedText(displayName, i18n.language).trim() || title;
+    : localizedAssetField(nodeRender, 'displayName', i18n.language).trim() || title;
   const EffectiveIcon = isAuthorizationGroup ? ShieldCheck : Icon;
   const bodyId = `flowgram-node-form-${toDomId(id)}`;
   const profile = NODE_FORM_PROFILES[kind];
@@ -228,7 +229,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
           <div className="agent-flow-node-title-line">
             <strong
               title={
-                localizedText(displayName, i18n.language).trim()
+                localizedAssetField(nodeRender, 'displayName', i18n.language).trim()
                   ? `${nodeTitle} · ${title}`
                   : undefined
               }
@@ -383,12 +384,20 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
                   <span className="agent-flow-node-field-label">
                     <span>{interfaceCopy('步骤名称')}</span>
                   </span>
-                  <LocalizedTextInput
-                    label={interfaceCopy('步骤名称')}
-                    value={field.value}
-                    maxLength={80}
-                    disabled={readOnly}
-                    onChange={field.onChange}
+                  <Field<import('@keeco/contracts').AssetI18n | undefined>
+                    name="i18n"
+                    render={({ field: translationField }) => (
+                      <LocalizedTextInput
+                        field="displayName"
+                        i18n={translationField.value}
+                        onI18nChange={translationField.onChange}
+                        label={interfaceCopy('步骤名称')}
+                        value={typeof field.value === 'string' ? field.value : ''}
+                        maxLength={80}
+                        disabled={readOnly}
+                        onChange={field.onChange}
+                      />
+                    )}
                   />
                 </label>
               )}

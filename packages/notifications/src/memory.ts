@@ -20,6 +20,7 @@ export function newNotificationId(): string {
 }
 
 interface StoredNotification {
+  sourceKey?: string;
   id: string;
   tenantId: string;
   userId: string;
@@ -79,8 +80,18 @@ export class InMemoryNotificationStore implements NotificationStore {
   }
 
   create(input: CreateNotification): Promise<Notification> {
+    const existing =
+      input.sourceKey &&
+      this.rows.find(
+        (row) =>
+          row.tenantId === input.tenantId &&
+          row.userId === input.userId &&
+          row.sourceKey === input.sourceKey
+      );
+    if (existing) return Promise.resolve(toNotification(existing));
     const now = this.tick();
     const row: StoredNotification = {
+      ...(input.sourceKey ? { sourceKey: input.sourceKey } : {}),
       id: newNotificationId(),
       tenantId: input.tenantId,
       userId: input.userId,

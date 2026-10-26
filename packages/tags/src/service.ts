@@ -1,4 +1,4 @@
-import { localizedText, localizedTextSchema } from '@keeco/contracts';
+import { localizedText, assetI18nSchema } from '@keeco/contracts';
 import type {
   CreateCommand,
   ListQuery,
@@ -335,7 +335,8 @@ const invalidTag = (): TagsError =>
 
 function tagText(value: unknown, max = 8000) {
   try {
-    return localizedTextSchema(max).parse(value);
+    if (typeof value !== 'string' || value.length > max) throw invalidTag();
+    return value.trim();
   } catch {
     throw invalidTag();
   }
@@ -356,6 +357,7 @@ export function normalizeCreate(command: CreateCommand): CreateCommand {
   if (!validStatus(status)) throw invalidTag();
   return {
     label,
+    ...(command.i18n ? { i18n: assetI18nSchema.parse(command.i18n) } : {}),
     iconKey: command.iconKey.trim(),
     avatarUrl: command.avatarUrl.trim(),
     badge: command.badge.trim(),
@@ -370,8 +372,9 @@ export function normalizeCreate(command: CreateCommand): CreateCommand {
 
 export function normalizeUpdate(command: UpdateCommand): UpdateCommand {
   const clean: UpdateCommand = {};
+  if (command.i18n !== undefined) clean.i18n = assetI18nSchema.parse(command.i18n);
   if (command.label !== undefined) {
-    const label = localizedTextSchema(200).parse(command.label);
+    const label = tagText(command.label, 200);
     if (localizedText(label).trim() === '') throw invalidTag();
     clean.label = label;
   }
@@ -390,8 +393,7 @@ export function normalizeUpdate(command: UpdateCommand): UpdateCommand {
     if (!validType(type)) throw invalidTag();
     clean.type = type;
   }
-  if (command.description !== undefined)
-    clean.description = localizedTextSchema().parse(command.description);
+  if (command.description !== undefined) clean.description = tagText(command.description);
   if (command.status !== undefined) {
     const status = trimOrDefault(command.status, 'active');
     if (!validStatus(status)) throw invalidTag();

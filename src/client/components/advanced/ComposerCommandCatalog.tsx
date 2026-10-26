@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { localizedText } from '@keeco/contracts';
+
 import { createContext, useContext, type ReactNode } from 'react';
 import type { SessionCommandDefinition } from '@keeco/contracts';
 
@@ -22,9 +23,10 @@ export function ComposerCommandCatalog({
 }
 export function useComposerCommandCatalog() {
   const language = useInterfaceLanguage();
-  return useContext(Catalog).map(command => ({ ...command,
-    name: localizedText(command.name, language),
-    description: localizedText(command.description, language)
+  return useContext(Catalog).map((command) => ({
+    ...command,
+    name: localizedAssetField(command, 'name', language),
+    description: localizedAssetField(command, 'description', language)
   }));
 }
 

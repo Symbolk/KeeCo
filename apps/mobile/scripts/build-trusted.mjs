@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { trustedSupportedSyntax, trustedForbiddenInputs } from './trusted-build-policy.mjs';
 import { trustedAliases } from './trusted-aliases.mjs';
 /**
  * Builds the CLOSED trusted bundle (phase 3; ABI in
@@ -24,8 +25,8 @@ import { trustedAliases } from './trusted-aliases.mjs';
  *   - `platform: 'browser'` so `uuid` resolves its browser condition and
  *     reads the realm's `crypto.getRandomValues` (installed from the native
  *     facility at initialize) instead of node:crypto;
- *   - the metafile must contain no `pg`, no Cordis (workspace or
- *     node_modules spelling), and must contain the pinned `uuid` package.
+ *   - the metafile must contain no `pg` or Node-only loaders, and must
+ *     contain the pinned `uuid` package. Shared Harness core stays portable.
  *
  * dist-trusted is NOT a webDir and must never be copied into the UI build.
  * This script itself runs on Node; the bundle stays platform-neutral.
@@ -61,12 +62,7 @@ const rejectNodeBuiltins = {
   }
 };
 
-const FORBIDDEN_INPUT_PATTERNS = [
-  { pattern: /(^|\/)node_modules\/pg\//u, label: 'pg (PostgreSQL client)' },
-  { pattern: /(^|\/)packages\/cordis(\/|$)/u, label: 'the workspace Cordis package' },
-  { pattern: /node_modules\/(@keeco\/)?cordis[^/]*\//u, label: 'a Cordis package' },
-  { pattern: /(^|\/)node:/u, label: 'a Node builtin import (node:)' }
-];
+const FORBIDDEN_INPUT_PATTERNS = trustedForbiddenInputs;
 
 const REQUIRED_INPUT_PATTERN = /node_modules\/uuid\//u;
 
@@ -79,6 +75,7 @@ const result = await build({
   // No globalName: the entry assigns globalThis.keecoTrusted itself (see
   // header). A globalName wrapper would publish a namespace object.
   target: 'es2022',
+  supported: trustedSupportedSyntax,
   platform: 'browser',
   // Readable on purpose: the bundle is auditable native-side input, and
   // minification buys nothing in a private trusted context.
@@ -119,5 +116,5 @@ await mkdir(outDir, { recursive: true });
 await writeFile(outFile, output, 'utf8');
 console.log(`trusted bundle written: ${outFile}`);
 console.log(
-  `graph verified: ${inputs.length} modules, no Node builtins, no pg, no Cordis, uuid pinned (browser RNG)`
+  `graph verified: ${inputs.length} modules, no Node builtins, no pg, no dynamic module loader, shared Harness core, uuid pinned (browser RNG)`
 );

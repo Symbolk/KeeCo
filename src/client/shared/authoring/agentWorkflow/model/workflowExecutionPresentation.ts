@@ -1,4 +1,4 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import type {
   PlatformJsonValue,
@@ -84,11 +84,17 @@ export interface WorkflowExecutionStatusPresentation {
 }
 
 export function buildWorkflowNodeDisplayLabels(
-  nodes: readonly { id: string; kind: string; displayName?: import('@keeco/contracts').AssetText }[]
+  nodes: readonly {
+    id: string;
+    kind: string;
+    displayName?: import('@keeco/contracts').AssetText;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
+  }[]
 ): ReadonlyMap<string, string> {
   const baseLabels = nodes.map(
-    ({ kind, displayName }) =>
-      localizedText(displayName, i18n.language).trim() || workflowNodeKindLabel(kind)
+    (node) =>
+      localizedAssetField(node, 'displayName', i18n.language).trim() ||
+      workflowNodeKindLabel(node.kind)
   );
   const totals = new Map<string, number>();
   for (const label of baseLabels) {
@@ -110,7 +116,10 @@ export function buildWorkflowNodeDisplayLabels(
 }
 
 export function buildWorkflowNodeRunDisplayLabels(
-  nodeRuns: readonly Pick<WorkflowNodeRunView, 'id' | 'nodeId' | 'nodeKind' | 'displayName'>[]
+  nodeRuns: readonly Pick<
+    WorkflowNodeRunView,
+    'id' | 'nodeId' | 'nodeKind' | 'displayName' | 'i18n'
+  >[]
 ): {
   byNodeId: ReadonlyMap<string, string>;
   byRunId: ReadonlyMap<string, string>;
@@ -118,6 +127,7 @@ export function buildWorkflowNodeRunDisplayLabels(
   const uniqueNodes: Array<{
     id: string;
     kind: string;
+    i18n?: import('@keeco/contracts').AssetI18n | undefined;
     displayName?: import('@keeco/contracts').AssetText;
   }> = [];
   const seenNodeIds = new Set<string>();
@@ -127,7 +137,8 @@ export function buildWorkflowNodeRunDisplayLabels(
     uniqueNodes.push({
       id: run.nodeId,
       kind: run.nodeKind,
-      displayName: run.displayName
+      displayName: run.displayName,
+      i18n: run.i18n
     });
   }
   const byNodeId = buildWorkflowNodeDisplayLabels(uniqueNodes);

@@ -1,6 +1,6 @@
 @import '@keeco/components/advanced/styles/presets/shared/agent/OfficeGenerationProgress.css';
 .office-generation {
-  --generation-accent: var(--app-primary, #7c3aed);
+  --generation-accent: var(--app-primary, #3264d6);
   --generation-soft: color-mix(
     in srgb,
     var(--generation-accent) 7%,

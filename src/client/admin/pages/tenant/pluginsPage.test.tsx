@@ -152,7 +152,9 @@ describe('PluginsPage', () => {
 
   it('keeps degraded offers inspectable without presenting discovery as selection', async () => {
     renderPage();
-    expect(screen.getByRole('tab', { name: '插件目录' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: '插件目录' }).getAttribute('aria-selected')).toBe(
+      'true'
+    );
     expect(screen.queryByRole('button', { name: '安装到当前租户' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: '能力合同' }));
     expect(await screen.findByText('Weather ledger')).toBeTruthy();
@@ -167,6 +169,7 @@ describe('PluginsPage', () => {
   });
 
   it('stores only safe catalog filters in the URL and sends them to the server', async () => {
+    const storedBefore = { ...window.localStorage };
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: '能力合同' }));
     await screen.findByText('Weather ledger');
@@ -174,7 +177,7 @@ describe('PluginsPage', () => {
       target: { value: 'weather' }
     });
     expect(screen.getByText('Weather ledger')).toBeTruthy();
-    expect(window.localStorage.length).toBe(0);
+    expect({ ...window.localStorage }).toEqual(storedBefore);
     const offerCall = fetchMock.mock.calls.find(([raw]) =>
       new URL(String(raw), 'http://localhost').pathname.endsWith('/plugin-market/offers')
     );

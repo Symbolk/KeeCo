@@ -25,6 +25,9 @@
   object-fit: contain;
   flex-shrink: 0;
 }
+.external-agent-identity {
+  min-width: 0;
+}
 .external-agent-name {
   font-weight: 500;
 }
@@ -42,6 +45,6 @@
   background: var(--bg-secondary, #f7f7fa);
 }
 .external-agent-row:focus-visible {
-  outline: 2px solid var(--primary-color, #7c3aed);
+  outline: 2px solid var(--primary-color, #3264d6);
   outline-offset: -2px;
 }

@@ -50,3 +50,5 @@ apps/mobile/dist-ui/
 
 # Local investigation scratch files
 /tmp/
+# Generated only by the isolated native result-transfer acceptance builder.
+/apps/mobile/android/app/src/androidTest/assets/mobile-result-transfer-fixture.js

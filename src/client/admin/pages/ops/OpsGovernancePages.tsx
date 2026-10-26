@@ -1062,7 +1062,6 @@ export function CapacitySchedulingGovernancePage({ scope }: OpsPageProps) {
               <Card className="ops-panel">
                 <DataTableBar
                   title="调度队列"
-                  description="等待准入的实例与阻塞原因"
                   total={queue.length}
                 />
                 <DataTable

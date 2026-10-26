@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { documentDigest } from '@keeco/document';
-import { OFFICE_TOOLS, OFFICE_REPLY_GUIDANCE } from '@keeco/office';
+import {
+  OFFICE_TOOLS,
+  OFFICE_REPLY_GUIDANCE,
+  officeOperationArgumentSchema,
+  parseInvocation
+} from '@keeco/office';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import {
@@ -18,7 +23,27 @@ export function officeBuiltinTools(host: OfficeInvocationPort): BuiltinToolContr
   return OFFICE_TOOLS.map((tool) => ({
     id: `office.${tool.name}`,
     description: `${tool.description} ${OFFICE_REPLY_GUIDANCE}`,
-    schema: z.object({ arguments: z.fromJSONSchema(argumentSchema) }),
+    schema: z
+      .object({
+        arguments: z
+          .fromJSONSchema(
+            officeOperationArgumentSchema(
+              tool.name,
+              argumentSchema.properties as Record<string, unknown>
+            )
+          )
+          .superRefine((args, ctx) => {
+            try {
+              parseInvocation(tool.name, JSON.stringify(args));
+            } catch (error) {
+              ctx.addIssue({
+                code: 'custom',
+                message: error instanceof Error ? error.message : 'office_arguments_invalid'
+              });
+            }
+          })
+      })
+      .strict(),
     sideEffect: tool.mutation ? 'idempotent' : 'none',
     async run(input, run, signal, dispatch) {
       const context = sessionToolContext(run, dispatch);

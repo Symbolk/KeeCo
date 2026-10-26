@@ -42,8 +42,9 @@
  */
 
 import { ResidentEventLog } from './resident-log.js';
-import { isAbsolute } from 'node:path';
-import { serialize, deserialize } from 'node:v8';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { runtimePlatform } from './platform.js';
+
 import { Context, Service } from '@keeco/cordis';
 import {
   assertNever,
@@ -214,6 +215,7 @@ const KNOWN_SESSION_EVENT_TYPES = new Set([
   'compaction/prune',
   'compaction/start',
   'compaction/summary',
+  'context-policy/bound',
   'deliverables/presented',
   'decision/bound',
   'decision/requested',
@@ -838,6 +840,13 @@ type EventDataLike = { readonly type: string; readonly data?: unknown };
  * @throws when request-header fields, developer roles/content, or tool failure metadata are invalid.
  */
 function validateSessionEventData(event: EventDataLike, subject: string): void {
+  if (event.type === 'context-policy/bound') {
+    const data = event.data;
+    const pin = (value: unknown) => isRecord(value) && Object.keys(value).length === 2 &&
+      ['id', 'version'].every((key) => typeof value[key] === 'string' && (value[key] as string).trim().length > 0 && (value[key] as string).length <= 256);
+    if (!isRecord(data) || Object.keys(data).length !== 2 || !pin(data['selection']) || !pin(data['reduction']))
+      throw new Error(`${subject}: invalid context policy binding`);
+  }
   const data = event.data;
   if (SURFACE_EVENT_TYPES.has(event.type) && isRecord(data)) {
     const message = event.type === 'user/message' ? data : data['message'];
@@ -2019,7 +2028,7 @@ function validateSessionHeader(id: SessionId, input: unknown): SessionHeader {
     throw new Error('session header createdAt must be a non-negative safe integer');
   if (record['cwd'] !== undefined) {
     if (typeof record['cwd'] !== 'string') throw new Error('session header cwd must be a string');
-    if (!isAbsolute(record['cwd']))
+    if (!runtimePlatform().isAbsolutePath(record['cwd']))
       throw new Error(`session header cwd must be an absolute path, got "${record['cwd']}"`);
   }
   if (record['parentSession'] !== undefined && typeof record['parentSession'] !== 'string')
@@ -2598,7 +2607,7 @@ interface FullSessionCheckpoint {
 export class Session {
   private eventBytes = 0;
   private countEvent(event: SessionEvent): void {
-    const next = this.eventBytes + Buffer.byteLength(JSON.stringify(event));
+    const next = this.eventBytes + utf8ByteLength(JSON.stringify(event));
     const control = ['turn/end', 'step/end', 'session/end-seed'].includes(event.type);
     if (next > (control ? 16 : 15) * 1024 * 1024)
       throw new Error('session_event_memory_budget_exceeded');
@@ -2721,7 +2730,7 @@ export class Session {
       version: 'keeco-session-state-v2',
       eventCount: this.seq,
       eventBytes: events.reduce(
-        (total, event) => total + Buffer.byteLength(JSON.stringify(event)),
+        (total, event) => total + utf8ByteLength(JSON.stringify(event)),
         0
       ),
       header: this.header,
@@ -2734,7 +2743,7 @@ export class Session {
       contextFold: this.contextFold,
       projections
     };
-    const bytes = serialize(state);
+    const bytes = runtimePlatform().checkpoint.serialize(state);
     if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('session_checkpoint_budget_exceeded');
     return bytes;
   }
@@ -2750,7 +2759,7 @@ export class Session {
     suffix: readonly SessionEvent[] = []
   ): Session {
     if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('session_checkpoint_budget_exceeded');
-    const state = deserialize(bytes) as FullSessionCheckpoint;
+    const state = runtimePlatform().checkpoint.deserialize(bytes) as FullSessionCheckpoint;
     if (
       state.version !== 'keeco-session-state-v2' ||
       !Number.isSafeInteger(state.eventCount) ||
@@ -2826,7 +2835,7 @@ export class Session {
       for (const event of page) {
         if (event.seq !== from + events.length || event.seq >= to)
           throw new Error('session_history_discontinuous');
-        bytes += Buffer.byteLength(JSON.stringify(event));
+        bytes += utf8ByteLength(JSON.stringify(event));
         if (bytes > 16 * 1024 * 1024) throw new Error('session_history_read_budget_exceeded');
         events.push(deepFreeze(event));
       }
@@ -2836,7 +2845,7 @@ export class Session {
 
   /** Evict only after this checkpoint has been durably published. New appends stay. */
   releaseCheckpointHistory(bytes: Uint8Array): void {
-    const state = deserialize(bytes) as FullSessionCheckpoint;
+    const state = runtimePlatform().checkpoint.deserialize(bytes) as FullSessionCheckpoint;
     if (
       state.version !== 'keeco-session-state-v2' ||
       state.header.id !== this.id ||
@@ -2850,7 +2859,7 @@ export class Session {
     this.log.retain(new Set(state.events.map((event) => Number(event.seq))), state.eventCount);
     this.eventBytes = this.log
       .resident()
-      .reduce((total, event) => total + Buffer.byteLength(JSON.stringify(event)), 0);
+      .reduce((total, event) => total + utf8ByteLength(JSON.stringify(event)), 0);
     this.eventsSnapshot = undefined;
   }
 

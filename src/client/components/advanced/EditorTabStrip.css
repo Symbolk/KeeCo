@@ -82,7 +82,7 @@ html button.keeco-editor-tab-select[role='tab'] {
   position: absolute;
   inset: auto 0 1px;
   height: 2px;
-  background: var(--ant-color-primary, var(--app-primary, #7c3aed));
+  background: var(--ant-color-primary, var(--app-primary, #3264d6));
   pointer-events: none;
 }
 .keeco-editor-tab-action.ant-btn {

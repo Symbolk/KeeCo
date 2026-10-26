@@ -42,7 +42,8 @@ export function AssetLocalizationEditor({
         onOk={async () => {
           let fields: AssetLocalization;
           try {
-            fields = await form.validateFields();
+            await form.validateFields();
+            fields = form.getFieldsValue(true);
           } catch {
             return;
           }

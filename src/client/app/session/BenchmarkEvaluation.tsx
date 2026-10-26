@@ -253,9 +253,6 @@ export function BenchmarkEvaluation({
             <p className="sess-benchmark-muted">
               {interfaceCopy('每次任务单独检查，重复测试也计入次数。结论仅适用于这组测试。')}
             </p>
-            {!receipt.passed && (
-              <p>{interfaceCopy('可以在会话中继续改进技能，再查看新的测试结果。')}</p>
-            )}
             {comparisons.length > 1 && (
               <>
                 <h4>{interfaceCopy('同一组任务的表现')}</h4>

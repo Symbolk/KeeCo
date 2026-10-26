@@ -23,7 +23,7 @@
 }
 
 .market-skill-detail {
-  --skill-accent: var(--app-primary, #7c3aed);
+  --skill-accent: var(--app-primary, #3264d6);
   min-width: 0;
 }
 
@@ -342,7 +342,7 @@
 }
 
 .market-skill-product-content {
-  --skill-accent: var(--app-primary, #7c3aed);
+  --skill-accent: var(--app-primary, #3264d6);
   min-width: 0;
 }
 

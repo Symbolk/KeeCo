@@ -168,7 +168,6 @@ export function AdvancedSettings({
                 ) : null}
                 <div>
                   <h2>{active.label}</h2>
-                  {!embedded && active.description ? <p>{active.description}</p> : null}
                 </div>
               </WindowToolbar>
             ) : null}
@@ -184,7 +183,6 @@ export function AdvancedSettings({
 
 export function SettingsSectionPanel({
   title,
-  description,
   children,
   className = ''
 }: {
@@ -195,10 +193,9 @@ export function SettingsSectionPanel({
 }) {
   return (
     <section className={`tlaic-settings-section-panel${className ? ` ${className}` : ''}`}>
-      {title || description ? (
+      {title ? (
         <header>
-          {title ? <h3>{title}</h3> : null}
-          {description ? <p>{description}</p> : null}
+          <h2>{title}</h2>
         </header>
       ) : null}
       {children}

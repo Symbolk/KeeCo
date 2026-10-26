@@ -1,0 +1,20 @@
+[
+  {
+    "name": "01-application",
+    "overflow": [],
+    "collisions": [],
+    "textCount": 49
+  },
+  {
+    "name": "02-business",
+    "overflow": [],
+    "collisions": [],
+    "textCount": 68
+  },
+  {
+    "name": "03-technical",
+    "overflow": [],
+    "collisions": [],
+    "textCount": 57
+  }
+]

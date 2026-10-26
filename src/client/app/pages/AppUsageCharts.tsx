@@ -634,7 +634,7 @@ function appChartPalette() {
     styles.getPropertyValue(name).trim() || fallback;
 
   return {
-    blue: token('--app-primary', '#7c3aed'),
+    blue: token('--app-primary', '#3264d6'),
     teal: token('--app-runtime', '#13c2c2'),
     violet: token('--app-ai', '#722ed1'),
     amber: token('--app-warning', '#fa8c16'),

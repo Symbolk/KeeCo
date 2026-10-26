@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { createHash } from 'node:crypto';
 import { adapterForKind, type SourceAdapter } from './construction-sources.js';
 import {
-  artifactSupplyChainPending,
   artifactBuildPlanDigest,
+  artifactRevisionDigest,
+  artifactSupplyChainPending,
   candidateEligible,
   constructionConversionDigest,
   digestJSON,
@@ -12,20 +13,19 @@ import {
   marshalConstructionSource,
   newCandidateArtifactBinding,
   newConstructionInput,
-  newConstructionRun,
-  newResolutionItem,
-  newSourceSnapshotId,
   newConstructionInputId,
   newConstructionOutputId,
+  newConstructionRun,
   newConstructionRunId,
   newConstructionStepId,
+  newResolutionItem,
   newResolutionItemId,
+  newSourceSnapshotId,
   pinArtifactRevision,
   resolutionCodes,
   sameSourceSnapshotBinding,
   sourceRequiresArtifactBuild,
   validateArtifactRevision,
-  artifactRevisionDigest,
   type ArtifactInspectionCheck,
   type ArtifactRevision,
   type ConstructionExecution,
@@ -41,13 +41,7 @@ import {
   type SourceConversion
 } from './construction.js';
 import { authorityDigest, newCandidateId, type AgentCandidateRecord } from './lifecycle.js';
-import {
-  PackageManifestIssueError,
-  type PackageManifestDocument,
-  type PackageResourceInjectionDeclaration
-} from './package-manifest.js';
-import type { RuntimePackageDraftService } from './runtime-package-draft-service.js';
-import { canonicalizeSpec, agentSpecSchema, type AgentSpec, type CanonicalSpec } from './spec.js';
+import { agentSpecSchema, canonicalizeSpec, type AgentSpec, type CanonicalSpec } from './spec.js';
 import type { AgentPlatformStore } from './store.js';
 import { AgentPlatformError, type AgentDraftRecord } from './types.js';
 
@@ -59,11 +53,6 @@ import { AgentPlatformError, type AgentDraftRecord } from './types.js';
  * - BuildSandbox stays a port: without a producer, artifact builds release
  *   the run for bounded backoff retry (legacy ErrArtifactBuildUnavailable
  *   path) — no build success is ever fabricated;
- * - OCI Studio's runtime-package draft dependency (manifestDraftDigest) is
- *   bound through the RuntimePackageDraftService port (batch b-3c): digest
- *   mismatch at start → 409 oci_runtime_package_draft_mismatch, admission
- *   decode failure → 400 manifest_invalid, build-time re-resolution drift →
- *   ArtifactBuildRejectedError; an absent draft service fails closed;
  * - authoring snapshots from the legacy chain are folded into the P12b
  *   candidate record (the platform has no separate snapshot table);
  * - the execution coordinator is in-process: a run owns its retry timers,
@@ -98,16 +87,14 @@ export interface ArtifactBuildCommand {
   readonly agentId: string;
   readonly runId: string;
   readonly requestDigest: string;
-  readonly inputKind: 'git-commit' | 'oci-manifest';
+  readonly inputKind: 'git-commit';
   readonly sourceLocator: string;
   readonly sourceRevision: string;
-  readonly sourceAcquisition: '' | 'registry' | 'local-daemon' | 'docker-archive';
   readonly subdirectory: string;
-  readonly buildKind: 'dockerfile' | 'buildpacks' | 'oci-verification';
+  readonly buildKind: 'dockerfile' | 'buildpacks';
   readonly descriptorPath: string;
   readonly buildPlanDigest: string;
   readonly agentSpecDigest: string;
-  readonly manifestDraftDigest: string;
 }
 
 export interface ArtifactBuildResult {
@@ -159,7 +146,7 @@ export interface ConstructionActor {
 
 /** Frontend request shape: native carries an empty payload (spec comes from the draft). */
 export type ConstructionSourceRequest =
-  | ConstructionSource
+  | Exclude<ConstructionSource, { kind: 'oci' }>
   | { readonly kind: 'native'; readonly version: string; readonly native: Record<string, never> };
 
 export interface StartConstructionCommand {
@@ -188,65 +175,6 @@ const conflict = (
   throw new AgentPlatformError(code, message);
 };
 
-/** Legacy isOCIStudioSpec. */
-function isOciStudioSpec(spec: AgentSpec): boolean {
-  return spec.metadata.tags.some((tag) => tag.trim().toLowerCase() === 'oci-studio');
-}
-
-/**
- * Legacy validateOCIStudioConfiguration resource + injection contract (the
- * deployment-target/sandbox-provider gates are legacy-domain-specific and not
- * ported; see the startConstruction call site).
- */
-function validateOciStudioInjectionContract(
-  spec: AgentSpec,
-  injection: PackageResourceInjectionDeclaration
-): void {
-  let modelDependencies = 0;
-  let pluginDependencies = 0;
-  let skillDependencies = 0;
-  for (const dependency of spec.dependencyRequirements) {
-    if (dependency.kind === 'model') modelDependencies += 1;
-    if (dependency.kind === 'plugin') pluginDependencies += 1;
-    if (dependency.kind === 'skill') skillDependencies += 1;
-  }
-  let pluginBindings = 0;
-  let skillBindings = 0;
-  for (const binding of spec.pluginBindings) {
-    if (binding.id.startsWith('plugin-')) pluginBindings += 1;
-    if (binding.id.startsWith('skill-')) skillBindings += 1;
-  }
-  if (
-    modelDependencies !== 1 ||
-    pluginDependencies < pluginBindings ||
-    skillDependencies < skillBindings
-  ) {
-    invalid(
-      'construction_invalid',
-      'oci_resource_configuration_incomplete: OCI model, plugin, skill, and tool bindings must pin exact revisions before Candidate creation.'
-    );
-  }
-  if (
-    !injection.modelEgressConfigured ||
-    (!injection.modelEnvironmentBinding && !injection.modelConfigProjection)
-  ) {
-    invalid(
-      'construction_invalid',
-      'oci_model_injection_missing: OCI model selection must be connected to the image through model egress environment or config projection.'
-    );
-  }
-  if (
-    spec.pluginBindings.length > 0 &&
-    !injection.pluginEnvironmentBinding &&
-    !injection.pluginConfigProjection
-  ) {
-    invalid(
-      'construction_invalid',
-      'oci_plugin_injection_missing: OCI plugin, skill, and tool bindings must be connected to the image through MCP environment or config projection.'
-    );
-  }
-}
-
 /** Legacy RequiredValidationSuites (platform-owned; adapters cannot weaken). */
 export function requiredValidationSuites(spec: AgentSpec): string[] {
   const suites = ['workflow-static', 'dependency-resolution', 'policy'];
@@ -267,12 +195,6 @@ export class ConstructionService {
     private readonly options: {
       coordinator?: ConstructionCoordinator;
       buildSandbox?: BuildSandbox;
-      /**
-       * Runtime package draft authority (P12c b-3c): binds
-       * oci.manifestDraftDigest at start and re-resolves the canonical
-       * manifest at build time. Absent = fail closed (construction_unavailable).
-       */
-      runtimePackageDrafts?: RuntimePackageDraftService;
       now?: () => Date;
       sleep?: (ms: number) => Promise<void>;
     } = {}
@@ -294,33 +216,6 @@ export class ConstructionService {
       return invalid('construction_source_invalid', 'construction source adapter is unavailable');
     }
     return adapter;
-  }
-
-  /**
-   * Legacy startConstruction runtime-package binding (P12c b-3c): the pinned
-   * manifestDraftDigest must match the current persisted draft and the draft
-   * must pass the admission decode. Returns the decoded document.
-   */
-  private async requireOciRuntimePackage(
-    actor: ConstructionActor,
-    agentId: string,
-    requestedDigest: string
-  ): Promise<PackageManifestDocument> {
-    const drafts = this.options.runtimePackageDrafts;
-    if (!drafts) {
-      throw new AgentPlatformError(
-        'construction_unavailable',
-        'oci_runtime_package_draft_unavailable: runtime package draft service is not configured'
-      );
-    }
-    try {
-      return await drafts.resolveDraftDocument(actor, agentId, requestedDigest);
-    } catch (error) {
-      if (error instanceof PackageManifestIssueError) {
-        throw new AgentPlatformError('agent_runtime_package_manifest_invalid', error.issueMessage);
-      }
-      throw error;
-    }
   }
 
   async startConstruction(
@@ -362,28 +257,6 @@ export class ConstructionService {
             // digest of the exact validated wire bytes
             createConstructionSourceDigest(sourceRequest)
           }`;
-
-    if (sourceRequest.kind === 'oci') {
-      const draft = await this.store.getDraft(actor.tenantId, agentId);
-      if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
-      if (isOciStudioSpec(draft.spec)) {
-        const requestedDigest = sourceRequest.oci.manifestDraftDigest.trim();
-        if (requestedDigest === '') {
-          // Legacy validateOCIStudioConfiguration with no persisted package:
-          // the injection contract check fires first and rejects the run.
-          invalid(
-            'construction_invalid',
-            'oci_runtime_injection_missing: OCI Studio requires a persisted runtime package injection contract before Candidate creation.'
-          );
-        }
-        const document = await this.requireOciRuntimePackage(actor, agentId, requestedDigest);
-        // Legacy validateOCIStudioConfiguration injection contract: the
-        // decoded draft document proves model/plugin wiring into the image.
-        // (The legacy deployment-target/sandbox-provider gates are not ported:
-        // the new spec model has no docker/kubernetes target enum.)
-        validateOciStudioInjectionContract(draft.spec, document.injection);
-      }
-    }
 
     const fingerprint = digestJSON({
       agentId,
@@ -472,7 +345,7 @@ export class ConstructionService {
     const agent = await this.store.getAgent(tenantId, agentId.trim());
     if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
     if (sourceKind !== undefined && sourceKind !== '') {
-      if (!['native', 'git', 'oci', 'template'].includes(sourceKind)) {
+      if (!['native', 'git', 'template'].includes(sourceKind)) {
         invalid('construction_source_invalid', 'construction source kind is invalid');
       }
     }
@@ -690,36 +563,6 @@ export class ConstructionService {
     }
   }
 
-  /**
-   * Legacy artifact_build.go runtime-manifest binding (P12c b-3c): the
-   * manifest bound to an ArtifactRevision must be the exact authored draft
-   * the build consumed, never the Build Plane's evidence reference. Any
-   * resolution or digest drift rejects the build.
-   */
-  private async bindRuntimePackageManifest(
-    execution: ConstructionExecution,
-    command: ArtifactBuildCommand,
-    result: ArtifactBuildResult
-  ): Promise<ArtifactBuildResult> {
-    const drafts = this.options.runtimePackageDrafts;
-    if (!drafts) throw new ArtifactBuildRejectedError();
-    let resolved: string;
-    try {
-      resolved = await drafts.resolveCanonicalManifest(
-        execution.run.tenantId,
-        execution.run.agentId,
-        command.manifestDraftDigest
-      );
-    } catch {
-      throw new ArtifactBuildRejectedError();
-    }
-    const canonicalDigest = `sha256:${createHash('sha256').update(resolved, 'utf8').digest('hex')}`;
-    if (canonicalDigest !== command.manifestDraftDigest) {
-      throw new ArtifactBuildRejectedError();
-    }
-    return { ...result, runtimeManifest: resolved, manifestDigest: canonicalDigest };
-  }
-
   private async buildArtifact(
     execution: ConstructionExecution,
     conversion: SourceConversion
@@ -737,22 +580,13 @@ export class ConstructionService {
     const sandbox = this.options.buildSandbox;
     if (!sandbox) throw new ArtifactBuildUnavailableError();
     const command = newArtifactBuildCommand(execution, conversion);
-    let result = await sandbox.build(command);
-    if (
-      command.inputKind === 'oci-manifest' &&
-      !completeOciArtifactInspection(result.inspectionChecks)
-    ) {
-      throw new ArtifactBuildRejectedError();
-    }
-    if (command.manifestDraftDigest !== '') {
-      result = await this.bindRuntimePackageManifest(execution, command, result);
-    }
+    const result = await sandbox.build(command);
     const now = this.now();
     const revisionBase = {
       id: newEntityId(),
       tenantId: execution.run.tenantId,
       agentId: execution.run.agentId,
-      sourceKind: execution.input.source.kind as 'git' | 'oci',
+      sourceKind: 'git' as const,
       sourceRevision: result.sourceRevision,
       sourceDigest: execution.input.sourceDigest,
       buildRequestDigest: result.requestDigest,
@@ -1354,23 +1188,6 @@ function artifactInspectionRejected(checks: readonly ArtifactInspectionCheck[]):
   return checks.some((check) => check.result === 'failed' && check.outcome !== 'policy_failed');
 }
 
-const OCI_REQUIRED_INSPECTION_KEYS = [
-  'digest',
-  'source-trust',
-  'vulnerability',
-  'sbom',
-  'license',
-  'configuration',
-  'signature',
-  'attestation',
-  'oci-evidence'
-] as const;
-
-function completeOciArtifactInspection(checks: readonly ArtifactInspectionCheck[]): boolean {
-  const present = new Set(checks.map((check) => check.key));
-  return OCI_REQUIRED_INSPECTION_KEYS.every((key) => present.has(key));
-}
-
 /** Legacy newArtifactBuildCommand + artifactBuildRequestDigest (v3 schema). */
 export function newArtifactBuildCommand(
   execution: ConstructionExecution,
@@ -1393,25 +1210,10 @@ export function newArtifactBuildCommand(
       requestDigest: '',
       inputKind: 'git-commit',
       sourceLocator: source.git.repositoryUrl,
-      sourceAcquisition: '',
       subdirectory: source.git.subdirectory,
       buildKind: source.git.buildPlan.kind,
       descriptorPath: source.git.buildPlan.descriptorPath,
-      buildPlanDigest: artifactBuildPlanDigest(source.git.buildPlan),
-      manifestDraftDigest: ''
-    };
-  } else if (source.kind === 'oci') {
-    command = {
-      ...base,
-      requestDigest: '',
-      inputKind: 'oci-manifest',
-      sourceLocator: source.oci.reference,
-      sourceAcquisition: source.oci.acquisition,
-      subdirectory: '',
-      buildKind: 'oci-verification',
-      descriptorPath: '',
-      buildPlanDigest: `sha256:${digestJSONRaw(`oci-verification/v1\n${source.oci.reference}`)}`,
-      manifestDraftDigest: source.oci.manifestDraftDigest.trim()
+      buildPlanDigest: artifactBuildPlanDigest(source.git.buildPlan)
     };
   } else {
     throw new ArtifactBuildRejectedError();
@@ -1431,8 +1233,6 @@ export function newArtifactBuildCommand(
   };
   if (command.subdirectory !== '') wire['subdirectory'] = command.subdirectory;
   if (command.descriptorPath !== '') wire['descriptorPath'] = command.descriptorPath;
-  if (command.manifestDraftDigest !== '') wire['manifestDraftDigest'] = command.manifestDraftDigest;
-  if (command.inputKind === 'oci-manifest') wire['sourceAcquisition'] = command.sourceAcquisition;
   const requestDigest = `sha256:${digestJSONRaw(`${schema}\n${JSON.stringify(wire)}`)}`;
   return { ...command, requestDigest };
 }

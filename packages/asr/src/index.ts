@@ -32,3 +32,5 @@ export {
 } from './outbound/index.js';
 
 export { AsrEventQueue } from './outbound/queue.js';
+
+export { dialNodeSpeechSocket } from './socket-node.js';

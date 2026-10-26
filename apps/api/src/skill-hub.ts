@@ -7,6 +7,15 @@ import {
   type SkillHubAcquisitionService,
   type SkillHubClient
 } from '@keeco/plugins/builtin/skills';
+import {
+  type HubTarget,
+  type SkillService,
+  type SkillArtifactAccess,
+  type HubContributionStore,
+  exportCommunitySkill,
+  hubCompatibilitySchema,
+  sha256Digest
+} from '@keeco/plugins/builtin/skills';
 
 /**
  * Skill Hub REST surface (§7.3 of the 2026-10-01 handoff). These are NEW
@@ -18,6 +27,12 @@ import {
  */
 
 export interface SkillHubRouteOptions {
+  target?: HubTarget;
+  contributions?: {
+    skills: SkillService;
+    artifacts: SkillArtifactAccess;
+    store: HubContributionStore;
+  };
   /** Per-tenant factories: the hub API key is a tenant credential, so the
    *  client (and its cache) never crosses tenants. null = unconfigured. */
   clientFor: (tenantId: string) => SkillHubClient | null;
@@ -29,7 +44,9 @@ export interface SkillHubRouteOptions {
     preview(tenantId: string, sourceKey: string): Promise<string | null>;
   } | null;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
-  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  resolveActor: (
+    request: FastifyRequest
+  ) => { tenantId: string; userId: string; accountId?: string | undefined } | null;
 }
 
 const READ = 'workspace.access';
@@ -112,7 +129,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   const requireActor = async (
     request: FastifyRequest,
     permission: string
-  ): Promise<{ tenantId: string; userId: string } | null> => {
+  ): Promise<{ tenantId: string; userId: string; accountId?: string | undefined } | null> => {
     const actor = resolveActor(request);
     if (!actor) return null;
     if (permission !== '' && !(await authorize(actor, permission))) return null;
@@ -177,7 +194,14 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       if (!client)
         return fail(reply, 'hub_source_not_configured', 'No hub source is configured.', 404);
       return reply.send({
-        data: client.listSources().map((source) => ({ key: source.key, origin: source.origin }))
+        data: client.listSources().map((source) => ({
+          key: source.key,
+          origin: source.origin,
+          target: options.target,
+          tokenSettingsUrl: source.publishOrigin
+            ? new URL('/admin/publish/tokens', source.publishOrigin).toString()
+            : null
+        }))
       });
     } catch (error) {
       return sendHubError(error, reply);
@@ -191,6 +215,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const parsed = z
         .strictObject({
           sourceKey: z.string().min(1).max(64),
+          uninstalledOnly: z.boolean().optional(),
           page: z.number().int().min(1).max(100_000).optional(),
           rows: z.number().int().min(1).max(1_000).optional(),
           queryInfo: z.string().min(1).max(128).optional(),
@@ -204,6 +229,8 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         return fail(reply, 'hub_invalid_request', 'Search request is invalid.', 400);
       const installed = await installedIndex(actor.tenantId, parsed.data.sourceKey);
       const page = await requireClient(actor.tenantId).search(parsed.data.sourceKey, {
+        target: options.target,
+        ...(parsed.data.uninstalledOnly ? { excludeAssetIds: [...installed.keys()] } : {}),
         page: parsed.data.page,
         rows: parsed.data.rows,
         queryInfo: parsed.data.queryInfo,
@@ -305,6 +332,211 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   });
 
   // ---- acquisitions ----
+  app.post('/api/v1/skills/hub/contributions', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor?.accountId)
+        return fail(
+          reply,
+          'skill_forbidden',
+          'An authenticated account with publication permission is required.',
+          403
+        );
+      if (!options.contributions)
+        return fail(reply, 'hub_artifact_unavailable', 'Skill publication is unavailable.', 503);
+      const parsed = z
+        .strictObject({
+          sourceKey: z.string().min(1).max(64),
+          token: z.string().min(16).max(4096),
+          skillId: z.string().uuid(),
+          revisionId: z.string().uuid(),
+          slug: z
+            .string()
+            .regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/)
+            .min(3)
+            .max(64),
+          version: z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/),
+          changelog: z.string().max(8000),
+          compatibility: hubCompatibilitySchema,
+          forkOfSkillId: z.string().uuid().optional(),
+          forkOfVersion: z.string().max(128).optional(),
+          confirm: z.boolean().default(false)
+        })
+        .safeParse(request.body);
+      if (!parsed.success)
+        return fail(reply, 'hub_invalid_request', 'Publication fields are invalid.', 400);
+      const input = parsed.data;
+      const client = requireClient(actor.tenantId);
+      const identity = z
+        .object({
+          user: z.object({ id: z.string().uuid(), username: z.string() }),
+          token: z.object({ scopes: z.array(z.string()) }),
+          canPublish: z.boolean()
+        })
+        .parse(
+          await client.publishRequest(input.sourceKey, input.token, '/api/skills/token/identity')
+        );
+      if (!identity.canPublish || !identity.token.scopes.includes('skills:publish'))
+        return fail(reply, 'hub_forbidden', 'The community token cannot publish skills.', 403);
+      const prior = await options.contributions.store.get(
+        actor.tenantId,
+        actor.accountId,
+        input.sourceKey,
+        input.skillId,
+        identity.user.id
+      );
+      const { token: _token, confirm: _confirm, ...requestFields } = input;
+      const requestDigest = sha256Digest(JSON.stringify(requestFields));
+      if (input.confirm && prior?.requestDigest === requestDigest)
+        return reply.send({
+          data: { ...prior, mode: prior.mode ?? 'update', replayed: true, isListed: false }
+        });
+      if (
+        prior?.version === input.version &&
+        prior.requestDigest &&
+        prior.requestDigest !== requestDigest
+      )
+        throw new SkillHubError(
+          'hub_source_conflict',
+          'This version was already submitted with different content.'
+        );
+      const acquisition = await requireAcquisitions(actor.tenantId).acquisitionOfSkill(
+        actor.tenantId,
+        input.skillId
+      );
+      let remoteAssetId = prior?.remoteAssetId;
+      let slug = prior?.slug ?? input.slug;
+      let forkOfSkillId =
+        input.forkOfSkillId ??
+        (acquisition?.sourceKey === input.sourceKey ? acquisition.remoteAssetId : undefined);
+      let forkOfVersion =
+        input.forkOfVersion ??
+        (forkOfSkillId === acquisition?.remoteAssetId
+          ? (acquisition?.actualVersion ?? undefined)
+          : undefined);
+      if (!prior && forkOfSkillId) {
+        const source = await client.detail(input.sourceKey, forkOfSkillId);
+        if (source.stale)
+          throw new SkillHubError('hub_unreachable', 'Fresh source ownership is required.');
+        if (source.ownerId === identity.user.id) {
+          remoteAssetId = source.remoteAssetId;
+          slug = source.key ?? slug;
+        }
+      }
+      if (remoteAssetId) {
+        forkOfSkillId = undefined;
+        forkOfVersion = undefined;
+      }
+      if (forkOfSkillId && !forkOfVersion)
+        return fail(
+          reply,
+          'hub_invalid_request',
+          'The source skill version is required for a fork.',
+          400
+        );
+      const exported = await exportCommunitySkill({
+        ...options.contributions,
+        tenantId: actor.tenantId,
+        skillId: input.skillId,
+        revisionId: input.revisionId,
+        slug,
+        version: input.version
+      });
+      const mode = remoteAssetId ? 'update' : forkOfSkillId ? 'fork' : 'create';
+      if (!input.confirm)
+        return reply.send({
+          data: {
+            mode,
+            publisher: identity.user.username,
+            slug,
+            version: input.version,
+            files: exported.files.map((file) => ({
+              path: file.path,
+              bytes: Buffer.from(file.contentBase64, 'base64').length
+            })),
+            entryContentDigest: exported.entryContentDigest,
+            forkOfSkillId: forkOfSkillId ?? null
+          }
+        });
+      const payload = {
+        source: 'upload',
+        publishSource: 'linkee',
+        slug,
+        version: input.version,
+        name: exported.skill.name,
+        summary: exported.skill.description || exported.skill.name,
+        description: exported.skill.description || exported.skill.name,
+        i18n: exported.skill.i18n,
+        compatibility: input.compatibility,
+        changelog: input.changelog,
+        files: exported.files,
+        ...(forkOfSkillId ? { forkOfSkillId, forkOfVersion } : {})
+      };
+      const idempotencyKey = sha256Digest(
+        JSON.stringify([actor.accountId, identity.user.id, input.skillId, payload])
+      ).slice(7);
+      const result = z
+        .object({
+          id: z.string().uuid(),
+          key: z.string().optional(),
+          slug: z.string().optional(),
+          version: z.string(),
+          reviewStatus: z.string(),
+          isListed: z.boolean().optional()
+        })
+        .parse(
+          await client.publishRequest(
+            input.sourceKey,
+            input.token,
+            remoteAssetId
+              ? `/api/skills/packages?id=${encodeURIComponent(remoteAssetId)}`
+              : '/api/skills/publish',
+            { ...payload, idempotencyKey }
+          )
+        );
+      const saved = await options.contributions.store.save({
+        tenantId: actor.tenantId,
+        accountId: actor.accountId,
+        sourceKey: input.sourceKey,
+        skillId: input.skillId,
+        communityUserId: identity.user.id,
+        remoteAssetId: result.id,
+        slug: result.slug ?? result.key ?? slug,
+        version: result.version,
+        reviewStatus: result.reviewStatus,
+        requestDigest,
+        mode
+      });
+      return reply.code(201).send({ data: { ...saved, mode, isListed: result.isListed === true } });
+    } catch (error) {
+      return sendHubError(error, reply);
+    }
+  });
+  app.post('/api/v1/skills/hub/updates/check', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      return reply.send({
+        data: await requireAcquisitions(actor.tenantId).checkUpdates(actor.tenantId)
+      });
+    } catch (error) {
+      return sendHubError(error, reply);
+    }
+  });
+  app.post('/api/v1/skills/hub/installed/:skillId/uninstall', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      await requireAcquisitions(actor.tenantId).uninstall(
+        actor.tenantId,
+        (request.params as { skillId: string }).skillId
+      );
+      return reply.send({ data: { uninstalled: true } });
+    } catch (error) {
+      return sendHubError(error, reply);
+    }
+  });
   app.post('/api/v1/skills/hub/acquisitions/preview', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);

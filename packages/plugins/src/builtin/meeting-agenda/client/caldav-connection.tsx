@@ -1,169 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, Modal } from '@keeco/components/basic';
-import { apiCommand, apiGet } from '@keeco/shared/api/client';
-
-const path = '/api/v1/meeting-agenda';
-type Connection = { id: string; label: string; status: string };
+import { apiCommand } from '@keeco/shared/api/client';
+import { CaldavConnectionDialog as ConnectionDialog } from '../../connections/tencent-meeting/client/caldav-connection';
 export function CaldavConnectionDialog({
-  provider,
-  open,
-  onClose,
-  onConnected,
-  assertActive
-}: {
-  provider: 'wecom' | 'tencent-meeting';
-  open: boolean;
-  onClose: () => void;
-  onConnected: () => Promise<void>;
-  assertActive: () => void;
+  provider: _provider,
+  ...props
+}: Omit<Parameters<typeof ConnectionDialog>[0], 'onSelectCalendar'> & {
+  provider: 'tencent-meeting';
 }) {
-  const label = provider === 'wecom' ? '企业微信' : '腾讯会议';
-  const [connections, setConnections] = useState<Connection[]>();
-  const [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useState<string>();
-  const [calendars, setCalendars] = useState<{ id: string; title: string }[]>([]);
-  const generation = useRef(0),
-    pending = useRef(false);
-  useEffect(() => {
-    const current = ++generation.current;
-    setError('');
-    setSelected(undefined);
-    setCalendars([]);
-    setConnections(undefined);
-    if (open) {
-      void (async () => {
-        try {
-          assertActive();
-          const result = await apiGet<{ connections: Connection[] }>(`${path}/${provider}`);
-          if (generation.current === current) setConnections(result.connections);
-        } catch {
-          if (generation.current === current) setError('无法读取日历连接，请重试');
-        }
-      })();
-    }
-    return () => {
-      generation.current++;
-    };
-  }, [open, provider, assertActive]);
-  async function run(action: (valid: () => boolean) => Promise<void>) {
-    if (pending.current) return;
-    const current = generation.current;
-    const valid = () => generation.current === current;
-    pending.current = true;
-    setBusy(true);
-    setError('');
-    try {
-      assertActive();
-      await action(valid);
-      if (valid()) {
-        const result = await apiGet<{ connections: Connection[] }>(`${path}/${provider}`);
-        if (valid()) setConnections(result.connections);
-      }
-    } catch (cause) {
-      if (valid()) setError(cause instanceof Error ? cause.message : '操作失败，请重试');
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
-  async function select(id: string, valid: () => boolean) {
-    const result = await apiGet<{ calendars: { id: string; title: string }[] }>(
-      `${path}/${provider}/calendars`,
-      { query: { connectionId: id } }
-    );
-    if (valid()) {
-      setSelected(id);
-      setCalendars(result.calendars);
-    }
-  }
   return (
-    <Modal
-      title={`${label}日历`}
-      open={open}
-      overlaySize="compact"
-      onCancel={onClose}
-      footer={null}
-    >
-      {error && <p role="alert">{error}</p>}
-      {!connections ? (
-        <p role="status">正在读取…</p>
-      ) : (
-        <>
-          <p role="status">网页授权暂不可用，可通过已接入的系统日历同步。</p>
-          {!!connections.length && (
-            <>
-              {connections.map((connection) => (
-                <div key={connection.id} className="meeting-agenda-source-row">
-                  <span>
-                    {connection.label}
-                    {connection.status === 'active' ? '' : ' · 授权已失效'}
-                  </span>
-                  <div className="meeting-agenda-actions">
-                    {connection.status === 'active' && (
-                      <Button
-                        disabled={busy}
-                        onClick={() => void run((valid) => select(connection.id, valid))}
-                      >
-                        选择日历
-                      </Button>
-                    )}
-                    <Button
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async (valid) => {
-                          await apiCommand(path, {
-                            action: 'disconnect-caldav',
-                            provider,
-                            connectionId: connection.id
-                          });
-                          if (valid()) {
-                            setSelected(undefined);
-                            setCalendars([]);
-                            await onConnected();
-                          }
-                        })
-                      }
-                    >
-                      断开
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {selected && (
-                <section aria-label="选择日历">
-                  <p>最近一天及未来 30 天</p>
-                  {!calendars.length && <p>暂无可读取的日历</p>}
-                  {calendars.map((calendar) => (
-                    <div key={calendar.id} className="meeting-agenda-source-row">
-                      <span>{calendar.title}</span>
-                      <Button
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async (valid) => {
-                            await apiCommand(path, {
-                              action: 'connect-caldav-calendar',
-                              provider,
-                              connectionId: selected,
-                              calendarId: calendar.id
-                            });
-                            if (valid()) {
-                              await onConnected();
-                              onClose();
-                            }
-                          })
-                        }
-                      >
-                        同步
-                      </Button>
-                    </div>
-                  ))}
-                </section>
-              )}
-            </>
-          )}
-        </>
-      )}
-    </Modal>
+    <ConnectionDialog
+      {...props}
+      onSelectCalendar={async (connectionId, calendarId) => {
+        props.assertActive();
+        await apiCommand('/api/v1/meeting-agenda', {
+          action: 'connect-caldav-calendar',
+          provider: 'tencent-meeting',
+          connectionId,
+          calendarId
+        });
+      }}
+    />
   );
 }

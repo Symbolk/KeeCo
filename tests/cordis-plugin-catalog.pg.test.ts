@@ -12,6 +12,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime';
+import { assetI18nSchema } from '@keeco/contracts';
 import type { ExecutionCommand } from '@keeco/contracts';
 import {
   CordisNativeCatalog,
@@ -243,10 +244,14 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     expect(
       documents.some((d) => ['plain-mcp', 'metadata-only'].includes(d.product.packageKey))
     ).toBe(false);
-    for (const document of documents)
-      expect(parseDisplay(cordisDisplayDocument(document))).toEqual(
-        cordisDisplayDocument(document)
-      );
+    for (const document of documents) {
+      const display = cordisDisplayDocument(document);
+      expect(display.schemaVersion).toBe('keeco.plugin.display/v4');
+      const { i18n, ...product } = display.product;
+      if (i18n) expect(assetI18nSchema.parse(i18n)).toEqual(i18n);
+      const core = { ...display, schemaVersion: 'tlaic.plugin.display/v1', product };
+      expect(parseDisplay(core)).toEqual(core);
+    }
     const foreign = await s.catalog('other');
     expect(foreign).toHaveLength(s.runtime.composition.snapshot().length);
     expect(
@@ -313,7 +318,9 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     expect(detail.json().document.product.documentation).toContain('NFKC');
     expect(detail.json().documentationFiles.map((file: { path: string }) => file.path)).toEqual([
       'README.md',
-      'configuration.md'
+      'en/README.md',
+      'configuration.md',
+      'en/configuration.md'
     ]);
     const list = await app.inject({
       url: '/api/v1/plugin-market/offers?tenantId=local&pageSize=200'
@@ -373,8 +380,10 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       items.some((d: { product: { packageKey: string } }) => d.product.packageKey === 'memory')
     ).toBe(true);
     expect(
-      items.every((d: { product: { contracts: string[] } }) =>
-        d.product.contracts.includes('cordis.service')
+      items.every(
+        (d: { product: { contracts: string[] } }) =>
+          d.product.contracts.includes('cordis.service') ||
+          d.product.contracts.includes('session-command')
       )
     ).toBe(true);
     const headers = { cookie, 'x-keeco-context': context.id };
@@ -388,6 +397,9 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
           .sort()
       ).toEqual(
         items
+          .filter((item: { product: { contracts: string[] } }) =>
+            item.product.contracts.includes('cordis.service')
+          )
           .map(
             (item: { product: { sourceNamespace: string; packageKey: string } }) =>
               `cordis:${item.product.sourceNamespace}:${item.product.packageKey}`
@@ -420,7 +432,11 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     for (const url of ['/api/v1/plugins', '/api/self/v1/plugins']) {
       const agentCatalog = await app.inject({ url, headers });
       expect(agentCatalog.statusCode, agentCatalog.body).toBe(200);
-      expect(agentCatalog.json().data.length).toBe(items.length);
+      expect(agentCatalog.json().data.length).toBe(
+        items.filter((item: { product: { contracts: string[] } }) =>
+          item.product.contracts.includes('cordis.service')
+        ).length
+      );
       expect(
         agentCatalog.json().data.every((item: { cordisIdentity?: string }) => !!item.cordisIdentity)
       ).toBe(true);

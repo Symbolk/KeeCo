@@ -94,8 +94,8 @@ export const themePackageIds: ThemePackageId[] = [
 
 /** Keep surfaces neutral while shared controls and resource avatars use the theme accent. */
 export const productPrimaryBase: Record<ResolvedThemeMode, string> = {
-  light: '#7c3aed',
-  dark: '#a78bfa'
+  light: '#3264d6',
+  dark: '#3264d6'
 };
 export const defaultCustomThemeColor = productPrimaryBase.light;
 /** Older package ids remapped so stored preferences keep working. */

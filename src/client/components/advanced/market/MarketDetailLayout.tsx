@@ -4,9 +4,12 @@ import { Tag, Tabs, type TabsProps } from '@keeco/components/basic';
 import { MarketDetailBack } from './MarketDetailBack';
 import './marketDetail.css';
 import { EnterpriseResourceMark } from '../../basic/EnterpriseResourceMark';
+import { AssetIdentifier } from '../../basic/AssetIdentifier';
+import { useSettingsLayout } from '../SettingsLayout';
 
 export function MarketDetailLayout({
   name,
+  identifier,
   enterpriseProvided,
   description,
   icon,
@@ -20,6 +23,7 @@ export function MarketDetailLayout({
   children
 }: {
   name: string;
+  identifier?: string;
   enterpriseProvided?: boolean;
   description?: string;
   icon: ReactNode;
@@ -33,6 +37,7 @@ export function MarketDetailLayout({
   children?: ReactNode;
 }) {
   useInterfaceLanguage();
+  const Title = useSettingsLayout() ? 'h2' : 'h1';
   return (
     <div className="market-skill-detail">
       {onBack && <MarketDetailBack onBack={onBack} label={backLabel} />}
@@ -44,7 +49,7 @@ export function MarketDetailLayout({
         </div>
         <div className="market-skill-hero-copy">
           <div className="market-skill-hero-title">
-            <h1>{name}</h1>
+            <Title>{name}</Title>
             <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
             {status && (
               <Tag variant="filled" className="market-skill-status">
@@ -52,6 +57,7 @@ export function MarketDetailLayout({
               </Tag>
             )}
           </div>
+          <AssetIdentifier value={identifier} />
           {description && <p className="market-skill-hero-description">{description}</p>}
           {tags.length > 0 && (
             <ul className="market-skill-scenario-tags">

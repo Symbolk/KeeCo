@@ -284,7 +284,7 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       upstreamModelId: 'wire-upstream-lane',
       upstreamModelName: null,
       baseModelName: null,
-      name: { zh: 'Wire Lane Model' },
+      name: 'Wire Lane Model',
       modelVendor: null,
       modelTypes: ['chat'],
       modelFeatures: [],

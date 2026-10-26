@@ -1,8 +1,12 @@
 ---
 name: authoring-delivery
-description: KeeCo 会话共创的评审交付指导，在相应阶段由创建与优化插件加载。
+description: 整理草稿、测试证据和限制，提交发布、采用或继续修改的选择。
 metadata:
-  version: '1.0.0'
+  version: 1.0.0
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建成果交付","description":"整理草稿、测试证据和限制，提交发布、采用或继续修改的选择。","tags.0":"能力创建"},"en":{"name":"Authoring
+    delivery","description":"Present drafts, test evidence and limitations for a
+    decision to publish, adopt or continue editing.","tags.0":"Capability
+    authoring"}}}'
 ---
 
 全程在当前会话展示草稿、配套依赖、已执行证据与限制，明确区分草稿完整、测试通过和发布可用。普通回复说明工作和结果，必要时用插件展示名称与操作名称，不罗列内部函数标识，不机械翻译。

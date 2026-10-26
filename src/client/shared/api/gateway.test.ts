@@ -55,7 +55,7 @@ describe('maasGatewayApi.selfChatCompletionsStream', () => {
 
     await expect(maasGatewayApi.selfChatCompletions(request)).rejects.toMatchObject({
       status: 503,
-      message: 'private upstream failure',
+      originalMessage: 'private upstream failure',
       body: upstream,
       requestId: 'upstream-request-1',
       gatewayCode: 'E200006'
@@ -78,7 +78,7 @@ describe('maasGatewayApi.selfChatCompletionsStream', () => {
 
     await expect(maasGatewayApi.selfChatCompletionsStream(request)).rejects.toMatchObject({
       status: 502,
-      message: 'stream capacity unavailable',
+      originalMessage: 'stream capacity unavailable',
       body: upstream,
       requestId: 'chat-request-1',
       gatewayCode: 'E200006'

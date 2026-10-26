@@ -200,7 +200,7 @@
 
 .tenant-teams-context-icon {
   flex: 0 0 auto;
-  color: var(--admin-color-primary, #7c3aed);
+  color: var(--admin-color-primary, #3264d6);
   font-size: 18px;
 }
 
@@ -276,7 +276,7 @@
   height: 5px;
   background: color-mix(
     in srgb,
-    var(--admin-color-primary, #7c3aed) 72%,
+    var(--admin-color-primary, #3264d6) 72%,
     var(--tlaic-color-text-tertiary, #94a3b8)
   );
   border-radius: 999px;

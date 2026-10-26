@@ -30,6 +30,7 @@ export {
 export type { HubAcquisitionPatch, HubUseFactFilter, SkillHubStore } from './hub-store.js';
 export { PgSkillHubStore } from './hub-store-pg.js';
 export { InMemorySkillHubStore } from './hub-store-memory.js';
+export { SqliteSkillHubStore } from './hub-store-sqlite.js';
 export {
   SkillHubAcquisitionService,
   inspectHubPackage,
@@ -51,4 +52,8 @@ export { SqliteSkillStore } from './sqlite.js';
 export { PersonalSkillOwner } from './personal-owner.js';
 export * from './publication-sqlite.js';
 
-export { upsertInstructionSkill } from './builtin.js';
+export { upsertInstructionSkill, instructionSkillDisplay } from './builtin.js';
+
+export * from './hub-converter.js';
+export * from './hub-export.js';
+export * from './hub-contribution.js';

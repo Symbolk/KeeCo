@@ -103,6 +103,7 @@ export interface CreatorCommandBinding {
 }
 
 export interface CreatorDraft {
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   kind: CreatorKind;
   entityId: string;
   name: import('@keeco/contracts').AssetText;

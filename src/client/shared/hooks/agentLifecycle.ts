@@ -1,4 +1,3 @@
-import { useAssetDisplay } from '../assetLocalization';
 import {
   useMutation,
   useQuery,
@@ -6,33 +5,28 @@ import {
   type UseMutationOptions,
   type UseQueryOptions
 } from '@tanstack/react-query';
+import type { AgentSpec, WorkflowSpec } from '../agentLifecycle';
 import {
   agentLifecycleApi,
   type Agent,
-  type AgentConstructionSource,
-  type AgentDraft,
   type AgentAdmissionResult,
   type AgentAdmissionStatus,
+  type AgentConstructionSource,
+  type AgentDraft,
+  type AgentPluginView,
   type AgentRelease,
   type AgentRevisionSummary,
-  type AgentPluginView,
+  type CandidateConfigurationResolution,
   type ConstructionRun,
   type CreateAgentReleaseRequest,
   type DraftEditorDocument,
   type EditorDocument,
-  type StartAgentConstructionRequest,
-  type ValidationEvidence,
   type InstallationConfiguration,
-  type CandidateConfigurationResolution,
-  type OCIStudioSnapshot,
-  type UpdateInstallationConfigurationRequest
+  type StartAgentConstructionRequest,
+  type UpdateInstallationConfigurationRequest,
+  type ValidationEvidence
 } from '../api/agentLifecycle';
-import type {
-  SandboxPackageManifest,
-  SandboxRuntimePackageDraft,
-  SandboxRuntimePackageDraftValidation,
-  SandboxRuntimePackageImageInspection
-} from '../api/types';
+import type { ApiError } from '../api/errors';
 import {
   workflowApi,
   type CompileWorkflowDebugRuntimeRevisionRequest,
@@ -42,15 +36,14 @@ import {
   type Workflow,
   type WorkflowApprover,
   type WorkflowAuthoringSnapshot,
+  type WorkflowAuthorizationMode,
+  type WorkflowAuthorizationModeStatus,
   type WorkflowDebugExecutionAdmission,
   type WorkflowDebugRuntimeRevision,
   type WorkflowDraft,
-  type WorkflowEditorDocument,
-  type WorkflowAuthorizationMode,
-  type WorkflowAuthorizationModeStatus
+  type WorkflowEditorDocument
 } from '../api/workflow';
-import type { ApiError } from '../api/errors';
-import type { AgentSpec, WorkflowSpec } from '../agentLifecycle';
+import { useAssetDisplay } from '../assetLocalization';
 import { queryKeys } from './queryKeys';
 
 type QueryOptions<T> = Omit<UseQueryOptions<T, ApiError>, 'queryKey' | 'queryFn'>;
@@ -485,22 +478,13 @@ export function useAgentConstructionRun(
 
 export function useAgentConstructionRuns(
   agentId?: string,
-  sourceKind: AgentConstructionSource['kind'] = 'oci',
+  sourceKind: AgentConstructionSource['kind'] = 'git',
   options?: QueryOptions<ConstructionRun[]>
 ) {
   return useQuery<ConstructionRun[], ApiError>({
     ...options,
     queryKey: queryKeys.agentLifecycle.constructions(agentId ?? 'none', sourceKind),
     queryFn: () => agentLifecycleApi.listConstructions(requireID(agentId), sourceKind),
-    enabled: Boolean(agentId) && (options?.enabled ?? true)
-  });
-}
-
-export function useOCIStudioSnapshot(agentId?: string, options?: QueryOptions<OCIStudioSnapshot>) {
-  return useQuery<OCIStudioSnapshot, ApiError>({
-    ...options,
-    queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(agentId ?? 'none'),
-    queryFn: () => agentLifecycleApi.getOCIStudioSnapshot(requireID(agentId)),
     enabled: Boolean(agentId) && (options?.enabled ?? true)
   });
 }
@@ -546,9 +530,6 @@ export function useResolveCandidateConfiguration(
         ),
         configuration
       );
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(configuration.agentId)
-      });
       await options?.onSuccess?.(configuration, variables, context, mutationContext);
     }
   });
@@ -640,23 +621,8 @@ export function useUpdateAgentDraft(
       await queryClient.invalidateQueries({
         queryKey: queryKeys.agentLifecycle.agent(draft.agentId)
       });
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(draft.agentId)
-      });
       await options?.onSuccess?.(draft, variables, context, mutationContext);
     }
-  });
-}
-
-export function useAgentRuntimePackageDraft(
-  agentId?: string,
-  options?: QueryOptions<SandboxRuntimePackageDraft>
-) {
-  return useQuery<SandboxRuntimePackageDraft, ApiError>({
-    ...options,
-    queryKey: queryKeys.agentLifecycle.runtimePackageDraft(agentId ?? 'none'),
-    queryFn: () => agentLifecycleApi.getRuntimePackageDraft(requireID(agentId)),
-    enabled: Boolean(agentId) && (options?.enabled ?? true)
   });
 }
 
@@ -706,68 +672,6 @@ export function useUpdateInstallationConfiguration(
   });
 }
 
-export function useUpdateAgentRuntimePackageDraft(
-  options?: UseMutationOptions<
-    SandboxRuntimePackageDraft,
-    ApiError,
-    { agentId: string; expectedVersion: number; manifest: SandboxPackageManifest }
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation<
-    SandboxRuntimePackageDraft,
-    ApiError,
-    { agentId: string; expectedVersion: number; manifest: SandboxPackageManifest }
-  >({
-    ...options,
-    mutationFn: ({ agentId, expectedVersion, manifest }) =>
-      agentLifecycleApi.updateRuntimePackageDraft(agentId, { expectedVersion, manifest }),
-    onSuccess: async (draft, variables, context, mutationContext) => {
-      queryClient.setQueryData(queryKeys.agentLifecycle.runtimePackageDraft(draft.agentId), draft);
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(draft.agentId)
-      });
-      await options?.onSuccess?.(draft, variables, context, mutationContext);
-    }
-  });
-}
-
-export function useValidateAgentRuntimePackageDraft(
-  options?: UseMutationOptions<
-    SandboxRuntimePackageDraftValidation,
-    ApiError,
-    { agentId: string; manifest: SandboxPackageManifest }
-  >
-) {
-  return useMutation<
-    SandboxRuntimePackageDraftValidation,
-    ApiError,
-    { agentId: string; manifest: SandboxPackageManifest }
-  >({
-    ...options,
-    mutationFn: ({ agentId, manifest }) =>
-      agentLifecycleApi.validateRuntimePackageDraft(agentId, manifest)
-  });
-}
-
-export function useInspectAgentRuntimePackageImage(
-  options?: UseMutationOptions<
-    SandboxRuntimePackageImageInspection,
-    ApiError,
-    { agentId: string; imageReference: string }
-  >
-) {
-  return useMutation<
-    SandboxRuntimePackageImageInspection,
-    ApiError,
-    { agentId: string; imageReference: string }
-  >({
-    ...options,
-    mutationFn: ({ agentId, imageReference }) =>
-      agentLifecycleApi.inspectRuntimePackageImage(agentId, imageReference)
-  });
-}
-
 export function useUpdateAgentEditorDocument(
   options?: UseMutationOptions<
     DraftEditorDocument,
@@ -814,10 +718,10 @@ export function useStartAgentConstruction(
     onSuccess: async (run, variables, context, mutationContext) => {
       queryClient.setQueryData(queryKeys.agentLifecycle.construction(run.agentId, run.id), run);
       await queryClient.invalidateQueries({
-        queryKey: queryKeys.agentLifecycle.constructions(run.agentId, run.sourceKind ?? 'oci')
-      });
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(run.agentId)
+        queryKey: queryKeys.agentLifecycle.constructions(
+          run.agentId,
+          run.sourceKind ?? variables.body.source.kind
+        )
       });
       await options?.onSuccess?.(run, variables, context, mutationContext);
     }
@@ -844,9 +748,6 @@ export function useStartAgentValidation(
       await queryClient.invalidateQueries({
         queryKey: queryKeys.agentLifecycle.admission(variables.agentId, variables.candidateId)
       });
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(variables.agentId)
-      });
       await options?.onSuccess?.(evidence, variables, context, mutationContext);
     }
   });
@@ -871,9 +772,6 @@ export function useRequestAgentAdmission(
         }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.agentLifecycle.revisions(variables.agentId)
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(variables.agentId)
         })
       ]);
       await options?.onSuccess?.(result, variables, context, mutationContext);
@@ -896,9 +794,6 @@ export function useCreateAgentRelease(
       await queryClient.invalidateQueries({ queryKey: queryKeys.agentLifecycle.agents });
       await queryClient.invalidateQueries({
         queryKey: queryKeys.agentLifecycle.releases(release.agentId)
-      });
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.agentLifecycle.ociStudioSnapshot(release.agentId)
       });
       await options?.onSuccess?.(release, variables, context, mutationContext);
     }

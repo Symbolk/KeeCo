@@ -6,7 +6,7 @@ import {
   volatileEntries,
   type Volatile
 } from '@keeco/cosmokit';
-import { Loader } from '../index.js';
+import { Loader } from '../core.js';
 import { EntryGroup } from './group.js';
 import { EntryTree } from './tree.js';
 import { evaluate, isJsExpr } from './utils.js';

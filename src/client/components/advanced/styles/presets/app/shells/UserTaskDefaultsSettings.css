@@ -16,5 +16,5 @@
 }
 
 .settings-mode-option:has(input:checked) > svg {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }

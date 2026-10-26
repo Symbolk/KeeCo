@@ -10,6 +10,10 @@ import {
   saveSessionAttachmentRefs,
   loadSessionAttachmentRefs
 } from './sessionDraft';
+const viewport = vi.hoisted(() => ({ compact: false }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => viewport.compact
+}));
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   sessions: vi.fn(),
@@ -52,6 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  viewport.compact = false;
   localStorage.clear();
   vi.resetAllMocks();
 });
@@ -282,4 +287,20 @@ it('opens a project context menu and pinned shortcut menu without navigating', a
   fireEvent.keyDown(pinned.getByRole('link', { name: '项目a' }), { key: 'F10', shiftKey: true });
   fireEvent.click(await screen.findByRole('menuitem', { name: '取消置顶' }));
   expect(screen.queryByRole('region', { name: '置顶项目' })).toBeNull();
+});
+
+it('opens mobile projects in place and keeps the authoritative new-session destination', async () => {
+  viewport.compact = true;
+  nav();
+  const project = await screen.findByRole('link', { name: '项目a' });
+  expect(project.getAttribute('aria-expanded')).toBe('false');
+  expect(api.sessions).not.toHaveBeenCalled();
+  fireEvent.click(project);
+  await waitFor(() => expect(api.sessions).toHaveBeenCalledWith('a'));
+  expect(project.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('link', { name: '在 项目a 中新建会话' }).getAttribute('href')).toBe(
+    '/session?project=a&compose=1'
+  );
+  fireEvent.click(project);
+  expect(project.getAttribute('aria-expanded')).toBe('false');
 });

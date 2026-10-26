@@ -1,6 +1,9 @@
-import { compatibleTextSchema } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
-import { assetLocalizationShape, assetLocalization } from '@keeco/contracts';
+import {
+  assetLocalizationShape,
+  assetLocalization,
+  mergeAssetLocalization
+} from '@keeco/contracts';
 import { authoringExecutionSchema } from '@keeco/contracts';
 
 import { newEntityId } from '@keeco/ids';
@@ -35,8 +38,8 @@ const contentSchema = z.strictObject({
     })
     .optional(),
   ...assetLocalizationShape,
-  name: compatibleTextSchema(200),
-  description: compatibleTextSchema(2000),
+  name: z.string().max(200),
+  description: z.string().max(2000),
   instruction: z.string().trim().min(1).max(60000),
   references: creatorReferenceMaterials.optional()
 });
@@ -56,11 +59,11 @@ function draftDigest(skill: SkillRecord, draft: SkillDraftRecord, execution?: un
     name:
       assetLocalization(skill).name ??
       assetLocalization({ name: localizedAsset(skill, 'zh-CN').name }).name ??
-      {},
+      '',
     description:
       assetLocalization(skill).description ??
       assetLocalization({ description: localizedAsset(skill, 'zh-CN').description }).description ??
-      {},
+      '',
     contentDigest: draft.contentDigest
   });
 }
@@ -162,12 +165,14 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
     },
     async validateRetainedDraft({ actor, candidate, content, dependencies }) {
       const parsed = contentSchema.parse(content);
+      const retained = assetLocalization({
+        name: candidate.draft.name,
+        description: candidate.draft.summary,
+        i18n: candidate.draft.i18n
+      });
       if (
         dependencies.length ||
-        creatorDigest(assetLocalization(parsed)) !==
-          creatorDigest(
-            assetLocalization({ name: candidate.draft.name, description: candidate.draft.summary })
-          ) ||
+        creatorDigest(mergeAssetLocalization(retained, parsed)) !== creatorDigest(retained) ||
         creatorDigest(parsed.authoringExecution ?? null) !==
           creatorDigest(candidate.snapshot['authoringExecution'] ?? null) ||
         instruction(parsed) !== candidate.snapshot['instruction']
@@ -223,6 +228,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
           ? { authoring: { authoringExecution: content.authoringExecution } }
           : {}),
         entityId: skill.id,
+        i18n: skill.i18n,
         name: skill.name,
         summary: skill.description,
         digest,
@@ -257,11 +263,11 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
             name:
               assetLocalization(content).name ??
               assetLocalization({ name: content.name }).name ??
-              {},
+              '',
             description:
               assetLocalization(content).description ??
               assetLocalization({ description: content.description }).description ??
-              {}
+              ''
           });
         } catch (error) {
           if (
@@ -305,17 +311,20 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
         sourceDigest,
         expectedContentDigest: old?.contentDigest ?? null
       });
-      if (skill.name !== content.name || skill.description !== content.description)
+      if (
+        creatorDigest(assetLocalization(skill)) !==
+        creatorDigest(mergeAssetLocalization(skill, content))
+      )
         skill = await options.skills.updateProfile({
           tenantId: input.actor.tenantId,
           skillId: skill.id,
           ...assetLocalization(content),
           name:
-            assetLocalization(content).name ?? assetLocalization({ name: content.name }).name ?? {},
+            assetLocalization(content).name ?? assetLocalization({ name: content.name }).name ?? '',
           description:
             assetLocalization(content).description ??
             assetLocalization({ description: content.description }).description ??
-            {}
+            ''
         });
       const digest = draftDigest(skill, draft, content.authoringExecution);
       return {
@@ -324,6 +333,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
           ? { authoring: { authoringExecution: content.authoringExecution } }
           : {}),
         entityId: skill.id,
+        i18n: skill.i18n,
         name: skill.name,
         summary: skill.description,
         digest,

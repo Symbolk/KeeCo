@@ -15,6 +15,8 @@ import {
   type AutomationExecutionPort
 } from '@keeco/automation';
 import { purgePersonalBusinessData } from '../packages/identity/src/personal-space-purge.js';
+import { modelRoutingStore } from '../apps/api/src/model-routing.js';
+import { newEntityId } from '@keeco/ids';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('automation durable owner-scoped work', () => {
@@ -91,6 +93,49 @@ describePg('automation durable owner-scoped work', () => {
     await expect(store.write(actor, { ...command, agentId: '' })).rejects.toMatchObject({
       code: 'automation_agent_required'
     });
+  });
+  it('atomically retains change observations and keeps routing preferences owner scoped', async () => {
+    const task = await store.write(actor, {
+      ...command,
+      schedule: {
+        kind: 'change',
+        source: 'memory.document@1',
+        resource: 'owner-memory',
+        initialCursor: '1'
+      }
+    });
+    expect(task.enabled).toBe(true);
+    expect(await store.materializeDue()).toBe(0);
+    expect(await store.observeChange(task, '1')).toBe(false);
+    const outcomes = await Promise.all([
+      store.observeChange(task, '2'),
+      new PgAutomationStore(pool, () => now).observeChange(task, '2')
+    ]);
+    expect(outcomes.filter(Boolean)).toHaveLength(1);
+    const paused = await store.setEnabled(actor, task.id, false);
+    expect(await store.observeChange(paused, '3')).toBe(false);
+    const resumed = await store.setEnabled(actor, task.id, true);
+    now = new Date(now.getTime() + 1);
+    expect(await store.observeChange(resumed, '3')).toBe(true);
+    expect(await store.listRuns(actor, task.id)).toHaveLength(2);
+    const routing = await modelRoutingStore({ pool });
+    const accountId = newEntityId();
+    await routing.save(accountId, {
+      mode: 'observe',
+      candidates: ['model'],
+      revision: 0,
+      minimumSavingsRatio: 0.1
+    });
+    expect((await routing.read(accountId)).mode).toBe('observe');
+    expect((await routing.read(newEntityId())).mode).toBe('off');
+    await expect(
+      routing.save(accountId, {
+        mode: 'auto',
+        candidates: ['model'],
+        revision: 0,
+        minimumSavingsRatio: 0.1
+      })
+    ).rejects.toThrow('conflict');
   });
 
   it('materializes each instant atomically across schedulers and preserves immutable input', async () => {

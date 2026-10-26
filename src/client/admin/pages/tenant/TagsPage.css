@@ -22,8 +22,8 @@
 }
 
 .tag-editor-composer:focus-within {
-  border-color: var(--admin-ui-blue, #7c3aed);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--admin-ui-blue, #7c3aed) 12%, transparent);
+  border-color: var(--admin-ui-blue, #3264d6);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--admin-ui-blue, #3264d6) 12%, transparent);
 }
 
 .tag-editor-composer-preview {

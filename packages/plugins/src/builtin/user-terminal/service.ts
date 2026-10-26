@@ -218,29 +218,31 @@ export class UserTerminalService {
     )
       throw new UserTerminalError('terminal_limit', '终端数量已达上限。', 429);
     const shellName = basename(input.shell);
+    // Explicit OS process inputs only; application secrets never reach the PTY.
+    const inherited = {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      USER: process.env.USER,
+      LOGNAME: process.env.LOGNAME,
+      SHELL: process.env.SHELL,
+      LANG: process.env.LANG,
+      LC_ALL: process.env.LC_ALL,
+      LC_CTYPE: process.env.LC_CTYPE,
+      TMPDIR: process.env.TMPDIR,
+      TEMP: process.env.TEMP,
+      TMP: process.env.TMP,
+      SystemRoot: process.env.SystemRoot,
+      WINDIR: process.env.WINDIR,
+      USERPROFILE: process.env.USERPROFILE,
+      APPDATA: process.env.APPDATA,
+      LOCALAPPDATA: process.env.LOCALAPPDATA,
+      COMSPEC: process.env.COMSPEC,
+      PATHEXT: process.env.PATHEXT
+    };
     const env: Record<string, string> = {};
-    // Explicit environment allowlist: backend tokens, master keys, NODE_OPTIONS and API keys never pass through.
-    for (const key of [
-      'PATH',
-      'HOME',
-      'USER',
-      'LOGNAME',
-      'SHELL',
-      'LANG',
-      'LC_ALL',
-      'LC_CTYPE',
-      'TMPDIR',
-      'TEMP',
-      'TMP',
-      'SystemRoot',
-      'WINDIR',
-      'USERPROFILE',
-      'APPDATA',
-      'LOCALAPPDATA',
-      'COMSPEC',
-      'PATHEXT'
-    ])
-      if (process.env[key]) env[key] = process.env[key]!;
+    for (const [key, value] of Object.entries(inherited)) {
+      if (value) env[key] = value;
+    }
     env.TERM = 'xterm-256color';
     if (this.options.homeDirectory) env.HOME = this.options.homeDirectory;
     const pty = spawn(

@@ -10,6 +10,7 @@ import {
 import { menuApplications } from '../../shared/menu/registry';
 import type { ApplicationScope, MenuIconDescriptor } from '../../shared/menu/types';
 import './ApplicationIcon.css';
+import { isSettingsManagedPath } from '../settings/settingsNavigation';
 
 export interface DesktopApplication {
   id: string;
@@ -88,6 +89,10 @@ export function applicationForLocation(
           '?'
         )[0]
       : location.pathname;
+  // All settings categories share one retained surface and navigation frame.
+  if (isSettingsManagedPath(pathname)) {
+    return desktopApplications.find((item) => item.id === 'settings')!;
+  }
   const managed = resolveManagementRoute(pathname);
   if (managed) {
     const application = managementDesktopApplications.find(

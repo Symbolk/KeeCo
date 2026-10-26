@@ -156,6 +156,15 @@ it('imports structured history once into shared items and keeps the source fence
       (await db.query('SELECT entity_id FROM native_agent_catalog_links WHERE kind=?', ['session']))
         .rows[0]?.entity_id
     );
+    expect(await links.linkObservedSession(actor, 'codex', { externalRef: 'native-thread', title: '更新标题', projectPath: null })).toBe(sessionId);
+    const [opened, retried] = await Promise.all([
+      links.linkObservedSession(actor, 'codex', { externalRef: 'live-new', title: '原应用任务', projectPath: null }),
+      links.linkObservedSession(actor, 'codex', { externalRef: 'live-new', title: '原应用任务', projectPath: null })
+    ]);
+    expect(opened).toBe(retried);
+    expect(opened).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    expect((await links.sources(actor, 'session', [opened]))[opened]?.sessionRef).toBe('live-new');
+    expect(await links.sources({ ...actor, userId: newEntityId() }, 'session', [opened])).toEqual({});
     expect((await links.history(actor, sessionId))?.projected).toBe(true);
     const projection = new SessionItemProjection({ store: sessions });
     await projection.advance(actor, sessionId);

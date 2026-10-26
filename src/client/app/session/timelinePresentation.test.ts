@@ -60,7 +60,7 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
 };
 
 describe('turn grouping', () => {
-  it('keeps each recorded decision in its own run process and preserves the final answer', () => {
+  it('keeps each recorded human decision after its own final answer', () => {
     const decision = (runId: string) =>
       item(`decision:${runId}`, 'notice', {
         runId,
@@ -90,10 +90,27 @@ describe('turn grouping', () => {
     expect(entries).toHaveLength(2);
     for (const [index, turn] of entries.entries()) {
       expect(turn.answer?.kind === 'item' && turn.answer.item.itemId).toBe(`a${index + 1}`);
-      expect(ids(turn.process?.entries ?? turn.inline)).toContain(`decision:r${index + 1}`);
-      expect(ids(turn.process?.entries ?? turn.inline)).not.toContain(`decision:r${2 - index}`);
+      expect(ids(turn.surfaces)).toContain(`decision:r${index + 1}`);
+      expect(ids(turn.surfaces)).not.toContain(`decision:r${2 - index}`);
+      expect(ids(turn.process?.entries ?? turn.inline)).not.toContain(`decision:r${index + 1}`);
     }
   });
+  it.each(['pending', 'answered', 'applied', 'canceled'])(
+    'keeps a human completion event in the same position when %s',
+    (status) => {
+      const decision = item('decision:r1', 'notice', {
+        runId: 'r1',
+        decision: {
+          id: 'd1', point: 'agent.turn.complete', providerKind: 'human',
+          choice: status === 'pending' ? null : 'complete', status
+        }
+      });
+      const turn = onlyTurn(presentationEntries(state([message('answer'), decision])));
+      expect(turn.answer?.kind === 'item' && turn.answer.item.itemId).toBe('answer');
+      expect(ids(turn.surfaces)).toEqual(['decision:r1']);
+      expect(ids(turn.process?.entries ?? turn.inline)).not.toContain('decision:r1');
+    }
+  );
   it('attributes replies and live processing to their own bound agent, never a different turn or @ text', () => {
     const reply = message('reply', 'report-run');
     const activity = item('fetch', 'call', {
@@ -676,6 +693,14 @@ describe('turn grouping', () => {
       kind: 'approval',
       item: { itemId: 'asking' }
     });
+  });
+  it('reports a pending human decision instead of thinking after tool execution has finished', () => {
+    const decision = item('decision:r1', 'notice', {
+      runId: 'r1', lastEventType: 'decision.requested',
+      decision: { id: 'd1', providerKind: 'human', status: 'pending' }
+    });
+    const turn = onlyTurn(presentationEntries(state([call('read'), decision])));
+    expect(turn.live).toMatchObject({kind: 'decision', item: {itemId: 'decision:r1'}});
   });
   it('keeps a call still being written as a step, never as the answer', () => {
     const input = state([

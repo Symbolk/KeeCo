@@ -13,7 +13,7 @@ import {
 } from '@keeco/components/basic';
 import type { ColumnsType } from '@keeco/components/basic/types';
 import { Copy, KeyRound, Plus } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   type CreateGatewayAPIKeyRequest,
   type GatewayAPIKeyPurpose,
@@ -27,6 +27,7 @@ import {
 } from '@keeco/shared/hooks';
 import { DataTable } from '@keeco/components/advanced';
 import { maskSensitiveKey } from '../components/sensitiveKey';
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 
 interface CreatedGatewayKeySecret {
   id: string;
@@ -41,19 +42,16 @@ interface CreateKeyFormValues {
 const PURPOSE_OPTIONS: Array<{
   value: GatewayAPIKeyPurpose;
   label: string;
-  description: string;
 }> = [
   {
     value: 'coding_agent',
     get label() {
       return interfaceCopy('接入 Coding 工具');
-    },
-    description: '用于 Codex、Claude Code、OpenCode 等 Coding Agent 接入。'
+    }
   },
   {
     value: 'general',
-    label: 'API',
-    description: '用于业务服务、脚本、自动化或第三方系统直接调用网关。'
+    label: 'API'
   }
 ];
 
@@ -62,14 +60,17 @@ function purposeLabel(purpose: GatewayAPIKeyPurpose): string {
 }
 
 export default function ProfileAPIKeysSection() {
+  const settings = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
-  const apiKeysQuery = useGatewayAPIKeys();
+  const apiKeysQuery = useGatewayAPIKeys(undefined, { retry: false });
   const createAPIKey = useCreateGatewayAPIKey();
   const deleteAPIKey = useDeleteGatewayAPIKey();
   const [replacing, setReplacing] = useState<GatewayAPIKeyView>();
   const [createOpen, setCreateOpen] = useState(false);
+  const creating = useRef(false);
+  const [createError, setCreateError] = useState('');
   const [createdSecret, setCreatedSecret] = useState<CreatedGatewayKeySecret | null>(null);
   const [createForm] = Form.useForm<CreateKeyFormValues>();
 
@@ -79,6 +80,9 @@ export default function ProfileAPIKeysSection() {
   );
 
   async function handleCreate(values: CreateKeyFormValues) {
+    if (creating.current) return;
+    creating.current = true;
+    setCreateError('');
     const body: CreateGatewayAPIKeyRequest = {
       name: values.name.trim(),
       purpose: values.purpose
@@ -89,7 +93,9 @@ export default function ProfileAPIKeysSection() {
       createForm.resetFields();
       setCreateOpen(false);
     } catch (err) {
-      void message.error((err as Error).message || 'API Key 创建失败');
+      setCreateError((err as Error).message || 'API Key 创建失败');
+    } finally {
+      creating.current = false;
     }
   }
 
@@ -106,6 +112,7 @@ export default function ProfileAPIKeysSection() {
     const token = key.token?.trim();
     if (!token) {
       setReplacing(key);
+      setCreateError('');
       createForm.setFieldsValue({ name: `${key.name}（新密钥）`, purpose: key.purpose });
       setCreateOpen(true);
       return;
@@ -185,9 +192,11 @@ export default function ProfileAPIKeysSection() {
   return (
     <section className="profile-single-page profile-api-keys-page" aria-label="API Keys">
       <div className="profile-section-intro">
-        <div>
-          <h1>API Keys</h1>
-        </div>
+        {!settings && (
+          <div>
+            <h1>API Keys</h1>
+          </div>
+        )}
         <div className="profile-section-intro-aside">
           <Button
             type="primary"
@@ -195,6 +204,7 @@ export default function ProfileAPIKeysSection() {
             loading={createAPIKey.isPending}
             onClick={() => {
               createForm.resetFields();
+              setCreateError('');
               setReplacing(undefined);
               setCreateOpen(true);
             }}
@@ -212,15 +222,28 @@ export default function ProfileAPIKeysSection() {
           </span>
         </div>
 
-        <DataTable<GatewayAPIKeyView>
-          rowKey="id"
-          columns={columns}
-          dataSource={apiKeys}
-          loading={apiKeysQuery.isLoading || deleteAPIKey.isPending}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: '暂无 API Key，点击右上角新建' }}
-        />
+        {apiKeysQuery.error ? (
+          <Alert
+            type="error"
+            title={interfaceCopy('API Key 加载失败')}
+            action={
+              <Button loading={apiKeysQuery.isFetching} onClick={() => void apiKeysQuery.refetch()}>
+                {interfaceCopy('重试')}
+              </Button>
+            }
+          />
+        ) : null}
+        {(!apiKeysQuery.error || apiKeys.length > 0) && (
+          <DataTable<GatewayAPIKeyView>
+            rowKey="id"
+            columns={columns}
+            dataSource={apiKeys}
+            loading={apiKeysQuery.isLoading || apiKeysQuery.isFetching || deleteAPIKey.isPending}
+            pagination={false}
+            scroll={{ x: 'max-content' }}
+            locale={{ emptyText: '暂无 API Key' }}
+          />
+        )}
       </div>
 
       {createdSecret ? (
@@ -232,13 +255,13 @@ export default function ProfileAPIKeysSection() {
           title={interfaceCopy('API Key 已创建')}
           description={
             <div className="profile-api-key-created-body">
-              <p>
-                {replacing
-                  ? interfaceCopy('新密钥已创建。更新客户端后，可在列表中停用原密钥「{{v0}}」。', {
-                      v0: replacing.name
-                    })
-                  : interfaceCopy('API Key 已创建，可在列表中再次复制。')}
-              </p>
+              {replacing ? (
+                <p>
+                  {interfaceCopy('新密钥已创建。更新客户端后，可在列表中停用原密钥「{{v0}}」。', {
+                    v0: replacing.name
+                  })}
+                </p>
+              ) : null}
               <Input.TextArea
                 readOnly
                 value={createdSecret.token}
@@ -258,6 +281,7 @@ export default function ProfileAPIKeysSection() {
       ) : null}
 
       <Modal
+        overlaySize="standard"
         title={replacing ? interfaceCopy('创建替代密钥') : interfaceCopy('新建 API Key')}
         open={createOpen}
         okText={interfaceCopy('创建')}
@@ -265,17 +289,19 @@ export default function ProfileAPIKeysSection() {
         confirmLoading={createAPIKey.isPending}
         destroyOnHidden
         onCancel={() => {
-          if (createAPIKey.isPending) return;
+          if (creating.current || createAPIKey.isPending) return;
           createForm.resetFields();
           setCreateOpen(false);
         }}
         onOk={() => void createForm.submit()}
       >
+        {createError ? <Alert type="error" title={createError} /> : null}
         <Form<CreateKeyFormValues>
           form={createForm}
           layout="vertical"
           initialValues={{ purpose: undefined }}
           onFinish={handleCreate}
+          disabled={createAPIKey.isPending}
         >
           <Form.Item
             name="name"
@@ -297,7 +323,6 @@ export default function ProfileAPIKeysSection() {
                 <Radio key={option.value} value={option.value}>
                   <span className="profile-api-key-purpose-option">
                     <strong>{option.label}</strong>
-                    <small>{option.description}</small>
                   </span>
                 </Radio>
               ))}

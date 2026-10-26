@@ -227,14 +227,14 @@
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--analysis-heat-color, #7c3aed) 10%, transparent);
+  background: color-mix(in srgb, var(--analysis-heat-color, #3264d6) 10%, transparent);
 }
 
 .analysis-ranking-heat-fill {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--analysis-heat-color, #7c3aed);
+  background: var(--analysis-heat-color, #3264d6);
   opacity: 0.35;
 }
 

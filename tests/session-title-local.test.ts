@@ -134,7 +134,7 @@ async function fixture(reply: () => Promise<string>) {
     upstreamModelId: 'isolated-title-model',
     upstreamModelName: null,
     baseModelName: null,
-    name: { zh: 'Title protocol stand-in' },
+    name: 'Title protocol stand-in',
     modelVendor: null,
     modelTypes: ['chat'],
     modelFeatures: [],

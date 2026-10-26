@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionCreationView, SessionCreatorCommand } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
+import { useSessionEventRefresh } from './useSessionEventRefresh';
 
 export function useSessionCreators(input: {
   identity: string | null;
@@ -34,7 +35,11 @@ export function useSessionCreators(input: {
       input.enabled &&
       Boolean(commands.data?.commands.length),
     retry: false,
-    refetchInterval: (query) => (query.state.error ? false : 5000)
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => query.state.error ? false :
+      query.state.data?.creations.some((job) =>
+        ['drafting', 'testing', 'publishing', 'cancelling'].includes(job.state)
+      ) ? 5000 : 30_000
   });
   const { refetch } = jobs;
   useEffect(() => {
@@ -42,10 +47,7 @@ export function useSessionCreators(input: {
     setBusyId(undefined);
     setCancelBusyId(undefined);
   }, [scope]);
-  useEffect(() => {
-    if (input.enabled && input.identity && input.sessionId && commands.data?.commands.length)
-      void refetch();
-  }, [input.eventHead, input.enabled, input.identity, input.sessionId, commands.data, refetch]);
+  useSessionEventRefresh(Boolean(input.enabled && input.identity && input.sessionId && commands.data?.commands.length), scope, input.eventHead, () => refetch({ cancelRefetch: false }));
   const decide = useCallback(
     async (
       creation: SessionCreationView,

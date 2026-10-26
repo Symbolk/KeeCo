@@ -14,12 +14,12 @@
   width: 8px;
   height: 8px;
   transform: translate(-50%, -50%);
-  border: 1px solid var(--ant-color-primary, #7c3aed);
+  border: 1px solid var(--ant-color-primary, #3264d6);
   background: var(--ant-color-bg-container, #fff);
   border-radius: 1px;
 }
 .keeco-resize-handle:focus-visible::after {
-  outline: 2px solid var(--ant-color-primary, #7c3aed);
+  outline: 2px solid var(--ant-color-primary, #3264d6);
   outline-offset: 2px;
 }
 .keeco-resize-handle-nw,

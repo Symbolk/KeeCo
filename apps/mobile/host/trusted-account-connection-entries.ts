@@ -45,7 +45,6 @@ import {
   SqliteDeviceTrustStore,
   DeviceTrustError,
   type IdentityCryptoPort,
-  type OutboundCredentialPort,
   type OutboundCredentialSealer
 } from '@keeco/identity/portable';
 import { ZodError } from 'zod';

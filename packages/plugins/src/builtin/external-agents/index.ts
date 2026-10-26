@@ -1,3 +1,4 @@
+export * from './native-running.js';
 import { isNativeAcpProvider, nativeAcpDefinitions } from './native-acp-config.js';
 export * from './native-acp-config.js';
 export * from './native-acp.js';

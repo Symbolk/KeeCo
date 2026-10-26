@@ -1,4 +1,6 @@
-import { isDeepStrictEqual } from 'node:util';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
+const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import {
   validNativeModelEntry,
   nativeModelBoundary,
@@ -179,7 +181,7 @@ export function contextOverflowRecovery(options: {
       if (!options.held()) throw new Error('native_context_recovery_holder_lost');
     };
     await validate();
-    const before = Buffer.byteLength(JSON.stringify(options.session.deriveMessages()));
+    const before = utf8ByteLength(JSON.stringify(options.session.deriveMessages()));
     const generation = options.session.surface.replaceGeneration;
     const reduced = await options.compact({
       runId: options.runId,
@@ -192,7 +194,7 @@ export function contextOverflowRecovery(options: {
     await validate();
     if (
       options.session.surface.replaceGeneration <= generation ||
-      Buffer.byteLength(JSON.stringify(options.session.deriveMessages())) >= before
+      utf8ByteLength(JSON.stringify(options.session.deriveMessages())) >= before
     )
       throw new Error('native_context_recovery_not_reduced');
     await options.flush();

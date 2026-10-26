@@ -1588,7 +1588,7 @@ function insightChartPalette() {
     styles.getPropertyValue(adminName).trim() ||
     fallback;
 
-  const blue = token('--app-primary', '--admin-color-primary', '#7c3aed');
+  const blue = token('--app-primary', '--admin-color-primary', '#3264d6');
   const teal = token('--app-runtime', '--admin-color-runtime', '#13c2c2');
 
   return {

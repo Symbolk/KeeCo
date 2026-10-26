@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AgentImportStudioPage from './AgentImportStudioPage';
 
-vi.mock('./OciStudioPage', () => ({ default: () => null }));
 afterEach(cleanup);
 
 function Destination() {

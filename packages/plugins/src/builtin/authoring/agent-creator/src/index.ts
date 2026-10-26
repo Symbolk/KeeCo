@@ -66,11 +66,11 @@ export function agentCreatorContribution(): CreatorContribution {
               ...(data.authoringExecution ? { authoringExecution: data.authoringExecution } : {}),
               ...assetLocalization(data),
               name:
-                assetLocalization(data).name ?? assetLocalization({ name: data.name }).name ?? {},
+                assetLocalization(data).name ?? assetLocalization({ name: data.name }).name ?? '',
               description:
                 assetLocalization(data).description ??
                 assetLocalization({ description: data.description }).description ??
-                {},
+                '',
               instruction: data.instruction,
               modelId: data.modelId,
               existingSkillIds: data.existingSkillIds,

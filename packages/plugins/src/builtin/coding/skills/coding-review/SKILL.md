@@ -1,8 +1,11 @@
 ---
 name: coding-review
-description: 对指定代码变更进行只读审查，检查调用链和测试，报告可复现且可定位的缺陷。
+description: 只读审查指定变更，沿调用链和测试验证可定位的缺陷。
 metadata:
-  version: '1.0.1'
+  version: 1.0.1
+  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"代码审查","description":"只读审查指定变更，沿调用链和测试验证可定位的缺陷。","tags.0":"开发"},"en":{"name":"Code
+    review","description":"Review changes without editing, tracing calls and
+    tests to verify actionable defects.","tags.0":"Development"}}}'
 ---
 # 代码审查
 

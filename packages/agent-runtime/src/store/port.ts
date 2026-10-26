@@ -86,6 +86,8 @@ export class SessionRunAdmissionError extends Error {
 }
 
 export interface SubmitRunInput extends RunScope {
+  /** Verified target-owned attachment parts; trusted admission only, never RunSubmit wire. */
+  readonly materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
   /** Host-owned bounded authoring tool session; no autonomous model loop. */
   toolSession?: { ownerSessionId: string };
   sessionAdmission?: SessionRunAdmission;
@@ -262,6 +264,9 @@ export interface EventsPage {
 }
 
 export interface RunStore {
+  /** Seal a terminal predecessor once, to one target/order, under its original Run lock. */
+  sealRemoteContinuation?(input: import('../remote-continuation.js').SealRemoteRunContinuationInput): Promise<import('../remote-continuation.js').RemoteRunContinuation>;
+
   changeApprovalMode?(
     input: import('../domain/approval.js').ApprovalModeChange
   ): Promise<import('../domain/approval.js').ApprovalModeChangeResult>;

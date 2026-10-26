@@ -109,7 +109,7 @@ class DashScopeClient implements AsrStreamClient {
   }
 
   /** Legacy SendAudio: binary PCM frames. */
-  async sendAudio(pcm: Buffer): Promise<void> {
+  async sendAudio(pcm: Uint8Array): Promise<void> {
     await this.write(pcm);
   }
 
@@ -132,7 +132,7 @@ class DashScopeClient implements AsrStreamClient {
     this.terminate();
   }
 
-  private write(payload: string | Buffer): Promise<void> {
+  private write(payload: string | Uint8Array): Promise<void> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => reject(new Error('asr outbound: write timed out')),

@@ -57,6 +57,7 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
       await SqliteCapabilityPermissionStorage.open(db, host.runs!.store)
     );
     const memory = await openLocalMemory({
+      context: host.runtime.context,
       app,
       db,
       sessions,

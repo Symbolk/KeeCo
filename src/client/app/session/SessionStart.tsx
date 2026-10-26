@@ -1,5 +1,6 @@
+import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { localizedText, type ConversationSpec } from '@keeco/contracts';
+import { type ConversationSpec } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@keeco/components/basic';
 import { Link } from 'react-router-dom';
@@ -24,19 +25,25 @@ export default function SessionStart({
   const { i18n } = useTranslation();
   const questions =
     conversation?.suggestedQuestions
-      ?.map((text) => localizedText(text, i18n.language))
+      ?.map((text, index) =>
+        localizedAssetField(
+          { ...conversation, [`suggestedQuestions.${index}`]: text },
+          `suggestedQuestions.${index}`,
+          i18n.language
+        )
+      )
       .filter(Boolean) ?? [];
   return (
     <section className="sess-start" aria-label={interfaceCopy('开始新会话')}>
       <header className="sess-start-greeting">
         <h2>
-          {localizedText(conversation?.greeting, i18n.language) ||
+          {localizedAssetField(conversation, 'greeting', i18n.language) ||
             (i18n.language.startsWith('en')
               ? 'How can I help today?'
               : interfaceCopy('今天有什么可以帮你？'))}
         </h2>
-        <Link className="sess-text-button" to="/session/heart-to-heart">
-          {interfaceCopy('交心')}
+        <Link className="sess-text-button" to="/session/companion">
+          {interfaceCopy('知伴')}
         </Link>
       </header>
       {onSelect && questions.length ? (

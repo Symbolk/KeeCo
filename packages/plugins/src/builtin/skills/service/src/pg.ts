@@ -76,7 +76,7 @@ const toSkill = (row: SkillRow): SkillRecord => ({
   id: row.id,
   tenantId: row.tenant_id,
   key: row.key,
-  ...assetLocalization({ name: row.name, description: row.description }),
+  ...assetLocalization({ name: row.name, description: row.description, i18n: row.i18n }),
   status: row.status,
   latestRevisionId: row.latest_revision_id,
   latestRevisionNumber: Number(row.latest_revision_number),
@@ -119,8 +119,8 @@ export class PgSkillStore implements SkillStore {
   async createSkill(record: SkillRecord): Promise<'created' | 'conflict'> {
     const result = await this.pool.query(
       `INSERT INTO skills (id, tenant_id, key, name, description, status, latest_operations,
-         created_by, created_at, updated_at)
-       VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8,$9,$9)
+         created_by, created_at, updated_at, i18n)
+       VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8,$9,$9,$10::jsonb)
        ON CONFLICT (tenant_id, key) DO NOTHING
        RETURNING id`,
       [
@@ -132,7 +132,8 @@ export class PgSkillStore implements SkillStore {
         record.status,
         JSON.stringify(record.latestOperations),
         record.createdBy,
-        record.createdAt
+        record.createdAt,
+        JSON.stringify(record.i18n ?? { defaultLocale: 'zh-CN', translations: {} })
       ]
     );
     return result.rowCount === 1 ? 'created' : 'conflict';
@@ -145,13 +146,14 @@ export class PgSkillStore implements SkillStore {
     now: Date
   ): Promise<boolean> {
     const result = await this.pool.query(
-      'UPDATE skills SET name=name || $3::jsonb, description=description || $4::jsonb, updated_at=$5 WHERE tenant_id=$1 AND id=$2',
+      'UPDATE skills SET name=COALESCE($3::jsonb,name), description=COALESCE($4::jsonb,description), updated_at=$5, i18n=keeco_merge_asset_i18n(i18n,$6::jsonb) WHERE tenant_id=$1 AND id=$2',
       [
         tenantId,
         id,
-        JSON.stringify(localization?.name ?? {}),
-        JSON.stringify(localization?.description ?? {}),
-        now
+        localization.name === undefined ? null : JSON.stringify(localization.name),
+        localization.description === undefined ? null : JSON.stringify(localization.description),
+        now,
+        JSON.stringify(localization.i18n ?? {})
       ]
     );
     return result.rowCount === 1;

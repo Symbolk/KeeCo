@@ -1,3 +1,4 @@
+import { sessionImportOriginSchema } from '@keeco/contracts';
 /**
  * Desktop-lite adapter for the unified Session domain (A03 T06). It implements
  * the same ports as PgSessionStore over the desktop's single SQLite owner.
@@ -141,6 +142,7 @@ function mapSession(row: Row, recovery?: SessionSqlValue | undefined): SessionRe
   const origin = json(row['fork_origin']) as SessionRecord['forkOrigin'];
   return {
     id: text(row['id']),
+    importOrigin:row['import_origin']?sessionImportOriginSchema.parse(json(row['import_origin'])):null,
     conversationRecovery: (json(recovery) as SessionRecord['conversationRecovery']) ?? {
       version: 1,
       ranges: []
@@ -559,6 +561,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       }]);
     if (version <= 4)
       await this.database.migrate('sessions', 4, [{ sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))' }]);
+    await this.database.migrate('session-import-origin',1,[{sql:'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'}]);
   }
 
   private lockKey(tenantId: string, sessionId: string): string {
@@ -734,12 +737,21 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
   }
 
   async createSession(input: CreateSessionInput): Promise<SessionRecord> {
+    const imported=input.importOrigin?sessionImportOriginSchema.parse(input.importOrigin):null;
+    if(imported && (imported.sourceSessionId===input.sessionId || input.ownerType!=='human')) throw new Error('session_import_identity_conflict');
     for (const alias of input.aliases ?? []) assertCurrentAliasKind(alias.sourceKind);
     return this.database.coordinate(
       input.management
         ? `session-management:${input.tenantId}:${input.ownerId}:${input.management.commandKey}`
         : this.lockKey(input.tenantId, input.sessionId),
       async () => {
+        if(imported) {
+          const prior=await this.getSession({tenantId:input.tenantId},input.sessionId);
+          if(prior) {
+            if(prior.ownerId!==input.ownerId || prior.lifecycle==='tombstoned' || JSON.stringify(prior.importOrigin)!==JSON.stringify(imported)) throw new Error('session_import_identity_conflict');
+            return prior;
+          }
+        }
         let managementDigest: string | undefined;
         if (input.management) {
           if (input.ownerType !== 'human') throw new Error('session_management_identity_denied');
@@ -812,6 +824,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
             input.now.getTime()
           ]
         });
+        if(imported) statements.push({sql:'UPDATE sessions SET import_origin=? WHERE id=? AND tenant_id=? AND owner_id=? AND import_origin IS NULL RETURNING id',params:[JSON.stringify(imported),input.sessionId,input.tenantId,input.ownerId],expectRows:1});
         if (input.management) {
           const admission = await new SqliteProjects(this.database).admit({
             tenantId: input.tenantId,
@@ -993,6 +1006,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
     scope: SessionScope,
     principalId: string,
     options?: {
+      runningOnly?: boolean;
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];
@@ -1019,6 +1033,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
              AND m.status='active' AND (${subjectClause}))
          AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
            AND i.input_seq=1 AND json_extract(i.authority_ceiling,'$.executionBinding.agentDebug.agentId') IS NOT NULL)
+         ${options?.runningOnly ? "AND s.lifecycle='open' AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.run_role IN ('root','continuation') AND r.parent_run_id IS NULL AND r.status='running')" : ''}
          ${cursorFilter}
        ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
       params
@@ -1885,6 +1900,10 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       if (patch.status !== undefined) {
         sets.push('status=?');
         params.push(patch.status);
+      }
+      if (patch.authorization !== undefined) {
+        sets.push('authorization=?');
+        params.push(JSON.stringify(patch.authorization));
       }
       if (patch.nextWake !== undefined) {
         sets.push('next_wake=?');

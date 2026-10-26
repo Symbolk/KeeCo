@@ -1,4 +1,5 @@
-import { assetSearchText } from '@keeco/contracts';
+import { assetSearchText, localizedAsset } from '@keeco/contracts';
+import { i18n } from '../i18n';
 import type { CapabilityItem } from './CapabilityDirectory';
 
 // Concise list summaries; full explanations live in capabilityDetails.
@@ -9,12 +10,18 @@ const purposes: Record<string, string> = {
   'organization.people.search': '按姓名或邮箱查找同事，查看通讯录中允许你看到的信息。',
   'organization.teams.search': '查找企业中的团队，查看通讯录中允许你看到的团队信息。'
 };
-export function capabilityCopy(capability: CapabilityItem) {
-  return { purpose: purposes[capability.id] ?? capability.description };
+export function capabilityCopy(capability: CapabilityItem, language = i18n.language) {
+  const text = localizedAsset(capability, language);
+  return {
+    title: text.name,
+    purpose: language?.startsWith('en')
+      ? text.description
+      : (purposes[capability.id] ?? text.description)
+  };
 }
 
 export function matchesCapability(capability: CapabilityItem, query: string) {
-  return `${assetSearchText(capability)} ${capability.title} ${capability.description} ${capabilityCopy(capability).purpose} ${capability.id} ${capability.domain} ${capability.provider?.name ?? ''} ${capability.provider?.id ?? ''}`
+  return `${assetSearchText(capability)} ${capabilityCopy(capability).purpose} ${capability.id} ${capability.domain} ${capability.provider?.name ?? ''} ${capability.provider?.id ?? ''}`
     .toLocaleLowerCase()
     .includes(query.trim().toLocaleLowerCase());
 }

@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import {
   BadgeCheck,
   BookOpen,
@@ -114,6 +115,8 @@ const glyphs = {
 
 export interface PluginVisualIdentity {
   name: string;
+  packageKey?: string;
+  id?: string;
   category?: string;
   contract?: string;
   icon?: string;
@@ -198,6 +201,7 @@ export function PluginIdentity({
           <strong title={plugin.name}>{plugin.name}</strong>
           {badges}
         </div>
+        <AssetIdentifier value={plugin.packageKey || plugin.id} />
         {summary ? (
           <p className="plugin-identity__summary" title={summary}>
             {summary}

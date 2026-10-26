@@ -1,3 +1,4 @@
+import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -5,16 +6,9 @@ import { ApiError } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
-import {
-  adoptSessionBranch,
-  createSessionDraft,
-  forkSession,
-  listSessionBranches,
-  listSessionSnapshots,
-  type SessionBranchView
-} from './sessionApi';
+import type { SessionBranchView } from './sessionApi';
 
-type Request = Parameters<typeof forkSession>[1];
+type Request = Parameters<typeof import('./sessionApi').forkSession>[1];
 /** Explicit context selection; retries retain the same server credential. */
 export default function ForkPane({
   sessionId,
@@ -30,6 +24,8 @@ export default function ForkPane({
   /** Server enforces the adoption right regardless; this only shapes the UI. */
   role?: string | null;
 }) {
+ const { adoptSessionBranch, createSessionDraft, forkSession, listSessionBranches, listSessionSnapshots } = useSessionApi();
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();

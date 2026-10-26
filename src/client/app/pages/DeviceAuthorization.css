@@ -210,9 +210,6 @@
 .local-device-authorization {
   margin-block: 16px;
 }
-.local-device-authorization .device-authorization-brand {
-  margin-bottom: 20px;
-}
 .local-device-authorization p {
   color: var(--app-muted, #64748b);
   font-size: 13px;

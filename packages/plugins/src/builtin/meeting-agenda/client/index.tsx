@@ -12,6 +12,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import type { AgendaHandoffProps } from './handoff';
+import type { AgendaEventCardProps } from './card';
 import { Button } from '@keeco/components/basic';
 import { CalendarClock } from 'lucide-react';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
@@ -59,7 +60,60 @@ export async function createMeetingAgendaUI() {
   await fiber;
   return { version: '0.1.0', registry, dispose: () => fiber.dispose() };
 }
+function useAgendaUnavailable() {
+  const { user } = useAuth();
+  return user?.unavailableFeatures?.includes('meetingAgenda') === true;
+}
+
 let runtime: ReturnType<typeof createMeetingAgendaUI> | undefined;
+const HomeCard = lazy(async () => {
+  const owner = await (runtime ??= createMeetingAgendaUI());
+  const { AgendaEventCard } = await import('./card');
+  return {
+    default: function BoundCard(props: AgendaEventCardProps) {
+      const active = useSyncExternalStore(owner.registry.subscribe, owner.registry.snapshot);
+      return (
+        <AgendaEventCard
+          {...props}
+          busy={props.busy || !active}
+          assertActive={() => owner.registry.assertActive()}
+        />
+      );
+    }
+  };
+});
+export function MeetingAgendaCard(props: AgendaEventCardProps) {
+  const unavailable = useAgendaUnavailable();
+  if (unavailable) return null;
+  return (
+    <AgendaBoundary>
+      <Suspense fallback={<p role="status">正在加载日程…</p>}>
+        <HomeCard {...props} />
+      </Suspense>
+    </AgendaBoundary>
+  );
+}
+type HomeInvitationProps = { open: boolean; onClose: () => void; onSaved: () => void };
+const HomeInvitation = lazy(async () => {
+  const owner = await (runtime ??= createMeetingAgendaUI());
+  const { InvitationDialog } = await import('./invitation');
+  return {
+    default: function BoundInvitation(props: HomeInvitationProps) {
+      return <InvitationDialog {...props} assertActive={() => owner.registry.assertActive()} />;
+    }
+  };
+});
+export function MeetingAgendaInvitation(props: HomeInvitationProps) {
+  const unavailable = useAgendaUnavailable();
+  if (unavailable) return null;
+  return (
+    <AgendaBoundary>
+      <Suspense fallback={<p role="status">正在加载日程…</p>}>
+        <HomeInvitation {...props} />
+      </Suspense>
+    </AgendaBoundary>
+  );
+}
 const Page = lazy(async () => {
   const owner = await (runtime ??= createMeetingAgendaUI());
   const { default: AgendaPage } = await import('./page');
@@ -103,6 +157,8 @@ class AgendaBoundary extends Component<{ children: ReactNode }, { failed: boolea
 }
 /** The host mounts the plugin's surface, never implements its page or meeting cards. */
 export function MeetingAgendaProjectSurface() {
+  const unavailable = useAgendaUnavailable();
+  if (unavailable) return null;
   return (
     <AgendaBoundary>
       <Suspense fallback={<p role="status">正在加载日程…</p>}>
@@ -114,12 +170,13 @@ export function MeetingAgendaProjectSurface() {
 /** Entry point only: project identity is allocated and authorized by the native service. */
 export function MeetingAgendaSurface() {
   const { user } = useAuth();
+  const unavailable = useAgendaUnavailable();
   const navigate = useNavigate();
   const eventId = new URLSearchParams(useLocation().search).get('event');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!user?.accountId) return;
+    if (!user?.accountId || unavailable) return;
     let current = true;
     void (async () => {
       const owner = await (runtime ??= createMeetingAgendaUI());
@@ -140,7 +197,8 @@ export function MeetingAgendaSurface() {
     return () => {
       current = false;
     };
-  }, [user?.accountId, navigate, attempt, eventId]);
+  }, [user?.accountId, navigate, attempt, eventId, unavailable]);
+  if (unavailable) return <p role="status">当前设备不支持日程。</p>;
   return error ? (
     <div role="alert">
       {error}
@@ -160,6 +218,7 @@ export function MeetingAgendaSurface() {
 
 /** The plugin chooses its project contribution by authoritative ID, never by display name. */
 export function useMeetingAgendaProject(projectId: string | null, accountId?: string) {
+  const unavailable = useAgendaUnavailable();
   const [binding, setBinding] = useState<{ accountId: string; projectId: string }>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -168,7 +227,7 @@ export function useMeetingAgendaProject(projectId: string | null, accountId?: st
     return () => window.removeEventListener('keeco-projects-changed', changed);
   }, []);
   useEffect(() => {
-    if (!projectId || !accountId) return;
+    if (!projectId || !accountId || unavailable) return;
     let current = true;
     void apiGet<{ projectId: string | null }>('/api/v1/meeting-agenda/project')
       .then((result) => {
@@ -181,8 +240,8 @@ export function useMeetingAgendaProject(projectId: string | null, accountId?: st
     return () => {
       current = false;
     };
-  }, [projectId, accountId, revision]);
-  return binding?.accountId === accountId && binding?.projectId === projectId
+  }, [projectId, accountId, revision, unavailable]);
+  return !unavailable && binding?.accountId === accountId && binding?.projectId === projectId
     ? { key: 'agenda', label: '日程', content: <MeetingAgendaProjectSurface /> }
     : undefined;
 }
@@ -198,6 +257,8 @@ const Handoff = lazy(async () => {
   };
 });
 export function MeetingAgendaHandoff(props: Omit<AgendaHandoffProps, 'assertActive'>) {
+  const unavailable = useAgendaUnavailable();
+  if (unavailable) return null;
   return (
     <AgendaBoundary>
       <Suspense fallback={null}>
@@ -208,6 +269,7 @@ export function MeetingAgendaHandoff(props: Omit<AgendaHandoffProps, 'assertActi
 }
 export function MeetingAgendaNavigation() {
   const { user } = useAuth();
+  const unavailable = useAgendaUnavailable();
   const accountId = user?.accountId;
   const [availableFor, setAvailableFor] = useState<string>();
   const [revision, setRevision] = useState(0);
@@ -217,7 +279,7 @@ export function MeetingAgendaNavigation() {
     return () => window.removeEventListener('keeco-projects-changed', changed);
   }, []);
   useEffect(() => {
-    if (!accountId) return;
+    if (!accountId || unavailable) return;
     let active = true;
     void Promise.all([
       apiGet<{ available: boolean }>('/api/v1/meeting-agenda/capability'),
@@ -232,8 +294,8 @@ export function MeetingAgendaNavigation() {
     return () => {
       active = false;
     };
-  }, [accountId, revision]);
-  if (!accountId || availableFor !== accountId) return null;
+  }, [accountId, revision, unavailable]);
+  if (unavailable || !accountId || availableFor !== accountId) return null;
   return (
     <SidebarLink kind="shortcut" to="/session/agenda">
       <CalendarClock size={15} aria-hidden />

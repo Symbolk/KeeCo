@@ -1,5 +1,5 @@
+import { localizedAssetField } from '@keeco/contracts';
 import {
-  localizedText,
   assetLocalization,
   assetLocalizationSchema,
   type AssetLocalization
@@ -685,8 +685,18 @@ export function buildExecutionBinding(
     assertOpaqueString(tool.capabilityVersion, 'tool.capabilityVersion', 1, 40);
     if (tool.display !== undefined) {
       assetLocalizationSchema.parse(assetLocalization(tool.display));
-      assertOpaqueString(localizedText(tool.display.provider), 'tool.display.provider', 1, 200);
-      assertOpaqueString(localizedText(tool.display.operation), 'tool.display.operation', 1, 100);
+      assertOpaqueString(
+        localizedAssetField(tool.display, 'provider'),
+        'tool.display.provider',
+        1,
+        200
+      );
+      assertOpaqueString(
+        localizedAssetField(tool.display, 'operation'),
+        'tool.display.operation',
+        1,
+        100
+      );
     }
     // B03 sealed executor facts: epoch is the live registry's snapshot
     // counter (positive integer); digests/ids follow the shared bounds.

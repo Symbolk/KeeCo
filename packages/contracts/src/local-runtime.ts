@@ -84,7 +84,8 @@ export const localMaintenanceStatusSchema = z.strictObject({
   staleAfterMs: z.number().int().positive(),
   retention: z.strictObject({
     maxSnapshots: z.number().int().positive(),
-    maxAgeMs: z.number().int().positive()
+    maxAgeMs: z.number().int().positive(),
+    maxBytes: z.number().int().positive().optional()
   }),
   /** Typed failure of the last pass, cleared by the next good one; never a stack. */
   lastError: z.string().min(1).max(200).nullable()

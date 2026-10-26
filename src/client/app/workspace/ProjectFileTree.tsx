@@ -54,6 +54,7 @@ import { prepareProjectDraftMove } from './projectFileDraftMove';
 import { useProjectOpen } from './FileOpenContext';
 import { ProjectFileQuickOpen } from './ProjectFileQuickOpen';
 import { projectReferenceKey } from './useProjectReferences';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 
 interface ProjectFileTreeProps {
   projectId: string;
@@ -75,6 +76,7 @@ function ProjectFiles({
   notice
 }: ProjectFileTreeProps) {
   useInterfaceLanguage();
+  const readOnly = useFileReadOnlyPresentation();
   const referenceFor = (entry: ExplorerEntry) =>
     references.find((item) => projectReferenceKey(item.id) === entry.key);
   const open = useProjectOpen();
@@ -533,7 +535,7 @@ function ProjectFiles({
         }
         notice={
           <>
-            <ProjectRecoveryPanel projectId={projectId} revision={revision} />
+            {!readOnly && <ProjectRecoveryPanel projectId={projectId} revision={revision} />}
             {notice}
             {(transfer || transferLoading) && (
               <div className="file-navigator-transfer" role="status">
@@ -590,13 +592,13 @@ function ProjectFiles({
           open?.openProjectFile(projectId, entry.key, { preview });
         }}
         onRename={
-          open?.fileMoved
+          !readOnly && open?.fileMoved
             ? (entry) => {
                 void prepareRename(entry);
               }
             : undefined
         }
-        onMove={open?.fileMoved ? drop : undefined}
+        onMove={!readOnly && open?.fileMoved ? drop : undefined}
         isCut={(entry) =>
           Boolean(
             transfer?.action === 'cut' &&
@@ -606,13 +608,14 @@ function ProjectFiles({
           )
         }
         onCancelClipboard={(transfer && !busy) || transferLoading ? cancelTransfer : undefined}
-        clipboardActions={['copy', 'cut', 'paste']}
+        clipboardActions={readOnly ? [] : ['copy', 'cut', 'paste']}
         onClipboard={(action, entry, parent) => {
+          if (readOnly) return;
           if ((action === 'cut' || action === 'copy') && entry) void prepareTransfer(entry, action);
           if (action === 'paste') void paste(entry?.folder ? entry.key : (parent?.key ?? ''));
         }}
         onDelete={
-          open?.beforeFileChange
+          !readOnly && open?.beforeFileChange
             ? (entry) => {
                 void prepareDelete(entry);
               }
@@ -622,23 +625,24 @@ function ProjectFiles({
           <ContentState
             layout="fill"
             title={interfaceCopy('还没有项目文件')}
-            description={interfaceCopy('在项目中创建文件或文件夹，集中保存和管理工作内容。')}
             actions={
-              <>
-                <Button disabled={busy} onClick={() => create('')}>
-                  {interfaceCopy('新建文件')}
-                </Button>
-                <Button disabled={busy} onClick={() => create('', true)}>
-                  {interfaceCopy('新建文件夹')}
-                </Button>
-              </>
+              !readOnly && (
+                <>
+                  <Button disabled={busy} onClick={() => create('')}>
+                    {interfaceCopy('新建文件')}
+                  </Button>
+                  <Button disabled={busy} onClick={() => create('', true)}>
+                    {interfaceCopy('新建文件夹')}
+                  </Button>
+                </>
+              )
             }
           />
         }
         toolbar={
           <>
             {toolbar}
-            {open?.openEnvironment && (
+            {!readOnly && open?.openEnvironment && (
               <IconButton
                 label={interfaceCopy('项目依赖')}
                 icon={<Package size={15} />}
@@ -650,167 +654,173 @@ function ProjectFiles({
               icon={<Search size={15} />}
               onClick={() => setQuickOpen(true)}
             />
-            <IconButton
-              label={interfaceCopy('新建文件')}
-              disabled={busy}
-              icon={<FilePlus size={15} />}
-              onClick={() => create(directory)}
-            />
-            <IconButton
-              label={interfaceCopy('新建文件夹')}
-              disabled={busy}
-              icon={<FolderPlus size={15} />}
-              onClick={() => create(directory, true)}
-            />
+            {!readOnly && (
+              <>
+                <IconButton
+                  label={interfaceCopy('新建文件')}
+                  disabled={busy}
+                  icon={<FilePlus size={15} />}
+                  onClick={() => create(directory)}
+                />
+                <IconButton
+                  label={interfaceCopy('新建文件夹')}
+                  disabled={busy}
+                  icon={<FolderPlus size={15} />}
+                  onClick={() => create(directory, true)}
+                />
+              </>
+            )}
           </>
         }
         menu={(entry, parent) =>
-          entry && referenceFor(entry)
-            ? [
-                {
-                  key: 'open-reference',
-                  label: interfaceCopy('查看固定版本'),
-                  onClick: () => {
-                    const reference = referenceFor(entry)!;
-                    open?.openProjectReference?.(projectId, reference.id, reference.title);
+          readOnly
+            ? []
+            : entry && referenceFor(entry)
+              ? [
+                  {
+                    key: 'open-reference',
+                    label: interfaceCopy('查看固定版本'),
+                    onClick: () => {
+                      const reference = referenceFor(entry)!;
+                      open?.openProjectReference?.(projectId, reference.id, reference.title);
+                    }
+                  },
+                  {
+                    key: 'manage-reference',
+                    label: interfaceCopy('管理项目参考'),
+                    onClick: () => open?.openProjectFiles?.(projectId)
                   }
-                },
-                {
-                  key: 'manage-reference',
-                  label: interfaceCopy('管理项目参考'),
-                  onClick: () => open?.openProjectFiles?.(projectId)
-                }
-              ]
-            : [
-                ...(entry && !entry.folder
-                  ? [
-                      {
-                        key: 'open',
-                        label: interfaceCopy('打开并保留'),
-                        icon: <SquareArrowOutUpRight size={15} />,
-                        onClick: () =>
-                          open?.openProjectFile(projectId, entry.key, { preview: false })
-                      },
-                      { type: 'divider' as const }
-                    ]
-                  : []),
-                {
-                  key: 'create',
-                  label: interfaceCopy('新建文件'),
-                  icon: <FilePlus size={15} />,
-                  disabled: busy,
-                  onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''))
-                },
-                {
-                  key: 'folder',
-                  label: interfaceCopy('新建文件夹'),
-                  icon: <FolderPlus size={15} />,
-                  disabled: busy,
-                  onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
-                },
-                ...(entry
-                  ? [
-                      {
-                        key: 'copy',
-                        label: interfaceCopy('复制'),
-                        'aria-label': interfaceCopy('复制'),
-                        icon: <Copy size={15} />,
-                        extra: 'Ctrl / ⌘ C',
-                        disabled: busy,
-                        onClick: () => void prepareTransfer(entry, 'copy')
-                      }
-                    ]
-                  : []),
-                ...[
-                  ...(entry && open?.fileMoved && open.beforeFileChange
+                ]
+              : [
+                  ...(entry && !entry.folder
                     ? [
                         {
-                          key: 'cut',
-                          label: interfaceCopy('剪切'),
-                          icon: <Scissors size={15} />,
-                          extra: 'Ctrl / ⌘ X',
-                          disabled: busy,
-                          onClick: () => void prepareTransfer(entry)
-                        }
+                          key: 'open',
+                          label: interfaceCopy('打开并保留'),
+                          icon: <SquareArrowOutUpRight size={15} />,
+                          onClick: () =>
+                            open?.openProjectFile(projectId, entry.key, { preview: false })
+                        },
+                        { type: 'divider' as const }
                       ]
                     : []),
                   {
-                    key: 'paste',
-                    label: interfaceCopy('粘贴'),
-                    icon: <ClipboardPaste size={15} />,
-                    extra: 'Ctrl / ⌘ V',
-                    disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
-                    onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
-                  }
-                ],
-                ...(entry
-                  ? [
-                      { type: 'divider' as const },
-                      {
-                        key: 'copy-path',
-                        label: interfaceCopy('复制相对路径'),
-                        icon: <Copy size={15} />,
-                        onClick: () => {
-                          void navigator.clipboard
-                            .writeText(entry.key)
-                            .catch(() => setError(interfaceCopy('无法复制路径，请重试')));
+                    key: 'create',
+                    label: interfaceCopy('新建文件'),
+                    icon: <FilePlus size={15} />,
+                    disabled: busy,
+                    onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''))
+                  },
+                  {
+                    key: 'folder',
+                    label: interfaceCopy('新建文件夹'),
+                    icon: <FolderPlus size={15} />,
+                    disabled: busy,
+                    onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
+                  },
+                  ...(entry
+                    ? [
+                        {
+                          key: 'copy',
+                          label: interfaceCopy('复制'),
+                          'aria-label': interfaceCopy('复制'),
+                          icon: <Copy size={15} />,
+                          extra: 'Ctrl / ⌘ C',
+                          disabled: busy,
+                          onClick: () => void prepareTransfer(entry, 'copy')
                         }
-                      },
-                      ...(open?.fileMoved
-                        ? [
-                            {
-                              key: 'rename',
-                              label: interfaceCopy('重命名'),
-                              'aria-label': interfaceCopy('重命名'),
-                              icon: <Pencil size={15} />,
-                              extra: 'F2',
-                              disabled: busy,
-                              onClick: () => {
-                                void prepareRename(entry);
+                      ]
+                    : []),
+                  ...[
+                    ...(entry && open?.fileMoved && open.beforeFileChange
+                      ? [
+                          {
+                            key: 'cut',
+                            label: interfaceCopy('剪切'),
+                            icon: <Scissors size={15} />,
+                            extra: 'Ctrl / ⌘ X',
+                            disabled: busy,
+                            onClick: () => void prepareTransfer(entry)
+                          }
+                        ]
+                      : []),
+                    {
+                      key: 'paste',
+                      label: interfaceCopy('粘贴'),
+                      icon: <ClipboardPaste size={15} />,
+                      extra: 'Ctrl / ⌘ V',
+                      disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
+                      onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
+                    }
+                  ],
+                  ...(entry
+                    ? [
+                        { type: 'divider' as const },
+                        {
+                          key: 'copy-path',
+                          label: interfaceCopy('复制相对路径'),
+                          icon: <Copy size={15} />,
+                          onClick: () => {
+                            void navigator.clipboard
+                              .writeText(entry.key)
+                              .catch(() => setError(interfaceCopy('无法复制路径，请重试')));
+                          }
+                        },
+                        ...(open?.fileMoved
+                          ? [
+                              {
+                                key: 'rename',
+                                label: interfaceCopy('重命名'),
+                                'aria-label': interfaceCopy('重命名'),
+                                icon: <Pencil size={15} />,
+                                extra: 'F2',
+                                disabled: busy,
+                                onClick: () => {
+                                  void prepareRename(entry);
+                                }
                               }
-                            }
-                          ]
-                        : []),
-                      ...(open?.beforeFileChange
-                        ? [
-                            {
-                              key: 'delete',
-                              label: entry.folder
-                                ? interfaceCopy('删除文件夹')
-                                : interfaceCopy('删除文件'),
-                              'aria-label': entry.folder
-                                ? interfaceCopy('删除文件夹')
-                                : interfaceCopy('删除文件'),
-                              icon: <Trash2 size={15} />,
-                              extra: 'Delete',
-                              danger: true,
-                              disabled: busy,
-                              onClick: () => {
-                                void prepareDelete(entry);
+                            ]
+                          : []),
+                        ...(open?.beforeFileChange
+                          ? [
+                              {
+                                key: 'delete',
+                                label: entry.folder
+                                  ? interfaceCopy('删除文件夹')
+                                  : interfaceCopy('删除文件'),
+                                'aria-label': entry.folder
+                                  ? interfaceCopy('删除文件夹')
+                                  : interfaceCopy('删除文件'),
+                                icon: <Trash2 size={15} />,
+                                extra: 'Delete',
+                                danger: true,
+                                disabled: busy,
+                                onClick: () => {
+                                  void prepareDelete(entry);
+                                }
                               }
-                            }
-                          ]
-                        : [])
-                    ]
-                  : []),
-                { type: 'divider' },
-                {
-                  key: 'git',
-                  label: interfaceCopy('源代码管理'),
-                  icon: <GitBranch size={15} />,
-                  onClick: () => open?.openGit(projectId)
-                },
-                ...(open?.openEnvironment
-                  ? [
-                      {
-                        key: 'environment',
-                        label: interfaceCopy('项目依赖'),
-                        icon: <Package size={15} />,
-                        onClick: () => open.openEnvironment?.(projectId)
-                      }
-                    ]
-                  : [])
-              ]
+                            ]
+                          : [])
+                      ]
+                    : []),
+                  { type: 'divider' },
+                  {
+                    key: 'git',
+                    label: interfaceCopy('源代码管理'),
+                    icon: <GitBranch size={15} />,
+                    onClick: () => open?.openGit(projectId)
+                  },
+                  ...(open?.openEnvironment
+                    ? [
+                        {
+                          key: 'environment',
+                          label: interfaceCopy('项目依赖'),
+                          icon: <Package size={15} />,
+                          onClick: () => open.openEnvironment?.(projectId)
+                        }
+                      ]
+                    : [])
+                ]
         }
       />
       <Modal

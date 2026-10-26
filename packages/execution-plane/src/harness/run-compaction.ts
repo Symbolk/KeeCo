@@ -1,9 +1,17 @@
-import { isDeepStrictEqual } from 'node:util';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
+const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import { newEntityId } from '@keeco/ids';
 import { estimateSerializedTextTokens } from '@keeco/agent-protocol';
 import { historyContentDigest, type RunStore, type RunToolEvidence } from '@keeco/agent-runtime';
 import { toolFailureReadbackSupported } from '@keeco/plugins/builtin/sessions';
-import { sealModelDispatchInput } from '@keeco/harness';
+import {
+  sealModelDispatchInput,
+  pressureContextStrategy,
+  DEFAULT_CONTEXT_REDUCTION,
+  type ContextPolicyService,
+  type StrategyReceipt
+} from '@keeco/harness';
 import {
   createUserMessage,
   type Message,
@@ -22,12 +30,14 @@ export interface NativeRunCompaction {
     runId: string;
     session: Session;
     signal: AbortSignal;
+    contextPolicy?: ContextPolicyService;
     recovery?: RunContextRecovery;
     validateRecovery?: () => Promise<void>;
   }): Promise<boolean>;
 }
 
 export interface NativeCompactionResult {
+  policy?: StrategyReceipt;
   sourceDigest: string;
   sourceBytes: number;
   projectedSourceBytes: number;
@@ -63,7 +73,7 @@ declare module '@keeco/harness/runtime/session' {
   }
 }
 
-const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
+const size = (value: unknown) => utf8ByteLength(JSON.stringify(value));
 const SUMMARY_KIND = 'run-summary';
 /** JSON stores may reorder object keys. Include message identities and array order. */
 // Do not use request.messages here: dispatch hashing omits its transport IDs.
@@ -86,7 +96,7 @@ export async function readCompactionControl<T>(
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
         timer = setTimeout(() => reject(new Error('run_compaction_control_unavailable')), 5_000);
-        timer.unref();
+        timer.unref?.();
       })
     ]);
   } finally {
@@ -321,7 +331,7 @@ function splitSource(source: string, limit: number): string[] {
     // History is transcript text. Account for its single wire escaping layer,
     // keeping code points intact and bounding each raw chunk.
     const bytes = size(point) - size('');
-    const rawBytes = Buffer.byteLength(point);
+    const rawBytes = utf8ByteLength(point);
     if (length + bytes > limit || rawLength + rawBytes > 64_000) {
       parts.push(part);
       part = '';
@@ -445,7 +455,26 @@ export function createNativeRunCompaction(
       estimateSerializedTextTokens(projected ?? { messages, tools: header?.tools ?? [] }) +
       messages.length * 8 +
       32;
-    if (!recovery && estimatedInputTokens < available * 0.65) return false;
+    const pressure = {
+      estimatedInputTokens,
+      availableInputTokens: available,
+      recovery: !!recovery
+    };
+    const reduction = input.contextPolicy
+      ? await input.contextPolicy.reduction(
+          pressure,
+          signal,
+          (await input.contextPolicy.bind(session)).reduction
+        )
+      : {
+          value: await pressureContextStrategy.evaluate(pressure, signal),
+          receipt: {
+            ...DEFAULT_CONTEXT_REDUCTION,
+            inputDigest: sealModelDispatchInput({ strategyInput: pressure }).requestDigest,
+            elapsedMs: 0
+          }
+        };
+    if (reduction.value === 'none') return false;
     const selection = selectRunCompaction(messages, !!recovery, capacity.assistantReasoning);
     if (!selection) return false;
     const source = messages.slice(selection.start, selection.end + 1);
@@ -610,6 +639,7 @@ export function createNativeRunCompaction(
       replacementBytes: number | null = null
     ) => {
       session.append('compaction/result', {
+        policy: reduction.receipt,
         sourceDigest,
         sourceBytes: size(source),
         projectedSourceBytes: size(summarySource),
@@ -627,7 +657,12 @@ export function createNativeRunCompaction(
     // Replace old, recoverable browsing results before paying to summarize.
     // Overflow recovery has its own durable request/summary linkage; leave that
     // path unchanged until a result rewrite can carry the same recovery proof.
-    if (!recovery && allowPrune && runs.readToolEvidence) {
+    if (
+      !recovery &&
+      reduction.value === 'prune-then-summarize' &&
+      allowPrune &&
+      runs.readToolEvidence
+    ) {
       const validatePruning = async () => {
         try {
           await validate();
@@ -766,7 +801,7 @@ export function createNativeRunCompaction(
     // turn that omitted material into a new visible summary of its history.
     const serializedSource = JSON.stringify(summarySource);
     const fitsOneRequest =
-      Buffer.byteLength(serializedSource) <= 64_000 &&
+      utf8ByteLength(serializedSource) <= 64_000 &&
       size(summaryRequest(summaryLimit, '', 1, 1, serializedSource)) <= requestLimit;
     if (!fitsOneRequest && historyLimit < 1_024) {
       record('history_budget');
@@ -781,7 +816,7 @@ export function createNativeRunCompaction(
     const lifetime = new AbortController();
     const active = AbortSignal.any([signal, lifetime.signal]);
     const timeout = setTimeout(() => lifetime.abort(new Error('run_compaction_timeout')), 120_000);
-    timeout.unref();
+    timeout.unref?.();
     let checking = false;
     const control = setInterval(() => {
       if (checking || active.aborted) return;
@@ -792,7 +827,7 @@ export function createNativeRunCompaction(
           checking = false;
         });
     }, 1_000);
-    control.unref();
+    control.unref?.();
     let summary = '';
     let abort: (() => void) | undefined;
     let committing = false;

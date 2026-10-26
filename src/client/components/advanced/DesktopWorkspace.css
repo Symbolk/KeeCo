@@ -635,9 +635,6 @@ html.theme-dark .desktop-workspace-switchbar {
   margin: 0;
   font-size: 28px;
 }
-.os-desktop-header-widgets .os-clock small {
-  display: none;
-}
 .desktop-workspace .os-desktop:not(.os-mobile) .os-desktop-content {
   display: grid;
   flex: 1 1 auto;
@@ -1074,9 +1071,6 @@ html.theme-dark .desktop-workspace-switchbar {
 }
 .desktop-workspace .os-desktop::before {
   content: none;
-}
-.desktop-workspace .os-greeting {
-  display: none;
 }
 .desktop-workspace .os-session-compose {
   padding: 0;

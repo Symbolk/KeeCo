@@ -171,7 +171,7 @@ export function projectFileNativeTools(
       id: 'project.files.write',
       sideEffect: 'external-unknown',
       description:
-        "Create or overwrite a file in the project workspace with full text content. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file's current version, so concurrent edits return a conflict instead of overwriting. Keep files under 1 MiB.",
+        "Create or overwrite a file in the current project directory with full text content, including Markdown (.md), plain text (.txt), source code, configuration and checklists. Use this for a requested project file; Office document creation saves to a separate document store and is not a substitute. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file's current version, so concurrent edits return a conflict instead of overwriting. Verify the saved path with project.files.read. Keep files under 1 MiB.",
       schema: z.strictObject({
         path: z.string().min(1).max(512),
         content: z.string().max(1_100_000),

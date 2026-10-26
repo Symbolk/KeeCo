@@ -1,6 +1,7 @@
+import { companionNotificationBatchSchema, companionNotificationReceiptSchema, type CompanionNotificationBatch } from '@keeco/contracts';
 import { systemCalendarRequest, systemCalendarReply, type SystemCalendarRequest, type SystemCalendarReply } from '@keeco/contracts';
 import { hostNetworkTarget, hostNetworkRoute, type HostNetworkRoute } from '@keeco/contracts';
-import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
+import type { AgendaReminderBatch, AgendaReminderReceipt, MeetingLaunchReceipt } from '@keeco/contracts';
 /**
  * OS-keychain master-key port for the managed backend.
  *
@@ -91,8 +92,8 @@ interface PendingRequest {
 }
 
 /**
- * One multiplexed connection to the host-control listener. Requests are
- * sequentialized at the call site by the provider; ids still allow overlap.
+ * One multiplexed connection to the host-control listener. Concurrent requests
+ * share the authenticated handshake, then use ids to match overlapping replies.
  */
 export class SocketHostControlTransport implements HostControlTransport {
   private readonly options: SocketTransportOptions;
@@ -102,6 +103,7 @@ export class SocketHostControlTransport implements HostControlTransport {
   private nextId = 0;
   private readonly pending = new Map<string, PendingRequest>();
   private closed = false;
+  private readonly shutdown = new AbortController();
 
   constructor(options: SocketTransportOptions) {
     this.options = options;
@@ -114,6 +116,9 @@ export class SocketHostControlTransport implements HostControlTransport {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.shutdown.abort(
+      new HostKeyError('host_control_closed', 'The host-control channel was closed.')
+    );
     const socket = this.socket;
     this.socket = null;
     this.connectPromise = null;
@@ -127,25 +132,50 @@ export class SocketHostControlTransport implements HostControlTransport {
     if (this.closed) {
       throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
     }
-    if (this.socket !== null) return;
+    // A socket exists while connect/hello are still pending. Only the complete
+    // authenticated handshake authorizes requests to use that connection.
     if (this.connectPromise !== null) return this.connectPromise;
-    this.connectPromise = this.connect().catch((error: unknown) => {
-      this.connectPromise = null;
-      this.rejectAll(asHostKeyError(error));
+    if (this.socket !== null) return;
+    const attempt = this.connect().catch((error: unknown) => {
+      if (this.connectPromise === attempt) {
+        this.connectPromise = null;
+        this.rejectAll(asHostKeyError(error));
+      }
       throw asHostKeyError(error);
     });
-    return this.connectPromise;
+    this.connectPromise = attempt;
+    return attempt;
   }
 
   private async connect(): Promise<void> {
-    const nonce = await this.readNonce();
+    const signal = this.shutdown.signal;
+    const nonce = await new Promise<string>((resolve, reject) => {
+      const abort = () => {
+        signal.removeEventListener('abort', abort);
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      void this.readNonce().then(
+        (value) => {
+          signal.removeEventListener('abort', abort);
+          resolve(value);
+        },
+        (error) => {
+          signal.removeEventListener('abort', abort);
+          reject(error);
+        }
+      );
+    });
+    signal.throwIfAborted();
     const socket = createConnection({ path: this.options.socketPath });
     this.socket = socket;
     socket.setEncoding('utf8');
     socket.setNoDelay(true);
-    socket.on('data', (chunk: string) => this.onData(chunk));
+    socket.on('data', (chunk: string) => {
+      if (this.socket === socket) this.onData(chunk);
+    });
     socket.on('error', (error: NodeJS.ErrnoException) => {
-      this.finishSocket();
+      if (!this.finishSocket(socket)) return;
       this.rejectAll(
         new HostKeyError(
           error.code === 'ENOENT' ? 'host_key_unavailable' : 'host_control_closed',
@@ -154,7 +184,7 @@ export class SocketHostControlTransport implements HostControlTransport {
       );
     });
     socket.on('close', () => {
-      this.finishSocket();
+      if (!this.finishSocket(socket)) return;
       if (!this.closed) {
         this.rejectAll(
           new HostKeyError('host_control_closed', 'The host-control channel closed unexpectedly.')
@@ -163,24 +193,33 @@ export class SocketHostControlTransport implements HostControlTransport {
     });
 
     await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        socket.off('connect', connected);
+        socket.off('error', failed);
+        socket.off('close', closed);
+      };
+      const connected = () => {
+        cleanup();
+        resolve();
+      };
+      const failed = (error: Error) => {
+        cleanup();
+        reject(error);
+      };
+      const closed = () => failed(
+        new HostKeyError('host_control_closed', 'The host-control channel closed while connecting.')
+      );
       const timer = setTimeout(() => {
-        socket.destroy();
-        reject(
-          new HostKeyError(
-            'host_control_timeout',
-            'Connecting to the host-control channel timed out.'
-          )
+        failed(
+          new HostKeyError('host_control_timeout', 'Connecting to the host-control channel timed out.')
         );
+        socket.destroy();
       }, this.options.connectTimeoutMs ?? DEFAULT_TIMEOUT_MS);
       timer.unref?.();
-      socket.once('connect', () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      socket.once('error', (error: Error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
+      socket.once('connect', connected);
+      socket.once('error', failed);
+      socket.once('close', closed);
     });
 
     try {
@@ -203,15 +242,17 @@ export class SocketHostControlTransport implements HostControlTransport {
         );
       }
     } catch (error) {
-      this.closed = true;
-      this.socket?.destroy();
+      // A failed handshake closes its own connection. A late failure from an
+      // already-disconnected socket must not close a newer explicit reconnect.
+      if (this.socket === socket) await this.close();
+      socket.destroy();
       throw asHostKeyError(error);
     }
   }
 
   private send(op: string, body: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
     const socket = this.socket;
-    if (socket === null) {
+    if (this.closed || socket === null || socket.destroyed) {
       return Promise.reject(
         new HostKeyError('host_control_closed', 'The host-control channel is not connected.')
       );
@@ -314,10 +355,14 @@ export class SocketHostControlTransport implements HostControlTransport {
     return nonce;
   }
 
-  private finishSocket(): void {
+  private finishSocket(socket: Socket): boolean {
+    // error and close can arrive in different turns; the old close must not
+    // erase a replacement connection or reject its pending requests.
+    if (this.socket !== socket) return false;
     this.socket = null;
     this.connectPromise = null;
     this.buffer = '';
+    return true;
   }
 
   private rejectAll(error: Error): void {
@@ -405,6 +450,23 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     return !!info && typeof info === 'object' && 'userTerminals' in info && info.userTerminals === true;
   }
 
+  async deferHeavyMaintenance(): Promise<boolean> {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    return !!info && typeof info === 'object' && 'onBatteryPower' in info && info.onBatteryPower === true;
+  }
+
+  async companionNotificationsAvailable(): Promise<boolean> {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    return !!info && typeof info === 'object' && 'companionNotifications' in info && info.companionNotifications === true;
+  }
+  async syncCompanionNotifications(batch: CompanionNotificationBatch) {
+    if (!(await this.companionNotificationsAvailable())) return { supported: false, shown: [], failed: [] };
+    const result = await this.transport.request('companion.notifications', {
+      batch: companionNotificationBatchSchema.parse(batch)
+    }, this.timeoutMs);
+    return companionNotificationReceiptSchema.parse(result);
+  }
+
   async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
     if (this.agendaRemindersSupported === undefined) {
       const info = await this.transport.request('host.info', {}, this.timeoutMs);
@@ -428,11 +490,12 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     } finally { if (transport !== this.transport) await transport.close(); }
   }
 
-  async openMeetingUrl(url: string): Promise<void> {
+  async openMeetingUrl(url: string, meetingCode?: string): Promise<MeetingLaunchReceipt> {
     try {
-      const result = await this.transport.request('meeting.open', { url }, this.timeoutMs);
+      const result = await this.transport.request('meeting.open', { url, ...(meetingCode ? { meetingCode } : {}) }, this.timeoutMs);
       if (!result || typeof result !== 'object' || !('requested' in result) || result.requested !== true)
         throw new Error('meeting_open_unconfirmed');
+      return { requested: true, target: 'target' in result && (result.target === 'client' || result.target === 'web') ? result.target : 'external' };
     } catch {
       throw Object.assign(new Error('无法确认桌面宿主已打开会议，请检查客户端版本并重试。'), { statusCode: 503 });
     }

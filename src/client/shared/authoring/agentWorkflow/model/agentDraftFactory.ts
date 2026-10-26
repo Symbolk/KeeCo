@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import {
   AGENT_API_VERSION,
@@ -389,8 +390,8 @@ export function createInitialAgentSpec(input: InitialAgentSpecInput): AgentSpec 
     metadata: {
       ...assetLocalization(input),
       key: normalizeAgentKey(input.key),
-      name: assetLocalization(input).name ?? { zh: localizedText(input.name).trim() },
-      description: assetLocalization(input).description ?? { zh: input.goal.trim() },
+      name: assetLocalization(input).name ?? localizedAssetField(input, 'name').trim(),
+      description: assetLocalization(input).description ?? input.goal.trim(),
       tags: []
     },
     interface: {
@@ -465,7 +466,7 @@ export function createInitialAgentSpec(input: InitialAgentSpecInput): AgentSpec 
       sandbox: input.sandbox
     },
     experience: {
-      surfaces: [{ id: 'chat', kind: 'chat', title: localizedText(input.name).trim() }]
+      surfaces: [{ id: 'chat', kind: 'chat', title: localizedAssetField(input, 'name').trim() }]
     },
     evaluationPolicy: { requiredSuites: [] },
     observabilityPolicy: {
@@ -509,8 +510,8 @@ export function createInitialWorkflowSpec(input: InitialWorkflowSpecInput): Work
     metadata: {
       ...assetLocalization(input),
       key: normalizeAgentKey(input.key),
-      name: assetLocalization(input).name ?? { zh: localizedText(input.name).trim() },
-      description: assetLocalization(input).description ?? { zh: input.goal.trim() },
+      name: assetLocalization(input).name ?? localizedAssetField(input, 'name').trim(),
+      description: assetLocalization(input).description ?? input.goal.trim(),
       tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))]
     },
     interface: {

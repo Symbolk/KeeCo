@@ -75,6 +75,8 @@ export interface MaterialSink {
     idempotencyKey: string;
     expectedDigest: string;
   }): Promise<{ record: ArtifactRecord; replayed: boolean }>;
+  retireMaterial?(tenantId: string, key: string): Promise<ArtifactRecord | null>;
+  resumeMaterial?(input: Parameters<MaterialSink['put']>[0]): ReturnType<MaterialSink['put']>;
   findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null>;
 }
 
@@ -154,6 +156,8 @@ export class MaterialTransfer {
     requestKey: string;
     descriptor: MaterialDescriptor;
     content: AsyncIterable<Uint8Array>;
+    /** Serialized durable owner recovery only. */
+    resumeInterrupted?: boolean;
   }): Promise<MaterialReceipt> {
     const requestKey = input.requestKey.trim();
     this.assertDescriptor(requestKey, input.descriptor);
@@ -173,7 +177,10 @@ export class MaterialTransfer {
 
     // Cheap conflict check before any bytes move (S03).
     const existing = await this.sink.findByIdempotencyKey(input.descriptor.tenantId, requestKey);
-    if (existing) {
+    if (
+      existing &&
+      !(input.resumeInterrupted && existing.status !== 'available' && this.sink.resumeMaterial)
+    ) {
       if (existing.digest === null)
         throw new MaterialError(
           'material_in_progress',
@@ -195,7 +202,11 @@ export class MaterialTransfer {
       return receiptOf(requestKey, existing, input.descriptor, review.disposition, reference, true);
     }
 
-    const { record, replayed } = await this.sink.put({
+    const write =
+      input.resumeInterrupted && this.sink.resumeMaterial
+        ? this.sink.resumeMaterial.bind(this.sink)
+        : this.sink.put.bind(this.sink);
+    const { record, replayed } = await write({
       tenantId: input.descriptor.tenantId,
       name: input.descriptor.name,
       mediaType: input.descriptor.mediaType,
@@ -214,6 +225,14 @@ export class MaterialTransfer {
       );
     const reference = await this.retain(requestKey, input.descriptor, record, review.disposition);
     return receiptOf(requestKey, record, input.descriptor, review.disposition, reference, replayed);
+  }
+
+  /** Only the durable owner, under its transfer lock, can retire an interrupted publication. */
+  async retireIncomplete(tenantId: string, requestKey: string): Promise<MaterialReceipt | null> {
+    if (!this.sink.retireMaterial)
+      throw new MaterialError('material_in_progress', 409, 'Material recovery is unavailable');
+    await this.sink.retireMaterial(tenantId, requestKey);
+    return this.receipt(tenantId, requestKey);
   }
 
   /** Receipt query: same key resolves to the first accepted fact, never a new upload. */

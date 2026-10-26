@@ -15,8 +15,9 @@ import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/builtin/interactions';
 import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
 import { readResourceIdentity, enterpriseModelAccessAllowed } from '@keeco/identity';
-import { createMeetingEvidenceReader, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
-import { createSessionMeetingEvidenceReader } from './session-meeting-evidence.js';
+import { createMeetingEvidenceReader, createMeetingService, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { createMeetingTaskPort } from './meeting-task.js';
+import { createSessionMeetingEvidenceReader, createSessionMeetingTaskTools } from './session-meeting-evidence.js';
 import { retainBuiltinOptimizationCode } from './optimization-code.js';
 import {
   OptimizationRegistry,
@@ -72,7 +73,7 @@ import {
   nativeSessionHistoryContext,
   type NativeSessionHistoryContext
 } from './harness/context.js';
-import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
+import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
 import {
   createAutomationCreatorPlugin,
   createSessionAutomationTools
@@ -391,6 +392,7 @@ export interface ExecutionWorkerOptions {
    * the next tick; it never fails the dispatch pass itself.
    */
   afterRunPass?: (lane: {
+    h2h: import('@keeco/h2h').H2hService;
     service: AgentRunService;
     resolveAgent?: ReturnType<typeof createSessionAgentResolver>;
     documents: Pick<DocumentStore, 'readDocument'>;
@@ -1535,13 +1537,10 @@ async function composeExecutionWorkerWithPool(
     // context instead — the owner releases the service, the worker releases
     // only what it layered on top (B01 ownership boundary).
     const effectOwner = contextFiber ? contextFiber.ctx : options.context;
-    effectOwner.effect(
-      () =>
-        agentContextService.addContributor(
-          agentMemoryContributor(memory, legacyCollaborations.memoryContexts)
-        ),
-      'worker-memory-context'
-    );
+    await effectOwner.plugin(createMemoryContextPlugin({
+      memory, composer: agentContextService, contexts: legacyCollaborations.memoryContexts,
+      queryFor: async (request) => (await runStore.getRun(request.runId))?.input.prompt ?? ''
+    }));
     effectOwner.effect(
       () => agentContextService.addContributor(memoryWriteContributor(memory)),
       'worker-memory-write-context'
@@ -2033,6 +2032,25 @@ async function composeExecutionWorkerWithPool(
     admission: nativeSessionAdmission,
     execution: nativeSessionExecution
   });
+  const meetingLedger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
+  const nativeMeeting = await createMeetingService({
+    store: createPgMeetingStore(pool), sessions: nativeSessionStore,
+    validateActor: async actor => {
+      const identity = await readResourceIdentity(pool, {
+        ...(actor.accountAuthentication ? { account: actor.accountAuthentication } : {}),
+        user: { id: actor.userId, tenantId: actor.tenantId }
+      });
+      if (identity?.accountId !== actor.accountId)
+        throw Object.assign(new Error('账号认证或成员关系已失效。'), { statusCode: 403 });
+    },
+    verifyAudio: async () => { throw new Error('Worker does not accept audio uploads'); },
+    tasks: createMeetingTaskPort({
+      service: () => nativeSessions, admission: nativeSessionAdmission,
+      runs: () => runStore, ledger: () => meetingLedger, workspaceId: scope.workspaceId,
+      ceiling: async actor => ({ tenantId: actor.tenantId, workspaceId: scope.workspaceId })
+    })
+  });
+  preparationReleases.push({ name: 'native-meeting', close: () => nativeMeeting.dispose() });
   const nativeDelegations = new SessionDelegation({
     store: nativeSessionStore,
     delegations: nativeSessionStore,
@@ -2067,6 +2085,7 @@ async function composeExecutionWorkerWithPool(
       admission: nativeSessionAdmission,
       goals: nativeSessionStore
     }),
+    meetingTask: createSessionMeetingTaskTools(new CapabilityPermissions(pool, options.capabilityCatalog), () => nativeMeeting),
     meetingEvidence: createSessionMeetingEvidenceReader(
       new CapabilityPermissions(pool, options.capabilityCatalog),
       createMeetingEvidenceReader({ store: createPgMeetingStore(pool), sessions: nativeSessionStore })
@@ -2348,12 +2367,18 @@ async function composeExecutionWorkerWithPool(
       try {
         do {
           sessionAgain = false;
+          try {
+            await nativeMeeting.recoverResearch();
+          } catch {
+            log('meeting research recovery failed; retained for retry');
+          }
           // US11: the entry's unified-session convergence lanes (scheduler /
           // goal wake / delegation pump) over the shared ledger — same
           // durability rules as the lanes above; a failure never fails the pass.
           if (options.afterRunPass) {
             try {
               await options.afterRunPass({
+                h2h: contextScope.h2h,
                 service,
                 documents: documentHost.store,
                 ...(lifecycle ? { resolveAgent: createSessionAgentResolver(lifecycle) } : {}),
@@ -2515,6 +2540,7 @@ async function composeExecutionWorkerWithPool(
         try {
           await reportResourceCleanup(
             [
+              { name: 'native-meeting', close: () => nativeMeeting.dispose() },
               { name: 'capability-tools', close: retractTools },
               ...(projectRepositories ? [{ name: 'project-repositories', close: () => projectRepositories.dispose() }] : []),
               ...(projectRepositoryClones ? [{ name: 'project-repository-clones', close: () => projectRepositoryClones.dispose() }] : []),

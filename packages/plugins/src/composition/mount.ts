@@ -1,6 +1,7 @@
 import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader';
 import { Inject, type Context, type Fiber, type Plugin } from '@keeco/cordis';
 import { composeProfile } from './compose.js';
+import { controlledPluginIsActive } from './control.js';
 import type { CompositionEntry } from './profiles/index.js';
 
 /** Reject executable-looking JSON at every publication boundary, before any Loader work. */
@@ -178,7 +179,8 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     sessionRegistration(id) {
       if (closed || fibers.get(id)?.state !== 2) return undefined;
       const entry = profile.find((row) => row.id === id);
-      const session = entry && modules.get(entry.name)?.session;
+      const module = entry && modules.get(entry.name);
+      const session = controlledPluginIsActive(module) === false ? undefined : module?.session;
       return entry && session
         ? {
             id: entry.id,
@@ -194,7 +196,10 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
         return {
           id: entry.id,
           name: entry.name,
-          active: !entry.disabled && fibers.get(entry.id)?.state === 2,
+          active:
+            !entry.disabled &&
+            fibers.get(entry.id)?.state === 2 &&
+            controlledPluginIsActive(modules.get(entry.name)) !== false,
           ...(session
             ? {
                 session: {

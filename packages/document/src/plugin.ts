@@ -24,6 +24,7 @@ export class DocumentHost extends Service {
   constructor(ctx: Context, store: DocumentStore) {
     super(ctx, 'document');
     this.store = {
+      ...(store.authorityHandoff ? { authorityHandoff: store.authorityHandoff } : {}),
       checkReady: () => this.enter(() => store.checkReady()),
       resolveIdentity: (...args) => this.enter(() => store.resolveIdentity(...args)),
       transact: (...args) => this.enter(() => store.transact(...args)),

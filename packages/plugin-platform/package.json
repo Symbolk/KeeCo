@@ -11,6 +11,10 @@
     "./portable": {
       "types": "./dist/portable.d.ts",
       "import": "./dist/portable.js"
+    },
+    "./harness-portable": {
+      "types": "./dist/harness-portable.d.ts",
+      "import": "./dist/harness-portable.js"
     }
   },
   "files": [

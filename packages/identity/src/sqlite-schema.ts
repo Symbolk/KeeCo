@@ -15,7 +15,7 @@ import {
  * from newEntityId(); the fixed constants below are catalog fixtures only.
  */
 
-export const IDENTITY_SQLITE_SCHEMA_VERSION = 10;
+export const IDENTITY_SQLITE_SCHEMA_VERSION = 11;
 
 export interface IdentitySqliteStatement {
   sql: string;
@@ -517,7 +517,8 @@ export async function applyIdentitySqliteMigrations(db: {
     { version: 7, statements: identitySqliteSchemaV7() },
     { version: 8, statements: identitySqliteSchemaV8() },
     { version: 9, statements: identitySqliteSchemaV9() },
-    { version: 10, statements: identitySqliteSchemaV10() }
+    { version: 10, statements: identitySqliteSchemaV10() },
+    { version: 11, statements: identitySqliteSchemaV11() }
   ]);
 }
 
@@ -568,4 +569,9 @@ INSERT INTO identity_account_connections SELECT * FROM identity_account_connecti
 DROP TABLE identity_account_connections_v9;`
     }
   ];
+}
+
+/** Issuer-qualified links are additive. Legacy credential scopes and ciphertext AAD are unchanged. */
+export function identitySqliteSchemaV11(): IdentitySqliteStatement[] {
+  return [{ sql: 'ALTER TABLE identity_account_connections ADD COLUMN instance_id TEXT' }];
 }

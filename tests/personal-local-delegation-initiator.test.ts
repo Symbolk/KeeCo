@@ -1323,7 +1323,7 @@ describe('pending under a deterministic refusal (F-A residual 2, option (c))', (
     expect(await state()).toBe('pending');
   });
 
-  it('a user cancel() clears the episode before the wire call: the next beat re-sends (A-9)', async () => {
+  it('a user cancel() clears the episode before the wire call: the next beat retries cancellation without resubmitting work (A-9)', async () => {
     const initiator = build({ refusedStallGraceMs: 1_000, refusedForgetMs: 60_000 });
     await openEpisode(initiator);
     nowMs += 1_000;
@@ -1331,12 +1331,12 @@ describe('pending under a deterministic refusal (F-A residual 2, option (c))', (
     expect(receiveOrderCalls).toBe(2);
 
     expect(await initiator.cancel(SCOPE, 'sess_s', 'del_s1')).toEqual({ outcome: 'unreachable' });
-    // The very next beat is a normal R01 re-send, not a read-only stall — the
-    // user action must not wait out the forget window.
+    // Cancel intent is durable even when its delivery failed; a recovery beat
+    // retries cancellation instead of submitting the task.
     expect(await initiator.reconcile(SCOPE, 'sess_s', 10)).toEqual([
-      { orderKey: 'delegation:del_s1', outcome: 'refused', reason: 'credential_rejected' }
+      { orderKey: 'delegation:del_s1', outcome: 'unreachable' }
     ]);
-    expect(receiveOrderCalls).toBe(3);
+    expect(receiveOrderCalls).toBe(2);
   });
 
   it('refuses a forget window shorter than the grace (A-10, construction)', () => {

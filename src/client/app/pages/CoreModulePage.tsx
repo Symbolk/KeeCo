@@ -345,7 +345,6 @@ export default function CoreModulePage({
   const navigate = useNavigate();
   const resolvedKind = kind ?? resolveKind(location.pathname);
   const config = moduleConfigs[resolvedKind];
-  const AccentIcon = config.accentIcon;
 
   function openDestination(to: string) {
     navigate(to);
@@ -365,12 +364,7 @@ export default function CoreModulePage({
         {embedded ? null : (
           <section className="core-module-hero panel">
             <div className="core-module-hero-copy">
-              <span className="core-module-kicker">
-                <AccentIcon size={16} />
-                {config.kicker}
-              </span>
               <h1>{config.title}</h1>
-              <p>{config.description}</p>
               <div className="core-module-actions">
                 <Button type="primary" onClick={() => openDestination(config.primaryAction.to)}>
                   {config.primaryAction.label}
@@ -380,30 +374,6 @@ export default function CoreModulePage({
                 </Button>
               </div>
             </div>
-            <div className="core-module-hero-board">
-              <div className="core-module-hero-visual" aria-hidden="true">
-                <img src={config.visual} alt="" />
-              </div>
-              <div
-                className="core-module-hero-features"
-                aria-label={interfaceCopy('{{v0}}功能说明', { v0: config.title })}
-              >
-                {config.heroFeatures.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <article key={item.title} className="core-module-hero-feature">
-                      <span>
-                        <Icon size={18} />
-                      </span>
-                      <div>
-                        <strong>{item.title}</strong>
-                        <small>{item.description}</small>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
           </section>
         )}
 
@@ -411,7 +381,6 @@ export default function CoreModulePage({
           <header>
             <div>
               <strong>{config.catalogTitle}</strong>
-              <span>{interfaceCopy('功能上线后可在此浏览相关内容。')}</span>
             </div>
           </header>
           <EmptyState

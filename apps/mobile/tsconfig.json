@@ -7,6 +7,8 @@
   },
   "include": ["src/**/*.ts", "host/**/*.ts"],
   "references": [
+    { "path": "../../packages/execution-plane" },
+    { "path": "../../packages/plugins/src/builtin/connections/service" },
     {
       "path": "../../packages/agent-runtime"
     },

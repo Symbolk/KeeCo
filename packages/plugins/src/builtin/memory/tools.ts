@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { RunRecord } from '@keeco/agent-runtime';
-import type { MemoryCommands, MemoryWriteTarget } from '@keeco/memory';
+import type { RunRecord } from '@keeco/agent-runtime/portable';
+import type { MemoryCommands, MemoryWriteTarget } from '@keeco/memory/portable';
 import type { BuiltinToolContribution } from '../types.js';
 import { readAgentMemory, type AgentMemoryContexts, type AgentMemorySource } from './context.js';
 import { memoryWriteGuidance } from './write-context.js';

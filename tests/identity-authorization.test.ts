@@ -962,42 +962,42 @@ describe('composition contract: identity drives the real branding and tags servi
     // model_admin are denied.
     await expect(
       tags.create(tagsActor('tenant-admin'), {
-        label: { zh: 'Marketing' },
+        label: 'Marketing',
         iconKey: '',
         avatarUrl: '',
         badge: '',
         colorTheme: '',
         colorHex: '#7c3aed',
         type: 'feature',
-        description: { zh: '' },
+        description: '',
         status: 'active',
         sortOrder: 0
       })
     ).rejects.toMatchObject({ kind: 'forbidden' });
     await expect(
       tags.create(tagsActor('model-admin'), {
-        label: { zh: 'Marketing' },
+        label: 'Marketing',
         iconKey: '',
         avatarUrl: '',
         badge: '',
         colorTheme: '',
         colorHex: '#7c3aed',
         type: 'feature',
-        description: { zh: '' },
+        description: '',
         status: 'active',
         sortOrder: 0
       })
     ).rejects.toMatchObject({ kind: 'forbidden' });
     // system_admin's legal mutation succeeds and the audit persists.
     const created = await tags.create(tagsActor('system'), {
-      label: { zh: 'Marketing' },
+      label: 'Marketing',
       iconKey: '',
       avatarUrl: '',
       badge: '',
       colorTheme: '',
       colorHex: '#7c3aed',
       type: 'feature',
-      description: { zh: '' },
+      description: '',
       status: 'active',
       sortOrder: 0
     });
@@ -1014,14 +1014,14 @@ describe('composition contract: identity drives the real branding and tags servi
     await stack.seedUser('governor', ['system_admin']);
     await stack.seedUser('worker', ['system_admin']);
     await tags.create(tagsActor('worker'), {
-      label: { zh: 'Ops' },
+      label: 'Ops',
       iconKey: '',
       avatarUrl: '',
       badge: '',
       colorTheme: '',
       colorHex: '#7c3aed',
       type: 'feature',
-      description: { zh: '' },
+      description: '',
       status: 'active',
       sortOrder: 0
     });
@@ -1035,14 +1035,14 @@ describe('composition contract: identity drives the real branding and tags servi
     });
     await expect(
       tags.create(tagsActor('worker'), {
-        label: { zh: 'Ops2' },
+        label: 'Ops2',
         iconKey: '',
         avatarUrl: '',
         badge: '',
         colorTheme: '',
         colorHex: '#7c3aed',
         type: 'feature',
-        description: { zh: '' },
+        description: '',
         status: 'active',
         sortOrder: 0
       })

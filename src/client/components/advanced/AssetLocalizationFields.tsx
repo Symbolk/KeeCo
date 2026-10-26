@@ -1,65 +1,49 @@
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Form, Input } from '@keeco/components/basic';
+import { Form, Input, Select } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
 
-/** Shared asset authoring fields. An absent translation remains absent, never machine-filled. */
+/** Standard fields remain usable without translations; one i18n object owns all localized text. */
 export function AssetLocalizationFields({ placeholderName }: { placeholderName?: string }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
   const { i18n } = useTranslation();
-  const en = i18n.language?.startsWith('en');
+  const en = i18n.language.startsWith('en');
   return (
     <>
-      {(['zh', 'en'] as const).map((language) => (
-        <Form.Item
-          key={`name${language}`}
-          name={['name', language]}
-          label={
-            language === 'zh'
-              ? en
-                ? 'Name · Simplified Chinese'
-                : interfaceCopy('名称 · 简体中文')
-              : en
-                ? 'Name · English'
-                : interfaceCopy('名称 · English')
-          }
-          dependencies={[['name', language === 'zh' ? 'en' : 'zh']]}
-          rules={[
-            { max: 200 },
-            ({ getFieldValue }) => ({
-              validator: async (_, value) => {
-                if (
-                  !value?.trim() &&
-                  !getFieldValue(['name', language === 'zh' ? 'en' : 'zh'])?.trim()
-                )
-                  throw new Error(
-                    en ? 'Enter a name in at least one language.' : '请至少填写一种语言的名称。'
-                  );
-              }
-            })
+      <Form.Item
+        name="name"
+        label={en ? 'Name' : '名称'}
+        rules={[{ required: true, whitespace: true }, { max: 200 }]}
+      >
+        <Input maxLength={200} placeholder={placeholderName} />
+      </Form.Item>
+      <Form.Item name="description" label={en ? 'Description' : '描述'}>
+        <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={8000} />
+      </Form.Item>
+      <Form.Item
+        name={['i18n', 'defaultLocale']}
+        initialValue="zh-CN"
+        label={en ? 'Fallback language' : '回退语言'}
+      >
+        <Select
+          options={[
+            { value: 'zh-CN', label: '简体中文' },
+            { value: 'en', label: 'English' }
           ]}
-        >
-          <Input maxLength={200} placeholder={placeholderName || undefined} />
-        </Form.Item>
-      ))}
-      {(['zh', 'en'] as const).map((language) => (
-        <Form.Item
-          key={`description${language}`}
-          name={['description', language]}
-          label={
-            language === 'zh'
-              ? en
-                ? 'Description · Simplified Chinese'
-                : interfaceCopy('描述 · 简体中文')
-              : en
-                ? 'Description · English'
-                : interfaceCopy('描述 · English')
-          }
-          rules={[{ max: 8000 }]}
-        >
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={8000} />
-        </Form.Item>
-      ))}
+        />
+      </Form.Item>
+      {(['zh-CN', 'en'] as const).flatMap((locale) =>
+        (['name', 'description'] as const).map((field) => (
+          <Form.Item
+            key={`${locale}-${field}`}
+            name={['i18n', 'translations', locale, field]}
+            label={`${field === 'name' ? (en ? 'Display name' : '显示名称') : en ? 'Description' : '描述'} · ${locale === 'en' ? 'English' : '简体中文'}`}
+          >
+            {field === 'name' ? (
+              <Input maxLength={200} />
+            ) : (
+              <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={8000} />
+            )}
+          </Form.Item>
+        ))
+      )}
     </>
   );
 }

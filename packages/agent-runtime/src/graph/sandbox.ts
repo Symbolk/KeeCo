@@ -35,6 +35,13 @@ export class SandboxedGraphRuntime {
       ],
       dependencyReadRoots: [
         dirname(require.resolve('zod/package.json')),
+        // The pure reducer imports portable hashing/encoding from contracts.
+        dirname(dirname(fileURLToPath(import.meta.resolve('@keeco/contracts/sha256')))),
+        dirname(
+          createRequire(import.meta.resolve('@keeco/contracts/sha256')).resolve(
+            '@noble/hashes/sha2.js'
+          )
+        ),
         dirname(dirname(fileURLToPath(import.meta.resolve('@keeco/agent-protocol')))),
         fileURLToPath(
           new URL(import.meta.url.endsWith('.ts') ? '../../dist/' : '../', import.meta.url)

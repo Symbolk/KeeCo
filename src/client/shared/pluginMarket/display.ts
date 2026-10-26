@@ -14,7 +14,11 @@ export type PluginDisplayDocument = Omit<
   ProtocolPluginDisplayDocument,
   'product' | 'schemaVersion'
 > & {
-  schemaVersion: 'tlaic.plugin.display/v1' | 'keeco.plugin.display/v2' | 'keeco.plugin.display/v3';
+  schemaVersion:
+    | 'tlaic.plugin.display/v1'
+    | 'keeco.plugin.display/v2'
+    | 'keeco.plugin.display/v3'
+    | 'keeco.plugin.display/v4';
   product: Omit<ProtocolPluginDisplayDocument['product'], 'name' | 'summary'> &
     AssetLocalization & {
       name: import('@keeco/contracts').AssetText;
@@ -42,7 +46,7 @@ export function catalogItemToDisplay(
   const releaseDigest = hasRelease ? labeledDigest : item.latestKnown.digest;
   return {
     schemaVersion: Object.keys(assetLocalization(item.display)).length
-      ? 'keeco.plugin.display/v3'
+      ? 'keeco.plugin.display/v4'
       : 'tlaic.plugin.display/v1',
     product: {
       sourceNamespace: namespaceFromSource(item.source),
@@ -132,13 +136,13 @@ export function installedPackageToDisplay(
   const digest = plugin.manifestDigest;
   return {
     schemaVersion: Object.keys(assetLocalization(plugin)).length
-      ? 'keeco.plugin.display/v3'
+      ? 'keeco.plugin.display/v4'
       : 'tlaic.plugin.display/v1',
     product: {
       ...assetLocalization(plugin),
       sourceNamespace: 'enterprise',
       packageKey: plugin.pluginKey,
-      name: assetLocalization(plugin).name ?? (plugin.displayName || plugin.name),
+      name: assetLocalization(plugin).name ?? plugin.name ?? plugin.displayName,
       summary: assetLocalization(plugin).summary ?? (plugin.description || plugin.name),
       publisher: plugin.developer.name || 'KeeCo',
       publisherOrigin: 'first-party',
@@ -244,7 +248,7 @@ export function executionItemToDisplay(
     };
   return {
     schemaVersion: Object.keys(assetLocalization(item)).length
-      ? 'keeco.plugin.display/v3'
+      ? 'keeco.plugin.display/v4'
       : 'tlaic.plugin.display/v1',
     product: {
       ...assetLocalization(item),

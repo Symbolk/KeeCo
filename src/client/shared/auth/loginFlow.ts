@@ -56,7 +56,7 @@ export function feishuTenantKeyFromLoginError(error: unknown): string | null {
   if (!(error instanceof ApiError) || !error.body || typeof error.body !== 'object') return null;
   if ((error.body as Record<string, unknown>).code !== IDENTITY_ERROR_CODES.feishuOrgNotBound)
     return null;
-  return /Tenant Key:\s*([A-Za-z0-9_-]+)/.exec(error.message)?.[1] ?? null;
+  return /Tenant Key:\s*([A-Za-z0-9_-]+)/.exec(error.originalMessage)?.[1] ?? null;
 }
 
 export function loginActivationCandidates(result: LoginResponse): LoginCandidate[] | null {

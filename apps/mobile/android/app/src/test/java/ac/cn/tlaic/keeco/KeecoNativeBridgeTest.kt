@@ -48,6 +48,28 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun sharedDomainOperationsReachTheTrustedDispatch() {
+        for ((operation, payload) in listOf(
+            "runtime.ui.snapshot" to null,
+            "speech.models" to emptyMap<String, Any?>(),
+            "memory.scopes" to emptyMap<String, Any?>(),
+            "decision.account.preferences.get" to emptyMap<String, Any?>(),
+            "attachment.metadata" to mapOf("id" to "019a0245-3b42-7000-8000-000000000001"),
+            "result.release" to mapOf("transferId" to "019a0245-3b42-7000-8000-000000000001", "sourceCallId" to "host-1")
+        )) {
+            assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(envelope("nb-0123abcd", operation, payload))), operation)
+        }
+    }
+
+    @Test
+    fun transferredResultsRemainBoundToTheNativeInvocation() {
+        val descriptor = mapOf("kind" to "keeco.result-transfer", "sourceCallId" to "host-1", "sourceEntry" to "session.items")
+        assertTrue(KeecoNativeBridge.validTransferBinding(descriptor, "host-1", "session.items"))
+        assertEquals(false, KeecoNativeBridge.validTransferBinding(descriptor, "host-2", "session.items"))
+        assertEquals(false, KeecoNativeBridge.validTransferBinding(descriptor, "host-1", "session.detail"))
+    }
+
+    @Test
     fun describeAnswersTruthfulCapabilities() {
         val response = TrustedWire.parse(
             exchange(envelope("nb-0123abcd", "host.describe"))

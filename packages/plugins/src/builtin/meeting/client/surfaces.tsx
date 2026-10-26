@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import { useTranslation } from 'react-i18next';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -7,7 +8,6 @@ import {
   Play,
   Square,
   X,
-  Clock3,
   RefreshCw,
   CircleDot,
   AudioLines,
@@ -28,13 +28,15 @@ import {
   Settings2
 } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
-import { Select, UnifiedSearchInput } from '@keeco/components/basic';
+import { Modal, Select, Switch } from '@keeco/components/basic';
 import { meetingCaptureIssueLabel, type MeetingPoint } from '@keeco/contracts';
 import { formatMeetingClock } from './transcription';
 import { meetingMarkdown } from './markdown';
 import { nearbyMeetingAudio } from './audioEvidence';
+import { MeetingEvidence } from './MeetingEvidence';
+import type { MeetingSource, MeetingDigest, SessionMeeting } from '@keeco/contracts';
+import { apiQuery } from '@keeco/shared/api';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
-import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import './UnifiedMeeting.css';
 
 export function MeetingControls({
@@ -45,9 +47,10 @@ export function MeetingControls({
   onConfigureSpeech?: () => void;
 }) {
   const { i18n } = useTranslation();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   if (!m.open && !m.record) return null;
   const modelOptions = [
-    { value: '', label: '个人语音配置', source: '使用已保存的语音服务' },
+    { value: '', label: '个人语音配置', source: '' },
     ...(m.transcriptionModel &&
     !m.speechModels.some((item) => item.modelId === m.transcriptionModel)
       ? [
@@ -61,8 +64,8 @@ export function MeetingControls({
       : []),
     ...m.speechModels.map((item) => ({
       value: item.modelId,
-      label: localizedText(item.name, i18n.language),
-      source: localizedText(item.source, i18n.language)
+      label: localizedAssetField(item, 'name', i18n.language),
+      source: localizedAssetField(item, 'source', i18n.language)
     }))
   ];
   return (
@@ -72,88 +75,35 @@ export function MeetingControls({
           <span className="sess-meeting-indicator" data-recording={m.recording}>
             <CircleDot size={15} />
           </span>
-          <strong>
-            {m.recording
-              ? '录音中'
-              : m.record?.status === 'ended'
-                ? '会议已结束'
-                : m.record?.status === 'recording'
-                  ? '录音待恢复'
-                  : m.record?.status === 'interrupted'
-                    ? '录音已中断'
-                    : m.record
-                      ? '录音已暂停'
-                      : '会议模式'}
+          <strong role={m.startError ? 'alert' : 'status'}>
+            {m.startError ||
+              (m.busy
+                ? m.starting
+                  ? '正在启动录音…'
+                  : '正在保存录音…'
+                : m.recording
+                  ? '录音中'
+                  : m.record?.status === 'ended'
+                    ? '会议已结束'
+                    : m.record?.status === 'recording'
+                      ? '录音待恢复'
+                      : m.record?.status === 'interrupted'
+                        ? '录音已中断'
+                        : m.record
+                          ? '录音已暂停'
+                          : '会议模式')}
           </strong>
           <time role="timer">{formatMeetingClock(m.elapsed)}</time>
         </div>
-        <div className="sess-meeting-model-choice">
-          <Select
-            aria-label="转写模型"
-            title={m.recording ? '暂停录音后可切换转写模型' : '选择转写模型'}
-            value={m.transcriptionModel}
-            disabled={m.recording || m.busy}
-            onChange={m.setTranscriptionModel}
-            variant="borderless"
-            prefix={<AudioLines size={15} aria-hidden />}
-            showSearch={{
-              filterOption: (input, option) =>
-                `${option?.label ?? ''} ${option?.source ?? ''}`
-                  .toLocaleLowerCase()
-                  .includes(input.toLocaleLowerCase())
-            }}
-            options={modelOptions}
-            optionRender={(option) => (
-              <div className="sess-meeting-model-option">
-                <span>{option.data.label}</span>
-                <small>{option.data.source}</small>
-              </div>
-            )}
-            notFoundContent="没有匹配的转写模型"
-            popupRender={(menu) => (
-              <>
-                <div className="sess-meeting-model-heading">
-                  <span>转写模型</span>
-                  <Button
-                    size="small"
-                    aria-label="刷新转写模型"
-                    title="刷新转写模型"
-                    disabled={m.recording || m.busy}
-                    onClick={() => void m.refreshSpeechModels()}
-                  >
-                    <RefreshCw size={14} aria-hidden />
-                  </Button>
-                </div>
-                {menu}
-              </>
-            )}
-          />
-        </div>
-        {m.systemAudioAvailable && (
-          <Select
-            aria-label="录音来源"
-            variant="borderless"
-            value={m.audioSource}
-            disabled={m.recording || m.busy}
-            onChange={m.setAudioSource}
-            options={[
-              { value: 'system-and-microphone', label: '系统声音＋麦克风' },
-              { value: 'microphone', label: '仅麦克风' }
-            ]}
-          />
-        )}
         <div className="sess-meeting-strip-actions" role="group" aria-label="录音工具">
-          {onConfigureSpeech ? (
-            <Button
-              size="small"
-              aria-label="会议语音设置"
-              title={m.recording ? '暂停录音后可修改语音设置' : '会议语音设置'}
-              disabled={m.recording || m.busy}
-              onClick={onConfigureSpeech}
-            >
-              <Settings2 size={15} aria-hidden />
-            </Button>
-          ) : null}
+          <Button
+            size="small"
+            aria-label="会议设置"
+            title="会议设置"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings2 size={15} aria-hidden />
+          </Button>
           {m.recording ? (
             <Button
               size="small"
@@ -168,11 +118,13 @@ export function MeetingControls({
             <Button
               size="small"
               type="primary"
-              disabled={m.busy || !!m.pendingAudio || m.record?.status === 'recording'}
+              disabled={
+                m.busy || !!m.pendingAudio || m.pendingState || m.record?.status === 'recording'
+              }
               onClick={() => void m.start()}
             >
               <Play size={14} />
-              {m.record ? '继续录音' : '开始会议录音'}
+              {m.startError ? '重试录音' : m.record ? '继续录音' : '开始会议录音'}
             </Button>
           )}
           {m.record && m.record.status !== 'ended' ? (
@@ -186,18 +138,16 @@ export function MeetingControls({
               <Square size={13} />
             </Button>
           ) : null}
-          <Button
-            size="small"
-            onClick={() => m.setOpen(!m.open)}
-            aria-label="切换会议记录"
-            title="会议记录"
-            aria-pressed={m.open}
-          >
-            <NotebookPen size={16} />
-          </Button>
         </div>
       </div>
-      {m.speechModelsError ? <small role="status">{m.speechModelsError}</small> : null}
+      {m.record?.research?.error && (
+        <div className="sess-meeting-strip-notice" role="alert">
+          <span>{m.record.research.error}</span>
+          <Button size="small" disabled={m.researchBusy} onClick={() => void m.setResearch(true)}>
+            重试跟进
+          </Button>
+        </div>
+      )}
       {!m.recording &&
       !m.transcriptionModel &&
       m.speechConfiguration &&
@@ -219,11 +169,11 @@ export function MeetingControls({
           ) : null}
         </div>
       ) : null}
-      {m.startError ? (
+      {m.record?.analysis === 'failed' ? (
         <div className="sess-meeting-strip-notice" role="alert">
-          <span>{m.startError}</span>
-          <Button size="small" disabled={m.busy} onClick={() => void m.start()}>
-            重试录音
+          <span>{m.record.error}</span>
+          <Button size="small" onClick={() => void m.analyze(true).catch(() => undefined)}>
+            重试整理
           </Button>
         </div>
       ) : null}
@@ -238,24 +188,122 @@ export function MeetingControls({
       {m.record?.status === 'recording' && !m.recording && !m.busy ? (
         <small>录音未在此窗口运行；结束本段后可重新录音，已保存内容仍会保留。</small>
       ) : null}
-      {m.busy ? (
-        <small role="status">{m.starting ? '正在启动录音…' : '正在保存录音与尾句…'}</small>
-      ) : null}
-      {m.error ? (
+      {m.error && m.error !== m.startError && m.error !== m.audioError ? (
         <div className="sess-meeting-strip-notice" role="alert">
           <span>{m.error}</span>{' '}
-          <Button size="small" disabled={m.busy} onClick={() => void m.retry()}>
-            重试保存
-          </Button>
+          {m.pendingState || m.pendingTranscript || m.pendingAudio ? (
+            <Button size="small" disabled={m.busy} onClick={() => void m.retry()}>
+              重试保存
+            </Button>
+          ) : null}
         </div>
       ) : null}
+      <Modal
+        title="会议设置"
+        open={settingsOpen}
+        onCancel={() => setSettingsOpen(false)}
+        footer={null}
+        overlaySize="compact"
+        destroyOnHidden
+      >
+        <div className="sess-meeting-settings">
+          <span>转写模型</span>
+          <div className="sess-meeting-model-choice">
+            <Select
+              aria-label="转写模型"
+              title={m.recording ? '暂停录音后可切换转写模型' : '选择转写模型'}
+              value={m.transcriptionModel}
+              disabled={m.recording || m.busy}
+              onChange={m.setTranscriptionModel}
+              variant="borderless"
+              prefix={<AudioLines size={15} aria-hidden />}
+              showSearch={{
+                filterOption: (input, option) =>
+                  `${option?.label ?? ''} ${option?.source ?? ''}`
+                    .toLocaleLowerCase()
+                    .includes(input.toLocaleLowerCase())
+              }}
+              options={modelOptions}
+              optionRender={(option) => (
+                <div className="sess-meeting-model-option">
+                  <span>{option.data.label}</span>
+                  {option.data.source ? <small>{option.data.source}</small> : null}
+                </div>
+              )}
+              notFoundContent="没有匹配的转写模型"
+              popupRender={(menu) => (
+                <>
+                  <div className="sess-meeting-model-heading">
+                    <span>转写模型</span>
+                    <Button
+                      size="small"
+                      aria-label="刷新转写模型"
+                      title="刷新转写模型"
+                      disabled={m.recording || m.busy}
+                      onClick={() => void m.refreshSpeechModels()}
+                    >
+                      <RefreshCw size={14} aria-hidden />
+                    </Button>
+                  </div>
+                  {menu}
+                </>
+              )}
+            />
+          </div>
+          {m.speechModelsError ? <small role="status">{m.speechModelsError}</small> : null}
+          {m.systemAudioAvailable && (
+            <Select
+              aria-label="录音来源"
+              variant="borderless"
+              value={m.audioSource}
+              disabled={m.recording || m.busy}
+              onChange={m.setAudioSource}
+              options={[
+                { value: 'system-and-microphone', label: '系统声音＋麦克风' },
+                { value: 'microphone', label: '仅麦克风' }
+              ]}
+            />
+          )}
+          {onConfigureSpeech ? (
+            <Button
+              aria-label="会议语音设置"
+              disabled={m.recording || m.busy}
+              onClick={() => {
+                setSettingsOpen(false);
+                onConfigureSpeech();
+              }}
+            >
+              语音服务设置
+            </Button>
+          ) : null}
+          {m.record && (
+            <div className="sess-meeting-settings-followup">
+              <label
+                className="sess-meeting-research-label"
+                htmlFor={`meeting-research-${m.record.id}`}
+              >
+                知伴跟进
+              </label>
+              <Switch
+                id={`meeting-research-${m.record.id}`}
+                aria-label="知伴跟进"
+                checked={m.record.research?.enabled ?? false}
+                disabled={m.researchBusy}
+                onChange={(enabled) => void m.setResearch(enabled)}
+              />
+              <span>仅使用本会话内容和附件，可能产生模型费用。</span>
+              {m.researchError ? <span role="alert">{m.researchError}</span> : null}
+            </div>
+          )}
+        </div>
+      </Modal>
     </section>
   );
 }
 
 export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
   const [expanded, setExpanded] = useState(false);
-  if (!m.record) return null;
+  if (!m.record || (!m.record.sources.length && !m.recording)) return null;
   const sources = expanded ? m.record.sources : m.record.sources.slice(-2);
   return (
     <div className="sess-meeting-transcript-group">
@@ -271,7 +319,7 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
       <section className="sess-meeting-timeline" aria-label="会议实时转写">
         <header>
           <Mic size={22} />
-          <strong>实时转写 · {m.record.sources.length} 段</strong>
+          <strong>实时转写</strong>
           <span className="sess-meeting-strip-spacer" />
           <Button
             disabled={m.record.sources.length <= 2}
@@ -294,43 +342,12 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
             <span>{m.interim || '正在识别…'}</span>
           </p>
         ) : null}
-        {!sources.length && !m.recording ? (
-          <p className="sess-meeting-muted">开始录音后，转写会出现在这里。</p>
-        ) : null}
       </section>
     </div>
   );
 }
 
-export function MeetingFeedback({
-  meeting: m,
-  update
-}: {
-  meeting: UnifiedMeeting;
-  update: NonNullable<UnifiedMeeting['record']>['feedback'][number];
-}) {
-  const { profile: branding } = useBranding();
-  return (
-    <section className="sess-meeting-feedback" aria-label="会议主动总结">
-      <header>
-        <img className="sess-turn-mark" src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
-        <strong>KeeCo</strong>
-        <span>
-          {update.final ? '会议总结' : '阶段总结'} · {formatMeetingClock(update.elapsedMs)}
-        </span>
-      </header>
-      {update.points.map((point, index) => (
-        <p key={index}>{point.text}</p>
-      ))}
-      <div className="sess-meeting-update">
-        <NotebookPen size={16} />
-        <span>会议记录已更新</span>
-        <Button onClick={() => m.setOpen(true)}>查看记录与依据 →</Button>
-      </div>
-    </section>
-  );
-}
-
+/** Actual processing receipts only; meeting conclusions stay in the workspace. */
 export function MeetingRecordPane({
   meeting: m,
   embedded = false
@@ -349,22 +366,64 @@ function MeetingRecordContent({
   embedded: boolean;
 }) {
   const tabId = useId();
-  const [tab, setTab] = useState<'notes' | 'transcript'>('notes');
+  const [tab, setTab] = useState<'notes' | 'transcript' | 'history'>('notes');
   const [selected, setSelected] = useState<number>();
-  const [query, setQuery] = useState('');
+  const [historyRevision, setHistoryRevision] = useState<number>();
+  const [history, setHistory] = useState<SessionMeeting>();
+  const [historyError, setHistoryError] = useState('');
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const exportAbort = useRef<AbortController | null>(null);
+  const [returnTab, setReturnTab] = useState<'notes' | 'history'>();
+  const [playbackError, setPlaybackError] = useState('');
+  const playbackRequest = useRef<{ id: string; seconds: number } | null>(null);
   const [selectedAudio, setSelectedAudio] = useState<string>();
   const [locatedAudio, setLocatedAudio] = useState<string>();
   const audioPlayer = useRef<HTMLAudioElement>(null);
   const value = m.record;
+  const revisions = history?.revisions ?? value?.revisions;
+  useEffect(() => () => exportAbort.current?.abort(), []);
+  useEffect(() => {
+    if (tab !== 'history' || !value || value.revisions) return;
+    const abort = new AbortController();
+    setHistoryLoading(true);
+    setHistoryError('');
+    void apiQuery<{ meeting: SessionMeeting | null }>(
+      `/api/v1/sessions/${encodeURIComponent(value.sessionId)}/meeting`,
+      { signal: abort.signal, query: { history: 1 } }
+    )
+      .then(({ meeting }) => {
+        if (abort.signal.aborted) return;
+        if (!meeting || meeting.id !== value.id) throw new Error('会议记录已变化，请重新打开。');
+        setHistory(meeting);
+        setHistoryRevision((previous) => previous ?? meeting.revisions?.at(-1)?.revision);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setHistoryError('整理记录读取失败，请重试。');
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setHistoryLoading(false);
+      });
+    return () => abort.abort();
+  }, [tab, value?.id, value?.sessionId, value?.revision, historyAttempt]);
   const audioIds = value?.audioIds ?? [];
   const audioIndex = Math.max(0, audioIds.indexOf(selectedAudio ?? ''));
   const audioId = audioIds[audioIndex];
   const audioSegment = value?.audioSegments?.find((item) => item.attachmentId === audioId);
+  function selectTab(next: typeof tab) {
+    if (next === 'history' && historyRevision === undefined)
+      setHistoryRevision(revisions?.at(-1)?.revision);
+    setTab(next);
+  }
   useEffect(() => {
     const player = audioPlayer.current;
     return () => player?.pause();
   }, [audioId]);
   function chooseAudio(id: string) {
+    playbackRequest.current = null;
+    setPlaybackError('');
     setSelectedAudio(id);
     setLocatedAudio(undefined);
   }
@@ -372,36 +431,64 @@ function MeetingRecordContent({
     const segment = value?.audioSegments?.find((item) => item.attachmentId === id);
     return `片段 ${index + 1} / ${audioIds.length}${segment ? ` · ${formatMeetingClock(segment.startMs)}–${formatMeetingClock(segment.endMs)}` : ''}`;
   }
-  const filteredSources =
-    value?.sources.filter((source) =>
-      source.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-    ) ?? [];
-  function reference(point: MeetingPoint) {
-    return (
-      <span className="sess-meeting-sources">
-        {point.sources.map((position) => (
-          <Button
-            key={position}
-            aria-label={`定位转写 ${position}`}
-            title="定位原文；时间为转写接收时间"
-            onClick={() => {
-              setTab('transcript');
-              setQuery('');
-              setSelected(position);
-              requestAnimationFrame(() =>
-                document
-                  .getElementById(`meeting-source-${position}`)
-                  ?.scrollIntoView({ block: 'nearest' })
-              );
-            }}
-          >
-            <Clock3 size={14} />
-            {formatMeetingClock(value?.sources[position - 1]?.elapsedMs ?? 0)}
-          </Button>
-        ))}
-      </span>
-    );
+  function locate(source: MeetingSource) {
+    if (tab !== 'transcript') {
+      setReturnTab(tab);
+    }
+    setTab('transcript');
+    setSelected(source.position);
   }
+  useEffect(() => {
+    if (tab !== 'transcript' || selected === undefined) return;
+    const node = document.getElementById(`${tabId}-source-${selected}`);
+    node?.scrollIntoView?.({ block: 'nearest' });
+    node?.focus({ preventScroll: true });
+  }, [tab, selected, tabId]);
+  function startPlayback() {
+    const request = playbackRequest.current;
+    const player = audioPlayer.current;
+    if (!request || !player || request.id !== audioId || player.readyState < 1) return;
+    playbackRequest.current = null;
+    player.currentTime = Math.max(
+      0,
+      Math.min(
+        request.seconds,
+        Number.isFinite(player.duration) ? Math.max(0, player.duration - 0.1) : request.seconds
+      )
+    );
+    void player.play().catch(() => setPlaybackError('无法自动播放，请使用播放器重试。'));
+  }
+  function listen(source: MeetingSource) {
+    const segment = value && nearbyMeetingAudio(value, source);
+    if (!segment) return;
+    setPlaybackError('');
+    playbackRequest.current = {
+      id: segment.attachmentId,
+      seconds:
+        Math.max(0, Math.min(source.elapsedMs, segment.endMs) - segment.startMs - 8000) / 1000
+    };
+    setSelectedAudio(segment.attachmentId);
+    setLocatedAudio(segment.attachmentId);
+    if (audioId === segment.attachmentId && audioPlayer.current) {
+      if (audioPlayer.current.readyState >= 1) startPlayback();
+      else audioPlayer.current.load();
+    }
+  }
+  useEffect(() => {
+    if (!playbackRequest.current || playbackRequest.current.id !== audioId) return;
+    audioPlayer.current?.load();
+  }, [audioId]);
+  function reference(point: MeetingPoint) {
+    return value ? (
+      <MeetingEvidence meeting={value} point={point} onLocate={locate} onListen={listen} />
+    ) : null;
+  }
+  const archived =
+    historyRevision === undefined
+      ? revisions?.at(-1)
+      : revisions?.find((entry) => entry.revision === historyRevision);
+  const shownDigest: MeetingDigest | undefined =
+    tab === 'history' ? archived?.digest : value?.digest;
   function section(
     kind: 'notes' | 'decisions' | 'actions' | 'requirements' | 'issues' | 'risks' | 'questions',
     title: string,
@@ -422,9 +509,6 @@ function MeetingRecordContent({
         <h3>
           <Icon size={17} aria-hidden="true" />
           {title}
-          <span className="sess-meeting-section-count" aria-label={`${points.length} 条`}>
-            {String(points.length).padStart(2, '0')}
-          </span>
         </h3>
         {points.length ? (
           <ul>
@@ -451,16 +535,34 @@ function MeetingRecordContent({
       </section>
     );
   }
-  function download() {
-    if (!value) return;
-    const url = URL.createObjectURL(
-      new Blob([meetingMarkdown(value)], { type: 'text/markdown;charset=utf-8' })
-    );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = '会议笔记与纪要.md';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function download() {
+    if (!value || exporting) return;
+    const abort = new AbortController();
+    exportAbort.current = abort;
+    setExporting(true);
+    setExportError('');
+    try {
+      const { meeting } = value.revisions
+        ? { meeting: value }
+        : await apiQuery<{ meeting: SessionMeeting | null }>(
+            `/api/v1/sessions/${encodeURIComponent(value.sessionId)}/meeting`,
+            { signal: abort.signal, query: { history: 1 } }
+          );
+      if (abort.signal.aborted) return;
+      if (!meeting || meeting.id !== value.id) throw new Error('会议记录已变化');
+      const url = URL.createObjectURL(
+        new Blob([meetingMarkdown(meeting)], { type: 'text/markdown;charset=utf-8' })
+      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = '会议笔记与纪要.md';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      if (!abort.signal.aborted) setExportError('导出失败，请重试。');
+    } finally {
+      if (!abort.signal.aborted) setExporting(false);
+    }
   }
   return (
     <aside className="sess-meeting-pane" aria-label="会议记录" data-embedded={embedded}>
@@ -483,19 +585,21 @@ function MeetingRecordContent({
         role="tablist"
         aria-label="会议记录内容"
         onKeyDown={(event) => {
+          const tabs = ['notes', 'transcript', 'history'] as const;
+          const index = tabs.indexOf(tab);
           const next =
             event.key === 'Home'
-              ? 'notes'
+              ? tabs[0]
               : event.key === 'End'
-                ? 'transcript'
-                : ['ArrowLeft', 'ArrowRight'].includes(event.key)
-                  ? tab === 'notes'
-                    ? 'transcript'
-                    : 'notes'
-                  : null;
+                ? tabs[2]
+                : event.key === 'ArrowRight'
+                  ? tabs[(index + 1) % 3]
+                  : event.key === 'ArrowLeft'
+                    ? tabs[(index + 2) % 3]
+                    : undefined;
           if (!next) return;
           event.preventDefault();
-          setTab(next);
+          selectTab(next);
           document.getElementById(`${tabId}-${next}`)?.focus();
         }}
       >
@@ -521,6 +625,16 @@ function MeetingRecordContent({
           <AudioLines size={15} aria-hidden="true" />
           原始转写
         </Button>
+        <Button
+          role="tab"
+          id={`${tabId}-history`}
+          aria-controls={`${tabId}-panel`}
+          tabIndex={tab === 'history' ? 0 : -1}
+          aria-selected={tab === 'history'}
+          onClick={() => selectTab('history')}
+        >
+          整理记录
+        </Button>
       </div>
       <div
         className="sess-meeting-pane-body"
@@ -528,31 +642,6 @@ function MeetingRecordContent({
         id={`${tabId}-panel`}
         aria-labelledby={`${tabId}-${tab}`}
       >
-        {tab === 'notes' ? (
-          <div className="sess-meeting-summary-state" role="status">
-            <span className="sess-meeting-draft">AI 草案</span>
-            <span title="在会话输入框选择模型；转写模型只负责语音识别。">
-              {m.analysisModelName ? `整理：${m.analysisModelName}` : '整理模型未选择'}
-            </span>
-            <span>
-              {value?.analysis === 'running'
-                ? '正在更新…'
-                : value?.revision
-                  ? `已整理 ${value.processedThrough}/${value.sources.length} 段`
-                  : !m.model.current
-                    ? '选择聊天模型以启用整理'
-                    : '等待整理'}
-            </span>
-            <Button
-              aria-label="重新整理"
-              title="重新整理"
-              disabled={!value?.sources.length || value.analysis === 'running' || !m.model.current}
-              onClick={() => void m.analyze(true).catch(() => undefined)}
-            >
-              <RefreshCw size={15} />
-            </Button>
-          </div>
-        ) : null}
         {value?.error ? <p role="alert">{value.error}</p> : null}
         {value?.captureIssues?.length ? (
           <details className="sess-meeting-capture-issues">
@@ -566,48 +655,81 @@ function MeetingRecordContent({
             </ul>
           </details>
         ) : null}
-        {tab === 'notes' ? (
-          <>
-            {!value?.digest || !Object.values(value.digest).some((points) => points?.length) ? (
-              <p className="sess-meeting-muted">
-                {value?.sources.length
-                  ? '有新内容后自动整理，也可手动更新。'
-                  : '开始录音，或继续当前讨论。'}
+        {tab === 'history' ? (
+          <div className="sess-meeting-history">
+            <Select
+              aria-label="整理版本"
+              value={archived?.revision}
+              placeholder="选择整理版本"
+              onChange={setHistoryRevision}
+              options={[...(revisions ?? [])].reverse().map((entry) => ({
+                value: entry.revision,
+                label: `${new Date(entry.at).toLocaleString()}${entry.final ? ' · 会后整理' : ''}`
+              }))}
+            />
+            {historyLoading ? <p role="status">正在读取整理记录…</p> : null}
+            {historyError ? (
+              <p role="alert">
+                {historyError}
+                <Button onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>重试</Button>
               </p>
             ) : null}
+            {!historyLoading && !historyError && !revisions?.length ? (
+              <p className="sess-meeting-muted">暂无整理记录</p>
+            ) : null}
+          </div>
+        ) : null}
+        {tab !== 'transcript' ? (
+          <>
+            {tab === 'notes' &&
+            !Object.values(shownDigest ?? {}).some((points) => points?.length) ? (
+              <p className="sess-meeting-muted">
+                {value?.sources.length ? '等待整理结果' : '暂无会议内容'}
+              </p>
+            ) : null}
+            {section('notes', '会议概览', shownDigest?.overview ?? [])}
             {section(
               'notes',
               '讨论重点',
-              [...(value?.digest?.notes ?? []), ...(value?.digest?.overview ?? [])].filter(
-                (point, index, points) =>
-                  points.findIndex((item) => item.text === point.text) === index
+              (shownDigest?.notes ?? []).filter(
+                (point) => !shownDigest?.overview.some((item) => item.text === point.text)
               )
             )}
-            {section('decisions', '决定', value?.digest?.decisions ?? [])}
-            {section('requirements', '需求', value?.digest?.requirements ?? [])}
-            {section('issues', '问题', value?.digest?.issues ?? [])}
-            {section('risks', '风险', value?.digest?.risks ?? [])}
-            {section('actions', '待办', value?.digest?.actions ?? [])}
-            {section('questions', '待确认', value?.digest?.questions ?? [])}
+            {section('decisions', '决定', shownDigest?.decisions ?? [])}
+            {section('requirements', '需求', shownDigest?.requirements ?? [])}
+            {section('issues', '问题', shownDigest?.issues ?? [])}
+            {section('risks', '风险', shownDigest?.risks ?? [])}
+            {section('actions', '待办', shownDigest?.actions ?? [])}
+            {section('questions', '待确认', shownDigest?.questions ?? [])}
           </>
         ) : (
           <>
-            <UnifiedSearchInput
-              aria-label="搜索会议原文"
-              placeholder="搜索原文"
-              value={query}
-              onChange={setQuery}
-            />
-            <p className="sess-meeting-muted" role="status">
-              {query.trim()
-                ? `${filteredSources.length} / ${value?.sources.length ?? 0} 段`
-                : `${value?.sources.length ?? 0} 段原文 · 转写可能有误，请结合录音核对`}
-            </p>
+            {returnTab ? (
+              <Button
+                onClick={() => {
+                  setTab(returnTab);
+                  requestAnimationFrame(() => {
+                    const button = document
+                      .getElementById(`${tabId}-panel`)
+                      ?.querySelector<HTMLButtonElement>(`[data-meeting-reference="${selected}"]`);
+                    const details = button?.closest('details');
+                    if (details) details.open = true;
+                    button?.focus();
+                  });
+                }}
+              >
+                返回{returnTab === 'history' ? '整理记录' : '要点'}
+              </Button>
+            ) : null}
+            {!value?.sources.length && !m.interim ? (
+              <p className="sess-meeting-muted">暂无转写</p>
+            ) : null}
             <ol className="sess-meeting-original">
-              {filteredSources.map((source) => (
+              {value?.sources.map((source) => (
                 <li
                   key={source.position}
-                  id={`meeting-source-${source.position}`}
+                  id={`${tabId}-source-${source.position}`}
+                  tabIndex={-1}
                   data-selected={selected === source.position}
                 >
                   <div className="sess-meeting-source-tools">
@@ -625,6 +747,8 @@ function MeetingRecordContent({
                       onClick={() => {
                         const segment = value && nearbyMeetingAudio(value, source);
                         if (!segment) return;
+                        playbackRequest.current = null;
+                        setPlaybackError('');
                         setSelectedAudio(segment.attachmentId);
                         setLocatedAudio(segment.attachmentId);
                         requestAnimationFrame(() => {
@@ -640,9 +764,7 @@ function MeetingRecordContent({
                   <p>{source.text}</p>
                 </li>
               ))}
-              {m.interim && !query.trim() ? (
-                <li className="sess-meeting-interim">{m.interim}</li>
-              ) : null}
+              {m.interim ? <li className="sess-meeting-interim">{m.interim}</li> : null}
             </ol>
           </>
         )}
@@ -678,7 +800,13 @@ function MeetingRecordContent({
               <small role="status">附近录音 · 按转写接收时间定位，请播放核对</small>
             ) : null}
             {audioSegment?.complete === false ? <small>中断恢复，末尾可能缺失</small> : null}
+            {playbackError ? <p role="alert">{playbackError}</p> : null}
             <audio
+              onLoadedMetadata={startPlayback}
+              onError={() => {
+                playbackRequest.current = null;
+                setPlaybackError('录音读取失败，请重新选择片段后重试。');
+              }}
               key={audioId}
               ref={audioPlayer}
               tabIndex={0}
@@ -699,11 +827,13 @@ function MeetingRecordContent({
         <Button
           aria-label="导出"
           title="导出纪要与完整原文"
-          disabled={!value?.sources.length}
-          onClick={download}
+          disabled={!value?.sources.length || exporting}
+          loading={exporting}
+          onClick={() => void download()}
         >
           <Download size={14} />
         </Button>
+        {exportError ? <span role="alert">{exportError}</span> : null}
       </footer>
     </aside>
   );

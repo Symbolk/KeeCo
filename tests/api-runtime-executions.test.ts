@@ -112,7 +112,7 @@ describePg('workflow executions surface (PostgreSQL)', () => {
       modelId: 'workflow-main',
       legacyModelIds: [],
       upstreamModelId: 'upstream-main',
-      name: { zh: 'Workflow main' },
+      name: 'Workflow main',
       protocol: 'openai.chat'
     });
 

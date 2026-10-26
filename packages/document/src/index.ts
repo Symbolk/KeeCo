@@ -14,3 +14,9 @@ export {
 export * from './plugin.js';
 
 export { SqliteDocumentStore } from './sqlite.js';
+
+export {
+  documentHandoffState,
+  MAX_DOCUMENT_HANDOFF_BYTES,
+  type DocumentHandoffSnapshot
+} from './handoff.js';

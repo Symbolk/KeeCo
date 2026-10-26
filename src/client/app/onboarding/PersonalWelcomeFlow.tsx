@@ -57,19 +57,14 @@ export function PersonalWelcomeFlow({
         <main className="personal-welcome-card">
           {!ready && (
             <header className="personal-welcome-intro">
-              <h1>{interfaceCopy('欢迎使用 KeeCo')}</h1>
-              <p>{interfaceCopy('连接一个模型即可开始。以后可以随时更换或添加。')}</p>
+              <h1>{interfaceCopy('连接模型')}</h1>
             </header>
           )}
           {ready ? (
             <section className="personal-welcome-ready" aria-label={interfaceCopy('配置完成')}>
               <CheckCircle2 size={32} aria-hidden />
               <h1>{connected ? interfaceCopy('模型连接成功') : interfaceCopy('已有可用模型')}</h1>
-              <p>
-                {connected
-                  ? interfaceCopy('连接已保存，并设为你的默认模型。')
-                  : interfaceCopy('无需重复填写密钥，直接开始使用。')}
-              </p>
+              {connected ? <p>{interfaceCopy('连接已保存，并设为你的默认模型。')}</p> : null}
               <PrimaryActionButton size="large" block onClick={onStart}>
                 {interfaceCopy('开始使用 KeeCo')}
               </PrimaryActionButton>

@@ -125,4 +125,65 @@ describe('NotificationsPage', () => {
     expect(markRead).toHaveBeenCalledWith('invite-1');
     expect(join).not.toHaveBeenCalled();
   });
+  it('keeps loaded notifications visible during refresh and offers retry on failure', () => {
+    const state = sharedMock.useAppNotifications();
+    state.isFetching = true;
+    const view = render(
+      <MemoryRouter>
+        <AntdApp>
+          <NotificationsPage />
+        </AntdApp>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('采购分析报告已生成。')).toBeTruthy();
+    state.isFetching = false;
+    state.error = new Error('offline');
+    view.rerender(
+      <MemoryRouter>
+        <AntdApp>
+          <NotificationsPage />
+        </AntdApp>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('采购分析报告已生成。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(state.refetch).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a failed action available and locks duplicate attempts until retry', async () => {
+    let reject!: (error: Error) => void;
+    const markRead = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, fail) => {
+            reject = fail;
+          })
+      )
+      .mockResolvedValue({});
+    sharedMock.useMarkAppNotificationRead.mockReturnValue({ mutateAsync: markRead });
+    const state = sharedMock.useAppNotifications();
+    Object.assign(state.data.data[0], { actionLabel: '打开', actionRoute: '/destination' });
+    render(
+      <MemoryRouter initialEntries={['/notifications']}>
+        <AntdApp>
+          <Routes>
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/destination" element={<div>destination</div>} />
+          </Routes>
+        </AntdApp>
+      </MemoryRouter>
+    );
+    const button = screen.getByRole('button', { name: '打开' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(markRead).toHaveBeenCalledOnce();
+    reject(new Error('offline'));
+    await screen.findByRole('alert');
+    expect(screen.queryByText('destination')).toBeNull();
+    await waitFor(() => expect(button.getAttribute('aria-busy')).not.toBe('true'));
+    fireEvent.click(button);
+    await screen.findByText('destination');
+    expect(markRead).toHaveBeenCalledTimes(2);
+  });
 });

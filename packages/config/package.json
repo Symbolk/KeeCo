@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./context-schema": {
+      "types": "./dist/context-schema.d.ts",
+      "import": "./dist/context-schema.js"
     }
   },
   "files": [

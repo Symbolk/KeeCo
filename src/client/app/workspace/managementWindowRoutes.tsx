@@ -1,3 +1,4 @@
+import { SettingsProfileLayout } from '../settings/SettingsCenter';
 import { ManagementCredentialBoundary } from '../../shared/auth/ManagementCredentialBoundary';
 import { lazy } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
@@ -11,7 +12,7 @@ import type { ManagementScope } from '../../shared/menu/types';
 
 function ManagementWindowGate({ scope }: { scope: ManagementScope }) {
   return scope === 'personal' ? (
-    <ManagementWindowContent scope={scope} />
+    <SettingsProfileLayout />
   ) : (
     <ManagementSurfaceBoundary>
       <ManagementCredentialBoundary scope={scope}>

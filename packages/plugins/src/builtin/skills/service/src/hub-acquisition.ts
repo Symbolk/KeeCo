@@ -1,13 +1,13 @@
-import { documentAssetLocalization } from '@keeco/contracts';
+import {
+  documentAssetLocalization,
+  localizedAsset,
+  mergeAssetLocalization
+} from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { parseZip, readPartBytes } from '@keeco/office-kernel';
 // The Node adapter rides its own subpath so the kernel barrel stays pure.
 import { createNodeHost } from '@keeco/office-kernel/node-host';
-import {
-  parseAgentSkill,
-  readSkillLocalization,
-  STANDARD_SKILL_NAME_PATTERN
-} from '@keeco/imports';
+import { readSkillLocalization } from '@keeco/imports';
 import { SkillError, type SkillRevisionRecord } from './types.js';
 import {
   MAX_SKILL_ASSETS,
@@ -35,6 +35,13 @@ import {
   type HubSkillUseKind
 } from './hub-contracts.js';
 import { sanitizeHubUrl, type SkillHubClient } from './hub-client.js';
+import {
+  communityI18n,
+  hubCompatibility,
+  hubVersionIsNewer,
+  parseCommunitySkill,
+  type HubTarget
+} from './hub-converter.js';
 import type { HubUseFactFilter, SkillHubStore } from './hub-store.js';
 import type { SkillService } from './service.js';
 import type { SkillPublicationService } from './publication.js';
@@ -171,11 +178,74 @@ export class SkillHubAcquisitionService {
     private readonly artifacts: HubArtifactSink | null,
     private readonly publications: SkillPublicationService,
     private readonly store: SkillHubStore,
-    private readonly options: { now?: () => Date } = {}
+    private readonly options: { now?: () => Date; target?: HubTarget } = {}
   ) {}
 
   private now(): Date {
     return this.options.now ? this.options.now() : new Date();
+  }
+
+  private assertCompatibility(filesystem: HubFilesystemView): void {
+    if (
+      this.options.target &&
+      hubCompatibility(filesystem.compatibility, this.options.target) === 'incompatible'
+    )
+      throw new SkillHubError(
+        'hub_invalid_request',
+        'This skill does not support the execution platform.'
+      );
+  }
+
+  async uninstall(tenantId: string, skillId: string): Promise<void> {
+    if (!(await this.store.findInstalledByLocalSkill(tenantId, skillId)))
+      throw new SkillHubError('hub_not_found', 'Installed community skill was not found.');
+    // Preserve immutable revisions and audit facts; live authorization rejects archived skills.
+    await this.skills.archiveSkill(tenantId, skillId);
+  }
+
+  async checkUpdates(tenantId: string) {
+    const seen = new Set<string>();
+    const entries = (await this.listInstalled(tenantId)).filter(({ record, skill }) => {
+      if (!skill || skill.status !== 'active' || seen.has(skill.id)) return false;
+      seen.add(skill.id);
+      return Boolean(record.actualVersion);
+    });
+    const results = [];
+    for (const { record, skill } of entries) {
+      try {
+        const detail = await this.client.detail(record.sourceKey, record.remoteAssetId);
+        const latest = detail.latestVersion;
+        const available = Boolean(
+          !detail.stale &&
+          latest &&
+          record.actualVersion &&
+          detail.versions.some((v) => v.version === latest && v.packageAvailable) &&
+          hubVersionIsNewer(latest, record.actualVersion) &&
+          (!this.options.target ||
+            hubCompatibility(detail.compatibility, this.options.target) !== 'incompatible')
+        );
+        results.push({
+          skillId: skill!.id,
+          sourceKey: record.sourceKey,
+          remoteAssetId: record.remoteAssetId,
+          installedVersion: record.actualVersion,
+          latestVersion: latest ?? null,
+          updateAvailable: available,
+          status: detail.stale ? ('unavailable' as const) : ('checked' as const)
+        });
+      } catch {
+        results.push({
+          skillId: skill!.id,
+          sourceKey: record.sourceKey,
+          remoteAssetId: record.remoteAssetId,
+          installedVersion: record.actualVersion,
+          latestVersion: null,
+          updateAvailable: false,
+          status: 'unavailable' as const
+        });
+      }
+    }
+    return results;
   }
 
   private newToken(): string {
@@ -205,6 +275,7 @@ export class SkillHubAcquisitionService {
     );
     if (filesystem.stale)
       throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
+    this.assertCompatibility(filesystem);
     const download = await this.client.packageArchive(
       input.sourceKey,
       input.remoteAssetId,
@@ -220,6 +291,15 @@ export class SkillHubAcquisitionService {
     let failure: { code: string; message: string } | null = null;
     try {
       inspection = inspectHubPackage(download.bytes, filesystem);
+      if (
+        this.options.target &&
+        hubCompatibility(filesystem.compatibility, this.options.target) === 'unknown'
+      )
+        inspection.findings.push({
+          code: 'compatibility_unknown',
+          message: 'Platform compatibility has not been fully declared.',
+          severity: 'warning'
+        });
       entryHead = decodeHead(inspection.entry.bytes);
     } catch (error) {
       if (!(error instanceof SkillHubError)) throw error;
@@ -391,6 +471,7 @@ export class SkillHubAcquisitionService {
     );
     if (filesystem.stale)
       throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
+    this.assertCompatibility(filesystem);
     if (filesystem.version !== record.actualVersion)
       throw new SkillHubError(
         'hub_source_conflict',
@@ -439,7 +520,17 @@ export class SkillHubAcquisitionService {
     }
 
     const entry = inspection.entry;
-    const parsed = parseAgentSkill(entry.bytes, skillDirectoryOf(inspection.entryPath));
+    const parsed = parseCommunitySkill(entry.bytes);
+    const packageMetadata =
+      filesystem.metadata && typeof filesystem.metadata === 'object'
+        ? (filesystem.metadata as Record<string, unknown>)
+        : {};
+    const packageI18n = communityI18n(packageMetadata['i18n']);
+    const display = mergeAssetLocalization(documentAssetLocalization(parsed.metadata), {
+      ...documentAssetLocalization(packageMetadata),
+      ...(packageI18n ? { i18n: packageI18n } : {})
+    });
+    const presentation = localizedAsset(display, packageI18n?.defaultLocale ?? 'zh-CN');
     const skillKey = `${HUB_SKILL_KEY_PREFIX}${record.sourceKey}.${record.remoteAssetId}`;
     let skill;
     try {
@@ -450,9 +541,9 @@ export class SkillHubAcquisitionService {
         skill = await this.skills.createSkill({
           tenantId: record.tenantId,
           key: skillKey,
-          ...documentAssetLocalization(parsed.metadata),
-          name: parsed.name,
-          description: String(parsed.metadata['description'] ?? ''),
+          ...display,
+          name: presentation.name || parsed.name,
+          description: presentation.description || String(parsed.metadata['description'] ?? ''),
           actor: input.actorUserId
         });
       } catch (createError) {
@@ -581,12 +672,18 @@ export class SkillHubAcquisitionService {
         id: string;
         key: string;
         name: import('@keeco/contracts').AssetText;
+        description: import('@keeco/contracts').AssetText;
+        i18n?: import('@keeco/contracts').AssetI18n | undefined;
+        latestRevisionId?: string | null;
         status: string;
       } | null;
       revision: Pick<SkillRevisionRecord, 'id' | 'status' | 'revoked'> | null;
     }>
   > {
-    const records = await this.store.listAcquisitions(tenantId, { status: 'installed' });
+    const records = await this.store.listAcquisitions(tenantId, {
+      status: 'installed',
+      limit: 500
+    });
     const result = [];
     for (const record of records) {
       let skill = null;
@@ -594,7 +691,15 @@ export class SkillHubAcquisitionService {
       if (record.localSkillId) {
         try {
           const found = await this.skills.getSkill(tenantId, { id: record.localSkillId });
-          skill = { id: found.id, key: found.key, name: found.name, status: found.status };
+          skill = {
+            id: found.id,
+            key: found.key,
+            name: found.name,
+            description: found.description,
+            i18n: found.i18n,
+            status: found.status,
+            latestRevisionId: found.latestRevisionId
+          };
         } catch (error) {
           if (!(error instanceof SkillError) || error.code !== 'skill_not_found') throw error;
         }
@@ -691,33 +796,6 @@ function resolveEntryFilePath(entries: readonly { name: string }[], declared: st
   return resolved;
 }
 
-/**
- * The skill directory the entry file declares itself to live in — the
- * standard-name form parseAgentSkill will hold the frontmatter to. A
- * directory already in the standard grammar ('word-processor') is kept
- * verbatim (misspellings included); a community slug with dots
- * ('community.event-kit') adapts to the standard hyphen form
- * ('community-event-kit'). The frontmatter must still NAME it exactly, so
- * nothing ever imports under a name it did not declare.
- */
-function skillDirectoryOf(entryPath: string): string {
-  const segments = entryPath.replaceAll('\\', '/').replace(/\/+$/, '').split('/').filter(Boolean);
-  segments.pop(); // the SKILL.md file itself — the skill directory contains it
-  const directory = segments.pop() ?? '';
-  if (directory === '')
-    throw new SkillHubError(
-      'hub_entry_invalid',
-      `Package entry path ${entryPath} has no skill directory.`
-    );
-  if (STANDARD_SKILL_NAME_PATTERN.test(directory)) return directory;
-  const adapted = directory.split('.').filter(Boolean).join('-');
-  if (adapted !== directory && STANDARD_SKILL_NAME_PATTERN.test(adapted)) return adapted;
-  throw new SkillHubError(
-    'hub_entry_invalid',
-    `Skill directory ${directory} cannot be mapped to the standard skill name grammar.`
-  );
-}
-
 function decodeHead(bytes: Uint8Array, limit = 2048): string | null {
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.slice(0, limit));
@@ -761,6 +839,7 @@ export function inspectHubPackage(
     if (entry.uncompressedSize > HUB_COMMUNITY_FILE_MAX_BYTES)
       findings.push({
         code: 'file_too_large',
+        details: { path: name },
         message: `Entry ${name} exceeds the 8 MiB community per-file cap.`,
         severity: 'blocking'
       });
@@ -768,6 +847,7 @@ export function inspectHubPackage(
   if (fileEntries.length > HUB_COMMUNITY_MAX_ENTRIES)
     findings.push({
       code: 'too_many_entries',
+      details: { count: fileEntries.length, limit: HUB_COMMUNITY_MAX_ENTRIES },
       message: `Package has ${fileEntries.length} entries; the community cap is ${HUB_COMMUNITY_MAX_ENTRIES}.`,
       severity: 'blocking'
     });
@@ -794,6 +874,7 @@ export function inspectHubPackage(
     if (!prefix || !candidate.name.startsWith(prefix)) {
       findings.push({
         code: 'unrelated_file',
+        details: { path: candidate.name },
         message: `Entry ${candidate.name} is outside the entry directory and is not imported.`,
         severity: 'info'
       });
@@ -824,6 +905,7 @@ export function inspectHubPackage(
     if (!kind) {
       findings.push({
         code: 'unsupported_asset_type',
+        details: { path: relative },
         message: `Entry ${relative} has no supported skill media type and is not imported.`,
         severity: 'warning'
       });
@@ -844,6 +926,7 @@ export function inspectHubPackage(
   if (entryFile.bytes.length > MAX_SKILL_ENTRY_BYTES)
     findings.push({
       code: 'entry_too_large',
+      details: { bytes: entryFile.bytes.length, limit: MAX_SKILL_ENTRY_BYTES },
       message: `SKILL.md is ${entryFile.bytes.length} bytes; the local import bound is ${MAX_SKILL_ENTRY_BYTES}.`,
       severity: 'blocking'
     });
@@ -851,6 +934,7 @@ export function inspectHubPackage(
   if (assets.length > MAX_SKILL_ASSETS)
     findings.push({
       code: 'too_many_assets',
+      details: { count: assets.length, limit: MAX_SKILL_ASSETS },
       message: `Package carries ${assets.length} assets; the local import bound is ${MAX_SKILL_ASSETS}.`,
       severity: 'blocking'
     });
@@ -858,6 +942,7 @@ export function inspectHubPackage(
   if (oversized)
     findings.push({
       code: 'asset_too_large',
+      details: { path: oversized.path, limit: MAX_SKILL_ASSET_BYTES },
       message: `Asset ${oversized.path} exceeds the local ${MAX_SKILL_ASSET_BYTES}-byte bound.`,
       severity: 'blocking'
     });
@@ -871,11 +956,10 @@ export function inspectHubPackage(
       severity: 'blocking'
     });
 
-  // The entry must parse as a standard agent skill whose frontmatter name
-  // matches its (possibly slug-adapted) directory; misspelled package
-  // directories stay misspelled.
+  // Validate the original standard skill name independently of the community
+  // archive directory, which can change when another author forks the package.
   try {
-    parseAgentSkill(entryFile.bytes, skillDirectoryOf(entryPath));
+    parseCommunitySkill(entryFile.bytes);
   } catch (cause) {
     throw new SkillHubError(
       'hub_entry_invalid',

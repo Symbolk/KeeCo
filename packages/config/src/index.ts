@@ -43,32 +43,8 @@ const compositionPatchSchema = z.strictObject({
   isolate: z.record(z.string().min(1), z.union([z.literal(true), z.string().min(1)])).optional()
 });
 
-/** Explicit context strategy; legacy length fields never impose truncation. */
-export const agentContextSettingsSchema = z
-  .strictObject({
-    strategy: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9._-]*$/)
-      .max(128)
-      .default('auto'),
-    maxCharacters: z.number().int().min(256).max(2_000_000).default(65_536),
-    summaryCharacters: z.number().int().min(64).max(32_768).default(4_096),
-    maxInputTokens: z.number().int().min(256).max(2_000_000).optional(),
-    reservedOutputTokens: z.number().int().nonnegative().default(0),
-    contributorTimeoutMs: z.number().int().min(1).max(60_000).default(10_000)
-  })
-  .refine((value) => value.summaryCharacters < value.maxCharacters, {
-    message: 'summaryCharacters must be smaller than maxCharacters',
-    path: ['summaryCharacters']
-  })
-  .refine(
-    (value) =>
-      value.maxInputTokens === undefined || value.reservedOutputTokens < value.maxInputTokens,
-    {
-      message: 'reservedOutputTokens must be smaller than maxInputTokens',
-      path: ['reservedOutputTokens']
-    }
-  );
+import { agentContextSettingsSchema } from './context-schema.js';
+export { agentContextSettingsSchema } from './context-schema.js';
 
 /**
  * S3-compatible object storage connection (RustFS self-hosted path-style /
@@ -689,6 +665,7 @@ export const configSchema = z.strictObject({
               .trim()
               .regex(/^[a-z][a-z0-9-]{0,23}$/),
             origin: z.string().trim().url().max(2048),
+            publishOrigin: z.string().trim().url().max(2048).optional(),
             timeoutMs: z.number().int().min(1_000).max(120_000).default(15_000),
             searchRows: z.number().int().min(1).max(1_000).default(24),
             searchCacheMs: z.number().int().min(0).max(3_600_000).default(300_000),
@@ -951,6 +928,19 @@ export const configSchema = z.strictObject({
         .optional()
     })
     .prefault({}),
+  /** Optional dedicated authority for durable companion scheduling. */
+  companionWorkerAuthority: z.string().trim().min(1).max(200).nullable().default(null),
+  notificationPush: z
+    .strictObject({
+      subject: z.string().max(2048).refine(
+        (value) => /^mailto:[^\s@]+@[^\s@]+$/.test(value) || /^https:\/\/[^\s]+$/.test(value)
+      ),
+      publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+      privateKeyFile: z.string().max(1024).refine(isAbsolute),
+      privateKeyEncoding: z.enum(['raw','sealed']).default('raw')
+    })
+    .nullable()
+    .default(null),
   /** Provider-credential sealing for the database model catalog (P03).
    *  null disables the catalog surface and database model resolution.
    *  The master key seals provider credentials at rest (AES-256-GCM, legacy

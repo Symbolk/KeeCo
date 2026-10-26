@@ -6,6 +6,7 @@ import type { ArtifactRecord } from './types.js';
  * what bytes existed outlives the bytes.
  */
 export interface ArtifactMetaStore {
+  readonly authorityHandoff?: import('./handoff.js').ArtifactHandoffMetadata;
   storageUsage(owner?: {
     tenantId: string;
     createdBy?: string;

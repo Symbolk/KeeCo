@@ -49,6 +49,7 @@ function pathOf(value: unknown): GraphPathSegment[] | undefined {
 }
 
 export interface WorkflowNodeRunFact {
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   id: string;
   nodeId: string;
   nodeKind: string;
@@ -116,6 +117,7 @@ export function workflowNodeRuns(
         nodeId: node.id,
         nodeKind: node.kind,
         ...(node.displayName ? { displayName: node.displayName } : {}),
+        ...(node.i18n ? { i18n: node.i18n } : {}),
         pathId: path.map((part) => part.key).join('/'),
         attemptNumber: attempt,
         version: generation,
@@ -160,6 +162,7 @@ export function workflowNodeRuns(
       nodeId: envelope.nodeId,
       nodeKind: node?.kind ?? '',
       ...(node?.displayName ? { displayName: node.displayName } : {}),
+      ...(node?.i18n ? { i18n: node.i18n } : {}),
       pathId: (pathOf(envelope.path) ?? []).map((part) => part.key).join('/'),
       status,
       attemptNumber: Number(envelope.attempt ?? 1),

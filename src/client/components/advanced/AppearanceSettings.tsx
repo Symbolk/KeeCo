@@ -15,6 +15,7 @@ import {
 import { languageOptions, type LanguageCode } from '../../shared/i18n';
 import {
   adminThemePackages,
+  defaultCustomThemeColor,
   getThemeHalf,
   listThemePackagesForMode,
   normalizeCustomThemeColor,
@@ -54,6 +55,7 @@ export interface AppearanceSettingsProps {
   onRadiusChange?: (value: AppearanceRadius) => void;
   motionEnabled?: boolean;
   onMotionEnabledChange?: (value: boolean) => void;
+  themeModeDisplay?: 'cards' | 'select';
   sections?: AppearanceSettingsSection[];
   className?: string;
   children?: ReactNode;
@@ -65,7 +67,7 @@ export function AppearanceSettings({
   themeMode,
   resolvedThemeMode,
   themePackageId,
-  customThemeColor = '#7c3aed',
+  customThemeColor = defaultCustomThemeColor,
   onThemeModeChange,
   onThemePackageChange,
   onCustomThemeColorChange,
@@ -80,6 +82,7 @@ export function AppearanceSettings({
   motionEnabled: motionProp,
   onMotionEnabledChange,
   sections,
+  themeModeDisplay = 'cards',
   className = '',
   children
 }: AppearanceSettingsProps) {
@@ -123,10 +126,7 @@ export function AppearanceSettings({
   return (
     <div className={`tlaic-appearance ${className}`.trim()}>
       {show('language') ? (
-        <AppearanceRow
-          title={t('settings.appearance.interfaceLanguage')}
-          description={t('settings.appearance.interfaceLanguageDesc')}
-        >
+        <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
           <Select
             aria-label={t('settings.appearance.interfaceLanguage')}
             value={currentLanguage}
@@ -139,49 +139,60 @@ export function AppearanceSettings({
 
       {show('themeMode') ? (
         <AppearanceRow
+          id="settings-appearance"
           title={t('settings.appearance.themeMode')}
-          description={t('settings.appearance.themeModeDesc')}
+
           className="tlaic-appearance-mode-panel"
         >
-          <div className="tlaic-appearance-choice-grid tlaic-appearance-theme-choice-grid">
-            {themeOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className={`tlaic-appearance-theme-card is-${option.value}${
-                  themeMode === option.value ? ' tlaic-appearance-theme-card-selected' : ''
-                }`}
-                aria-pressed={themeMode === option.value}
-                onClick={() => onThemeModeChange(option.value)}
-              >
-                <span className="tlaic-appearance-theme-tone" aria-hidden="true">
-                  {option.value === 'dark' ? (
-                    <Moon size={20} />
-                  ) : option.value === 'light' ? (
-                    <Sun size={20} />
-                  ) : (
-                    <Monitor size={20} />
-                  )}
-                </span>
-                <span>
-                  <strong>{t(option.labelKey)}</strong>
-                </span>
-                {themeMode === option.value ? (
-                  <span className="tlaic-appearance-selected-check" aria-hidden="true">
-                    <Check size={12} strokeWidth={2.6} />
+          {themeModeDisplay === 'select' ? (
+            <Select
+              aria-label={t('settings.appearance.themeMode')}
+              value={themeMode}
+              options={themeOptions.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey)
+              }))}
+              onChange={onThemeModeChange}
+              {...appearanceSelectProps}
+            />
+          ) : (
+            <div className="tlaic-appearance-choice-grid tlaic-appearance-theme-choice-grid">
+              {themeOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`tlaic-appearance-theme-card is-${option.value}${
+                    themeMode === option.value ? ' tlaic-appearance-theme-card-selected' : ''
+                  }`}
+                  aria-pressed={themeMode === option.value}
+                  onClick={() => onThemeModeChange(option.value)}
+                >
+                  <span className="tlaic-appearance-theme-tone" aria-hidden="true">
+                    {option.value === 'dark' ? (
+                      <Moon size={20} />
+                    ) : option.value === 'light' ? (
+                      <Sun size={20} />
+                    ) : (
+                      <Monitor size={20} />
+                    )}
                   </span>
-                ) : null}
-              </button>
-            ))}
-          </div>
+                  <span>
+                    <strong>{t(option.labelKey)}</strong>
+                  </span>
+                  {themeMode === option.value ? (
+                    <span className="tlaic-appearance-selected-check" aria-hidden="true">
+                      <Check size={12} strokeWidth={2.6} />
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          )}
         </AppearanceRow>
       ) : null}
 
       {show('themePackage') ? (
-        <AppearanceRow
-          title={t('settings.appearance.themePackage')}
-          description={t('settings.appearance.themePackageHint')}
-        >
+        <AppearanceRow title={t('settings.appearance.themePackage')}>
           <div className="tlaic-appearance-color-controls">
             <Select
               aria-label={t('settings.appearance.themePackage')}
@@ -234,10 +245,7 @@ export function AppearanceSettings({
       ) : null}
 
       {show('density') ? (
-        <AppearanceRow
-          title={t('settings.appearance.densityTitle')}
-          description={t('settings.appearance.densityDesc')}
-        >
+        <AppearanceRow title={t('settings.appearance.densityTitle')}>
           <Select
             aria-label={t('settings.appearance.densityTitle')}
             value={density}
@@ -250,10 +258,7 @@ export function AppearanceSettings({
         </AppearanceRow>
       ) : null}
       {show('fontFamily') ? (
-        <AppearanceRow
-          title={t('settings.appearance.fontFamily')}
-          description={t('settings.appearance.fontFamilyDesc')}
-        >
+        <AppearanceRow title={t('settings.appearance.fontFamily')}>
           <Select
             aria-label={t('settings.appearance.fontFamily')}
             value={fontId}
@@ -271,10 +276,7 @@ export function AppearanceSettings({
         </AppearanceRow>
       ) : null}
       {show('fontSize') ? (
-        <AppearanceRow
-          title={t('settings.appearance.fontSize')}
-          description={t('settings.appearance.fontSizeDesc')}
-        >
+        <AppearanceRow title={t('settings.appearance.fontSize')}>
           <Select
             aria-label={t('settings.appearance.fontSize')}
             value={fontSize}
@@ -289,10 +291,7 @@ export function AppearanceSettings({
       ) : null}
       {show('radiusMotion') ? (
         <>
-          <AppearanceRow
-            title={t('settings.appearance.radiusSize')}
-            description={t('settings.appearance.radiusSizeDesc')}
-          >
+          <AppearanceRow title={t('settings.appearance.radiusSize')}>
             <Select
               aria-label={t('settings.appearance.radiusSize')}
               value={radius}
@@ -304,10 +303,7 @@ export function AppearanceSettings({
               {...appearanceSelectProps}
             />
           </AppearanceRow>
-          <AppearanceRow
-            title={t('settings.appearance.motion')}
-            description={t('settings.appearance.motionDesc')}
-          >
+          <AppearanceRow title={t('settings.appearance.motion')}>
             <Switch
               aria-label={t('settings.appearance.motion')}
               checked={motionEnabled}
@@ -339,7 +335,7 @@ export function AppearanceRow({
   id?: string;
   className?: string;
   title: string;
-  description?: string;
+  description?: ReactNode;
   children: ReactNode;
 }) {
   const descriptionId = useId();

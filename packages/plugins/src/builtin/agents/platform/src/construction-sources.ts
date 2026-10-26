@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   SOURCE_VERSIONS,
   artifactBuildPlanDigest,
@@ -11,7 +12,6 @@ import {
   type SourceConversion,
   type SourceKind
 } from './construction.js';
-import { AgentPlatformError } from './types.js';
 import {
   AGENT_API_VERSION,
   AGENT_KIND,
@@ -20,12 +20,12 @@ import {
   validateAgentSpec,
   type AgentSpec
 } from './spec.js';
-import { createHash } from 'node:crypto';
+import { AgentPlatformError } from './types.js';
 
 /**
  * Construction source adapters (P12c batch 6, b-1), ported from the legacy Go
- * `integration/source/{common,native,git,oci,template}` packages. Conversion
- * is deterministic and pure: git/OCI sources convert the pinned in-envelope
+ * `integration/source/{common,native,git,template}` packages. Conversion
+ * is deterministic and pure: Git sources convert the pinned in-envelope
  * manifest only — no repository fetch, registry pull, or daemon access ever
  * happens here (the isolated build stage is a BuildSandbox port concern).
  */
@@ -144,80 +144,6 @@ export function normalizeRepositoryUrl(value: string): string {
   const cleanPath = segments.length === 0 ? '/' : `/${segments.join('/')}`;
   if (cleanPath === '.' || cleanPath === '/' || cleanPath.includes('..')) invalidInput();
   return `${scheme}://${hostname}${cleanPath === '/' ? '' : cleanPath}`;
-}
-
-/** distribution/reference ParseNormalizedNamed subset (lowercase, defaults). */
-function normalizeNamed(name: string): { familiar: string; full: string } {
-  const lowered = name.toLowerCase();
-  if (lowered !== name || lowered === '') invalidInput();
-  const parts = lowered.split('/');
-  const first = parts.at(0) ?? '';
-  const hasRegistry = first === 'localhost' || first.includes('.') || first.includes(':');
-  const registry = hasRegistry ? first : 'docker.io';
-  let pathParts = hasRegistry ? parts.slice(1) : parts;
-  if (
-    pathParts.length === 0 ||
-    pathParts.some((part) => part === '' || part === '.' || part === '..')
-  ) {
-    invalidInput();
-  }
-  if (registry === 'docker.io' && pathParts.length === 1) pathParts = ['library', ...pathParts];
-  const full = `${registry}/${pathParts.join('/')}`;
-  // TrimNamed: strip docker.io and library/ defaults for the familiar form.
-  let familiar: string;
-  if (registry === 'docker.io') {
-    familiar = pathParts.join('/');
-    if (pathParts.at(0) === 'library' && pathParts.length === 2)
-      familiar = pathParts[1] ?? familiar;
-  } else {
-    familiar = `${registry}/${pathParts.join('/')}`;
-  }
-  return { familiar, full };
-}
-
-/** Legacy common.ParseOCIReference: digest-qualified, tag-free, normalized. */
-export function parseOciReference(value: string): { repository: string; digest: string } {
-  if (
-    value !== value.trim() ||
-    value === '' ||
-    value.length > 2048 ||
-    hasControl(value) ||
-    value.includes('://') ||
-    URL_USERINFO_PATTERN.test(value) ||
-    value.split('@').length - 1 !== 1
-  ) {
-    invalidInput();
-  }
-  const at = value.indexOf('@');
-  const nameValue = value.slice(0, at);
-  const digestValue = value.slice(at + 1);
-  if (!isValidDigest(digestValue)) invalidInput();
-  const nameTail = nameValue.slice(nameValue.lastIndexOf('/') + 1);
-  if (nameTail.includes(':')) invalidInput();
-  return { repository: normalizeNamed(nameValue).familiar, digest: digestValue };
-}
-
-/** Legacy common.NormalizeOCIReferenceIdentity. */
-export function normalizeOciReferenceIdentity(value: string): {
-  referenceIdentity: string;
-  repositoryIdentity: string;
-} {
-  if (
-    value !== value.trim() ||
-    value === '' ||
-    value.length > 2048 ||
-    hasControl(value) ||
-    value.includes('://') ||
-    URL_USERINFO_PATTERN.test(value)
-  ) {
-    invalidInput();
-  }
-  const named = normalizeNamed(value.includes('@') ? value.slice(0, value.indexOf('@')) : value);
-  const suffix = value.includes('@') ? value.slice(value.indexOf('@')) : '';
-  return {
-    referenceIdentity: `${named.full}${suffix}`,
-    repositoryIdentity: named.familiar
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -382,7 +308,7 @@ export function buildArtifactPending(
   items: readonly ResolutionItemSeed[]
 ): SourceConversion {
   if (
-    (adapterKind !== 'git' && adapterKind !== 'oci') ||
+    adapterKind !== 'git' ||
     items.length !== 1 ||
     items.at(0)?.code !== 'artifact_supply_chain_pending' ||
     hasNonArtifactValidationIssue(spec)
@@ -636,145 +562,7 @@ const gitAdapter: SourceAdapter = {
   }
 };
 
-const artifactDigestAgrees = (spec: AgentSpec, digest: string): boolean => {
-  let found = false;
-  for (const dependency of spec.dependencyRequirements) {
-    if (dependency.kind !== 'artifact') continue;
-    found = true;
-    if (dependency.revisionDigest !== digest) return false;
-  }
-  return found;
-};
-
-const ociAdapter: SourceAdapter = {
-  kind: 'oci',
-  version: SOURCE_VERSIONS.oci,
-  convert(source) {
-    validateEnvelope(source, 'oci', this.version);
-    if (source.kind !== 'oci') return invalidInput();
-    const trimmedReference = source.oci.reference.trim();
-    if (
-      trimmedReference === '' ||
-      trimmedReference.length > 2048 ||
-      trimmedReference.includes('://') ||
-      /[\r\n\0]/.test(trimmedReference)
-    ) {
-      invalidInput();
-    }
-
-    const items: ResolutionItemSeed[] = [];
-    let repository = '';
-    let digest = '';
-    let referenceParsed = true;
-    try {
-      const parsed = parseOciReference(source.oci.reference);
-      repository = parsed.repository;
-      digest = parsed.digest;
-    } catch {
-      referenceParsed = false;
-    }
-    let normalizedReference = '';
-    let repositoryIdentity = '';
-    try {
-      const identity = normalizeOciReferenceIdentity(source.oci.reference);
-      normalizedReference = identity.referenceIdentity;
-      repositoryIdentity = identity.repositoryIdentity;
-    } catch {
-      // Legacy: normalization failure degrades to empty identities.
-    }
-    let sourceRevision = digest;
-    if (!referenceParsed) {
-      sourceRevision = 'unresolved';
-      items.push(
-        resolutionItem(
-          'oci_digest_not_immutable',
-          '/source/oci/reference',
-          'oci',
-          'OCI source must use a non-zero digest-qualified reference.'
-        )
-      );
-    }
-    if (source.oci.manifest !== undefined) {
-      validateSpecIsolation(
-        source.oci.manifest,
-        source.oci.reference,
-        normalizedReference,
-        repository,
-        repositoryIdentity,
-        this.version
-      );
-    }
-
-    let spec = EMPTY_AGENT_SPEC;
-    let strictSpec = false;
-    let artifactPending = false;
-    let manifestDigest = '';
-    if (source.oci.manifest === undefined) {
-      items.push(
-        resolutionItem(
-          'oci_native_manifest_missing',
-          '/source/oci/manifest',
-          'oci',
-          'OCI source requires a platform-native AgentSpec manifest.'
-        )
-      );
-    } else {
-      spec = source.oci.manifest;
-      manifestDigest = specWireDigest(spec);
-      if (digest !== '' && !artifactDigestAgrees(spec, digest)) {
-        items.push(
-          resolutionItem(
-            'oci_artifact_digest_mismatch',
-            '/source/oci/manifest/dependencyRequirements',
-            'oci',
-            'AgentSpec artifact dependency must agree with the OCI reference digest.'
-          )
-        );
-      } else if (digest !== '') {
-        artifactPending = true;
-        items.push(
-          resolutionItem(
-            'artifact_supply_chain_pending',
-            '/source/oci/reference',
-            'oci',
-            'The isolated verification and supply-chain evidence stage must complete.'
-          )
-        );
-      }
-      try {
-        canonicalizeSpec(spec);
-        strictSpec = true;
-      } catch {
-        if (hasNonArtifactValidationIssue(spec)) {
-          items.push(
-            resolutionItem(
-              'oci_native_manifest_invalid',
-              '/source/oci/manifest',
-              'oci',
-              'OCI AgentSpec manifest must pass the canonical compiler.'
-            )
-          );
-        }
-      }
-    }
-
-    const sourceBytes = JSON.stringify({
-      ...(repository !== '' ? { repository } : {}),
-      ...(digest !== '' ? { digest } : {}),
-      referenceHash: sha256(source.oci.reference),
-      ...(manifestDigest !== '' ? { manifestDigest } : {})
-    });
-    if (!strictSpec) {
-      return buildResolutionOnly('oci', this.version, sourceRevision, sourceBytes, [], items);
-    }
-    if (artifactPending && items.length === 1) {
-      return buildArtifactPending('oci', this.version, sourceRevision, sourceBytes, spec, items);
-    }
-    return buildResolutionOnly('oci', this.version, sourceRevision, sourceBytes, [], items);
-  }
-};
-
-const ADAPTERS: readonly SourceAdapter[] = [nativeAdapter, gitAdapter, ociAdapter, templateAdapter];
+const ADAPTERS: readonly SourceAdapter[] = [nativeAdapter, gitAdapter, templateAdapter];
 
 /** Legacy source registry: kind → adapter, with version identity checks. */
 export function adapterForKind(kind: SourceKind): SourceAdapter | null {

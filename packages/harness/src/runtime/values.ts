@@ -85,14 +85,21 @@ export function assertNever(value: never, context?: string): never {
 // ---------------------------------------------------------------------------
 
 /** Whether a realm-owned intrinsic prototype is backed by its native constructor. */
-function hasIntrinsicConstructor(prototype: object, name: string): boolean {
+export function hasIntrinsicConstructor(prototype: object, name: string): boolean {
   const constructor = Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value;
   if (typeof constructor !== 'function') return false;
+  // Same-realm intrinsics have authoritative identity on every supported engine.
+  // JavaScriptCore and QuickJS format native function source differently from V8.
+  const intrinsic = name === 'Object' ? Object : name === 'Array' ? Array : undefined;
+  if (intrinsic && constructor === intrinsic && prototype === intrinsic.prototype) return true;
   try {
     return (
       constructor.name === name &&
       (constructor as { prototype?: object }).prototype === prototype &&
-      Function.prototype.toString.call(constructor) === `function ${name}() { [native code] }`
+      new RegExp(
+        `^function\\s+${name}\\s*\\(\\s*\\)\\s*\\{\\s*\\[native code\\]\\s*\\}$`,
+        'u'
+      ).test(Function.prototype.toString.call(constructor).trim())
     );
   } catch {
     return false;
@@ -188,10 +195,11 @@ function walkJsonValue(value: unknown, detach: boolean): JsonValue | boolean | u
     if (task.kind === 'array-item') {
       const source = task.source as JsonArrayCarrier;
       const index = task.index as number;
-      if (!Object.prototype.hasOwnProperty.call(source, index)) return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(source, index);
+      if (!descriptor || !('value' in descriptor)) return undefined;
       tasks.push({
         kind: 'visit',
-        value: source[index],
+        value: descriptor.value,
         ...(task.target === undefined
           ? {}
           : { destination: { kind: 'array', target: task.target as JsonArrayCarrier, index } })
@@ -201,9 +209,11 @@ function walkJsonValue(value: unknown, detach: boolean): JsonValue | boolean | u
     if (task.kind === 'object-property') {
       const source = task.source as JsonObjectCarrier;
       const key = task.key as string;
+      const descriptor = Object.getOwnPropertyDescriptor(source, key);
+      if (!descriptor || !('value' in descriptor)) return undefined;
       tasks.push({
         kind: 'visit',
-        value: source[key],
+        value: descriptor.value,
         ...(task.target === undefined
           ? {}
           : { destination: { kind: 'object', target: task.target as JsonObjectCarrier, key } })

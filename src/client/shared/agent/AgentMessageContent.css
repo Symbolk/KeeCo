@@ -2,7 +2,7 @@
 
 .agent-message-content {
   max-width: 100%;
-  --agent-message-accent: var(--agent-accent, var(--app-primary, #7c3aed));
+  --agent-message-accent: var(--agent-accent, var(--app-primary, #3264d6));
   --agent-message-heading: var(--agent-text, var(--app-heading, #101828));
   --agent-message-text: var(--agent-text, var(--app-text, #344054));
   --agent-message-muted: var(--agent-muted, var(--app-muted, #667085));

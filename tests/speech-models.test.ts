@@ -50,21 +50,21 @@ async function world() {
   const model = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'speech',
-    name: { zh: 'Paraformer' },
+    name: 'Paraformer',
     upstreamModelId: 'paraformer-realtime-v2',
     protocol: REALTIME_ASR_PROTOCOL
   });
   const text = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'text',
-    name: { zh: 'Chat' },
+    name: 'Chat',
     upstreamModelId: 'chat',
     protocol: 'openai.chat'
   });
   const file = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'file',
-    name: { zh: 'File transcription' },
+    name: 'File transcription',
     upstreamModelId: 'file',
     protocol: 'openai.audio.transcriptions'
   });

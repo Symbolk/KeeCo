@@ -5,7 +5,8 @@
  *
  * Responsibilities: spawn with an explicit (never inherited) environment,
  * wait for `/health/ready`, restart with bounded backoff after a crash, and
- * drain with SIGTERM then SIGKILL when the user really quits. State exposed to
+ * drain over parent IPC on Windows or SIGTERM elsewhere, with a bounded
+ * SIGKILL fallback when the user really quits. State exposed to
  * the UI is sanitized: phase, pid, restart count and an error code, never
  * stderr contents.
  *
@@ -13,12 +14,14 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createWriteStream, type WriteStream } from 'node:fs';
-import { rename, stat } from 'node:fs/promises';
+import { finished } from 'node:stream/promises';
+import { RotatingLog } from './rotating-log.js';
 import { request } from 'node:http';
 import type { BackendSnapshot, BackendPhase } from './protocol.js';
 
 export interface BackendSupervisorOptions {
+  /** Native platform; injectable for host-contract verification. */
+  platform?: NodeJS.Platform;
   nodeBinary: string;
   entry: string;
   args: string[];
@@ -43,7 +46,6 @@ export interface BackendExitReport {
 const PROBE_INTERVAL_MS = 250;
 const PROBE_TIMEOUT_MS = 1000;
 const KILL_GRACE_MS = 3000;
-const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
 /** A backend that stayed ready this long is considered healthy again. */
 const STABLE_UPTIME_MS = 60_000;
 
@@ -51,7 +53,8 @@ export class BackendSupervisor {
   private readonly options: BackendSupervisorOptions;
   private child: ChildProcess | null = null;
   private exitPromise: Promise<BackendExitReport> | null = null;
-  private logStream: WriteStream | null = null;
+  private logStream: RotatingLog | null = null;
+  private logClosed: Promise<void> = Promise.resolve();
   private restartTimer: NodeJS.Timeout | null = null;
   private stabilityTimer: NodeJS.Timeout | null = null;
   private desiredRunning = false;
@@ -87,7 +90,7 @@ export class BackendSupervisor {
     await this.waitUntilReady(this.options.startupTimeoutMs);
   }
 
-  /** Bounded graceful shutdown: SIGTERM, drain grace, then SIGKILL. */
+  /** Bounded shutdown: parent IPC disconnect on Windows, SIGTERM elsewhere. */
   async drain(): Promise<BackendExitReport> {
     this.desiredRunning = false;
     this.clearRestart();
@@ -99,10 +102,15 @@ export class BackendSupervisor {
     }
     this.setPhase('stopping');
     const exitPromise = this.exitPromise;
-    child.kill('SIGTERM');
+    if ((this.options.platform ?? process.platform) === 'win32') {
+      // Windows SIGTERM is an abrupt termination, not a catchable shutdown.
+      // Only the spawning parent owns this channel; no renderer/HTTP command.
+      if (child.connected) child.disconnect();
+    } else child.kill('SIGTERM');
     const exited = await within(exitPromise, this.options.drainTimeoutMs);
     if (exited !== null) {
       this.finishLog();
+      await within(this.logClosed, KILL_GRACE_MS);
       this.setPhase('stopped');
       return exited;
     }
@@ -110,6 +118,7 @@ export class BackendSupervisor {
     child.kill('SIGKILL');
     const killed = await within(exitPromise, KILL_GRACE_MS);
     this.finishLog();
+    await within(this.logClosed, KILL_GRACE_MS);
     this.setPhase('stopped');
     return killed ?? { clean: false, code: null, signal: 'SIGKILL' };
   }
@@ -130,22 +139,32 @@ export class BackendSupervisor {
   private async launch(phase: BackendPhase): Promise<void> {
     this.setPhase(phase);
     this.origin = `http://127.0.0.1:${this.options.port}`;
-    await rotateLogIfNeeded(this.options.logFile);
-    const logStream = createWriteStream(this.options.logFile, { flags: 'a', mode: 0o600 });
-    logStream.on('error', () => undefined);
+    await this.logClosed;
+    const logStream = await RotatingLog.open(this.options.logFile);
+    logStream.on('error', () => {
+      this.options.log?.('backend_log_write_failed');
+      this.child?.stdout?.resume();
+      this.child?.stderr?.resume();
+    });
     this.logStream = logStream;
     const epoch = ++this.launchEpoch.value;
 
     const child = spawn(this.options.nodeBinary, [this.options.entry, ...this.options.args], {
       cwd: this.options.cwd,
       env: this.options.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: (this.options.platform ?? process.platform) === 'win32'
+        ? ['ignore', 'pipe', 'pipe', 'ipc']
+        : ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     });
     this.child = child;
     this.startedAt = new Date().toISOString();
     child.stdout?.pipe(logStream, { end: false });
     child.stderr?.pipe(logStream, { end: false });
+    const parentIpc = (this.options.platform ?? process.platform) === 'win32';
+    const outputEnded = parentIpc ? Promise.all(
+      [child.stdout, child.stderr].map(stream => stream ? finished(stream).catch(() => undefined) : Promise.resolve())
+    ).then(() => undefined) : Promise.resolve();
 
     const exitReport = new Promise<BackendExitReport>((resolve) => {
       child.once('error', (error) => {
@@ -153,15 +172,20 @@ export class BackendSupervisor {
         this.markSpawnFailure((error as NodeJS.ErrnoException).code ?? 'unknown');
         resolve({ clean: false, code: null, signal: null });
       });
-      child.once('exit', (code, signal) => {
-        if (epoch !== this.launchEpoch.value) return;
-        this.options.log?.('backend_exit', String(code ?? signal ?? 'unknown'));
-        const report: BackendExitReport = { clean: code === 0, code, signal };
-        this.child = null;
-        this.exitPromise = null;
-        this.finishLog();
-        resolve(report);
-        this.handleUnexpectedExit(report);
+      // The exit event is the process receipt. Node's IPC disconnect path
+      // can omit close even after exit; drain output streams separately.
+      child.once(parentIpc ? 'exit' : 'close', (code, signal) => {
+        void (async () => {
+          if (parentIpc) await within(outputEnded, KILL_GRACE_MS);
+          if (epoch !== this.launchEpoch.value) return;
+          this.options.log?.('backend_exit', String(code ?? signal ?? 'unknown'));
+          const report: BackendExitReport = { clean: code === 0, code, signal };
+          this.child = null;
+          this.exitPromise = null;
+          this.finishLog();
+          resolve(report);
+          this.handleUnexpectedExit(report);
+        })();
       });
     });
     this.exitPromise = exitReport;
@@ -286,6 +310,7 @@ export class BackendSupervisor {
     const stream = this.logStream;
     this.logStream = null;
     if (stream !== null) {
+      this.logClosed = finished(stream).catch(() => undefined);
       stream.end();
     }
   }
@@ -389,17 +414,6 @@ export function probeReadiness(port: number, timeoutMs: number): Promise<Readine
     });
     req.end();
   });
-}
-
-async function rotateLogIfNeeded(logFile: string): Promise<void> {
-  try {
-    const info = await stat(logFile);
-    if (info.size > LOG_ROTATE_BYTES) {
-      await rename(logFile, `${logFile}.1`);
-    }
-  } catch {
-    // Missing log file on first start is expected.
-  }
 }
 
 function delay(ms: number): Promise<void> {

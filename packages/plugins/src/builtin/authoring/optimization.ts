@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
 import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -197,7 +198,7 @@ export function createOptimizationMcpServer(host: OptimizationHost, actor: Optim
     server.registerTool(
       tool.name,
       {
-        title: `${localizedText(tool.display.provider)} · ${localizedText(tool.display.operation)}`,
+        title: `${localizedAssetField(tool.display, 'provider')} · ${localizedAssetField(tool.display, 'operation')}`,
         description: tool.description,
         inputSchema: tool.schema,
         annotations: { readOnlyHint: !tool.mutates, destructiveHint: false }

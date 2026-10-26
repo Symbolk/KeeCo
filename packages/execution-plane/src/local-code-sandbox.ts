@@ -1,11 +1,11 @@
-import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
 import type { CodeSandboxPort, CodeCommandResult } from '@keeco/plugins/builtin/project-files';
 import { cleanupProjectSandboxes, DEFAULT_PROJECT_IMAGE } from './project-sandbox.js';
 import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project-workspace.js';
 import { createLocalSnapshotSandbox } from './local-snapshot-sandbox.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createLocalSandboxReadiness, type LocalSandboxReadinessOwner } from './local-sandbox-readiness.js';
 import {
   createNpmDependencySnapshot,
   npmDependencyPolicy,
@@ -13,13 +13,14 @@ import {
   type NpmDependencySnapshot
 } from './project-npm-dependencies.js';
 
-const execute = promisify(execFile);
 /** Uses the existing container boundary; never runs model commands on the host. */
 export function createLocalCodeSandbox(
   image = DEFAULT_PROJECT_IMAGE,
   preparedDependencies?: NpmDependencySnapshot
-): CodeSandboxPort {
+): CodeSandboxPort & { readiness: LocalSandboxReadinessOwner } {
+  const readiness = createLocalSandboxReadiness(image);
   return {
+    readiness,
     recover: cleanupProjectSandboxes,
     async run(input) {
       const dependencies = input.dependencies ?? preparedDependencies;
@@ -37,14 +38,10 @@ export function createLocalCodeSandbox(
         });
         if (actual.digest !== dependencies.digest) throw new Error('npm_dependency_source_changed');
       }
-      const imageInfo = await execute(
-        'docker',
-        ['image', 'inspect', image, '--format', '{{.Id}}'],
-        { timeout: 10_000, maxBuffer: 4096, signal: input.signal }
-      );
-      const imageId = imageInfo.stdout.trim();
-      if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
-        throw new Error('local_runtime_image_unavailable');
+      const ready = await readiness.refresh(true);
+      input.signal.throwIfAborted();
+      if (!ready.ready) throw new Error(`project_sandbox_unavailable: ${ready.message}`);
+      const imageId = ready.imageId;
       const sandbox = await createLocalSnapshotSandbox({
         directory: input.directory,
         cwd: input.cwd,

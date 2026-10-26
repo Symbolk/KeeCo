@@ -292,7 +292,7 @@ suite('runtime independence: one ledger, partitioned services (P15)', () => {
       modelId: 'independence-main',
       legacyModelIds: [],
       upstreamModelId: 'upstream-independence',
-      name: { zh: 'Independence main' },
+      name: 'Independence main',
       protocol: 'openai.chat'
     });
     const modelAuthority = modelAuthorityOf(catalog, policy, credentials);

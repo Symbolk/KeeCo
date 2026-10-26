@@ -1,6 +1,6 @@
 .name-avatar {
   --name-avatar-size: 32px;
-  --name-avatar-color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  --name-avatar-color: var(--app-primary, var(--admin-color-primary, #3264d6));
   --name-avatar-background: var(--app-primary-soft, var(--admin-color-primary-soft, #f3e8ff));
   --name-avatar-font-size: 13px;
   --name-avatar-font-weight: 800;

@@ -1,4 +1,5 @@
-import { localizedText } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
+
 import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -132,7 +133,7 @@ export function useSessionProgressNotices({
       {
         key: `creation:${job.id}`,
         title:
-          localizedText(job.artifacts.at(-1)?.name, i18n.language) ||
+          localizedAssetField(job.artifacts.at(-1), 'name', i18n.language) ||
           (job.command === 'agent-creator' ? '智能体创建' : '技能创建'),
         detail: creationStateLabels[job.state] ?? '处理中',
         attentionKey: creationAttention(job)
@@ -187,7 +188,7 @@ export function useSessionProgressNotices({
           const creation = creations.find((job) => notice.key === `creation:${job.id}`);
           const optimization = optimizations.find((job) => notice.key === `optimization:${job.id}`);
           const title = creation
-            ? localizedText(creation.artifacts.at(-1)?.name, i18n.language) ||
+            ? localizedAssetField(creation.artifacts.at(-1), 'name', i18n.language) ||
               interfaceCopy(creation.command === 'agent-creator' ? '智能体创建' : '技能创建')
             : optimization
               ? optimization.baseline?.name ||

@@ -115,7 +115,7 @@ describe('enterprise and community catalog boundaries', () => {
     render(<EnterpriseCatalogSurface tenantId="tenant-a" canManage mode="browse" />, {
       wrapper: wrapper()
     });
-    await screen.findByText('Office');
+    await screen.findByText('Office', { selector: '.catalog-item__title' });
     expect(screen.queryByRole('region', { name: '上传企业插件' })).toBeNull();
     expect(screen.queryByRole('region', { name: '搜索社区' })).toBeNull();
     expect(screen.queryByRole('region', { name: '社区交接' })).toBeNull();
@@ -134,7 +134,7 @@ describe('enterprise and community catalog boundaries', () => {
     const { container } = render(<EnterpriseCatalogSurface tenantId="tenant-a" />, {
       wrapper: wrapper()
     });
-    await screen.findByText('Zulu');
+    await screen.findByText('Zulu', { selector: '.catalog-item__title' });
     await selectOption(screen.getByRole('combobox', { name: '插件目录排序' }), '名称排序');
     expect(
       [...container.querySelectorAll('.lk-list .catalog-item__title')].map(
@@ -201,7 +201,7 @@ describe('enterprise and community catalog boundaries', () => {
       ]
     });
     render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
-    await screen.findByText('Community copy');
+    await screen.findByText('Community copy', { selector: '.catalog-item__title' });
     expect(screen.getByRole('status').textContent).toContain('partner');
     expect(vi.mocked(pluginMarketApi.searchCommunity).mock.calls[0]?.[3]).toBe('all');
   });
@@ -235,9 +235,9 @@ describe('enterprise and community catalog boundaries', () => {
       })
     );
     render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
-    await screen.findByText('Community copy');
+    await screen.findByText('Community copy', { selector: '.catalog-item__title' });
     await selectOption(screen.getByRole('combobox', { name: '插件来源' }), 'partner');
-    await screen.findByText('Partner copy');
+    await screen.findByText('Partner copy', { selector: '.catalog-item__title' });
     expect(screen.queryByText('Community copy')).toBeNull();
     expect(vi.mocked(pluginMarketApi.searchCommunity).mock.calls.at(-1)?.[3]).toBe('partner');
   });
@@ -252,10 +252,10 @@ describe('enterprise and community catalog boundaries', () => {
     const { rerender } = render(<EnterpriseCatalogSurface tenantId="tenant-a" />, {
       wrapper: wrapper()
     });
-    await screen.findByText('第一页插件');
+    await screen.findByText('第一页插件', { selector: '.catalog-item__title' });
     fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
-    await screen.findByText('第二页插件');
-    expect(screen.getByText('第一页插件')).toBeTruthy();
+    await screen.findByText('第二页插件', { selector: '.catalog-item__title' });
+    expect(screen.getByText('第一页插件', { selector: '.catalog-item__title' })).toBeTruthy();
     expect(
       vi
         .mocked(pluginMarketApi.listEnterpriseCatalog)
@@ -358,7 +358,7 @@ describe('enterprise and community catalog boundaries', () => {
     const { rerender } = render(<EnterpriseCatalogSurface tenantId="tenant-a" />, {
       wrapper: wrapper()
     });
-    fireEvent.click(await screen.findByText('可下载插件'));
+    fireEvent.click(await screen.findByText('可下载插件', { selector: '.catalog-item__title' }));
     await waitFor(() =>
       expect((screen.getByRole('button', { name: '引入目录' }) as HTMLButtonElement).disabled).toBe(
         false

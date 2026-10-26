@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   start: vi.fn(),
   release: vi.fn(),
+  lock: vi.fn(),
   captures: [] as Array<{
     handlers: MeetingTranscriptionHandlers;
     dispose: ReturnType<typeof vi.fn>;
@@ -34,7 +35,7 @@ vi.mock('../../../../packages/plugins/src/builtin/meeting/client/runtime', () =>
 }));
 vi.mock('../../../../packages/plugins/src/builtin/meeting/client/audioJournal', () => ({
   openMeetingAudioStore: async () => ({}),
-  lockMeetingAudio: async () => mocks.release,
+  lockMeetingAudio: () => mocks.lock(),
   MeetingAudioJournal: class {
     pending = async () => [];
     pendingCount = async () => 0;
@@ -83,6 +84,7 @@ beforeEach(() => {
   localStorage.clear();
   mocks.captures = [];
   mocks.start.mockResolvedValue(undefined);
+  mocks.lock.mockResolvedValue(mocks.release);
   mocks.query.mockImplementation(async (path: string) => ({
     meeting: record(path.split('/')[4]!)
   }));
@@ -189,7 +191,7 @@ it('does not dispose the new account capture when an old microphone start reject
 it('does not show a late analysis failure in another session', async () => {
   const { result, rerender } = hook();
   await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
-  act(() => result.current.setAnalysisModel('test-model', '测试模型'));
+  act(() => result.current.setAnalysisModel('test-model'));
   await act(() => result.current.start());
   let rejectAnalysis!: (error: Error) => void;
   mocks.command.mockImplementation(async (path: string, body: { action: string }) => {
@@ -210,6 +212,72 @@ it('does not show a late analysis failure in another session', async () => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('keeps a failed finish pending and prevents a new capture until its receipt is saved', async () => {
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  await act(() => result.current.start());
+  mocks.command.mockImplementationOnce(async () => {
+    throw new Error('state receipt unavailable');
+  });
+  await act(() => result.current.stop('paused'));
+  expect(result.current.pendingState).toBe(true);
+  expect(result.current.busy).toBe(false);
+  const captures = mocks.captures.length;
+  await act(() => result.current.start());
+  expect(mocks.captures).toHaveLength(captures);
+  expect(result.current.error).toContain('请先重试保存');
+  await act(() => result.current.retry());
+  expect(result.current.pendingState).toBe(false);
+  await act(() => result.current.start());
+  expect(mocks.captures).toHaveLength(captures + 1);
+  expect(result.current.recording).toBe(true);
+});
+
+it('serializes recovery clicks and restores controls after a failed retry', async () => {
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  await act(() => result.current.start());
+  mocks.command.mockRejectedValueOnce(new Error('state offline'));
+  await act(() => result.current.stop('paused'));
+  let rejectRetry!: (error: Error) => void;
+  mocks.command.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectRetry = reject;
+      })
+  );
+  let retry!: Promise<void>;
+  act(() => {
+    retry = result.current.retry();
+  });
+  await waitFor(() => expect(rejectRetry).toBeTypeOf('function'));
+  expect(result.current.busy).toBe(true);
+  const calls = mocks.command.mock.calls.length;
+  await act(() => result.current.retry());
+  expect(mocks.command).toHaveBeenCalledTimes(calls);
+  await act(async () => {
+    rejectRetry(new Error('still offline'));
+    await retry;
+  });
+  expect(result.current.busy).toBe(false);
+  expect(result.current.pendingState).toBe(true);
+  await act(() => result.current.retry());
+  expect(result.current.pendingState).toBe(false);
+  expect(result.current.error).toBe('');
+});
+
+it('cannot end a recording owned by another window', async () => {
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  mocks.lock.mockRejectedValueOnce(new Error('此会议正在另一个窗口录音或恢复。'));
+  const calls = mocks.command.mock.calls.length;
+  await act(() => result.current.stop('ended'));
+  expect(mocks.command).toHaveBeenCalledTimes(calls);
+  expect(result.current.error).toContain('另一个窗口');
+  expect(result.current.busy).toBe(false);
+});
+
 function desktopAudio() {
   vi.stubGlobal('keecoHost', {
     version: 1,

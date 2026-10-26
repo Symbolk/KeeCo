@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { markSessionAbsent, markSessionPresent } from './session';
-import { setClientApp } from './clientApp';
-import { setActiveTenantScope } from './tenantScope';
 import { agentLifecycleApi, type EditorDocument } from './agentLifecycle';
-import type { SandboxPackageManifest } from './types';
+import { setClientApp } from './clientApp';
+import { markSessionAbsent, markSessionPresent } from './session';
+import { setActiveTenantScope } from './tenantScope';
 
 const fetchMock = vi.fn();
 
@@ -65,120 +64,6 @@ describe('agentLifecycleApi', () => {
       '/api/v1/agents/draft?agentId=project+%2F+1',
       '/api/v1/agents/draft/editor-document?agentId=project+%2F+1'
     ]);
-  });
-
-  it('uploads Docker archives as authenticated multipart data without forcing JSON headers', async () => {
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: {} }), { status: 200 }));
-    const archive = new File(['archive'], 'agent.tar.gz', { type: 'application/gzip' });
-
-    await agentLifecycleApi.inspectRuntimePackageImageArchive(archive);
-
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(logicalPath(url)).toBe('/api/v1/runtime-package-images/archive-inspection');
-    expect(logicalMethod(init)).toBe('POST');
-    expect(init.body).toBeInstanceOf(FormData);
-    expect(new Headers(init.headers).has('Content-Type')).toBe(false);
-  });
-
-  it('compiles one runtime package definition into deployment previews', async () => {
-    const manifest = { kind: 'AgentRuntimePackage' } as SandboxPackageManifest;
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: {
-            digest: `sha256:${'a'.repeat(64)}`,
-            compiler: 'cue/v1',
-            outputs: [],
-            compatibility: []
-          }
-        }),
-        { status: 200 }
-      )
-    );
-
-    await agentLifecycleApi.compileRuntimePackageDraft('agent / 1', manifest);
-
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(logicalPath(url)).toBe(
-      '/api/v1/agents/runtime-package-draft/compilation?agentId=agent+%2F+1'
-    );
-    expect(logicalMethod(init)).toBe('POST');
-    expect(JSON.parse(String(init.body))).toEqual({ manifest });
-  });
-
-  it('looks up text config files inside an OCI image', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ data: [{ path: '/app/config.yaml', content: 'url: demo\n' }] }),
-        { status: 200 }
-      )
-    );
-    await agentLifecycleApi.lookupRuntimePackageImageFiles(
-      'agent / 1',
-      'demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      'config.yaml',
-      'local'
-    );
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(logicalPath(url)).toBe(
-      '/api/v1/agents/runtime-package-draft/image-files?agentId=agent+%2F+1'
-    );
-    expect(JSON.parse(String(init.body))).toEqual({
-      imageReference:
-        'demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      query: 'config.yaml',
-      source: 'local'
-    });
-  });
-
-  it('lists image file metadata without downloading contents', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          directory: '/app',
-          data: [
-            {
-              path: '/app/config.yaml',
-              name: 'config.yaml',
-              kind: 'file',
-              sizeBytes: 128,
-              editable: true
-            }
-          ],
-          truncated: false
-        }),
-        { status: 200 }
-      )
-    );
-    const inventory = await agentLifecycleApi.listRuntimePackageImageFiles(
-      'agent / 1',
-      'demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      '/app',
-      'local'
-    );
-    expect(inventory).toEqual({
-      directory: '/app',
-      entries: [
-        {
-          path: '/app/config.yaml',
-          name: 'config.yaml',
-          kind: 'file',
-          sizeBytes: 128,
-          editable: true
-        }
-      ],
-      truncated: false
-    });
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(logicalPath(url)).toBe(
-      '/api/v1/agents/runtime-package-draft/image-file-inventory?agentId=agent+%2F+1'
-    );
-    expect(JSON.parse(String(init.body))).toEqual({
-      imageReference:
-        'demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      directory: '/app',
-      source: 'local'
-    });
   });
 
   it('keeps semantic and layout CAS writes on different endpoints and versions', async () => {
@@ -272,66 +157,15 @@ describe('agentLifecycleApi', () => {
     });
   });
 
-  it('forwards the saved runtime package digest with an OCI construction', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: 'run-oci',
-          agentId: 'agent-oci',
-          status: 'accepted',
-          diagnosticCodes: [],
-          resolutionItems: [],
-          version: 1
-        }),
-        { status: 202 }
-      )
-    );
-
-    const digest = `sha256:${'a'.repeat(64)}`;
-    await agentLifecycleApi.startConstruction('agent-oci', {
-      expectedDraftVersion: 1,
-      idempotencyKey: 'construction-oci',
-      source: {
-        kind: 'oci',
-        version: 'oci/v1',
-        oci: {
-          reference: `registry.example.com/team/agent@${digest}`,
-          acquisition: 'registry',
-          manifestDraftDigest: digest
-        }
-      }
-    });
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(String(init.body)).source.oci.manifestDraftDigest).toBe(digest);
-  });
-
-  it('lists OCI constructions for workspace recovery', async () => {
+  it('lists Git constructions for workspace recovery', async () => {
     fetchMock.mockResolvedValueOnce(new Response('[]', { status: 200 }));
 
-    await agentLifecycleApi.listConstructions('agent / 1', 'oci', 1);
+    await agentLifecycleApi.listConstructions('agent / 1', 'git', 1);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(logicalPath(url)).toBe(
-      '/api/v1/agents/construction-runs/list?limit=1&sourceKind=oci&agentId=agent+%2F+1'
+      '/api/v1/agents/construction-runs/list?limit=1&sourceKind=git&agentId=agent+%2F+1'
     );
-    expect(logicalMethod(init)).toBe('POST');
-  });
-
-  it('reads OCI Studio stage authority from the dedicated snapshot', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ agentId: 'agent / 1', version: `sha256:${'a'.repeat(64)}`, stages: [] }),
-        {
-          status: 200
-        }
-      )
-    );
-
-    await agentLifecycleApi.getOCIStudioSnapshot('agent / 1');
-
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(logicalPath(url)).toBe('/api/v1/agents/oci-studio-snapshot?agentId=agent+%2F+1');
     expect(logicalMethod(init)).toBe('POST');
   });
 

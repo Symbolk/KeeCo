@@ -20,10 +20,10 @@
 .keeco-split-handle:hover::after,
 .keeco-split-handle:focus-visible::after,
 .keeco-split-handle-active::after {
-  background: var(--ant-color-primary, #7c3aed);
+  background: var(--ant-color-primary, #3264d6);
 }
 .keeco-split-handle:focus-visible {
-  outline: 2px solid var(--ant-color-primary, #7c3aed);
+  outline: 2px solid var(--ant-color-primary, #3264d6);
   outline-offset: -2px;
 }
 @media (max-width: 800px) {

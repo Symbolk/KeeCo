@@ -17,7 +17,7 @@
   width: 48px;
   height: 48px;
   border-radius: 16px;
-  color: var(--tlaic-color-primary, #7c3aed);
+  color: var(--tlaic-color-primary, #3264d6);
   background: var(--tlaic-color-primary-soft, #f3e8ff);
 }
 .model-setup-form,
@@ -58,7 +58,7 @@
   position: absolute;
   right: 9px;
   top: 9px;
-  color: var(--welcome-accent, #7c3aed);
+  color: var(--welcome-accent, #3264d6);
 }
 .model-setup-note {
   font-size: 12px;

@@ -53,7 +53,7 @@ const model = (overrides: Partial<Omit<ModelRecord, 'createdAt' | 'updatedAt'>> 
     upstreamModelId: 'acme-large',
     upstreamModelName: null,
     baseModelName: null,
-    name: { en: 'Acme Large' },
+    name: 'Acme Large',
     modelVendor: 'acme',
     modelTypes: ['chat'],
     modelFeatures: [],
@@ -189,16 +189,16 @@ describe('models', () => {
     await provider();
     await model();
     const updated = await store.updateModel(tenant, 'm1', {
-      name: { zh: 'Renamed' },
+      name: 'Renamed',
       contextLength: null
     });
     expect(updated).toMatchObject({
-      name: { zh: 'Renamed' },
+      name: 'Renamed',
       contextLength: null,
       maxOutputTokens: 8_192,
       modelId: 'acme/large'
     });
-    expect(await store.updateModel('tenant-b', 'm1', { name: { zh: 'x' } })).toBeNull();
+    expect(await store.updateModel('tenant-b', 'm1', { name: 'x' })).toBeNull();
   });
 });
 
@@ -388,17 +388,35 @@ describe('personal preferences', () => {
 it('retains bilingual model metadata through partial updates and database reopen', async () => {
   await provider();
   await model({
-    name: { zh: '通用模型', en: 'General model' },
-    description: { zh: '处理常见任务', en: 'Handle common tasks' }
+    name: 'general-model',
+    description: 'Handle common tasks',
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: {
+        'zh-CN': { name: '通用模型', description: '处理常见任务' },
+        en: { name: 'General model', description: 'Handle common tasks' }
+      }
+    }
   });
-  await store.updateModel(tenant, 'm1', { name: { en: 'Updated model' }, description: { en: '' } });
+  await store.updateModel(tenant, 'm1', {
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: { en: { name: 'Updated model', description: '' } }
+    }
+  });
   await database.close();
   database = await SqliteDatabase.open(join(directory, 'catalog.db'));
   store = new SqliteModelCatalogStore(database);
   await store.initialize();
   expect(await store.getModel(tenant, 'm1')).toMatchObject({
-    name: { zh: '通用模型', en: 'Updated model' },
-    description: { zh: '处理常见任务', en: '' },
+    name: 'general-model',
+    description: 'Handle common tasks',
+    i18n: {
+      translations: {
+        'zh-CN': { name: '通用模型', description: '处理常见任务' },
+        en: { name: 'Updated model', description: '' }
+      }
+    },
     modelId: 'acme/large'
   });
 });
@@ -420,8 +438,9 @@ it('upgrades stored legacy model text once, removes old fields and retains an ex
   const upgraded = await reopened.getModel(tenant, 'm1');
   expect(upgraded).toMatchObject({
     id: 'm1',
-    name: { zh: '旧模型', en: 'Legacy model' },
-    description: { zh: '旧描述' }
+    name: '旧模型',
+    description: '旧描述',
+    i18n: { translations: { en: { name: 'Legacy model' } } }
   });
   for (const field of ['displayName', 'nameEn', 'descriptionZh', 'originalText'])
     expect(upgraded).not.toHaveProperty(field);
@@ -430,15 +449,13 @@ it('upgrades stored legacy model text once, removes old fields and retains an ex
   );
   expect(JSON.parse(stored)).not.toHaveProperty('displayName');
   expect(
-    (await database.query("SELECT record FROM model_localization_backup WHERE id='m1'")).rows[0]!
-      .record
+    (await database.query("SELECT record FROM model_i18n_backup WHERE id='m1'")).rows[0]!.record
   ).toBe(bytes);
   await reopened.initialize();
   expect(
     (await database.query("SELECT record FROM model_catalog_entries WHERE id='m1'")).rows[0]!.record
   ).toBe(stored);
   expect(
-    (await database.query("SELECT record FROM model_localization_backup WHERE id='m1'")).rows[0]!
-      .record
+    (await database.query("SELECT record FROM model_i18n_backup WHERE id='m1'")).rows[0]!.record
   ).toBe(bytes);
 });

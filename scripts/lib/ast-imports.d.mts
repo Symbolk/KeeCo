@@ -34,19 +34,35 @@ export declare function readTsconfigAliases(root: string): Promise<
     paths: Array<[string, string[]]>;
   }>
 >;
-export declare function readWorkspaceMap(
-  root: string
-): Promise<Map<string, { name: string; directory: string; deps: string[] }>>;
+export declare function readWorkspaceMap(root: string): Promise<
+  Map<
+    string,
+    {
+      name: string;
+      directory: string;
+      deps: string[];
+      exports?: Record<string, { browser?: string }>;
+    }
+  >
+>;
 export declare function resolveSpecifier(
   specifier: string,
   fromFile: string,
   root: string,
-  workspaceByPackage: Map<string, { name: string; directory: string; deps: string[] }>,
+  workspaceByPackage: Map<
+    string,
+    {
+      name: string;
+      directory: string;
+      deps: string[];
+      exports?: Record<string, { browser?: string }>;
+    }
+  >,
   aliasConfigs?: Array<{ directory: string; baseUrl: string; paths: Array<[string, string[]]> }>
 ):
   | { type: 'file'; target: string; alias?: boolean }
   | { type: 'unresolved-relative'; target: string }
-  | { type: 'workspace'; name: string; directory: string }
+  | { type: 'workspace'; name: string; directory: string; browserTarget?: string | null }
   | { type: 'builtin'; name: string }
   | { type: 'external'; name: string };
 export declare function relPath(root: string, path: string): string;

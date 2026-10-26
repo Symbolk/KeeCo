@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 
 const execute = promisify(execFile);
 const capabilities = [
@@ -55,6 +56,7 @@ it('routes native Git tools through session ownership, task modes and revision c
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   let mode: 'ask' | 'plan' | 'execute' = 'ask';
   let step = 0;
+  const approvals = expectedToolApprovals([...capabilities.filter(id => id !== 'project.git.review'), 'project.files.edit']);
   let failure: unknown;
   let committed = '';
   let flow: WireStep[] | undefined;
@@ -106,7 +108,7 @@ it('routes native Git tools through session ownership, task modes and revision c
           expect(names).not.toContain(capability.replaceAll('.', '_'));
         if (step === 1) {
           expect(JSON.stringify(result)).toContain(
-            'Only tools approved for this run can be discovered'
+            'Only tools currently available for this run can be discovered'
           );
           invoke('agent_capabilities', { names: ['project.git.review'] });
         } else if (step === 2) invoke('project_git_review', { view: 'index' });
@@ -162,6 +164,7 @@ it('routes native Git tools through session ownership, task modes and revision c
         else throw new Error('Unexpected write continuation');
       }
       if (call) expect(names).toContain(call.name);
+      approvals.observe(call);
       step++;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta = call
@@ -268,7 +271,7 @@ it('routes native Git tools through session ownership, task modes and revision c
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        name: { zh: 'Git fixture' },
+        name: 'Git fixture',
         upstreamModelId: 'fixture',
         protocol: 'openai.chat'
       },
@@ -301,6 +304,7 @@ it('routes native Git tools through session ownership, task modes and revision c
     const runFlow = async (text: string, steps: WireStep[]) => {
       flow = steps;
       step = 0;
+      approvals.reset();
       mode = 'execute';
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
       const accepted = await call(
@@ -320,6 +324,7 @@ it('routes native Git tools through session ownership, task modes and revision c
           async () => {
             if (failure) throw failure;
             const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
+            await approvals.answer(call, session.session.mainRunId);
             return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
           },
           { timeout: 30000 }
@@ -331,6 +336,7 @@ it('routes native Git tools through session ownership, task modes and revision c
     for (const next of ['ask', 'plan', 'execute'] as const) {
       mode = next;
       step = 0;
+      approvals.reset();
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
       const accepted = await call(
         'POST',
@@ -349,6 +355,7 @@ it('routes native Git tools through session ownership, task modes and revision c
           async () => {
             if (failure) throw failure;
             const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
+            await approvals.answer(call, session.session.mainRunId);
             return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
           },
           { timeout: 20000 }

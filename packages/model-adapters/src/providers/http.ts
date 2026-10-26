@@ -110,6 +110,12 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
 }
 
 function classifyHttpStatus(status: number): ProviderHttpError {
+  if (status === 401 || status === 403)
+    return new ProviderHttpError(
+      status === 401 ? 'provider_authentication_failed' : 'provider_permission_denied',
+      status,
+      status === 401 ? '模型认证失败，请检查模型连接凭据。' : '当前账号无权调用此模型。'
+    );
   if (status >= 300 && status < 400)
     return new ProviderHttpError(
       'provider_redirect',
@@ -122,10 +128,25 @@ function classifyHttpStatus(status: number): ProviderHttpError {
 async function classifyHttpFailure(response: Response): Promise<ProviderHttpError> {
   // Inspect only bounded structured codes. Upstream messages can echo account
   // IDs, credentials or prompts; never propagate them into public run history.
-  if (response.status === 400 || response.status === 403) {
+  if (response.status === 400 || response.status === 403 || response.status === 502) {
     try {
       const parsed: unknown = JSON.parse(decodeUtf8Bytes(await readLimited(response, 8192)));
       const error = parsed && typeof parsed === 'object' && 'error' in parsed ? parsed.error : null;
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        (error.code === 'provider_authentication_failed' ||
+          error.code === 'provider_permission_denied')
+      ) {
+        return new ProviderHttpError(
+          error.code,
+          response.status,
+          error.code === 'provider_authentication_failed'
+            ? '模型认证失败，请检查模型连接凭据。'
+            : '当前账号无权调用此模型。'
+        );
+      }
       if (
         error &&
         typeof error === 'object' &&

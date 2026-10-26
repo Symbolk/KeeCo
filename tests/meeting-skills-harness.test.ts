@@ -152,7 +152,7 @@ it('loads a published meeting skill and reads the full transcript through author
         {
           providerId: provider.id,
           modelId: 'fixture',
-          name: { zh: '隔离会议模型' },
+          name: '隔离会议模型',
           upstreamModelId: 'fixture',
           protocol: 'openai.chat'
         },

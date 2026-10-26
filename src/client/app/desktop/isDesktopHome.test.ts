@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { isDesktopHome } from './isDesktopHome';
 
 describe('desktop home routing', () => {
+  it('keeps homepage filters on home while preserving mixed session deep links', () => {
+    const search = '?homeStart=2026-10-25&homeDay=2026-10-28&homeTab=todos&homeDone=1';
+    expect(isDesktopHome({ pathname: '/', search })).toBe(true);
+    expect(isDesktopHome({ pathname: '/desktop', search })).toBe(true);
+    expect(isDesktopHome({ pathname: '/', search: search + '&prompt=hello' })).toBe(false);
+  });
   it('preserves collaboration deep links and navigation context', () => {
     expect(isDesktopHome({ pathname: '/', search: '', state: null })).toBe(true);
     expect(isDesktopHome({ pathname: '/', search: '', state: { newConversation: true } })).toBe(

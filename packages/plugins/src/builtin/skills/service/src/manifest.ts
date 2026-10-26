@@ -1,4 +1,8 @@
-import { historicalAssetLocalization, type AssetLocalization } from '@keeco/contracts';
+import {
+  assetI18nSchema,
+  historicalAssetLocalization,
+  type AssetLocalization
+} from '@keeco/contracts';
 import { authoringExecutionSchema, type AuthoringExecution } from '@keeco/contracts';
 
 import { createHash } from 'node:crypto';
@@ -16,6 +20,7 @@ import { SkillError } from './types.js';
 export const SKILL_MANIFEST_SCHEMA_V1 = 'skill-manifest.tlaic.io/v1';
 export const SKILL_MANIFEST_SCHEMA_V2 = 'skill-manifest.tlaic.io/v2';
 export const SKILL_MANIFEST_SCHEMA_V3 = 'keeco.skill-manifest/v3';
+export const SKILL_MANIFEST_SCHEMA_V4 = 'keeco.skill-manifest/v4';
 export const SKILL_ENTRY_PATH = 'SKILL.md';
 
 export const MAX_SKILL_ASSETS = 64;
@@ -133,6 +138,7 @@ function manifestSchemaVersion(manifest: SkillManifest): string {
   const v1 = (manifest.instructionTemplate?.trim() ?? '') !== '';
   const v2 = (manifest.entry?.trim() ?? '') !== '' || (manifest.assets?.length ?? 0) > 0;
   const nested = typeof manifest.name === 'object' || typeof manifest.description === 'object';
+  if (((v1 && !v2) || (v2 && !v1)) && manifest.i18n) return SKILL_MANIFEST_SCHEMA_V4;
   if (v1 && !v2) return nested ? SKILL_MANIFEST_SCHEMA_V3 : SKILL_MANIFEST_SCHEMA_V1;
   if (v2 && !v1) return nested ? SKILL_MANIFEST_SCHEMA_V3 : SKILL_MANIFEST_SCHEMA_V2;
   throw new SkillError(
@@ -178,6 +184,25 @@ export interface CanonicalManifestResult {
 }
 
 export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestResult {
+  if (!input.i18n && (typeof input.name === 'string' || typeof input.description === 'string'))
+    input = { ...input, i18n: { defaultLocale: 'zh-CN', translations: {} } };
+  if (input.i18n) {
+    const i18n = assetI18nSchema.parse(input.i18n);
+    input = {
+      ...input,
+      i18n: {
+        defaultLocale: i18n.defaultLocale,
+        translations: Object.fromEntries(
+          Object.entries(i18n.translations)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([locale, messages]) => [
+              locale,
+              Object.fromEntries(Object.entries(messages).sort(([a], [b]) => a.localeCompare(b)))
+            ])
+        )
+      }
+    };
+  }
   const execution =
     input.authoringExecution === undefined
       ? undefined

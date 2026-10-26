@@ -193,6 +193,7 @@ export function registerInteractionTaskFlowRoutes(
         flows: list.map((skill) => ({
           skillId: skill.id,
           key: skill.key,
+          i18n: skill.i18n,
           name: skill.name,
           description: skill.description,
           createdBy: skill.createdBy,

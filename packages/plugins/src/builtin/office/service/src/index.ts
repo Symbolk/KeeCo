@@ -35,6 +35,7 @@ export {
 export {
   requestDigest,
   parseInvocation,
+  officeOperationArgumentSchema,
   isMutation as isMutationFlag,
   type OfficeArguments,
   type ParsedInvocation

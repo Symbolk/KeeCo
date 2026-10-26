@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import type { Fiber, Plugin } from '@keeco/cordis';
-import Loader from '@keeco/cordis-plugin-loader';
+import { Loader } from '@keeco/cordis-plugin-loader';
 import Schema from '@keeco/schemastery';
 import type { Volatile } from '@keeco/cosmokit';
 import { NamedEntries, ScopedLayers, createScope, scopeTarget } from '@keeco/harness/runtime/scope';

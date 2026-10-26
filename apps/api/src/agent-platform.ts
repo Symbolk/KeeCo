@@ -137,6 +137,7 @@ export function registerAgentPlatformRoutes(
     const who = await resolveActor(request);
     const body = (request.body ?? {}) as {
       name?: import('@keeco/contracts').AssetText;
+      i18n?: import('@keeco/contracts').AssetI18n;
       spec?: unknown;
       idempotencyKey?: string;
       boundWorkflowId?: string | null;
@@ -146,6 +147,7 @@ export function registerAgentPlatformRoutes(
       const { agent, replayed } = await service.createAgent({
         tenantId: who.tenantId,
         name: body.name ?? '',
+        ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
         actor: who.userId,
         ...(body.spec !== undefined ? { spec: body.spec } : {}),
         ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),

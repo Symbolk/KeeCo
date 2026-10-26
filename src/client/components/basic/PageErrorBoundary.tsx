@@ -9,6 +9,8 @@ interface PageErrorBoundaryProps {
   children: ReactNode;
   /** Optional label shown in the error subtitle to help locate the failure. */
   pageLabel?: string;
+  /** Navigation identity; changing it clears only a previously failed page. */
+  resetKey?: string;
 }
 
 interface PageErrorBoundaryState {
@@ -44,6 +46,12 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
     // production telemetry hook could forward this further.
     console.error('PageErrorBoundary caught a render error', error, info.componentStack);
     reportFrontendError(error, 'page_boundary');
+  }
+
+  componentDidUpdate(previous: PageErrorBoundaryProps): void {
+    if (previous.resetKey !== this.props.resetKey && this.state.error) {
+      this.setState((current) => ({ error: null, retryKey: current.retryKey + 1 }));
+    }
   }
 
   private handleRetry = () => {

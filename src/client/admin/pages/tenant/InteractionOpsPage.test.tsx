@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import InteractionOpsPage from './InteractionOpsPage';
 import type { InteractionOpsStatus } from '../../../shared/api/interactions';
@@ -89,9 +89,14 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     statusApi.status.mockRejectedValue(new Error('permission denied'));
     render(<InteractionOpsPage />);
     await waitFor(() => expect(screen.getByText('无法加载交互运维状态')).toBeDefined());
-    expect(screen.getByText(/permission denied/)).toBeDefined();
+    expect(screen.getByRole('alert')).toBeDefined();
+    expect(screen.queryByText(/permission denied/)).toBeNull();
     // 数据面完全缺席：没有任何“正常”字样。
     expect(screen.queryByText(/存活 \d+ \/ 上限 \d+/)).toBeNull();
+    statusApi.status.mockResolvedValue(healthyStatus);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('browser');
+    expect(screen.queryByText('无法加载交互运维状态')).toBeNull();
   });
 
   it('renders the honest not-yet-swept zero state', async () => {

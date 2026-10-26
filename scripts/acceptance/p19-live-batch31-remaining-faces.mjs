@@ -9,7 +9,7 @@ import './retired-shared-live-acceptance.mjs';
 //   rum ingress (202 valid / 400 invalid)
 //   real writes, notifications read/update 404, plugin listings, agent
 //   installation configuration boundaries, automation detail 404, build
-//   diagnostics 503, model-specs mirror, runtime-package-image 503 family,
+//   diagnostics 503, model-specs mirror,
 //   tags create/update/delete round trip, users/roles echo.
 //
 // Exit 0 = every assertion held.
@@ -277,44 +277,6 @@ if (Array.isArray(specs.json?.['data'])) {
     );
   }
 }
-
-// ---- runtime-package-images: resolver-absent 503 family ----
-const inspection = await call('POST', '/api/v1/runtime-package-images/inspection', cookie, {
-  imageReference: 'example.invalid/image:1'
-});
-check(
-  inspection.status === 503 &&
-    inspection.json?.['error']?.['code'] === 'runtime_package_image_unavailable',
-  `image inspection: ${inspection.status} ${JSON.stringify(inspection.json).slice(0, 160)}`
-);
-const localCatalog = await call('GET', '/api/v1/runtime-package-images/local-catalog', cookie);
-check(
-  localCatalog.status === 503 &&
-    localCatalog.json?.['error']?.['code'] === 'runtime_package_image_unavailable',
-  `local catalog: ${localCatalog.status} ${JSON.stringify(localCatalog.json).slice(0, 160)}`
-);
-const localInspection = await call(
-  'POST',
-  '/api/v1/runtime-package-images/local-inspection',
-  cookie,
-  { imageReference: 'example.invalid/image:1' }
-);
-check(
-  localInspection.status === 503 &&
-    localInspection.json?.['error']?.['code'] === 'runtime_package_image_unavailable',
-  `local inspection: ${localInspection.status} ${JSON.stringify(localInspection.json).slice(0, 160)}`
-);
-const archiveInspection = await call(
-  'POST',
-  '/api/v1/runtime-package-images/archive-inspection',
-  cookie,
-  {}
-);
-check(
-  archiveInspection.status === 503 &&
-    archiveInspection.json?.['error']?.['code'] === 'runtime_package_image_unavailable',
-  `archive inspection: ${archiveInspection.status} ${JSON.stringify(archiveInspection.json).slice(0, 160)}`
-);
 
 // ---- tags real round trip ----
 const tag = await call('POST', '/api/v1/tags', cookie, { label: 'p19-batch31' });

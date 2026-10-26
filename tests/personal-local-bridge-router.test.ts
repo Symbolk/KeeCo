@@ -107,7 +107,7 @@ async function seedCatalog(
     upstreamModelId: 'gpt-loopback-upstream',
     upstreamModelName: null,
     baseModelName: null,
-    name: { zh: 'Loopback' },
+    name: 'Loopback',
     modelVendor: null,
     modelTypes: [],
     modelFeatures: [],

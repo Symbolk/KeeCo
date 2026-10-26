@@ -1,4 +1,6 @@
-import { assetLocalization, compatibleTextSchema } from '@keeco/contracts';
+import { assetLocalization, compatibleTextSchema, type SessionItemView } from '@keeco/contracts';
+import { hydrateSessionItems } from '@keeco/execution-plane/portable';
+import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 /**
  * Trusted-bundle session/Run/model-settings entries (phase 5b, 2026-10-23;
  * repaired round 2026-10-23 after the in-progress review).
@@ -71,6 +73,9 @@ import {
 } from '@keeco/agent-protocol/platform-facilities';
 import {
   SqliteSessionStore,
+  SqliteProjects,
+  SqliteSessionAdmission,
+  SqliteAdmissionRunPort,
   SqliteRunBindingPort,
   SessionItemProjection,
   setDefaultSessionsHash,
@@ -114,6 +119,9 @@ export interface TrustedSessionFacilities {
 }
 
 export interface TrustedSessionStores {
+  readonly admission: SqliteSessionAdmission;
+  readonly hydrateItems: (scope: { tenantId: string }, items: SessionItemView[]) => Promise<SessionItemView[]>;
+  readonly projects: SqliteProjects;
   readonly runs: SqliteRunStore;
   readonly sessions: SqliteSessionStore;
   readonly catalog: SqliteModelCatalogStore;
@@ -164,6 +172,18 @@ export async function openTrustedSessionStores(
   const runBinding: SessionRunBindingPort = new SqliteRunBindingPort(driver);
   const sessions = new SqliteSessionStore(driver, runBinding);
   await sessions.initialize();
+  const projects = await SqliteProjects.open(driver);
+  const admission = new SqliteSessionAdmission(driver, new SqliteAdmissionRunPort(driver), projects);
+  const ledger = new SqliteRunLedgerPort(driver);
+  const hydrateItems = (scope: { tenantId: string }, items: SessionItemView[]) =>
+    hydrateSessionItems(scope, items, {
+      runs, ledger, admission,
+      resources: { getSurface: async () => null },
+      runBelongsToSession: async (runId, sessionId) => {
+        const run = await runs.getRun(runId);
+        return run?.tenantId === scope.tenantId && run.sessionId === sessionId && run.runRole !== 'child';
+      }
+    });
   const accountResolver: CatalogAccountResolver = {
     resolveAccountId: (tenantId, userId) => resolveAccountId(tenantId, userId)
   };
@@ -246,12 +266,13 @@ export async function openTrustedSessionStores(
   };
   const policy = new TenantScopeModelAccessPolicy(catalog);
   const catalogService = new ModelCatalogService(catalog, credentials, probe, policy);
-  return { runs, sessions, catalog, preferences, credentials, catalogService };
+  return { runs, sessions, projects, admission, hydrateItems, catalog, preferences, credentials, catalogService };
 }
 
 // -- view sanitation ---------------------------------------------------------
 
 export interface TrustedSessionListItem {
+  projectId?: string | null;
   sessionId: string;
   title: string;
   lifecycle: string;
@@ -407,8 +428,13 @@ export function buildTrustedSessionEntries(
       actor.userId,
       { limit, ...(cursor !== undefined ? { cursor } : {}) }
     );
+    const projectIds = await stores().projects.sessionProjects(
+      actor,
+      page.sessions.map((session) => session.id)
+    );
     const sessions: TrustedSessionListItem[] = page.sessions.map((session) => ({
       sessionId: session.id,
+      projectId: projectIds[session.id] ?? null,
       title: session.title,
       lifecycle: session.lifecycle,
       revision: session.revision,
@@ -512,7 +538,7 @@ export function buildTrustedSessionEntries(
       mainRunId: record.mainRunId ?? null,
       createdAt: new Date(record.createdAt).toISOString(),
       updatedAt: new Date(record.updatedAt).toISOString(),
-      items: items.map((item) => ({
+      items: await stores().hydrateItems({ tenantId: actor.tenantId }, items.map((item) => ({
         itemId: item.itemId,
         sessionId: item.sessionId,
         kind: item.kind,
@@ -521,7 +547,7 @@ export function buildTrustedSessionEntries(
         throughCursor: item.throughCursor,
         audience: item.audience,
         payload: item.payload
-      }))
+      })))
     };
   };
 

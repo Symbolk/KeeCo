@@ -494,6 +494,7 @@ export * from './session-a2ui.js';
 export * from './session-document.js';
 export * from './session-feedback.js';
 export * from './scoped-memory.js';
+export * from './model-routing.js';
 export * from './projects.js';
 export * from './project-git.js';
 export * from './session-creations.js';
@@ -533,6 +534,8 @@ export * from './project-workspace-recovery.js';
 export * from './project-executions.js';
 export * from './project-environments.js';
 export * from './host-network.js';
+export * from './device-discovery.js';
+export * from './peer-connections.js';
 
 export * from './system-calendar.js';
 
@@ -540,3 +543,16 @@ export * from './asset-localization.js';
 
 export type { ConversationSpec } from './graph-definition.js';
 export * from './user-terminal.js';
+export * from './peer-files.js';
+export * from './memory-call-record.js';
+export * from './personal-todos.js';
+
+export * from './running-agents.js';
+export * from './companion-settings.js';
+
+export * from './session-import.js';
+
+export * from './companion-execution.js';
+export * from './companion-notifications.js';
+export * from './notification-push.js';
+export * from './desktop-companion.js';

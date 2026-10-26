@@ -1353,7 +1353,7 @@ function naturalPeriodHeatMetricLabel(metric: UsageNaturalPeriodHeatMetric) {
 function naturalPeriodHeatColor(metric: UsageNaturalPeriodHeatMetric) {
   if (metric === 'cost') return 'var(--app-ai, var(--admin-color-model, #722ed1))';
   if (metric === 'requests') return 'var(--app-runtime, var(--admin-color-runtime, #13c2c2))';
-  return 'var(--app-primary, var(--admin-color-primary, #7c3aed))';
+  return 'var(--app-primary, var(--admin-color-primary, #3264d6))';
 }
 
 function startOfLocalDay(date: Date) {
@@ -1605,7 +1605,7 @@ function usageChartPalette() {
     fallback;
 
   return {
-    blue: token('--app-primary', '--admin-color-primary', '#7c3aed'),
+    blue: token('--app-primary', '--admin-color-primary', '#3264d6'),
     heading: token('--app-heading', '--admin-color-text-heading', '#0f172a'),
     muted: token('--app-muted', '--admin-color-text-secondary', '#64748b'),
     border: token('--app-border', '--admin-color-border', '#cbd5e1'),

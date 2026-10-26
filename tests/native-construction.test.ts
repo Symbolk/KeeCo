@@ -1,3 +1,5 @@
+import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -61,11 +63,11 @@ async function database(migrationDirectory = resolve('migrations')) {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `native_entry_${randomBytes(8).toString('hex')}`;
-  const config = { ...loaded.database, schema };
+  const config = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -198,11 +200,15 @@ describePg('native construction (isolated PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0102')
         await cp(join('migrations', name), join(directory, name));
     const { pool, config } = await database(directory);
-    const h = await seed(new PgAgentPlatformStore(pool));
+    const h = await seed(historicalAgentStore(pool));
     const first = await h.builder.construct(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_candidate_sources')).rows;
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
-    await migrate(pool, resolve('migrations'), config.schema, {
+    await cp(
+      'migrations/0102_native_construction_sources.sql',
+      join(directory, '0102_native_construction_sources.sql')
+    );
+    await migrate(pool, directory, config.schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true
     });
@@ -246,7 +252,7 @@ describePg('native construction (isolated PostgreSQL)', () => {
     expect(await restarted.construct(actor, h.input)).toEqual({ ...first, replayed: true });
   });
 
-  it('uses one real account for personal and team authoring, then preserves personal access after leaving and app restart', async () => {
+  it('preserves personal authoring after joining/leaving a team, rejects context switching and survives app restart', async () => {
     const { pool, config: databaseConfig } = await database();
     const config = configSchema.parse({ database: databaseConfig, logging: { level: 'silent' } });
     let app = (await buildApp(config)).app;
@@ -336,28 +342,30 @@ describePg('native construction (isolated PostgreSQL)', () => {
       cookie: person.cookie,
       'x-keeco-context': accepted.json().contextId as string
     };
-    const teamAgent = await createAgent(member);
-    const teamBuild = await app.inject({
+    const switched = await app.inject({
       method: 'POST',
-      url: url(teamAgent),
+      url: '/api/v1/agents',
       headers: member,
+      payload: { name: 'My work', spec }
+    });
+    expect(switched.statusCode, switched.body).toBe(403);
+    expect(switched.json().error.code).toBe('context_switching_removed');
+    const afterJoining = await app.inject({
+      method: 'POST',
+      url: url(personalAgent),
+      headers: personal,
       payload
     });
-    expect(teamBuild.statusCode, teamBuild.body).toBe(202);
-    // Same request key in a distinct authorized space is independent.
-    expect(teamBuild.json().candidateId).not.toBe(own.json().candidateId);
-    expect(
-      (await app.inject({ method: 'POST', url: url(personalAgent), headers: member, payload }))
-        .statusCode
-    ).toBe(404);
-    const foreign = await createAgent({ cookie: owner.cookie, 'x-keeco-context': team.contextId });
+    expect(afterJoining.statusCode, afterJoining.body).toBe(200);
+    expect(afterJoining.json().id).toBe(own.json().id);
+    const foreign = await createAgent({ cookie: owner.cookie });
     const forbidden = await app.inject({
       method: 'POST',
       url: url(foreign),
-      headers: member,
+      headers: personal,
       payload: { ...payload, idempotencyKey: 'other-agent' }
     });
-    expect(forbidden.statusCode, forbidden.body).toBe(403);
+    expect(forbidden.statusCode, forbidden.body).toBe(404);
     const left = await app.inject({
       method: 'POST',
       url: '/api/v1/account/contexts/leave',
@@ -377,7 +385,7 @@ describePg('native construction (isolated PostgreSQL)', () => {
     expect(replay.json().id).toBe(own.json().id);
     const revoked = await app.inject({
       method: 'POST',
-      url: url(teamAgent),
+      url: url(personalAgent),
       headers: member,
       payload
     });

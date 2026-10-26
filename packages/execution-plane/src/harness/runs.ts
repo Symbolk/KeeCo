@@ -19,7 +19,9 @@
  * loop, no monkey-patched private state.
  */
 
+import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
+import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { nativeFinalizationRefusal, nativePlanProgressReminder } from './plan-progress.js';
@@ -38,8 +40,10 @@ import {
   replayBlocks,
   type StreamResult
 } from './native-model-receipt.js';
-import { createHash, randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
+import { sha256Hex } from '@keeco/contracts/sha256';
+import { newEntityId } from '@keeco/ids';
+import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
+const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
@@ -212,6 +216,9 @@ export interface BridgedAgentRun {
    * claim-time truth regardless of hold state.
    */
   readonly holdState?: () => HoldState;
+  readonly policyDiagnostics?: () => ReturnType<
+    typeof import('./runtime-diagnostics.js').runtimePolicyDiagnostics
+  >;
   /** Stop the loop, drain it, unregister, release the writer (C10.13). */
   dispose(): Promise<void>;
   /** Resolves when the whole agent reaches quiescence. */
@@ -456,10 +463,19 @@ export class AgentRunBridge {
       writerFence: claim.fence,
       createdAt: input.ownership.createdAt
     };
+    let compactionPolicy = this.generation.internalContext().get('contextPolicy');
     const hold: LiveHold = {
       ownership,
       leaseMs,
-      ...(input.historyContext?.compact ? { compact: input.historyContext.compact } : {}),
+      ...(input.historyContext?.compact
+        ? {
+            compact: (request: Parameters<import('./run-compaction.js').NativeRunCompaction>[0]) =>
+              input.historyContext!.compact!({
+                ...request,
+                ...(compactionPolicy ? { contextPolicy: compactionPolicy } : {})
+              })
+          }
+        : {}),
       recoveringInput: false,
       lost: null,
       abort: new AbortController(),
@@ -501,6 +517,7 @@ export class AgentRunBridge {
     // cleanup has actually completed — nothing is dropped from a registry
     // first and its cleanup error swallowed after.
     let handle: AgentHandle | undefined;
+    let hostRecovery: ReadonlySet<string> | undefined;
     let humanRecovery: { restored: ReadonlySet<string>; waiting: boolean } | undefined;
     try {
       const registry = this.generation.internalContext().get('agents') as AgentRegistry | undefined;
@@ -594,6 +611,29 @@ export class AgentRunBridge {
           }
           return next();
         });
+        // A sealed non-session run (including device delegation) has the same
+        // capability ceiling. An empty tool binding must not inherit global tools.
+        if (input.executionBinding) {
+          const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
+          if (!scopedTools) throw new Error('session_tools_scope_required');
+          const allowed = scopedTools
+            .schemas()
+            .filter((schema) => {
+              const pin = scopedTools.get(schema.name)?.executionPin;
+              return (
+                !!pin &&
+                input.executionBinding!.tools.some(
+                  (tool) =>
+                    tool.capability === pin.capability &&
+                    (pin.operation === undefined || tool.operations.includes(pin.operation))
+                )
+              );
+            })
+            .map((schema) => schema.name);
+          // This masks inherited/global tools. Trusted scope-local mechanics
+          // remain owned by their published agent recipe and its guards.
+          scopedTools.restrict({ allow: allowed });
+        }
         if (input.sessionContext) {
           if (!input.executionBinding) throw new Error('session_execution_binding_required');
           const prompt = agentCtx.get('systemPrompt') as
@@ -614,25 +654,6 @@ export class AgentRunBridge {
                     .join('\n\n')
                 : ''
           });
-          const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
-          if (!scopedTools) throw new Error('session_tools_scope_required');
-          const allowed = scopedTools
-            .schemas()
-            .filter((schema) => {
-              const pin = scopedTools.get(schema.name)?.executionPin;
-              return (
-                !!pin &&
-                input.executionBinding!.tools.some(
-                  (tool) =>
-                    tool.capability === pin.capability &&
-                    (pin.operation === undefined || tool.operations.includes(pin.operation))
-                )
-              );
-            })
-            .map((schema) => schema.name);
-          // This masks inherited/global tools. Trusted scope-local mechanics
-          // remain owned by their published agent recipe and its guards.
-          scopedTools.restrict({ allow: allowed });
           agentCtx.on('system-prompt/assemble', async (_assembly, context, next) => {
             const result = await next();
             if (
@@ -658,9 +679,10 @@ export class AgentRunBridge {
           });
         }
         if (input.historyContext?.compact) {
+          compactionPolicy = agentCtx.get('contextPolicy');
           agentCtx.on('agent/pre-step', async ({ agent, signal }, next) => {
             if (String(agent.id) === ownership.runtimeSessionId)
-              await input.historyContext!.compact!({
+              await hold.compact!({
                 runId: ownership.runId,
                 session: agent.session,
                 signal
@@ -786,6 +808,8 @@ export class AgentRunBridge {
                       return;
                     const inputs = await this.ledger.loadRunInputs(ownership.runId);
                     const calls = await this.ledger.loadCorrelations(ownership.runId);
+                    hostRecovery = resumeHostInterruptedModel(agent, ownership, inputs, calls);
+                    if (hostRecovery) return;
                     if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
                       const response = nativeResponseRecoveryPlan(ownership, events, inputs, calls);
                       if (response) {
@@ -905,6 +929,7 @@ export class AgentRunBridge {
           : undefined;
       const recoverable =
         humanRecovery?.restored ??
+        hostRecovery ??
         turnRecovery?.restored ??
         (toolRecovery?.pending.length === 0 ? toolRecovery.restored : recovery.restored);
       hold.inputSuccessor = recovery.continuedFrom;
@@ -953,6 +978,7 @@ export class AgentRunBridge {
       return {
         agent: ownedHandle.agent,
         ownership,
+        policyDiagnostics: () => runtimePolicyDiagnostics(ownedHandle.agent.session),
         holdState: () => ({
           lost: hold.lost ? { reason: hold.lost.reason, at: hold.lost.at.toISOString() } : null,
           lateWrites: hold.lateWrites.map((write) => ({
@@ -1501,9 +1527,7 @@ export class BridgeApprovalService implements ApprovalService {
     // of the same dispatch derives the same digest and resumes/replays the
     // same row, while changed arguments refuse (stale-ask guard).
     const argumentsJson = input.arguments === undefined ? null : JSON.stringify(input.arguments);
-    const argumentsDigest = createHash('sha256')
-      .update(argumentsJson ?? 'null')
-      .digest('hex');
+    const argumentsDigest = sha256Hex(argumentsJson ?? 'null');
     const recorded = await this.approvals.port.recordPendingApproval({
       runId: hold.ownership.runId,
       runtimeSessionId: hold.ownership.runtimeSessionId,
@@ -1611,8 +1635,7 @@ export function dispatchCallId(options: GenerateOptions): string {
       throw new Error('native_model_boundary_invalid');
     return `dsh:${source.sessionId}:boundary:${boundary.seq}`;
   }
-  const header = createHash('sha256')
-    .update(
+  const header = sha256Hex(
       JSON.stringify({
         provider: options.provider,
         model: options.model,
@@ -1626,8 +1649,7 @@ export function dispatchCallId(options: GenerateOptions): string {
         }),
         tools: (options.tools ?? []).map((tool) => tool.name)
       })
-    )
-    .digest('hex');
+    );
   return `dsh:${options.sessionId ?? 'sessionless'}:${header.slice(0, 24)}`;
 }
 
@@ -1675,7 +1697,7 @@ function attachDurableToolDispatch(
       ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
       ...(facts.display ? { display: facts.display } : {}),
       sideEffect: facts.sideEffect,
-      schemaDigest: `sha256:${createHash('sha256').update(JSON.stringify(facts.parameters)).digest('hex')}`
+      schemaDigest: `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
     };
     const sessions = ctx.get('sessions') as SessionStore | undefined;
     const session = sessions?.get(SessionId(sessionId));
@@ -1823,7 +1845,7 @@ function attachDurableToolDispatch(
       // absence explicitly; this receipt can never authorize a dispatch.
       sideEffect: facts?.sideEffect ?? 'none',
       schemaDigest: facts
-        ? `sha256:${createHash('sha256').update(JSON.stringify(facts.parameters)).digest('hex')}`
+        ? `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
         : 'unavailable:not-dispatched',
       ...(facts?.executionPin ? { executionPin: facts.executionPin } : {}),
       ...(facts?.display ? { display: facts.display } : {})
@@ -2064,7 +2086,7 @@ function attachDurableDispatch(
       // F03.3: one attempt identity per dispatch, minted BEFORE the intent
       // and reused by BOTH receipt writes — reminting at receipt time
       // fabricated a second attempt id that matched no recorded intent.
-      const attemptId = continuation?.attemptId ?? randomUUID();
+      const attemptId = continuation?.attemptId ?? newEntityId();
       const inputDeadline = continuation?.expiresAt ?? Date.now() + 60_000;
       // A same-holder CAS above reaffirmed this exact prepared attempt. It
       // does not claim another attempt or relax the mandatory entry transaction.

@@ -36,3 +36,14 @@ export * from './repository-hosting.js';
 export * from './repository-pushing.js';
 
 export * from './repository-submissions.js';
+export * from './host-network.js';
+export * from './device-discovery.js';
+export * from './device-discovery-mdns.js';
+export * from './peer-tls.js';
+export * from './peer-connections.js';
+export * from './peer-advertisement.js';
+export * from './peer-relay.js';
+export * from './peer-webrtc.js';
+
+export * from './peer-sessions.js';
+export * from './connected-peer-sessions.js';

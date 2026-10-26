@@ -17,6 +17,8 @@ const attentionText: Record<import('@keeco/contracts').SessionGoalAttention['rea
   execution_unavailable: '本次续行未获准执行，目标已暂停。请检查模型、能力与项目设置后重试；本次没有占用续行次数。'
 };
 export function goalAttentionText(attention: import('@keeco/contracts').SessionGoalAttention | null | undefined): string | undefined {
+  if (attention?.kind === 'execution_failed') return '本次执行失败，持续目标已暂停。查看会话中的失败原因后可重试续行。';
+  if (attention?.kind === 'blocked') return '目标遇到阻碍，已暂停推进。查看分身提出的问题或缺少的条件后再继续。';
   if (attention?.kind !== 'admission_refused') return undefined;
   return attentionText[attention.reason] ?? attentionText.execution_unavailable;
 }

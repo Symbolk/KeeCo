@@ -68,7 +68,7 @@ const tagIconMap: Record<string, LucideIcon> = {
 };
 
 const systemPrimaryColor =
-  'var(--global-color-primary, var(--admin-color-primary, var(--ant-color-primary, #7c3aed)))';
+  'var(--global-color-primary, var(--admin-color-primary, var(--ant-color-primary, #3264d6)))';
 
 const tagThemeColor: Record<string, string> = {
   system: systemPrimaryColor,
@@ -225,7 +225,7 @@ export function GlobalTagSelect({
     const label = search.trim();
     if (!label) return;
     const created = await createTag.mutateAsync({
-      label: { zh: label },
+      label,
       type: type ?? 'custom',
       colorTheme: color ? 'custom' : 'system',
       colorHex: color

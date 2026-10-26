@@ -37,13 +37,13 @@
  *   inheritedEventCount)`; zero-argument implementations remain assignable.
  * - The `runtime-context` MessageSourceMap augmentation targets `./types.js`
  *   (single declaration point; upstream augmented the dsh-llm root).
- * - `randomUUID` comes from `./values.js` (the non-secure-context-compatible
- *   repo copy), not `node:crypto`.
+ * - Persistent entity identities are minted by the trusted host via `@keeco/ids`.
  * - No default export: runtime modules are composed by the harness host, not
  *   loaded as loader plugins (the session.ts/agent.ts convention).
  */
 
 import { Context, FiberState, Service } from '@keeco/cordis';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { Fiber } from '@keeco/cordis';
 import type { Volatile } from '@keeco/cosmokit';
 import z from '@keeco/schemastery';
@@ -150,7 +150,8 @@ import { joinContextSections, renderContextSections, renderPrompt } from './cont
 import type { PromptAssembly } from './context.js';
 import { createScope } from './scope.js';
 import type { ScopeHandle } from './scope.js';
-import { assertNever, brandString, deepFreeze, randomUUID, snapshotJsonValue } from './values.js';
+import { assertNever, brandString, deepFreeze, snapshotJsonValue } from './values.js';
+import { newEntityId } from '@keeco/ids';
 
 // ---------------------------------------------------------------------------
 // Shared scheduler default
@@ -1199,7 +1200,6 @@ export class ReactLoopAgent implements Agent {
   /** Process-local revision of assistant frames for this attached Session. */
   private assistantStreamRevision = 0;
   private assistantAttemptCounter = 0;
-  private stepConcludedByTool = false;
   private readonly systemPrompt: SystemPromptProjection;
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>();
@@ -1463,11 +1463,7 @@ export class ReactLoopAgent implements Agent {
           await this.dispatch.serial('agent/turn-stopping', { turn, signal });
           signal.throwIfAborted();
         }
-        if (
-          turnEnds?.kind === 'completed' &&
-          !this.stepConcludedByTool &&
-          this.inbox.nextStep.length === 0
-        ) {
+        if (turnEnds?.kind === 'completed' && this.inbox.nextStep.length === 0) {
           await reviewAgentCompletion(this, this.loopCtx, { turn, step }, signal);
         }
         if (turnEnds && this.inbox.nextStep.length === 0) break;
@@ -1523,7 +1519,6 @@ export class ReactLoopAgent implements Agent {
     } = this.phase;
     signal.throwIfAborted();
 
-    this.stepConcludedByTool = false;
     let { assembly } = decision;
     let renderedPrompt = renderPrompt(assembly);
     let inputRefreshContinuation: object | undefined;
@@ -1552,7 +1547,11 @@ export class ReactLoopAgent implements Agent {
           // appending here would duplicate it in the surface and the stored
           // log. Messages without a durable input identity keep the
           // append-at-step-commit shape.
-          if (message.source.kind === 'user' && message.source.inputId !== undefined) continue;
+          if (
+            (message.source.kind === 'user' && message.source.inputId !== undefined) ||
+            message.source.kind === 'host-recovery'
+          )
+            continue;
           this.session.append('user/message', message, { surfaceOp: 'append' });
         }
       }
@@ -1648,7 +1647,11 @@ export class ReactLoopAgent implements Agent {
           inputRefreshes++;
           inputRefreshContinuation = error.continuation;
           refresh = true;
-        } else if (error instanceof LlmContextRecoveryRequired && !signal.aborted && contextRecoveries < 2) {
+        } else if (
+          error instanceof LlmContextRecoveryRequired &&
+          !signal.aborted &&
+          contextRecoveries < 2
+        ) {
           const before = this.session.surface.replaceGeneration;
           const reduced = await error.reduce(signal);
           signal.throwIfAborted();
@@ -1756,7 +1759,6 @@ export class ReactLoopAgent implements Agent {
           (context) => this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
         );
         signal.throwIfAborted();
-        this.stepConcludedByTool = concluded;
         if (!concluded) await reviewAgentToolFailures(this, this.loopCtx, { turn, step }, signal);
         return concluded ? { kind: 'completed' } : null;
       } catch (error: unknown) {
@@ -2262,7 +2264,7 @@ export class AgentLoop extends Service implements AgentFactory {
     for (const { id, sessionId, cwd, resumeSessionId, ...options } of this.config.agents) {
       const meta = cwd === undefined ? {} : { cwd };
       if (resumeSessionId === undefined || resumeSessionId === '') {
-        const configuredId = sessionId ?? brandString<SessionId>(`${id}-session-${randomUUID()}`);
+        const configuredId = sessionId ?? brandString<SessionId>(newEntityId());
         const persistence = sessionId === undefined ? undefined : ctx.get('sessionPersistence');
         if (persistence === undefined) {
           const startup = this.create(configuredId, options, meta).then(
@@ -2916,7 +2918,7 @@ export class AgentLoop extends Service implements AgentFactory {
               id
             );
             fused.throwIfAborted();
-            bytes = (replay ? 0 : bytes) + Buffer.byteLength(JSON.stringify(page.events));
+            bytes = (replay ? 0 : bytes) + utf8ByteLength(JSON.stringify(page.events));
             if (replayed + page.events.length > 1_000_000 || bytes > 16 * 1024 * 1024)
               throw new Error('session_restore_budget_exceeded');
             replayed += page.events.length;

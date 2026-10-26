@@ -55,4 +55,3 @@ function surface<Props extends object>(select: (module: MeetingUIModule) => Comp
 export const MeetingControls = surface((module) => module.MeetingControls);
 export const MeetingTranscript = surface((module) => module.MeetingTranscript);
 export const MeetingRecordPane = surface((module) => module.MeetingRecordPane);
-export const MeetingFeedback = surface((module) => module.MeetingFeedback);

@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { Context, Plugin } from '@keeco/cordis';
 import { DecisionService, type DecisionPolicy, type DecisionRecord } from './decision.js';
 import { LlmDispatchBlockedError } from './models.js';
@@ -5,9 +6,10 @@ import type { Session } from './session.js';
 import type { Agent } from './agent.js';
 import { createUserMessage } from './types.js';
 import { snapshotJsonValue, type JsonValue } from './values.js';
+import { sealModelDispatchInput } from '../model-input.js';
 
-export const AGENT_COMPLETION_DECISION = 'agent.turn.complete';
-export const AGENT_RECOVERY_DECISION = 'agent.failure.recover';
+import { AGENT_COMPLETION_DECISION, AGENT_RECOVERY_DECISION } from './decision-protocol.js';
+export { AGENT_COMPLETION_DECISION, AGENT_RECOVERY_DECISION } from './decision-protocol.js';
 
 const policy: DecisionPolicy = {
   version: '1',
@@ -75,20 +77,25 @@ export class DecisionBlockedError extends LlmDispatchBlockedError {
 }
 
 /** A bounded evidence view with explicit omission counts, never privileged model-authored facts. */
-export function loopDecisionEvidence(session: Session, turn: number, beforeSeq = Infinity): JsonValue {
+export function loopDecisionEvidence(
+  session: Session,
+  turn: number,
+  beforeSeq = Infinity
+): JsonValue {
   const relevant = session
     .workingEvents()
     .filter(
       (event) =>
-        event.seq < beforeSeq && (event.type === 'user/message' ||
-        ((event.type === 'assistant/message' || event.type === 'tool/result') &&
-          event.data.turn === turn))
+        event.seq < beforeSeq &&
+        (event.type === 'user/message' ||
+          ((event.type === 'assistant/message' || event.type === 'tool/result') &&
+            event.data.turn === turn))
     );
   const selected = relevant.slice(-16);
   let bytes = 0;
   const evidence: JsonValue[] = [];
   for (const event of selected.toReversed()) {
-    const size = Buffer.byteLength(JSON.stringify(event.data));
+    const size = utf8ByteLength(JSON.stringify(event.data));
     if (bytes + size > 64_000) continue;
     const value = snapshotJsonValue({ seq: event.seq, type: event.type, data: event.data });
     if (value !== undefined) {
@@ -96,15 +103,102 @@ export function loopDecisionEvidence(session: Session, turn: number, beforeSeq =
       bytes += size;
     }
   }
-  return { evidence, omittedEvents: relevant.length - evidence.length };
+  return {
+    evidence,
+    omittedEvents: relevant.length - evidence.length,
+    repeatedFailureSteps: repeatedToolFailureSteps(session, turn, beforeSeq)
+  };
+}
+
+/** Exact repeated failures are evidence of a loop, not proof that a different action cannot work.
+ * Only complete all-failed steps with known original calls count. A user instruction,
+ * successful result, incomplete call or different failure breaks the streak. */
+export function repeatedToolFailureSteps(
+  session: Session,
+  turn: number,
+  beforeSeq = Infinity
+): number {
+  const calls = new Map<string, { name: string; arguments: string }>();
+  const steps = new Map<
+    number,
+    { calls: Set<string>; results: Map<string, { isError: boolean; content: unknown; authorizationCode?: string }> }
+  >();
+  for (const event of session
+    .workingEvents()
+    .filter((e) => e.seq < beforeSeq)
+    .slice(-512)) {
+    if (event.type === 'user/message' && event.data.source.kind === 'user') {
+      calls.clear();
+      steps.clear();
+    }
+    if (event.type === 'assistant/message' && event.data.turn === turn) {
+      for (const block of event.data.message.content) {
+        if (block.type !== 'tool-call') continue;
+        calls.set(block.id, { name: block.name, arguments: block.arguments });
+        const step = steps.get(event.data.step) ?? { calls: new Set<string>(), results: new Map() };
+        step.calls.add(block.id);
+        steps.set(event.data.step, step);
+      }
+    }
+    if (event.type === 'tool/result' && event.data.turn === turn) {
+      const step = steps.get(event.data.step) ?? { calls: new Set<string>(), results: new Map() };
+      const message = event.data.message;
+      step.results.set(message.toolCallId, {
+        isError: !!message.isError,
+        content: message.content,
+        ...(authorizationFailure(event.data.error?.code) ? { authorizationCode: event.data.error!.code } : {})
+      });
+      steps.set(event.data.step, step);
+    }
+  }
+  let last: string | undefined,
+    count = 0;
+  for (const [, step] of [...steps].sort(([a], [b]) => a - b)) {
+    if (
+      !step.calls.size ||
+      step.calls.size !== step.results.size ||
+      [...step.calls].some((id) => !calls.has(id) || !step.results.get(id)?.isError)
+    ) {
+      last = undefined;
+      count = 0;
+      continue;
+    }
+    const signatures = [...step.calls]
+      .map(
+        (id) =>
+          sealModelDispatchInput(step.results.get(id)?.authorizationCode
+            ? { tool: calls.get(id)!.name, authorization: step.results.get(id)!.authorizationCode }
+            : { call: calls.get(id), result: step.results.get(id) })
+            .requestDigest
+      )
+      .sort();
+    const fingerprint = signatures.join(':');
+    count = last === fingerprint ? count + 1 : 1;
+    last = fingerprint;
+  }
+  return count;
+}
+
+function authorizationFailure(code: string | undefined): boolean {
+  return code === 'CAPABILITY_POLICY_DENIED' || code === 'TOOL_APPROVAL_REJECTED';
 }
 
 /** Replaying a boundary uses its original evidence head. Later user inputs
  * belong to subsequent work and cannot rewrite an already recorded decision. */
 function boundaryEvidence(session: Session, turn: number, point: string, occurrence: string) {
-  const requested = session.workingEvents().find((event) =>
-    event.type === 'decision/requested' && event.data.request.point === point &&
-    event.data.request.occurrence === occurrence);
+  const requested = session
+    .workingEvents()
+    .find(
+      (event) =>
+        event.type === 'decision/requested' &&
+        event.data.request.point === point &&
+        event.data.request.occurrence === occurrence
+    );
+  if (requested?.type === 'decision/requested') {
+    const state = requested.data.request.state;
+    if (state && typeof state === 'object' && !Array.isArray(state) && 'facts' in state)
+      return state.facts!;
+  }
   return loopDecisionEvidence(session, turn, requested?.seq);
 }
 
@@ -183,7 +277,12 @@ export async function reviewAgentCompletion(
 ): Promise<void> {
   if (agent.inbox.nextStep.length) return;
   const { turn, step } = position;
-  // A concluding tool owns its wait/continuation protocol (e.g. session.question).
+  // Final delivery still obeys the user's completion preference. Other concluding
+  // tools retain their own wait/continuation protocol (e.g. session.question).
+  const finalDeliveryCalls = new Set(agent.session.workingEvents().flatMap((event) =>
+    event.type === 'assistant/message' && event.data.turn === turn && event.data.step === step
+      ? event.data.message.content.flatMap((block) => block.type === 'tool-call' && block.name === 'agent.finish' ? [block.id] : [])
+      : []));
   if (
     agent.session
       .workingEvents()
@@ -192,7 +291,8 @@ export async function reviewAgentCompletion(
           event.type === 'tool/result' &&
           event.data.turn === turn &&
           event.data.step === step &&
-          event.data.continuation?.concludesTurn
+          event.data.continuation?.concludesTurn &&
+          !finalDeliveryCalls.has(event.data.message.toolCallId)
       )
   )
     return;
@@ -204,7 +304,12 @@ export async function reviewAgentCompletion(
       turn,
       step,
       occurrence: `turn:${turn}:step:${step}:complete`,
-      state: boundaryEvidence(agent.session, turn, AGENT_COMPLETION_DECISION, `turn:${turn}:step:${step}:complete`),
+      state: boundaryEvidence(
+        agent.session,
+        turn,
+        AGENT_COMPLETION_DECISION,
+        `turn:${turn}:step:${step}:complete`
+      ),
       candidates: ['complete', 'continue', 'block'],
       fallback: 'complete'
     },
@@ -248,6 +353,20 @@ export async function reviewAgentToolFailures(
     !results.some((event) => event.type === 'tool/result' && event.data.message.isError)
   )
     return;
+  const facts = boundaryEvidence(
+    agent.session,
+    turn,
+    AGENT_RECOVERY_DECISION,
+    `turn:${turn}:step:${step}:tool-failure`
+  );
+  const repeated = (facts as { repeatedFailureSteps?: number }).repeatedFailureSteps ?? 0;
+  // A refusal is not a transient execution failure. Let the model explain the
+  // actual denial or take an independently authorized action; do not fabricate
+  // an automatic recovery decision. Changing query text cannot reset its loop.
+  if (results.every((event) => event.type === 'tool/result' && authorizationFailure(event.data.error?.code))) {
+    if (repeated >= 3) throw new DecisionBlockedError(null, 'repeated_authorization_denial');
+    return;
+  }
   const recovery = await decideLoopBoundary(
     ctx,
     agent.session,
@@ -256,9 +375,9 @@ export async function reviewAgentToolFailures(
       turn,
       step,
       occurrence: `turn:${turn}:step:${step}:tool-failure`,
-      state: boundaryEvidence(agent.session, turn, AGENT_RECOVERY_DECISION, `turn:${turn}:step:${step}:tool-failure`),
+      state: facts,
       candidates: ['replan', 'block'],
-      fallback: 'replan'
+      fallback: repeated >= 3 ? 'block' : 'replan'
     },
     signal
   );

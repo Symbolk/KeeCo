@@ -5,10 +5,7 @@ import {
   resetMobileNativeTransportForTest
 } from './mobileNativeTransport';
 import { getSessionItems, streamSessionEvents } from '../../app/session/sessionApi';
-import type {
-  SessionEventView,
-  SessionPreviewFrameView
-} from '../../app/session/types';
+import type { SessionEventView, SessionPreviewFrameView } from '../../app/session/types';
 
 /**
  * Phase 5a account-vertical verification (client half). The transport is the
@@ -50,22 +47,31 @@ const READY_CAPABILITIES: Record<string, boolean> = {
   offline_pending_queue: false
 };
 
-function installCarrier(
-  handler: (call: CarrierCall, key: string) => unknown
-): { calls: CarrierCall[] } {
+function installCarrier(handler: (call: CarrierCall, key: string) => unknown): {
+  calls: CarrierCall[];
+} {
   const calls: CarrierCall[] = [];
   const carrier = {
-    request: (envelope: { key: string; operation: string; payload: Record<string, unknown> | null }) =>
+    request: (envelope: {
+      key: string;
+      operation: string;
+      payload: Record<string, unknown> | null;
+    }) =>
       new Promise((resolve) => {
         calls.push({ operation: envelope.operation, payload: envelope.payload });
-        resolve(handler({ operation: envelope.operation, payload: envelope.payload }, envelope.key));
+        resolve(
+          handler({ operation: envelope.operation, payload: envelope.payload }, envelope.key)
+        );
       })
   };
   vi.stubGlobal('__keecoNativeBridge', carrier);
   return { calls };
 }
 
-const describeResult = (key: string, capabilities: Record<string, boolean> = READY_CAPABILITIES) => ({
+const describeResult = (
+  key: string,
+  capabilities: Record<string, boolean> = READY_CAPABILITIES
+) => ({
   kind: 'result',
   protocol: { major: 1, minor: 4 },
   key,
@@ -121,7 +127,10 @@ describe('mobile native transport activation', () => {
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/public/v1/auth-mode');
     expect(response?.status).toBe(503);
-    expect((await errorBody(response)).error.code).toBe('mobile_native_unavailable');
+    expect((await errorBody(response)).error).toMatchObject({
+      code: 'mobile_native_runtime_not_ready',
+      message: '手机运行服务暂不可用，请稍后重试。'
+    });
   });
 
   it('passes non-/api paths through untouched', async () => {
@@ -131,9 +140,7 @@ describe('mobile native transport activation', () => {
 
   it('re-reads the carrier every call: absence is never cached, reappearance is honored', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current'
-        ? resultEnvelope(key, accountView)
-        : describeResult(key)
+      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
     );
     // 1. carrier present: mapped answer
     const withCarrier = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
@@ -146,9 +153,7 @@ describe('mobile native transport activation', () => {
     // 3. carrier reappears (next launch generation): picked up on the very
     //    next call with a fresh handshake, no restart needed
     installCarrier((call, key) =>
-      call.operation === 'account.current'
-        ? resultEnvelope(key, accountView)
-        : describeResult(key)
+      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
     );
     const again = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(again?.status).toBe(200);
@@ -163,7 +168,7 @@ describe('mobile native transport activation', () => {
     );
     const first = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(first?.status).toBe(503);
-    expect((await errorBody(first)).error.code).toBe('mobile_native_unavailable');
+    expect((await errorBody(first)).error.code).toBe('mobile_native_runtime_not_ready');
     // The not-ready verdict expires (REPROBE_INTERVAL_MS); fake timers move
     // both the clock and the transport's re-probe window forward.
     ready = true;
@@ -176,9 +181,7 @@ describe('mobile native transport activation', () => {
   it('a READY verdict never leaks to a different carrier object', async () => {
     // Carrier A earns READY and serves a mapped call…
     installCarrier((call, key) =>
-      call.operation === 'account.current'
-        ? resultEnvelope(key, accountView)
-        : describeResult(key)
+      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
     );
     const onA = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(onA?.status).toBe(200);
@@ -191,7 +194,7 @@ describe('mobile native transport activation', () => {
     );
     const onB = await handleMobileNativeApiRequest('GET', '/api/public/v1/auth-mode');
     expect(onB?.status).toBe(503);
-    expect((await errorBody(onB)).error.code).toBe('mobile_native_unavailable');
+    expect((await errorBody(onB)).error.code).toBe('mobile_native_runtime_not_ready');
     // And a BROKEN replacement carrier is a transport failure, never a
     // silent 200 inherited from A.
     installCarrier((_call, key) => ({
@@ -228,9 +231,7 @@ describe('mapped trusted-account paths', () => {
 
   it('me derives the owner-user view verbatim (no role synthesis)', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current'
-        ? resultEnvelope(key, accountView)
-        : describeResult(key)
+      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(200);
@@ -244,9 +245,7 @@ describe('mapped trusted-account paths', () => {
 
   it('a null current account is an honest 401', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current'
-        ? resultEnvelope(key, null)
-        : describeResult(key)
+      call.operation === 'account.current' ? resultEnvelope(key, null) : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(401);
@@ -260,7 +259,7 @@ describe('mapped trusted-account paths', () => {
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(503);
-    expect((await errorBody(response)).error.code).toBe('mobile_native_unavailable');
+    expect((await errorBody(response)).error.code).toBe('mobile_native_runtime_not_ready');
   });
 });
 
@@ -323,7 +322,7 @@ describe('unbacked paths and carrier misbehavior', () => {
     }));
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(503);
-    expect((await errorBody(response)).error.code).toBe('mobile_native_unavailable');
+    expect((await errorBody(response)).error.code).toBe('mobile_native_runtime_not_ready');
   });
 
   it('an already-aborted caller rejects before touching the carrier', async () => {
@@ -350,6 +349,70 @@ describe('unbacked paths and carrier misbehavior', () => {
     setTimeout(() => controller.abort(), 100);
     await vi.advanceTimersByTimeAsync(150);
     await observed;
+  });
+});
+
+describe('mobile project and title search mappings', () => {
+  it('routes project reads, creation and search to the native owner', async () => {
+    const id = '0192abba-0000-7000-8000-000000000010';
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, { projects: [], items: [], sessions: [] })
+    );
+    for (const path of [
+      '/api/v1/projects',
+      `/api/v1/projects/${id}`,
+      `/api/v1/projects/${id}/sessions`
+    ]) {
+      expect((await handleMobileNativeApiRequest('GET', path))?.status).toBe(200);
+    }
+    expect(
+      (
+        await handleMobileNativeApiRequest('POST', '/api/v1/projects', undefined, {
+          name: '项目',
+          commandKey: 'create-project'
+        })
+      )?.status
+    ).toBe(201);
+    expect(
+      (
+        await handleMobileNativeApiRequest('POST', '/api/v1/search/query', undefined, {
+          category: 'sessions',
+          query: '标题',
+          offset: 20
+        })
+      )?.status
+    ).toBe(200);
+    expect(calls.filter((call) => call.operation !== 'host.describe')).toEqual([
+      { operation: 'project.list', payload: null },
+      { operation: 'project.get', payload: { projectId: id } },
+      { operation: 'project.sessions', payload: { projectId: id } },
+      {
+        operation: 'project.create',
+        payload: { name: '项目', description: '', commandKey: 'create-project' }
+      },
+      { operation: 'session.search', payload: { query: '标题', offset: 20, limit: 20 } }
+    ]);
+  });
+
+  it('preserves project access refusal instead of returning an empty success', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, {
+            ok: false,
+            status: 404,
+            code: 'project_denied',
+            message: '项目不存在'
+          })
+    );
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/v1/projects/0192abba-0000-7000-8000-000000000010'
+    );
+    expect(response?.status).toBe(404);
+    expect((await errorBody(response)).error.code).toBe('project_denied');
   });
 });
 
@@ -380,6 +443,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
       {
         id: '0192abba-0000-7000-8000-000000000010',
         title: 'durable conversation',
+        projectId: null,
         lifecycle: 'open',
         revision: 1,
         mainRunId: null,
@@ -473,10 +537,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
           })
         : describeResult(key)
     );
-    const response = await handleMobileNativeApiRequest(
-      'GET',
-      '/api/self/v1/agent-center/agents'
-    );
+    const response = await handleMobileNativeApiRequest('GET', '/api/self/v1/agent-center/agents');
     expect(response?.status).toBe(200);
     const body = (await response?.json()) as {
       data: { id: string; name: string; source: string; status: string; launchQuery: unknown }[];
@@ -531,9 +592,7 @@ describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
 
   it('drops unrecognized query values to the route default and never forwards them', async () => {
     const { calls } = installCarrier((call, key) =>
-      call.operation === 'model.catalog'
-        ? resultEnvelope(key, { models: [] })
-        : describeResult(key)
+      call.operation === 'model.catalog' ? resultEnvelope(key, { models: [] }) : describeResult(key)
     );
     await handleMobileNativeApiRequest(
       'GET',
@@ -592,10 +651,7 @@ describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
       pagination: { current: 9, pageSize: 2, total: 5 }
     });
     // An INVALID page size fails the desktop zod parse → the bare envelope.
-    const invalid = await handleMobileNativeApiRequest(
-      'GET',
-      '/api/self/v1/models?pageSize=150'
-    );
+    const invalid = await handleMobileNativeApiRequest('GET', '/api/self/v1/models?pageSize=150');
     expect(await invalid?.json()).toEqual({ data: rows });
   });
 
@@ -651,9 +707,7 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     });
     // No query → the null payload (the whole first page, no frozen repeat).
     await handleMobileNativeApiRequest('GET', '/api/v1/sessions');
-    expect(
-      calls.filter((call) => call.operation === 'session.list').at(-1)?.payload
-    ).toBeNull();
+    expect(calls.filter((call) => call.operation === 'session.list').at(-1)?.payload).toBeNull();
   });
 
   it('the trusted domain verdict maps to the shared 404/403 wire (missing vs foreign); null stays the defensive 404', async () => {
@@ -775,9 +829,7 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
-        Promise.resolve(
-          new Response(JSON.stringify({ error: { code: 'other' } }), { status: 404 })
-        )
+        Promise.resolve(new Response(JSON.stringify({ error: { code: 'other' } }), { status: 404 }))
       )
     );
     const codes: string[] = [];
@@ -936,7 +988,7 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       page: { cursor: 'cur-1', policyRevision: 7 }
     });
     expect(
-      ((envelopes[0] as unknown as { page: { events: SessionEventView[] } }).page.events)[0]
+      (envelopes[0] as unknown as { page: { events: SessionEventView[] } }).page.events[0]
     ).toEqual(event(1));
     // The truncated settlement: the repair marker FIRST, then the contiguous
     // batch — the skipped deltas belong to the resync reload, never presented
@@ -948,6 +1000,59 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       policyRevision: 7
     });
     expect(envelopes[3]).toEqual({ kind: 'preview', frame: previewFrame('好', 1) });
+  });
+
+  it('backs off quiet native reads and wakes immediately after accepted input', async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    installCarrier((call, key) => {
+      if (call.operation === 'session.events') {
+        polls++;
+        return resultEnvelope(key, {
+          events: [],
+          cursor: 'quiet',
+          policyRevision: 1,
+          previews: [],
+          nextPreviewSeq: 0
+        });
+      }
+      if (call.operation === 'session.input.submit')
+        return resultEnvelope(key, {
+          inputId: 'accepted',
+          sessionId: SID,
+          inputSeq: 1,
+          disposition: 'scheduled',
+          cursor: 'submitted'
+        });
+      return describeResult(key);
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1`
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(polls).toBeLessThanOrEqual(5);
+      const quiet = polls;
+      const accepted = await handleMobileNativeApiRequest(
+        'POST',
+        '/api/v1/session-inputs',
+        undefined,
+        {
+          sessionId: SID,
+          submissionToken: 'isolated-submission-token',
+          kind: 'advance',
+          text: 'hello'
+        }
+      );
+      expect(accepted?.status).toBe(202);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(polls).toBe(quiet + 1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(polls).toBe(quiet + 2);
+    } finally {
+      await response?.body?.cancel();
+    }
   });
 
   it('consumer cancel aborts the in-flight poll through the owned controller even without a caller signal', async () => {
@@ -1059,9 +1164,7 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       limit: 40
     });
     expect(page.cursor).toBe('cur-items');
-    expect(
-      calls.find((call) => call.operation === 'session.items')?.payload
-    ).toEqual({
+    expect(calls.find((call) => call.operation === 'session.items')?.payload).toEqual({
       sessionId: SID,
       before: Number.MAX_SAFE_INTEGER,
       limit: 40
@@ -1222,7 +1325,9 @@ describe('mobile native transport account-connection lane (phase 5d enterprise)'
   it('maps revoke: 202 revocation_pending, 200 revoked, and the 404 refusal verbatim', async () => {
     let outcome: unknown = { state: 'revocation_pending' };
     const { calls } = installCarrier((call, key) =>
-      call.operation === 'account.connection.revoke' ? resultEnvelope(key, outcome) : describeResult(key)
+      call.operation === 'account.connection.revoke'
+        ? resultEnvelope(key, outcome)
+        : describeResult(key)
     );
     const pending = await handleMobileNativeApiRequest(
       'POST',
@@ -1249,5 +1354,56 @@ describe('mobile native transport account-connection lane (phase 5d enterprise)'
     );
     expect(missing?.status).toBe(404);
     expect((await errorBody(missing)).error.code).toBe('not_found');
+  });
+});
+
+describe('mobile shared meeting transport', () => {
+  const sessionId = '0192abba-0000-7000-8000-000000000010';
+  it('reads shared meeting state and forwards commands without actor fields', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, { meeting: { status: 'recording' } })
+    );
+    expect(
+      (
+        await handleMobileNativeApiRequest(
+          'GET',
+          `/api/v1/sessions/${sessionId}/meeting?history=true`
+        )
+      )?.status
+    ).toBe(200);
+    const command = { action: 'state', status: 'ended', durationMs: 1200 };
+    expect(
+      (
+        await handleMobileNativeApiRequest(
+          'POST',
+          `/api/v1/sessions/${sessionId}/meeting`,
+          undefined,
+          command
+        )
+      )?.status
+    ).toBe(200);
+    expect(calls.filter((call) => call.operation.startsWith('meeting.'))).toEqual([
+      { operation: 'meeting.get', payload: { sessionId, history: true } },
+      { operation: 'meeting.command', payload: { sessionId, command } }
+    ]);
+  });
+  it('keeps authorization and unavailable-audio failures actionable', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, {
+            ok: false,
+            status: 403,
+            code: 'meeting_request_failed',
+            message: '无权访问该会议。'
+          })
+    );
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${sessionId}/meeting`
+    );
+    expect(response?.status).toBe(403);
   });
 });

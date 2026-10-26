@@ -1,14 +1,19 @@
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { loadAuthoringSkill } from '@keeco/authoring-guidance';
-import { SkillError, upsertInstructionSkill, type SkillService } from '@keeco/skills';
+import {
+  SkillError,
+  instructionSkillDisplay,
+  upsertInstructionSkill,
+  type SkillService
+} from '@keeco/skills';
 import type { Context, Plugin } from '@keeco/cordis';
 
 /** Retained publication identity; the plugin itself is keeco-coding. */
 export const CODING_SKILL_ACTOR = 'system:coding-skills';
 export interface CodingSkillDefinition extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: import('@keeco/contracts').AssetText;
-  description: import('@keeco/contracts').AssetText;
+  name: string;
+  description: string;
   version: string;
   instruction: string;
 }
@@ -53,9 +58,10 @@ export const codingSkillDefinitions: readonly CodingSkillDefinition[] = definiti
     );
     return {
       key: `builtin.coding.${key}`,
-      ...assetLocalization({
-        name: { zh: name, en: english[key]![0] },
-        description: { zh: description, en: english[key]![1] }
+      ...instructionSkillDisplay({
+        name: [name, english[key]![0]],
+        description: [description, english[key]![1]],
+        tags: [['开发', 'Development']]
       }),
       version: skill.version,
       instruction: skill.instruction
@@ -102,11 +108,11 @@ export function createCodingPlugin(
                   name:
                     assetLocalization(definition).name ??
                     assetLocalization({ name: definition.name }).name ??
-                    {},
+                    '',
                   description:
                     assetLocalization(definition).description ??
                     assetLocalization({ description: definition.description }).description ??
-                    {},
+                    '',
                   instruction: definition.instruction
                 });
               } catch (error) {

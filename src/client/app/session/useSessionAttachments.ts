@@ -53,6 +53,7 @@ export function useSessionAttachments(
   const [settledScope, setSettledScope] = useState<string | number>();
   const [restoreRevision, setRestoreRevision] = useState(0);
   const restoredRefs = useRef(new Map<string, SessionAttachmentRef>());
+  const restoreWork = useRef<{ scope: string | number; pending: Set<string> } | undefined>(undefined);
   const removed = useRef(new Set<string>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -170,6 +171,11 @@ export function useSessionAttachments(
 
   const removeAttachment = useCallback((localId: string) => {
     removed.current.add(localId);
+    const work = restoreWork.current;
+    if (work?.scope === activeScope.current && work.pending.delete(localId) && !work.pending.size) {
+      setSettledScope(work.scope);
+      setRestoreSettled(true);
+    }
     setAttachments((current) => current.filter((item) => item.localId !== localId));
   }, []);
 
@@ -218,6 +224,10 @@ export function useSessionAttachments(
 
   useEffect(() => {
     const restoreScope = scopeKey;
+    const work = { scope: restoreScope, pending: new Set<string>() };
+    restoreWork.current = work;
+    const current = () =>
+      mounted.current && activeScope.current === restoreScope && restoreWork.current === work;
     setRestoreSettled(false);
     const refs = restoreRefsRef.current?.() ?? [];
     restoredRefs.current.clear();
@@ -235,6 +245,7 @@ export function useSessionAttachments(
       localSequence += 1;
       const localId = `sess-attachment-${localSequence}`;
       restoredRefs.current.set(localId, ref);
+      work.pending.add(localId);
       return {
         localId,
         name: ref.name,
@@ -248,13 +259,23 @@ export function useSessionAttachments(
       for (let index = 0; index < refs.length; index += 1) {
         const ref = refs[index]!;
         const placeholder = placeholders[index]!;
+        if (!current()) return;
+        if (!work.pending.has(placeholder.localId)) continue;
         try {
           let view = await getAgentAttachment(ref.fileId);
-          for (let attempt = 0; view.status === 'pending' && attempt < 12; attempt += 1) {
+          for (
+            let attempt = 0;
+            current() &&
+            work.pending.has(placeholder.localId) &&
+            view.status === 'pending' &&
+            attempt < 12;
+            attempt += 1
+          ) {
             await new Promise((resolve) => window.setTimeout(resolve, 1500));
+            if (!current() || !work.pending.has(placeholder.localId)) break;
             view = await getAgentAttachment(ref.fileId);
           }
-          if (!mounted.current || activeScope.current !== restoreScope) return;
+          if (!current()) return;
           setAttachments((current) =>
             current.map((item) =>
               item.localId === placeholder.localId
@@ -272,7 +293,7 @@ export function useSessionAttachments(
             )
           );
         } catch {
-          if (activeScope.current !== restoreScope) return;
+          if (!current()) return;
           setAttachments((current) =>
             current.map((item) =>
               item.localId === placeholder.localId
@@ -281,10 +302,11 @@ export function useSessionAttachments(
             )
           );
         }
+        work.pending.delete(placeholder.localId);
       }
       // Every stored ref was re-fetched (or failed honestly): the draft is
       // authoritative again and later changes may persist.
-      if (mounted.current && activeScope.current === restoreScope) {
+      if (current()) {
         setSettledScope(restoreScope);
         setRestoreSettled(true);
       }

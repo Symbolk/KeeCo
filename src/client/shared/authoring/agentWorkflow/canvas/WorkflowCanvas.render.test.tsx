@@ -38,7 +38,11 @@ import { WorkflowCanvas } from './WorkflowCanvas';
 
 vi.mock('@flowgram.ai/form-materials', async () => {
   const { JsonSchemaUtils } = await import('@flowgram.ai/json-schema');
-  return { JsonSchemaUtils, useVariableTree: () => [], JsonSchemaTypePresetProvider: ({ children }: { children: ReactNode }) => <>{children}</> };
+  return {
+    JsonSchemaUtils,
+    useVariableTree: () => [],
+    JsonSchemaTypePresetProvider: ({ children }: { children: ReactNode }) => <>{children}</>
+  };
 });
 vi.mock('@keeco/components/advanced/WorkflowFields', async () => {
   const { JsonSchemaUtils } = await import('@flowgram.ai/json-schema');
@@ -360,20 +364,27 @@ describe('WorkflowCanvas render', () => {
       matches: query === '(max-width: 767px)'
     }));
     try {
-      const spec = createGuidedWorkflowSpec({ key: 'phone-finder', name: 'phone-finder', goal: '配置节点', sandbox: false });
-      render(<WorkflowCanvas
-        spec={spec}
-        editor={createDefaultEditorDocument(spec.graph)}
-        issues={[]}
-        revealRequest={{ nodeId: 'compose-answer', requestKey: 'finder:phone' }}
-        onAddNode={() => undefined}
-        onSelect={() => undefined}
-        onDeleteNodes={() => undefined}
-        onDeleteEdges={() => undefined}
-        onViewportChange={() => undefined}
-      />);
+      const spec = createGuidedWorkflowSpec({
+        key: 'phone-finder',
+        name: 'phone-finder',
+        goal: '配置节点',
+        sandbox: false
+      });
+      render(
+        <WorkflowCanvas
+          spec={spec}
+          editor={createDefaultEditorDocument(spec.graph)}
+          issues={[]}
+          revealRequest={{ nodeId: 'compose-answer', requestKey: 'finder:phone' }}
+          onAddNode={() => undefined}
+          onSelect={() => undefined}
+          onDeleteNodes={() => undefined}
+          onDeleteEdges={() => undefined}
+          onViewportChange={() => undefined}
+        />
+      );
       const dialog = await screen.findByRole('dialog');
-      expect(within(dialog).getByRole('textbox', { name: '步骤名称' })).toBeTruthy();
+      expect(within(dialog).getByRole('textbox', { name: '步骤名称 · 简体中文' })).toBeTruthy();
       expect(dialog.textContent).toContain('节点配置');
     } finally {
       cleanup();
@@ -426,7 +437,7 @@ describe('WorkflowCanvas render', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '展开生成首稿节点' }));
-    const nameInput = screen.getByRole('textbox', { name: '步骤名称' });
+    const nameInput = screen.getByRole('textbox', { name: '步骤名称 · 简体中文' });
     fireEvent.change(nameInput, { target: { value: '复核最终答复' } });
     fireEvent.blur(nameInput);
 
@@ -435,7 +446,7 @@ describe('WorkflowCanvas render', () => {
         { spec: typeof initialSpec } | undefined;
       const renamed = latest?.spec.graph.nodes.find(({ id }) => id === 'compose-answer') as
         (typeof prompt & { displayName?: string }) | undefined;
-      expect(renamed?.displayName).toBe('复核最终答复');
+      expect(renamed?.displayName).toEqual({ zh: '复核最终答复' });
     });
     expect(screen.getByRole('button', { name: '折叠复核最终答复节点' })).toBeTruthy();
   });

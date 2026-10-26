@@ -75,7 +75,7 @@ it('keeps the enterprise address after a start failure and retries only on reque
   fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
   await screen.findByText('企业地址暂时不可达');
   expect((screen.getByLabelText('KeeCo Web 地址') as HTMLInputElement).value).toBe(origin);
-  expect(screen.getByText(/请核对企业提供的地址/)).toBeTruthy();
+  expect(screen.getByText(/请核对地址和网络/)).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(1);
   expect(connected).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
@@ -93,7 +93,7 @@ it('recovers a failed status check without creating another device challenge', a
   mount();
   fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
   await screen.findByText('暂时无法确认连接状态');
-  expect(screen.getByText(/无需重复生成授权码/)).toBeTruthy();
+  expect(screen.getByText(/无需重新生成授权码/)).toBeTruthy();
   expect(connected).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '重新核验' }));
   await waitFor(() => expect(connected).toHaveBeenCalledTimes(1));

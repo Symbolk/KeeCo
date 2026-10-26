@@ -230,6 +230,14 @@ object TrustedWire {
     fun parseOrNull(text: String): Any? = try { parse(text) } catch (_: WireException) { null }
 
     /** Serializes plain Kotlin JSON values with the same bounds as parse. */
+    fun writeFacility(value: Any?, maxUtf8Bytes: Int): String {
+        val sb = StringBuilder()
+        writeValue(value, 0, sb, intArrayOf(0))
+        val text = sb.toString()
+        if (utf8Bytes(text) > maxUtf8Bytes) throw WireException("internal facility result exceeds its byte bound")
+        return text
+    }
+
     fun write(value: Any?): String {
         val sb = StringBuilder()
         val nodes = intArrayOf(0)

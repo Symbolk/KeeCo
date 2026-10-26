@@ -1,5 +1,6 @@
 /** Typed, versioned decisions. Providers choose; only the caller executes. */
-import { createHash } from 'node:crypto';
+import { decisionRequestDigest } from './decision-protocol.js';
+export { decisionRequestDigest } from './decision-protocol.js';
 import { Context, Service, type Plugin } from '@keeco/cordis';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import type { Session, SessionEvent, ProjectionDefinition } from './session.js';
@@ -170,24 +171,6 @@ function snapshot<T>(value: T): T {
   const result = snapshotJsonValue(value);
   if (result === undefined) throw new Error('decision_invalid_json');
   return deepFreeze(result) as T;
-}
-
-function canonical(value: JsonValue): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value !== null && typeof value === 'object')
-    return `{${Object.keys(value)
-      .sort()
-      .map(
-        (key) => `${JSON.stringify(key)}:${canonical((value as Record<string, JsonValue>)[key]!)}`
-      )
-      .join(',')}}`;
-  return JSON.stringify(value);
-}
-
-export function decisionRequestDigest(request: DecisionRequest, binding: DecisionBinding): string {
-  const data = snapshotJsonValue({ request, binding });
-  if (data === undefined) throw new Error('decision_invalid_json');
-  return createHash('sha256').update(canonical(data)).digest('hex');
 }
 
 function nonempty(value: unknown): asserts value is string {

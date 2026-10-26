@@ -1,4 +1,5 @@
 import { composeError, Context } from '@keeco/cordis';
+import { loaderPlatform } from '../platform.js';
 import { isNonNullable, type Dict } from '@keeco/cosmokit';
 import { Entry, type EntryOptions } from './entry.js';
 import { EntryGroup } from './group.js';
@@ -130,9 +131,9 @@ export abstract class EntryTree {
       if (this.ctx.loader.internal) {
         return await this.ctx.loader.internal.import(name, this.ctx.baseUrl!, {});
       } else if (name.startsWith('.')) {
-        return await import(/* @vite-ignore */ new URL(name, this.ctx.baseUrl).href);
+        return await loaderPlatform().importModule(new URL(name, this.ctx.baseUrl).href);
       } else {
-        return await import(/* @vite-ignore */ name);
+        return await loaderPlatform().importModule(name);
       }
     }, getOuterStack);
   }

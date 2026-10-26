@@ -19,7 +19,8 @@ export function SkillProfileEditor({ skill }: { skill: TenantSkillView }) {
   async function save() {
     let values: AssetLocalization;
     try {
-      values = await form.validateFields();
+      await form.validateFields();
+      values = form.getFieldsValue(true);
     } catch {
       return;
     }

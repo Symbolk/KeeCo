@@ -1,11 +1,14 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
+import { AssetIdentifier } from '../basic/AssetIdentifier';
 import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
 import './CatalogItem.css';
+import { useSettingsLayout } from './SettingsLayout';
 
 export interface CatalogItemData {
   enterpriseProvided?: boolean;
   title: string;
+  identifier?: string;
   description: string;
   icon: ReactNode;
   source: string;
@@ -71,9 +74,10 @@ export function CatalogItem({
   void interfaceLanguage;
   const tags = (item.tags ?? []).filter((tag) => tag.trim());
   const inherited = useContext(CatalogContext);
-  const layout = explicitLayout ?? inherited.layout;
-  const surface = explicitSurface ?? inherited.surface ?? 'outlined';
-  const density = explicitDensity ?? inherited.density ?? 'standard';
+  const settings = useSettingsLayout();
+  const layout = settings ? 'list' : (explicitLayout ?? inherited.layout);
+  const surface = settings ? 'plain' : (explicitSurface ?? inherited.surface ?? 'outlined');
+  const density = settings ? 'compact' : (explicitDensity ?? inherited.density ?? 'standard');
   const iconTone = explicitIconTone ?? inherited.iconTone ?? 'primary';
   const openOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (
@@ -128,6 +132,7 @@ export function CatalogItem({
           {item.status ? <span className="catalog-item__status">{item.status}</span> : null}
           <span className="catalog-item__source">{item.source}</span>
         </div>
+        <AssetIdentifier value={item.identifier} />
         {item.description && item.description !== '暂无描述' ? (
           <p className="catalog-item__description">{item.description}</p>
         ) : null}

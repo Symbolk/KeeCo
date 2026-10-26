@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./working-set": {
+      "types": "./dist/working-set.d.ts",
+      "import": "./dist/working-set.js"
     }
   },
   "files": [

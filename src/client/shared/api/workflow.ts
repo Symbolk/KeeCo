@@ -1,3 +1,4 @@
+import type { AssetDisplayMetadata } from '../assetLocalization';
 import type {
   DependencyRequirement,
   EvaluationPolicy,
@@ -49,7 +50,7 @@ export interface WorkflowAuthorizationModeStatus {
   persistent: boolean;
 }
 
-export interface Workflow {
+export interface Workflow extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
   id: string;
   name: string;
   description?: string;
@@ -169,7 +170,8 @@ export interface WorkflowProductionRelease {
   revisionId: string;
   revisionDigest: string;
   channel: WorkflowReleaseChannel;
-  releaseNotes: import('@keeco/contracts').AssetText;
+  releaseNotes: string;
+  i18n?: import('@keeco/contracts').AssetI18n | undefined;
   rolloutConstraints: string[];
   createdBy: string;
   createdAt: string;
@@ -324,8 +326,11 @@ export const workflowApi = {
     apiCommand<WorkflowAuthorizationModeStatus>('/api/v1/workflows/authorization-mode', {
       mode
     }),
-  createWorkflow: (body: { name: import('@keeco/contracts').AssetText; spec: WorkflowSpec }) =>
-    apiCommand<Workflow>('/api/v1/workflows', body),
+  createWorkflow: (body: {
+    name: import('@keeco/contracts').AssetText;
+    i18n?: import('@keeco/contracts').AssetI18n;
+    spec: WorkflowSpec;
+  }) => apiCommand<Workflow>('/api/v1/workflows', body),
   importWorkflow: (body: ImportWorkflowRequest) =>
     apiCommand<ImportWorkflowResult>('/api/v1/workflows/imports', body),
   getWorkflow: (workflowId: string) =>
@@ -429,7 +434,8 @@ export const workflowApi = {
     body: {
       revisionId: string;
       channel: WorkflowReleaseChannel;
-      releaseNotes: import('@keeco/contracts').AssetText;
+      releaseNotes: string;
+      i18n?: import('@keeco/contracts').AssetI18n | undefined;
       rolloutConstraints: string[];
       environmentId: string;
       executionMode?: 'auto' | 'sandbox' | 'platform' | 'external';

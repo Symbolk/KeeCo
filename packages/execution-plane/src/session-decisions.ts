@@ -13,14 +13,14 @@ export async function recordSessionDecisions(
   const context = run.input.sessionContext;
   if (!context) return;
   for (const record of agent.ctx.get('decision')?.records(agent.session) ?? []) {
-    // A pending human request already has its actionable prompt in the conversation.
-    if (!record.outcome || record.outcome.status === 'pending') continue;
-    const status = record.applied ? 'applied' : record.outcome.status;
+    const pending = !record.outcome || record.outcome.status === 'pending';
+    if (pending && record.providerKind !== 'human') continue;
+    const status = record.applied ? 'applied' : (record.outcome?.status ?? 'pending');
     const eventId = `decision:${record.id}:${status}`;
     await store.appendEvents({ tenantId: run.tenantId }, context.sessionId, [
       {
         eventId,
-        type: 'decision.recorded',
+        type: pending ? 'decision.requested' : 'decision.recorded',
         source: { kind: 'run', id: run.id, eventId },
         actor: { type: 'service', id: 'run-projection' },
         itemId: `decision:${record.id}`,
@@ -30,11 +30,12 @@ export async function recordSessionDecisions(
           answeringInputSeq: context.answeringInputSeq ?? null,
           timelineAt: record.requestedAt,
           decision: {
+            id: record.id,
             point: record.request.point,
             providerKind: record.providerKind,
             choice:
               record.applied?.choice ??
-              (record.outcome.status === 'resolved' ? record.outcome.choice : null),
+              (record.outcome?.status === 'resolved' ? record.outcome.choice : null),
             status
           }
         },

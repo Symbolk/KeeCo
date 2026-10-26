@@ -93,6 +93,6 @@ export class SqliteAsrStore implements AsrStore {
   }
 
   private aad(accountId: string, provider: string): Uint8Array {
-    return Buffer.from(`asr-account-config\0${accountId}\0${provider}`, 'utf8');
+    return new TextEncoder().encode(`asr-account-config\0${accountId}\0${provider}`);
   }
 }

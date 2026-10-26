@@ -13,10 +13,30 @@ afterEach(() => {
 const base: AgentInputComposerProps = { value: '', onValueChange: vi.fn(), onSubmit: vi.fn() };
 const view = (props: Partial<AgentInputComposerProps> = {}) => (
   <App>
-    <ComposerCommandCatalog commands={[
-      { id:'plan',command:'/plan',name:'计划',description:'先制定方案',plugin:'test-plan',version:'1',action:{type:'task-mode',mode:'plan'} },
-      { id:'permission',command:'/permission',name:'权限',description:'调整批准方式',plugin:'test-permission',version:'1',action:{type:'permission'} }
-    ]}><AgentInputComposer {...base} {...props} /></ComposerCommandCatalog>
+    <ComposerCommandCatalog
+      commands={[
+        {
+          id: 'plan',
+          command: '/plan',
+          name: '计划',
+          description: '先制定方案',
+          plugin: 'test-plan',
+          version: '1',
+          action: { type: 'task-mode', mode: 'plan' }
+        },
+        {
+          id: 'permission',
+          command: '/permission',
+          name: '权限',
+          description: '调整批准方式',
+          plugin: 'test-permission',
+          version: '1',
+          action: { type: 'permission' }
+        }
+      ]}
+    >
+      <AgentInputComposer {...base} {...props} />
+    </ComposerCommandCatalog>
   </App>
 );
 
@@ -60,7 +80,9 @@ it('bounds multiline mobile drafts to three readable rows without losing content
   expect(parseFloat(input.style.height)).toBe(84);
   expect(input.style.overflowY).toBe('auto');
   expect(screen.queryByRole('button', { name: '选择执行权限' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
+  expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('option', { name: /输入选项/ }));
   expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('group', { name: '输入选项' }), { key: 'Escape' });
@@ -84,12 +106,13 @@ it('keeps stop on the input row and pause/resume in expanded options during a fu
     })
   );
   expect(screen.queryByRole('button', { name: '暂停执行' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('option', { name: /输入选项/ }));
   fireEvent.click(screen.getByRole('button', { name: '暂停执行' }));
   fireEvent.click(screen.getByRole('button', { name: '继续执行' }));
   expect(pause).toHaveBeenCalledOnce();
   expect(resume).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
+  fireEvent.keyDown(screen.getByRole('group', { name: '输入选项' }), { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: '停止当前执行' }));
   expect(stop).toHaveBeenCalledOnce();
 });

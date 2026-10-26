@@ -35,6 +35,9 @@ import {
 import { sessionManagementTools } from '@keeco/plugins/builtin/session-management';
 import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
 import {
+  peerFileNativeTools,
+  createPeerSyncPlugin,
+  createPeerHandoffPlugin,
   projectFileNativeTools,
   projectEnvironmentNativeTools,
   type ProjectEnvironmentToolsPort,
@@ -122,6 +125,9 @@ function permissions(scope: { kind: 'resources'; contextIds: string[] }): Capabi
 describe('builtin module catalogue', () => {
   it('accounts for the full operation baseline without duplicate modules', () => {
     expect(builtinOperationTotal()).toBe(BUILTIN_OPERATION_BASELINE);
+    const capabilities = builtinModules.flatMap((entry) => [...(entry.capabilities ?? [])]);
+    expect(capabilities).toHaveLength(BUILTIN_OPERATION_BASELINE);
+    expect(new Set(capabilities).size).toBe(capabilities.length);
     expect(new Set(builtinModules.map((entry) => entry.module)).size).toBe(builtinModules.length);
     expect(new Set(builtinModules.map((entry) => entry.entrypoint)).size).toBe(
       builtinModules.length
@@ -129,6 +135,96 @@ describe('builtin module catalogue', () => {
     expect(
       builtinModules.every((entry) => entry.entrypoint === `@keeco/plugins/builtin/${entry.module}`)
     ).toBe(true);
+  });
+
+  it('binds the added operation ids to executable owner contributions and schemas', async () => {
+    const additions = {
+      sessions: [
+        'session.meeting.next',
+        'session.meeting.update',
+        'session.targets',
+        'session.delegation.events',
+        'session.delegation.respond',
+        'session.delegation.cancel',
+        'session.continue.remote'
+      ],
+      'project-files': [
+        'device.files.devices',
+        'device.files.grants',
+        'device.files.list',
+        'device.material.receive',
+        'device.material.status',
+        'device.material.resume',
+        'device.material.abort',
+        'device.sync.grants',
+        'device.sync.pull',
+        'device.sync.read',
+        'device.sync.content',
+        'device.sync.import',
+        'device.handoff.grants',
+        'device.handoff.receive',
+        'device.handoff.status',
+        'device.handoff.abort'
+      ],
+      skills: ['skill-hub.search', 'skill-hub.request_install']
+    };
+    const context = new Context();
+    const attachSync = vi.fn(() => () => {});
+    const attachHandoff = vi.fn(() => () => {});
+    context.provide('peerConnections', { service: { attachSync, attachHandoff } } as never);
+    const authorize = vi.fn(async () => {
+      throw new Error('fixture_authority_refused');
+    });
+    const execute = vi.fn(async () => {
+      throw new Error('fixture_owner_unexpected');
+    });
+    const sync: Parameters<typeof createPeerSyncPlugin>[0] = {
+      execute,
+      resources: execute,
+      validateScope: execute,
+      remote: execute
+    };
+    const handoff: Parameters<typeof createPeerHandoffPlugin>[0] = {
+      execute,
+      validateScope: execute,
+      remote: execute
+    };
+    const syncFiber = context.plugin(createPeerSyncPlugin(sync, authorize));
+    const handoffFiber = context.plugin(createPeerHandoffPlugin(handoff, authorize));
+    await Promise.all([syncFiber, handoffFiber]);
+    try {
+      const owners = {
+        sessions: sessionRuntimeTools({ resolve: () => null, interactions: [] }),
+        'project-files': [
+          ...peerFileNativeTools(
+            { execute } as unknown as Parameters<typeof peerFileNativeTools>[0],
+            authorize
+          ),
+          ...context.peerSync.tools,
+          ...context.peerHandoff.tools
+        ],
+        skills: skillTools({ skillHub: async () => null })
+      };
+      expect(attachSync).toHaveBeenCalledWith(sync);
+      expect(attachHandoff).toHaveBeenCalledWith(handoff);
+      expect(Object.values(additions).flat()).toHaveLength(25);
+      for (const module of ['sessions', 'project-files', 'skills'] as const) {
+        const registered = builtinModule(module)!;
+        const actual = owners[module].filter((tool) => additions[module].includes(tool.id));
+        expect(actual.map((tool) => tool.id).sort()).toEqual([...additions[module]].sort());
+        expect(new Set(owners[module].map((tool) => tool.id)).size).toBe(owners[module].length);
+        for (const tool of actual) {
+          expect(registered.capabilities).toContain(tool.id);
+          expect(tool.schema.safeParse(null).success).toBe(false);
+          expect(tool.run).toBeTypeOf('function');
+          await expect(tool.run({}, runRecord())).rejects.toThrow();
+        }
+      }
+      expect(execute).not.toHaveBeenCalled();
+      expect(authorize).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([syncFiber.dispose(), handoffFiber.dispose()]);
+    }
   });
 
   it('marks migrated modules as owner-complete and leaves pending loaders refusing', async () => {
@@ -234,6 +330,8 @@ describe('builtin session runtime tools', () => {
   it('adds meeting evidence while preserving the existing session operation order', () => {
     expect(sessions().map((entry) => entry.id)).toEqual([
       'session.meeting.read',
+      'session.meeting.next',
+      'session.meeting.update',
       'session.prompt',
       'intent.suggest',
       'session.continuation',
@@ -244,6 +342,11 @@ describe('builtin session runtime tools', () => {
       'session.question',
       'genui.catalog',
       'genui.publish',
+      'session.targets',
+      'session.delegation.cancel',
+      'session.delegation.events',
+      'session.delegation.respond',
+      'session.continue.remote',
       'session.delegate',
       'session.delegations',
       'session.surface.publish',
@@ -524,7 +627,7 @@ describe('builtin session runtime tools', () => {
       hasMore: false
     });
     expect(() => searchToolCatalog(catalog, { names: ['session.delegate'] })).toThrow(
-      'Only tools approved for this run can be discovered.'
+      'Only tools currently available for this run can be discovered.'
     );
   });
 });

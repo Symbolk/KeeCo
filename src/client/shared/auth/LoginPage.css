@@ -488,7 +488,7 @@
 .tm-login-screen--light .tm-login-hero-title em {
   background: linear-gradient(
     100deg,
-    var(--tlaic-color-primary, #7c3aed) 0%,
+    var(--tlaic-color-primary, #3264d6) 0%,
     #c026d3 48%,
     #0891b2 110%
   );
@@ -811,7 +811,7 @@
 }
 
 .tm-transition-screen {
-  --tm-transition-primary: var(--tlaic-color-primary, var(--admin-color-primary, #7c3aed));
+  --tm-transition-primary: var(--tlaic-color-primary, var(--admin-color-primary, #3264d6));
   --tm-transition-primary-hover: var(
     --tlaic-color-primary-hover,
     var(--admin-color-primary-hover, #6d28d9)
@@ -1458,7 +1458,7 @@
 }
 
 .tm-login-screen.tm-login-screen--dialog {
-  --tm-login-primary: var(--tlaic-color-primary, var(--app-primary, #7c3aed));
+  --tm-login-primary: var(--tlaic-color-primary, var(--app-primary, #3264d6));
   --tm-login-primary-hover: var(--tlaic-color-primary-hover, var(--app-primary-hover, #6d28d9));
   --tm-login-accent-line: var(
     --tlaic-color-primary-border,
@@ -1473,7 +1473,7 @@
   --tm-login-card-muted: var(--tlaic-color-text-secondary, var(--app-muted, #64748b));
   --tm-login-card-border: var(--tlaic-color-border, var(--app-border, #d8dee8));
   --tm-login-card-split: var(--tlaic-color-split, var(--app-border-soft, #e8edf3));
-  --app-primary: var(--tlaic-color-primary, #7c3aed);
+  --app-primary: var(--tlaic-color-primary, #3264d6);
   --app-primary-hover: var(--tlaic-color-primary-hover, #6d28d9);
   --app-border: var(--tlaic-color-border, #d8dee8);
   --app-border-soft: var(--tlaic-color-split, #e8edf3);

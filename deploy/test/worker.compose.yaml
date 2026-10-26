@@ -1,0 +1,47 @@
+# Add with: docker compose -f compose.yaml -f worker.compose.yaml ...
+# worker.yaml must reference the same database/credentials and a distinct runtime.authority.
+services:
+  worker:
+    image: ${KEECO_IMAGE:?Set the verified KeeCo image tag}
+    command: ['node', 'apps/cli/dist/index.js', 'worker', '--config', '/app/config/worker.yaml']
+    restart: unless-stopped
+    init: true
+    # Never depend on the API container: durable goals continue while HTTP is unavailable.
+    group_add:
+      - ${KEECO_DOCKER_GID:?Set the host Docker socket group id}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    environment:
+      HTTP_PROXY: ''
+      HTTPS_PROXY: ''
+      ALL_PROXY: ''
+      http_proxy: ''
+      https_proxy: ''
+      all_proxy: ''
+    volumes:
+      - ${KEECO_SHARED:?Set the private shared directory}/worker.yaml:/app/config/worker.yaml:ro
+      - ${KEECO_SHARED}/artifacts:/app/.local/artifacts
+      - ${KEECO_SHARED}/plugin-configuration:/var/lib/keeco/plugin-configuration
+      - /run/keeco-test-credentials:/run/keeco-credentials:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${KEECO_SHARED}/project-workspaces:${KEECO_SHARED}/project-workspaces
+    read_only: true
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    ulimits:
+      nofile: { soft: 4096, hard: 4096 }
+      core: 0
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    stop_grace_period: 60s
+    networks: [platform]
+    # The image's HTTP probe is for the API. Worker readiness is an execution/ledger check.
+    healthcheck:
+      disable: true

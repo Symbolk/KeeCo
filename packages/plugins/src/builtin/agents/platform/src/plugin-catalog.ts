@@ -28,13 +28,13 @@ export interface PluginAudience {
 }
 
 /** Legacy service.PluginView — the AgentPluginView wire shape. */
-export interface AgentPluginView extends Omit<AssetLocalization, 'description'> {
+export interface AgentPluginView extends AssetLocalization {
   readonly installationHandle: string;
   readonly packageKey: string;
   readonly packageVersion: string;
   readonly pluginKey: string;
   readonly displayName: string;
-  readonly description: import('@keeco/contracts').AssetText;
+  readonly description: string;
   readonly projectionDigest: string;
   readonly policyReceiptDigest: string;
   readonly componentKey: string;

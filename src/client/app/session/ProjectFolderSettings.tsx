@@ -16,11 +16,13 @@ import {
 export function ProjectFolderSettings({
   project,
   onChanged,
-  onBrowse
+  onBrowse,
+  compact = false
 }: {
   project: ProjectView;
   onChanged: (project: ProjectView) => void;
   onBrowse: () => void;
+  compact?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -60,7 +62,36 @@ export function ProjectFolderSettings({
   }
   return (
     <>
-      {!project.localFolder ? (
+      {compact ? (
+        <div className="sess-project-folder-compact">
+          <p className={project.localFolder ? 'sess-project-folder-path' : 'sess-muted'}>
+            {project.localFolder?.path ?? interfaceCopy('未关联文件夹')}
+          </p>
+          <div className="sess-project-folder-actions">
+            <Button type="text" onClick={onBrowse} data-project-entry="files">
+              {interfaceCopy('浏览文件')}
+            </Button>
+            {canChange ? (
+              <Button type="text" disabled={busy} onClick={() => void choose()}>
+                {project.localFolder ? interfaceCopy('更换文件夹') : interfaceCopy('关联文件夹')}
+              </Button>
+            ) : null}
+            {canChange && project.localFolder ? (
+              <ConfirmActionButton
+                disabled={busy}
+                confirmTitle={interfaceCopy('取消关联文件夹？')}
+                confirmContent={interfaceCopy(
+                  '后续会话和文件操作将不再使用此目录，原文件夹及其中的文件会保留。'
+                )}
+                onConfirm={() => save(null)}
+              >
+                {interfaceCopy('取消关联')}
+              </ConfirmActionButton>
+            ) : null}
+          </div>
+          {error ? <p role="alert">{error}</p> : null}
+        </div>
+      ) : !project.localFolder ? (
         <ContentState
           layout="fill"
           title={interfaceCopy('未关联文件夹')}
@@ -113,7 +144,7 @@ export function ProjectFolderSettings({
           </div>
         </section>
       )}
-      {!project.localFolder && error ? <p role="alert">{error}</p> : null}
+      {!compact && !project.localFolder && error ? <p role="alert">{error}</p> : null}
       <Modal
         title={project.localFolder ? interfaceCopy('更换关联文件夹') : interfaceCopy('关联文件夹')}
         overlaySize="compact"

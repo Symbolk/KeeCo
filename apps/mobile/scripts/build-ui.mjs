@@ -8,7 +8,7 @@
  * only overrides what a local container needs:
  *
  *   - output to apps/mobile/dist-ui (the Capacitor webDir);
- *   - relative asset base ('./') for packaged local serving;
+ *   - origin-root asset base ('/') so packaged routes also reload correctly;
  *   - the three remote CDN webfont <link>s are stripped from the HTML so a
  *     local boot never depends on a remote font (the UI falls back to the
  *     locally-bundled/system families already in the CSS stack).
@@ -43,7 +43,7 @@ const stripRemoteFonts = {
 await build({
   configFile: resolve(repoRoot, 'src/client/vite.config.ts'),
   root: resolve(repoRoot, 'src/client'),
-  base: './',
+  base: '/',
   mode: 'production',
   plugins: [stripRemoteFonts],
   build: {
@@ -54,7 +54,11 @@ await build({
 
 const html = await readFile(resolve(outDir, 'index.html'), 'utf8');
 if (/cdn\.jsdelivr\.net|<link[^>]*https?:\/\/[^>]*stylesheet/u.test(html)) {
-  console.error('mobile UI build FAILED: index.html still references a remote stylesheet — local boot must not depend on remote fonts');
+  console.error(
+    'mobile UI build FAILED: index.html still references a remote stylesheet — local boot must not depend on remote fonts'
+  );
   process.exit(1);
 }
-console.log(`mobile UI written: ${outDir} (remote font links stripped, existing shared app unchanged)`);
+console.log(
+  `mobile UI written: ${outDir} (remote font links stripped, existing shared app unchanged)`
+);

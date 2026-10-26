@@ -776,7 +776,7 @@
 
 .app-header-topbar .app-header-account-guest {
   padding-inline: 10px;
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 
 .app-header-topbar .app-brand-logo {
@@ -1581,12 +1581,12 @@
 }
 
 .app-mobile-nav-item:hover {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
 .app-mobile-nav-item-active {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-primary-soft, #f3e8ff);
 }
 
@@ -2004,17 +2004,17 @@
 }
 
 .app-sandbox-menu-sidebar .app-site-nav-link-active {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
   background: var(--app-surface-soft, #f8fafc);
-  box-shadow: inset 2px 0 0 var(--app-primary, #7c3aed);
+  box-shadow: inset 2px 0 0 var(--app-primary, #3264d6);
 }
 
 .app-sandbox-menu-sidebar .app-site-nav-link-active svg {
-  color: var(--app-primary, #7c3aed);
+  color: var(--app-primary, #3264d6);
 }
 
 .app-sandbox-menu-sidebar .app-site-nav-link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-primary, #7c3aed) 32%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--app-primary, #3264d6) 32%, transparent);
   outline-offset: -2px;
 }
 

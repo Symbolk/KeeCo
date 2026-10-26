@@ -18,6 +18,8 @@
     "@keeco/agent-context": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
     "pg": "8.23.0",
-    "@keeco/contracts": "0.1.0"
+    "@keeco/contracts": "0.1.0",
+    "@keeco/notifications": "0.1.0",
+    "zod": "4.6.5"
   }
 }

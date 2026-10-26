@@ -203,6 +203,8 @@ export interface ExecutionInstructionProvider {
 
 /** Submission-time context handed to AgentRunService.submit alongside the wire payload. */
 export interface SubmissionContext {
+  /** Verified target-owned attachment parts; trusted admission only, never RunSubmit wire. */
+  readonly materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
   readonly sessionAdmission?: import('../store/port.js').SessionRunAdmission;
   readonly sessionContext?: import('../context.js').RunSessionContext;
   readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];

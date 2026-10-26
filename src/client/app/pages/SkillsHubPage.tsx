@@ -1,12 +1,16 @@
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { localizedAssetField, localizedAssetTags } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { i18n as assetI18n } from '@keeco/shared/i18n';
-import { localizedText, localizedAsset } from '@keeco/contracts';
+import { localizedAsset } from '@keeco/contracts';
 import { assetSearchText } from '@keeco/contracts';
 import { PrimaryActionButton } from '@keeco/components/basic';
+import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { skillHubApi, type SkillHubUpdate } from '@keeco/shared/api/skillHub';
 import type {
   SkillHubAcquisitionFinding,
   SkillHubDetail,
@@ -55,9 +59,11 @@ import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
 import { moduleConfigs } from './CoreModulePage';
 import { marketDetailOrigin } from './MarketDetailBack';
+import { useCatalogBrowseState } from './useCatalogBrowseState';
 import { MarketProductCard, marketProductStatus } from './MarketProductCard';
 import { marketPluginHref, marketSkillHref } from './marketRoutes';
 import ModuleFeedbackRail from './ModuleFeedbackRail';
+import { SkillCommunityContribution } from './SkillCommunityContribution';
 
 const ASSET_KIND_LABELS: Record<string, string> = {
   instruction: '指令',
@@ -82,10 +88,19 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
       { pathname: location.pathname, search: params.toString() },
       { ...options, state: location.state }
     );
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const signedIn = useSignedIn();
   const config = moduleConfigs.skills;
-  const [search, setSearch] = useState(() => searchParams.get('keyword') ?? '');
+  const {
+    search,
+    setSearch,
+    tag: activeTag,
+    setTag: setActiveTag,
+    sort: catalogSort,
+    setSort: setCatalogSort,
+    layout: selectedLayout,
+    setLayout: setCatalogLayout
+  } = useCatalogBrowseState(['default', 'recent', 'name'] as const);
   const tabParam = searchParams.get('tab');
   const tab: SkillsHubTab =
     tabParam === 'discover' || tabParam === 'installed' ? tabParam : 'catalog';
@@ -96,18 +111,13 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     params.delete('skill');
     setSearchParams(params, { replace: true });
   };
-  const [activeTag, setActiveTag] = useState('all');
-  const [catalogSort, setCatalogSort] = useState<'default' | 'recent' | 'name'>('default');
-  const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
+  const settings = useSettingsLayout();
+  const catalogLayout = settings ? 'list' : selectedLayout;
   const [selected, setSelected] = useState<TenantSkillView | null>(null);
   const skillsQuery = useSelfSkills({ enabled: signedIn });
   const packageSkillsQuery = useStandardPackageSkills({ enabled: signedIn });
 
   const selectedSkillId = searchParams.get('skill')?.trim();
-
-  useEffect(() => {
-    setSearch(searchParams.get('keyword') ?? '');
-  }, [searchParams]);
 
   useEffect(() => {
     if (!selectedSkillId) return;
@@ -121,13 +131,28 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
 
   const tagOptions = useMemo(
     () => skillTagOptions(skillsQuery.data ?? [], packageSkillsQuery.data ?? []),
-    [skillsQuery.data, packageSkillsQuery.data]
+    [skillsQuery.data, packageSkillsQuery.data, i18n.language]
   );
 
   useEffect(() => {
+    if (
+      skillsQuery.isLoading ||
+      packageSkillsQuery.isLoading ||
+      skillsQuery.error ||
+      packageSkillsQuery.error
+    )
+      return;
     if (tagOptions.some((option) => option.value === activeTag)) return;
     setActiveTag('all');
-  }, [activeTag, tagOptions]);
+  }, [
+    activeTag,
+    tagOptions,
+    setActiveTag,
+    skillsQuery.isLoading,
+    packageSkillsQuery.isLoading,
+    skillsQuery.error,
+    packageSkillsQuery.error
+  ]);
 
   const skills = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase();
@@ -139,11 +164,18 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
         if (packageSkillIds.has(item.id)) return false;
         const matchesKeyword =
           !keyword ||
-          [assetSearchText(item), item.key ?? '', ...(item.operations ?? [])]
+          [
+            assetSearchText(item),
+            item.key ?? '',
+            ...(item.operations ?? []),
+            ...localizedAssetTags(item, assetI18n.language).map((tag) => tag.label)
+          ]
             .join('\n')
             .toLocaleLowerCase()
             .includes(keyword);
-        const matchesTag = activeTag === 'all' || item.operations?.includes(activeTag);
+        const matchesTag =
+          activeTag === 'all' ||
+          localizedAssetTags(item, assetI18n.language).some((tag) => tag.value === activeTag);
         return matchesKeyword && matchesTag;
       })
       .map((item) => ({
@@ -155,7 +187,9 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     const standard = (packageSkillsQuery.data ?? [])
       .filter(
         (item) =>
-          (activeTag === 'all' || activeTag === 'agent-plugins') &&
+          (activeTag === 'all' ||
+            activeTag === 'agent-plugins' ||
+            localizedAssetTags(item, assetI18n.language).some((tag) => tag.value === activeTag)) &&
           (!keyword ||
             [assetSearchText(item), item.packageKey]
               .join('\n')
@@ -176,7 +210,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
           ? left.name.localeCompare(right.name, interfaceLocale())
           : 0
     );
-  }, [activeTag, catalogSort, search, skillsQuery.data, packageSkillsQuery.data]);
+  }, [activeTag, catalogSort, search, skillsQuery.data, packageSkillsQuery.data, i18n.language]);
 
   const catalog = (
     <QueryState
@@ -284,6 +318,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     return (
       <>
         <section className="market-section" aria-label={interfaceCopy('技能目录')}>
+          {signedIn ? <SkillCommunityContribution /> : null}
           <Segmented
             aria-label={interfaceCopy('技能范围')}
             value={tab}
@@ -306,6 +341,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
               onFilterChange={setActiveTag}
               searchActions={
                 <CatalogViewControls
+                  allowLayoutChange={!settings}
                   label={interfaceCopy('技能目录')}
                   sort={catalogSort}
                   sortOptions={[
@@ -336,14 +372,10 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
       </aside>
 
       <main className="core-module-main core-module-main-skills">
+        {signedIn ? <SkillCommunityContribution /> : null}
         <section className="core-module-hero panel">
           <div className="core-module-hero-copy">
-            <span className="core-module-kicker">
-              <Sparkles size={16} />
-              {config.kicker}
-            </span>
             <h1>{config.title}</h1>
-            <p>{config.description}</p>
             <div className="core-module-actions">
               <Button type="primary" onClick={() => navigate(config.primaryAction.to)}>
                 {config.primaryAction.label}
@@ -351,30 +383,6 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
               <Button onClick={() => navigate(config.secondaryAction.to)}>
                 {config.secondaryAction.label}
               </Button>
-            </div>
-          </div>
-          <div className="core-module-hero-board">
-            <div className="core-module-hero-visual" aria-hidden="true">
-              <img src={config.visual} alt="" />
-            </div>
-            <div
-              className="core-module-hero-features"
-              aria-label={interfaceCopy('{{v0}}功能说明', { v0: config.title })}
-            >
-              {config.heroFeatures.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <article key={item.title} className="core-module-hero-feature">
-                    <span>
-                      <Icon size={18} />
-                    </span>
-                    <div>
-                      <strong>{item.title}</strong>
-                      <small>{item.description}</small>
-                    </div>
-                  </article>
-                );
-              })}
             </div>
           </div>
         </section>
@@ -386,9 +394,6 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
           <header>
             <div>
               <strong>{interfaceCopy('技能')}</strong>
-              <span>
-                {interfaceCopy('当前租户可被智能体加载的技能；目录与指令正文仅元数据展示。')}
-              </span>
             </div>
             <Segmented
               value={tab}
@@ -425,17 +430,16 @@ function skillTagOptions(
   skills: readonly TenantSkillView[],
   packages: readonly StandardPackageSkillView[]
 ): CatalogBrowseOption[] {
-  const values = new Set<string>();
-  for (const skill of skills) {
-    for (const operation of skill.operations ?? []) {
-      const value = operation.trim();
-      if (value) values.add(value);
+  const values = new Map<string, string>();
+  for (const skill of [...skills, ...packages]) {
+    for (const tag of localizedAssetTags(skill, assetI18n.language)) {
+      values.set(tag.value, tag.label);
     }
   }
   return [
     { label: interfaceCopy('全部'), value: 'all', icon: LayoutGrid },
     ...(packages.length > 0 ? [{ label: 'Agent Plugins', value: 'agent-plugins' }] : []),
-    ...Array.from(values, (value) => ({ label: value, value }))
+    ...Array.from(values, ([value, label]) => ({ label, value }))
   ];
 }
 
@@ -456,10 +460,11 @@ function StandardPackageSkillCard({
       className={`market-product-card ${className}`}
       item={{
         title: skill.name,
+        identifier: skill.componentId.replace(/^skill:/, ''),
         description: skill.description,
         icon: <BookOpen size={22} strokeWidth={1.75} />,
         source: 'Agent Plugins',
-        tags: [],
+        tags: localizedAssetTags(skill, assetI18n.language).map((tag) => tag.label),
         status:
           skill.availability === 'published'
             ? interfaceCopy('已发布 · 可绑定')
@@ -507,23 +512,20 @@ function SkillDetailDrawer({
       onClose={onClose}
       overlaySize={overlaySize}
       destroyOnHidden
-      title={
-        plugin ? interfaceCopy('{{v0}} · 技能详情', { v0: plugin.name }) : interfaceCopy('技能详情')
-      }
+      title={plugin?.name ?? interfaceCopy('技能详情')}
     >
       {plugin && (
         <div className="skills-hub-detail">
+          <AssetIdentifier value={plugin.key} />
+          {plugin.description ? <p>{plugin.description}</p> : null}
+          {localizedAssetTags(plugin, assetI18n.language).map((tag) => (
+            <Tag key={tag.value}>{tag.label}</Tag>
+          ))}
           <Descriptions
             size="small"
             column={1}
             bordered
             items={[
-              { key: 'name', label: interfaceCopy('名称'), children: plugin.name },
-              {
-                key: 'description',
-                label: interfaceCopy('描述'),
-                children: plugin.description || '—'
-              },
               {
                 key: 'revision',
                 label: interfaceCopy('最新版本'),
@@ -620,10 +622,17 @@ type SkillsHubTab = 'catalog' | 'discover' | 'installed';
 function useSkillLaunch() {
   useInterfaceLanguage();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const sessionId = params.get('hubSession');
+  const destination =
+    sessionId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(sessionId)
+      ? `/session/${sessionId}`
+      : '/session';
   const recordDiscovery = useRecordSkillDiscovery();
   return (skill: { skillId: string; revisionId: string; name: string }) => {
     recordDiscovery.mutate({ skillId: skill.skillId, revisionId: skill.revisionId });
-    navigate('/session', { state: skillLaunchNavigationState(skill) });
+    navigate(destination, { state: skillLaunchNavigationState(skill) });
   };
 }
 
@@ -631,9 +640,25 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
   useInterfaceLanguage();
   const { t, i18n } = useTranslation();
   const launch = useSkillLaunch();
-  const [sourceKey, setSourceKey] = useState<string>();
-  const [keyword, setKeyword] = useState('');
-  const [page, setPage] = useState(1);
+  const [params, setParams] = useSearchParams();
+  const sourceKey = params.get('hubSource') ?? undefined;
+  const keyword = params.get('hubQuery') ?? '';
+  const page = Math.max(1, Number(params.get('hubPage')) || 1);
+  const updateParams = (values: Record<string, string>) =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [key, value] of Object.entries(values)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  const setSourceKey = (value: string) => updateParams({ hubSource: value, hubPage: '1' });
+  const setKeyword = (value: string) => updateParams({ hubQuery: value, hubPage: '1' });
+  const setPage = (value: number) => updateParams({ hubPage: String(value) });
   const [openItem, setOpenItem] = useState<SkillHubSearchItem | null>(null);
   const sourcesQuery = useSkillHubSources({ enabled: signedIn });
   const sources = sourcesQuery.data ?? [];
@@ -647,6 +672,7 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
   const searchQuery = useSkillHubSearch(
     {
       sourceKey: effectiveSource ?? '',
+      uninstalledOnly: true,
       page,
       rows,
       ...(keyword.trim() ? { queryInfo: keyword.trim() } : {})
@@ -657,6 +683,20 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
     }
   );
   const searchPage = searchQuery.data;
+  const linkedAsset = params.get('hubAsset');
+  useEffect(() => {
+    if (linkedAsset && effectiveSource)
+      setOpenItem({
+        sourceKey: effectiveSource,
+        remoteAssetId: linkedAsset,
+        name: linkedAsset,
+        description: '',
+        tags: [],
+        installed: null,
+        lastModifiedAt: null,
+        subscribeTimes: 0
+      });
+  }, [linkedAsset, effectiveSource]);
 
   if (!signedIn) {
     return <GuestAccessEmpty description={t('auth.skillsAfterLogin')} />;
@@ -685,7 +725,7 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                 }}
                 options={sources.map((source) => ({
                   value: source.key,
-                  label: `${source.key} · ${source.origin}`
+                  label: source.key === 'community' ? interfaceCopy('灵玑社区') : source.key
                 }))}
               />
               <UnifiedSearchInput
@@ -728,13 +768,14 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                           className="skills-hub-card"
                           item={{
                             title: localizedAsset({ ...item, name: item.name }, i18n.language).name,
+                            identifier: item.key,
                             description: localizedAsset(item, i18n.language).description,
                             icon: <CloudDownload size={22} strokeWidth={1.75} />,
                             source:
                               item.publishSource ?? effectiveSource ?? interfaceCopy('远程技能'),
                             tags: item.tags
                               .slice(0, 4)
-                              .map((tag) => localizedText(tag.label, assetI18n.language)),
+                              .map((tag) => localizedAssetField(tag, 'label', assetI18n.language)),
                             status: item.installed
                               ? interfaceCopy('已安装{{v0}}', {
                                   v0: item.installed.version ? ` · v${item.installed.version}` : ''
@@ -791,7 +832,13 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
           </div>
         )}
       </QueryState>
-      <HubItemDrawer item={openItem} onClose={() => setOpenItem(null)} />
+      <HubItemDrawer
+        item={openItem}
+        onClose={() => {
+          setOpenItem(null);
+          updateParams({ hubAsset: '' });
+        }}
+      />
     </>
   );
 }
@@ -813,7 +860,7 @@ function HubItemDrawer({
   const [previewPath, setPreviewPath] = useState<string>();
   const itemKey = item ? `${item.sourceKey}:${item.remoteAssetId}` : '';
   useEffect(() => {
-    setVersion(undefined);
+    setVersion(new URLSearchParams(window.location.search).get('hubVersion') ?? undefined);
     setPreviewPath(undefined);
   }, [itemKey]);
   const effectiveVersion = pickHubVersion(detail, version);
@@ -840,7 +887,16 @@ function HubItemDrawer({
   const launch = useSkillLaunch();
   // A preview belongs to one exact version; switching versions discards it.
   const previewForVersion =
-    preview.data && preview.data.requestedVersion === effectiveVersion ? preview.data : null;
+    preview.data &&
+    preview.data.sourceKey === item?.sourceKey &&
+    preview.data.remoteAssetId === item?.remoteAssetId &&
+    preview.data.requestedVersion === effectiveVersion
+      ? preview.data
+      : null;
+  useEffect(() => {
+    preview.reset();
+    confirm.reset();
+  }, [itemKey, effectiveVersion, preview.reset, confirm.reset]);
 
   return (
     <Drawer
@@ -848,13 +904,7 @@ function HubItemDrawer({
       onClose={onClose}
       overlaySize="standard"
       destroyOnHidden
-      title={
-        item
-          ? interfaceCopy('{{v0}} · 远程技能', {
-              v0: localizedAsset({ ...item, name: item.name }, i18n.language).name
-            })
-          : interfaceCopy('远程技能')
-      }
+      title={item ? localizedAsset(detail ?? item, i18n.language).name : interfaceCopy('远程技能')}
     >
       {item ? (
         <div className="skills-hub-detail">
@@ -868,28 +918,15 @@ function HubItemDrawer({
           >
             {(data) => (
               <>
+                <AssetIdentifier value={data.key} />
+                {localizedAsset({ ...item, ...data }, i18n.language).description ? (
+                  <p>{localizedAsset({ ...item, ...data }, i18n.language).description}</p>
+                ) : null}
                 <Descriptions
                   size="small"
                   column={1}
                   bordered
                   items={[
-                    {
-                      key: 'name',
-                      label: interfaceCopy('名称'),
-                      children: localizedAsset({ ...item, ...data, name: data.name }, i18n.language)
-                        .name
-                    },
-                    {
-                      key: 'key',
-                      label: interfaceCopy('标识'),
-                      children: <code>{data.key ?? data.remoteAssetId}</code>
-                    },
-                    {
-                      key: 'description',
-                      label: interfaceCopy('描述'),
-                      children:
-                        localizedAsset({ ...item, ...data }, i18n.language).description || '—'
-                    },
                     ...(data.publishSource
                       ? [
                           {
@@ -934,7 +971,7 @@ function HubItemDrawer({
                     options={data.versions.map((entry) => ({
                       value: entry.version,
                       label: entry.packageAvailable
-                        ? `v${entry.version}${entry.changelog ? ` · ${localizedText(entry.changelog, i18n.language)}` : ''}`
+                        ? `v${entry.version}${localizedAssetField(entry, 'changelog', i18n.language) ? ` · ${localizedAssetField(entry, 'changelog', i18n.language)}` : ''}`
                         : interfaceCopy('v{{v0}}（无安装包）', { v0: entry.version }),
                       disabled: !entry.packageAvailable
                     }))}
@@ -1005,11 +1042,30 @@ function HubItemDrawer({
                       </Typography.Paragraph>
                     ) : null}
                     {confirm.data?.status === 'installed' || confirm.data?.status === 'linked' ? (
-                      <Typography.Paragraph type="success">
-                        {interfaceCopy('已安装')}
-                        {confirm.data.actualVersion ? ` v${confirm.data.actualVersion}` : ''}
-                        {interfaceCopy('；可在「已安装」中使用。')}
-                      </Typography.Paragraph>
+                      <>
+                        <Typography.Paragraph type="success">
+                          {interfaceCopy('已安装')}
+                          {confirm.data.actualVersion ? ` v${confirm.data.actualVersion}` : ''}
+                          {interfaceCopy('；可在「已安装」中使用。')}
+                        </Typography.Paragraph>
+                        {confirm.data.localSkillId && confirm.data.localRevisionId ? (
+                          <Button
+                            type="primary"
+                            onClick={() =>
+                              launch({
+                                skillId: confirm.data!.localSkillId!,
+                                revisionId: confirm.data!.localRevisionId!,
+                                name: localizedAsset(
+                                  { ...item, ...data, name: data.name },
+                                  i18n.language
+                                ).name
+                              })
+                            }
+                          >
+                            {interfaceCopy('使用')}
+                          </Button>
+                        ) : null}
+                      </>
                     ) : (
                       <PrimaryActionButton
                         disabled={!previewForVersion.installable}
@@ -1104,6 +1160,7 @@ function HubItemDrawer({
 
 function AcquisitionFindings({ findings }: { findings: SkillHubAcquisitionFinding[] }) {
   useInterfaceLanguage();
+  const { t } = useTranslation();
   if (!findings.length) return null;
   return (
     <ul className="skills-hub-findings">
@@ -1111,16 +1168,27 @@ function AcquisitionFindings({ findings }: { findings: SkillHubAcquisitionFindin
         <li key={`${finding.code}:${finding.message}`}>
           <Tag
             color={
-              finding.severity === 'error'
+              finding.severity === 'error' || finding.severity === 'blocking'
                 ? 'red'
                 : finding.severity === 'warning'
                   ? 'orange'
                   : 'default'
             }
           >
-            {finding.code}
+            {interfaceCopy(
+              finding.severity === 'blocking' || finding.severity === 'error'
+                ? '无法安装'
+                : finding.severity === 'warning'
+                  ? '注意'
+                  : '提示'
+            )}
           </Tag>
-          {finding.message}
+          {t(
+            finding.code.startsWith('hub_')
+              ? `errors.${finding.code}`
+              : `skillHub.findings.${finding.code}`,
+            { defaultValue: finding.message, ...finding.details }
+          )}
         </li>
       ))}
     </ul>
@@ -1141,74 +1209,144 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
   const navigate = useNavigate();
   const launch = useSkillLaunch();
   const installedQuery = useSkillHubInstalled({ enabled: signedIn });
+  const queryClient = useQueryClient();
+  const [openItem, setOpenItem] = useState<SkillHubSearchItem | null>(null);
+  const updates = useMutation({ mutationFn: async () => (await skillHubApi.checkUpdates()).data });
+  const uninstall = useMutation({
+    mutationFn: skillHubApi.uninstall,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['skillHub'] });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
+    }
+  });
+  const currentEntries = (installedQuery.data ?? []).filter(
+    (entry, index, all) =>
+      !entry.skill ||
+      (entry.skill.status === 'active' &&
+        all.findIndex((other) => other.skill?.id === entry.skill?.id) === index)
+  );
+  const openCommunity = (entry: (typeof currentEntries)[number]) =>
+    setOpenItem({
+      sourceKey: entry.sourceKey,
+      remoteAssetId: entry.remoteAssetId,
+      name: entry.skill?.name ?? entry.remoteAssetId,
+      description: '',
+      tags: [],
+      installed:
+        entry.skill && entry.revisionId
+          ? { skillId: entry.skill.id, revisionId: entry.revisionId, version: entry.version }
+          : null,
+      lastModifiedAt: null,
+      subscribeTimes: 0
+    });
   if (!signedIn) {
     return <GuestAccessEmpty description={t('auth.skillsAfterLogin')} />;
   }
   return (
-    <QueryState
-      isLoading={installedQuery.isLoading}
-      error={installedQuery.error}
-      data={installedQuery.data ?? []}
-      isEmpty={(data) => data.length === 0}
-      onRetry={() => void installedQuery.refetch()}
-      emptyDescription={interfaceCopy('尚未从技能来源安装任何技能；到「发现」获取。')}
-    >
-      {(data) => (
-        <CatalogLayout layout="list" surface="outlined">
-          <div className="skills-hub-grid" data-layout="list">
-            {data.map((entry) => {
-              const canUse =
-                entry.skill?.status === 'active' &&
-                entry.revision?.id === entry.revisionId &&
-                entry.revision?.status === 'ready' &&
-                !entry.revision.revoked;
-              return (
-                <CatalogItem
-                  key={entry.acquisitionId}
-                  className="skills-hub-card"
-                  item={{
-                    title: entry.skill?.name ?? interfaceCopy('技能不可用'),
-                    description: interfaceCopy('从技能来源获取'),
-                    icon: <Sparkles size={22} strokeWidth={1.75} />,
-                    source: entry.sourceKey,
-                    tags: [entry.version ? `v${entry.version}` : interfaceCopy('未标版本')],
-                    status: canUse
-                      ? interfaceCopy('可使用')
-                      : entry.skill?.status === 'archived'
-                        ? interfaceCopy('技能已归档')
-                        : entry.revision?.revoked
-                          ? interfaceCopy('版本已撤销')
-                          : interfaceCopy('不可使用'),
-                    meta: formatFullDateTime(entry.installedAt)
-                  }}
-                  onOpen={
-                    entry.skill ? () => navigate(marketSkillHref(entry.skill!.id)) : undefined
-                  }
-                  actions={
-                    <>
-                      <Button
-                        size="small"
-                        type="primary"
-                        disabled={!canUse}
-                        onClick={() => {
-                          if (!canUse || !entry.skill || !entry.revisionId) return;
-                          launch({
-                            skillId: entry.skill.id,
-                            revisionId: entry.revisionId,
-                            name: entry.skill.name
-                          });
-                        }}
-                      >
-                        {interfaceCopy('使用')}
-                      </Button>
-                    </>
-                  }
-                />
-              );
-            })}
-          </div>
-        </CatalogLayout>
-      )}
-    </QueryState>
+    <>
+      <Button type="text" loading={updates.isPending} onClick={() => updates.mutate()}>
+        {interfaceCopy('检查更新')}
+      </Button>
+      {updates.error || uninstall.error ? (
+        <Typography.Paragraph type="danger" role="alert">
+          {(updates.error ?? uninstall.error)?.message}
+        </Typography.Paragraph>
+      ) : null}
+      <QueryState
+        isLoading={installedQuery.isLoading}
+        error={installedQuery.error}
+        data={currentEntries}
+        isEmpty={(data) => data.length === 0}
+        onRetry={() => void installedQuery.refetch()}
+        emptyDescription={interfaceCopy('尚未从技能来源安装任何技能；到「发现」获取。')}
+      >
+        {(data) => (
+          <CatalogLayout layout="list" surface="outlined">
+            <div className="skills-hub-grid" data-layout="list">
+              {data.map((entry) => {
+                const update = updates.data?.find(
+                  (item: SkillHubUpdate) => item.skillId === entry.skill?.id
+                );
+                const canUse =
+                  entry.skill?.status === 'active' &&
+                  entry.revision?.id === entry.revisionId &&
+                  entry.revision?.status === 'ready' &&
+                  !entry.revision.revoked;
+                return (
+                  <CatalogItem
+                    key={entry.acquisitionId}
+                    className="skills-hub-card"
+                    item={{
+                      title: entry.skill
+                        ? localizedAsset(entry.skill, assetI18n.language).name
+                        : interfaceCopy('技能不可用'),
+                      identifier: entry.skill?.key,
+                      description: entry.skill
+                        ? localizedAsset(entry.skill, assetI18n.language).description
+                        : '',
+                      icon: <Sparkles size={22} strokeWidth={1.75} />,
+                      source:
+                        entry.sourceKey === 'community'
+                          ? interfaceCopy('灵玑社区')
+                          : entry.sourceKey,
+                      tags: localizedAssetTags(entry.skill, assetI18n.language).map(
+                        (tag) => tag.label
+                      ),
+                      status: canUse
+                        ? interfaceCopy('可使用')
+                        : entry.skill?.status === 'archived'
+                          ? interfaceCopy('技能已归档')
+                          : entry.revision?.revoked
+                            ? interfaceCopy('版本已撤销')
+                            : interfaceCopy('不可使用'),
+                      meta: `${entry.version ? `v${entry.version}` : interfaceCopy('未标版本')} · ${formatFullDateTime(entry.installedAt)}`
+                    }}
+                    onOpen={
+                      entry.skill ? () => navigate(marketSkillHref(entry.skill!.id)) : undefined
+                    }
+                    actions={
+                      <>
+                        {update?.status === 'unavailable' ? (
+                          <span role="status">{interfaceCopy('更新检查失败，请重试')}</span>
+                        ) : null}
+                        <Button type="text" onClick={() => openCommunity(entry)}>
+                          {update?.updateAvailable
+                            ? interfaceCopy('更新到 {{version}}', { version: update.latestVersion })
+                            : interfaceCopy('版本')}
+                        </Button>
+                        <Button
+                          type="text"
+                          loading={uninstall.isPending && uninstall.variables === entry.skill?.id}
+                          disabled={!entry.skill || uninstall.isPending}
+                          onClick={() => entry.skill && uninstall.mutate(entry.skill.id)}
+                        >
+                          {interfaceCopy('卸载')}
+                        </Button>
+                        <Button
+                          size="small"
+                          type="primary"
+                          disabled={!canUse}
+                          onClick={() => {
+                            if (!canUse || !entry.skill || !entry.revisionId) return;
+                            launch({
+                              skillId: entry.skill.id,
+                              revisionId: entry.revisionId,
+                              name: entry.skill.name
+                            });
+                          }}
+                        >
+                          {interfaceCopy('使用')}
+                        </Button>
+                      </>
+                    }
+                  />
+                );
+              })}
+            </div>
+          </CatalogLayout>
+        )}
+      </QueryState>
+      <HubItemDrawer item={openItem} onClose={() => setOpenItem(null)} />
+    </>
   );
 }

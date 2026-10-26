@@ -31,6 +31,7 @@ export interface ProcessEntry {
 /** What a running turn is doing at this moment, latest step first. */
 export type LiveActivity =
   | { kind: 'approval'; item: SessionItemView }
+  | { kind: 'decision'; item: SessionItemView }
   /** A tool call whose arguments (often a whole file) are still being written. */
   | { kind: 'draft'; itemId: string }
   | { kind: 'call'; item: SessionItemView }
@@ -215,7 +216,8 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     // The dispatch envelope remains in the ledger; its peer activities form the process.
     if (
       entry.item.kind === 'call' &&
-      typeof payload?.tool === 'string' && /^external\.[a-z-]+\.run$/.test(payload.tool) &&
+      typeof payload?.tool === 'string' &&
+      /^external\.[a-z-]+\.run$/.test(payload.tool) &&
       !['failed', 'unknown'].includes(String(payload.status)) &&
       all.some(
         (item) =>
@@ -360,9 +362,16 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
           entry.item.kind !== 'agent_message' ||
           ['failed', 'canceled', 'cancelled'].includes(String(record(entry.item.payload)?.status)))
     );
-    const surfaces = entries.filter(
-      (e) => e.kind === 'item' && ['surface', 'delivery', 'question'].includes(e.item.kind)
-    );
+    const surfaces = entries.filter((e) => {
+      if (e.kind !== 'item') return false;
+      const decision = record(record(e.item.payload)?.decision);
+      return (
+        ['surface', 'delivery', 'question'].includes(e.item.kind) ||
+        // Resolving a decision replaces its card in place; it must not jump
+        // ahead of the answer when the receipt becomes applied or canceled.
+        decision?.providerKind === 'human'
+      );
+    });
     const fileNotices = entries.filter(
       (e) => e.kind === 'item' && e.item.kind === 'resource_notice'
     );
@@ -444,9 +453,20 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
           (entry) => entry.kind === 'item' && record(entry.item.payload)?.historical === true
         ));
     const runningCalls = family.filter((i) => presentCall(i.payload).status === 'running');
+    const pendingDecision = all.findLast((item) => {
+      const payload = record(item.payload);
+      const decision = record(payload?.decision);
+      return (
+        item.kind === 'notice' &&
+        runIds.includes(String(payload?.runId)) &&
+        decision?.providerKind === 'human' &&
+        ['pending', 'answered'].includes(String(decision.status))
+      );
+    });
     const running =
       !settled &&
-      (runningCalls.length > 0 ||
+      (!!pendingDecision ||
+        runningCalls.length > 0 ||
         entries.some((e) => e.kind === 'preview') ||
         (!!state.session?.mainRunId &&
           runIds.includes(state.session.mainRunId) &&
@@ -464,7 +484,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       ? allSteps.findLast((entry) => isPlan(entry) && runOf(entry) === activeRunId)
       : undefined;
     const steps = allSteps.filter((entry) => entry !== plan);
-    const attention = family.some((i) => hasPendingApproval(i.payload));
+    const attention = !!pendingDecision || family.some((i) => hasPendingApproval(i.payload));
     let live: LiveActivity | undefined;
     if (running) {
       const isRunningCall = (entry: TimelineEntry) =>
@@ -487,17 +507,19 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         const child = runningCalls.findLast((candidate) => candidate.parentItemId === item.itemId);
         return child ? deepest(child) : item;
       };
-      live = pending
-        ? { kind: 'approval', item: pending }
-        : latest?.kind === 'preview' && isDraft(latest)
-          ? { kind: 'draft', itemId: latest.itemId }
-          : latest?.kind === 'item'
-            ? latest.item.kind === 'agent_message'
-              ? { kind: 'reply', itemId: latest.item.itemId }
-              : { kind: 'call', item: deepest(latest.item) }
-            : latest?.kind === 'preview' && previewText(state, latest.itemId)
-              ? { kind: 'reply', itemId: latest.itemId }
-              : { kind: 'thinking' };
+      live = pendingDecision
+        ? { kind: 'decision', item: pendingDecision }
+        : pending
+          ? { kind: 'approval', item: pending }
+          : latest?.kind === 'preview' && isDraft(latest)
+            ? { kind: 'draft', itemId: latest.itemId }
+            : latest?.kind === 'item'
+              ? latest.item.kind === 'agent_message'
+                ? { kind: 'reply', itemId: latest.item.itemId }
+                : { kind: 'call', item: deepest(latest.item) }
+              : latest?.kind === 'preview' && previewText(state, latest.itemId)
+                ? { kind: 'reply', itemId: latest.itemId }
+                : { kind: 'thinking' };
     }
     const recordedAt = entries.flatMap((entry) => {
       const at = entry.kind === 'item' ? timeOf(entry.item) : undefined;

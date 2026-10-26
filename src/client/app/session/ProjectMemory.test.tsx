@@ -24,7 +24,7 @@ beforeEach(() => {
 it('renders Markdown and saves one text document without a title or frontend ID', async () => {
   render(<ProjectMemory projectId="project-a" active />);
   await screen.findByRole('heading', { name: '发布约定' });
-  expect(api.read).toHaveBeenCalledWith('project-a');
+  expect(api.read).toHaveBeenCalledWith('project-a', { signal: expect.any(AbortSignal) });
   fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
   expect(screen.queryByLabelText('记忆标题')).toBeNull();
   fireEvent.change(screen.getByLabelText('记忆正文'), {
@@ -36,9 +36,11 @@ it('renders Markdown and saves one text document without a title or frontend ID'
     'project-a',
     {
       commandId: expect.any(String),
+      expectedRevision: 2,
       memory: { text: '# 设计决定\n\n次要操作使用无边框按钮。' },
       enabled: true
-    }
+    },
+    { signal: expect.any(AbortSignal) }
   ]);
 });
 it('retains Markdown after a conflict and keeps idempotency only for unchanged retries', async () => {
@@ -67,7 +69,8 @@ it('disables the document without dropping its Markdown, and allows explicitly c
   await waitFor(() =>
     expect(api.save).toHaveBeenCalledWith(
       'project-a',
-      expect.objectContaining({ memory: document.memory, enabled: false })
+      expect.objectContaining({ memory: document.memory, enabled: false }),
+      { signal: expect.any(AbortSignal) }
     )
   );
 });
@@ -80,7 +83,8 @@ it('allows explicitly clearing the Markdown document', async () => {
   await waitFor(() =>
     expect(api.save).toHaveBeenLastCalledWith(
       'project-a',
-      expect.objectContaining({ memory: { text: '' } })
+      expect.objectContaining({ memory: { text: '' } }),
+      { signal: expect.any(AbortSignal) }
     )
   );
 });
@@ -105,6 +109,8 @@ it('does not show a late document from a previous project', async () => {
   view.rerender(<ProjectMemory key="b" projectId="project-b" active />);
   await screen.findByText(/还没有项目记忆/);
   finish(document);
-  await waitFor(() => expect(api.read).toHaveBeenCalledWith('project-b'));
+  await waitFor(() =>
+    expect(api.read).toHaveBeenCalledWith('project-b', { signal: expect.any(AbortSignal) })
+  );
   expect(screen.queryByRole('heading', { name: '发布约定' })).toBeNull();
 });

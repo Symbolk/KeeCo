@@ -498,8 +498,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         const consumed = await client.query(
           `UPDATE session_drafts SET consumed_at = $4
            WHERE tenant_id = $1 AND actor_id = $2 AND submission_token = $3
-             AND consumed_at IS NULL AND expires_at > $4`,
-          [input.tenantId, input.actor.id, input.submissionToken, input.now]
+             AND consumed_at IS NULL AND expires_at > $4
+             AND COALESCE(to_jsonb(session_drafts)->'peer_binding','null'::jsonb)=$5::jsonb`,
+          [input.tenantId, input.actor.id, input.submissionToken, input.now,
+            JSON.stringify((input.actor.authorityCeiling as { peerAccess?: unknown } | null)?.peerAccess ?? null)]
         );
         if ((consumed.rowCount ?? 0) !== 1) {
           await client.query('ROLLBACK');

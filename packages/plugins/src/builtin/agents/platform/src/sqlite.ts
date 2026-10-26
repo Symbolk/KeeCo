@@ -17,9 +17,9 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
         sql: 'CREATE TABLE agent_platform_state(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL,state BLOB NOT NULL)'
       }
     ]);
-    await db.migrate('agent-platform-localization', 1, [
+    await db.migrate('agent-platform-localization-i18n', 1, [
       {
-        sql: 'CREATE TABLE agent_localization_backup (map_name TEXT NOT NULL, record_key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(map_name,record_key))'
+        sql: 'CREATE TABLE agent_i18n_backup (map_name TEXT NOT NULL, record_key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(map_name,record_key))'
       }
     ]);
     await db.migrate('agent-platform-chunks', 1, [
@@ -105,7 +105,7 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
               : migrateAssetRecord(value as object);
             if (JSON.stringify(next) === before) continue;
             backups.push({
-              sql: 'INSERT OR IGNORE INTO agent_localization_backup VALUES(?,?,?)',
+              sql: 'INSERT OR IGNORE INTO agent_i18n_backup VALUES(?,?,?)',
               params: [mapName, key, before]
             });
             upgraded.set(key, next);
@@ -600,26 +600,6 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
     ...args: Parameters<AgentPlatformStore['insertCandidateArtifactBinding']>
   ): ReturnType<AgentPlatformStore['insertCandidateArtifactBinding']> {
     return this.access(true, (state) => state.insertCandidateArtifactBinding(...args));
-  }
-  getRuntimePackageDraft(
-    ...args: Parameters<AgentPlatformStore['getRuntimePackageDraft']>
-  ): ReturnType<AgentPlatformStore['getRuntimePackageDraft']> {
-    return this.access(false, (state) => state.getRuntimePackageDraft(...args));
-  }
-  createRuntimePackageDraft(
-    ...args: Parameters<AgentPlatformStore['createRuntimePackageDraft']>
-  ): ReturnType<AgentPlatformStore['createRuntimePackageDraft']> {
-    return this.access(true, (state) => state.createRuntimePackageDraft(...args));
-  }
-  saveRuntimePackageDraft(
-    ...args: Parameters<AgentPlatformStore['saveRuntimePackageDraft']>
-  ): ReturnType<AgentPlatformStore['saveRuntimePackageDraft']> {
-    return this.access(true, (state) => state.saveRuntimePackageDraft(...args));
-  }
-  getRuntimePackageDraftByDigest(
-    ...args: Parameters<AgentPlatformStore['getRuntimePackageDraftByDigest']>
-  ): ReturnType<AgentPlatformStore['getRuntimePackageDraftByDigest']> {
-    return this.access(false, (state) => state.getRuntimePackageDraftByDigest(...args));
   }
   createOrGetPluginDefinition(
     ...args: Parameters<AgentPlatformStore['createOrGetPluginDefinition']>

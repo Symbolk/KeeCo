@@ -15,9 +15,9 @@ The edge serves `/downloads/` directly from the read-only
 reviewed public installers, installation notes and SHA-256 checksums there;
 never use the private config, business attachments, or credentials directory.
 Versioned releases live under `desktop/v<version>/`. Desktop releases use one
-canonical SemVer everywhere, currently `0.0.15-beta` (major/minor/patch each
-0–999). Use `desktop/v0.0.15-beta/` and
-`KeeCo-0.0.15-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
+canonical SemVer everywhere, currently `0.0.16-beta` (major/minor/patch each
+0–999). Use `desktop/v0.0.16-beta/` and
+`KeeCo-0.0.16-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
 update metadata use the same version. Historical `0.1.0-beta.N` versions are
 higher under SemVer, so moving them to this reset series requires a complete
 installer and separate upgrade acceptance, without automatic downgrades.
@@ -287,15 +287,15 @@ AES-256-GCM 加密，AAD 使用 `notificationPushKeyAad(publicKey)`。密文保�
 
 ### 当前公共测试云运行位置
 
-2026-10-27 的 `0.0.15-beta` 部署使用 Compose 项目 `keeco-companion-test`，运行源码提交为 `28ca9e8f`，不可变源码位于服务器
-`/mnt/user/zhoupeng/keeco-test/releases/test-0-0-15-beta-28ca9e8f`，镜像为 `keeco:test-0-0-15-beta-28ca9e8f`。
+2026-10-27 的 `0.0.16-beta` 部署使用 Compose 项目 `keeco-companion-test`，运行源码提交为 `8d1f53ed`，不可变源码位于服务器
+`/mnt/user/zhoupeng/keeco-test/releases/test-0-0-16-beta-8d1f53ed`，镜像为 `keeco:test-0-0-16-beta-8d1f53ed`。
 本轮环境文件和切换备份位于私有目录
-`/mnt/user/zhoupeng/keeco-test/shared/deployments/test-0-0-15-beta-28ca9e8f`。
+`/mnt/user/zhoupeng/keeco-test/shared/deployments/test-0-0-16-beta-8d1f53ed`。
 `runtime.compose.yaml` 继续挂载 `shared/deployments/companion-cloud-20261025` 中既有 API/Worker 配置与密文推送密钥；不要删除该目录或重新生成主密钥。
 在该发布目录的 `deploy/test` 内运行：
 
 ```sh
-docker compose --env-file /mnt/user/zhoupeng/keeco-test/shared/deployments/test-0-0-15-beta-28ca9e8f/compose.env \
+docker compose --env-file /mnt/user/zhoupeng/keeco-test/shared/deployments/test-0-0-16-beta-8d1f53ed/compose.env \
   -p keeco-companion-test -f compose.yaml -f worker.compose.yaml -f runtime.compose.yaml ps
 ```
 
@@ -305,7 +305,7 @@ Worker `runtime.leaseTtlMs` 为 10000，当前 CLI 按其一半（五秒）扫�
 不替代用户设置的目标检测频率，也不代表模型一直调用。不要通过复制 API 的 authority 配置 Worker。
 配置密文依赖现有系统凭据服务；不要直接打印 `compose config`、YAML 或凭据内容。
 
-上一版 `test-0-0-14-beta-2c6b0b9c` 的镜像、发布目录和环境文件保留；回退须按同一 Compose 项目同时切换 API 与 Worker，防止两个版本同时写执行账本。
+上一版 `test-0-0-15-beta-28ca9e8f` 的镜像、发布目录和环境文件保留；回退须按同一 Compose 项目同时切换 API 与 Worker，防止两个版本同时写执行账本。
 完整部署、业务验收与剩余边界见
 [`2026-10-25-companion-cloud-handover.md`](../../docs/reviews/2026-10-25-companion-cloud-handover.md)。
-本轮云端部署验收见 [`test-0.0.15-beta.md`](../../docs/releases/test-0.0.15-beta.md)，安装包验收见 [`installers-0.0.15-beta.md`](../../docs/releases/installers-0.0.15-beta.md)。
+本轮云端部署验收见 [`test-0.0.16-beta.md`](../../docs/releases/test-0.0.16-beta.md)，安装包验收见 [`installers-0.0.16-beta.md`](../../docs/releases/installers-0.0.16-beta.md)。

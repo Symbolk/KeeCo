@@ -24,6 +24,7 @@ export function PluginDetailLayout({
   sections,
   management,
   showcase,
+  resourceKind = 'plugin',
   children
 }: {
   name: string;
@@ -37,6 +38,7 @@ export function PluginDetailLayout({
   sections: PluginDetailSection[];
   management?: ReactNode;
   showcase?: ReactNode;
+  resourceKind?: 'plugin' | 'skill';
   children?: ReactNode;
 }) {
   useInterfaceLanguage();
@@ -74,7 +76,7 @@ export function PluginDetailLayout({
         <nav className="market-detail-navigation is-inline" aria-label={interfaceCopy('详情导航')}>
           <Button
             type="text"
-            aria-label={interfaceCopy('插件详情')}
+            aria-label={interfaceCopy(resourceKind === 'skill' ? '技能详情' : '插件详情')}
             icon={<ChevronLeft size={16} />}
             onClick={() => switchView(false)}
           >
@@ -82,7 +84,11 @@ export function PluginDetailLayout({
           </Button>
         </nav>
       ) : onBack ? (
-        <MarketDetailBack onBack={onBack} label={backLabel} inlineLabel={interfaceCopy('插件')} />
+        <MarketDetailBack
+          onBack={onBack}
+          label={backLabel}
+          inlineLabel={interfaceCopy(resourceKind === 'skill' ? '技能' : '插件')}
+        />
       ) : null}
       <header className="plugin-detail-header">
         <div className="plugin-detail-icon" aria-hidden>
@@ -107,7 +113,7 @@ export function PluginDetailLayout({
       <div
         hidden={managing}
         className="plugin-detail-reading"
-        aria-label={interfaceCopy('插件详情正文')}
+        aria-label={interfaceCopy(resourceKind === 'skill' ? '技能详情正文' : '插件详情正文')}
       >
         {showcase}
         {description && <p className="plugin-detail-description">{description}</p>}

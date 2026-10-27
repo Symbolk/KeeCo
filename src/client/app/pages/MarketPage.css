@@ -323,7 +323,7 @@
 
 /* Shared Hub rows across agent, skill and workflow catalogs. */
 .market-page .market-plugin-grid[data-layout='list'],
-.market-page .skills-hub-grid {
+.market-page .skills-hub-grid[data-layout='list'] {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }

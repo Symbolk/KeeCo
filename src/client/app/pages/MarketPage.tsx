@@ -34,7 +34,7 @@ import { type AgentCatalogView, type Workflow } from '@keeco/shared/api';
 import { workflowNodeKindTitle } from '@keeco/shared/agent';
 import { EnterpriseCatalogSurface } from '@keeco/shared/pluginMarket';
 import { WorkflowCreateModal } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
-import { hasPermission, useAuth } from '@keeco/shared/auth';
+import { hasPermission, useAuth, useCurrentUser } from '@keeco/shared/auth';
 import { formatFullDateTime, resolveAgentEffectiveProfile } from '@keeco/shared/domain';
 import { useAgentCatalog, useSelfWorkflows } from '@keeco/shared/hooks';
 import { CatalogBrowseControls, CatalogViewControls, QueryState } from '@keeco/components/basic';
@@ -62,6 +62,7 @@ import './PluginLibraryPage.css';
 import { useAccountConnection } from './ProfileUnifiedConnection';
 import { ConnectedResources } from './ConnectedResources';
 import { StandardPluginImportModal } from './StandardPluginImportModal';
+import { SkillCommunityContribution } from './SkillCommunityContribution';
 
 type AgentListTagId = 'all' | 'popular' | 'official' | 'selfBuilt';
 
@@ -131,6 +132,7 @@ export default function MarketPage() {
 
 function MarketPageContent() {
   useInterfaceLanguage();
+  const userRoles = useCurrentUser()?.roles ?? [];
   const signedIn = useSignedIn();
   const location = useLocation();
   const navigate = useNavigate();
@@ -238,6 +240,20 @@ function MarketPageContent() {
                 >
                   {interfaceCopy('导入插件')}
                 </Button>
+              ) : activeTab === 'skills' ? (
+                signedIn && (
+                  <>
+                    <SkillCommunityContribution />
+                    <Button
+                      type="primary"
+                      icon={<Download size={14} />}
+                      disabled={!hasPermission(userRoles, 'agent.manage')}
+                      onClick={() => setSkillImportOpen(true)}
+                    >
+                      {interfaceCopy('导入开源技能')}
+                    </Button>
+                  </>
+                )
               ) : (
                 <CreateActionsDropdown
                   actions={createActions}

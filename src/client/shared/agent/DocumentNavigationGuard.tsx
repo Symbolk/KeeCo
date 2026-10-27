@@ -1,7 +1,13 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useId, useRef } from 'react';
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
+import { App } from '@keeco/components/basic';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
-type Props = { active: boolean; canLeave: () => boolean | Promise<boolean>; flush?: () => Promise<void> };
+type Props = {
+  active: boolean;
+  canLeave: () => boolean | Promise<boolean>;
+  flush?: () => Promise<void>;
+};
 
 /** Data-router navigation joins the editor's existing unsaved-change guard. */
 export function DocumentNavigationGuard(props: Props) {
@@ -10,6 +16,8 @@ export function DocumentNavigationGuard(props: Props) {
 }
 
 function NavigationBlocker({ active, canLeave, flush }: Props) {
+  const { message } = App.useApp();
+  const messageKey = useId();
   const actions = useRef({ canLeave, flush });
   actions.current = { canLeave, flush };
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
@@ -30,15 +38,34 @@ function NavigationBlocker({ active, canLeave, flush }: Props) {
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
     let active = true;
-    void Promise.resolve().then(() => actions.current.canLeave()).then(async (allowed) => {
-      if (!active) return;
-      if (!allowed) { blocker.reset(); return; }
-      await actions.current.flush?.();
-      if (active) blocker.proceed();
-    }).catch(() => { if (active) blocker.reset(); });
+    void Promise.resolve()
+      .then(() => actions.current.canLeave())
+      .then(async (allowed) => {
+        if (!active) return;
+        if (!allowed) {
+          blocker.reset();
+          return;
+        }
+        if (actions.current.flush) {
+          void message.loading({
+            key: messageKey,
+            content: interfaceCopy('正在保存，完成后将切换页面…'),
+            duration: 0
+          });
+          await actions.current.flush();
+        }
+        if (active) blocker.proceed();
+      })
+      .catch(() => {
+        if (!active) return;
+        blocker.reset();
+        void message.error(interfaceCopy('未能完成页面切换，当前内容已保留，请重试。'));
+      })
+      .finally(() => message.destroy(messageKey));
     return () => {
       active = false;
+      message.destroy(messageKey);
     };
-  }, [blocker]);
+  }, [blocker, message, messageKey]);
   return null;
 }

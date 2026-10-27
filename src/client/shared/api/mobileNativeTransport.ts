@@ -274,6 +274,7 @@ function meResponseFromAccount(view: NativeAccountView): Response | null {
       'mcpInputs',
       'meetingAgenda',
       'loginPresence',
+      'accountLoginMethods',
       'communityModelHub',
       'homeOverview',
       'externalAgents',

@@ -8299,5 +8299,10 @@
   "仅访问你明确分享的白板范围；锁定对象不会被修改。": "Only explicitly shared whiteboard selections are accessible. Locked objects are not modified.",
   "灵玑专区": "Lingji",
   "停用后，DataMind 将无法继续查询或接入资料，已接入的数据会保留。": "Disabling DataMind stops data queries and ingestion. Previously ingested data is retained.",
-  "已内置": "Built in"
+  "已内置": "Built in",
+  "浏览技能": "Browse skills",
+  "部分技能加载失败": "Some skills could not be loaded",
+  "技能详情正文": "Skill documentation",
+  "发现技能": "Discover skills",
+  "企业提供": "Provided by your organization"
 }

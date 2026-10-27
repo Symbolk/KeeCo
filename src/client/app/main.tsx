@@ -4,7 +4,8 @@ import { CommunityModelHubBootstrap } from '../shared/hooks/useCommunityModelHub
 import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './queryClient';
 import '@keeco/components/basic/reset.css';
 import '../admin/styles.css';
 import './styles.css';
@@ -14,15 +15,6 @@ import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { setupI18n } from '@keeco/shared/domain/i18n';
 import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/telemetry';
 import { router } from './routes';
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      refetchOnWindowFocus: false
-    }
-  }
-});
 
 setClientApp('app');
 setupI18n();

@@ -4,12 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountLoginMethods } from './AccountLoginMethods';
 import { apiCommand, apiGet, ApiError } from '../api';
 
+const host = vi.hoisted(() => ({ unavailableFeatures: [] as string[] }));
+
 vi.mock('./useCurrentUser', () => ({
   useAuth: () => ({
     user: {
       id: 'member-fixture',
       accountId: '019f5aa0-1234-7000-8000-123456789abc',
-      email: 'person@example.test'
+      email: 'person@example.test',
+      unavailableFeatures: host.unavailableFeatures
     }
   })
 }));
@@ -21,6 +24,7 @@ vi.mock('../api', async () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  host.unavailableFeatures = [];
 });
 const show = (passwordEnabled = false, localDefault = false) => {
   vi.mocked(apiGet).mockResolvedValue({
@@ -40,6 +44,13 @@ const show = (passwordEnabled = false, localDefault = false) => {
   );
 };
 describe('account login methods', () => {
+  it('does not request unmounted login methods or offer a futile retry on local hosts', () => {
+    host.unavailableFeatures = ['accountLoginMethods'];
+    show();
+    expect(apiGet).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '设置登录密码' })).toBeNull();
+  });
   it('prevents removing the last login method and reports an expired enrollment proof', async () => {
     show();
     expect(

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { DocumentNavigationGuard } from './DocumentNavigationGuard';
+import { App } from '@keeco/components/basic';
 
 afterEach(cleanup);
 
@@ -21,7 +22,11 @@ function setup(canLeave: () => boolean | Promise<boolean>, flush: () => Promise<
     ],
     { initialEntries: ['/document'] }
   );
-  render(<RouterProvider router={router} />);
+  render(
+    <App>
+      <RouterProvider router={router} />
+    </App>
+  );
   return router;
 }
 
@@ -46,6 +51,7 @@ it('waits for review notes to save before leaving the document', async () => {
   const router = setup(() => true, flush);
   fireEvent.click(screen.getByText('离开'));
   await waitFor(() => expect(flush).toHaveBeenCalled());
+  await screen.findByText('正在保存，完成后将切换页面…');
   expect(router.state.location.pathname).toBe('/document');
   resolve();
   await screen.findByText('目标页面');
@@ -59,6 +65,7 @@ it('keeps the document open if saving review notes fails', async () => {
     }
   );
   fireEvent.click(screen.getByText('离开'));
+  await screen.findByText('未能完成页面切换，当前内容已保留，请重试。');
   await waitFor(() =>
     expect(
       [...router.state.blockers.values()].every((blocker) => blocker.state === 'unblocked')
@@ -70,12 +77,20 @@ it('keeps the document open if saving review notes fails', async () => {
 it('waits for asynchronous confirmation before allowing navigation', async () => {
   let resolve!: (value: boolean) => void;
   const flush = vi.fn(async () => {});
-  const router = setup(() => new Promise<boolean>(done => { resolve = done; }), flush);
+  const router = setup(
+    () =>
+      new Promise<boolean>((done) => {
+        resolve = done;
+      }),
+    flush
+  );
   fireEvent.click(screen.getByText('离开'));
   await waitFor(() => expect(resolve).toBeTypeOf('function'));
   expect(router.state.location.pathname).toBe('/document');
   expect(flush).not.toHaveBeenCalled();
   resolve(false);
-  await waitFor(() => expect([...router.state.blockers.values()].every(b => b.state === 'unblocked')).toBe(true));
+  await waitFor(() =>
+    expect([...router.state.blockers.values()].every((b) => b.state === 'unblocked')).toBe(true)
+  );
   expect(router.state.location.pathname).toBe('/document');
 });

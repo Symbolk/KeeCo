@@ -1,1 +1,25 @@
 @import '@keeco/components/advanced/market/marketDetail.css';
+
+.skill-management-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.skill-file-disclosure > summary {
+  padding-block: 14px;
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--app-heading);
+  border-bottom: 1px solid var(--app-border-soft);
+}
+
+.skill-file-disclosure > summary:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 4px;
+}
+
+.skill-file-disclosure[open] > summary {
+  margin-bottom: 20px;
+}

@@ -15,6 +15,7 @@ export const LOCAL_UNAVAILABLE_FEATURES = [
   'sessionAuthoring',
   'asr',
   'loginPresence',
+  'accountLoginMethods',
   'sessionRecommendations',
   'knowledge',
   'matterHistory',

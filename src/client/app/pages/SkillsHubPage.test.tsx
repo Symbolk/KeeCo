@@ -1,4 +1,4 @@
-import { selectOption } from '../../shared/test/selectOption';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -17,7 +17,6 @@ import {
   type SkillHubInstalledView,
   type SkillHubSearchPage
 } from '@keeco/shared/api';
-import { formatFullDateTime } from '@keeco/shared/domain';
 import { i18n } from '@keeco/shared/i18n';
 import SkillsHubPage from './SkillsHubPage';
 import DesktopWorkspace from '../workspace/DesktopWorkspace';
@@ -397,7 +396,12 @@ function renderSkillsHub(path = '/skills', embedded = false, desktop = false) {
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+  return (
+    <>
+      <output data-testid="location">{`${location.pathname}${location.search}`}</output>
+      <output data-testid="origin">{JSON.stringify(location.state?.marketReturnTo)}</output>
+    </>
+  );
 }
 
 describe('SkillsHubPage', () => {
@@ -467,9 +471,8 @@ describe('SkillsHubPage', () => {
 
     expect(screen.getByText('周报摘要技能')).toBeTruthy();
     expect(screen.getByText('会议纪要技能')).toBeTruthy();
-    expect(screen.getByText('ops.weekly-digest')).toBeTruthy();
+    expect(screen.queryByText('ops.weekly-digest')).toBeNull();
     expect(screen.getAllByText('可用')).toHaveLength(2);
-    expect(screen.getByText(`v2 · ${formatFullDateTime('2026-08-10T08:00:00Z')}`)).toBeTruthy();
     expect(container.querySelectorAll('.skills-hub-card')).toHaveLength(2);
     // The demand rail keeps the skills feedback entry on the hub page.
     expect(screen.getByText('需要新的技能?')).toBeTruthy();
@@ -544,9 +547,9 @@ describe('SkillsHubPage', () => {
     const { container } = renderSkillsHub('/market/skills', true);
     expect(screen.getByText('研究技能')).toBeTruthy();
     expect(screen.getByText('已导入 · 尚不可加载')).toBeTruthy();
-    expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(3);
+    expect(container.querySelectorAll('.skills-hub-card')).toHaveLength(3);
     fireEvent.click(screen.getByRole('option', { name: 'Agent Plugins' }));
-    expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(1);
+    expect(container.querySelectorAll('.skills-hub-card')).toHaveLength(1);
   });
 
   it('shows one source-aware card for a published package skill and opens its skill revision', async () => {
@@ -608,17 +611,19 @@ describe('SkillsHubPage', () => {
 
   it('sorts and switches the embedded market catalog layout', async () => {
     const { container } = renderSkillsHub('/market/skills', true);
-    const grid = container.querySelector('.market-plugin-grid');
+    const grid = container.querySelector('.skills-hub-grid');
 
-    expect(grid?.getAttribute('data-layout')).toBe('list');
-    await selectOption(screen.getByRole('combobox', { name: '技能目录排序' }), '名称排序');
+    expect(grid?.getAttribute('data-layout')).toBe('grid');
+    fireEvent.click(screen.getByRole('button', { name: '技能目录显示选项' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '名称排序' }));
     expect(
       Array.from(grid?.querySelectorAll('.catalog-item__title') ?? []).map(
         (item) => item.textContent
       )
     ).toEqual(['会议纪要技能', '周报摘要技能']);
-    fireEvent.click(screen.getByRole('button', { name: '网格' }));
-    expect(grid?.getAttribute('data-layout')).toBe('grid');
+    fireEvent.click(screen.getByRole('button', { name: '技能目录显示选项' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '列表' }));
+    expect(grid?.getAttribute('data-layout')).toBe('list');
   });
 
   it('opens a skill detail drawer from the marketplace search query', async () => {
@@ -679,7 +684,9 @@ describe('SkillsHubPage', () => {
     );
     renderSkillsHub('/market/skills?tab=discover', true, true);
     expect(await screen.findByText('尚未配置任何技能来源')).toBeTruthy();
-    expect(transport.command).not.toHaveBeenCalled();
+    expect(
+      transport.command.mock.calls.filter(([path]) => path === '/api/v1/skills/hub/search')
+    ).toHaveLength(0);
     expect(screen.getByTestId('location').textContent).toContain('/market/skills?tab=discover');
   });
 
@@ -880,12 +887,12 @@ describe('SkillsHubPage', () => {
     renderSkillsHub('/market/skills?tab=discover', true, true);
     expect(await screen.findByPlaceholderText('搜索远程技能')).toBeTruthy();
     expect(screen.queryByText('周报摘要技能')).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: '已安装' }));
+    fireEvent.click(screen.getByRole('tab', { name: '已安装' }));
     expect(await screen.findByText('文档整理')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('/market/skills?tab=installed');
     expect(screen.queryByText(/srev_a/)).toBeNull();
     expect(screen.getByText(`linkee.community.${HUB_ASSET_ID}`)).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: '技能目录' }));
+    fireEvent.click(screen.getByRole('tab', { name: '浏览技能' }));
     expect(await screen.findByText('周报摘要技能')).toBeTruthy();
   });
 
@@ -922,12 +929,16 @@ describe('SkillsHubPage', () => {
 
   it('installed: 查看技能 routes to the market skill detail page', async () => {
     hub.installed = hubInstalledFixture();
-    renderSkillsHub('/skills?tab=installed');
+    renderSkillsHub('/market/skills?tab=installed&keyword=文档', true);
     // Open the active skill row directly.
     fireEvent.click((await screen.findAllByRole('link', { name: /查看/ }))[0]!);
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/market/skill?id=skl_hub01')
     );
+    expect(JSON.parse(screen.getByTestId('origin').textContent ?? '{}')).toMatchObject({
+      pathname: '/market/skills',
+      search: '?tab=installed&keyword=文档'
+    });
   });
 
   it('installed: explains the empty state and points to discover', async () => {

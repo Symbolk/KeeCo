@@ -42,6 +42,85 @@ describe('apiRequest', () => {
     vi.unstubAllEnvs();
   });
 
+  it('bounds a stalled read, aborts its transport and allows a fresh retry', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const request = apiQuery('/api/v1/projects');
+    const rejected = expect(request).rejects.toMatchObject({
+      status: 408,
+      body: { code: 'request_timeout' }
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await rejected;
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    fetchMock.mockResolvedValueOnce(new Response('{"projects":[]}'));
+    expect(await apiQuery('/api/v1/projects')).toEqual({ projects: [] });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds response-body parsing as well as waiting for headers', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({ start() {} })));
+    const rejected = expect(apiQuery('/api/v1/projects')).rejects.toMatchObject({ status: 408 });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await rejected;
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it('lets a caller cancel immediately even when the transport does not settle', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const controller = new AbortController();
+    const rejected = expect(
+      apiQuery('/api/v1/projects', { signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await rejected;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not apply the read deadline to commands or open streams', async () => {
+    vi.useFakeTimers();
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const command = apiRequest('/api/v1/command', { method: 'POST', body: {} });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock.mock.calls[0][1].signal).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    finish(new Response('{}'));
+    await command;
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({ start() {} })));
+    const stream = await apiResponse('/api/v1/events');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(stream.body?.locked).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await stream.body?.cancel();
+  });
+
+  it('releases a stalled shared local renewal so subsequent requests can recover', async () => {
+    vi.useFakeTimers();
+    const denied = () =>
+      new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } });
+    fetchMock.mockResolvedValueOnce(denied()).mockImplementationOnce(() => new Promise(() => {}));
+    const rejected = expect(apiQuery('/api/v1/projects')).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await rejected;
+    fetchMock
+      .mockResolvedValueOnce(denied())
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(new Response('{"projects":[]}'));
+    expect(await apiQuery('/api/v1/projects')).toEqual({ projects: [] });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/v1/auth/local-default')
+    ).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('restores a local session and replays only a command refused before its handler', async () => {
     const reasons: string[] = [];
     const stop = onAuthChallenge((reason) => reasons.push(reason));

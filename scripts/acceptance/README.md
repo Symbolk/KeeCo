@@ -84,6 +84,12 @@ Android 低层回归类在 `ac.cn.tlaic.keeco.trusted` 包内：`TrustedEngineIn
 
 此入口创建独立 KeeCo SQLite、附件、cookie、浏览器和内存宿主密钥，验证真实社区 MCP/REST、安装/更新/卸载、个人 Token 发布/fork 幂等、审核隔离和窄屏表单。结束自动清理 KeeCo 自有临时资源；社区 preview 由启动者 SIGTERM，并检查其临时 PostgreSQL 目录、API/UI 子进程均已清除，再删除信息文件。报告 `.local/community-skills-acceptance/report.json` 必须 `passed=true`、`cleaned=true`、`pageErrors=[]`；社区清理另行确认。不得把 fixture 凭据用于日常环境，也不得以本轮结果宣称线上或真实模型质量已验收。详见 [实施记录](../../docs/reviews/2026-10-24-community-skill-hub.md)。
 
+## 点击响应与失败恢复（2026-10-27）
+
+执行 `node scripts/acceptance/click-response-ui.mjs`，使用独立 Vite 和浏览器上下文挂载正式共享请求层、查询策略、账户菜单与文档导航保护组件。全部 API 拦截为显式故障夹具，不访问日常数据库、附件或 cookie；以浏览器虚拟时钟验证完整 30 秒读取预算。
+
+覆盖 1280／390／320px 的读取卡住后超时、键盘重试、草稿保留、当前页菜单关闭、导航保存等待与失败提示、恢复后键盘切换。报告 `.local/click-response-ui/report.json` 须 `passed=true`、`cleaned=true`、`errors=[]`。结束关闭独立服务并删除临时入口。正式后端入口另跑下述 `application.mjs`；此故障夹具不代表在线 Web 或物理手机验收。
+
 ## 本地页面加载与导航恢复
 
 `node scripts/acceptance/application.mjs` 使用独立 Electron 宿主、SQLite、附件、cookie、浏览器目录和验收钥匙串身份，检查桌面与本机 Web 的 33 个路由入口及 1440/390px 布局。额外通过应用内导航反复切换会话、资料与自动化，检查保留页面；显式拒绝页面错误边界、插件视图失败以及运行时/HTTP 错误。`--quick` 仅检查 1440px，不能视为窄屏通过。
@@ -876,3 +882,7 @@ DataMind 入口结束后保留服务最多 20 分钟供截图；完成后向该�
 使用 Node 24 执行 `node scripts/acceptance/connection-scan.mjs`：临时 Vite 夹具、独立浏览器上下文、所有业务 API 拦截，验证 1280／390／320px 的系统菜单、扫码预览、显式账号连接、企业加入待审核及二维码撤销；结束清理夹具和浏览器。报告位于 `.local/connection-scan/report.json`，须 `passed=true`、`cleaned=true`、`pageErrors=[]`。
 
 保持工作区 Vite 5173 运行，执行 `node scripts/acceptance/system-scan-navigation.mjs` 验证真实首页的搜索位置、＋菜单键盘操作、扫码关闭焦点与搜索草稿保留；同样隔离浏览器并拦截全部业务 API，非本轮功能的请求明确返回未配置状态。报告 `.local/system-scan-navigation/report.json` 不代表日常库、真实企业或物理相机验收。详见 `docs/reviews/2026-10-27-system-scan.md`。
+
+## 技能目录与详情（2026-10-27）
+
+使用 Node 24 执行 `node scripts/acceptance/skill-catalog.mjs`。入口启动当前工作区 Vite 与 personal-local API，使用独立 SQLite、附件目录、cookie、宿主内存密钥及浏览器，验证目录双列/列表切换、直接导入入口、键盘文件展开、管理返回、筛选保留、安装空态、390px / 320px、深色模式及版本接口失败重试。退出清理自有服务和临时数据；报告 `.local/skill-catalog/report.json` 须 `passed=true`、`cleaned=true`、`pageErrors=[]`。不调用模型或真实社区安装、发布，不写日常数据。范围与证据见 [技能页验收](../../docs/reviews/2026-10-27-skill-catalog.md)。

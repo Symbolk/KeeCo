@@ -6,6 +6,7 @@ import { classifyAuthChallenge, markSessionAbsent, requestAuthChallenge } from '
 import { getActiveTenantScope } from './tenantScope';
 import { fetchReadWithRecovery } from './readRecovery';
 import { handleMobileNativeApiRequest } from './mobileNativeTransport';
+import { withRequestDeadline } from './requestDeadline';
 
 export const TENANT_CONTEXT_QUERY = 'tenantId';
 
@@ -13,13 +14,16 @@ let localSessionRecovery: Promise<Response> | undefined;
 function restoreLocalSession(): Promise<Response> {
   // Only the trusted local pre-handler advertises this recovery. Share one
   // bootstrap across simultaneous expired requests; never use it for managed login.
-  localSessionRecovery ??= fetch('/api/v1/auth/local-default', {
-    method: 'POST',
-    credentials: 'include',
-    cache: 'no-store',
-    headers: { 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
-    body: '{}'
-  }).finally(() => {
+  localSessionRecovery ??= withRequestDeadline(undefined, 15000, (signal) =>
+    fetch('/api/v1/auth/local-default', {
+      signal,
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
+      body: '{}'
+    })
+  ).finally(() => {
     localSessionRecovery = undefined;
   });
   return localSessionRecovery;
@@ -111,10 +115,28 @@ async function parseBody(res: Response): Promise<unknown> {
  * resolves to the parsed JSON body (typed by the caller) on success.
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const res = await apiResponse(path, options);
-  if (!res.ok) throw await apiErrorFromResponse(res);
-
-  return (await parseBody(res)) as T;
+  const read =
+    (options.method ??
+      (options.body !== undefined || options.rawBody !== undefined ? 'POST' : 'GET')) === 'GET';
+  const request = async (signal: RequestOptions['signal']) => {
+    const res = await apiResponse(path, { ...options, signal });
+    if (!res.ok) throw await apiErrorFromResponse(res);
+    return (await parseBody(res)) as T;
+  };
+  // The read budget includes retries, local-session recovery and response parsing.
+  // Commands may run longer; streaming callers use apiResponse and retain their
+  // own lifecycle. A deadline never replays a command with an unknown outcome.
+  try {
+    return read
+      ? await withRequestDeadline(options.signal, 30000, request)
+      : await request(options.signal);
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new ApiError(408, interfaceCopy('读取超时，请重试'), { code: 'request_timeout' });
+    }
+    throw error;
+  }
 }
 
 /** Normalize a non-success response without assuming JSON or consuming a live SSE body. */

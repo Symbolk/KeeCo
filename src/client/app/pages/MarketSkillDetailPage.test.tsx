@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TenantSkillView, TenantSkillRevisionView } from '@keeco/shared/api';
 import MarketSkillDetailPage from './MarketSkillDetailPage';
+import { ApiError } from '@keeco/shared/api';
 
 const sharedMock = vi.hoisted(() => ({
   useSelfSkill: vi.fn(),
@@ -146,20 +147,42 @@ describe('MarketSkillDetailPage', () => {
     cleanup();
   });
 
-  it('renders a skill as a product page with compact actions', () => {
+  it('reports revision failures and retries instead of displaying an empty description', () => {
+    const refetch = vi.fn();
+    sharedMock.useSelfSkillRevision.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: new ApiError(503, 'Revision unavailable'),
+      refetch
+    });
+    renderDetail('/market/skill?id=skill-1');
+    expect(screen.getByText('依赖服务暂不可用')).toBeTruthy();
+    expect(screen.queryByText('暂无说明')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the selected file when returning from management to the document', async () => {
+    renderDetail('/market/skill?id=skill-1&file=references%2Fexpense-review-checklist.md');
+    const file = screen.getByRole('article', { name: 'expense-review-checklist.md 文件内容' });
+    fireEvent.click(screen.getByRole('button', { name: '管理' }));
+    expect(
+      screen.queryByRole('article', { name: 'expense-review-checklist.md 文件内容' })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '技能详情' }));
+    expect(
+      await screen.findByRole('article', { name: 'expense-review-checklist.md 文件内容' })
+    ).toBe(file);
+  });
+
+  it('renders a skill as a product page with compact actions', async () => {
     renderDetail('/market/skill?id=skill-1');
 
     expect(screen.getByRole('heading', { name: '费用报销材料初审' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '费用报销材料初审' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '技能' })).toBeNull();
     expect(screen.getByText('审核报销材料是否齐全。')).toBeTruthy();
     expect(screen.queryByText('2 份')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
-    expect(screen.getByText('2 份')).toBeTruthy();
     expect(screen.getByText('平台版本')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '介绍' }));
-    expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '文件' })).toBeTruthy();
     expect(screen.queryByText('可复用的专业能力')).toBeNull();
     expect(screen.queryByText('这个技能如何帮助你')).toBeNull();
     expect(screen.getByText('报销审核')).toBeTruthy();
@@ -167,9 +190,9 @@ describe('MarketSkillDetailPage', () => {
     expect(screen.getByRole('button', { name: '复制 prompt' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '复制标识' })).toBeNull();
     expect(screen.queryByLabelText('技能快速开始')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '文件' }));
+    fireEvent.click(screen.getByText('文件', { selector: 'summary' }));
     expect(screen.queryByText('资源管理器')).toBeNull();
-    expect(screen.getByRole('article', { name: 'SKILL.md 文件内容' })).toBeTruthy();
+    expect(await screen.findByRole('article', { name: 'SKILL.md 文件内容' })).toBeTruthy();
     expect(screen.getAllByText('SKILL.md').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText('references'));
     expect(screen.getByText('expense-review-checklist.md')).toBeTruthy();
@@ -271,7 +294,6 @@ describe('MarketSkillDetailPage', () => {
     }));
     renderDetail('/market/skill?id=skill-1');
     expect(screen.getByRole('heading', { name: '怎么用在工作中' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
     expect(screen.getByText('原作者')).toBeTruthy();
     expect(screen.getByText('上传原稿。')).toBeTruthy();
     expect(screen.getByRole('link', { name: '查看 SkillHub' }).getAttribute('href')).toBe(
@@ -290,7 +312,7 @@ describe('MarketSkillDetailPage', () => {
     }));
     renderDetail('/market/skill?id=skill-1&file=references%2Fexpense-review-checklist.md');
 
-    expect(screen.getByRole('tab', { name: '文件' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('.skill-file-disclosure')?.hasAttribute('open')).toBe(true);
     expect(screen.getByRole('heading', { name: '核对清单' })).toBeTruthy();
     expect(screen.getByText('发票原件。')).toBeTruthy();
     expect(screen.queryByText('# 核对清单')).toBeNull();
@@ -338,7 +360,7 @@ describe('MarketSkillDetailPage', () => {
     expect(document.querySelector('.market-skill-source-line')).toBeNull();
   });
 
-  it('renders imported SkillHub front matter as metadata instead of product copy', () => {
+  it('renders imported SkillHub front matter as metadata instead of product copy', async () => {
     sharedMock.useSelfSkill.mockReturnValue({
       data: {
         ...skill(),
@@ -372,16 +394,16 @@ describe('MarketSkillDetailPage', () => {
 
     expect(screen.getByRole('heading', { name: 'speech-to-text' })).toBeTruthy();
     expect(screen.getByText(/Turn audio and video into readable text\./)).toBeTruthy();
-    const overview = screen.getByRole('tabpanel', { name: '介绍' });
+    const overview = document.querySelector('.market-skill-overview') as HTMLElement;
     expect(within(overview).queryByRole('heading', { name: /speech.to.text/i })).toBeNull();
     expect(within(overview).queryByText(/Turn audio and video into readable text\./)).toBeNull();
     expect(document.body.textContent).not.toContain('name: "speech-to-text"');
     expect(document.body.textContent).not.toContain('"design-media"');
     expect(document.body.textContent).not.toContain('\\n\\n来源');
 
-    fireEvent.click(screen.getByRole('tab', { name: '文件' }));
+    fireEvent.click(screen.getByText('文件', { selector: 'summary' }));
 
-    const fileContent = screen.getByRole('article', { name: 'SKILL.md 文件内容' });
+    const fileContent = await screen.findByRole('article', { name: 'SKILL.md 文件内容' });
     expect(within(fileContent).getByRole('heading', { name: 'Speech to Text' })).toBeTruthy();
     expect(within(fileContent).getByText('Turn audio and video into readable text.')).toBeTruthy();
     expect(within(fileContent).queryByText('name: "speech-to-text"')).toBeNull();

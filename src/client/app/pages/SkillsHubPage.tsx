@@ -43,6 +43,7 @@ import {
   Pagination,
   QueryState,
   Segmented,
+  Tabs,
   Select,
   Tag,
   Typography,
@@ -64,6 +65,7 @@ import { MarketProductCard, marketProductStatus } from './MarketProductCard';
 import { marketPluginHref, marketSkillHref } from './marketRoutes';
 import ModuleFeedbackRail from './ModuleFeedbackRail';
 import { SkillCommunityContribution } from './SkillCommunityContribution';
+import './SkillsHubPage.css';
 
 const ASSET_KIND_LABELS: Record<string, string> = {
   instruction: '指令',
@@ -100,7 +102,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     setSort: setCatalogSort,
     layout: selectedLayout,
     setLayout: setCatalogLayout
-  } = useCatalogBrowseState(['default', 'recent', 'name'] as const);
+  } = useCatalogBrowseState(['default', 'recent', 'name'] as const, 'grid');
   const tabParam = searchParams.get('tab');
   const tab: SkillsHubTab =
     tabParam === 'discover' || tabParam === 'installed' ? tabParam : 'catalog';
@@ -213,56 +215,92 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   }, [activeTag, catalogSort, search, skillsQuery.data, packageSkillsQuery.data, i18n.language]);
 
   const catalog = (
-    <QueryState
-      layout="fill"
-      isLoading={
-        signedIn && skills.length === 0 && (skillsQuery.isLoading || packageSkillsQuery.isLoading)
-      }
-      error={
-        signedIn && skills.length === 0 ? (skillsQuery.error ?? packageSkillsQuery.error) : null
-      }
-      data={signedIn ? skills : []}
-      isEmpty={(data) => data.length === 0}
-      empty={signedIn ? undefined : <GuestAccessEmpty description={t('auth.skillsAfterLogin')} />}
-      onRetry={() => {
-        void skillsQuery.refetch();
-        void packageSkillsQuery.refetch();
-      }}
-      emptyDescription={
-        search.trim() || activeTag !== 'all'
-          ? interfaceCopy('没有匹配的技能')
-          : interfaceCopy('暂无可用技能')
-      }
-    >
-      {(data) => (
-        <CatalogLayout layout={embedded ? catalogLayout : 'list'} surface="outlined">
-          <div
-            className={embedded ? 'market-plugin-grid' : 'skills-hub-grid'}
-            data-layout={embedded ? catalogLayout : 'list'}
+    <>
+      {signedIn && skills.length > 0 && (skillsQuery.error || packageSkillsQuery.error) ? (
+        <div role="alert" className="skills-hub-load-warning">
+          <span>{interfaceCopy('部分技能加载失败')}</span>
+          <Button
+            type="text"
+            onClick={() => {
+              void skillsQuery.refetch();
+              void packageSkillsQuery.refetch();
+            }}
           >
-            {data.map((entry) =>
-              entry.kind === 'native' ? (
-                <MarketProductCard
-                  key={entry.item.id}
-                  kind="skill"
-                  className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
-                  product={entry.item}
-                  onOpen={() =>
-                    embedded
-                      ? navigate(marketSkillHref(entry.item.id), {
-                          state: marketDetailOrigin(location)
-                        })
-                      : setSelected(entry.item)
-                  }
-                />
-              ) : (
-                <StandardPackageSkillCard
-                  key={`${entry.item.packageId}:${entry.item.componentId}`}
-                  skill={entry.item}
-                  className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
-                  onOpen={() => {
-                    const id = entry.item.skillId;
-                    if (entry.item.availability !== 'published' || !id) {
+            {interfaceCopy('重试')}
+          </Button>
+        </div>
+      ) : null}
+      <QueryState
+        layout="fill"
+        isLoading={
+          signedIn && skills.length === 0 && (skillsQuery.isLoading || packageSkillsQuery.isLoading)
+        }
+        error={
+          signedIn && skills.length === 0 ? (skillsQuery.error ?? packageSkillsQuery.error) : null
+        }
+        data={signedIn ? skills : []}
+        isEmpty={(data) => data.length === 0}
+        empty={signedIn ? undefined : <GuestAccessEmpty description={t('auth.skillsAfterLogin')} />}
+        onRetry={() => {
+          void skillsQuery.refetch();
+          void packageSkillsQuery.refetch();
+        }}
+        emptyDescription={
+          search.trim() || activeTag !== 'all'
+            ? interfaceCopy('没有匹配的技能')
+            : interfaceCopy('暂无可用技能')
+        }
+      >
+        {(data) => (
+          <CatalogLayout
+            layout={embedded ? catalogLayout : 'list'}
+            surface="plain"
+            density="gallery"
+            iconTone="transparent"
+          >
+            <div className="skills-hub-grid" data-layout={embedded ? catalogLayout : 'list'}>
+              {data.map((entry) =>
+                entry.kind === 'native' ? (
+                  <MarketProductCard
+                    key={entry.item.id}
+                    kind="skill"
+                    className="skills-hub-card"
+                    product={entry.item}
+                    onOpen={() =>
+                      embedded
+                        ? navigate(marketSkillHref(entry.item.id), {
+                            state: marketDetailOrigin(location)
+                          })
+                        : setSelected(entry.item)
+                    }
+                  />
+                ) : (
+                  <StandardPackageSkillCard
+                    key={`${entry.item.packageId}:${entry.item.componentId}`}
+                    skill={entry.item}
+                    className="skills-hub-card"
+                    onOpen={() => {
+                      const id = entry.item.skillId;
+                      if (entry.item.availability !== 'published' || !id) {
+                        navigate(
+                          marketPluginHref(
+                            entry.item.packageKey,
+                            'agent-plugins',
+                            entry.item.packageId
+                          ),
+                          { state: marketDetailOrigin(location) }
+                        );
+                        return;
+                      }
+                      if (embedded) {
+                        navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
+                        return;
+                      }
+                      const actual = (skillsQuery.data ?? []).find((skill) => skill.id === id);
+                      if (actual) setSelected(actual);
+                      else navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
+                    }}
+                    onOpenPackage={() =>
                       navigate(
                         marketPluginHref(
                           entry.item.packageKey,
@@ -270,34 +308,16 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
                           entry.item.packageId
                         ),
                         { state: marketDetailOrigin(location) }
-                      );
-                      return;
+                      )
                     }
-                    if (embedded) {
-                      navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
-                      return;
-                    }
-                    const actual = (skillsQuery.data ?? []).find((skill) => skill.id === id);
-                    if (actual) setSelected(actual);
-                    else navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
-                  }}
-                  onOpenPackage={() =>
-                    navigate(
-                      marketPluginHref(
-                        entry.item.packageKey,
-                        'agent-plugins',
-                        entry.item.packageId
-                      ),
-                      { state: marketDetailOrigin(location) }
-                    )
-                  }
-                />
-              )
-            )}
-          </div>
-        </CatalogLayout>
-      )}
-    </QueryState>
+                  />
+                )
+              )}
+            </div>
+          </CatalogLayout>
+        )}
+      </QueryState>
+    </>
   );
 
   const detailDrawer = (
@@ -317,20 +337,23 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   if (embedded) {
     return (
       <>
-        <section className="market-section" aria-label={interfaceCopy('技能目录')}>
-          {signedIn ? <SkillCommunityContribution /> : null}
-          <Segmented
+        <section
+          className="market-section skills-hub-section"
+          aria-label={interfaceCopy('技能目录')}
+        >
+          <Tabs
             aria-label={interfaceCopy('技能范围')}
-            value={tab}
+            activeKey={tab}
             onChange={changeTab}
-            options={[
-              { label: interfaceCopy('技能目录'), value: 'catalog' },
-              { label: interfaceCopy('发现'), value: 'discover' },
-              { label: interfaceCopy('已安装'), value: 'installed' }
+            items={[
+              { label: interfaceCopy('浏览技能'), key: 'catalog' },
+              { label: interfaceCopy('发现'), key: 'discover' },
+              { label: interfaceCopy('已安装'), key: 'installed' }
             ]}
           />
           {tab === 'catalog' ? (
             <CatalogBrowseControls
+              presentation="compact"
               searchLabel={interfaceCopy('搜索技能')}
               searchPlaceholder={interfaceCopy('搜索技能名称或用途')}
               searchValue={search}
@@ -341,6 +364,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
               onFilterChange={setActiveTag}
               searchActions={
                 <CatalogViewControls
+                  compact
                   allowLayoutChange={!settings}
                   label={interfaceCopy('技能目录')}
                   sort={catalogSort}
@@ -640,6 +664,7 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
   useInterfaceLanguage();
   const { t, i18n } = useTranslation();
   const launch = useSkillLaunch();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const sourceKey = params.get('hubSource') ?? undefined;
   const keyword = params.get('hubQuery') ?? '';
@@ -654,7 +679,7 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
         }
         return next;
       },
-      { replace: true }
+      { replace: true, state: location.state }
     );
   const setSourceKey = (value: string) => updateParams({ hubSource: value, hubPage: '1' });
   const setKeyword = (value: string) => updateParams({ hubQuery: value, hubPage: '1' });
@@ -717,12 +742,9 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
             <div className="skills-hub-discover-controls">
               <Select
                 aria-label={interfaceCopy('技能来源')}
-                style={{ minWidth: 220 }}
+                className="skills-hub-source-select"
                 value={effectiveSource}
-                onChange={(value) => {
-                  setSourceKey(value);
-                  setPage(1);
-                }}
+                onChange={setSourceKey}
                 options={sources.map((source) => ({
                   value: source.key,
                   label: source.key === 'community' ? interfaceCopy('灵玑社区') : source.key
@@ -733,11 +755,9 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                 allowClear
 
                 placeholder={interfaceCopy('搜索远程技能')}
+                aria-label={interfaceCopy('搜索远程技能')}
                 defaultValue={keyword}
-                onSearch={(value) => {
-                  setKeyword(value);
-                  setPage(1);
-                }}
+                onSearch={setKeyword}
               />
             </div>
             <QueryState
@@ -1207,6 +1227,8 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
   useInterfaceLanguage();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const launch = useSkillLaunch();
   const installedQuery = useSkillHubInstalled({ enabled: signedIn });
   const queryClient = useQueryClient();
@@ -1259,6 +1281,18 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
         isEmpty={(data) => data.length === 0}
         onRetry={() => void installedQuery.refetch()}
         emptyDescription={interfaceCopy('尚未从技能来源安装任何技能；到「发现」获取。')}
+        emptyActions={
+          <Button
+            type="text"
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              next.set('tab', 'discover');
+              setParams(next, { replace: true, state: location.state });
+            }}
+          >
+            {interfaceCopy('发现技能')}
+          </Button>
+        }
       >
         {(data) => (
           <CatalogLayout layout="list" surface="outlined">
@@ -1302,7 +1336,12 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
                       meta: `${entry.version ? `v${entry.version}` : interfaceCopy('未标版本')} · ${formatFullDateTime(entry.installedAt)}`
                     }}
                     onOpen={
-                      entry.skill ? () => navigate(marketSkillHref(entry.skill!.id)) : undefined
+                      entry.skill
+                        ? () =>
+                            navigate(marketSkillHref(entry.skill!.id), {
+                              state: marketDetailOrigin(location)
+                            })
+                        : undefined
                     }
                     actions={
                       <>

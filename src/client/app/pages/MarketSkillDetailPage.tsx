@@ -1,13 +1,9 @@
-import { localizedAssetTags } from '@keeco/contracts';
-import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SkillProfileEditor } from '@keeco/components/advanced/SkillProfileEditor';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
-import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { CopyOutlined } from '@ant-design/icons';
-import { App, Button, Tabs, Tag } from '@keeco/components/basic';
+import { App, Button } from '@keeco/components/basic';
 import { ArrowUpRight, BookOpen, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ResourceFileBrowser } from '@keeco/components/advanced/resourceDocument/ResourceFileBrowser';
@@ -29,7 +25,7 @@ import { marketProductStatus } from './MarketProductCard';
 import { marketPathForTab } from './marketRoutes';
 import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';
 import './MarketSkillDetailPage.css';
-import { MarketDetailBack } from './MarketDetailBack';
+import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
 import { SkillCommunityContribution } from './SkillCommunityContribution';
 
@@ -42,7 +38,7 @@ export default function MarketSkillDetailPage() {
   const [searchParams] = useSearchParams();
   const id = searchParams.get('id')?.trim() ?? '';
   const selectedPath = searchParams.get('file')?.trim() ?? '';
-  const [tab, setTab] = useState(() => (selectedPath ? 'files' : 'overview'));
+  const [filesOpen, setFilesOpen] = useState(Boolean(selectedPath));
   const skillQuery = useSelfSkill(id || undefined, { enabled: signedIn });
   const skill = signedIn ? skillQuery.data : undefined;
   const revisionId = skill?.latestRevisionId;
@@ -68,7 +64,7 @@ export default function MarketSkillDetailPage() {
     enabled: signedIn && !instructionFile?.inlineBody
   });
   const assetQuery = useSelfSkillAsset(activeFile?.contentDigest, {
-    enabled: signedIn && !activeFile?.inlineBody
+    enabled: signedIn && filesOpen && !activeFile?.inlineBody
   });
   const overviewBody =
     instructionFile?.inlineBody ??
@@ -87,7 +83,7 @@ export default function MarketSkillDetailPage() {
       { pathname: location.pathname, search: next.toString() },
       { replace: true, state: location.state }
     );
-    setTab('files');
+    setFilesOpen(true);
   }
 
   return (
@@ -110,96 +106,130 @@ export default function MarketSkillDetailPage() {
             emptyDescription={interfaceCopy('没有找到该技能')}
           >
             {(item) => (
-              <div className="market-skill-detail">
-                <SkillProfileEditor skill={item} />
-                <SkillCommunityContribution skillId={item.id} />
-                <MarketDetailBack
-                  onBack={() => navigate(marketPathForTab('skills'), { replace: true })}
-                  label={interfaceCopy('返回技能集市')}
-                />
-                <SkillHero skill={item} catalog={catalog} />
-
-                <div className="market-skill-detail-layout">
-                  <section
-                    className="market-skill-product-content is-skill"
-                    aria-label={interfaceCopy('技能产品详情')}
-                  >
-                    <Tabs
-                      className="market-skill-product-tabs"
-                      activeKey={tab}
-                      onChange={setTab}
-                      items={[
+              <PluginDetailLayout
+                key={item.id}
+                resourceKind="skill"
+                name={item.name}
+                publisher={[
+                  catalog?.author,
+                  item.enterpriseProvided ? interfaceCopy('企业提供') : null
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                description={item.description.split(/\n\s*来源:/)[0]}
+                icon={<BookOpen size={32} strokeWidth={1.65} />}
+                onBack={() => navigate(marketPathForTab('skills'), { replace: true })}
+                backLabel={interfaceCopy('返回技能集市')}
+                actions={<SkillAcquire skill={item} />}
+                management={
+                  <div className="skill-management-actions">
+                    <SkillProfileEditor skill={item} />
+                    <SkillCommunityContribution skillId={item.id} />
+                  </div>
+                }
+                facts={[
+                  { label: interfaceCopy('状态'), value: marketProductStatus(item).label },
+                  {
+                    label: interfaceCopy('平台版本'),
+                    value:
+                      item.latestRevisionNumber > 0
+                        ? `v${item.latestRevisionNumber}`
+                        : interfaceCopy('尚未发布')
+                  },
+                  { label: interfaceCopy('更新时间'), value: formatFullDateTime(item.updatedAt) },
+                  ...(catalog?.version
+                    ? [{ label: interfaceCopy('来源版本'), value: `v${catalog.version}` }]
+                    : []),
+                  ...(catalog?.checkedAt
+                    ? [{ label: interfaceCopy('来源核对'), value: catalog.checkedAt }]
+                    : []),
+                  ...(catalog?.sourceUrl
+                    ? [
                         {
-                          key: 'overview',
-                          label: interfaceCopy('介绍'),
-                          children: (
-                            <>
-                              <OverviewPane
-                                productName={item.name}
-                                productDescription={item.description}
-                                loading={
-                                  catalogFile
-                                    ? catalogQuery.isLoading
-                                    : Boolean(instructionFile) &&
-                                      !instructionFile?.inlineBody &&
-                                      overviewQuery.isLoading
-                                }
-                                error={
-                                  catalogFile
-                                    ? catalogQuery.error
-                                    : instructionFile?.inlineBody
-                                      ? null
-                                      : overviewQuery.error
-                                }
-                                body={catalog?.description ?? overviewBody}
-                                onRetry={() => {
-                                  if (catalogFile) void catalogQuery.refetch();
-                                  void overviewQuery.refetch();
-                                }}
-                              />
-                              {catalog ? <SkillUsage catalog={catalog} /> : null}
-                            </>
-                          )
-                        },
-                        {
-                          key: 'files',
-                          label: (
-                            <span className="market-skill-tab-label">
-                              {interfaceCopy('文件')}
-                              <span aria-hidden>{files.length}</span>
-                            </span>
-                          ),
-                          children: (
-                            <SkillFilesPane
-                              files={files}
-                              activeFile={activeFile}
-                              preview={preview}
-                              loading={skillRevisionQuery.isLoading}
-                              previewLoading={!activeFile?.inlineBody && assetQuery.isLoading}
-                              previewError={activeFile?.inlineBody ? null : assetQuery.error}
-                              onOpenFile={openFile}
-                              onRetryPreview={() => {
-                                void assetQuery.refetch();
-                              }}
-                            />
-                          )
-                        },
-                        {
-                          key: 'information',
-                          label: interfaceCopy('信息'),
-                          children: (
-                            <SkillInformation
-                              skill={item}
-                              catalog={catalog}
-                              fileCount={files.length}
-                            />
+                          label: interfaceCopy('来源'),
+                          value: (
+                            <a href={catalog.sourceUrl} target="_blank" rel="noreferrer">
+                              {interfaceCopy('查看 ')}
+                              {catalog.sourceName || interfaceCopy('原始来源')}{' '}
+                              <ArrowUpRight size={14} aria-hidden />
+                            </a>
                           )
                         }
-                      ]}
-                    />
-                  </section>
-                </div>
-              </div>
+                      ]
+                    : [])
+                ]}
+                sections={[
+                  {
+                    key: 'overview',
+                    children: (
+                      <>
+                        <OverviewPane
+                          productName={item.name}
+                          productDescription={item.description}
+                          loading={
+                            skillRevisionQuery.isLoading ||
+                            (catalogFile
+                              ? catalogQuery.isLoading
+                              : Boolean(instructionFile) &&
+                                !instructionFile?.inlineBody &&
+                                overviewQuery.isLoading)
+                          }
+                          error={
+                            skillRevisionQuery.error ??
+                            (catalogFile
+                              ? catalogQuery.error
+                              : instructionFile?.inlineBody
+                                ? null
+                                : overviewQuery.error)
+                          }
+                          body={catalog?.description ?? overviewBody}
+                          onRetry={() => {
+                            void skillRevisionQuery.refetch();
+                            if (catalogFile) void catalogQuery.refetch();
+                            void overviewQuery.refetch();
+                          }}
+                        />
+                        {catalog ? <SkillUsage catalog={catalog} /> : null}
+                      </>
+                    )
+                  },
+                  {
+                    key: 'files',
+                    children: (
+                      <details
+                        className="skill-file-disclosure"
+                        open={filesOpen}
+                        onToggle={(event) => setFilesOpen(event.currentTarget.open)}
+                      >
+                        <summary>{interfaceCopy('文件')}</summary>
+                        {filesOpen && (
+                          <QueryState
+                            isLoading={skillRevisionQuery.isLoading}
+                            error={skillRevisionQuery.error}
+                            data={files}
+                            isEmpty={(value) => value.length === 0}
+                            onRetry={() => void skillRevisionQuery.refetch()}
+                            emptyDescription={interfaceCopy('暂无文件')}
+                          >
+                            {() => (
+                              <SkillFilesPane
+                                files={files}
+                                activeFile={activeFile}
+                                preview={preview}
+                                loading={skillRevisionQuery.isLoading}
+                                previewLoading={!activeFile?.inlineBody && assetQuery.isLoading}
+                                previewError={activeFile?.inlineBody ? null : assetQuery.error}
+                                onOpenFile={openFile}
+                                onRetryPreview={() => void assetQuery.refetch()}
+                              />
+                            )}
+                          </QueryState>
+                        )}
+                      </details>
+                    )
+                  }
+                ]}
+              />
             )}
           </QueryState>
         ) : (
@@ -214,60 +244,6 @@ export default function MarketSkillDetailPage() {
   );
 }
 
-function SkillHero({
-  skill,
-  catalog
-}: {
-  skill: TenantSkillView;
-  catalog: SkillCatalogDetail | null;
-}) {
-  useInterfaceLanguage();
-  const Title = useSettingsLayout() ? 'h2' : 'h1';
-  const status = marketProductStatus(skill);
-  const tags = localizedAssetTags(skill, i18n.language);
-  const categoryLabels = tags.length ? tags.map((tag) => tag.label) : (catalog?.tags ?? []);
-  return (
-    <section className="market-skill-hero is-skill" aria-labelledby="market-skill-product-title">
-      <div className="market-skill-hero-identity">
-        <div className="market-skill-hero-icon is-skill" aria-hidden>
-          <BookOpen size={24} strokeWidth={1.65} />
-        </div>
-      </div>
-      <div className="market-skill-hero-copy">
-        <div className="market-skill-hero-title">
-          <Title id="market-skill-product-title">
-            <EnterpriseResourceMark enterprise={skill.enterpriseProvided === true} />
-            {skill.name}
-          </Title>
-          <Tag
-            className={`market-skill-status market-skill-status-${status.tone}`}
-            variant="filled"
-          >
-            {status.label}
-          </Tag>
-        </div>
-        <AssetIdentifier value={skill.key} />
-        {skill.description.split(/\n\s*来源:/)[0] ? (
-          <p className="market-skill-hero-description">
-            {skill.description.split(/\n\s*来源:/)[0]}
-          </p>
-        ) : null}
-        {categoryLabels.length ? (
-          <ul className="market-skill-scenario-tags" aria-label={interfaceCopy('适用场景')}>
-            {categoryLabels.map((tag) => (
-              <li key={tag}>{tag}</li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-
-      <div className="market-detail-hero-actions">
-        <SkillAcquire skill={skill} />
-      </div>
-    </section>
-  );
-}
-
 function SkillAcquire({ skill }: { skill: TenantSkillView }) {
   useInterfaceLanguage();
   const navigate = useNavigate();
@@ -278,101 +254,36 @@ function SkillAcquire({ skill }: { skill: TenantSkillView }) {
     skill.latestRevisionStatus === 'ready' &&
     Boolean(skill.latestRevisionId);
   return (
-    <div className="market-detail-actions" aria-label={interfaceCopy('技能操作')}>
-      <section className="market-skill-acquire">
-        <Button
-          type="primary"
-          disabled={!canUse}
-          onClick={() => {
-            if (!canUse || !skill.latestRevisionId) return;
-            const selection = {
-              skillId: skill.id,
-              revisionId: skill.latestRevisionId,
-              name: skill.name
-            };
-            if (skill.key?.startsWith('linkee.'))
-              recordDiscovery.mutate({
-                skillId: selection.skillId,
-                revisionId: selection.revisionId
-              });
-            navigate('/session', { state: skillLaunchNavigationState(selection) });
-          }}
-        >
-          {interfaceCopy('在会话中使用')}
-        </Button>
-        <SkillActions skill={skill} />
-        {status.tone !== 'ready' ? (
-          <p role="status">
-            {interfaceCopy('当前技能')}
-            {status.label}
-            {interfaceCopy('，可以先查看说明与文件。')}
-          </p>
-        ) : null}
-      </section>
-    </div>
-  );
-}
-
-function SkillInformation({
-  skill,
-  catalog,
-  fileCount
-}: {
-  skill: TenantSkillView;
-  catalog: SkillCatalogDetail | null;
-  fileCount: number;
-}) {
-  useInterfaceLanguage();
-  const version =
-    skill.latestRevisionNumber > 0 ? `v${skill.latestRevisionNumber}` : interfaceCopy('尚未发布');
-  return (
-    <section className="market-detail-information">
-      <dl className="market-detail-facts" aria-label={interfaceCopy('产品信息')}>
-        {catalog?.author ? (
-          <div>
-            <dt>{interfaceCopy('作者')}</dt>
-            <dd>{catalog.author}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt>{interfaceCopy('平台版本')}</dt>
-          <dd>{version}</dd>
-        </div>
-        {catalog?.version ? (
-          <div>
-            <dt>{interfaceCopy('来源版本')}</dt>
-            <dd>v{catalog.version}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt>{interfaceCopy('技能文件')}</dt>
-          <dd>
-            {fileCount} {interfaceCopy(' 份')}
-          </dd>
-        </div>
-        <div>
-          <dt>{interfaceCopy('更新时间')}</dt>
-          <dd>{formatFullDateTime(skill.updatedAt)}</dd>
-        </div>
-        {catalog?.checkedAt ? (
-          <div>
-            <dt>{interfaceCopy('来源核对')}</dt>
-            <dd>{catalog.checkedAt}</dd>
-          </div>
-        ) : null}
-      </dl>
-      {catalog?.sourceUrl ? (
-        <a
-          className="market-skill-source-link"
-          href={catalog.sourceUrl}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {interfaceCopy('查看 ')}
-          {catalog.sourceName || interfaceCopy('原始来源')} <ArrowUpRight size={14} aria-hidden />
-        </a>
+    <>
+      <Button
+        type="primary"
+        disabled={!canUse}
+        onClick={() => {
+          if (!canUse || !skill.latestRevisionId) return;
+          const selection = {
+            skillId: skill.id,
+            revisionId: skill.latestRevisionId,
+            name: skill.name
+          };
+          if (skill.key?.startsWith('linkee.'))
+            recordDiscovery.mutate({
+              skillId: selection.skillId,
+              revisionId: selection.revisionId
+            });
+          navigate('/session', { state: skillLaunchNavigationState(selection) });
+        }}
+      >
+        {interfaceCopy('在会话中使用')}
+      </Button>
+      <SkillActions skill={skill} />
+      {status.tone !== 'ready' ? (
+        <p role="status">
+          {interfaceCopy('当前技能')}
+          {status.label}
+          {interfaceCopy('，可以先查看说明与文件。')}
+        </p>
       ) : null}
-    </section>
+    </>
   );
 }
 
@@ -443,17 +354,15 @@ function SkillActions({ skill }: { skill: TenantSkillView }) {
   }
 
   return (
-    <div className="market-skill-hero-actions">
-      <Button
-        type="text"
-        size="small"
-        aria-label={interfaceCopy('复制 prompt')}
-        icon={<Zap size={14} aria-hidden />}
-        onClick={() => void copyText(prompt, interfaceCopy('调用指令已复制'))}
-      >
-        {interfaceCopy('复制调用指令')}
-      </Button>
-    </div>
+    <Button
+      type="text"
+      size="small"
+      aria-label={interfaceCopy('复制 prompt')}
+      icon={<Zap size={14} aria-hidden />}
+      onClick={() => void copyText(prompt, interfaceCopy('调用指令已复制'))}
+    >
+      {interfaceCopy('复制调用指令')}
+    </Button>
   );
 }
 
@@ -698,4 +607,3 @@ function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`;
   return `${(size / 1024).toFixed(1)} KB`;
 }
-import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';

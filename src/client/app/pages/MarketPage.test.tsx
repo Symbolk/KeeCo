@@ -357,7 +357,7 @@ describe('MarketPage', () => {
     const { container } = renderPage('/market/skills');
 
     expect(screen.getByRole('button', { name: '技能' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '浏览技能' })).toBeTruthy();
     expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(container.querySelector('.core-module-catalog')).toBeNull();
     expect(container.querySelector('.panel')).toBeNull();
@@ -370,9 +370,9 @@ describe('MarketPage', () => {
     expect(screen.queryByRole('navigation', { name: '应用商店分类' })).toBeNull();
     expect(container.querySelector('.resource-sidebar')).toBeNull();
     expect(container.querySelector('.resource-explorer.without-sidebar')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '浏览技能' })).toBeTruthy();
     expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '创建' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '导入开源技能' })).toBeTruthy();
   });
 
   it('renders the plugin library at its own market path', () => {
@@ -426,7 +426,7 @@ describe('MarketPage', () => {
     renderPage('/market/plugins');
 
     fireEvent.click(screen.getByRole('button', { name: '技能' }));
-    expect(await screen.findByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: '浏览技能' })).toBeTruthy();
     expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(screen.queryByText('我的')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe('/market/skills');
@@ -494,8 +494,8 @@ describe('MarketPage', () => {
     expect(screen.getByText('登录后查看并组合当前租户开放的插件')).toBeTruthy();
   });
 
-  it('keeps the original market create actions', async () => {
-    renderPage('/market/skills');
+  it('keeps the original market create actions in other catalogs', async () => {
+    renderPage('/market/agents');
 
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
 
@@ -549,29 +549,26 @@ describe('MarketPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/market/agent?id=authoring-agent-1');
   });
 
-  it('imports open skills from the unified create menu, not the skills catalog', async () => {
+  it('imports skills directly from the catalog toolbar', async () => {
     renderPage('/market/skills');
-
-    expect(screen.queryByRole('button', { name: '导入开源技能' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: '创建' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '导入开源技能' }));
-
+    fireEvent.click(screen.getByRole('button', { name: '导入开源技能' }));
     expect(await screen.findByLabelText('导入开源技能抽屉')).toBeTruthy();
   });
 
-  it('does not show skill import to members without permission', () => {
+  it('does not allow skill import without permission', () => {
     authMock.roles = ['member'];
     renderPage('/market/skills');
-    fireEvent.click(screen.getByRole('button', { name: '创建' }));
-    expect(screen.queryByRole('menuitem', { name: '导入开源技能' })).toBeNull();
-    expect(screen.getByRole('menuitem', { name: '新建模型' })).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: '导入开源技能' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '导入开源技能' }));
+    expect(screen.queryByLabelText('导入开源技能抽屉')).toBeNull();
   });
 
   it('keeps model creation available when no skill import permission exists', () => {
     authMock.permissions = [];
     authMock.roles = ['member'];
-    renderPage('/market/skills');
+    renderPage('/market/models');
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
     expect(screen.queryByRole('menuitem', { name: '导入开源技能' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: '新建模型' })).toBeTruthy();
@@ -657,7 +654,7 @@ describe('MarketPage', () => {
 
     fireEvent.click(within(filter).getByRole('option', { name: '写作' }));
 
-    expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(1);
+    expect(container.querySelectorAll('.skills-hub-card')).toHaveLength(1);
     expect(screen.getByText('周报摘要技能')).toBeTruthy();
     expect(screen.queryByText('多语翻译技能')).toBeNull();
 

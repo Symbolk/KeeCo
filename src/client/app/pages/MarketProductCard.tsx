@@ -2,7 +2,6 @@ import { localizedAssetTags } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { BookOpen, Plug, type LucideIcon } from 'lucide-react';
-import { formatFullDateTime } from '@keeco/shared/domain';
 import type { TenantSkillView } from '@keeco/shared/api';
 import { CatalogItem } from '@keeco/components/advanced';
 
@@ -56,10 +55,6 @@ export function MarketProductCard({
     if (market === 'url') return interfaceCopy('开源·URL');
     return market ? interfaceCopy('开源·{{v0}}', { v0: market }) : interfaceCopy('开源');
   })();
-  const versionLabel =
-    product.latestRevisionNumber > 0
-      ? `v${product.latestRevisionNumber} · ${formatFullDateTime(product.updatedAt)}`
-      : interfaceCopy('尚未发布版本');
 
   return (
     <CatalogItem
@@ -67,15 +62,12 @@ export function MarketProductCard({
       selected={selected}
       item={{
         title: product.name,
-        identifier: product.key,
         enterpriseProvided: product.enterpriseProvided,
         description: product.description,
         icon: <Icon size={22} strokeWidth={1.75} />,
-        source:
-          openSkillSource ?? (kind === 'skill' ? interfaceCopy('技能') : interfaceCopy('插件')),
+        source: openSkillSource ?? '',
         tags: localizedAssetTags(product, i18n.language).map((tag) => tag.label),
-        status: status.label,
-        meta: versionLabel
+        status: status.label
       }}
       onOpen={onOpen}
     />

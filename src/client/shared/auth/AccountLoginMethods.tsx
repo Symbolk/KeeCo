@@ -19,7 +19,7 @@ export function useAccountLoginMethods() {
   return useQuery({
     queryKey: ['account-login-methods', user?.accountId ?? user?.id],
     queryFn: () => apiGet<LoginMethods>('/api/v1/account/login-methods', { tolerate401: true }),
-    enabled: Boolean(user),
+    enabled: Boolean(user) && !user?.unavailableFeatures?.includes('accountLoginMethods'),
     retry: false
   });
 }
@@ -32,6 +32,7 @@ export function AccountLoginMethods() {
   const [operation, setOperation] = useState<'setup' | string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  if (user?.unavailableFeatures?.includes('accountLoginMethods')) return null;
   if (methods.isError)
     return (
       <section aria-label={interfaceCopy('登录方式')}>

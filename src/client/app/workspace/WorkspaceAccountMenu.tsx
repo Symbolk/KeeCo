@@ -48,6 +48,10 @@ export function WorkspaceAccountMenu() {
           className="workspace-account-menu"
           role="menu"
           aria-label={interfaceCopy('账户菜单')}
+          onClick={(event) => {
+            if (event.target instanceof Element && event.target.closest('a[role="menuitem"]'))
+              setOpen(false);
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault();

@@ -5,8 +5,9 @@ import { copyTextToClipboard } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import AccountQuotaSummary from '../components/AccountQuotaSummary';
 import ProfileDevicesSection from './ProfileDevicesSection';
-import ProfileConnectionsSection from './ProfileConnectionsSection';
-import { ProfileUnifiedConnection, useAccountConnection } from './ProfileUnifiedConnection';
+import ProfileDeviceConnections from './ProfileDeviceConnections';
+import ConnectionCardPage from './ConnectionCardPage';
+import { useAccountConnection } from './ProfileUnifiedConnection';
 import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import {
@@ -14,7 +15,6 @@ import {
   ChevronRight,
   Copy,
   Download,
-  Home,
   KeyRound,
   LineChart,
   Mail,
@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { Suspense, lazy, useCallback, useMemo, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import {
   usageApi,
   type UsageBillingPeriod,
@@ -80,6 +80,7 @@ type ProfileSection =
   | 'billing'
   | 'model-access'
   | 'api-keys'
+  | 'insights'
   | 'devices'
   | 'connections'
   | 'downloads';
@@ -115,9 +116,9 @@ const sideNavItems: NavItem[] = [
   {
     key: 'overview',
     get label() {
-      return interfaceCopy('概览');
+      return interfaceCopy('我的 KeeCo');
     },
-    icon: Home,
+    icon: WalletCards,
     to: '/profile'
   },
   {
@@ -148,7 +149,7 @@ const sideNavItems: NavItem[] = [
   {
     key: 'devices',
     get label() {
-      return interfaceCopy('登录设备');
+      return interfaceCopy('设备');
     },
     icon: ShieldCheck,
     to: '/profile/devices'
@@ -186,6 +187,7 @@ const sideNavGroups: NavGroup[] = [
 ];
 
 function resolveProfileSection(pathname: string): ProfileSection {
+  if (pathname === '/profile/insights') return 'insights';
   // Existing account and device flows can still open connection details without a menu entry.
   if (pathname === '/profile/connections') return 'connections';
   const routeItem = sideNavItems.find(
@@ -206,12 +208,14 @@ const PROFILE_USAGE_INSIGHT_SECTIONS =
   'totals,trend_basic,by_agent,by_instance,by_model,by_api_key';
 
 export default function ProfilePage() {
-  const settings = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const section = resolveProfileSection(useLocation().pathname);
   const signedIn = useSignedIn();
   const connection = useAccountConnection();
+  if (section === 'overview')
+    return <ProfilePageLayout currentSection={section} sectionContent={<ConnectionCardPage />} />;
+  if (section === 'connections') return <Navigate to="/market/plugins" replace />;
   if (section === 'downloads')
     return <ProfilePageLayout currentSection={section} sectionContent={<DesktopDownloadsPage />} />;
   if (signedIn && !connection.data)
@@ -236,23 +240,8 @@ export default function ProfilePage() {
       />
     );
   if (signedIn && connection.data?.mode === 'local') {
-    if (section === 'token' || section === 'billing') return <Navigate to="/profile" replace />;
-    if (section === 'overview')
-      return (
-        <ProfilePageLayout
-          currentSection="overview"
-          sectionContent={
-            <div className="profile-local-account">
-              {!settings && (
-                <header className="profile-local-account-title">
-                  <h1>{interfaceCopy('账号与企业资源')}</h1>
-                </header>
-              )}
-              <ProfileUnifiedConnection compact />
-            </div>
-          }
-        />
-      );
+    if (section === 'token' || section === 'billing' || section === 'insights')
+      return <Navigate to="/profile" replace />;
     if (section === 'model-access')
       return (
         <ProfilePageLayout
@@ -289,10 +278,11 @@ export default function ProfilePage() {
   // These pages own their queries. Unrelated billing/profile endpoints must
   // not prevent local connections and device management from rendering.
   const independent =
-    section === 'connections' ? (
-      <ProfileConnectionsSection />
-    ) : section === 'devices' ? (
-      <ProfileDevicesSection />
+    section === 'devices' ? (
+      <>
+        <ProfileDeviceConnections />
+        <ProfileDevicesSection />
+      </>
     ) : null;
   if (signedIn && independent)
     return <ProfilePageLayout currentSection={section} sectionContent={independent} />;
@@ -308,7 +298,7 @@ function ProfileAccountPage() {
   const signedIn = useSignedIn();
   const usageMonth = currentMonth();
   const currentSection = resolveProfileSection(location.pathname);
-  const isOverviewSection = currentSection === 'overview';
+  const isOverviewSection = currentSection === 'insights';
   const needsDetailUsage = currentSection === 'token' || currentSection === 'billing';
   const profile = useSelfProfile({ enabled: signedIn });
   const memberships = useAccountWorkContexts(profile.data?.id, signedIn);
@@ -680,10 +670,15 @@ function ProfileAccountPage() {
               title={interfaceCopy('Token 用量')}
               meta="本结算周期"
               action={
-                <Link className="profile-link" to="/profile/billing">
-                  {interfaceCopy('费用账单 ')}
-                  <ChevronRight size={14} aria-hidden />
-                </Link>
+                <>
+                  <Link className="profile-link" to="/profile/insights">
+                    {interfaceCopy('用量洞察')}
+                  </Link>
+                  <Link className="profile-link" to="/profile/billing">
+                    {interfaceCopy('费用账单 ')}
+                    <ChevronRight size={14} aria-hidden />
+                  </Link>
+                </>
               }
             />
 
@@ -886,9 +881,14 @@ function ProfileAccountPage() {
           </section>
         );
       case 'devices':
-        return <ProfileDevicesSection />;
+        return (
+          <>
+            <ProfileDeviceConnections />
+            <ProfileDevicesSection />
+          </>
+        );
       case 'connections':
-        return <ProfileConnectionsSection />;
+        return <Navigate to="/market/plugins" replace />;
       case 'api-keys':
         return <ProfileAPIKeysSection />;
       default:
@@ -1037,17 +1037,19 @@ function ProfilePageLayout({
                       .filter((item) => !local || !['token', 'billing'].includes(item.key))
                       .filter((item) => !item.webOnly || !readHostBridge())
                       .map((item) => (
-                        <NavLink
-                          className={({ isActive }) =>
-                            `profile-side-nav-item${isActive ? ' profile-side-nav-item-active' : ''}`
+                        <Link
+                          className={`profile-side-nav-item${item.key === (currentSection === 'insights' ? 'token' : currentSection) ? ' profile-side-nav-item-active' : ''}`}
+                          aria-current={
+                            item.key === (currentSection === 'insights' ? 'token' : currentSection)
+                              ? 'page'
+                              : undefined
                           }
-                          end={item.to === '/profile'}
                           key={item.key}
                           to={item.to}
                         >
                           <item.icon size={17} aria-hidden />
                           <span>{item.label}</span>
-                        </NavLink>
+                        </Link>
                       ))}
                   </div>
                 </section>
@@ -1057,10 +1059,7 @@ function ProfilePageLayout({
           </aside>
         )}
 
-        <section className="profile-main-column">
-          {currentSection === 'connections' && <h1>{interfaceCopy('连接器')}</h1>}
-          {sectionContent}
-        </section>
+        <section className="profile-main-column">{sectionContent}</section>
       </main>
     </ProPageContainer>
   );

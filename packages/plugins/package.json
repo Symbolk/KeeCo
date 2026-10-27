@@ -63,11 +63,6 @@
       "browser": "./src/builtin/memory/client/index.tsx",
       "import": "./src/builtin/memory/client/index.tsx"
     },
-    "./builtin/automation/client": {
-      "types": "./src/builtin/automation/client/index.tsx",
-      "browser": "./src/builtin/automation/client/index.tsx",
-      "import": "./src/builtin/automation/client/index.tsx"
-    },
     "./builtin/model-routing/client": {
       "types": "./src/builtin/model-routing/client/index.tsx",
       "browser": "./src/builtin/model-routing/client/index.tsx",
@@ -88,11 +83,40 @@
     "./composition/ui-state": {
       "types": "./dist/composition/ui-state.d.ts",
       "import": "./dist/composition/ui-state.js"
+    },
+    "./builtin/connections/feishu/client": {
+      "types": "./src/builtin/connections/feishu/client/index.tsx",
+      "browser": "./src/builtin/connections/feishu/client/index.tsx",
+      "import": "./src/builtin/connections/feishu/client/index.tsx"
+    },
+    "./builtin/connections/feishu/authorization-url": {
+      "types": "./src/builtin/connections/feishu/authorization-url.ts",
+      "browser": "./src/builtin/connections/feishu/authorization-url.ts",
+      "import": "./src/builtin/connections/feishu/authorization-url.ts"
+    },
+    "./builtin/connections/tencent-meeting/client": {
+      "types": "./src/builtin/connections/tencent-meeting/client/index.tsx",
+      "browser": "./src/builtin/connections/tencent-meeting/client/index.tsx",
+      "import": "./src/builtin/connections/tencent-meeting/client/index.tsx"
+    },
+    "./builtin/connections/tencent-meeting/caldav-client": {
+      "types": "./src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
+      "browser": "./src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
+      "import": "./src/builtin/connections/tencent-meeting/client/caldav-connection.tsx"
+    },
+    "./builtin/connections/authorization-window": {
+      "types": "./src/builtin/connections/client/authorization-window.ts",
+      "browser": "./src/builtin/connections/client/authorization-window.ts",
+      "import": "./src/builtin/connections/client/authorization-window.ts"
     }
   },
   "files": [
     "dist",
     "documentation",
+    "src/builtin/connections/feishu/client",
+    "src/builtin/connections/feishu/authorization-url.ts",
+    "src/builtin/connections/tencent-meeting/client",
+    "src/builtin/connections/client/authorization-window.ts",
     "src/builtin/meeting/client",
     "src/builtin/meeting-agenda/client",
     "src/builtin/whiteboard/client",
@@ -105,7 +129,6 @@
     "src/builtin/coding/configuration.md",
     "src/builtin/meeting-agenda/occurrences.ts",
     "src/builtin/memory/client",
-    "src/builtin/automation/client",
     "src/builtin/model-routing/client"
   ],
   "dependencies": {
@@ -160,7 +183,10 @@
     "ical.js": "2.2.1",
     "node-pty": "1.1.0",
     "perfect-freehand": "1.2.3",
+    "parse5": "7.3.0",
+    "postcss": "8.5.28",
     "pg": "8.23.0",
+    "typescript": "5.9.3",
     "ws": "8.21.3",
     "zod": "4.6.5"
   }

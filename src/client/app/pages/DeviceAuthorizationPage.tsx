@@ -1,10 +1,11 @@
 import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Laptop, ShieldCheck } from 'lucide-react';
 import { Alert, Button } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { ApiError } from '@keeco/shared/api/errors';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { logoMarkUrl } from '@keeco/shared/branding';
 import { DeviceAuthorizationCode } from './DeviceAuthorizationCode';
@@ -16,7 +17,35 @@ function DeviceAuthorizationPage() {
   void interfaceLanguage;
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
-  const [code, setCode] = useState('');
+  const [incoming] = useState(() => new URLSearchParams(window.location.hash.slice(1)));
+  const [code, setCode] = useState(() => {
+    const value = (incoming.get('code') ?? '').replace(/[\s-]/g, '').toUpperCase();
+    return /^[A-Z0-9]{16}$/.test(value) ? value : '';
+  });
+  const [enterpriseCode] = useState(() => {
+    const value = incoming.get('enterprise') ?? '';
+    return /^[A-Za-z0-9-]{1,128}$/.test(value) ? value : '';
+  });
+  const [membership, setMembership] = useState<'invited' | 'existing' | null>(null);
+  const organization = useQuery({
+    queryKey: ['enterprise-invitation', enterpriseCode],
+    enabled: !!enterpriseCode && status === 'authenticated',
+    retry: false,
+    gcTime: 0,
+    queryFn: () =>
+      apiRequest<{ organizationName: string }>('/api/public/v1/enterprise-codes/resolve', {
+        query: { code: enterpriseCode }
+      })
+  });
+  useEffect(() => {
+    // Remove bearer invitation text from the address bar; it stays in this flow only.
+    if (window.location.hash)
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search
+      );
+  }, []);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [approved, setApproved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,16 +91,70 @@ function DeviceAuthorizationPage() {
               ? interfaceCopy('授权已完成')
               : preview
                 ? interfaceCopy('确认设备授权')
-                : interfaceCopy('设备授权')}
+                : interfaceCopy(enterpriseCode && !membership ? '加入企业' : '设备授权')}
           </h1>
         </div>
         {error && <Alert type="error" title={error} />}
+        {membership && (
+          <p role="status">
+            {interfaceCopy(
+              membership === 'invited' ? '加入申请已提交，等待企业审核。' : '你已是该企业成员。'
+            )}
+          </p>
+        )}
         {status !== 'authenticated' ? (
           <div className="device-authorization-action">
             <Button type="primary" onClick={() => requestLogin('manual')}>
               {interfaceCopy('登录 KeeCo 继续')}
             </Button>
           </div>
+        ) : enterpriseCode && !membership ? (
+          <div className="connection-scan-form">
+            {organization.isPending ? (
+              <p role="status">{interfaceCopy('正在核验企业邀请…')}</p>
+            ) : organization.isError ? (
+              <>
+                <Alert type="error" title={interfaceCopy('企业邀请无效、已过期或暂不可用')} />
+                <Button type="text" onClick={() => void organization.refetch()}>
+                  {interfaceCopy('重试')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <p>{organization.data.organizationName}</p>
+                <p>{window.location.origin}</p>
+                <p>{interfaceCopy('使用当前登录账号加入，个人资料和会话不会自动转入企业。')}</p>
+                <Button
+                  type="text"
+                  loading={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError('');
+                    try {
+                      await apiRequest('/api/v1/enterprise-codes/redeem', {
+                        method: 'POST',
+                        body: { code: enterpriseCode }
+                      });
+                      setMembership('invited');
+                    } catch (cause) {
+                      if (cause instanceof ApiError && apiProblemCode(cause) === 'already_member')
+                        setMembership('existing');
+                      else
+                        setError(cause instanceof Error ? cause.message : '加入未完成，请重试。');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {interfaceCopy('确认加入企业')}
+                </Button>
+              </>
+            )}
+          </div>
+        ) : membership && !code ? (
+          <Button type="text" href="/profile/devices">
+            {interfaceCopy('查看企业与设备连接')}
+          </Button>
         ) : approved ? (
           <div className="device-authorization-success">
             <dl className="device-authorization-facts">
@@ -85,7 +168,7 @@ function DeviceAuthorizationPage() {
               </div>
             </dl>
             <div className="device-authorization-completion">
-              <Button type="primary" href="/profile/connections">
+              <Button type="primary" href="/profile/devices">
                 {interfaceCopy('查看设备连接')}
                 <ArrowUpRight size={16} aria-hidden="true" />
               </Button>

@@ -45,6 +45,13 @@ export interface BundledPluginDocument {
 }
 
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  ['connector-feishu', '飞书日历', '读取已授权的飞书日历与日程。', ['日历']],
+  [
+    'connector-tencent-meeting',
+    '腾讯会议',
+    '读取已授权的会议日程，支持网页授权或日历同步账号。',
+    ['会议', '日历']
+  ],
   [
     'meeting',
     '会议',
@@ -92,8 +99,8 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ],
   [
     'automation-creator',
-    '自动任务创建',
-    '在会话中准备自动任务草稿，确认后发布。',
+    '自动化任务 · 会话服务',
+    '在会话中创建和管理任务，写操作经确认后保存。',
     ['自动化', '创建']
   ],
   ['sandbox', '代码执行环境', '为获准的调试和执行提供隔离文件与命令环境。', ['执行', '代码']],
@@ -180,13 +187,13 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ],
   [
     'connector-github',
-    'GitHub 连接',
+    'GitHub',
     '连接 GitHub 账号，按授权范围读取仓库、分支并执行已开放的仓库操作。',
     ['连接', '代码']
   ],
   [
     'connector-gitee',
-    'Gitee 连接',
+    'Gitee',
     '连接 Gitee 账号，按授权范围读取仓库、分支并执行已开放的仓库操作。',
     ['连接', '代码']
   ],
@@ -228,7 +235,8 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['agent-driver', '智能体驱动', '提供受信的模型调用与执行驱动。', ['智能体', '执行']],
   ['agent-loop', '智能体执行', '推进智能体任务，记录调用结果并处理失败恢复。', ['智能体', '执行']],
   ['memory', '记忆', '保存会话记忆，供智能体按授权范围检索。', ['记忆', '会话']],
-  ['automation', '自动任务', '安排定时任务并从持久账本恢复执行。', ['自动化', '定时']],
+  ['automation', '自动化任务', '创建、管理和执行自动化任务，查看运行结果。', ['自动化', '定时']],
+  ['automation-skills', '自动化任务 · 技能', '提供任务创建、管理、审批与结果查询的配套技能。', ['自动化', '任务']],
   ['tags', '标签服务', '维护能力目录与模型使用的标签。', ['目录', '标签']],
   ['websearch', '联网检索', '按资源授权与策略调用已配置的检索和网页读取服务。', ['检索', '工具']],
   ['conversion', '技能提炼', '把任务执行经验整理为待审核的技能候选。', ['任务', '技能']],

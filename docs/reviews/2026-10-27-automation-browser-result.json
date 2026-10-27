@@ -1,0 +1,41 @@
+{
+  "passed": true,
+  "cleaned": true,
+  "isolated": true,
+  "realModel": false,
+  "checks": [
+    "manual_create_persists_backend_identity_and_approval_mode",
+    "lost_response_retries_same_receipt_without_duplicate_and_preserves_form",
+    "conversation_discovery_create_reject_approve_get_update_pause_resume_runs_and_manual_edit",
+    "conversation_delete_preserves_other_tasks_and_mobile_keyboard_layout",
+    "timer_dispatch_persists_run_and_opens_shared_session_result",
+    "manual_pause_resume_delete_and_retained_history"
+  ],
+  "approvals": [
+    {
+      "operation": "automation.create",
+      "decision": "rejected"
+    },
+    {
+      "operation": "automation.create",
+      "decision": "approved"
+    },
+    {
+      "operation": "automation.update",
+      "decision": "approved"
+    },
+    {
+      "operation": "automation.pause",
+      "decision": "approved"
+    },
+    {
+      "operation": "automation.resume",
+      "decision": "approved"
+    },
+    {
+      "operation": "automation.delete",
+      "decision": "approved"
+    }
+  ],
+  "pageErrors": []
+}

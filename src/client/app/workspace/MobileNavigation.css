@@ -20,6 +20,9 @@
   .workspace-mobile-sidebar[aria-hidden='true'] {
     visibility: hidden;
   }
+  .sess-root[data-history-open='true'] > .sess-main .mobile-navigation-trigger {
+    visibility: hidden;
+  }
   .sess-root > .sess-main {
     z-index: 1;
     width: 100%;
@@ -163,6 +166,25 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 8px 18px 12px;
+  }
+  .mobile-home-search {
+    flex-shrink: 0;
+    padding: 0 18px 8px;
+  }
+  .mobile-home-search button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    border: 0;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--sess-text) 5%, var(--sess-surface));
+    color: var(--sess-muted, var(--app-muted));
+    font: inherit;
+    font-size: 16px;
+    cursor: pointer;
   }
   .mobile-home-list .sess-history-content,
   .mobile-home-list .sess-history-scroll {
@@ -324,9 +346,6 @@
 }
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .unified-workspace.sess-root {
-    height: var(--mobile-viewport-height, 100%);
-  }
   .mobile-home-list .sess-project-nav:first-child {
     margin-top: 0;
   }

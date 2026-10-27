@@ -1,1 +1,1 @@
-export * from '../../../../packages/plugins/src/builtin/automation/client/AutomationEditorModal';
+export * from '../../../../packages/automation/src/client/AutomationEditorModal';

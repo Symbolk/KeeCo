@@ -1,1 +1,1 @@
-export * from '../../../../packages/plugins/src/builtin/automation/client/automationTaskModel';
+export * from '../../../../packages/automation/src/client/automationTaskModel';

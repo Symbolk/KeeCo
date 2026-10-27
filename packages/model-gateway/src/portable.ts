@@ -36,6 +36,7 @@ export type {
 } from './catalog/service.js';
 export {
   TenantScopeModelAccessPolicy,
+  PersonalLocalModelAccessPolicy,
   resolveAuthorizedModel,
   resolveAuthorizedModelById,
   modelCandidates

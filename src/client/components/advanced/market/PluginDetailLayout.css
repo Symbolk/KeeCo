@@ -1,0 +1,196 @@
+.plugin-detail-document {
+  width: min(100%, 800px);
+  margin-inline: auto;
+  padding-block: 24px 48px;
+  color: var(--app-text, #334155);
+}
+.plugin-detail-header {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 40px;
+}
+.plugin-detail-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  color: var(--app-primary, #3264d6);
+}
+.plugin-detail-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.plugin-detail-identity h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  color: var(--app-heading, #182d30);
+}
+.plugin-detail-identity h1:focus {
+  outline: none;
+}
+.plugin-detail-identity > span {
+  font-size: 14px;
+  color: var(--app-muted, #64748b);
+}
+.plugin-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plugin-detail-actions {
+  justify-content: end;
+}
+.plugin-detail-actions > div {
+  max-width: 260px;
+}
+.plugin-detail-actions p {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.plugin-detail-description {
+  margin: 0 0 32px;
+  font-size: 14px;
+  line-height: 1.8;
+  max-width: 740px;
+}
+.plugin-detail-section {
+  margin-top: 32px;
+}
+.plugin-detail-section:empty {
+  display: none;
+}
+.plugin-detail-section > h2 {
+  margin: 0 0 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--app-heading, #182d30);
+}
+.plugin-detail-facts {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  font-size: 14px;
+}
+.plugin-detail-facts > div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 24px;
+  line-height: 1.6;
+}
+.plugin-detail-facts dt {
+  color: var(--app-muted, #64748b);
+}
+.plugin-detail-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.plugin-detail-reading[hidden],
+.plugin-detail-management[hidden] {
+  display: none;
+}
+.plugin-detail-management {
+  padding-top: 8px;
+}
+@media (max-width: 600px) {
+  .plugin-detail-document {
+    padding-block: 8px 32px;
+  }
+  .plugin-detail-header {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .plugin-detail-icon {
+    width: 48px;
+    height: 48px;
+  }
+  .plugin-detail-identity h1 {
+    font-size: 23px;
+  }
+  .plugin-detail-actions {
+    grid-column: 1 / -1;
+    justify-content: start;
+  }
+  .plugin-detail-facts > div {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+.plugin-detail-icon .plugin-identity-icon svg {
+  width: 30px;
+  height: 30px;
+}
+
+@media (max-width: 600px) {
+  .plugin-detail-header {
+    margin-bottom: 24px;
+    row-gap: 18px;
+  }
+  .plugin-detail-actions {
+    width: 100%;
+    gap: 8px;
+  }
+  .plugin-detail-actions > button {
+    min-height: 44px;
+    flex: 1;
+  }
+  .plugin-detail-document {
+    padding-top: 8px;
+    padding-inline: 18px;
+    box-sizing: border-box;
+  }
+  .plugin-detail-section {
+    margin-top: 28px;
+  }
+  .plugin-detail-facts {
+    gap: 18px;
+    font-size: 13px;
+  }
+  .plugin-detail-description {
+    font-size: 14px;
+    line-height: 1.8;
+  }
+}
+
+.plugin-detail-section[data-kind='capabilities'] > p {
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.8;
+  margin-top: 24px;
+}
+.plugin-detail-metadata {
+  border-top: 1px solid var(--app-border-soft);
+  margin-top: 40px;
+  padding-top: 24px;
+}
+.plugin-detail-metadata .plugin-detail-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 36px;
+  font-size: 13px;
+}
+.plugin-detail-metadata .plugin-detail-facts > div {
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 16px;
+}
+@media (max-width: 600px) {
+  .plugin-detail-metadata .plugin-detail-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plugin-detail-metadata {
+    margin-top: 32px;
+  }
+  .market-detail-navigation.is-inline {
+    margin-bottom: 20px;
+  }
+}

@@ -60,6 +60,7 @@ export interface ResourceDocumentProps {
   components?: Components;
   children?: ReactNode;
   className?: string;
+  showContents?: boolean;
 }
 
 export const ResourceDocument = memo(function ResourceDocument({
@@ -67,7 +68,8 @@ export const ResourceDocument = memo(function ResourceDocument({
   documentTitle,
   components,
   children,
-  className = ''
+  className = '',
+  showContents = true
 }: ResourceDocumentProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -183,8 +185,8 @@ export const ResourceDocument = memo(function ResourceDocument({
         }
       }}
     >
-      <div className={`resource-document-layout${toc.length >= 2 ? ' has-toc' : ''}`}>
-        {toc.length >= 2 && (
+      <div className={`resource-document-layout${showContents && toc.length >= 2 ? ' has-toc' : ''}`}>
+        {showContents && toc.length >= 2 && (
           <details className="resource-document-toc resource-document-toc-mobile">
             <summary>{interfaceCopy('本页内容')}</summary>
             <nav aria-label={interfaceCopy('本页内容')}>{contents}</nav>
@@ -194,7 +196,7 @@ export const ResourceDocument = memo(function ResourceDocument({
           {body}
           {children}
         </div>
-        {toc.length >= 2 && (
+        {showContents && toc.length >= 2 && (
           <aside className="resource-document-toc-desktop">
             <nav aria-label={interfaceCopy('本页内容')}>{contents}</nav>
           </aside>

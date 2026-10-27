@@ -27,13 +27,26 @@ export function useCompanionWindow() {
       try {
         setState(await bridge.controlCompanion(value));
         setError('');
+        return true;
       } catch {
         setError('浮窗操作未完成，请重试');
+        return false;
       } finally {
         setBusy(false);
       }
     },
     [bridge]
   );
-  return { available: !!bridge?.controlCompanion, state, error, busy, command, reload };
+  const showMenu = useCallback(async () => {
+    try {
+      if (!bridge?.showCompanionMenu) throw new Error('menu_unavailable');
+      const action = await bridge.showCompanionMenu();
+      setError('');
+      return action;
+    } catch {
+      setError('菜单未能打开，请重试');
+      return null;
+    }
+  }, [bridge]);
+  return { available: !!bridge?.controlCompanion, state, error, busy, command, reload, showMenu };
 }

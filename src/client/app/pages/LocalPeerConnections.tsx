@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
 import type { HostNetworkAddress, PeerConnectionsStatus } from '@keeco/contracts';
 import {
@@ -57,6 +57,13 @@ export function LocalPeerConnections() {
   const [port, setPort] = useState(0);
   const [code, setCode] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (dialog !== 'invite') return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [dialog]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pairingId, setPairingId] = useState('');
   const [grantAction, setGrantAction] = useState<
@@ -68,7 +75,9 @@ export function LocalPeerConnections() {
     | 'connection.relay'
     | 'connection.webrtc'
   >('device.status.read');
-  const [sessionActions, setSessionActions] = useState<('read' | 'input.submit' | 'control.stop' | 'approval.respond')[]>(['read']);
+  const [sessionActions, setSessionActions] = useState<
+    ('read' | 'input.submit' | 'control.stop' | 'approval.respond')[]
+  >(['read']);
   const [relayConnectionId, setRelayConnectionId] = useState('');
   const [relayDeviceId, setRelayDeviceId] = useState('');
   const relayConnections = useQuery({
@@ -100,7 +109,9 @@ export function LocalPeerConnections() {
     string | null
   >({
     queryKey: ['peer-sync-resources', syncKind],
-    enabled: dialog === 'grant' && ['resource.sync', 'resource.handoff', 'session.access'].includes(grantAction),
+    enabled:
+      dialog === 'grant' &&
+      ['resource.sync', 'resource.handoff', 'session.access'].includes(grantAction),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     queryFn: ({ pageParam }) =>
@@ -143,9 +154,7 @@ export function LocalPeerConnections() {
       )
   });
   const addresses =
-    interfaces.data?.addresses.filter(
-      (a) => a.family === 'IPv4' && !a.internal && !!a.cidr
-    ) ?? [];
+    interfaces.data?.addresses.filter((a) => a.family === 'IPv4' && !a.internal && !!a.cidr) ?? [];
   const close = () => {
     if (!busy) {
       setDialog(null);
@@ -432,9 +441,11 @@ export function LocalPeerConnections() {
                     ? `${interfaceCopy('任务执行')} · ${grant.execution?.maxCalls ?? 0} ${interfaceCopy('次调用')} · ${Math.floor((grant.execution?.runDeadlineMs ?? 0) / 1000)} ${interfaceCopy('秒')}`
                     : grant.action === 'resource.sync'
                       ? `${interfaceCopy('内容同步')} · ${grant.sync?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
-                      : grant.action === 'session.access' ? `${interfaceCopy('会话访问')} · ${grant.session?.sessionIds.length ?? 0} ${interfaceCopy('项')}` : grant.action === 'resource.handoff'
-                        ? `${interfaceCopy('资源迁移')} · ${interfaceCopy(grant.handoff ? handoffKindLabels[grant.handoff.resourceKind] : '未知')} · ${grant.handoff?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
-                        : interfaceCopy('设备状态读取')}
+                      : grant.action === 'session.access'
+                        ? `${interfaceCopy('会话访问')} · ${grant.session?.sessionIds.length ?? 0} ${interfaceCopy('项')}`
+                        : grant.action === 'resource.handoff'
+                          ? `${interfaceCopy('资源迁移')} · ${interfaceCopy(grant.handoff ? handoffKindLabels[grant.handoff.resourceKind] : '未知')} · ${grant.handoff?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
+                          : interfaceCopy('设备状态读取')}
               </span>
               {grant.execution && (
                 <span>
@@ -549,23 +560,22 @@ export function LocalPeerConnections() {
           )}
           {dialog === 'invite' && (
             <>
-              <QRCode value={code} errorLevel="L" />
-              <label>
-                {interfaceCopy('配对码')}
-                <Input.TextArea
-                  aria-label={interfaceCopy('配对码')}
-                  value={code}
-                  readOnly
-                  rows={3}
-                />
-              </label>
+              {Date.parse(expiresAt) > now ? (
+                <QRCode value={`keeco-peer:${code}`} errorLevel="L" />
+              ) : (
+                <p role="status">{interfaceCopy('配对码已过期，请重新生成。')}</p>
+              )}
+              <p>{data.device?.label}</p>
               <span>
                 {interfaceCopy('到期')} {stamp(expiresAt)}
               </span>
-              <dl>
-                <dt>{interfaceCopy('证书指纹')}</dt>
-                <dd className="local-peer-fingerprint">{data.device?.fingerprint}</dd>
-              </dl>
+              <details>
+                <summary>{interfaceCopy('核对设备')}</summary>
+                <dl>
+                  <dt>{interfaceCopy('证书指纹')}</dt>
+                  <dd className="local-peer-fingerprint">{data.device?.fingerprint}</dd>
+                </dl>
+              </details>
               <Button
                 type="text"
                 onClick={() =>
@@ -575,7 +585,7 @@ export function LocalPeerConnections() {
                   })
                 }
               >
-                {interfaceCopy('复制')}
+                {interfaceCopy('复制连接码')}
               </Button>
               <Button
                 type="text"
@@ -650,7 +660,10 @@ export function LocalPeerConnections() {
                   value={grantAction}
                   onChange={(value) => {
                     setGrantAction(value);
-                    if (value === 'session.access') { setSyncKind('session'); setSyncResources([]); }
+                    if (value === 'session.access') {
+                      setSyncKind('session');
+                      setSyncResources([]);
+                    }
                     if (value === 'resource.handoff') {
                       setSyncKind('document');
                       setSyncResources([]);
@@ -714,7 +727,25 @@ export function LocalPeerConnections() {
                   </label>
                 </>
               )}
-              {grantAction === 'session.access' && <label>{interfaceCopy('会话权限')}<Select mode="multiple" aria-label={interfaceCopy('会话权限')} value={sessionActions} onChange={value => setSessionActions([...new Set(['read' as const, ...value])])} options={[{ value: 'read', label: interfaceCopy('读取'), disabled: true }, { value: 'input.submit', label: interfaceCopy('继续对话') }, { value: 'control.stop', label: interfaceCopy('停止运行') }, { value: 'approval.respond', label: interfaceCopy('响应审批') }]} /></label>}
+              {grantAction === 'session.access' && (
+                <label>
+                  {interfaceCopy('会话权限')}
+                  <Select
+                    mode="multiple"
+                    aria-label={interfaceCopy('会话权限')}
+                    value={sessionActions}
+                    onChange={(value) =>
+                      setSessionActions([...new Set(['read' as const, ...value])])
+                    }
+                    options={[
+                      { value: 'read', label: interfaceCopy('读取'), disabled: true },
+                      { value: 'input.submit', label: interfaceCopy('继续对话') },
+                      { value: 'control.stop', label: interfaceCopy('停止运行') },
+                      { value: 'approval.respond', label: interfaceCopy('响应审批') }
+                    ]}
+                  />
+                </label>
+              )}
               {grantAction === 'connection.webrtc' && (
                 <p>{interfaceCopy('允许与此设备建立 WebRTC 直连；任务和内容须另行授权。')}</p>
               )}
@@ -722,11 +753,13 @@ export function LocalPeerConnections() {
                 <>
                   <p>
                     {interfaceCopy(
-                      grantAction === 'session.access' ? '仅允许访问所选会话；附件和其他资源须另行授权。' : grantAction === 'resource.handoff'
-                        ? '迁移后本机资源停止写入，对端保留原 ID；撤销授权不会恢复本机写入。'
-                        : ['document', 'artifact', 'memory'].includes(syncKind)
-                          ? '允许智能体读取所选内容及正文。'
-                          : '仅同步元数据，不包含正文及附件。'
+                      grantAction === 'session.access'
+                        ? '仅允许访问所选会话；附件和其他资源须另行授权。'
+                        : grantAction === 'resource.handoff'
+                          ? '迁移后本机资源停止写入，对端保留原 ID；撤销授权不会恢复本机写入。'
+                          : ['document', 'artifact', 'memory'].includes(syncKind)
+                            ? '允许智能体读取所选内容及正文。'
+                            : '仅同步元数据，不包含正文及附件。'
                     )}
                   </p>
                   <label>
@@ -743,7 +776,9 @@ export function LocalPeerConnections() {
                       options={[
                         { value: 'session', label: interfaceCopy('会话') },
                         { value: 'artifact', label: interfaceCopy('制品') },
-                      ...(grantAction === 'resource.handoff' ? [] : [{ value: 'model-config' as const, label: interfaceCopy('模型配置') }]),
+                        ...(grantAction === 'resource.handoff'
+                          ? []
+                          : [{ value: 'model-config' as const, label: interfaceCopy('模型配置') }]),
                         { value: 'document', label: interfaceCopy('文档') },
                         { value: 'memory', label: interfaceCopy('记忆') }
                       ]}
@@ -950,14 +985,18 @@ export function LocalPeerConnections() {
                       resourceId: data.device!.deviceId,
                       action: grantAction,
                       purpose:
-                        grantAction === 'session.access' ? '会话访问' : grantAction === 'resource.handoff'
-                          ? '资源迁移'
-                          : grantAction === 'resource.sync'
-                            ? '内容同步'
-                            : grantAction === 'task.execute'
-                              ? '任务执行'
-                              : '设备状态',
-                      ...(grantAction === 'session.access' ? { session: { sessionIds: syncResources, actions: sessionActions } } : {}),
+                        grantAction === 'session.access'
+                          ? '会话访问'
+                          : grantAction === 'resource.handoff'
+                            ? '资源迁移'
+                            : grantAction === 'resource.sync'
+                              ? '内容同步'
+                              : grantAction === 'task.execute'
+                                ? '任务执行'
+                                : '设备状态',
+                      ...(grantAction === 'session.access'
+                        ? { session: { sessionIds: syncResources, actions: sessionActions } }
+                        : {}),
                       ...(grantAction === 'resource.handoff'
                         ? { handoff: { resourceKind: syncKind, resourceIds: syncResources } }
                         : {}),

@@ -11,23 +11,36 @@ const fileAction = z.enum([
   'resource.handoff',
   'session.access'
 ]);
-export const PeerSessionScopeSchema = z.strictObject({
-  sessionIds: z.array(id).min(1).max(32),
-  actions: z.array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond'])).min(1).max(4)
-}).refine(scope => scope.actions.includes('read'), 'Session access requires read');
+export const PeerSessionScopeSchema = z
+  .strictObject({
+    sessionIds: z.array(id).min(1).max(32),
+    actions: z
+      .array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond']))
+      .min(1)
+      .max(4)
+  })
+  .refine((scope) => scope.actions.includes('read'), 'Session access requires read');
 export const PeerSessionBindingSchema = z.strictObject({
-  pairingId: id, grantId: id, revision: z.number().int().positive(), deviceId: id, sessionId: id
+  pairingId: id,
+  grantId: id,
+  revision: z.number().int().positive(),
+  deviceId: id,
+  sessionId: id
 });
 export const PeerSessionRequestSchema = z.strictObject({
-  version: z.literal(1), pairingId: id, grantId: id,
-  targetDeviceId: id, sessionId: id,
+  version: z.literal(1),
+  pairingId: id,
+  grantId: id,
+  targetDeviceId: id,
+  sessionId: id,
   method: z.enum(['GET', 'POST']),
   path: z.string().min(1).max(500),
   query: z.record(z.string(), z.string()).default({}),
   body: z.unknown().optional()
 });
 export const PeerSessionResponseSchema = z.strictObject({
-  status: z.number().int().min(200).max(599), body: z.unknown()
+  status: z.number().int().min(200).max(599),
+  body: z.unknown()
 });
 export const PeerHandoffScopeSchema = z.strictObject({
   resourceKind: z.enum(['document', 'artifact', 'memory', 'session']),
@@ -85,6 +98,7 @@ export const PeerResourceRequestSchema = z.strictObject({
   resourceId: id,
   action: z.literal('device.status.read')
 });
+export const PeerPrepareSchema = z.strictObject({ code: z.string().min(1).max(16000).optional() });
 export const PeerConfigureSchema = z.strictObject({
   label,
   interfaceName: z.string().min(1).max(128),
@@ -180,7 +194,7 @@ export const PeerHelloRequestSchema = z.strictObject({
         'task.continuation',
         'resource.sync',
         'resource.handoff',
-  'session.access'
+        'session.access'
       ])
     )
     .max(11)
@@ -203,7 +217,7 @@ export const PeerHelloSchema = z.strictObject({
         'task.continuation',
         'resource.sync',
         'resource.handoff',
-  'session.access'
+        'session.access'
       ])
     )
     .max(11),

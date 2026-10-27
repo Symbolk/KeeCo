@@ -40,7 +40,9 @@ describe('unified workspace keyboard-resize usable height', () => {
     );
     // The workspace root itself follows that chain instead of the
     // keyboard-immune 100dvh.
-    expect(compactLayout).toMatch(/\.unified-workspace\.sess-root\s*\{[^}]*height:\s*100%/s);
+    expect(compactLayout).toMatch(
+      /\.unified-workspace\.sess-root\s*\{[^}]*height:\s*var\(--mobile-viewport-height, 100%\)/s
+    );
   });
 
   it('uses the same compact condition for the column/bottom-nav layout as for the height chain', () => {

@@ -52,3 +52,21 @@ textarea {
   font-family: inherit;
   font-size: inherit;
 }
+
+/* iOS zooms focused fields below 16px, including search inputs in portals.
+   Keep the floor after user type scaling without disabling pinch zoom. */
+@media (max-width: 767px), (pointer: coarse) {
+  html
+    body
+    :is(
+      input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not(
+          [type='file']
+        ):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']),
+      textarea,
+      select,
+      [contenteditable='true'],
+      [contenteditable='plaintext-only']
+    ) {
+    font-size: max(16px, calc(16px * var(--tlaic-font-size-scale, 1))) !important;
+  }
+}

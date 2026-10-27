@@ -75,3 +75,52 @@ it('reveals approval when it arrives even after a user has folded the process', 
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getByText('批准操作')).toBeTruthy();
 });
+
+it('keeps background work folded across updates but reveals a new failure and approval', () => {
+  const view = render(
+    <ProcessDisclosure process={process} defaultCollapsed>
+      真实过程
+    </ProcessDisclosure>
+  );
+  expect(screen.queryByText('真实过程')).toBeNull();
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByText('真实过程')).toBeTruthy();
+  view.rerender(
+    <ProcessDisclosure process={{ ...process }} defaultCollapsed>
+      更新过程
+    </ProcessDisclosure>
+  );
+  expect(screen.getByText('更新过程')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button'));
+  const failed: ProcessEntry = {
+    ...process,
+    entries: [
+      {
+        kind: 'item',
+        item: {
+          itemId: 'failed',
+          sessionId: 's',
+          kind: 'call',
+          parentItemId: null,
+          revision: 1,
+          throughCursor: '1',
+          audience: 'members',
+          payload: { tool: 'session.meeting.update', status: 'failed' }
+        }
+      }
+    ]
+  };
+  view.rerender(
+    <ProcessDisclosure process={failed} defaultCollapsed>
+      保存失败
+    </ProcessDisclosure>
+  );
+  expect(screen.getByText('保存失败')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button'));
+  view.rerender(
+    <ProcessDisclosure process={{ ...failed, attention: true }} defaultCollapsed>
+      需要授权
+    </ProcessDisclosure>
+  );
+  expect(screen.getByText('需要授权')).toBeTruthy();
+});

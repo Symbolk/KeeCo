@@ -1,3 +1,4 @@
+import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { marketDetailOrigin } from './MarketDetailBack';
 import { useCatalogBrowseState } from './useCatalogBrowseState';
 import { modelCatalogTags, modelCatalogDescription } from '@keeco/shared/catalogPresentation';
@@ -181,6 +182,7 @@ interface MaasProvider {
 }
 
 interface MaasModel extends AssetLocalization {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   enterpriseProvided?: boolean;
   id: string;
   /** Tenant catalog UUID when scope is tenant; same as id for app-owned models. */
@@ -931,6 +933,7 @@ export default function MaasPage({
                 name={modelhubDisplayName(item)}
                 identifier={item.modelId}
                 enterpriseProvided={item.enterpriseProvided}
+                modelOrigin={item.modelOrigin}
                 icon={
                   <MaasBrandLogo
                     label={modelLogoLabel(item)}
@@ -1683,6 +1686,7 @@ function ModelCatalogCard({
         title: display.name,
         identifier: model.modelId,
         enterpriseProvided: model.enterpriseProvided,
+        modelOrigin: model.modelOrigin,
         description: modelDescription(model, reference),
         icon: (
           <>
@@ -2013,6 +2017,7 @@ function ModelSelectLabel({
         candidates={modelLogoCandidates(model, reference)}
         className="maas-provider-logo maas-provider-logo-select"
       />
+      <ModelOriginMark origin={model.modelOrigin} enterpriseProvided={model.enterpriseProvided} />
       <span>{modelDisplay.name}</span>
       <small>{metaText}</small>
     </span>
@@ -2155,6 +2160,7 @@ function mapAuthorizedModel(model: AuthorizedModel): MaasModel {
     baseModelName: model.baseModelName || model.displayName,
     displayName: modelhubDisplayName(model),
     enterpriseProvided: model.enterpriseProvided,
+    modelOrigin: model.modelOrigin,
     modelVendor: model.modelVendor,
     providerId: model.providerId,
     providerName: model.providerName || model.providerId,
@@ -2202,6 +2208,7 @@ function mapSelfMaasProvider(provider: SelfMaasProviderView): MaasProvider {
 
 function mapSelfMaasModel(model: SelfMaasCatalogView): MaasModel {
   return {
+    modelOrigin: model.modelOrigin,
     ...assetLocalization(model),
     id: model.id,
     modelCatalogId: model.id,

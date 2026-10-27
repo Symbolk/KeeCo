@@ -30,8 +30,10 @@ describe('local connections use the host encrypted credential store', () => {
         userId: accountId,
         connectorId: 'test-service',
         visibility: 'personal',
+        authorizationMethod: 'oauth',
         account: {}
       });
+      expect(connection.authorizationMethod).toBe('oauth');
       const sealed = (await db.query('SELECT sealed_payload FROM credential_records', [])).rows[0]![
         'sealed_payload'
       ];

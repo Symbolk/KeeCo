@@ -27,6 +27,7 @@ export function ConnectServiceForm({
   disabled,
   onConnected,
   initialProvider,
+  fixedProvider,
   connection,
   showTitle = true,
   onBusyChange
@@ -34,6 +35,7 @@ export function ConnectServiceForm({
   disabled?: boolean | undefined;
   onConnected: (connection: ManagedConnection) => unknown | Promise<unknown>;
   initialProvider?: ServiceProvider;
+  fixedProvider?: ServiceProvider;
   connection?: ServiceCredentialTarget;
   showTitle?: boolean;
   onBusyChange?: (busy: boolean) => void;
@@ -56,7 +58,8 @@ export function ConnectServiceForm({
       apiGet<{ connectors: { connectorId: string; title: string }[] }>('/api/v1/connectors')
   });
   const providers = catalog.data?.connectors.filter((item) => supported(item.connectorId)) ?? [];
-  const provider = connection?.provider || selected || providers[0]?.connectorId || '';
+  const provider =
+    connection?.provider || fixedProvider || selected || providers[0]?.connectorId || '';
   const repository = provider === 'github' || provider === 'gitee';
   const available =
     !!connection || (!catalog.isError && providers.some((item) => item.connectorId === provider));
@@ -130,7 +133,7 @@ export function ConnectServiceForm({
         </h3>
       )}
       <Space orientation="vertical" style={{ width: '100%' }}>
-        {!connection && (
+        {!connection && !fixedProvider && (
           <>
             <label htmlFor={`${fieldId}-provider`}>{interfaceCopy('服务提供方')}</label>
             <Select

@@ -8,7 +8,6 @@ export function runningSessionIds(snapshot: RunningAgentsSnapshot | undefined): 
   return [
     ...new Set(
       snapshot?.agents
-        .filter((agent) => agent.scope === 'keeco')
         .flatMap((agent) => agent.sessions)
         .filter((session) => session.sessionId && session.taskCount > 0)
         .map((session) => session.sessionId!) ?? []
@@ -30,7 +29,11 @@ export function nearbyAgenda(snapshot: AgendaSnapshot | undefined, now: number) 
 /** Authorized observations only: no session creation, model calls, or background mutations. */
 export function useCompanionSignals(actor: string, enabled: boolean) {
   const [now, setNow] = useState(Date.now);
-  const [notice, setNotice] = useState({ actor, until: 0 });
+  const [notice, setNotice] = useState<{ actor: string; until: number; ids: string[] }>({
+    actor,
+    until: 0,
+    ids: []
+  });
   const observed = useRef<{ actor: string; manual?: Set<string>; pending?: Set<string> }>({
     actor
   });
@@ -38,8 +41,12 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
   const running = useQuery({
     ...defaults,
     queryKey: ['companion-signals', actor, 'running'],
-    queryFn: ({ signal }) => apiGet<RunningAgentsSnapshot>('/api/v1/running-agents', { signal }),
-    refetchInterval: 10_000
+    queryFn: ({ signal }) =>
+      apiGet<RunningAgentsSnapshot>('/api/v1/running-agents', {
+        signal,
+        query: { includeNative: '0' }
+      }),
+    refetchInterval: 5_000
   });
   const agenda = useQuery({
     ...defaults,
@@ -67,24 +74,40 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     if (observed.current.actor !== actor) observed.current = { actor };
-    let added = false;
+    const added: string[] = [];
+    const active = new Set<string>();
     const observe = (source: 'manual' | 'pending', ids: string[]) => {
       const before = observed.current[source];
-      // First successful read establishes a baseline; existing todos aren't new notifications.
-      if (before) added ||= ids.some((id) => !before.has(id));
-      observed.current[source] = new Set([...(before ?? []), ...ids]);
+      for (const id of ids) {
+        active.add(`${source}:${id}`);
+        // The first successful read is a baseline, not a new notification.
+        if (before && !before.has(id)) added.push(`${source}:${id}`);
+      }
+      observed.current[source] = new Set(ids);
     };
     if (manual.isSuccess)
       observe(
         'manual',
-        manual.data.todos.map((todo) => todo.id)
+        manual.data.todos.filter((todo) => !todo.completed).map((todo) => todo.id)
       );
     if (pending.isSuccess)
       observe(
         'pending',
         pending.data.todos.map((todo) => `${todo.sessionId}:${todo.itemId}`)
       );
-    if (added) setNotice({ actor, until: Date.now() + 8_000 });
+    setNotice((previous) => {
+      const ids =
+        previous.actor === actor
+          ? previous.ids.filter(
+              (id) =>
+                active.has(id) ||
+                (id.startsWith('manual:') ? !manual.isSuccess : !pending.isSuccess)
+            )
+          : [];
+      const next = [...new Set([...ids, ...added])];
+      if (previous.actor === actor && next.join('|') === previous.ids.join('|')) return previous;
+      return { actor, ids: next, until: added.length ? Date.now() + 8_000 : previous.until };
+    });
   }, [actor, enabled, manual.data, manual.isSuccess, pending.data, pending.isSuccess]);
   const runningIds = enabled && running.isSuccess ? runningSessionIds(running.data) : [];
   const next = enabled && agenda.isSuccess ? nearbyAgenda(agenda.data, now) : undefined;
@@ -93,12 +116,24 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
       (pending.isSuccess ? pending.data.todos.length : 0)
     : 0;
   return {
+    loading: enabled && [running, agenda, manual, pending].some((query) => query.isPending),
+    runningReady: enabled && running.isSuccess,
+    agendaReady: enabled && agenda.isSuccess,
+    todosReady: enabled && manual.isSuccess && pending.isSuccess && !pending.data.failed,
+    minutesUntil: next?.startsAt
+      ? Math.max(0, Math.ceil((Date.parse(next.startsAt) - now) / 60_000))
+      : null,
     observedAt: running.isSuccess ? running.dataUpdatedAt : 0,
     runningIds,
     next,
     todoCount,
-    newTodo: enabled && notice.actor === actor && notice.until > now && todoCount > 0,
+    newTodo: enabled && notice.actor === actor && notice.ids.length > 0 && todoCount > 0,
+    newTodoCount: enabled && notice.actor === actor ? notice.ids.length : 0,
+    todoPulse: enabled && notice.actor === actor && notice.until > now && notice.ids.length > 0,
+    acknowledgeTodos: () => setNotice({ actor, until: 0, ids: [] }),
     partialTodos: !!(
+      manual.isError ||
+      pending.isError ||
       manual.data?.nextCursor ||
       pending.data?.nextCursor ||
       pending.data?.failed ||

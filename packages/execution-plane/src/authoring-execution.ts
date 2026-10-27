@@ -21,9 +21,7 @@ export interface AuthoringToolSession {
   close(): Promise<void>;
 }
 export interface AuthoringExecutionPort {
-  catalog(
-    actor: CreatorActor
-  ): Promise<{
+  catalog(actor: CreatorActor): Promise<{
     tools: ModelToolSpec[];
     limitations: string[];
     plugins?: import('@keeco/contracts').SessionPluginSelection[];
@@ -197,7 +195,13 @@ export function combineAuthoringExecutions(
       const results = await Promise.all(ports.map((port) => port.catalog(actor)));
       const all = results.flatMap((result) => result.tools);
       return {
-        tools: all.filter((tool) => all.filter((entry) => entry.id === tool.id).length === 1),
+        tools: all
+          .filter((tool) => all.filter((entry) => entry.id === tool.id).length === 1)
+          .map((tool) => ({
+            ...tool,
+            // Present JSON Schema data without Zod's non-enumerable runtime adapter.
+            ...(tool.inputSchema ? { inputSchema: structuredClone(tool.inputSchema) } : {})
+          })),
         plugins: results.flatMap((result) => result.plugins ?? []),
         limitations: results.flatMap((result) => result.limitations)
       };

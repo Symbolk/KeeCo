@@ -71,6 +71,7 @@ import type { TrustedAccountView } from './trusted-entries.js';
 
 /** The UserDefaultModel wire shape both default reads answer (desktop parity). */
 interface DefaultModelView {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   defaultModelId: string;
   effectiveModelId: string | null;
   displayName: AssetText | null;
@@ -81,6 +82,7 @@ interface DefaultModelView {
 /** Match the HTTP JSON projection without carrying optional undefined values into the native ABI. */
 export function nativeDefaultModelView(view: DefaultModelView): DefaultModelView {
   return {
+    ...(view.modelOrigin ? { modelOrigin: view.modelOrigin } : {}),
     defaultModelId: view.defaultModelId,
     effectiveModelId: view.effectiveModelId,
     displayName: view.displayName,

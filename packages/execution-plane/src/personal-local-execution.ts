@@ -10,7 +10,7 @@ import {
   createDispatchModelClient,
   ProviderCredentialResolver,
   resolveDefaultModelIdentifier,
-  TenantScopeModelAccessPolicy,
+  PersonalLocalModelAccessPolicy,
   type ContextBudgetPolicy,
   type DispatchModelClientDeps,
   type ModelAccessPolicy,
@@ -119,7 +119,7 @@ export function createPersonalLocalModelClient(
 ): ModelClient {
   const policy =
     options.policy ??
-    new TenantScopeModelAccessPolicy(
+    new PersonalLocalModelAccessPolicy(
       options.store,
       options.subjects ?? (async (principal) => [principal])
     );

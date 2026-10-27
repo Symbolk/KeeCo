@@ -2,7 +2,7 @@ import type { Plugin } from '@keeco/cordis';
 import { memoryScopeRefSchema } from '@keeco/contracts';
 import type { CoreMemoryPort } from '@keeco/plugins/builtin/memory';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
-import '@keeco/plugins/builtin/automation';
+import '@keeco/automation';
 
 /** Reads only versions under the memory owner's current resource authority. */
 export function memoryChangeSourcePlugin(

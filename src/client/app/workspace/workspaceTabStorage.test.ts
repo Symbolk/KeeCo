@@ -24,6 +24,19 @@ const code: SessionTab = {
   projectId: 'p',
   path: 'main.ts'
 };
+it('drops the retired interaction overview while preserving browser and live resource tabs', () => {
+  const browser = { key: 'browser', kind: 'browser', title: '浏览器' };
+  const live = { key: 'interaction:page', kind: 'interaction-resource', title: '浏览器', resourceId: 'page', resourceKind: 'browser' };
+  localStorage.setItem(workspaceLayoutKey('retired-overview'), JSON.stringify({
+    version: 1,
+    tabs: [{ key: 'interaction', kind: 'interaction', title: '运行中的页面与桌面' }, browser, live],
+    active: 'interaction', lastActive: 'interaction', full: false
+  }));
+  const restored = readWorkspaceLayout('retired-overview');
+  expect(restored?.tabs).toEqual([browser, live]);
+  expect(restored?.active).toBe('browser');
+  expect(restored?.lastActive).toBeUndefined();
+});
 it('restores ordered Office and code tabs, selection, full view and split ratio across remounts', () => {
   const first = renderHook(() => useWorkspaceTabs('account:session:a', true));
   act(() => {

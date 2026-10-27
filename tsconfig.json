@@ -173,7 +173,7 @@
       "path": "./packages/conversion"
     },
     {
-      "path": "./packages/plugins/src/builtin/automation/scheduler"
+      "path": "./packages/automation"
     },
     {
       "path": "./packages/harness"

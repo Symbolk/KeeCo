@@ -244,7 +244,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'skills',
     entrypoint: '@keeco/plugins/builtin/skills',
-    operationCount: 30,
+    operationCount: 37,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/skills',
     capabilities: [
@@ -274,6 +274,13 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'skill_creator_revise',
       'skill_creator_test',
       'skill_creator_prepare_publication',
+      'business_system_catalog',
+      'business_system_create',
+      'business_system_read',
+      'business_system_record_requirements',
+      'business_system_revise',
+      'business_system_test',
+      'business_system_prepare_publication',
       'skill_optimize_catalog',
       'skill_optimize_read',
       'skill_optimize_record_requirements',
@@ -310,7 +317,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'browser',
     entrypoint: '@keeco/plugins/builtin/browser',
-    operationCount: 10,
+    operationCount: 14,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/browser',
     capabilities: [
@@ -323,7 +330,11 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'browser.files',
       'browser.upload',
       'browser.diagnostics',
-      'browser.close'
+      'browser.close',
+      'business_web_validate',
+      'business_web_step',
+      'business_web_workflow',
+      'business_web_execute'
     ],
     load: lazy(() => import('./browser/index.js'))
   },
@@ -365,12 +376,12 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   },
   {
     module: 'automation',
-    entrypoint: '@keeco/plugins/builtin/automation',
-    operationCount: 3,
+    entrypoint: '@keeco/automation',
+    operationCount: 10,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/automation',
-    capabilities: ['automation.catalog', 'automation.list', 'automation.create'],
-    load: lazy(() => import('./automation/index.js'))
+    owner: 'packages/automation',
+    capabilities: ["automation.catalog","automation.list","automation.create","automation.guide","automation.get","automation.update","automation.pause","automation.resume","automation.delete","automation.runs"],
+    load: lazy(() => import('@keeco/automation'))
   }
 ];
 
@@ -379,7 +390,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 193;
+export const BUILTIN_OPERATION_BASELINE = 211;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

@@ -733,7 +733,7 @@ export function createBrowserToolInvoker(input: {
         }
       }
     }
-    return result;
+    return id === 'browser.observe' && resourceId ? { ...result, resourceId } : result;
   };
 }
 

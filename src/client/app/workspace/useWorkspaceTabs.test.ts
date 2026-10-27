@@ -10,6 +10,17 @@ const file = (key: string): SessionTab => ({
   projectId: 'project',
   path: key
 });
+it('attaches task artifacts without stealing browser focus or reopening a deliberately closed tab', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('business-attach'));
+  act(() => result.current.open({ kind: 'interaction-resource', key: 'browser', title: '浏览器', resourceId: 'browser', resourceKind: 'browser' }));
+  act(() => result.current.attach(file('analysis')));
+  expect(result.current.active).toBe('browser');
+  act(() => result.current.attach(file('analysis')));
+  expect(result.current.tabs).toHaveLength(2);
+  act(() => result.current.close('analysis'));
+  act(() => result.current.attach(file('analysis')));
+  expect(result.current.tabs).toHaveLength(1);
+});
 it('replaces only an approved preview and preserves pinned or edited files', () => {
   const preview = (key: string): SessionTab => ({ ...file(key), preview: true } as SessionTab);
   const { result } = renderHook(() => useWorkspaceTabs('preview'));

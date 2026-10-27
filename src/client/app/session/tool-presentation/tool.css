@@ -18,15 +18,46 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   align-self: flex-start;
   max-width: 100%;
   min-height: 24px;
   font-size: var(--keeco-font-process, 13px);
+  font-weight: 400;
   line-height: var(--keeco-leading-process, 24px);
   text-align: left;
   color: var(--tlaic-color-text-secondary, #5c5c5c);
   cursor: pointer;
+}
+.sess-tool-provider {
+  min-width: 0;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+a.sess-tool-provider {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: transparent;
+}
+a.sess-tool-provider:hover,
+a.sess-tool-provider:focus-visible {
+  color: inherit;
+  text-decoration-color: var(--tlaic-color-primary, #3265df);
+}
+@media (max-width: 767px) {
+  a.sess-tool-provider {
+    min-height: 40px;
+  }
+}
+a.sess-tool-provider:focus-visible {
+  outline: 2px solid var(--tlaic-color-primary, #3265df);
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 .sess-tool-summary > svg {
   flex-shrink: 0;
@@ -184,11 +215,19 @@
   gap: 8px;
   min-width: 0;
   min-height: 24px;
-  flex-shrink: 0;
+  flex-shrink: 1;
   text-align: left;
 }
-.sess-tool-summary-toggle:only-child {
-  flex-shrink: 1;
+.sess-tool-summary .sess-tool-summary-toggle.ant-btn {
+  padding-inline: 0;
+  color: inherit;
+  font: inherit;
+}
+.sess-tool-summary .sess-tool-summary-toggle.ant-btn:not(:disabled):is(:hover, :active) {
+  color: inherit;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .sess-tool-summary-toggle > svg {
   flex-shrink: 0;

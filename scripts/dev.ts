@@ -148,6 +148,14 @@ compiler.once('exit', (code) => {
 // The compiler cannot see Skills loaded through fs.readFileSync.
 // Restart the same workspace API when these runtime instructions change.
 const developmentRoot = 'packages/plugins/src/builtin/authoring';
+const automationSkills = 'packages/automation/skills';
+assetWatchers.push(
+  watch(
+    automationSkills,
+    { recursive: true },
+    developmentAssetChange(automationSkills, () => buildGate.requestRestart())
+  )
+);
 if (desktopLocal) {
   for (const path of [
     'apps/desktop/src/preload.cjs',

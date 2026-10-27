@@ -20,6 +20,7 @@ import { callFile, callOutputText } from './callFilePresentation';
 import ToolSummaryRow from './tool-presentation/ToolSummaryRow';
 import ToolResult from './tool-presentation/ToolResult';
 import ToolFileLink from './tool-presentation/ToolFileLink';
+import { ToolPluginLink } from './ToolPluginLink';
 import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
 import './tool-presentation/tool.css';
 
@@ -164,9 +165,16 @@ export default function RunTree({
         ? formatCallValue(view.inputPresentation)
         : undefined;
   const exceptional = ['failed', 'waiting', 'unknown', 'cancelled'].includes(view.status);
+  const operationLabel =
+    view.provider && view.label.startsWith(`${view.provider} · `)
+      ? view.label.slice(view.provider.length + 3)
+      : view.label;
   return (
     <div className="sess-tool-call" data-status={view.status}>
       <ToolSummaryRow
+        providerLink={
+          view.provider ? <ToolPluginLink name={view.provider} identity={view.identity} /> : undefined
+        }
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
         label={`${view.label}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}${approvalState ? ` · ${approvalState}` : ''}`}
         title={errorText ?? view.label}
@@ -177,7 +185,7 @@ export default function RunTree({
         status={exceptional ? statusLabel : (approvalState ?? undefined)}
         fileLink={file ? <ToolFileLink file={file} onOpenArtifact={onOpenArtifact} /> : undefined}
       >
-        {view.label}
+        {operationLabel}
         {!file && subject ? <span className="sess-tool-subject"> {subject}</span> : null}
         {!subject && typeof command === 'string' ? (
           <span className="sess-tool-outcome"> {command}</span>

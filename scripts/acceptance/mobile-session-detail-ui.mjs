@@ -1,10 +1,13 @@
+/* global document, innerWidth, innerHeight, getComputedStyle, localStorage -- Playwright browser callbacks. */
 // Presentation-only browser checks. All /api requests are intercepted; no business database is accessed.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { newEntityId } from '@keeco/ids';
-const evidence = resolve('.local/mobile-session-detail-ui');
+const useWebkit = process.argv.includes('--webkit');
+const uiOrigin = process.env.MOBILE_UI_ORIGIN ?? 'http://127.0.0.1:5173';
+const evidence = resolve(`.local/mobile-session-detail-ui${useWebkit ? '-webkit' : ''}`);
 await mkdir(evidence, { recursive: true });
 const account = newEntityId(),
   tenant = newEntityId(),
@@ -56,7 +59,7 @@ const report = {
   unsupported: []
 };
 let timelinePage;
-const browser = await chromium.launch({ headless: true });
+const browser = await (useWebkit ? webkit : chromium).launch({ headless: true });
 try {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -68,6 +71,13 @@ try {
     if (!path.startsWith('/api/')) return route.continue();
     let body;
     if (path === '/api/public/v1/auth-mode') body = { mode: 'managed' };
+    else if (path === '/api/self/v1/models/default')
+      body = {
+        defaultModelId: 'auto',
+        effectiveModelId: null,
+        displayName: null,
+        available: false
+      };
     else if (path.endsWith('/me'))
       body = {
         accountId: account,
@@ -142,6 +152,7 @@ try {
         hasMore: false
       };
     else if (path === '/api/v1/connections') body = { connections: [] };
+    else if (path === '/api/v1/user-terminals/environment') body = { available: false, shells: [] };
     else {
       report.unsupported.push(path);
       return route.fulfill({ status: 503, json: { error: 'UI acceptance: service not supplied' } });
@@ -161,10 +172,55 @@ try {
       (report.consoleErrors ??= []).push(entry.text());
     }
   });
-  await page.goto(`http://127.0.0.1:5173/session/${session}`);
+  await page.goto(`${uiOrigin}/session/${session}`);
   await page.getByText('已整理日程，保留了原有会议记录。', { exact: false }).waitFor();
   const composer = page.locator('.sess-composer textarea').filter({ visible: true });
   const header = page.locator('.sess-header[data-mobile-detail]');
+  const inputSurface = page
+    .locator('.sess-composer .agent-input-composer')
+    .filter({ visible: true });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await composer.fill('');
+    await composer.blur();
+    assert.equal(await inputSurface.getAttribute('data-mobile-expanded'), null);
+    const resting = await composer.boundingBox();
+    await page.screenshot({ path: join(evidence, `composer-resting-${width}.png`) });
+    await composer.tap();
+    assert.equal(await inputSurface.getAttribute('data-mobile-expanded'), 'true');
+    const editing = await composer.boundingBox();
+    assert.ok(editing.width > resting.width, 'focus gives text the full input width');
+    const modelButton = inputSurface.getByRole('button', { name: '配置模型与执行偏好' });
+    const sendButton = inputSurface.getByRole('button', { name: '发送', exact: true });
+    for (const control of [modelButton, sendButton]) {
+      const box = await control.boundingBox();
+      assert.ok(
+        box && box.x >= 0 && box.x + box.width <= width && box.y >= editing.y + editing.height
+      );
+    }
+    await page.screenshot({ path: join(evidence, `composer-editing-${width}.png`) });
+    await modelButton.tap();
+    await page.getByRole('menu', { name: '任务偏好' }).waitFor();
+    assert.equal(await composer.evaluate((input) => document.activeElement === input), true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu', { name: '任务偏好' }).waitFor({ state: 'hidden' });
+    await composer.fill('保留草稿与光标');
+    await composer.evaluate((input) => input.setSelectionRange(2, 4));
+    await inputSurface.getByRole('button', { name: '选择执行权限' }).tap();
+    await page.getByRole('menu', { name: '执行权限' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu', { name: '执行权限' }).waitFor({ state: 'hidden' });
+    assert.deepEqual(
+      await composer.evaluate((input) => [input.selectionStart, input.selectionEnd]),
+      [2, 4]
+    );
+    await composer.blur();
+    assert.equal(await composer.inputValue(), '保留草稿与光标');
+    assert.equal(await inputSurface.getAttribute('data-mobile-expanded'), 'true');
+    report.checks.push(
+      `${width}px: compact idle input; focus exposes model and permission controls below full-width text; taps preserve caret and draft`
+    );
+  }
   await composer.fill('保留这段未发送的草稿');
   await composer.blur();
   for (const size of [
@@ -173,6 +229,10 @@ try {
     { width: 844, height: 390 }
   ]) {
     await page.setViewportSize(size);
+    await page.waitForFunction(() => {
+      const root = document.querySelector('.unified-workspace');
+      return root && Math.abs(root.getBoundingClientRect().height - innerHeight) < 2;
+    });
     await header.waitFor();
     const box = await composer.boundingBox();
     assert.ok(
@@ -211,9 +271,35 @@ try {
   await page.getByRole('button', { name: '会话操作', exact: true }).click();
   await page.getByRole('menuitem', { name: '重命名会话', exact: true }).click();
   await page.getByRole('dialog').waitFor();
+  const renameInput = page.getByRole('textbox', { name: '会话名称' });
+  await renameInput.focus();
+  for (const scale of [12 / 14, 1, 18 / 14]) {
+    await page.evaluate((value) => {
+      document.documentElement.style.setProperty('--tlaic-font-size-scale', String(value));
+    }, scale);
+    assert.ok(await renameInput.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 16));
+  }
+  await page.evaluate(() =>
+    document.documentElement.style.removeProperty('--tlaic-font-size-scale')
+  );
   await page.getByRole('button', { name: '取消', exact: true }).click();
   assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
   report.checks.push('existing rename dialog opens and cancelling retains draft');
+  // A fresh session has no ID yet; it still owns the single mobile toolbar.
+  await page.waitForLoadState('networkidle');
+  await page.goto(`${uiOrigin}/session`);
+  await page.getByRole('heading', { name: '新的会话', exact: true }).waitFor();
+  assert.equal(await page.locator('.mobile-page-header').filter({ visible: true }).count(), 0);
+  assert.equal(await header.filter({ visible: true }).count(), 1);
+  await composer.fill('新会话草稿');
+  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
+  await page.getByRole('button', { name: '对话', exact: true }).click();
+  assert.equal(await composer.inputValue(), '新会话草稿');
+  await page.screenshot({ path: join(evidence, 'new-session.png') });
+  report.checks.push('new session has one header and keeps draft across workspace switch');
+  await page.waitForLoadState('networkidle');
+  await page.goto(`${uiOrigin}/session/${session}`);
+  await header.waitFor();
   await page.getByRole('button', { name: '返回首页', exact: true }).click();
   await page.getByRole('heading', { name: 'KeeCo', exact: true }).waitFor();
   await page.getByRole('button', { name: '展开导航', exact: true }).click();
@@ -221,7 +307,33 @@ try {
   await page.getByText('主题模式', { exact: true }).waitFor();
   assert.equal(await page.locator('.mobile-page-header').filter({ visible: true }).count(), 1);
   await page.getByRole('button', { name: '暗色', exact: true }).click();
-  await page.goto(`http://127.0.0.1:5173/session/${session}`);
+  for (const section of ['版本与帮助', '设备']) {
+    await page.getByRole('combobox', { name: '设置分类', exact: true }).click();
+    await page.getByRole('combobox', { name: '设置分类', exact: true }).fill(section);
+    await page
+      .locator('.ant-select-dropdown .ant-select-item-option-content')
+      .getByText(section, { exact: true })
+      .click();
+    await page.getByRole('heading', { name: section, level: 1, exact: true }).waitFor();
+    const geometry = await page.locator('.settings-layout-panel').evaluate((el) => ({
+      width: el.clientWidth,
+      contentWidth: el.scrollWidth,
+      pageWidth: document.documentElement.scrollWidth,
+      viewport: innerWidth
+    }));
+    assert.ok(
+      geometry.contentWidth <= geometry.width + 1 && geometry.pageWidth <= geometry.viewport,
+      JSON.stringify(geometry)
+    );
+    await page.screenshot({
+      path: join(evidence, 'settings-' + encodeURIComponent(section) + '.png')
+    });
+  }
+  report.checks.push(
+    'narrow Web category picker reaches about and devices without horizontal overflow'
+  );
+  await page.waitForLoadState('networkidle');
+  await page.goto(`${uiOrigin}/session/${session}`);
   await header.waitFor();
   await composer.waitFor();
   await page.screenshot({ path: join(evidence, 'conversation-dark.png') });
@@ -231,16 +343,21 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '会话操作', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: '浏览器交互', exact: true }).waitFor();
+  await page.getByRole('menuitem', { name: '重命名会话', exact: true }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: '浏览器交互', exact: true }).count(), 0);
   await page.keyboard.press('Escape');
   report.checks.push(
     'settings header restored after leaving session; dark theme and keyboard menu'
   );
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole('button', { name: '打开浏览器交互', exact: true }).waitFor();
+  await page.locator('.sess-header[data-mobile-detail]').waitFor({ state: 'detached' });
+  assert.equal(await page.getByRole('button', { name: '打开浏览器交互', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '会话操作', exact: true }).waitFor();
   assert.equal(await page.locator('.sess-header[data-mobile-detail]').count(), 0);
   await page.screenshot({ path: join(evidence, 'conversation-desktop.png') });
-  report.checks.push('desktop toolbar retains its direct actions');
+  report.checks.push(
+    'desktop toolbar keeps session actions without the retired interaction overview'
+  );
   assert.equal(report.errors.length, 0, report.errors.join('\n'));
   assert.equal(report.consoleErrors?.length ?? 0, 0, report.consoleErrors?.join('\n'));
   report.passed = true;

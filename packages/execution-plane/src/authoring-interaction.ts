@@ -2,6 +2,13 @@ import { newEntityId } from '@keeco/ids';
 import {
   BROWSER_TOOL_WHITELIST,
   createBrowserUseToolAccess,
+  businessWebTools,
+  businessWorkflowTool,
+  businessWorkflowRequest,
+  businessWorkflowArguments,
+  businessExecuteRequest,
+  type BusinessWorkflowStore,
+  parseBusinessContract,
   type BrowserUseService,
   type BrowserToolContext
 } from '@keeco/plugins/builtin/browser';
@@ -11,7 +18,8 @@ import {
   type ComputerUseService,
   type ComputerToolContext
 } from '@keeco/plugins/builtin/computer';
-import type { AuthoringExecutionPort } from './authoring-execution.js';
+import type { AuthoringExecutionPort, AuthoringToolSession } from './authoring-execution.js';
+import type { RunRecord } from '@keeco/agent-runtime';
 
 type IsolatedInteraction = {
   isolated: true;
@@ -23,6 +31,8 @@ type IsolatedInteraction = {
       service: BrowserUseService;
       context: BrowserToolContext;
       defaultUrl?: string;
+      workflowStore?: BusinessWorkflowStore;
+      sourceFiles?: Record<string, string>;
     }
   | {
       family: 'computer';
@@ -95,6 +105,31 @@ export function createAuthoringInteractionExecution(options: {
         inputSchema: schema
       };
     });
+  if (options.family === 'browser') {
+    if (!options.tools || options.tools.includes('business_web_execute'))
+      definitions.push({
+        id: 'business_web_execute',
+        description: '在隔离页面上按固定计划执行 advance；沿用实际 Browser Use。',
+        inputSchema: businessExecuteRequest.toJSONSchema()
+      });
+    if (!options.tools || options.tools.includes('business_web_workflow'))
+      definitions.push({
+        id: 'business_web_workflow',
+        description:
+          '在隔离测试页面执行 create、inspect、compile、start、advance、verify、reconcile、export。入口由宿主绑定到本样例临时页面，不能把结果称作真实系统验证。',
+        inputSchema: businessWorkflowArguments.toJSONSchema()
+      });
+    for (const tool of businessWebTools(async () => {
+      throw new Error('authoring_not_open');
+    })) {
+      if (!options.tools || options.tools.includes(tool.id))
+        definitions.push({
+          id: tool.id,
+          description: `隔离页面测试：契约入口由宿主绑定到当前样例临时 URL，结果只证明样例，不代表真实业务站点。browser.open 请省略 URL。${tool.description}`,
+          inputSchema: tool.schema.toJSONSchema()
+        });
+    }
+  }
   const validate: AuthoringExecutionPort['validate'] = async (actor, policy) => {
     await options.authorize(actor, policy);
     if (policy.tools.some((id) => !definitions.some((tool) => tool.id === id)))
@@ -131,7 +166,7 @@ export function createAuthoringInteractionExecution(options: {
           lane.family === 'browser'
             ? createBrowserUseToolAccess(lane.service)
             : createComputerUseToolAccess(lane.service);
-        return {
+        const session: AuthoringToolSession = {
           id: newEntityId(),
           tools: definitions.filter((tool) => input.policy.tools.includes(tool.id)),
           async invoke(tool: string, args: unknown, callId: string, signal: AbortSignal) {
@@ -150,6 +185,69 @@ export function createAuthoringInteractionExecution(options: {
               ['attachRef', 'providerId', 'resourceId', 'invocationId'].some((key) => key in values)
             )
               throw new Error('authoring_host_context_required');
+            if (lane.family === 'browser' && tool.startsWith('business_web_')) {
+              if (!lane.defaultUrl) throw new Error('authoring_browser_fixture_required');
+              if (tool === 'business_web_workflow' || tool === 'business_web_execute') {
+                if (!lane.workflowStore) throw new Error('authoring_workflow_store_required');
+                const request =
+                  tool === 'business_web_execute'
+                    ? businessExecuteRequest.parse(values)
+                    : businessWorkflowRequest.parse(values);
+                const bound =
+                  request.operation === 'create'
+                    ? { ...request, entryUrl: lane.defaultUrl }
+                    : request.operation === 'compile'
+                      ? { ...request, contract: { ...request.contract, entryUrl: lane.defaultUrl } }
+                      : request;
+                const handler = businessWorkflowTool(
+                  async (id, args, _run, _signal, dispatch) =>
+                    session.invoke(id, args, dispatch!.callId, signal),
+                  {
+                    store: lane.workflowStore,
+                    authorize: async () => {
+                      await validate(input.actor, input.policy);
+                      return {
+                        accountId: lane.context.run.accountId,
+                        sessionId: input.actor.sessionId
+                      };
+                    },
+                    readSource: async (path) => {
+                      const source = lane.sourceFiles?.[path];
+                      if (source === undefined) throw new Error('authoring_source_unavailable');
+                      return source;
+                    }
+                  },
+                  undefined,
+                  tool === 'business_web_execute'
+                );
+                return {
+                  ...(await handler.run(
+                    bound,
+                    { id: lane.context.run.runId } as RunRecord,
+                    signal,
+                    { callId }
+                  )),
+                  validationScope: 'isolated_fixture'
+                };
+              }
+              const original = parseBusinessContract(values['contract']);
+              const binding = businessWebTools(async (id, args, _run, _signal, dispatch) =>
+                session.invoke(id, args, dispatch!.callId, signal)
+              );
+              const handler = binding.find((candidate) => candidate.id === tool);
+              if (!handler) throw new Error('authoring_tool_not_authorized');
+              const result = await handler.run(
+                { ...values, contract: { ...original, entryUrl: lane.defaultUrl } },
+                { id: lane.context.run.runId } as RunRecord,
+                signal,
+                { callId }
+              );
+              return {
+                ...result,
+                validationScope: 'isolated_fixture',
+                sourceOrigin: new URL(original.entryUrl).origin
+              };
+            }
             if (lane.family === 'computer') {
               if ('appRef' in values) throw new Error('authoring_host_context_required');
               if (tool === 'computer.open') values['appRef'] = lane.appRef;
@@ -251,7 +349,7 @@ export function createAuthoringInteractionExecution(options: {
               resourceId = result['resourceId'];
             if (tool.endsWith('.close') && result['closed'] === true) resourceId = undefined;
             signal.throwIfAborted();
-            return result;
+            return tool === 'browser.observe' && resourceId ? { ...result, resourceId } : result;
           },
           async close() {
             if (closed) return;
@@ -278,6 +376,7 @@ export function createAuthoringInteractionExecution(options: {
               throw new AggregateError(errors, 'authoring_interaction_cleanup_failed');
           }
         };
+        return session;
       } catch (error) {
         await lane.close();
         throw error;

@@ -77,7 +77,7 @@ import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugin
 import {
   createAutomationCreatorPlugin,
   createSessionAutomationTools
-} from '@keeco/plugins/builtin/automation';
+} from '@keeco/automation';
 import { coreMemoryInputGuard, withCoreMemoryEvidence } from './core-memory-input.js';
 import { createPgOfficeWorkingResourceContributor } from './office-working-context.js';
 import { taskWorkingStateContributor } from './task-working-context.js';
@@ -1701,7 +1701,7 @@ async function composeExecutionWorkerWithPool(
     }
   }
   const automationCreatorRegistration = {
-    name: '@keeco/plugins/builtin/automation',
+    name: '@keeco/automation/creator',
     plugin: createAutomationCreatorPlugin({ port: () => capabilities.automations ?? null })
   };
   const automationCreatorFiber = options.mountCapability

@@ -92,7 +92,7 @@ it('saves through the API and restores on reopening', async () => {
   expect(screen.getByRole('switch', { name: '持续推进' }).getAttribute('aria-checked')).toBe(
     'true'
   );
-  expect(screen.getByRole('link', { name: '打开扣嗒' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: '打开考拉' }).getAttribute('href')).toBe(
     '/session/companion'
   );
 });

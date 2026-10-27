@@ -44,6 +44,7 @@ export default function ToolSummaryRow({
   open,
   onToggle,
   children,
+  providerLink,
   fileLink
 }: {
   label: string;
@@ -55,11 +56,22 @@ export default function ToolSummaryRow({
   open: boolean;
   onToggle: () => void;
   children?: ReactNode;
+  providerLink?: ReactNode;
   fileLink?: ReactNode;
 }) {
   const Icon = toolIcon(category);
   return (
     <div className="sess-tool-summary" data-open={open}>
+      {providerLink ? (
+        <>
+          <Puzzle size={16} aria-hidden />
+          <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
+          {providerLink}
+          <span className="sess-tool-separator" aria-hidden>
+            ·
+          </span>
+        </>
+      ) : null}
       <ControlButton
         htmlType="button"
         className="sess-tool-summary-toggle"
@@ -74,8 +86,12 @@ export default function ToolSummaryRow({
           }
         }}
       >
-        <Icon size={16} aria-hidden />
-        <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
+        {!providerLink ? (
+          <>
+            <Icon size={16} aria-hidden />
+            <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
+          </>
+        ) : null}
         <span className="sess-tool-primary" data-running={running || undefined}>
           {children}
         </span>

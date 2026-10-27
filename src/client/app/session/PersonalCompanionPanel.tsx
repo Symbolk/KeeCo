@@ -42,7 +42,7 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
     };
   }, [sessionId, reload]);
   return (
-    <section className="personal-companion-panel" aria-label={interfaceCopy('扣嗒')}>
+    <section className="personal-companion-panel" aria-label={interfaceCopy('考拉')}>
       <Link className="sess-text-button" to="/settings/companion">
         {interfaceCopy('分身设置')}
       </Link>

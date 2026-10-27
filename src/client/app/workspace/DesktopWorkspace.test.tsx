@@ -172,7 +172,7 @@ describe('unified application shell', () => {
       Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
         link.getAttribute('aria-label')
       )
-    ).toEqual(['会话', '文件与资料', '技能', '插件', '连接器', '自动化任务', '能力与授权']);
+    ).toEqual(['会话', '文件与资料', '技能', '插件', '自动化任务', '能力与授权']);
     for (const name of ['记忆', '智能体中心', '系统设置'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
     expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();

@@ -967,6 +967,15 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       "the facade must be non-reconfigurable at injection")
 
     // A page attempt to replace or delete the facade changes nothing —
+    let scannerCheck = XCTestExpectation(description: "scanner UI facade is bounded and immutable")
+    web.evaluateJavaScript("typeof window.__keecoCodeScanner.scan === 'function' && typeof window.__keecoCodeScanner.cancel === 'function' && Object.isFrozen(window.__keecoCodeScanner) && Object.keys(window.__keecoCodeScanner).length === 2 && !Object.getOwnPropertyDescriptor(window, '__keecoCodeScanner').writable") { result, error in
+      XCTAssertNil(error)
+      XCTAssertEqual(result as? Bool, true)
+      scannerCheck.fulfill()
+    }
+    XCTAssertEqual(XCTWaiter.wait(for: [scannerCheck], timeout: 10), .completed)
+
+    // A page attempt to replace or delete the facade changes nothing —
     // compared as PARSED dictionaries, never as serialized key order.
     let overwrite = XCTestExpectation(description: "overwrite attempt")
     var afterOverwrite: [String: Any]?

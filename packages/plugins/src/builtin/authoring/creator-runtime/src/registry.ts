@@ -116,9 +116,13 @@ export class CreatorRegistry {
       entry.commands.map((command) => ({
         ...command,
         pin: structuredClone(entry.pin),
-        inputSchema: entry.capabilities
-          .find((capability) => capability.id === command.capability)!
-          .schema.toJSONSchema()
+        // Zod adds a non-enumerable ~standard runtime adapter. Only the JSON
+        // Schema data belongs in a model/tool catalogue, not that adapter.
+        inputSchema: structuredClone(
+          entry.capabilities
+            .find((capability) => capability.id === command.capability)!
+            .schema.toJSONSchema()
+        )
       }))
     );
   }

@@ -1,0 +1,238 @@
+// @vitest-environment-options {"url":"https://company.example/"}
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { readConnectionCode } from '@keeco/contracts';
+import ConnectionCardPage from './ConnectionCardPage';
+const state = vi.hoisted(() => ({
+  mode: 'local',
+  invite: false,
+  accountId: '019f5aa0-1234-7000-8000-123456789abc' as string | undefined,
+  request: vi.fn(),
+  copy: vi.fn()
+}));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({
+    user: {
+      id: 'member-not-account',
+      accountId: state.accountId,
+      name: '本人',
+      email: 'me@example.test'
+    },
+    refreshUser: vi.fn()
+  }),
+  useCan: () => state.invite
+}));
+vi.mock('../../shared/auth/AccountLoginMethods', () => ({
+  AccountLoginMethods: () => <div>登录方式</div>
+}));
+vi.mock('../../shared/auth/AccountWorkContexts', () => ({
+  AccountWorkContexts: ({ action }: { action?: import('react').ReactNode }) => (
+    <section>企业与团队{action}</section>
+  )
+}));
+vi.mock('@keeco/shared/api/client', () => ({ apiRequest: state.request }));
+vi.mock('@keeco/components/basic', async (original) => ({
+  ...(await original<typeof import('@keeco/components/basic')>()),
+  copyTextToClipboard: state.copy,
+  QRCode: ({ value }: { value: string }) => <div data-testid="qr" data-value={value} />
+}));
+const encoded = Buffer.from(
+  JSON.stringify({
+    version: 1,
+    invitationId: '019f5aa0-1234-7000-8000-123456789abc',
+    deviceId: '019f5aa0-1234-7000-8000-123456789abd',
+    secret: 'x'.repeat(43),
+    certificate: 'c'.repeat(220),
+    endpoint: 'https://192.168.1.2:9000',
+    expiresAt: '2030-01-01T00:00:00.000Z',
+    label: '办公电脑'
+  })
+).toString('base64url');
+const ready = {
+  available: true,
+  listener: 'listening',
+  device: { deviceId: 'device', label: '办公电脑' },
+  pairs: [],
+  settings: null
+};
+const mount = () =>
+  render(
+    <MemoryRouter>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ConnectionCardPage />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+beforeEach(() => {
+  state.mode = 'local';
+  state.accountId = '019f5aa0-1234-7000-8000-123456789abc';
+  state.copy.mockReset().mockResolvedValue(true);
+  state.invite = false;
+  state.request.mockReset();
+});
+it('shows the local device card directly and carries the connected enterprise address without credentials', async () => {
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/account/connection')
+      return {
+        mode: 'local',
+        connections: [
+          {
+            id: 'connection',
+            accountId: 'account',
+            baseUrl: 'https://company.example',
+            state: 'connected',
+            availability: 'available',
+            enterprises: [{ id: 'org', name: '示例企业' }]
+          }
+        ]
+      };
+    if (path.endsWith('/status') || path.endsWith('/prepare')) return ready;
+    if (path.endsWith('/invite')) return { code: encoded, expiresAt: '2030-01-01T00:00:00Z' };
+    return {};
+  });
+  mount();
+  const qr = await screen.findByTestId('qr');
+  expect(readConnectionCode(qr.getAttribute('data-value')!)).toMatchObject({
+    kind: 'device',
+    code: encoded,
+    serviceOrigin: 'https://company.example'
+  });
+  expect(state.request.mock.calls.filter(([path]) => path.endsWith('/invite'))).toHaveLength(1);
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(state.request.mock.calls.some(([path]) => path.includes('/device-access'))).toBe(false);
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+it('prepares the network automatically and provides device approval on the card itself', async () => {
+  let enabled = false,
+    decision = false;
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
+    if (path.endsWith('/status'))
+      return {
+        ...ready,
+        listener: enabled ? 'listening' : 'off',
+        pairs: enabled
+          ? [
+              {
+                id: 'peer',
+                label: '我的手机',
+                direction: 'incoming',
+                state: decision ? 'paired' : 'pending',
+                acknowledged: true,
+                fingerprint: 'fingerprint'
+              }
+            ]
+          : []
+      };
+    if (path.endsWith('/prepare')) {
+      enabled = true;
+      return ready;
+    }
+    if (path.endsWith('/invite')) return { code: encoded, expiresAt: '2030-01-01T00:00:00Z' };
+    if (path.endsWith('/decide')) {
+      decision = true;
+      return {};
+    }
+    return {};
+  });
+  mount();
+  await screen.findByRole('button', { name: '允许连接' });
+  expect(state.request.mock.calls.some(([path]) => path.endsWith('/prepare'))).toBe(true);
+  expect(state.request.mock.calls.some(([path]) => path.endsWith('/interfaces'))).toBe(false);
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByRole('button', { name: '开启并继续' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '允许连接' }));
+  await waitFor(() =>
+    expect(state.request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/decide', {
+      method: 'POST',
+      body: { pairingId: 'peer', approve: true }
+    })
+  );
+});
+it('shows a non-secret service code on the cloud card and only exposes invitations to permitted actors', async () => {
+  state.request.mockResolvedValue({ mode: 'cloud', connections: [] });
+  const view = mount();
+  const qr = await screen.findByTestId('qr');
+  expect(readConnectionCode(qr.getAttribute('data-value')!)).toEqual({
+    kind: 'service',
+    origin: 'https://company.example'
+  });
+  expect(state.request).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: '邀请加入企业' })).toBeNull();
+  view.unmount();
+  state.invite = true;
+  mount();
+  expect(await screen.findByRole('button', { name: '邀请加入企业' })).toBeTruthy();
+  expect(state.request.mock.calls.some(([path]) => path === '/api/v1/enterprise-codes')).toBe(
+    false
+  );
+});
+
+it('shows account and enterprise information with the QR, and copies only the authoritative account ID', async () => {
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
+    if (path.endsWith('/status') || path.endsWith('/prepare')) return ready;
+    if (path.endsWith('/invite')) return { code: encoded, expiresAt: '2030-01-01T00:00:00Z' };
+    return {};
+  });
+  const view = mount();
+  await screen.findByTestId('qr');
+  expect(screen.getByText('me@example.test')).toBeTruthy();
+  expect(screen.getByText('账号与安全')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '企业' })).toBeTruthy();
+  fireEvent.click(screen.getByText('账号与安全'));
+  fireEvent.click(screen.getByRole('button', { name: '复制账号 ID' }));
+  expect(state.copy).toHaveBeenCalledWith(state.accountId);
+  view.unmount();
+  state.accountId = undefined;
+  mount();
+  expect(screen.getByText('账号 ID 暂不可用')).toBeTruthy();
+  expect(screen.queryByText('member-not-account')).toBeNull();
+  expect(screen.queryByRole('button', { name: '复制账号 ID' })).toBeNull();
+});
+it('renews an expired card automatically without a generate or refresh step', async () => {
+  let issued = 0;
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
+    if (path.endsWith('/status') || path.endsWith('/prepare')) return ready;
+    if (path.endsWith('/invite'))
+      return {
+        code: encoded,
+        expiresAt: ++issued === 1 ? '2020-01-01T00:00:00Z' : '2030-01-01T00:00:00Z'
+      };
+    return {};
+  });
+  mount();
+  await screen.findByTestId('qr');
+  expect(issued).toBe(2);
+  expect(screen.queryByRole('button', { name: '显示新的二维码' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '撤销二维码' })).toBeNull();
+});
+
+it('does not choose an enterprise for a device card when several services are connected', async () => {
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/account/connection')
+      return {
+        mode: 'local',
+        connections: ['a', 'b'].map((name) => ({
+          id: name,
+          accountId: 'account',
+          baseUrl: `https://${name}.example`,
+          state: 'connected',
+          availability: 'available',
+          enterprises: []
+        }))
+      };
+    if (path.endsWith('/status') || path.endsWith('/prepare')) return ready;
+    if (path.endsWith('/invite')) return { code: encoded, expiresAt: '2030-01-01T00:00:00Z' };
+    return {};
+  });
+  mount();
+  const qr = await screen.findByTestId('qr');
+  expect(readConnectionCode(qr.getAttribute('data-value')!)).not.toHaveProperty('serviceOrigin');
+  expect(screen.queryByRole('combobox')).toBeNull();
+});

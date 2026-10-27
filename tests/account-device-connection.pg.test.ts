@@ -230,6 +230,34 @@ async function local(
   }
 }
 
+it('scopes QR status to the issuing account and reports expiry and revocation without leaking the code', async () => {
+  const issued = await issue();
+  const url = `/api/v1/account/device-access/invitations/${issued.invitationId}`;
+  const read = (sessionCookie?: string) =>
+    world.app.inject({
+      method: 'GET',
+      url,
+      headers: {
+        ...(sessionCookie ? { cookie: sessionCookie } : {}),
+        host: new URL(cloudOrigin).host
+      }
+    });
+  expect((await read()).statusCode).toBe(401);
+  expect((await read(legacyCookie)).statusCode).toBe(404);
+  const pending = await read(cookie);
+  expect(pending.headers['cache-control']).toBe('no-store');
+  expect(pending.json()).toEqual({ state: 'pending' });
+  await world.pool.query(
+    "UPDATE identity_pairing_invitations SET expires_at=now()-interval '1 second' WHERE id=$1",
+    [issued.invitationId]
+  );
+  expect((await read(cookie)).json()).toEqual({ state: 'expired' });
+  await world.pool.query('UPDATE identity_pairing_invitations SET revoked_at=now() WHERE id=$1', [
+    issued.invitationId
+  ]);
+  expect((await read(cookie)).json()).toEqual({ state: 'revoked' });
+});
+
 it(
   'associates the same cloud account without merging local ownership, survives restart, and revokes both sides',
   async () =>

@@ -157,17 +157,26 @@ export function registerRunningAgentRoutes(
     reply.header('Cache-Control', 'no-store');
     const actor = options.actor(request);
     if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
+    const query = z
+      .object({ includeNative: z.enum(['0', '1']).optional() })
+      .safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: { code: 'invalid_query' } });
     const agents = await options.service.read(
       options.workspaceId,
       actor,
       request.resourceActors ?? [actor]
     );
-    const originalApps = options.original
-      ? await options.original.read(actor, agents)
-      : ((await options.installed?.()) ?? []).map((provider) => ({
-          provider,
-          state: 'unsupported' as const
-        }));
+    // Compact managed-session indicators do not consume native-only observations.
+    // Do not delay their ledger snapshot behind external application scanning.
+    const originalApps =
+      query.data.includeNative === '0'
+        ? []
+        : options.original
+          ? await options.original.read(actor, agents)
+          : ((await options.installed?.()) ?? []).map((provider) => ({
+              provider,
+              state: 'unsupported' as const
+            }));
     return {
       observedAt: new Date().toISOString(),
       agents,

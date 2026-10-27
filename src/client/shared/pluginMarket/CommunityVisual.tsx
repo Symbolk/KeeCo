@@ -2,7 +2,9 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { usePluginProductDisplay } from './productPresentation';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Plug } from 'lucide-react';
+import type { PluginDisplayDocument } from './display';
+import { pluginServiceProvider, isLingjiPlugin } from './pluginCapabilities';
+import { PluginIdentityIcon } from './PluginIdentityIcon';
 import type {
   ProductCardProps,
   ProductDetailProps,
@@ -26,7 +28,7 @@ export function CommunityProductDetail({ viewport = 'desktop', ...props }: Produ
 
 const sourceLabels = {
   get bundled() {
-    return interfaceCopy('随平台');
+    return interfaceCopy('官方');
   },
   get enterprise() {
     return interfaceCopy('企业');
@@ -53,25 +55,17 @@ export function CommunityProductCard({
       ariaLabel={ariaLabel ?? `${product.name} ${sourceLabels[product.distributionSource]}`}
       item={{
         title: product.name,
-        identifier: product.packageKey,
         enterpriseProvided: product.distributionSource === 'enterprise',
         description: product.summary,
-        icon: product.icon ? <img src={product.icon} alt="" /> : <Plug size={21} />,
-        source: sourceLabels[product.distributionSource],
-        tags: product.sceneTags,
+        icon: <PluginIdentityIcon product={product} />,
+        source: '',
         status:
           sessionAvailabilityLabel(document) ??
           (product.distributionSource === 'bundled'
             ? document.context.health === 'available'
-              ? interfaceCopy('已装载')
-              : interfaceCopy('未装载')
-            : statusLabels[document.context.installation ?? '']),
-        meta: [
-          product.publisher,
-          document.release && !document.release.catalogOnly ? `v${document.release.version}` : ''
-        ]
-          .filter(Boolean)
-          .join(' · ')
+              ? interfaceCopy('已安装')
+              : interfaceCopy('暂不可用')
+            : statusLabels[document.context.installation ?? ''])
       }}
       onOpen={open}
       actions={undefined}
@@ -89,8 +83,9 @@ export function CommunityProductList({
   onOpen,
   hrefFor,
   viewport = 'desktop',
-  layout = 'list'
-}: ProductListProps & { layout?: 'list' | 'grid' }) {
+  layout = 'list',
+  groupByCapability = false
+}: ProductListProps & { layout?: 'list' | 'grid'; groupByCapability?: boolean }) {
   useInterfaceLanguage();
   if (loading)
     return (
@@ -121,18 +116,55 @@ export function CommunityProductList({
         <p>{emptyDetail}</p>
       </div>
     );
+  const renderRows = (rows: PluginDisplayDocument[]) => (
+    <div className="lk-list" data-viewport={viewport} data-layout={layout}>
+      {rows.map((document) => (
+        <CommunityProductCard
+          key={`${document.product.sourceNamespace}:${document.product.packageKey}`}
+          document={document}
+          href={hrefFor?.(document)}
+          onOpen={onOpen ? () => onOpen(document) : undefined}
+        />
+      ))}
+    </div>
+  );
+  const groups = groupByCapability
+    ? [
+        { label: interfaceCopy('灵玑专区'), rows: visible.filter(isLingjiPlugin) },
+        {
+          label: interfaceCopy('应用服务'),
+          rows: visible.filter((item) => pluginServiceProvider(item))
+        },
+        {
+          label: interfaceCopy('工具与创作'),
+          rows: visible.filter(
+            (item) => item.product.sourceNamespace === 'bundled' && !pluginServiceProvider(item)
+          )
+        },
+        {
+          label: interfaceCopy('扩展插件'),
+          rows: visible.filter(
+            (item) => item.product.sourceNamespace !== 'bundled' && !isLingjiPlugin(item)
+          )
+        }
+      ]
+    : [];
   return (
-    <CatalogLayout layout={layout} surface="plain">
-      <div className="lk-list" data-viewport={viewport} data-layout={layout}>
-        {visible.map((document) => (
-          <CommunityProductCard
-            key={`${document.product.sourceNamespace}:${document.product.packageKey}`}
-            document={document}
-            href={hrefFor?.(document)}
-            onOpen={onOpen ? () => onOpen(document) : undefined}
-          />
-        ))}
-      </div>
+    <CatalogLayout layout={layout} surface="plain" density="gallery" iconTone="transparent">
+      {groupByCapability ? (
+        <div className="plugin-catalog-groups">
+          {groups
+            .filter((group) => group.rows.length)
+            .map((group) => (
+              <section key={group.label}>
+                <h2>{group.label}</h2>
+                {renderRows(group.rows)}
+              </section>
+            ))}
+        </div>
+      ) : (
+        renderRows(visible)
+      )}
     </CatalogLayout>
   );
 }

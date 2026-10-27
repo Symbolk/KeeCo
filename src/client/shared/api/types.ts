@@ -1617,6 +1617,7 @@ export interface TenantAPIKeyCreatedResponse {
 export type ProviderKind = 'openai_compatible' | 'anthropic' | 'qwen' | 'deepseek';
 
 export interface ProviderView {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   id: string;
   tenantId: string;
   providerKey?: string;
@@ -1814,6 +1815,7 @@ export interface ModelPriceTier {
 }
 
 export interface CatalogView extends AssetDisplayMetadata {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   webSearchEnabled?: boolean;
   inferencePricing?: Partial<Record<ModelProtocol, InferencePrice>>;
   id: string;
@@ -2116,6 +2118,8 @@ export interface CreateGrantRequest {
 
 /** Authorized execution-model projection normalized for Agent/Workflow authoring. */
 export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
+  enterpriseProvided?: boolean;
   /** Gateway-projected protocol evidence retained for prompt debugging. */
   nativeProtocols?: ModelProtocol[];
   ingressProtocols?: ModelProtocol[];
@@ -2131,6 +2135,7 @@ export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
 }
 
 export interface AuthorizedModel extends AssetDisplayMetadata {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   /** Catalog entity ID returned by the local model projection. */
   id?: string;
   enterpriseProvided?: boolean;
@@ -4566,6 +4571,8 @@ export interface ExecutionPluginCatalogItemView extends Omit<
     configSchema?: Readonly<Record<string, unknown>>;
     config?: unknown;
   };
+  /** Host includes this plugin in ordinary conversations without an explicit selection. */
+  defaultForSession?: boolean;
   selection?: import('@keeco/contracts').SessionPluginSelection;
   installationControlVersion?: number;
   configurationScope?: 'tenant';

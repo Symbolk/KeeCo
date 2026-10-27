@@ -3,7 +3,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { ResourceFileBrowser } from '@keeco/components/advanced/resourceDocument/ResourceFileBrowser';
 import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import type { PluginDocumentationFile } from '@keeco/contracts';
@@ -42,16 +42,30 @@ export function PluginDocumentation({
   files,
   markdown,
   documentTitle,
-  initialPath = 'README.md'
+  initialPath = 'README.md',
+  presentation = 'files'
 }: {
   files: PluginDocumentationFile[];
   markdown?: string;
   documentTitle?: string;
   initialPath?: string;
+  presentation?: 'files' | 'reading';
 }) {
   const { i18n } = useTranslation();
   const locale = i18n.language.startsWith('en') ? 'en' : 'zh';
   const [selected, setSelected] = useState(initialPath);
+  const article = useRef<HTMLElement>(null);
+  const changingDocument = useRef(false);
+  function openDocument(path: string) {
+    changingDocument.current = path !== selected;
+    setSelected(path);
+  }
+  useLayoutEffect(() => {
+    if (!changingDocument.current || presentation !== 'reading') return;
+    changingDocument.current = false;
+    article.current?.scrollIntoView?.({ block: 'start' });
+    article.current?.focus({ preventScroll: true });
+  }, [selected, presentation]);
   const requested = files.find((file) => file.path === selected);
   const logicalPath = requested?.documentPath ?? selected;
   const localized = files.find(
@@ -64,6 +78,8 @@ export function PluginDocumentation({
   const body = (
     <>
       <article
+        ref={article}
+        tabIndex={-1}
         className="plugin-documentation-content"
         aria-label={
           localizedAssetField(current, 'title', i18n.language) || interfaceCopy('插件说明')
@@ -84,6 +100,7 @@ export function PluginDocumentation({
           </pre>
         ) : (
           <ResourceDocument
+            showContents={presentation !== 'reading'}
             markdown={markdownBody}
             documentTitle={documentTitle}
             components={{
@@ -95,7 +112,7 @@ export function PluginDocumentation({
                     <ControlButton
                       className="plugin-documentation-link"
                       htmlType="button"
-                      onClick={() => setSelected(target.path)}
+                      onClick={() => openDocument(target.path)}
                     >
                       {children}
                     </ControlButton>
@@ -116,7 +133,7 @@ export function PluginDocumentation({
           />
         )}
       </article>
-      {current && (
+      {current && presentation !== 'reading' && (
         <p className="plugin-documentation-source">
           {interfaceCopy('文档来自当前平台随包提供的')}
           {current.path}
@@ -125,6 +142,43 @@ export function PluginDocumentation({
       )}
     </>
   );
+  if (presentation === 'reading') {
+    const documents = files.filter((file) => {
+      const logical = file.documentPath ?? file.path;
+      const matching = files.find(
+        (candidate) =>
+          (candidate.documentPath ?? candidate.path) === logical && candidate.language === locale
+      );
+      return matching
+        ? file === matching
+        : file ===
+            files.find((candidate) => (candidate.documentPath ?? candidate.path) === logical);
+    });
+    return (
+      <section className="plugin-documentation" aria-label={interfaceCopy('插件文档')}>
+        {body}
+        {documents.length > 1 && (
+          <details className="plugin-documentation-related">
+            <summary>{interfaceCopy('相关文档')}</summary>
+            <ul>
+              {documents.map((file) => (
+                <li key={file.path}>
+                  <ControlButton
+                    htmlType="button"
+                    aria-current={file.path === current?.path ? 'page' : undefined}
+                    onClick={() => openDocument(file.path)}
+                  >
+                    {localizedAssetField(file, 'title', i18n.language) || file.path}
+                    <span className="plugin-documentation-path">{file.path}</span>
+                  </ControlButton>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+    );
+  }
   return (
     <section className="plugin-documentation" aria-label={interfaceCopy('插件文档')}>
       {files.length ? (

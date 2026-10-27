@@ -141,15 +141,15 @@ describe('shared Session draft debug transport', () => {
         agentProfile={{ name: '研究助手' }}
       />
     );
-    expect(screen.getByRole('heading', { name: '今天有什么可以帮你？' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '开始新会话' })).toBeTruthy();
     expect(container.querySelector('.sess-conversation')?.getAttribute('data-start')).toBe('true');
     expect(mocks.timeline).not.toHaveBeenCalled();
     await act(async () => mocks.view.mock.lastCall?.[1].onCreated('server-issued-session'));
-    expect(screen.queryByRole('heading', { name: '今天有什么可以帮你？' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '开始新会话' })).toBeNull();
     expect(container.querySelector('.sess-conversation')?.hasAttribute('data-start')).toBe(false);
     expect(mocks.timeline).toHaveBeenCalled();
     fireEvent.click(screen.getByText('新建调试'));
-    expect(screen.getByRole('heading', { name: '今天有什么可以帮你？' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '开始新会话' })).toBeTruthy();
   });
   it('captures the complete latest draft and submits only its reference through Session', async () => {
     const { rerender } = mount(

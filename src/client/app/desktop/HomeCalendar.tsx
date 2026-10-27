@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { AgendaEvent } from '@keeco/contracts';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
@@ -28,8 +29,10 @@ export function HomeCalendar({
   today,
   selected,
   onSelect,
-  onStart
+  onStart,
+  actions
 }: {
+  actions?: ReactNode;
   events: AgendaEvent[];
   start: string;
   today: string;
@@ -71,6 +74,7 @@ export function HomeCalendar({
             icon={<ChevronRight size={17} aria-hidden />}
             onClick={() => move(1)}
           />
+          {actions}
         </div>
       </header>
       <div className="home-week-days">

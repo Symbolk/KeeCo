@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './model-origin.js';
 export * from './session-commands.js';
 export * from './research.js';
 export * from './authoring-execution.js';
@@ -556,3 +557,5 @@ export * from './companion-execution.js';
 export * from './companion-notifications.js';
 export * from './notification-push.js';
 export * from './desktop-companion.js';
+export * from './business-workflow.js';
+export * from './connection-code.js';

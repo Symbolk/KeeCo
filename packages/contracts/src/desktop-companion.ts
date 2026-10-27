@@ -15,15 +15,23 @@ export type DesktopCompanionPreferences = z.infer<typeof desktopCompanionPrefere
 export interface DesktopCompanionState {
   enabled: boolean;
   quiet: boolean;
-  expanded: boolean;
 }
+export type DesktopCompanionMenuAction = 'open' | 'quiet-on' | 'quiet-off' | 'settings' | 'hide';
 const sessionRoute =
   /^\/session\/(?:companion|[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\?highlightItem=[A-Za-z0-9%:_-]{1,180})?$/;
 const agendaRoute =
   /^\/session\/agenda(?:\?event=[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/;
 export const desktopCompanionCommandSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.enum(['show', 'hide', 'expand', 'collapse']) }).strict(),
+  z.object({ action: z.enum(['show', 'hide']) }).strict(),
   z.object({ action: z.literal('quiet'), value: z.boolean() }).strict(),
+  z
+    .object({
+      action: z.literal('drag'),
+      phase: z.enum(['start', 'move', 'end', 'cancel']),
+      x: z.number().finite().min(-100000).max(100000),
+      y: z.number().finite().min(-100000).max(100000)
+    })
+    .strict(),
   z
     .object({ action: z.literal('move'), direction: z.enum(['left', 'right', 'up', 'down']) })
     .strict(),

@@ -301,27 +301,29 @@ export function FeishuConnectionDialog({
                     {connection.status !== 'active' ? ' · 授权已失效' : ''}
                   </span>
                   <div className="feishu-connection-actions">
-                    {connection.status === 'active' && selected !== connection.id && (
-                      <Button
-                        type="text"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            const result = await apiGet<{
-                              calendars: { id: string; title: string }[];
-                            }>(`${path}/calendars`, {
-                              query: { connectionId: connection.id }
-                            });
-                            if (live.current) {
-                              setSelected(connection.id);
-                              setCalendars(result.calendars);
-                            }
-                          })
-                        }
-                      >
-                        选择日历
-                      </Button>
-                    )}
+                    {!returnAfterAuthorization &&
+                      connection.status === 'active' &&
+                      selected !== connection.id && (
+                        <Button
+                          type="text"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              const result = await apiGet<{
+                                calendars: { id: string; title: string }[];
+                              }>(`${path}/calendars`, {
+                                query: { connectionId: connection.id }
+                              });
+                              if (live.current) {
+                                setSelected(connection.id);
+                                setCalendars(result.calendars);
+                              }
+                            })
+                          }
+                        >
+                          选择日历
+                        </Button>
+                      )}
                     <Button
                       type="text"
                       disabled={busy || awaiting}

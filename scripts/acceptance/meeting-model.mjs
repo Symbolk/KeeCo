@@ -1,7 +1,7 @@
 /** Deterministic provider fixture: drives the actual ordinary task tool loop. */
 export function meetingModelReply(body, labels = {}) {
   const messages = body.messages ?? [];
-  const active = JSON.stringify(messages).includes('持续整理这场会议');
+  const active = JSON.stringify(messages).includes('meeting.organize');
   const chat = labels.chat ?? '聊天与会议并行正常，已收到当前会议上下文。';
   if (!active || !body.tools?.length) return { content: chat };
   const tool = (name) =>

@@ -121,7 +121,12 @@ export interface MeetingServiceOptions {
       actor: MeetingActor,
       sessionId: string,
       task: NonNullable<SessionMeeting['task']>
-    ): Promise<{ state: 'active' | 'finished' | 'failed'; runId?: string; inputId?: string }>;
+    ): Promise<{
+      state: 'active' | 'finished' | 'failed';
+      runId?: string;
+      inputId?: string;
+      error?: string;
+    }>;
   };
 }
 
@@ -131,7 +136,7 @@ export const meetingUpdateSchema = z.strictObject({
   final: z.boolean().optional(),
   digest: meetingDigestSchema.extend({
     actions: meetingDigestSchema.shape.actions.describe(
-      'Only next steps explicitly committed to or assigned in the cited transcript. An unassigned responsibility, missing owner, suggestion or unresolved question does not create an action to resolve it. Put those gaps in questions and use [] here when no commitment exists. 待确认 is for missing attributes of an already confirmed action, never a way to invent a task.'
+      'Record each next step explicitly committed to or assigned in the cited transcript, including its stated owner and due date. A later schedule correction for the same deliverable updates this action due and sources, not only a separate decision. Keep valid assignments across updates; currentDiscussion is not their durable replacement. An unassigned responsibility, missing owner, suggestion or unresolved question does not create an action to resolve it. Put those gaps in questions and use [] here when no commitment exists. 待确认 is for attributes actually absent from all relevant evidence, never for a date already given or corrected, and never a way to invent a task.'
     )
   })
 });
@@ -163,6 +168,7 @@ export const meetingEvidenceQuery = z.strictObject({
   section: z
     .enum([
       'transcript',
+      'currentDiscussion',
       'notes',
       'overview',
       'decisions',
@@ -363,7 +369,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       try {
         submissionToken = await options.tasks!.prepareResearch!(actor);
       } catch {
-        record.research.error = '扣嗒跟进未提交，可以重试；会议记录已保存。';
+        record.research.error = '考拉跟进未提交，可以重试；会议记录已保存。';
         await save(actor, record, tx);
         return null;
       }
@@ -402,7 +408,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       await store.coordinate(sessionId, async (tx) => {
         const record = await read(sessionId, actor.accountId, tx);
         if (record?.research?.task?.submissionToken !== task.submissionToken) return;
-        record.research.error = '扣嗒跟进未提交，可以重试；会议记录已保存。';
+        record.research.error = '考拉跟进未提交，可以重试；会议记录已保存。';
         await save(actor, record, tx);
       });
     }
@@ -445,7 +451,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
               ? 'failed'
               : 'queued';
     if (status?.state === 'failed')
-      value.error = '扣嗒跟进已停止，可以重试。原有结果保留在会话中。';
+      value.error = '考拉跟进已停止，可以重试。原有结果保留在会话中。';
   };
   let recovery: Promise<number> | undefined;
   const recoverResearch = (): Promise<number> => {
@@ -510,7 +516,9 @@ export async function createMeetingService(options: MeetingServiceOptions) {
               ? 'idle'
               : 'failed';
         meeting.error =
-          meeting.analysis === 'failed' ? '会议整理已停止，原始转写已保存。可以重试整理。' : '';
+          meeting.analysis === 'failed'
+            ? (status.error ?? '会议整理已停止，原始转写已保存。可以重试整理。')
+            : '';
       }
       if (meeting) await projectResearch(actor, meeting);
       return { meeting };
@@ -524,7 +532,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     const input = parsed.data;
     if (input.action === 'audio') await options.verifyAudio(owner, input.id);
     let taskToSubmit: SessionMeeting['task'];
-    const result = await store.coordinate(sessionId, async (tx) => {
+    await store.coordinate(sessionId, async (tx) => {
       assertActive();
       let record = await read(sessionId, owner.accountId, tx);
       if (!record) {
@@ -544,7 +552,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       }
       if (input.action === 'research') {
         if (input.enabled && (!options.tasks?.research || !options.tasks.prepareResearch))
-          throw fail(503, '此宿主暂不支持扣嗒跟进。');
+          throw fail(503, '此宿主暂不支持考拉跟进。');
         const prior = record.research;
         // An explicit retry may replace a proven terminal run. An unknown acceptance
         // always retains its token, so a lost response cannot duplicate paid work.
@@ -652,7 +660,16 @@ export async function createMeetingService(options: MeetingServiceOptions) {
         if (!record.task)
           record.task = {
             submissionToken: await options.tasks.prepare(owner),
-            modelId: input.modelId
+            modelId: input.modelId,
+            request: {
+              kind: 'meeting.organize',
+              source: 'meeting-control',
+              meetingId: record.id,
+              sessionId,
+              operation: input.refresh ? 'retry' : 'start',
+              requestedBy: { accountId: owner.accountId, userId: owner.userId },
+              requestedAt: new Date().toISOString()
+            }
           };
         record.analysis = 'running';
         record.error = '';
@@ -681,7 +698,6 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           if (latest?.task?.submissionToken === submittedTask.submissionToken) {
             latest.task.inputId = inputId;
             await save(owner, latest, tx);
-            result.meeting = latest;
           }
         });
       } catch (error) {
@@ -698,10 +714,10 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     }
     if (input.action === 'research' && input.enabled) {
       await research(owner, sessionId, input.modelId);
-      result.meeting = (await read(sessionId, owner.accountId))!;
     }
-    if (result.meeting) await projectResearch(owner, result.meeting);
-    return result;
+    // Mutation replies must project the same task state as GET. Otherwise a
+    // new transcript/audio receipt briefly resurrects a failed analysis as running.
+    return get(owner, sessionId);
   };
   const dispose = async () => {
     closing = true;

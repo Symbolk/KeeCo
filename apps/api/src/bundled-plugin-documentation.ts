@@ -18,17 +18,20 @@ const packages: Readonly<Record<string, string>> = {
   'skill-optimizer': 'skill-optimizer'
 };
 const builtinSkills: Readonly<Record<string, readonly string[]>> = {
+  automation: ['automation-tasks'],
   meeting: ['meeting-review', 'meeting-requirements', 'meeting-issues', 'meeting-actions'],
   coding: ['coding-requirements', 'coding-development', 'coding-git', 'coding-review']
 };
 export function bundledPluginDocumentation(packageKey: string): PluginDocumentationFile[] {
+  if (packageKey === 'automation-skills' || packageKey === 'automation-creator')
+    return bundledPluginDocumentation('automation');
   const key = /^harness\.core\.host-adapter:\d+$/.test(packageKey)
     ? 'harness.host-adapter'
     : packageKey;
   const name = Object.hasOwn(packages, key) ? packages[key] : undefined;
   const skills = Object.hasOwn(builtinSkills, key) ? builtinSkills[key] : undefined;
   if (!name && !skills && !documentationKeys.includes(key)) return [];
-  const base = name
+  const base = key === 'automation' ? '../../../packages/automation/' : name
     ? `../../../packages/plugins/src/builtin/authoring/${name}/`
     : skills
       ? `../../../packages/plugins/src/builtin/${key}/`

@@ -86,6 +86,8 @@ export const managementWindowRoutes: RouteObject[] = [
       { path: 'materials', element: <Navigate to="/memory/personal" replace /> },
       { path: 'experiences', element: <Navigate to="/memory/personal" replace /> },
       { path: 'api-keys', element: <ProfilePage /> },
+      { path: 'card', element: <Navigate to="/profile" replace /> },
+      { path: 'insights', element: <ProfilePage /> },
       { path: 'devices', element: <ProfilePage /> },
       { path: 'connections', element: <ProfilePage /> },
       { path: 'delegations', element: <Navigate to="/profile" replace /> },

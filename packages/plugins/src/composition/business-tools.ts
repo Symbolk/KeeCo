@@ -7,7 +7,7 @@ import {
 import { skillCreatorTools, skillOptimizerTools } from '../builtin/skills/index.js';
 import { createWorkflowAuthoringTools } from '../builtin/workflows/index.js';
 import { researchNativeTools } from '../builtin/research/index.js';
-import { automationCreatorNativeTools } from '../builtin/automation/index.js';
+import { automationCreatorNativeTools } from '@keeco/automation';
 
 /** Shared API/Worker composition. Hosts supply their existing authorized services. */
 export function createBusinessToolContributions(options: {

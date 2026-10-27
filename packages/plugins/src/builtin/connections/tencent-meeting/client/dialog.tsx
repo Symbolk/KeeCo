@@ -32,8 +32,10 @@ export function TencentConnectionDialog({
   onConnected,
   assertActive,
   onSync,
-  onSelectCalendar
+  onSelectCalendar,
+  returnAfterAuthorization = false
 }: {
+  returnAfterAuthorization?: boolean;
   onClose: () => void;
   onConnected: () => Promise<void>;
   assertActive: () => void;
@@ -105,7 +107,7 @@ export function TencentConnectionDialog({
     }
   }
   async function sync(connectionId: string) {
-    await onSync(connectionId);
+    if (!returnAfterAuthorization) await onSync(connectionId);
     await onConnected();
     if (mounted.current) onClose();
   }
@@ -120,8 +122,9 @@ export function TencentConnectionDialog({
     return (
       <CaldavConnectionDialog
         open
+        returnAfterAuthorization={returnAfterAuthorization}
         onSelectCalendar={onSelectCalendar}
-        onClose={() => setFallback(false)}
+        onClose={() => (returnAfterAuthorization ? onClose() : setFallback(false))}
         onConnected={onConnected}
         assertActive={assertActive}
       />
@@ -173,13 +176,15 @@ export function TencentConnectionDialog({
             <p>
               {connection.label} · {connection.status === 'active' ? '已授权' : '授权已失效'}
             </p>
-            <Button
-              type="text"
-              disabled={busy || connection.status !== 'active'}
-              onClick={() => void run(() => sync(connection.id))}
-            >
-              同步会议
-            </Button>
+            {!returnAfterAuthorization && (
+              <Button
+                type="text"
+                disabled={busy || connection.status !== 'active'}
+                onClick={() => void run(() => sync(connection.id))}
+              >
+                同步会议
+              </Button>
+            )}
             <Button
               type="text"
               disabled={busy}

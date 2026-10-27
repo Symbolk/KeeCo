@@ -9,7 +9,7 @@ import {
 } from '@keeco/automation';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { NativeAutomationExecution } from '@keeco/execution-plane';
-import { createSessionAutomationTools } from '@keeco/plugins/builtin/automation';
+import { createSessionAutomationTools } from '@keeco/automation';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -708,7 +708,7 @@ describePg('published automation through API and independent worker', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('offers native schedule tools in a real session and honors account grants without duplicate approval', async () => {
+  it('offers native schedule tools and requires concrete confirmation after account capability grants', async () => {
     conversationStep = 0;
     const available = await built!.app.inject({
       url: '/api/v1/account/capability-authorizations',
@@ -753,7 +753,33 @@ describePg('published automation through API and independent worker', () => {
     });
     expect(response.statusCode, response.body).toBeLessThan(300);
     const sessionId = response.json().sessionId;
-    await until(async () => (await pool.query('SELECT id FROM automation_tasks')).rowCount === 1);
+    let creationConfirmations = 0;
+    await until(async () => {
+      const session = await built!.app.inject({ url: '/api/v1/sessions/' + sessionId, headers });
+      const runId = session.json().session.mainRunId;
+      if (!runId) return false;
+      const response = await built!.app.inject({
+        url: '/api/v1/runs/' + runId + '/approvals',
+        headers
+      });
+      for (const approval of response
+        .json()
+        .approvals.filter((item: { actionable: boolean }) => item.actionable)) {
+        if (approval.capabilityId === 'automation.create') {
+          creationConfirmations++;
+          expect((await pool.query('SELECT id FROM automation_tasks')).rowCount).toBe(0);
+        }
+        const decided = await built!.app.inject({
+          method: 'POST',
+          url: '/api/v1/runs/' + runId + '/approvals/' + encodeURIComponent(approval.callId),
+          headers,
+          payload: { decision: 'approved', requestDigest: approval.requestDigest }
+        });
+        expect(decided.statusCode, decided.body).toBe(200);
+      }
+      return (await pool.query('SELECT id FROM automation_tasks')).rowCount === 1;
+    });
+    expect(creationConfirmations).toBe(1);
     await until(
       async () =>
         (
@@ -770,7 +796,7 @@ describePg('published automation through API and independent worker', () => {
     expect(decisions.rows).toHaveLength(1);
     expect(decisions.rows[0]).toMatchObject({
       status: 'succeeded',
-      approval: { status: 'approved', decidedBy: 'policy:persistent-grant' }
+      approval: { status: 'approved' }
     });
     const tasks = (await built!.app.inject({ url: '/api/v1/automation-tasks', headers })).json()
       .data;

@@ -4,7 +4,7 @@ import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
   ModelPublicationRevisionService,
   SqliteModelPublicationRevisionStore,
-  TenantScopeModelAccessPolicy
+  PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import {
   AgentAuthoringService,
@@ -54,7 +54,7 @@ export async function openLocalAgents(options: {
   await modelStore.initialize();
   const models = new ModelPublicationRevisionService(
     options.catalog,
-    new TenantScopeModelAccessPolicy(options.catalog, async (p) => [p]),
+    new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
     modelStore
   );
   const authorize: AgentAuthoringAuthorization = async (actor, agent) => {

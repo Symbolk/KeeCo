@@ -1,3 +1,4 @@
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
@@ -502,12 +503,15 @@ export function ConversationalConfigPanel({
                 <Select
                   allowClear
                   disabled={disabled || modelChanging}
-                  showSearch={{ optionFilterProp: 'label' }}
+                  showSearch={{ optionFilterProp: 'searchLabel' }}
                   loading={modelsLoading || modelChanging}
                   placeholder={interfaceCopy('选择用于调试和运行的模型')}
                   options={models.map((model) => ({
                     value: model.modelCatalogId,
-                    label: model.displayName || model.modelId,
+                    label: (
+                      <ModelLabel model={model}>{model.displayName || model.modelId}</ModelLabel>
+                    ),
+                    searchLabel: model.displayName || model.modelId,
                     disabled: !model.modelCatalogId
                   }))}
                 />

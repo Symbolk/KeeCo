@@ -6,7 +6,8 @@ import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { useQuery } from '@tanstack/react-query';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Bell, ChevronRight, MessageSquare, Menu, Search, Settings2 } from 'lucide-react';
+import { Bell, ChevronRight, MessageSquare, Search, Settings2 } from 'lucide-react';
+import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -31,6 +32,7 @@ import { HomeOverview } from './HomeOverview';
 import './DesktopHome.css';
 import './HomeOverview.css';
 import { MobileHomeDevices } from './MobileHomeDevices';
+import { MobileHomeActions } from './MobileHomeActions';
 import '../session/session.css';
 import '../session/projects.css';
 import '../session/personalCompanion.css';
@@ -424,35 +426,23 @@ function DesktopHomeShell({
     />
   );
 
-  // Compact phone header for the unified home: navigation, search and a fresh
-  // conversation reach the SAME handlers as the desktop shell (history drawer
-  // through the shared session layout, this panel's search dialog, the
-  // newConversation location chain that guards through surface.startFresh).
+  // The phone header retains the shared navigation and connection flows.
   const homeMobileHeader = mobile && unified && (
     <header className="home-mobile-header">
       {sessionLayout && (
         <button
           type="button"
-          className="home-mobile-header-button"
-          aria-label={interfaceCopy(sessionLayout.historyOpen ? '收起导航' : '展开导航')}
+          className="home-mobile-header-button mobile-navigation-trigger"
+          aria-label={interfaceCopy('展开导航')}
           aria-expanded={sessionLayout.historyOpen}
           onClick={() => sessionLayout.toggleHistory()}
         >
-          <Menu size={22} aria-hidden />
+          <NavigationMenuIcon />
         </button>
       )}
       <h1 className="home-mobile-header-title">KeeCo</h1>
       <div className="home-mobile-header-actions">
-        <button
-          ref={searchButton}
-          type="button"
-          className="home-mobile-header-button"
-          aria-label={interfaceCopy('搜索会话')}
-          aria-expanded={searchOpen}
-          onClick={() => setSearchOpen(true)}
-        >
-          <Search size={19} aria-hidden />
-        </button>
+        <MobileHomeActions />
       </div>
     </header>
   );
@@ -461,6 +451,20 @@ function DesktopHomeShell({
     return (
       <div className="mobile-session-home">
         {!searchOpen && homeMobileHeader}
+        {!searchOpen && (
+          <div className="mobile-home-search">
+            <button
+              ref={searchButton}
+              type="button"
+              aria-label={interfaceCopy('搜索会话')}
+              aria-expanded={searchOpen}
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search size={19} aria-hidden />
+              <span>{interfaceCopy('搜索')}</span>
+            </button>
+          </div>
+        )}
         {!searchOpen && <MobileHomeDevices />}
         <div className="mobile-home-list">
           {searchOpen && searchPanel}

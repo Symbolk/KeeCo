@@ -14,6 +14,7 @@ export type PluginDisplayDocument = Omit<
   ProtocolPluginDisplayDocument,
   'product' | 'schemaVersion'
 > & {
+  lifecycle?: ExecutionPluginCatalogItemView['lifecycle'];
   schemaVersion:
     | 'tlaic.plugin.display/v1'
     | 'keeco.plugin.display/v2'

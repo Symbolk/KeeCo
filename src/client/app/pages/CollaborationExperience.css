@@ -84,8 +84,7 @@
   max-height: 170px;
   content: '';
   pointer-events: none;
-  background: url('/collaboration/keeco-companion-v2.png') center / auto 90% no-repeat;
-  mask: url('/collaboration/keeco-companion-mask.svg') center / auto 90% no-repeat;
+  background: url('/companion/koala-v1.png') center / auto 90% no-repeat;
 }
 .collaboration-workspace-rail.is-overview
   .collaboration-workspace-rail-body
@@ -304,27 +303,6 @@
   pointer-events: none;
   user-select: none;
 }
-.collaboration-home-companion::before {
-  position: absolute;
-  inset: 25% 2% 5%;
-  border: 1px solid color-mix(in srgb, var(--app-primary) 18%, transparent);
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse,
-    color-mix(in srgb, var(--app-primary) 12%, transparent),
-    transparent 70%
-  );
-  transform: rotate(-24deg);
-  content: '';
-}
-.collaboration-home-companion img {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  mask: url('/collaboration/keeco-companion-mask.svg') center / contain no-repeat;
-}
 .collaboration-home-scenarios-heading {
   order: 1;
   display: flex;
@@ -431,8 +409,7 @@
   .collaboration-experience-active .collaboration-workspace-rail {
     display: none;
   }
-  .collaboration-experience-active
-    .collaboration-workspace-width-toggle {
+  .collaboration-experience-active .collaboration-workspace-width-toggle {
     display: none;
   }
   .collaboration-experience-active.collaboration-workspace-explicit .collaboration-workspace-rail {

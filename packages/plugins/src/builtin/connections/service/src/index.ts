@@ -47,3 +47,5 @@ export * from './peer-webrtc.js';
 
 export * from './peer-sessions.js';
 export * from './connected-peer-sessions.js';
+
+export { selectPeerNetwork } from './peer-network-selection.js';

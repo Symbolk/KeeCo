@@ -10,7 +10,6 @@ import {
   LayoutGrid,
   ListTodo,
   MessageSquare,
-  Plug,
   Puzzle,
   Search,
   Settings2,
@@ -202,14 +201,6 @@ export const applicationCatalog = {
     },
     icon: UserRound,
     href: '/profile'
-  },
-  connections: {
-    get name() {
-      return interfaceCopy('连接器');
-    },
-    description: '',
-    icon: Plug,
-    href: '/profile/connections'
   },
   plugins: {
     get name() {

@@ -9,7 +9,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import { QuotaGuard, SqliteBudgetReservations, type RateWindow } from '@keeco/quota';
 import { createGovernedNativeModelCall } from '@keeco/execution-plane';
 import {
-  TenantScopeModelAccessPolicy,
+  PersonalLocalModelAccessPolicy,
   type ModelCatalogStore,
   type TraceSink,
   type ProviderCredentialResolver
@@ -111,7 +111,7 @@ export async function localDataGateway(
   return createGovernedNativeModelCall({
     store,
     credentials,
-    policy: new TenantScopeModelAccessPolicy(store, async (principal) => [principal]),
+    policy: new PersonalLocalModelAccessPolicy(store, async (principal) => [principal]),
     ...(await localModelGovernance(db)),
     usageMeter: null
   });

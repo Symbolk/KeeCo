@@ -254,6 +254,32 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     expect(JSON.stringify([...intents.values()])).not.toContain(OPERATOR_SECRET);
   });
 
+  it('records only the credential method and derives it again when preserving or clearing secrets', async () => {
+    const { row, revision } = await installPackage(h, buildSupply(peer.url));
+    const first = await approveConnection(h, row, revision, peer.url, {
+      headers: { Authorization: 'Bearer isolated-method-secret' }
+    });
+    expect(first.credentialMethod).toBe('bearer');
+    expect(JSON.stringify(first)).not.toContain('isolated-method-secret');
+    expect(first).not.toHaveProperty('sealedHeaders');
+    const preserved = await approveConnection(h, row, revision, peer.url, {
+      expectedRevision: first.revision,
+      headers: {},
+      preserveCredentials: true
+    });
+    expect(preserved.credentialMethod).toBe('bearer');
+    const cleared = await approveConnection(h, row, revision, peer.url, {
+      expectedRevision: preserved.revision,
+      headers: {}
+    });
+    expect(cleared.credentialMethod).toBe('none');
+    const custom = await approveConnection(h, row, revision, peer.url, {
+      expectedRevision: cleared.revision,
+      headers: { 'X-API-Key': 'isolated-key' }
+    });
+    expect(custom.credentialMethod).toBe('headers');
+  });
+
   it('revocation of the approval fences bound sessions; platform revoke refuses calls and truly closes', async () => {
     const { revision, row } = await activate(h, peer);
     const view = await h.owner.revokeApproval({

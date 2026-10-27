@@ -19,7 +19,11 @@ import {
   fixtureResolver
 } from './fixtures/dsh-run-path/helpers.js';
 
-async function fixture(mode?: SessionTaskMode, definitions: ToolDefinition[] = []) {
+async function fixture(
+  mode?: SessionTaskMode,
+  definitions: ToolDefinition[] = [],
+  approvals?: ConstructorParameters<typeof AgentRunBridge>[2]
+) {
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
   ledger.seedRun('tool-run');
@@ -35,7 +39,7 @@ async function fixture(mode?: SessionTaskMode, definitions: ToolDefinition[] = [
   });
   const tools = generation.internalContext().get('tools') as ToolRuntime;
   for (const tool of definitions) tools.register(tool);
-  const bridge = new AgentRunBridge(generation, ledger);
+  const bridge = new AgentRunBridge(generation, ledger, approvals);
   const run = await bridge.start({
     ...(mode
       ? {
@@ -118,6 +122,70 @@ const definition = (
 });
 
 describe('native tools use durable intent and receipt under the held writer', () => {
+  it.each([false, true])(
+    'records unknown names without dispatch and permits correction through authorized discovery (approval=%s)',
+    async (withApproval) => {
+      const policy = vi.fn(async () => ({ kind: 'allow' as const }));
+      const catalog = vi.fn(async () => ({ resources: [] }));
+      const h = await fixture(
+        'execute',
+        [
+          {
+            ...definition(
+              async () => ({
+                toolDiscovery: 'search-v1',
+                loadedTools: ['agent_creator_catalog']
+              }),
+              'none'
+            ),
+            name: 'agent.capabilities',
+            executionPin: { capability: 'agent.capabilities' }
+          },
+          {
+            ...definition(catalog, 'none'),
+            name: 'agent_creator_catalog',
+            executionPin: { capability: 'agent_creator_catalog' }
+          }
+        ],
+        withApproval ? { port: {} as never, policy } : undefined
+      );
+      const execute = (callId: string, name: string) =>
+        h.tools.execute({
+          callId: callId as never,
+          name,
+          arguments: {},
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        });
+      try {
+        const name = 'agent_creator_catalog_skill_research_browser_web';
+        const failed = await execute('unknown', name);
+        expect(failed).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } });
+        expect(policy).not.toHaveBeenCalled();
+        expect(catalog).not.toHaveBeenCalled();
+        expect(h.ledger.correlationsOf('tool-run')).toEqual([
+          expect.objectContaining({
+            providerOrTool: name,
+            intent: expect.objectContaining({
+              notDispatched: true,
+              schemaDigest: 'unavailable:not-dispatched'
+            }),
+            receipt: expect.objectContaining({ outcome: 'failed', result: failed })
+          })
+        ]);
+        expect(await execute('unknown', name)).toEqual(failed);
+        expect((await execute('discover', 'agent.capabilities')).isError).toBe(false);
+        const prompt = await h.run.agent.ctx.systemPrompt.assemble(assembleContextFor(h.run.agent));
+        expect(prompt.tools.map((tool) => tool.name)).toContain('agent_creator_catalog');
+        expect((await execute('catalog', 'agent_creator_catalog')).isError).toBe(false);
+        expect(catalog).toHaveBeenCalledOnce();
+        if (withApproval) expect(policy).toHaveBeenCalled();
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
   it('finalizes only an observed control batch and replays terminal control without invoking again', async () => {
     const h = await fixture();
     let finishes = 0;

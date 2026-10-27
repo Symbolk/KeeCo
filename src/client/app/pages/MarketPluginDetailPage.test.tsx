@@ -210,16 +210,13 @@ describe('MarketPluginDetailPage', () => {
     );
 
     expect(screen.getByRole('heading', { name: '客户查询' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '客户查询' })).toBeTruthy();
+    expect(screen.getByLabelText('插件详情正文')).toBeTruthy();
     expect(screen.getByText('协作中查找客户资料。')).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '使用与来源' })).toBeNull();
+    expect(screen.getAllByText(/Enterprise data/).length).toBeGreaterThan(0);
     expect(screen.queryByText('远程服务')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
-    expect(screen.getByText(/Enterprise data/)).toBeTruthy();
-    expect(screen.getByText('远程服务')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '介绍' }));
-    expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /依赖/ })).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.getByRole('heading', { name: /依赖/ })).toBeTruthy();
     expect(screen.getByLabelText('插件契约')).toBeTruthy();
     expect(screen.getAllByText('read').length).toBeGreaterThan(0);
     expect(screen.queryByText('读取内容')).toBeNull();
@@ -228,7 +225,6 @@ describe('MarketPluginDetailPage', () => {
     expect(screen.getByRole('button', { name: '复制标识' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText('这个插件如何帮助你')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: /依赖/ }));
     expect(screen.getByRole('button', { name: '查看插件 依赖插件' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '返回插件集市' }));
     expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
@@ -259,7 +255,6 @@ describe('MarketPluginDetailPage', () => {
     renderDetail('/market/plugin?id=customer-lookup&revision=revision-1');
 
     expect(screen.getByRole('heading', { name: '客户查询' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: /依赖/ }));
     expect(screen.getByText('不依赖其他插件')).toBeTruthy();
   });
 
@@ -344,8 +339,8 @@ describe('MarketPluginDetailPage', () => {
       'runtime-operation',
       expect.any(AbortSignal)
     );
-    expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '能力与权限' })).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.getByRole('region', { name: '能力与权限' })).toBeTruthy();
     expect(screen.queryByText('远程服务已绑定。')).toBeNull();
     expect(screen.queryByRole('form', { name: '绑定远程服务' })).toBeNull();
   });

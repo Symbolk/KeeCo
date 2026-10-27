@@ -469,6 +469,10 @@ function createSessionDraft(): Promise<CreateSessionDraftResponse> {
   return apiCommand<CreateSessionDraftResponse>(`${BASE}/session-drafts`);
 }
 
+function createEmptySession(body: { commandKey: string; title: string; projectId?: string }): Promise<{ sessionId: string }> {
+  return apiCommand(`${BASE}/sessions`, body);
+}
+
 
 /** Recover the outcome of a submission whose response was lost offline. */
 function getSessionSubmissionStatus(token: string): Promise<SessionSubmissionStatus> {
@@ -741,7 +745,7 @@ function recoverSessionConversation(
 function getSessionPlanReview(sessionId: string, signal?: AbortSignal) {
   return apiGet<{ plan: import('@keeco/contracts').SessionPlanReview | null }>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/plan-review`, { signal });
 }
-  return { getRunApprovalMode, changeRunApprovalMode, getReplyFeedback, saveReplyFeedback, getSessionSkillUpgrade, decideSessionSkillUpgrade, forkSession, getSessionForkOrigin, listSessionSnapshots, listSessionBranches, adoptSessionBranch, readSessionOfficeSnapshot, describeSessionResource, downloadSessionResource, readSessionResourceBlob, readSessionResourceText, listSessionGoals, createSessionGoal, controlSessionGoal, createSessionDraft, getSessionSubmissionStatus, submitSessionInput, listSessions, getSessionDetail, listSessionMembers, compactSessionContext, getSessionItems, getSessionEventsPage, renameSession, archiveSession, restoreSession, sessionControl, streamSessionEvents, downloadDeliveryContent, recoverSessionConversation, getSessionPlanReview };
+  return { createEmptySession, getRunApprovalMode, changeRunApprovalMode, getReplyFeedback, saveReplyFeedback, getSessionSkillUpgrade, decideSessionSkillUpgrade, forkSession, getSessionForkOrigin, listSessionSnapshots, listSessionBranches, adoptSessionBranch, readSessionOfficeSnapshot, describeSessionResource, downloadSessionResource, readSessionResourceBlob, readSessionResourceText, listSessionGoals, createSessionGoal, controlSessionGoal, createSessionDraft, getSessionSubmissionStatus, submitSessionInput, listSessions, getSessionDetail, listSessionMembers, compactSessionContext, getSessionItems, getSessionEventsPage, renameSession, archiveSession, restoreSession, sessionControl, streamSessionEvents, downloadDeliveryContent, recoverSessionConversation, getSessionPlanReview };
 }
 const localSessionApi = createSessionApi();
-export const { getRunApprovalMode, changeRunApprovalMode, getReplyFeedback, saveReplyFeedback, getSessionSkillUpgrade, decideSessionSkillUpgrade, forkSession, getSessionForkOrigin, listSessionSnapshots, listSessionBranches, adoptSessionBranch, readSessionOfficeSnapshot, describeSessionResource, downloadSessionResource, readSessionResourceBlob, readSessionResourceText, listSessionGoals, createSessionGoal, controlSessionGoal, createSessionDraft, getSessionSubmissionStatus, submitSessionInput, listSessions, getSessionDetail, listSessionMembers, compactSessionContext, getSessionItems, getSessionEventsPage, renameSession, archiveSession, restoreSession, sessionControl, streamSessionEvents, downloadDeliveryContent, recoverSessionConversation, getSessionPlanReview } = localSessionApi;
+export const { createEmptySession, getRunApprovalMode, changeRunApprovalMode, getReplyFeedback, saveReplyFeedback, getSessionSkillUpgrade, decideSessionSkillUpgrade, forkSession, getSessionForkOrigin, listSessionSnapshots, listSessionBranches, adoptSessionBranch, readSessionOfficeSnapshot, describeSessionResource, downloadSessionResource, readSessionResourceBlob, readSessionResourceText, listSessionGoals, createSessionGoal, controlSessionGoal, createSessionDraft, getSessionSubmissionStatus, submitSessionInput, listSessions, getSessionDetail, listSessionMembers, compactSessionContext, getSessionItems, getSessionEventsPage, renameSession, archiveSession, restoreSession, sessionControl, streamSessionEvents, downloadDeliveryContent, recoverSessionConversation, getSessionPlanReview } = localSessionApi;

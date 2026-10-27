@@ -96,7 +96,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           .json()
           .commands.map((c: { command: string }) => c.command)
           .sort()
-      ).toEqual(['/agent-creator', '/agent-optimize', '/skill-creator', '/skill-optimize']);
+      ).toEqual([
+        '/agent-creator',
+        '/agent-optimize',
+        '/business-system',
+        '/skill-creator',
+        '/skill-optimize'
+      ]);
       await pool.query("UPDATE identity_users SET status='suspended' WHERE id=$1", [owner.userId]);
       expect(await canUseSessionAuthoring(pool, owner)).toBe(false);
       await pool.query("UPDATE identity_users SET status='active' WHERE id=$1", [owner.userId]);

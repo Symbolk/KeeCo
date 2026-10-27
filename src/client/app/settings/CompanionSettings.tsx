@@ -1,3 +1,4 @@
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { CompanionWindowSettings } from '../companion/CompanionWindowSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useEffect, useRef, useState } from 'react';
@@ -95,7 +96,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
       toolOptions.push({ value: id, label: `${id}（当前不可用）`, disabled: true });
   const dirty = !!record && JSON.stringify(record.settings) !== baseline;
   useEffect(() => {
-    host?.setCloseWarning(dirty ? '扣嗒设置尚未保存。' : undefined);
+    host?.setCloseWarning(dirty ? '考拉设置尚未保存。' : undefined);
     return () => host?.setCloseWarning(undefined);
   }, [dirty, host]);
   useEffect(() => {
@@ -152,7 +153,8 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
     { value: '', label: interfaceCopy('跟随账号默认模型') },
     ...(models.data ?? []).map((model) => ({
       value: model.modelCatalogId || model.modelId,
-      label: model.displayName || model.modelId,
+      label: <ModelLabel model={model}>{model.displayName || model.modelId}</ModelLabel>,
+      searchLabel: model.displayName || model.modelId,
       disabled: Boolean(model.unavailableReason)
     }))
   ];
@@ -175,17 +177,17 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
           )
         }
       />
-      {!settingsLayout && <h1>{interfaceCopy('扣嗒')}</h1>}
+      {!settingsLayout && <h1>{interfaceCopy('考拉')}</h1>}
       {host?.titlebarElement ? (
         createPortal(
           <Link className="companion-settings-link" to="/session/companion">
-            {interfaceCopy('打开扣嗒')}
+            {interfaceCopy('打开考拉')}
           </Link>,
           host.titlebarElement
         )
       ) : (
         <div className="companion-settings-entry">
-          <Link to="/session/companion">{interfaceCopy('打开扣嗒')}</Link>
+          <Link to="/session/companion">{interfaceCopy('打开考拉')}</Link>
         </div>
       )}
       <CompanionWindowSettings />
@@ -205,7 +207,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
       ) : (
         <>
           {query.data?.runtime.state === 'unavailable' && (
-            <Alert type="warning" title={interfaceCopy('此宿主当前无法执行扣嗒任务')} />
+            <Alert type="warning" title={interfaceCopy('此宿主当前无法执行考拉任务')} />
           )}
           <AppearanceRow
             title={interfaceCopy('任务执行')}
@@ -273,7 +275,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
               options={toolOptions}
               loading={tools.isLoading}
               disabled={busy || tools.isError}
-              optionFilterProp="label"
+              optionFilterProp="searchLabel"
               onChange={(delegatedTools: string[]) =>
                 update({
                   ...record.settings,
@@ -420,7 +422,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
           <AppearanceRow title={interfaceCopy('模型')}>
             <Select
               {...appearanceSelectProps}
-              aria-label={interfaceCopy('扣嗒模型')}
+              aria-label={interfaceCopy('考拉模型')}
               value={selected}
               options={options}
               loading={models.isLoading}

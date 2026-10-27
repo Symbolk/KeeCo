@@ -1,3 +1,4 @@
+import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { AssetIdentifier } from '../basic/AssetIdentifier';
@@ -6,6 +7,7 @@ import './CatalogItem.css';
 import { useSettingsLayout } from './SettingsLayout';
 
 export interface CatalogItemData {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   enterpriseProvided?: boolean;
   title: string;
   identifier?: string;
@@ -21,7 +23,7 @@ export interface CatalogItemData {
 export interface CatalogPresentation {
   layout?: 'list' | 'grid';
   surface?: 'plain' | 'outlined';
-  density?: 'standard' | 'comfortable' | 'compact';
+  density?: 'standard' | 'comfortable' | 'compact' | 'gallery';
   iconTone?: 'primary' | 'muted' | 'transparent';
 }
 
@@ -158,7 +160,11 @@ export function CatalogItem({
           </div>
         ) : null}
       </div>
-      <EnterpriseResourceMark enterprise={item.enterpriseProvided === true} />
+      {item.modelOrigin ? (
+        <ModelOriginMark origin={item.modelOrigin} />
+      ) : (
+        <EnterpriseResourceMark enterprise={item.enterpriseProvided === true} />
+      )}
       {actions ? (
         <div
           className={`catalog-item__actions ${actionsClassName}`.trim()}

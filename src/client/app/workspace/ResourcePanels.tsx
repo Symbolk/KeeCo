@@ -30,7 +30,7 @@ export const knowledgeSections: ExplorerSection<'self' | 'tenant'>[] = [
 ];
 export type MemorySection = 'global' | 'team' | 'personal' | 'agent' | 'project';
 export const memorySections = scopedMemorySections;
-export {automationSections, automationSectionHref, type AutomationSection} from '@keeco/plugins/builtin/automation/client';
+export {automationSections, automationSectionHref, type AutomationSection} from '@keeco/automation/client';
 export const memorySectionHref = (section: MemorySection) => `/memory/personal?section=${section}`;
 
 export function KnowledgeEntries({

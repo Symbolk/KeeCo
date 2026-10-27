@@ -1,3 +1,4 @@
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { localizedAssetField } from '@keeco/contracts';
 
 import { useTranslation } from 'react-i18next';
@@ -32,6 +33,7 @@ import { Modal, Select, Switch } from '@keeco/components/basic';
 import { meetingCaptureIssueLabel, type MeetingPoint } from '@keeco/contracts';
 import { formatMeetingClock } from './transcription';
 import { meetingMarkdown } from './markdown';
+import { meetingTopicGroups } from './digest';
 import { nearbyMeetingAudio } from './audioEvidence';
 import { MeetingEvidence } from './MeetingEvidence';
 import type { MeetingSource, MeetingDigest, SessionMeeting } from '@keeco/contracts';
@@ -64,6 +66,7 @@ export function MeetingControls({
       : []),
     ...m.speechModels.map((item) => ({
       value: item.modelId,
+      modelOrigin: item.modelOrigin,
       label: localizedAssetField(item, 'name', i18n.language),
       source: localizedAssetField(item, 'source', i18n.language)
     }))
@@ -124,7 +127,7 @@ export function MeetingControls({
               onClick={() => void m.start()}
             >
               <Play size={14} />
-              {m.startError ? '重试录音' : m.record ? '继续录音' : '开始会议录音'}
+              {m.startError ? '重试录音' : m.record ? '继续录音' : '开始录音并整理'}
             </Button>
           )}
           {m.record && m.record.status !== 'ended' ? (
@@ -140,6 +143,12 @@ export function MeetingControls({
           ) : null}
         </div>
       </div>
+      {m.recording ? (
+        <p className="sess-meeting-live-caption" aria-label="当前转写">
+          <AudioLines size={15} aria-hidden="true" />
+          <span>{m.interim || m.record?.sources.at(-1)?.text || '等待语音…'}</span>
+        </p>
+      ) : null}
       {m.record?.research?.error && (
         <div className="sess-meeting-strip-notice" role="alert">
           <span>{m.record.research.error}</span>
@@ -169,13 +178,30 @@ export function MeetingControls({
           ) : null}
         </div>
       ) : null}
-      {m.record?.analysis === 'failed' ? (
+      {m.record?.analysis === 'failed' || m.analysisError ? (
         <div className="sess-meeting-strip-notice" role="alert">
-          <span>{m.record.error}</span>
-          <Button size="small" onClick={() => void m.analyze(true).catch(() => undefined)}>
-            重试整理
+          <span>
+            {m.analysisError || m.record?.error}
+            {m.recording ? ' 录音仍在继续。' : ''}
+          </span>
+          <Button
+            size="small"
+            disabled={m.analysisBusy}
+            onClick={() => void m.analyze(true).catch(() => undefined)}
+          >
+            {m.analysisBusy ? '正在重试…' : '重试整理'}
           </Button>
         </div>
+      ) : m.record && !m.record.finalized ? (
+        <small role="status">
+          {m.analysisBusy
+            ? '正在启动整理…'
+            : m.record.analysis === 'running'
+              ? '整理中'
+              : !m.analysisModel
+                ? '请在输入框选择整理模型'
+                : '等待转写'}
+        </small>
       ) : null}
       {m.audioError || (!m.recording && m.audioPending > 0) ? (
         <div className="sess-meeting-strip-notice" role="alert">
@@ -224,9 +250,25 @@ export function MeetingControls({
                     .includes(input.toLocaleLowerCase())
               }}
               options={modelOptions}
+              labelRender={({ value, label }) => (
+                <ModelLabel
+                  model={{
+                    modelOrigin: m.speechModels.find((item) => item.modelId === value)?.modelOrigin
+                  }}
+                >
+                  {label}
+                </ModelLabel>
+              )}
               optionRender={(option) => (
                 <div className="sess-meeting-model-option">
-                  <span>{option.data.label}</span>
+                  <ModelLabel
+                    model={{
+                      modelOrigin:
+                        'modelOrigin' in option.data ? option.data.modelOrigin : undefined
+                    }}
+                  >
+                    {option.data.label}
+                  </ModelLabel>
                   {option.data.source ? <small>{option.data.source}</small> : null}
                 </div>
               )}
@@ -282,11 +324,11 @@ export function MeetingControls({
                 className="sess-meeting-research-label"
                 htmlFor={`meeting-research-${m.record.id}`}
               >
-                扣嗒跟进
+                考拉跟进
               </label>
               <Switch
                 id={`meeting-research-${m.record.id}`}
-                aria-label="扣嗒跟进"
+                aria-label="考拉跟进"
                 checked={m.record.research?.enabled ?? false}
                 disabled={m.researchBusy}
                 onChange={(enabled) => void m.setResearch(enabled)}
@@ -304,7 +346,7 @@ export function MeetingControls({
 export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
   const [expanded, setExpanded] = useState(false);
   if (!m.record || (!m.record.sources.length && !m.recording)) return null;
-  const sources = expanded ? m.record.sources : m.record.sources.slice(-2);
+  const sources = expanded ? m.record.sources : [];
   return (
     <div className="sess-meeting-transcript-group">
       <div className="sess-meeting-start">
@@ -322,7 +364,7 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
           <strong>实时转写</strong>
           <span className="sess-meeting-strip-spacer" />
           <Button
-            disabled={m.record.sources.length <= 2}
+            disabled={!m.record.sources.length && !m.recording}
             onClick={() => setExpanded(!expanded)}
             aria-expanded={expanded}
           >
@@ -336,7 +378,7 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
             <span>{source.text}</span>
           </p>
         ))}
-        {m.recording ? (
+        {expanded && m.recording ? (
           <p className="sess-meeting-interim">
             <AudioLines size={24} />
             <span>{m.interim || '正在识别…'}</span>
@@ -489,6 +531,29 @@ function MeetingRecordContent({
       : revisions?.find((entry) => entry.revision === historyRevision);
   const shownDigest: MeetingDigest | undefined =
     tab === 'history' ? archived?.digest : value?.digest;
+  function pointBody(point: MeetingPoint) {
+    return (
+      <>
+        <span>{point.text}</span>
+        {'owner' in point ? (
+          <div className="sess-meeting-action-meta">
+            <span>
+              <UserRound size={12} aria-hidden="true" />
+              负责人：{String(point.owner)}
+            </span>
+            <span>
+              <CalendarDays size={12} aria-hidden="true" />
+              期限：{'due' in point ? String(point.due) : '待确认'}
+            </span>
+          </div>
+        ) : null}
+        {reference(point)}
+      </>
+    );
+  }
+  function ungrouped(points: MeetingPoint[] = []) {
+    return points.filter((point) => !point.topic);
+  }
   function section(
     kind: 'notes' | 'decisions' | 'actions' | 'requirements' | 'issues' | 'risks' | 'questions',
     title: string,
@@ -513,22 +578,7 @@ function MeetingRecordContent({
         {points.length ? (
           <ul>
             {points.map((point, index) => (
-              <li key={index}>
-                <span>{point.text}</span>
-                {'owner' in point ? (
-                  <div className="sess-meeting-action-meta">
-                    <span>
-                      <UserRound size={12} aria-hidden="true" />
-                      负责人：{String(point.owner)}
-                    </span>
-                    <span>
-                      <CalendarDays size={12} aria-hidden="true" />
-                      期限：{'due' in point ? String(point.due) : '待确认'}
-                    </span>
-                  </div>
-                ) : null}
-                {reference(point)}
-              </li>
+              <li key={index}>{pointBody(point)}</li>
             ))}
           </ul>
         ) : null}
@@ -642,7 +692,9 @@ function MeetingRecordContent({
         id={`${tabId}-panel`}
         aria-labelledby={`${tabId}-${tab}`}
       >
-        {value?.error ? <p role="alert">{value.error}</p> : null}
+        {m.analysisError || value?.error ? (
+          <p role="alert">{m.analysisError || value?.error}</p>
+        ) : null}
         {value?.captureIssues?.length ? (
           <details className="sess-meeting-capture-issues">
             <summary>{value.captureIssues.length} 次采集中断 · 请核对缺失内容</summary>
@@ -682,25 +734,48 @@ function MeetingRecordContent({
         {tab !== 'transcript' ? (
           <>
             {tab === 'notes' &&
+            !m.analysisError &&
+            value?.analysis !== 'failed' &&
             !Object.values(shownDigest ?? {}).some((points) => points?.length) ? (
               <p className="sess-meeting-muted">
                 {value?.sources.length ? '等待整理结果' : '暂无会议内容'}
               </p>
             ) : null}
             {section('notes', '会议概览', shownDigest?.overview ?? [])}
+            {meetingTopicGroups(shownDigest).map(({ title, items }) => (
+              <section className="sess-meeting-note-section sess-meeting-topic" key={title}>
+                <h3>{title}</h3>
+                <ul>
+                  {items.map(({ point, label }, index) => (
+                    <li key={index}>
+                      {label ? <span className="sess-meeting-point-label">{label}</span> : null}
+                      {pointBody(point)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
             {section(
               'notes',
               '讨论重点',
               (shownDigest?.notes ?? []).filter(
-                (point) => !shownDigest?.overview.some((item) => item.text === point.text)
+                (point) =>
+                  !point.topic && !shownDigest?.overview.some((item) => item.text === point.text)
               )
             )}
-            {section('decisions', '决定', shownDigest?.decisions ?? [])}
-            {section('requirements', '需求', shownDigest?.requirements ?? [])}
-            {section('issues', '问题', shownDigest?.issues ?? [])}
-            {section('risks', '风险', shownDigest?.risks ?? [])}
-            {section('actions', '待办', shownDigest?.actions ?? [])}
-            {section('questions', '待确认', shownDigest?.questions ?? [])}
+            {section('decisions', '决定', ungrouped(shownDigest?.decisions))}
+            {section('requirements', '需求', ungrouped(shownDigest?.requirements))}
+            {section('issues', '问题', ungrouped(shownDigest?.issues))}
+            {section('risks', '风险', ungrouped(shownDigest?.risks))}
+            {section('actions', '待办', ungrouped(shownDigest?.actions))}
+            {section('questions', '待确认', ungrouped(shownDigest?.questions))}
+            {tab === 'notes' &&
+            value?.status === 'recording' &&
+            shownDigest?.currentDiscussion?.length ? (
+              <div className="sess-meeting-current-discussion">
+                {section('notes', '当前正在聊', shownDigest.currentDiscussion)}
+              </div>
+            ) : null}
           </>
         ) : (
           <>
@@ -800,18 +875,30 @@ function MeetingRecordContent({
               <small role="status">附近录音 · 按转写接收时间定位，请播放核对</small>
             ) : null}
             {audioSegment?.complete === false ? <small>中断恢复，末尾可能缺失</small> : null}
-            {playbackError ? <p role="alert">{playbackError}</p> : null}
+            {playbackError ? (
+              <p role="alert">
+                {playbackError}
+                <Button
+                  onClick={() => {
+                    setPlaybackError('');
+                    audioPlayer.current?.load();
+                  }}
+                >
+                  重试播放
+                </Button>
+              </p>
+            ) : null}
             <audio
               onLoadedMetadata={startPlayback}
               onError={() => {
                 playbackRequest.current = null;
-                setPlaybackError('录音读取失败，请重新选择片段后重试。');
+                setPlaybackError('录音读取失败，请重试。');
               }}
               key={audioId}
               ref={audioPlayer}
               tabIndex={0}
               controls
-              preload="none"
+              preload="metadata"
               aria-label={`会议录音回放 ${audioIndex + 1}`}
               src={`/api/self/v1/agent-attachments/download?attachmentId=${encodeURIComponent(audioId)}`}
             />

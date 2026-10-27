@@ -1,7 +1,7 @@
 import { ComposerCommandCatalog } from './ComposerCommandCatalog';
 import { App } from '@keeco/components/basic';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
 
@@ -39,6 +39,44 @@ const view = (props: Partial<AgentInputComposerProps> = {}) => (
     </ComposerCommandCatalog>
   </App>
 );
+
+it('expands on input focus and collapses only after leaving an empty composer', () => {
+  const { container } = render(view());
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  const composer = container.querySelector('.agent-input-composer')!;
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(false);
+  expect(screen.queryByRole('button', { name: '配置模型与执行偏好' })).toBeNull();
+  act(() => input.focus());
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
+  const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+  // Mouse focus must not dismiss the keyboard before the synthesized tap click.
+  expect(fireEvent.mouseDown(model)).toBe(false);
+  fireEvent.click(model);
+  expect(screen.getByRole('menu', { name: '任务偏好' })).toBeTruthy();
+  act(() => model.focus());
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
+  fireEvent.keyDown(model, { key: 'Escape' });
+  expect(document.activeElement).toBe(input);
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
+  act(() => input.blur());
+  expect(composer.hasAttribute('data-mobile-expanded')).toBe(false);
+});
+
+it('keeps the same input and caret through options and retains a draft after blur', () => {
+  const { container } = render(view({ value: '保留这份草稿' }));
+  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  act(() => input.focus());
+  input.setSelectionRange(2, 4);
+  const permission = screen.getByRole('button', { name: '选择执行权限' });
+  fireEvent.mouseDown(permission);
+  fireEvent.click(permission);
+  fireEvent.keyDown(permission, { key: 'Escape' });
+  expect(screen.getByRole('textbox', { name: '消息输入' })).toBe(input);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([2, 4]);
+  act(() => input.blur());
+  expect(container.querySelector('[data-mobile-expanded]')).toBeTruthy();
+  expect(input.value).toBe('保留这份草稿');
+});
 
 it('keeps task selection in the extension menu and preserves the mobile draft', () => {
   const changeMode = vi.fn();
@@ -79,14 +117,11 @@ it('bounds multiline mobile drafts to three readable rows without losing content
   // 84px; longer drafts scroll inside instead of being clipped to one line.
   expect(parseFloat(input.style.height)).toBe(84);
   expect(input.style.overflowY).toBe('auto');
-  expect(screen.queryByRole('button', { name: '选择执行权限' })).toBeNull();
   expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  fireEvent.click(screen.getByRole('option', { name: /输入选项/ }));
   expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('group', { name: '输入选项' }), { key: 'Escape' });
-  expect(screen.queryByRole('group', { name: '输入选项' })).toBeNull();
+  expect(screen.getByRole('group', { name: '输入选项' })).toBeTruthy();
   expect(document.activeElement).toBe(input);
   expect(input.value).toBe(value);
 });
@@ -106,8 +141,7 @@ it('keeps stop on the input row and pause/resume in expanded options during a fu
     })
   );
   expect(screen.queryByRole('button', { name: '暂停执行' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  fireEvent.click(screen.getByRole('option', { name: /输入选项/ }));
+  act(() => screen.getByRole('textbox', { name: '消息输入' }).focus());
   fireEvent.click(screen.getByRole('button', { name: '暂停执行' }));
   fireEvent.click(screen.getByRole('button', { name: '继续执行' }));
   expect(pause).toHaveBeenCalledOnce();

@@ -1,3 +1,4 @@
+import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import type { Composition } from '@keeco/plugins';
 import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
 import type { FastifyInstance } from 'fastify';
@@ -69,9 +70,11 @@ export async function openLocalSkills(options: {
     name: '@keeco/plugins/builtin/coding',
     plugin: createCodingPlugin(service)
   });
+  const automation = await options.composition.mount({ name: '@keeco/automation/skills', plugin: createAutomationSkillsPlugin(service) });
   registerSkillRoutes(options.app, {
     prepareCatalog: async (tenantId) => {
       await coding.ctx.codingSkills.ensure(tenantId);
+      await automation.ctx.automationSkills.ensure(tenantId);
       await options.prepareMeetingSkills(tenantId);
     },
     service,

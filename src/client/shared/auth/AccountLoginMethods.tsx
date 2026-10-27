@@ -32,6 +32,16 @@ export function AccountLoginMethods() {
   const [operation, setOperation] = useState<'setup' | string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  if (methods.isError)
+    return (
+      <section aria-label={interfaceCopy('登录方式')}>
+        <h2>{interfaceCopy('登录方式')}</h2>
+        <p role="alert">{interfaceCopy('登录方式读取失败')}</p>
+        <Button type="text" onClick={() => void methods.refetch()}>
+          {interfaceCopy('重试')}
+        </Button>
+      </section>
+    );
   if (!methods.data || methods.data.localDefault) return null;
   const setup = operation === 'setup';
   const submit = async (values: { password: string }) => {
@@ -67,7 +77,8 @@ export function AccountLoginMethods() {
   };
   return (
     <section className="settings-detail-section" aria-label={interfaceCopy('登录方式')}>
-      <h3>{interfaceCopy('登录方式')}</h3>
+      <h2>{interfaceCopy('登录方式')}</h2>
+      {methods.data.passwordEnabled && <p>{interfaceCopy('登录密码已设置')}</p>}
       {!methods.data.passwordEnabled && (
         <>
           <p className="settings-detail-help">

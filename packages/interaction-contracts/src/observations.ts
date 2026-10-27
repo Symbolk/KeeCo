@@ -71,6 +71,9 @@ export const domObservationPartSchema = z.strictObject({
         role: z.string().min(1).max(64),
         name: z.string().max(1_000).optional(),
         valuePreview: z.string().max(200).optional(),
+        valueTruncated: z.boolean().optional(),
+        nameTruncated: z.boolean().optional(),
+        sensitive: z.boolean().optional(),
         actionable: z.boolean(),
         parentRef: externalTokenSchema.optional(),
         box: boundingBoxSchema.optional()

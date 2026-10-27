@@ -12,12 +12,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 it('loads saved preferences, waits for host persistence, and preserves state on failure', async () => {
-  bridge.getCompanion.mockResolvedValue({ enabled: false, quiet: true, expanded: false });
+  bridge.getCompanion.mockResolvedValue({ enabled: false, quiet: true });
   bridge.controlCompanion.mockRejectedValueOnce(new Error('disk_full'));
   render(<CompanionWindowSettings />);
   await waitFor(() =>
     expect(
-      screen.getByRole('switch', { name: '本机扣嗒免打扰' }).getAttribute('aria-checked')
+      screen.getByRole('switch', { name: '本机考拉免打扰' }).getAttribute('aria-checked')
     ).toBe('true')
   );
   fireEvent.click(screen.getByRole('switch', { name: '桌面浮窗' }));
@@ -25,7 +25,7 @@ it('loads saved preferences, waits for host persistence, and preserves state on 
   expect(screen.getByRole('switch', { name: '桌面浮窗' }).getAttribute('aria-checked')).toBe(
     'false'
   );
-  bridge.controlCompanion.mockResolvedValue({ enabled: true, quiet: true, expanded: false });
+  bridge.controlCompanion.mockResolvedValue({ enabled: true, quiet: true });
   fireEvent.click(screen.getByRole('switch', { name: '桌面浮窗' }));
   await waitFor(() =>
     expect(screen.getByRole('switch', { name: '桌面浮窗' }).getAttribute('aria-checked')).toBe(

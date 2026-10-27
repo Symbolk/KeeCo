@@ -107,6 +107,10 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
     // The first observation carries actionable refs at a positive revision.
     expect(opened.observation.parts.length).toBeGreaterThan(0);
     expect(opened.observation.revision).toBeGreaterThan(0);
+    const heading = opened.observation.parts
+      .flatMap((part) => (part.mode === 'dom' ? part.nodes : []))
+      .find((node) => node.role === 'heading' && node.name === 'WP05 synthetic site');
+    expect(heading?.valuePreview).toBe('WP05 synthetic site');
     const nameField = findNode(opened.observation, 'textbox', '姓名');
     const colorSelect = findNode(opened.observation, 'combobox', '颜色');
     const submitButton = findNode(opened.observation, 'button', '提交');

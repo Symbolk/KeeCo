@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CommunityProductDetail, CommunityProductList } from './CommunityVisual';
 import { catalogItemToDisplay } from './display';
@@ -48,7 +48,7 @@ const item: PluginCatalogItem = {
 };
 
 describe('Community visual baselines', () => {
-  it('updates names, summaries and tags together in lists and details while preserving source identity', async () => {
+  it('updates names and summaries together in lists and details while preserving source identity', async () => {
     const document = catalogItemToDisplay(item);
     document.product.i18n = {
       defaultLocale: 'zh-CN',
@@ -72,20 +72,15 @@ describe('Community visual baselines', () => {
     try {
       await act(() => i18n.changeLanguage('en-US'));
       expect(container.querySelector('.catalog-item__title')?.textContent).toBe('Resource search');
-      expect(container.querySelector('.market-skill-hero-title')?.textContent).toContain(
+      expect(container.querySelector('.plugin-detail-identity h1')?.textContent).toContain(
         'Resource search'
       );
       expect(container.querySelector('.catalog-item__description')?.textContent).toBe(
         'Search authorized material.'
       );
-      expect(container.querySelector('.market-skill-hero-description')?.textContent).toBe(
+      expect(container.querySelector('.plugin-detail-description')?.textContent).toBe(
         'Search authorized material.'
       );
-      expect(container.querySelector('.catalog-item__tag')?.textContent).toBe('Search');
-      expect(container.querySelector('.market-skill-scenario-tags li')?.textContent).toBe('Search');
-      expect(
-        [...container.querySelectorAll('.asset-identifier')].map((el) => el.textContent)
-      ).toEqual([original.product.packageKey, original.product.packageKey]);
       expect(document).toEqual(original);
     } finally {
       await act(() => i18n.changeLanguage('zh-CN'));
@@ -104,12 +99,11 @@ describe('Community visual baselines', () => {
     expect(container.querySelector('.plugin-product-detail')?.getAttribute('data-viewport')).toBe(
       'desktop'
     );
-    expect(container.querySelector('.market-skill-detail')).toBeTruthy();
+    expect(container.querySelector('.plugin-detail-document')).toBeTruthy();
     expect(screen.getAllByText('DSH 持久记忆').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
+    expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByLabelText('资源信息')).toBeTruthy();
     expect(screen.getAllByText('已安装').length).toBeGreaterThan(0);
-    expect(screen.getByText('可用')).toBeTruthy();
   });
 
   it('renders the narrow catalog and stacked detail surfaces', () => {

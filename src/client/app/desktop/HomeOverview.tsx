@@ -18,7 +18,6 @@ import { HomeRunningAgents, HomeRunningAgentScope } from './HomeRunningAgents';
 import { loadHomeTodos } from './homeDashboardData';
 import { useHomeRefresh } from './useHomeRefresh';
 import { HomeTodos, useHomeTodos } from './HomeTodos';
-import { HomeMeetingResearch } from './HomeMeetingResearch';
 import { HomeCalendar, eventOnDate, dateKey, weekDates } from './HomeCalendar';
 import {
   MeetingAgendaCard,
@@ -215,36 +214,34 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
   );
   return (
     <>
-      <HomeMeetingResearch identity={identity} enabled={enabled} />
       <section className="home-planner" aria-label={interfaceCopy('日程与待办')}>
-        <header className="home-dashboard-header">
-          <h1>{interfaceCopy('日程与待办')}</h1>
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
-                { key: 'todo', label: interfaceCopy('新增待办') },
-                { key: 'agenda', label: interfaceCopy('文本生成日程') }
-              ],
-              onClick: ({ key }) => {
-                if (key === 'todo') {
-                  setAdding(true);
-                  change({ homeTab: 'todos' });
-                } else setInviting(true);
-              }
-            }}
-          >
-            <Button
-              className="home-create"
-              disabled={!enabled}
-              icon={<Plus size={18} aria-hidden />}
-            >
-              {interfaceCopy('新建')}
-              <ChevronDown size={14} aria-hidden />
-            </Button>
-          </Dropdown>
-        </header>
         <HomeCalendar
+          actions={
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  { key: 'todo', label: interfaceCopy('新增待办') },
+                  { key: 'agenda', label: interfaceCopy('文本生成日程') }
+                ],
+                onClick: ({ key }) => {
+                  if (key === 'todo') {
+                    setAdding(true);
+                    change({ homeTab: 'todos' });
+                  } else setInviting(true);
+                }
+              }}
+            >
+              <Button
+                className="home-create"
+                disabled={!enabled}
+                icon={<Plus size={18} aria-hidden />}
+              >
+                {interfaceCopy('新建')}
+                <ChevronDown size={14} aria-hidden />
+              </Button>
+            </Dropdown>
+          }
           events={eligible.map((group) => group.event)}
           start={start}
           today={today}
@@ -382,9 +379,6 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
               {interfaceCopy('读取更早会话的待办')}
             </Button>
           )}
-          {agenda.data?.sources.some(
-            (source) => source.enabled && ['error', 'disconnected'].includes(source.connection)
-          ) && <span role="status">{interfaceCopy('部分日程来源未同步')}</span>}
         </footer>
       </section>
       {(!!activeAgents.length || running.isError) && (
@@ -393,7 +387,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
           aria-labelledby="home-agents-heading"
         >
           <header className="home-section-header">
-            <h2 id="home-agents-heading">{interfaceCopy('执行中的智能体')}</h2>
+            <h2 id="home-agents-heading">{interfaceCopy('运行中')}</h2>
             <HomeRunningAgentScope originalApps={running.data?.originalApps ?? []} />
           </header>
           {error(running, '执行状态读取失败')}

@@ -228,7 +228,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
           ? { authoring: { authoringExecution: content.authoringExecution } }
           : {}),
         entityId: skill.id,
-        i18n: skill.i18n,
+        ...(skill.i18n ? { i18n: skill.i18n } : {}),
         name: skill.name,
         summary: skill.description,
         digest,
@@ -333,7 +333,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
           ? { authoring: { authoringExecution: content.authoringExecution } }
           : {}),
         entityId: skill.id,
-        i18n: skill.i18n,
+        ...(skill.i18n ? { i18n: skill.i18n } : {}),
         name: skill.name,
         summary: skill.description,
         digest,

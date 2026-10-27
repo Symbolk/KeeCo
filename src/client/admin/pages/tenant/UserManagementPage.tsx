@@ -1,4 +1,4 @@
-import { PrimaryActionButton } from '@keeco/components/basic';
+import { EnterpriseInviteDialog } from '../../../shared/connections/EnterpriseInviteDialog';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import {
   App,
@@ -9,7 +9,6 @@ import {
   FieldActions,
   Grid,
   Input,
-  Modal,
   RoleTag,
   Space,
   StatusTag,
@@ -22,7 +21,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '@keeco/components';
-import { apiCommand, type MemberDeliveryResponse, type UserDTO } from '@keeco/shared/api';
+import { type MemberDeliveryResponse, type UserDTO } from '@keeco/shared/api';
 import { formatFullDateTime, formatTeamPath } from '@keeco/shared/domain';
 import {
   useClearUserLoginFailures,
@@ -402,7 +401,7 @@ export default function UserManagementPage() {
         }}
       />
 
-      <InviteMemberModal
+      <EnterpriseInviteDialog
         key={tenantId ?? 'current'}
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
@@ -413,45 +412,6 @@ export default function UserManagementPage() {
         onClose={() => setSelectedUser(undefined)}
       />
     </ProPageContainer>
-  );
-}
-
-function InviteMemberModal({ open, onCancel }: { open: boolean; onCancel: () => void }) {
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  return (
-    <Modal open={open} overlaySize="compact" title="邀请成员" footer={null} onCancel={onCancel}>
-      <p>成员使用自己的账号加入企业。已有账号保持不变，新用户自行注册；企业不设置个人账号密码。</p>
-      {code ? (
-        <>
-          <p>邀请码有效期为 24 小时。请仅分享给需要加入本企业的成员。</p>
-          <CopyableText value={code} />
-        </>
-      ) : (
-        <PrimaryActionButton
-          loading={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError('');
-            try {
-              const result = await apiCommand<{ code: string }>('/api/v1/enterprise-codes', {
-                label: '成员邀请',
-                expiresAt: new Date(Date.now() + 86400000).toISOString()
-              });
-              setCode(result.code);
-            } catch {
-              setError('无法创建邀请码，请确认企业管理权限后重试。');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          生成邀请码
-        </PrimaryActionButton>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </Modal>
   );
 }
 

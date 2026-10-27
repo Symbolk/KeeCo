@@ -123,7 +123,10 @@ const managedConnectionFields = {
   grantedOperations: z.array(z.string()),
   status: z.enum(['pending', 'active', 'degraded', 'revoked', 'expired']),
   connectedAt: z.string(),
-  expiresAt: z.string().nullable()
+  expiresAt: z.string().nullable(),
+  authorizationMethod: z
+    .enum(['oauth', 'access-token', 'bearer', 'app-password', 'provider-authorization'])
+    .optional()
 };
 export const managedConnectionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...managedConnectionFields, kind: z.literal('service') }),

@@ -13,7 +13,7 @@ import type { ArtifactService } from '@keeco/artifacts';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
   SqliteModelPublicationRevisionStore,
-  TenantScopeModelAccessPolicy
+  PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
 import { CreatorRegistry, CreatorError, type CreatorPin } from '@keeco/creator-runtime';
@@ -248,7 +248,7 @@ export async function openLocalAuthoring(options: {
     registry,
     optimizers,
     models: options.catalog,
-    modelPolicy: new TenantScopeModelAccessPolicy(options.catalog, async (p) => [p]),
+    modelPolicy: new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
     modelCall: options.modelCall,
     skills: options.skills.service,
     code: {
@@ -321,7 +321,7 @@ export async function openLocalAuthoring(options: {
       : {}),
     registry: optimizers,
     models: options.catalog,
-    modelPolicy: new TenantScopeModelAccessPolicy(options.catalog, async (p) => [p]),
+    modelPolicy: new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
     modelCall: options.modelCall,
     skills: options.skills.service,
     storage: {
@@ -423,7 +423,7 @@ export async function openLocalAuthoring(options: {
       ...workflowTools,
       ...createCreatorNativeTools(
         { registry, service: () => host.service, catalog: (actor) => host.catalog(actor) },
-        ['skill-creator', 'agent-creator']
+        ['skill-creator', 'agent-creator', 'business-system']
       ),
       ...createOptimizationNativeTools(optimization, ['skill-optimize', 'agent-optimize'])
     ],

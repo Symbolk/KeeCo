@@ -187,6 +187,7 @@ export function createCalendarCliAuth(
               connectorId,
               visibility: 'personal',
               reservedConnectionId: profileId,
+              authorizationMethod: 'provider-authorization',
               account: { accountId, profileId, ...identity }
             });
           } finally {

@@ -74,6 +74,20 @@ const ids = (result: unknown) =>
   result as { observationId: string; unchanged?: boolean; unchangedSince?: string };
 
 describe('browser.observe dedupe (WP13 step 4, model path only)', () => {
+  it('provides full fresh observations for deterministic contract execution', async () => {
+    const data = observation({});
+    const { service } = serviceOf([{ observation: data }]);
+    const invoke = createBrowserUseToolAccess(service);
+    const context = contextOf(newEntityId());
+    await invoke('browser.observe', { modes: ['dom'] }, context);
+    const fresh = await invoke('browser.observe', { modes: ['dom'], fresh: true }, context);
+    expect(fresh.unchanged).toBeUndefined();
+    expect(fresh.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ origin: 'https://site.test', nodes: expect.any(Array) })
+      ])
+    );
+  });
   it('collapses a consecutive identical observation into an unchanged receipt', async () => {
     const first = observation({});
     const second = observation({ observationId: newEntityId() }); // fresh id, same content

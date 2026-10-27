@@ -231,6 +231,10 @@ export class LocalConnectedModels {
   private semantics(model: ConnectedModel) {
     return {
       enterpriseProvided: model.resource.source.kind === 'organization',
+      modelOrigin:
+        model.resource.source.kind === 'organization'
+          ? ('cloud-enterprise' as const)
+          : ('cloud-personal' as const),
       modelCatalogId: null,
       routeId: null,
       providerId: model.connection.id,
@@ -440,6 +444,7 @@ export class LocalConnectedModels {
     void operation;
     return (await this.list(principal)).map(({ connection, resource: model, identifier }) => ({
       enterpriseProvided: model.source.kind === 'organization',
+      modelOrigin: model.source.kind === 'organization' ? 'cloud-enterprise' : 'cloud-personal',
       id: model.id,
       tenantId: model.source.id,
       providerId: model.providerId ?? connection.id,
@@ -486,9 +491,15 @@ export class LocalConnectedModels {
     return {
       defaultModelId: local.defaultModelId,
       effectiveModelId: chosen?.identifier ?? null,
-      displayName: chosen
-        ? `${chosen.resource.name} · ${chosen.resource.source.name}`
-        : local.displayName,
+      displayName: chosen ? chosen.resource.name : local.displayName,
+      ...(chosen
+        ? {
+            modelOrigin:
+              chosen.resource.source.kind === 'organization'
+                ? ('cloud-enterprise' as const)
+                : ('cloud-personal' as const)
+          }
+        : {}),
       i18n: chosen?.resource.i18n
         ? {
             defaultLocale: chosen.resource.i18n.defaultLocale,
@@ -497,9 +508,7 @@ export class LocalConnectedModels {
                 locale,
                 {
                   ...messages,
-                  ...(messages.name?.trim()
-                    ? { displayName: `${messages.name} · ${chosen.resource.source.name}` }
-                    : {})
+                  ...(messages.name?.trim() ? { displayName: messages.name } : {})
                 }
               ])
             )

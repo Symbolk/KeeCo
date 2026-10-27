@@ -323,14 +323,24 @@ export class ClientPortService implements ClientPort {
     resourceId: string;
     cursor?: string;
     limit?: number;
+    kind?: 'business';
   }): Promise<ClientEventPage> {
     // Owner scoping first (A11): the event tail is resource data.
     const { resource } = await this.resourceAndLease(input.resourceId);
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
     // The store returns newest-first; walk a bounded window back to ascending.
-    const window = await this.deps.store.listResourceEvents(input.resourceId, EVENT_WINDOW);
+    // A 64-step contract also emits lease/operation events. Its history must not
+    // disappear from the ordinary 100-event resync tail after a few actions.
+    const window = await this.deps.store.listResourceEvents(
+      input.resourceId,
+      input.kind === 'business' ? 4096 : EVENT_WINDOW
+    );
     const after = input.cursor === undefined ? -1 : Number(input.cursor);
-    const ascending = window.filter((row) => row.seq > after).reverse();
+    const ascending = window
+      .filter(
+        (row) => row.seq > after && (input.kind !== 'business' || row.type === 'business.step')
+      )
+      .reverse();
     const page = ascending.slice(0, limit);
     const more = ascending.length > page.length;
     return {

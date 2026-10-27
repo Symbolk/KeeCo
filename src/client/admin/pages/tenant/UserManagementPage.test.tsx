@@ -1,12 +1,13 @@
+// @vitest-environment-options {"url":"https://company.example/"}
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UserManagementPage from './UserManagementPage';
-import { apiCommand } from '@keeco/shared/api';
-vi.mock('@keeco/shared/api', async () => ({
-  ...(await vi.importActual('@keeco/shared/api')),
-  apiCommand: vi.fn()
+import { apiRequest } from '@keeco/shared/api/client';
+vi.mock('@keeco/shared/api/client', async () => ({
+  ...(await vi.importActual('@keeco/shared/api/client')),
+  apiRequest: vi.fn()
 }));
 
 const { createUserMutate, deliveryMutate, loginEventsHook } = vi.hoisted(() => ({
@@ -122,7 +123,11 @@ describe('UserManagementPage', () => {
   });
 
   it('invites an existing account instead of setting a shared initial password', async () => {
-    vi.mocked(apiCommand).mockResolvedValue({ code: 'synthetic-invitation' });
+    vi.mocked(apiRequest).mockResolvedValue({
+      id: 'invitation',
+      code: 'synthetic-invitation',
+      expiresAt: '2030-01-01T00:00:00Z'
+    });
     render(
       <AntdApp>
         <MemoryRouter initialEntries={['/tenant/users?tid=Tenant123456']}>
@@ -130,18 +135,17 @@ describe('UserManagementPage', () => {
         </MemoryRouter>
       </AntdApp>
     );
+    expect(apiRequest).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '邀请成员' }));
     expect(screen.queryByLabelText('租户初始密码')).toBeNull();
-    expect(apiCommand).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
     await waitFor(() =>
-      expect(apiCommand).toHaveBeenCalledWith(
-        '/api/v1/enterprise-codes',
-        expect.objectContaining({ label: '成员邀请', expiresAt: expect.any(String) })
-      )
+      expect(apiRequest).toHaveBeenCalledWith('/api/v1/enterprise-codes', {
+        method: 'POST',
+        body: expect.objectContaining({ label: '成员邀请', expiresAt: expect.any(String) })
+      })
     );
     expect(createUserMutate).not.toHaveBeenCalled();
-    expect(await screen.findByText('synthetic-invitation')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '复制邀请链接' })).toBeTruthy();
   });
 
   it('loads the authorized temporary password only after an explicit request', async () => {

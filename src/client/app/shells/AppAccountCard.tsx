@@ -6,6 +6,7 @@ import { useAccountQuotas } from '@keeco/shared/hooks';
 import { NameAvatar } from '@keeco/components/basic';
 import { Button, Button as TextButton } from '@keeco/components/basic';
 import {
+  QrCode,
   Bell,
   BookOpen,
   Building2,
@@ -36,6 +37,14 @@ interface AccountNavItem {
 }
 
 const accountNavItems: AccountNavItem[] = [
+  {
+    key: 'card',
+    to: '/profile',
+    get label() {
+      return interfaceCopy('我的 KeeCo');
+    },
+    icon: QrCode
+  },
   {
     key: 'devices',
     to: '/profile/devices',

@@ -348,3 +348,86 @@ it('retries the ordinary meeting task without duplicating its process or conclus
   expect(screen.queryByLabelText('会议整理过程')).toBeNull();
   expect(screen.queryByText('调查配置失败')).toBeNull();
 });
+
+it('keeps a failed analysis distinct from a running recorder and does not promise a pending result', async () => {
+  const m = meeting();
+  m.recording = true;
+  m.analysisBusy = true;
+  m.record = {
+    ...m.record!,
+    status: 'recording',
+    analysis: 'failed',
+    error: '模型暂不可用',
+    digest: undefined
+  };
+  render(
+    <>
+      <MeetingControls meeting={m} />
+      <MeetingRecordPane meeting={m} embedded />
+    </>
+  );
+  expect(await screen.findByText('录音中')).toBeTruthy();
+  expect(screen.getByText(/录音仍在继续/)).toBeTruthy();
+  expect((screen.getByRole('button', { name: '正在重试…' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect(screen.queryByText('等待整理结果')).toBeNull();
+  expect((screen.getByRole('button', { name: /^暂停$/ }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
+});
+
+it('groups cited points by topic and shows only live recent discussion', async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const m = meeting();
+  m.record!.status = 'recording';
+  m.record!.digest!.requirements![0].topic = '离线回放';
+  m.record!.digest!.actions[0].topic = '离线回放';
+  m.record!.digest!.currentDiscussion = [{ text: '正在核对配置失败', sources: [2] }];
+  const { rerender } = render(<MeetingRecordPane meeting={m} embedded />);
+  const topic = (await screen.findByRole('heading', { name: '离线回放' })).closest('section')!;
+  expect(within(topic).getByText('支持离线回放')).toBeTruthy();
+  expect(within(topic).getByText('调查配置失败')).toBeTruthy();
+  expect(within(topic).getByText('待办')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '当前正在聊' })).toBeTruthy();
+  fireEvent.click(within(topic).getByText('调查配置失败').closest('li')!.querySelector('summary')!);
+  fireEvent.click(within(topic).getByRole('button', { name: '定位转写 2' }));
+  expect(
+    screen.getByText('小林先调查配置失败，下次会前给结论。').closest('li')?.dataset.selected
+  ).toBe('true');
+  fireEvent.click(screen.getByRole('tab', { name: 'AI 整理' }));
+  m.record = { ...m.record!, status: 'ended' };
+  rerender(<MeetingRecordPane meeting={m} embedded />);
+  expect(screen.queryByRole('heading', { name: '当前正在聊' })).toBeNull();
+  const markdown = meetingMarkdown(m.record!);
+  expect(markdown).toContain('## 离线回放');
+  expect(markdown).toContain('待办：调查配置失败');
+  expect(markdown).not.toContain('正在核对配置失败');
+});
+
+it('keeps full transcript opt-in while the recording strip updates its short caption', async () => {
+  const { MeetingTranscript } = await import('./UnifiedMeeting');
+  const m = meeting();
+  m.recording = true;
+  m.interim = '新的发言正在识别';
+  const view = render(
+    <>
+      <MeetingTranscript meeting={m} />
+      <MeetingControls meeting={m} />
+    </>
+  );
+  const transcript = await screen.findByRole('region', { name: '会议实时转写' });
+  expect(within(transcript).queryByText(m.record!.sources[0].text)).toBeNull();
+  expect(screen.getByLabelText('当前转写').textContent).toContain(m.interim);
+  fireEvent.click(within(transcript).getByRole('button', { name: '展开原文' }));
+  expect(within(transcript).getByText(m.record!.sources[0].text)).toBeTruthy();
+  m.interim = '';
+  view.rerender(
+    <>
+      <MeetingTranscript meeting={m} />
+      <MeetingControls meeting={m} />
+    </>
+  );
+  expect(screen.getByLabelText('当前转写').textContent).toContain(m.record!.sources.at(-1)!.text);
+  expect(within(transcript).getByText(m.record!.sources[0].text)).toBeTruthy();
+});

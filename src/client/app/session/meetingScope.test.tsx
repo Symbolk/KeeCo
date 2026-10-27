@@ -201,17 +201,87 @@ it('does not show a late analysis failure in another session', async () => {
       });
     return { meeting: record(path.split('/')[4]!) };
   });
-  await act(() => result.current.stop('paused'));
+  let analysis!: Promise<void>;
+  act(() => {
+    analysis = result.current.analyze().catch(() => undefined);
+  });
   await waitFor(() => expect(rejectAnalysis).toBeTypeOf('function'));
   rerender({ session: 'B', account: 'owner' });
   await waitFor(() => expect(result.current.record?.sessionId).toBe('B'));
   await act(async () => {
     rejectAnalysis(new Error('A 的旧整理失败'));
+    await analysis;
   });
   expect(result.current.error).toBe('');
+  expect(result.current.analysisError).toBe('');
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it('starts analysis on the first saved transcript, keeps capture alive through failure, and retries once', async () => {
+  let saved = record('A');
+  let revision = 0;
+  let rejectTask!: (cause: Error) => void;
+  mocks.query.mockImplementation(async () => ({ meeting: structuredClone(saved) }));
+  mocks.command.mockImplementation(async (_path, body) => {
+    if (body.action === 'start') saved.status = 'recording';
+    if (body.action === 'append')
+      saved.sources.push({ position: body.position, text: body.text, elapsedMs: body.elapsedMs });
+    if (body.action === 'analyze')
+      return new Promise((_, reject) => {
+        rejectTask = reject;
+      });
+    saved.updatedAt = new Date(Date.now() + ++revision).toISOString();
+    return { meeting: structuredClone(saved) };
+  });
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record).not.toBeNull());
+  act(() => result.current.setAnalysisModel('selected-model'));
+  vi.useFakeTimers();
+  await act(() => result.current.start());
+  await act(async () => mocks.captures[0]!.handlers.onStable?.('第一段讨论', 1000));
+  expect(rejectTask).toBeTypeOf('function'); // No 15-second timer advance.
+  expect(result.current.analysisBusy).toBe(true);
+  await act(async () => {
+    rejectTask(new Error('模型暂不可用'));
+  });
+  expect(result.current.analysisError).toBe('模型暂不可用');
+  expect(result.current.recording).toBe(true);
+  await act(async () => mocks.captures[0]!.handlers.onStable?.('失败后仍在录音', 2000));
+  await act(() => vi.advanceTimersByTimeAsync(65000));
+  expect(result.current.elapsed).toBeGreaterThanOrEqual(65000);
+  expect(result.current.recording).toBe(true);
+  expect(mocks.command.mock.calls.filter(([, body]) => body.action === 'analyze')).toHaveLength(1);
+  let resolveRetry!: (value: { meeting: SessionMeeting }) => void;
+  mocks.command.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveRetry = resolve;
+      })
+  );
+  let retry!: Promise<void>;
+  act(() => {
+    retry = result.current.analyze(true);
+    expect(result.current.analyze(true)).toBe(retry);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  await act(async () => {
+    saved = {
+      ...saved,
+      analysis: 'running',
+      task: { modelId: 'selected-model', submissionToken: 'token', inputId: 'input' },
+      updatedAt: new Date(Date.now()).toISOString()
+    };
+    resolveRetry({ meeting: saved });
+    await retry;
+  });
+  expect(result.current.analysisError).toBe('');
+  expect(result.current.record?.sources).toHaveLength(2);
+  expect(result.current.recording).toBe(true);
+});
 
 it('keeps a failed finish pending and prevents a new capture until its receipt is saved', async () => {
   const { result } = hook();

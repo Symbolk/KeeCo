@@ -30,7 +30,8 @@ export const apiProfile = [
   { id: 'keeco-creator-registry', name: '@keeco/creator-runtime' },
   { id: 'keeco-skill-creator', name: '@keeco/skill-creator' },
   { id: 'keeco-agent-creator', name: '@keeco/agent-creator' },
-  { id: 'keeco-automation-creator', name: '@keeco/plugins/builtin/automation' },
+  { id: 'keeco-automation-creator', name: '@keeco/automation/creator' },
+  { id: 'keeco-automation-skills', name: '@keeco/automation/skills' },
   { id: 'keeco-optimization-registry', name: '@keeco/optimization-runtime' },
   { id: 'keeco-skill-optimizer', name: '@keeco/skill-optimizer' },
   { id: 'keeco-agent-optimizer', name: '@keeco/agent-optimizer' },
@@ -174,6 +175,7 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  { id: 'keeco-automation-skills', name: '@keeco/automation/skills' },
   { id: 'keeco-whiteboard', name: '@keeco/plugins/builtin/whiteboard' },
   { id: 'keeco-coding', name: '@keeco/plugins/builtin/coding' },
   { id: 'KeeCoMem', name: '@keeco/plugins/builtin/memory' },

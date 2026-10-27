@@ -161,7 +161,7 @@ describe('AgentInputComposer', () => {
       />
     );
     const trigger = screen.getByRole('button', { name: '配置模型与执行偏好' });
-    const mark = within(trigger).getByRole('img', { name: '企业资源' });
+    const mark = within(trigger).getByRole('img', { name: '云端企业模型' });
     expect(mark.querySelectorAll('svg')).toHaveLength(1);
     expect(
       mark.compareDocumentPosition(within(trigger).getByText('工作模型')) &
@@ -173,7 +173,7 @@ describe('AgentInputComposer', () => {
         models={[{ modelId: 'model-1', displayName: '工作模型', enterpriseProvided: false }]}
       />
     );
-    expect(within(trigger).queryByRole('img', { name: '企业资源' })).toBeNull();
+    expect(within(trigger).queryByRole('img', { name: '云端企业模型' })).toBeNull();
   });
 
   it('describes full access as applying immediately to the active task', () => {
@@ -349,7 +349,7 @@ describe('AgentInputComposer', () => {
     }));
     try {
       render(<ComposerHarness onFilesSelected={vi.fn()} />);
-      fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
+      fireEvent.focus(screen.getByRole('textbox', { name: '消息输入' }));
       fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
       const palette = screen.getByRole('listbox', { name: '添加内容' });
       expect(palette.parentElement).toBe(document.body);

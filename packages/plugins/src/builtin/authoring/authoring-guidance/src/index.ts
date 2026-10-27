@@ -22,6 +22,10 @@ export function loadAuthoringSkill(url: URL, name: string) {
   return { name: metadata.name, version: metadata.metadata.version, instruction: match[2]!.trim() };
 }
 export const authoringSkills = {
+  businessSystem: loadAuthoringSkill(
+    new URL('../skills/business-system/SKILL.md', import.meta.url),
+    'business-system'
+  ),
   requirements: loadAuthoringSkill(
     new URL('../skills/authoring-requirements/SKILL.md', import.meta.url),
     'authoring-requirements'

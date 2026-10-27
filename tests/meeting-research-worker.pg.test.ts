@@ -73,7 +73,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
                 }
               ]
             }
-          : { content: '扣嗒 · 会后思考：当前原文没有支持价格假设的数据，需要进一步核对流失反馈。' }
+          : { content: '考拉 · 会后思考：当前原文没有支持价格假设的数据，需要进一步核对流失反馈。' }
       );
     });
     await new Promise<void>((done) => model.listen(0, '127.0.0.1', done));
@@ -224,7 +224,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       { tenantId: me.tenantId, workspaceId: world.config.runtime.workspaceId },
       `session-input:${savedTask.inputId}`
     );
-    expect(run?.output).toContain('扣嗒 · 会后思考');
+    expect(run?.output).toContain('考拉 · 会后思考');
     expect(observed.some((value) => value.includes('价格是否造成流失'))).toBe(true);
     expect((await store.read(sessionId))?.meeting.research?.task?.inputId).toBeTruthy();
     expect(

@@ -39,6 +39,7 @@ export const deviceAuthorizationPreviewSchema = z.object({
   instanceId: entity.optional(),
   accountId: accountReference,
   displayName: z.string(),
+  enterprises: z.array(z.object({ id: tenantReference, name: z.string() })).optional(),
   tenantId: tenantReference,
   expiresAt: z.string().datetime()
 });

@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search, X } from 'lucide-react';
+import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
@@ -370,7 +371,7 @@ function SessionLayoutHost({
         }}
       >
         <Heart size={15} aria-hidden />
-        {interfaceCopy('扣嗒')}
+        {interfaceCopy('考拉')}
       </SidebarLink>
       <MeetingAgendaNavigation />
       <div className="sess-history-scroll">
@@ -573,13 +574,14 @@ function SessionLayoutHost({
               <button
                 type="button"
                 aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
+                className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
                 aria-expanded={settingsDetail ? undefined : historyVisible}
                 onClick={() => (settingsDetail ? navigate('/settings') : context.toggleHistory())}
               >
                 {settingsDetail ? (
                   <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
                 ) : (
-                  <PanelLeft size={22} />
+                  <NavigationMenuIcon />
                 )}
               </button>
               <span>{location.pathname === '/settings' ? interfaceCopy('设置') : 'KeeCo'}</span>

@@ -950,8 +950,11 @@ export class AgentRunService {
       // A sealed question continuation should not spend another inference
       // round rediscovering tools. Carry visibility only; the current binding
       // and normal dispatch revalidation still own permission and versions.
-      let discoveredTools: string[] = [];
       const context = run.input.sessionContext;
+      const initiallyVisible = context?.executionOptions?.initialTools ?? [];
+      let discoveredTools: string[] = initiallyVisible.filter((name) =>
+        run.binding?.tools.some((tool) => tool.capability === name)
+      );
       if (
         discoverable &&
         context?.continuationRunId &&
@@ -973,6 +976,7 @@ export class AgentRunService {
           const allowed = new Set(run.binding?.tools.map((tool) => tool.capability));
           discoveredTools = [
             ...new Set([
+              ...discoveredTools,
               ...(prior.driverState.discoveredTools ?? []),
               ...prior.driverState.transcript.flatMap((entry) =>
                 (entry.toolCalls ?? []).map((call) => call.name)

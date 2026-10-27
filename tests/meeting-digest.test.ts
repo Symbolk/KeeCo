@@ -9,8 +9,8 @@ import {
 const old = { notes: [], overview: [], decisions: [], actions: [], questions: [] };
 it('reads historical digests and requires valid evidence for every new meeting element', () => {
   expect(parseMeetingDigest(JSON.stringify(old), 2)).toEqual(old);
-  for (const kind of ['requirements', 'issues', 'risks']) {
-    const content = { ...old, [kind]: [{ text: '具体事项', sources: [2] }] };
+  for (const kind of ['requirements', 'issues', 'risks', 'currentDiscussion']) {
+    const content = { ...old, [kind]: [{ text: '具体事项', topic: '播放器', sources: [2] }] };
     expect(parseMeetingDigest(JSON.stringify(content), 2)).toEqual(content);
     expect(() => parseMeetingDigest(JSON.stringify(content), 1)).toThrow('不存在');
     expect(() =>

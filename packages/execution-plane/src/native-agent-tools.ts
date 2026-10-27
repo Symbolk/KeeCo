@@ -34,7 +34,7 @@ export interface NativeSessionCapabilities {
   h2h?: H2hService;
   intentRouter?: IntentRouterService;
   automations?: ReturnType<
-    typeof import('@keeco/plugins/builtin/automation').createSessionAutomationTools
+    typeof import('@keeco/automation').createSessionAutomationTools
   >;
   media?: ReturnType<typeof import('./session-model-operations.js').createSessionMediaOperations>;
   embeddings?: (

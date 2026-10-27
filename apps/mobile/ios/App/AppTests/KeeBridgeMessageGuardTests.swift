@@ -224,7 +224,7 @@ final class KeeBridgeMessageGuardTests: XCTestCase {
     XCTAssertTrue(bridged != nil, "the plugin must conform to CAPBridgedPlugin")
     XCTAssertEqual(plugin.jsName, "KeeCoHost", "jsName must match the guarded route")
     XCTAssertEqual(
-      Set(plugin.pluginMethods.map(\.name)), ["getHostStatus", "request"],
+      Set(plugin.pluginMethods.map(\.name)), ["getHostStatus", "request", "scanCode", "cancelCodeScan"],
       "the exported methods must match the guarded route"
     )
     let routes = KeeCoBridgeViewController().allowedMessageRoutes

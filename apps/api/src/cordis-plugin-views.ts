@@ -143,6 +143,7 @@ export function cordisSessionItems(
       ...(document.lifecycle ? { lifecycle: document.lifecycle } : {}),
       ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
       selection,
+      ...(document.sessionExecution?.defaultForSession ? { defaultForSession: true } : {}),
       composition: document.sessionModule
         ? {
             entryId: document.sessionModule.entryId,
@@ -201,7 +202,9 @@ export function cordisSessionItems(
       configurationRevision: execution?.projectionDigest ?? document.release?.releaseDigest ?? '',
       selectable,
       removable: false,
-      statusDetail: selectable
+      statusDetail: selectable && document.sessionExecution?.defaultForSession
+        ? '已内置于普通会话，无需加入组合。'
+        : selectable
         ? '可加入会话组合；新任务使用当前版本和配置，进行中的任务保留原组合。'
         : document.lifecycle?.action === 'install'
           ? '尚未安装；安装并启用后可加入当前会话。'

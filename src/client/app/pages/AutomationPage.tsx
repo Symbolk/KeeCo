@@ -5,5 +5,5 @@ export default function AutomationPage() {
 export {
   automationConversationPath,
   automationTemplates as templates
-} from '../../../../packages/plugins/src/builtin/automation/client/automationTemplates';
-export { formatFrequency } from '../../../../packages/plugins/src/builtin/automation/client/automationTaskModel';
+} from '../../../../packages/automation/src/client/automationTemplates';
+export { formatFrequency } from '../../../../packages/automation/src/client/automationTaskModel';

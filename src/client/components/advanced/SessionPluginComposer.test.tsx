@@ -251,3 +251,26 @@ it('keeps the name and selection of a disabled plugin and resumes it without rem
   fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
   await waitFor(() => expect(onChange).toHaveBeenCalledWith([enabled.selection]));
 });
+
+it('keeps the conversation default out of manual selections while other plugins remain selectable', async () => {
+  api.get.mockResolvedValue({
+    items: [{ ...row('DataMind', [], []), defaultForSession: true }, row('报告', [], [])]
+  });
+  api.command.mockResolvedValue({ entries: [] });
+  const submit = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Entry home={false} onSubmit={submit} />
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
+  await screen.findByText('会话内置');
+  expect(screen.queryByRole('button', { name: '加入组合 DataMind' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '加入组合 报告' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+  await waitFor(() =>
+    expect(api.command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', {
+      plugins: [{ cordis: { sourceNamespace: 'test', packageKey: '报告' }, operations: [] }]
+    })
+  );
+});

@@ -1,4 +1,5 @@
 // Presentation-only browser checks. All /api requests are intercepted; no business database is accessed.
+/* global localStorage, window, MutationObserver, document, innerWidth */
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -50,6 +51,7 @@ let timelinePage;
 let mcpReads = 0;
 let mcpHealthy = false;
 let failed = false;
+let toolThenModelFailure = false;
 let failureDetailReads = 0;
 const browser = await chromium.launch({ headless: true });
 try {
@@ -101,6 +103,26 @@ try {
       body = failed
         ? {
             items: [
+              ...(toolThenModelFailure
+                ? [
+                    {
+                      itemId: 'tool:' + run,
+                      sessionId: session,
+                      kind: 'call',
+                      parentItemId: null,
+                      revision: 1,
+                      throughCursor: '1',
+                      audience: 'members',
+                      payload: {
+                        runId: run,
+                        sourceInputSeq: 1,
+                        tool: 'agent_creator_catalog_skill_research_browser_web',
+                        status: 'failed',
+                        receipt: { reason: 'native_tool_pin_required' }
+                      }
+                    }
+                  ]
+                : []),
               {
                 itemId: 'run:' + run,
                 sessionId: session,
@@ -113,7 +135,11 @@ try {
                   runId: run,
                   status: 'failed',
                   lastEventType: 'run.settled',
-                  failure: { code: 'provider_authentication_failed' }
+                  failure: {
+                    code: toolThenModelFailure
+                      ? 'connected_model_unavailable'
+                      : 'provider_authentication_failed'
+                  }
                 }
               }
             ],
@@ -198,6 +224,7 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     failed = false;
+    toolThenModelFailure = false;
     mcpHealthy = false;
     mcpReads = 0;
     failureDetailReads = 0;
@@ -257,6 +284,31 @@ try {
     report.checks.push(
       width +
         'px: stable error, stopped polling, keyboard retry, recovery, settled run releases Stop and preserves draft'
+    );
+    toolThenModelFailure = true;
+    await page.reload();
+    await page.getByText('本次调用未匹配到可执行工具，未执行该操作。', { exact: true }).waitFor();
+    await page.getByText('模型服务未能完成回复，未返回具体错误。', { exact: false }).waitFor();
+    assert.equal(
+      await page.locator('.sess-tool-status').evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.left >= 0 && bounds.right <= innerWidth;
+      }),
+      true
+    );
+    assert.equal(await composer.inputValue(), '保留下一条未发送的问题');
+    assert.equal(await page.getByText(/当前记录没有具体失败原因/).count(), 0);
+    const copy = page.getByRole('button', { name: '复制问题信息', exact: true });
+    await copy.focus();
+    assert.equal(await copy.evaluate((element) => element === document.activeElement), true);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+      false
+    );
+    await page.screenshot({ path: join(evidence, 'tool-then-model-failed-' + width + '.png') });
+    report.checks.push(
+      width +
+        'px: separate tool refusal and model failure, draft retained, keyboard diagnostic access'
     );
   }
   assert.equal(report.errors.length, 0, report.errors.join('\n'));

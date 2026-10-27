@@ -40,7 +40,6 @@ export const desktopApplications: DesktopApplication[] = (
     'conversion',
     'notifications',
     'authorizations',
-    'connections',
     'settings'
   ] as const
 ).map((id) => ({ id, ...applicationCatalog[id] }));
@@ -95,7 +94,7 @@ export function applicationForLocation(
     return desktopApplications.find((item) => item.id === 'settings')!;
   }
   if (pathname === '/profile/connections') {
-    return desktopApplications.find((item) => item.id === 'connections')!;
+    return desktopApplications.find((item) => item.id === 'market')!;
   }
   const managed = resolveManagementRoute(pathname);
   if (managed) {

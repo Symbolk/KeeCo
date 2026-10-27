@@ -140,6 +140,7 @@ export class ConnectorEffectUnknownError extends ConnectorInvokeError {
 
 /** The sealed record payload. `credential` is adapter-owned opaque JSON. */
 export interface ConnectionRecord {
+  readonly authorizationMethod?: 'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization';
   readonly connectionId: string;
   readonly connectorId: string;
   readonly ownerAccountId: string;
@@ -156,6 +157,7 @@ export interface ConnectionRecord {
 
 /** Public view — presence facts only, never the credential. */
 export interface ConnectionView {
+  readonly authorizationMethod?: 'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization';
   readonly kind: 'service' | 'device';
   /** Device transport facts are supplied by the device authority, never inferred from authorization. */
   readonly device?: DeviceConnectionFacts;
@@ -228,6 +230,7 @@ export function effectiveConnectionStatus(record: ConnectionRecord): ConnectionS
 
 function viewOf(record: ConnectionRecord): ConnectionView {
   return {
+    ...(record.authorizationMethod ? { authorizationMethod: record.authorizationMethod } : {}),
     kind: 'service',
     connectionId: record.connectionId,
     connectorId: record.connectorId,
@@ -245,6 +248,9 @@ function parseRecord(payload: unknown, where: string): ConnectionRecord {
   assertGrantPayload(payload);
   const object = payload as Record<string, unknown>;
   const record: ConnectionRecord = {
+    ...(['oauth', 'access-token', 'bearer', 'app-password', 'provider-authorization'].includes(String(object.authorizationMethod))
+      ? { authorizationMethod: object.authorizationMethod as 'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization' }
+      : {}),
     connectionId: String(object.connectionId ?? ''),
     connectorId: String(object.connectorId ?? ''),
     ownerAccountId: String(object.ownerAccountId ?? ''),
@@ -447,6 +453,8 @@ export class ConnectionsService {
     readonly reservedConnectionId?: string;
     /** Trusted consent binding; never accepted from renderer account input. */
     readonly expectedAccountId?: string;
+    /** Supplied only by a verified host OAuth flow, never by account input. */
+    readonly authorizationMethod?: ConnectionRecord['authorizationMethod'];
   }): Promise<ConnectionView> {
     const adapter = this.requireAdapter(input.connectorId);
     const registration = this.registrations.get(input.connectorId)!;
@@ -498,6 +506,13 @@ export class ConnectionsService {
         if (ownerAccountId !== (await this.accountId(input.tenantId, input.userId)))
           throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
         const record: ConnectionRecord = {
+          ...(input.authorizationMethod
+            ? { authorizationMethod: input.authorizationMethod }
+            : adapter.id === 'http-request'
+              ? { authorizationMethod: 'bearer' as const }
+              : ['github', 'gitee'].includes(adapter.id)
+                ? { authorizationMethod: 'access-token' as const }
+                : {}),
           connectionId,
           connectorId: adapter.id,
           ownerAccountId,
@@ -610,7 +625,7 @@ export class ConnectionsService {
     return viewOf(parseRecord(updated, connectionId));
   }
 
-  async updateCredential(tenantId: string, userId: string, connectionId: string, input: Record<string, unknown>): Promise<ConnectionView> {
+  async updateCredential(tenantId: string, userId: string, connectionId: string, input: Record<string, unknown>, authorizationMethod?: ConnectionRecord['authorizationMethod']): Promise<ConnectionView> {
     const updated = await this.store.modifyRecord(tenantId, this.keyOf(connectionId), async (current) => {
       if (current === undefined) throw new ConnectionError('connector_not_found', 'Connection was not found');
       const record = parseRecord(current, connectionId);
@@ -622,7 +637,7 @@ export class ConnectionsService {
       const credential = await adapter.updateCredential(record.credential, input);
       if (this.registrations.get(record.connectorId) !== registration) throw new ConnectionError('connector_unavailable', '连接插件已停用。');
       if (!(await this.isOwner(tenantId, userId, record))) throw new ConnectionError('connector_unauthorized', '当前账号已变化。');
-      return { ...record, credential, credentialRevision: record.credentialRevision + 1, status: 'active', expiresAt: null };
+      return { ...record, credential, authorizationMethod: authorizationMethod ?? (['github', 'gitee'].includes(record.connectorId) ? 'access-token' : undefined), credentialRevision: record.credentialRevision + 1, status: 'active', expiresAt: null };
     });
     return viewOf(parseRecord(updated, connectionId));
   }

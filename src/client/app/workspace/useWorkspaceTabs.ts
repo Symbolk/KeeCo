@@ -10,7 +10,7 @@ import type { EditorScopeContinuation } from '../../shared/agent/editorDraftStor
 import type { RepositoryReviewReference } from '@keeco/contracts';
 
 export type SessionTool =
-  'changes' | 'goals' | 'participants' | 'fork' | 'interaction' | 'browser' | 'computer';
+  'changes' | 'goals' | 'participants' | 'fork' | 'browser' | 'computer';
 export interface PersonalFilesView {
   folderId: string;
   layout: 'grid' | 'list';
@@ -63,9 +63,6 @@ export const sessionToolNames: Record<SessionTool, string> = {
   },
   get fork() {
     return interfaceCopy('会话分支');
-  },
-  get interaction() {
-    return interfaceCopy('运行中的页面与桌面');
   },
   get browser() {
     return interfaceCopy('浏览器');
@@ -224,6 +221,24 @@ export function useWorkspaceTabs(
           active: selected.key,
           lastActive: selected.key,
           full: full ?? base.full
+        };
+      });
+    },
+    [update]
+  );
+  const attach = useCallback(
+    (tab: SessionTab) => {
+      update((previous) => {
+        if (
+          previous.tabs.some((item) => item.key === tab.key) ||
+          previous.closed.some((item) => item.tab.key === tab.key)
+        )
+          return previous;
+        return {
+          ...previous,
+          tabs: [...previous.tabs, tab],
+          active: previous.active ?? tab.key,
+          lastActive: previous.lastActive ?? tab.key
         };
       });
     },
@@ -463,6 +478,7 @@ export function useWorkspaceTabs(
     ...current,
     isCurrent,
     open,
+    attach,
     pin,
     openTool,
     resumeKey: current.active ?? current.lastActive ?? current.tabs.at(-1)?.key,

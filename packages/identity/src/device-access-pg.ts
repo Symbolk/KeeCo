@@ -12,8 +12,13 @@ export class PgDeviceAccess {
 
   /** Persisted issuer identity; independent installations never share tenant-based credentials. */
   async instanceId(): Promise<string> {
-    await this.pool.query("INSERT INTO identity_system_instances(id,slot) VALUES($1,'local') ON CONFLICT(slot) DO NOTHING", [newEntityId()]);
-    const result = await this.pool.query<{ id: string }>("SELECT id FROM identity_system_instances WHERE slot='local'");
+    await this.pool.query(
+      "INSERT INTO identity_system_instances(id,slot) VALUES($1,'local') ON CONFLICT(slot) DO NOTHING",
+      [newEntityId()]
+    );
+    const result = await this.pool.query<{ id: string }>(
+      "SELECT id FROM identity_system_instances WHERE slot='local'"
+    );
     return result.rows[0]!.id;
   }
 
@@ -57,28 +62,57 @@ export class PgDeviceAccess {
           accountId: row.account_id,
           displayName: row.display_name,
           tenantId: row.tenant_id,
+          enterprises: await this.enterprises(row.account_id),
           expiresAt: row.expires_at.toISOString()
         }
       : null;
   }
 
+  async invitationState(accountId: string, invitationId: string) {
+    const row = (
+      await this.pool.query<{
+        consumed_at: Date | null;
+        revoked_at: Date | null;
+        expired: boolean;
+      }>(
+        `SELECT consumed_at,revoked_at,expires_at<=GREATEST(now(),COALESCE((SELECT floor FROM identity_trust_clock WHERE singleton=1),now())) AS expired
+       FROM identity_pairing_invitations WHERE id=$1 AND account_id=$2 AND purpose='device-connect'`,
+        [invitationId, accountId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    return {
+      state: row.consumed_at
+        ? 'used'
+        : row.revoked_at
+          ? 'revoked'
+          : row.expired
+            ? 'expired'
+            : 'pending'
+    };
+  }
+
   async identity(deviceKey: string) {
     const principal = await this.devices.resolveDevicePrincipal({ deviceKey });
     if (!principal) return null;
+    return {
+      instanceId: await this.instanceId(),
+      accountId: principal.accountId,
+      deviceId: principal.deviceId,
+      enterprises: await this.enterprises(principal.accountId)
+    };
+  }
+
+  private async enterprises(accountId: string) {
     const result = await this.pool.query<{ id: string; name: string }>(
       `
       SELECT DISTINCT t.id,t.name FROM identity_account_memberships m
       JOIN identity_users u ON u.id=m.user_id AND u.status='active'
       JOIN identity_tenants t ON t.id=m.tenant_id AND t.status='active' AND t.kind='organization'
       WHERE m.account_id=$1 AND m.status='linked' ORDER BY t.name,t.id`,
-      [principal.accountId]
+      [accountId]
     );
-    return {
-      instanceId: await this.instanceId(),
-      accountId: principal.accountId,
-      deviceId: principal.deviceId,
-      enterprises: result.rows
-    };
+    return result.rows;
   }
 
   async revoke(deviceKey: string, pairingCode?: string): Promise<boolean> {

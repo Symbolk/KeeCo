@@ -84,7 +84,7 @@ export function ConnectorConfigRow({
         <Compass size={16} />
       </span>
       <div className="agent-plugin-row-copy">
-        <strong>{interfaceCopy('连接器')}</strong>
+        <strong>{interfaceCopy('插件账号')}</strong>
         {bindings.map((binding) => {
           const account = accounts.data?.connections.find(
             (item) => item.connectionId === binding.connectionId
@@ -100,10 +100,10 @@ export function ConnectorConfigRow({
               <ConfirmActionButton
                 type="text"
                 disabled={disabled}
-                aria-label={interfaceCopy('移除连接器 {{v0}}', { v0: binding.connectorId })}
+                aria-label={interfaceCopy('移除插件账号 {{v0}}', { v0: binding.connectorId })}
                 icon={<X size={14} />}
-                confirmTitle="从当前配置移除连接器？"
-                confirmContent="后续任务将不再使用此连接器，外部账号授权仍保留。"
+                confirmTitle="从当前配置移除插件账号？"
+                confirmContent="后续任务将不再使用此插件账号，外部账号授权仍保留。"
                 onConfirm={() =>
                   update(bindings.filter((item) => item.connectorId !== binding.connectorId))
                 }
@@ -116,9 +116,9 @@ export function ConnectorConfigRow({
         ) : null}
       </div>
       <Button type="text" disabled={disabled} onClick={() => setOpen(true)}>
-        {interfaceCopy('选择连接器')}
+        {interfaceCopy('选择插件账号')}
       </Button>
-      <Drawer title={interfaceCopy('连接器账号')} open={open} onClose={close} overlaySize="compact">
+      <Drawer title={interfaceCopy('插件账号账号')} open={open} onClose={close} overlaySize="compact">
         {connect ? (
           <>
             <Button type="text" disabled={busy} onClick={() => setConnect(undefined)}>
@@ -142,7 +142,7 @@ export function ConnectorConfigRow({
             ) : null}
             {accounts.error || catalog.error ? (
               <p role="alert">
-                {interfaceCopy('无法读取连接器，请稍后重试。')}
+                {interfaceCopy('无法读取插件账号，请稍后重试。')}
                 <Button
                   type="text"
                   onClick={() => {

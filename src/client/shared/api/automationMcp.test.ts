@@ -33,10 +33,14 @@ describe('confirmed automation creation', () => {
     mocks.call.mockResolvedValue({ ...task, enabled: true, nextDueAt: '2030-01-04T10:00:00Z' });
     expect((await createConfirmedAutomation(request, context())).enabled).toBe(true);
     expect(mocks.call).toHaveBeenCalledOnce();
-    expect(mocks.call).toHaveBeenCalledWith('/api/v1/automation-tasks', {
-      ...request,
-      source: 'agent_authored'
-    });
+    expect(mocks.call).toHaveBeenCalledWith(
+      '/api/v1/automation-tasks',
+      {
+        ...request,
+        source: 'agent_authored'
+      },
+      undefined
+    );
   });
   it('preserves later manual pauses returned by the server receipt', async () => {
     mocks.call.mockResolvedValue({ ...task, version: 8, name: '修改后的名称', enabled: false });

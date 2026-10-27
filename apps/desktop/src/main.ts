@@ -593,6 +593,9 @@ class DesktopHost {
         sandbox: true,
         nodeIntegration: false,
         nodeIntegrationInWorker: false,
+        // The session renderer owns continuous meeting capture/checkpoints even
+        // when a meeting client covers this window or it is hidden to the tray.
+        backgroundThrottling: false,
         webviewTag: false,
         spellcheck: false,
         webSecurity: true,
@@ -746,7 +749,7 @@ class DesktopHost {
       tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', this.language), click: () => this.show() },
-          { label: this.language === 'en-US' ? 'Show Kouda' : '显示扣嗒浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
+          { label: this.language === 'en-US' ? 'Show Koala' : '显示考拉浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
           { type: 'separator' },
           { label: desktopText('退出', this.language), click: () => this.requestQuit('tray-quit') }
         ])
@@ -984,12 +987,17 @@ class DesktopHost {
     const presentationGuard = (event: IpcMainInvokeEvent) => guard(event) || companionGuard(event);
     ipcMain.handle(HOST_IPC.getCompanion, (event: IpcMainInvokeEvent) => {
       this.assertSender(presentationGuard(event));
-      return this.companionWindow?.snapshot() ?? { ...this.companionPreferences, expanded: false };
+      return this.companionWindow?.snapshot() ?? { ...this.companionPreferences };
     });
     ipcMain.handle(HOST_IPC.controlCompanion, (event: IpcMainInvokeEvent, value: unknown) => {
       this.assertSender(presentationGuard(event));
       if (!this.companionWindow) throw new Error('companion_window_unavailable');
       return this.companionWindow.command(value);
+    });
+    ipcMain.handle(HOST_IPC.showCompanionMenu, (event: IpcMainInvokeEvent) => {
+      this.assertSender(companionGuard(event));
+      if (!this.companionWindow) throw new Error('companion_window_unavailable');
+      return this.companionWindow.showMenu();
     });
 
     for (const [channel, action] of [
@@ -1018,7 +1026,7 @@ class DesktopHost {
       this.tray?.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', language), click: () => this.show() },
-          { label: this.language === 'en-US' ? 'Show Kouda' : '显示扣嗒浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
+          { label: this.language === 'en-US' ? 'Show Koala' : '显示考拉浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
           { type: 'separator' },
           { label: desktopText('退出', language), click: () => this.requestQuit('tray-quit') }
         ])

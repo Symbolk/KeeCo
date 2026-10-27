@@ -17,6 +17,7 @@ import {
 import type { ModelView } from '@keeco/model-gateway';
 
 export interface ConnectedSpeechModelView {
+  modelOrigin: import('@keeco/contracts').ModelOrigin;
   modelId: string;
   name: AssetText;
   source: AssetText;
@@ -50,6 +51,8 @@ export class LocalConnectedSpeechModels extends PortableConnectedModels {
         for (const model of response.speechModels)
           result.push({
             modelId: connectedIdentifierOf(connection, model),
+            modelOrigin:
+              model.source.kind === 'organization' ? 'cloud-enterprise' : 'cloud-personal',
             name: model.name,
             i18n: model.i18n,
             source: model.source.name,
@@ -140,7 +143,8 @@ export class LocalConnectedSpeechModels extends PortableConnectedModels {
         status: 'enabled',
         createdAt: '',
         updatedAt: '',
-        enterpriseProvided: true
+        enterpriseProvided: item.modelOrigin === 'cloud-enterprise',
+        modelOrigin: item.modelOrigin
       }))
     ];
   }

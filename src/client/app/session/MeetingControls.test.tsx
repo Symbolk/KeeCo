@@ -69,7 +69,7 @@ it('keeps save recovery available and blocks recording while the last finish is 
   const m = meeting({ pendingState: true, error: 'state offline', retry: vi.fn() });
   render(<MeetingControls meeting={m} />);
   expect(
-    ((await screen.findByRole('button', { name: '开始会议录音' })) as HTMLButtonElement).disabled
+    ((await screen.findByRole('button', { name: '开始录音并整理' })) as HTMLButtonElement).disabled
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '重试保存' }));
   expect(m.retry).toHaveBeenCalledOnce();
@@ -81,7 +81,7 @@ it('does not offer a misleading save retry after a speech failure when all captu
   render(<MeetingControls meeting={m} />);
   expect((await screen.findByRole('alert')).textContent).toContain('语音识别上游错误。');
   expect(screen.queryByRole('button', { name: '重试保存' })).toBeNull();
-  expect((screen.getByRole('button', { name: '开始会议录音' }) as HTMLButtonElement).disabled).toBe(
+  expect((screen.getByRole('button', { name: '开始录音并整理' }) as HTMLButtonElement).disabled).toBe(
     false
   );
 });
@@ -122,13 +122,13 @@ it('keeps follow-up opt-in tied to saved state and exposes an actionable submiss
   const m = meeting({ record, setResearch, researchBusy: false });
   const view = render(<MeetingControls meeting={m} />);
   fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
-  const toggle = await screen.findByRole('switch', { name: '扣嗒跟进' });
+  const toggle = await screen.findByRole('switch', { name: '考拉跟进' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(toggle);
   expect(setResearch).toHaveBeenCalledWith(true);
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   view.rerender(<MeetingControls meeting={{ ...m, researchBusy: true }} />);
-  expect((screen.getByRole('switch', { name: '扣嗒跟进' }) as HTMLButtonElement).disabled).toBe(
+  expect((screen.getByRole('switch', { name: '考拉跟进' }) as HTMLButtonElement).disabled).toBe(
     true
   );
   view.rerender(

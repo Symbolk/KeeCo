@@ -1,0 +1,102 @@
+import { ConnectionQRCode } from './ConnectionQRCode';
+import { useEffect, useRef, useState } from 'react';
+import { enterpriseInvitationUrl } from '@keeco/contracts';
+import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
+import { apiRequest } from '../api/client';
+import { interfaceCopy } from '../interfaceCopy';
+import './ConnectionScanDialog.css';
+
+type Invitation = { id: string; code: string; expiresAt: string };
+export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCancel(): void }) {
+  const [invitation, setInvitation] = useState<Invitation | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const started = useRef(false);
+  const working = useRef(false);
+  const issue = async () => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    setCopied(false);
+    try {
+      setInvitation(
+        await apiRequest<Invitation>('/api/v1/enterprise-codes', {
+          method: 'POST',
+          body: { label: '成员邀请', expiresAt: new Date(Date.now() + 86400000).toISOString() }
+        })
+      );
+    } catch {
+      setError('邀请未能生成，请确认企业管理权限后重试。');
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!open) {
+      started.current = false;
+      return;
+    }
+    if (!started.current) {
+      started.current = true;
+      setInvitation(null);
+      void issue();
+    }
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [open]);
+  const expired = invitation && Date.parse(invitation.expiresAt) <= now;
+  const link =
+    invitation && window.location.protocol === 'https:'
+      ? enterpriseInvitationUrl(window.location.origin, invitation.code)
+      : '';
+  return (
+    <Modal
+      title={interfaceCopy('邀请加入企业')}
+      open={open}
+      overlaySize="compact"
+      footer={null}
+      onCancel={onCancel}
+    >
+      <div className="connection-scan-form">
+        {error && <Alert type="error" title={interfaceCopy(error)} />}
+        {busy ? (
+          <p role="status">{interfaceCopy('正在生成邀请…')}</p>
+        ) : invitation && !expired ? (
+          <>
+            {link ? (
+              <ConnectionQRCode value={link} size={224} />
+            ) : (
+              <p>{interfaceCopy('请使用 HTTPS 地址打开企业邀请。')}</p>
+            )}
+            <p>{interfaceCopy('使用自己的账号加入，等待企业审核。')}</p>
+            <p>
+              {interfaceCopy('有效至')} {new Date(invitation.expiresAt).toLocaleString()}
+            </p>
+            <Button
+              type="text"
+              disabled={!link}
+              onClick={async () => {
+                const ok = await copyTextToClipboard(link);
+                setCopied(ok);
+                if (!ok) setError('复制失败，请重试。');
+              }}
+            >
+              {interfaceCopy(copied ? '已复制' : '复制邀请链接')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <p role="status">{interfaceCopy(expired ? '邀请已过期' : '')}</p>
+            <Button type="text" onClick={() => void issue()}>
+              {interfaceCopy('重新生成')}
+            </Button>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

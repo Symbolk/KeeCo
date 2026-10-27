@@ -40,7 +40,9 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
             return false;
           if (
             nativeMobile &&
-            !['general', 'appearance', 'preferences', 'account', 'about'].includes(item.id)
+            !['general', 'appearance', 'preferences', 'account', 'devices', 'about'].includes(
+              item.id
+            )
           )
             return false;
           return true;

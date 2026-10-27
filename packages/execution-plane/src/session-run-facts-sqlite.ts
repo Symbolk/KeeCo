@@ -112,6 +112,9 @@ export function createSqliteRunFactsPort(options: SqliteRunFactsOptions): RunFac
           ? {
               modelIdentifier: run.binding.model.identifier,
               modelEnterpriseProvided: run.binding.model.enterpriseProvided === true,
+              ...(run.binding.model.modelOrigin
+                ? { modelOrigin: run.binding.model.modelOrigin }
+                : {}),
               modelName:
                 run.binding.model.routeProtocol === 'keeco.device-model' &&
                 run.binding.model.identifier.endsWith(

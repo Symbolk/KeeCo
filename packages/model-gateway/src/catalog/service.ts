@@ -102,6 +102,7 @@ export interface ModelUpdateInput extends AssetLocalization {
 
 /** JSON-facing provider view: the sealed credential never appears. */
 export interface ProviderView {
+  readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   readonly id: string;
   readonly providerKey: string;
   readonly name: string;
@@ -119,6 +120,7 @@ export interface ProviderView {
 }
 
 export interface ModelView extends AssetLocalization {
+  readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   readonly tenantId: string;
   readonly enterpriseProvided?: boolean;
   /** Configured gateway protocols; no route or credential details are exposed. */
@@ -534,9 +536,11 @@ export class ModelCatalogService {
               .map((route) => route.protocol)
           )
         ];
+        const enterpriseProvided = (await this.policy.isEnterpriseResource?.(row)) === true;
         visible.push({
           ...this.modelView(row),
-          enterpriseProvided: (await this.policy.isEnterpriseResource?.(row)) === true,
+          enterpriseProvided,
+          modelOrigin: enterpriseProvided ? 'cloud-enterprise' : this.policy.personalModelOrigin,
           nativeProtocols
         });
       }
@@ -757,6 +761,7 @@ export class ModelCatalogService {
   }
 
   async defaultPreferenceView(actor: CatalogActor): Promise<{
+    modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
     defaultModelId: string;
     effectiveModelId: string | null;
     displayName: string | null;
@@ -780,6 +785,10 @@ export class ModelCatalogService {
         defaultModelId,
         effectiveModelId: identifier,
         displayName: resolved.model.name ?? resolved.model.modelId,
+        modelOrigin:
+          (await this.policy.isEnterpriseResource?.(resolved.model)) === true
+            ? 'cloud-enterprise'
+            : this.policy.personalModelOrigin,
         i18n: resolved.model.i18n,
         available: true
       };
@@ -799,6 +808,9 @@ export class ModelCatalogService {
   providerView(provider: ProviderRecord): ProviderView {
     const described = this.credentials.describe(provider);
     return {
+      ...(this.policy.personalModelOrigin === 'local-personal' || provider.ownerUserId !== null
+        ? { modelOrigin: this.policy.personalModelOrigin }
+        : {}),
       id: provider.id,
       providerKey: provider.providerKey,
       name: provider.name,
@@ -818,6 +830,9 @@ export class ModelCatalogService {
 
   modelView(model: ModelRecord): ModelView {
     return {
+      ...(this.policy.personalModelOrigin === 'local-personal' || model.ownerUserId !== null
+        ? { modelOrigin: this.policy.personalModelOrigin }
+        : {}),
       id: model.id,
       tenantId: model.tenantId,
       providerId: model.providerId,

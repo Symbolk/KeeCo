@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { ModelStreamDelta } from '@keeco/agent-runtime';
 import { MODEL_EXECUTION_TIMEOUT_MS } from '@keeco/agent-protocol';
 import { codingStreamRelay } from './connected-coding-stream.js';
+import { connectedCodingContent } from './connected-coding-content.js';
 import { connectedCredentialDiagnostics } from './connected-credential-diagnostics.js';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
 import { dialSpeechRelay } from '../../apps/api/src/speech-relay-client.js';
@@ -64,7 +65,7 @@ const wireSchema = z.object({
   messages: z.array(
     z.object({
       role: z.enum(['system', 'developer', 'user', 'assistant', 'tool']),
-      content: z.string().nullable().optional(),
+      content: connectedCodingContent,
       reasoning_content: z.string().optional(),
       tool_call_id: z.string().optional(),
       name: z.string().optional(),
@@ -116,7 +117,14 @@ export interface CodingModelCall {
   credentialFailure?: { phase: string; code: string };
 }
 
-export async function openConnectedCodingModel(dataRoot: string, modelId?: string) {
+export async function openConnectedCodingModel(
+  dataRoot: string,
+  modelId?: string,
+  options: { maxOutputTokens?: number } = {}
+) {
+  const outputLimit = options.maxOutputTokens ?? 4096;
+  if (!Number.isSafeInteger(outputLimit) || outputLimit < 1 || outputLimit > 8192)
+    throw new Error('acceptance_output_limit_invalid');
   const db = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), { readOnly: true });
   const layout = desktopLayout(dataRoot, process.platform, tmpdir());
   const transport = new SocketHostControlTransport({
@@ -361,7 +369,6 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
           if (!res.writableEnded) disconnected.abort();
         });
         try {
-          if (calls.length > 30) throw new Error('acceptance_model_call_limit');
           let size = 0;
           const chunks: Buffer[] = [];
           for await (const chunk of req) {
@@ -443,7 +450,7 @@ export async function openConnectedCodingModel(dataRoot: string, modelId?: strin
                         protocol: 'single-inference-v1',
                         inputAccounting: 'capacity-reservation',
                         maxInputTokens: selected.model.contextLength,
-                        maxOutputTokens: Math.min(body.max_tokens ?? 4096, 4096)
+                        maxOutputTokens: Math.min(body.max_tokens ?? outputLimit, outputLimit)
                       }
                     }
                   : {})

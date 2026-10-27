@@ -494,8 +494,11 @@ class StreamingBlocks {
     } else chunks.push(...this.closeTextual(this.text, response.content ?? null, 'text'));
     chunks.push(...this.closeTextual(this.reasoning, response.reasoning ?? null, 'reasoning'));
     const streamedIds = new Set<string>();
-    for (const [ordinal, entry] of [...this.toolCalls].sort((a, b) => a[0] - b[0])) {
-      const final = response.toolCalls[ordinal];
+    const finalCallsById = new Map(response.toolCalls.map((call) => [call.id, call]));
+    for (const [ordinal, [, entry]] of [...this.toolCalls].sort((a, b) => a[0] - b[0]).entries()) {
+      // Provider stream indices may be sparse or start after text/reasoning blocks.
+      // Match the logical call identity, never use a stream index as an array offset.
+      const final = entry.id ? finalCallsById.get(entry.id) : response.toolCalls[ordinal];
       const id = entry.id ?? final?.id ?? `call-${entry.index}`;
       streamedIds.add(id);
       chunks.push({

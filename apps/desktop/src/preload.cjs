@@ -21,6 +21,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const CHANNELS = Object.freeze({
   getCompanion: 'keeco-host:get-companion',
   controlCompanion: 'keeco-host:control-companion',
+  showCompanionMenu: 'keeco-host:show-companion-menu',
   companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
@@ -56,6 +57,7 @@ function sanitizePickOptions(options) {
 const api = {
   getCompanion: () => ipcRenderer.invoke(CHANNELS.getCompanion),
   controlCompanion: (command) => ipcRenderer.invoke(CHANNELS.controlCompanion, command),
+  showCompanionMenu: () => ipcRenderer.invoke(CHANNELS.showCompanionMenu),
   onCompanion: (listener) => {
     if (typeof listener !== 'function') return () => {};
     const wrapped = (_event, state) => listener(state);

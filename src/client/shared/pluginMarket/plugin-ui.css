@@ -78,7 +78,7 @@
 }
 .lk-plugin .lk-list[data-layout='grid'],
 .lk-list[data-layout='grid'] {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 @media (max-width: 640px) {
@@ -186,4 +186,15 @@
 }
 .lk-plugin .lk-layout:has(> .lk-article:empty) .lk-facts dd {
   text-align: left;
+}
+
+.plugin-catalog-groups {
+  display: grid;
+  gap: 32px;
+}
+.plugin-catalog-groups h2 {
+  margin: 12px 12px 8px;
+  color: var(--app-heading);
+  font-size: 16px;
+  font-weight: 600;
 }

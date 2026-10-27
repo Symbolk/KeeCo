@@ -11,6 +11,10 @@ export class NativeToolVisibility {
     'session.question'
   ]);
 
+  constructor(initialTools: readonly string[] = []) {
+    for (const name of initialTools) this.names.add(name);
+  }
+
   observe(capability: string | undefined, operation: string | undefined, result: unknown) {
     if (
       capability !== 'agent.capabilities' ||

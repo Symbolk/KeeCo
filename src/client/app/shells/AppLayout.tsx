@@ -12,7 +12,8 @@ import {
   Popover,
   Tooltip
 } from '@keeco/components/basic';
-import { BookOpen, Database, Menu, PanelLeft, UserRound, type LucideIcon } from 'lucide-react';
+import { BookOpen, Database, Menu, UserRound, type LucideIcon } from 'lucide-react';
+import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import {
   useEffect,
   useLayoutEffect,
@@ -482,7 +483,7 @@ export default function AppLayout() {
               setMobileNavOpen((open) => !open);
             }}
           >
-            <PanelLeft size={18} aria-hidden />
+            <NavigationMenuIcon size={18} mirrored={mobileNavOpen} />
           </ControlButton>
         </div>
       </div>

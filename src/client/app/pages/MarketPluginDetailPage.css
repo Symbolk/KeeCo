@@ -1,4 +1,3 @@
-
 .market-plugin-detail {
   --plugin-accent: var(--app-primary, #3264d6);
   min-width: 0;
@@ -13,13 +12,13 @@
   gap: 8px;
 }
 
-.market-plugin-tab-label {
+.market-plugin-section-label {
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
 
-.market-plugin-tab-label > span {
+.market-plugin-section-label > span {
   color: var(--app-muted, #64748b);
   font-size: 10px;
   font-weight: 500;

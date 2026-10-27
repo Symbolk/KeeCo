@@ -8,6 +8,7 @@ import { useEffect } from 'react';
 import { apiQuery, apiUpdate } from '../api/client';
 
 export interface UserDefaultModel {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   defaultModelId: string;
   effectiveModelId: string | null;
   displayName: AssetText | null;

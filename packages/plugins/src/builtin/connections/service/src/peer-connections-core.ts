@@ -1,3 +1,4 @@
+import { selectPeerNetwork } from './peer-network-selection.js';
 import type { DeviceDiscoveryService } from './device-discovery.js';
 import type { PeerWebRtc } from './peer-webrtc.js';
 import { encodeBase64Text, decodeBase64Text } from '@keeco/contracts/base64';
@@ -16,6 +17,7 @@ import {
   PeerCredentialRequestSchema,
   PeerResourceRequestSchema,
   PeerConfigureSchema,
+  PeerPrepareSchema,
   PeerJoinSchema,
   PeerLocalRefSchema,
   PeerDecisionSchema,
@@ -439,6 +441,33 @@ export class PeerConnectionsCore {
     }
   }
 
+  private async configure(token: string, config: z.infer<typeof PeerConfigureSchema>) {
+    if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
+    if (config.enabled) this.selected(config);
+    const device = await this.trust.ensureLocal(
+      token,
+      config.label,
+      this.platform.generateCertificate
+    );
+    await this.stop();
+    const { label: _label, ...settings } = config;
+    await this.trust.configure(token, settings);
+    this.configured = { device, settings };
+    this.error = null;
+    if (settings.enabled) {
+      try {
+        await this.listen();
+        await this.trust.configure(token, this.configured!.settings);
+      } catch (error) {
+        await this.stop();
+        this.error =
+          error instanceof PeerTrustError ? error.code : 'peer_listener_unavailable';
+        throw new PeerTrustError(this.error, 503);
+      }
+    }
+    return this.status(token);
+  }
+
   private async dispatch(token: string, action: string, input: unknown): Promise<unknown> {
     await this.trust.session(token);
     if (['status', 'invite', 'cancel-invite'].includes(action)) parse(z.strictObject({}), input);
@@ -499,34 +528,54 @@ export class PeerConnectionsCore {
       }
       case 'status':
         return this.status(token);
-      case 'configure': {
-        const config = parse(PeerConfigureSchema, input);
+      case 'prepare': {
+        const request = parse(PeerPrepareSchema, input);
+        let target: string | undefined;
+        if (request.code) {
+          let value: unknown;
+          try {
+            value = JSON.parse(decodeUtf8Bytes(decodeBase64Text(request.code)));
+          } catch {
+            throw new PeerTrustError('peer_invitation_invalid', 400);
+          }
+          const invitation = parse(PeerInvitationSchema, value);
+          const peer = this.platform.readCertificate(invitation.certificate);
+          if (peer.deviceId !== invitation.deviceId)
+            throw new PeerTrustError('peer_certificate_mismatch');
+          if (invitation.expiresAt <= (await this.trust.time()))
+            throw new PeerTrustError('peer_invitation_expired', 410);
+          target = this.platform.endpoint(invitation.endpoint).hostname;
+        }
         return this.serialized(async () => {
           if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
-          if (config.enabled) this.selected(config);
-          const device = await this.trust.ensureLocal(
-            token,
-            config.label,
-            this.platform.generateCertificate
-          );
-          await this.stop();
-          const { label: _label, ...settings } = config;
-          await this.trust.configure(token, settings);
-          this.configured = { device, settings };
-          this.error = null;
-          if (settings.enabled) {
-            try {
-              await this.listen();
-              await this.trust.configure(token, this.configured!.settings);
-            } catch (error) {
-              await this.stop();
-              this.error =
-                error instanceof PeerTrustError ? error.code : 'peer_listener_unavailable';
-              throw new PeerTrustError(this.error, 503);
-            }
-          }
-          return this.status(token);
+          const address = selectPeerNetwork(this.network.addresses(), {
+            saved: this.configured?.settings,
+            target,
+            contains: this.platform.containsAddress
+          });
+          if (!address)
+            throw new PeerTrustError(
+              target ? 'peer_same_network_required' : 'peer_network_unavailable', 503
+            );
+          const current = this.configured;
+          if (
+            this.listener && current?.settings.enabled &&
+            current.settings.address === address.address &&
+            current.settings.interfaceName === address.interfaceName
+          )
+            return this.status(token);
+          return this.configure(token, {
+            label: current?.device.label || 'KeeCo 设备',
+            interfaceName: address.interfaceName,
+            address: address.address,
+            port: 0,
+            enabled: true
+          });
         });
+      }
+      case 'configure': {
+        const config = parse(PeerConfigureSchema, input);
+        return this.serialized(() => this.configure(token, config));
       }
       case 'invite': {
         if (!this.listener || !this.configured)

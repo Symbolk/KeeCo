@@ -56,7 +56,7 @@ it('waits for native show, deduplicates and navigates only to the exact session'
   expect(w.native.sync(input).shown).toEqual([]);
   w.native.sync(input);
   expect(w.create).toHaveBeenCalledOnce();
-  expect(w.create).toHaveBeenCalledWith({ title: '扣嗒', body: '有新的结果或待处理事项' });
+  expect(w.create).toHaveBeenCalledWith({ title: '考拉', body: '有新的结果或待处理事项' });
   w.notifications[0]!.emit('show');
   expect(w.native.sync(input).shown).toEqual([input.notifications[0]!.id]);
   w.notifications[0]!.emit('click');

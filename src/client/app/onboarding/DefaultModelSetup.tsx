@@ -1,3 +1,4 @@
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -47,7 +48,12 @@ export function DefaultModelSetup({ onClose }: { onClose(): void }) {
         disabled={defaults.save.isPending}
         options={(models.data ?? []).map((model) => ({
           value: model.modelCatalogId || model.modelId,
-          label: `${model.displayName || model.modelId} · ${model.providerName || '模型服务'}${model.personalDirect ? '（请先在模型服务中添加）' : ''}`,
+          label: (
+            <ModelLabel
+              model={model}
+            >{`${model.displayName || model.modelId} · ${model.providerName || '模型服务'}${model.personalDirect ? '（请先在模型服务中添加）' : ''}`}</ModelLabel>
+          ),
+          searchLabel: model.displayName || model.modelId,
           disabled: Boolean(model.unavailableReason) || model.personalDirect === true
         }))}
         onOpenChange={(open) => {

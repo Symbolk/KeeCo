@@ -1,5 +1,6 @@
 import type { MeetingLiveDraft, MeetingPoint, SessionMeeting } from '@keeco/contracts';
 import { meetingCaptureIssueLabel } from '@keeco/contracts';
+import { meetingTopicGroups } from './digest';
 
 export function meetingMarkdown(
   draft: MeetingLiveDraft & Partial<Pick<SessionMeeting, 'revisions' | 'audioSegments'>>
@@ -27,13 +28,26 @@ export function meetingMarkdown(
           )
         ]
       : []),
-    ...sections.flatMap(([title, points]) => [
+    ...meetingTopicGroups(draft.digest).flatMap(({ title, items }) => [
       `\n## ${title}`,
-      ...points.map(
-        (point) =>
-          `- ${point.text}${'owner' in point ? `（负责人：${point.owner}；期限：${'due' in point ? point.due : '待确认'}）` : ''} [转写 ${point.sources.join(', ')}]`
+      ...items.map(
+        ({ point, label }) =>
+          `- ${label ? `${label}：` : ''}${point.text}${'owner' in point ? `（负责人：${point.owner}；期限：${'due' in point ? point.due : '待确认'}）` : ''} [转写 ${point.sources.join(', ')}]`
       )
     ]),
+    ...sections
+      .map(([title, points]): [string, MeetingPoint[]] => [
+        title,
+        points.filter((point) => title === '会议概览' || !point.topic)
+      ])
+      .filter(([, points]) => points.length)
+      .flatMap(([title, points]) => [
+        `\n## ${title}`,
+        ...points.map(
+          (point) =>
+            `- ${point.text}${'owner' in point ? `（负责人：${point.owner}；期限：${'due' in point ? point.due : '待确认'}）` : ''} [转写 ${point.sources.join(', ')}]`
+        )
+      ]),
     '\n## 原始转写',
     '时间为转写接收时间，不代表精确发言时间；转写内容请结合原始录音核对。',
     ...draft.sources.map(

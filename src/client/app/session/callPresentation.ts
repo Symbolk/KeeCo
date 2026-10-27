@@ -414,6 +414,23 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
 };
 // Localize known authoring display metadata, including persisted older events.
 // Protocol identities and raw receipts remain unchanged.
+function toolProviderName(source: unknown, language: string): string {
+  const display = { provider: localizedAssetField(source, 'provider', language).trim() };
+  if (language.startsWith('en')) return display.provider;
+  const providers: Record<string, string> = {
+    'Agent Creator': interfaceCopy('创建智能体', {}, language),
+    'Skill Creator': interfaceCopy('创建技能', {}, language),
+    'Agent Optimizer': interfaceCopy('优化智能体', {}, language),
+    'Skill Optimizer': interfaceCopy('优化技能', {}, language),
+    'Automation Creator': interfaceCopy('创建定时任务', {}, language)
+  };
+  const provider =
+    providers[display.provider] ??
+    (display.provider === '数据' || display.provider === '数据插件'
+      ? interfaceCopy('灵玑 • DataMind', {}, language)
+      : display.provider);
+  return provider;
+}
 function toolDisplayLabel(
   source: AssetLocalization & {
     provider: import('@keeco/contracts').AssetText;
@@ -427,23 +444,20 @@ function toolDisplayLabel(
     operation: localizedAssetField(source, 'operation', language)
   };
   const localized = localizedAsset(source, language).name;
-  if (localized) return localized;
+  if (localized) {
+    const provider = toolProviderName(source, language);
+    if (!provider || localized === provider || localized.startsWith(`${provider} · `))
+      return localized;
+    return `${provider} · ${localized}`;
+  }
   if (language.startsWith('en')) return `${display.provider} · ${display.operation}`;
   if (Object.values(externalAgentNames).includes(display.provider))
     return `${display.provider} · ${display.operation}`;
-  const providers: Record<string, string> = {
-    'Agent Creator': interfaceCopy('创建智能体', {}, language),
-    'Skill Creator': interfaceCopy('创建技能', {}, language),
-    'Agent Optimizer': interfaceCopy('优化智能体', {}, language),
-    'Skill Optimizer': interfaceCopy('优化技能', {}, language),
-    'Automation Creator': interfaceCopy('创建定时任务', {}, language)
-  };
-  const provider =
-    providers[display.provider] ??
-    (display.provider === '数据' || display.provider === '数据插件'
-      ? interfaceCopy('灵玑 • DataMind', {}, language)
-      : display.provider);
-  if (Object.values(providers).includes(provider)) {
+  const provider = toolProviderName(source, language);
+  if (
+    ['Agent Creator', 'Skill Creator', 'Agent Optimizer', 'Skill Optimizer', 'Automation Creator']
+      .includes(display.provider)
+  ) {
     const operations: Record<string, string> = {
       catalog: interfaceCopy('查看可用资源', {}, language),
       create: interfaceCopy('保存草稿', {}, language),
@@ -456,11 +470,7 @@ function toolDisplayLabel(
     };
     return `${provider} · ${operations[display.operation] ?? display.operation}`;
   }
-  return interfaceCopy(
-    '{{v0}} 调用 {{v1}} 工具',
-    { v0: provider, v1: display.operation },
-    language
-  );
+  return provider ? `${provider} · ${display.operation}` : display.operation;
 }
 export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
@@ -582,6 +592,13 @@ export function presentCall(value: unknown, language = i18n.language) {
   const nativeOutput = record(decode(receipt?.output));
   const nativeError =
     nativeOutput?.isError === true ? record(nativeOutput.error)?.message : undefined;
+  const error = receipt?.error ?? nativeError ?? receipt?.reason;
+  const errorCode = record(record(nativeOutput?.error)?.info)?.code;
+  const toolUnavailable =
+    identity !== 'model.generate' &&
+    (errorCode === 'UNKNOWN_TOOL' ||
+      error === 'native_tool_pin_required' ||
+      (typeof error === 'string' && /^unknown tool "/.test(error)));
   if (!office && nativeOutput && typeof nativeOutput.isError === 'boolean') {
     output = nativeOutput.isError
       ? undefined
@@ -803,13 +820,21 @@ export function presentCall(value: unknown, language = i18n.language) {
   return {
     role: callPresentationRole(payload),
     label,
+    provider:
+      toolDisplay && identity !== 'model.generate'
+        ? toolProviderName(toolDisplay, language)
+        : undefined,
     category,
     activity,
     subject: office
       ? (documentFacts?.['文件名'] as string | undefined)
       : activity
         ? [
-            readableToolName(localizedAssetField(activity, 'name', language), language) === label
+            [
+              label,
+              toolDisplay ? localizedAsset(toolDisplay, language).name : '',
+              toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
+            ].includes(readableToolName(localizedAssetField(activity, 'name', language), language) ?? '')
               ? undefined
               : readableToolName(localizedAssetField(activity, 'name', language), language),
             resourceCall ||
@@ -819,7 +844,9 @@ export function presentCall(value: unknown, language = i18n.language) {
               ? undefined
               : activity.target,
             // Search text is an argument, never the catalog name of a tool.
-            activity.query && !['capabilities.search', 'agent.capabilities'].includes(identity) ? `“${activity.query}”` : undefined
+            activity.query && !['capabilities.search', 'agent.capabilities'].includes(identity)
+              ? `“${activity.query}”`
+              : undefined
           ]
             .filter(Boolean)
             .join(' · ')
@@ -847,12 +874,13 @@ export function presentCall(value: unknown, language = i18n.language) {
     surfaceStreams,
     surfaceActions,
     hasOutput: output !== null && output !== undefined,
-    // Translate only the known, code-only Office failure. A more specific
-    // receipt message stays verbatim; do not infer a cause from the inputs.
-    error:
-      office && receipt?.error === 'invalid_request'
+    // Translate known refusals; keep the raw receipt for diagnostics and do
+    // not infer a failure from the requested tool name or its arguments.
+    error: toolUnavailable
+      ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
+      : office && receipt?.error === 'invalid_request'
         ? interfaceCopy('文档调用参数不符合工具要求。', {}, language)
-        : (receipt?.error ?? nativeError ?? receipt?.reason),
+        : error,
     truncated: receipt?.truncated === true,
     technical: receiptValue
   };

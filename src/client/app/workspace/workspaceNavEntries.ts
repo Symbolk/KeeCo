@@ -7,7 +7,6 @@ import {
   Folder,
   LayoutGrid,
   MessageSquare,
-  Plug,
   Puzzle,
   Shield,
   Sparkles,
@@ -109,18 +108,6 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
     matches: (path: string) => /^\/(market\/plugins?|plugins)(\/|$)/.test(path)
   },
   {
-    key: 'connections',
-    get label() {
-      return interfaceCopy('连接器');
-    },
-    get title() {
-      return interfaceCopy('连接器');
-    },
-    href: '/profile/connections',
-    Icon: Plug,
-    matches: (path: string) => path === '/profile/connections'
-  },
-  {
     key: 'automation',
     get label() {
       return interfaceCopy('自动化');
@@ -147,15 +134,7 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
 ];
 
 export const workspaceNavEntries = workspaceCatalogEntries.filter((entry) =>
-  [
-    'home',
-    'resources',
-    'plugins',
-    'skills',
-    'connections',
-    'automation',
-    'authorizations'
-  ].includes(entry.key)
+  ['home', 'resources', 'plugins', 'skills', 'automation', 'authorizations'].includes(entry.key)
 );
 
 export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [

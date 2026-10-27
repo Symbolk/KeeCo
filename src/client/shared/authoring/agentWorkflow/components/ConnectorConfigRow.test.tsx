@@ -72,7 +72,7 @@ it('shows a revoked binding and removes only its reference from the draft', asyn
   );
   expect(await screen.findByText('授权已失效')).toBeTruthy();
   expect(screen.getByText(/研究资料/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '移除连接器 http-request' }));
+  fireEvent.click(screen.getByRole('button', { name: '移除插件账号 http-request' }));
   fireEvent.click(screen.getByRole('button', { name: '确认' }));
   expect(JSON.parse(screen.getByTestId('draft').textContent!).connectorBindings).toBeUndefined();
   expect(JSON.parse(screen.getByTestId('draft').textContent!).metadata.name).toEqual(
@@ -97,7 +97,7 @@ it('allows connecting GitHub when the HTTP connector is not installed', async ()
       />
     </QueryClientProvider>
   );
-  fireEvent.click(screen.getByRole('button', { name: '选择连接器' }));
+  fireEvent.click(screen.getByRole('button', { name: '选择插件账号' }));
   fireEvent.click(await screen.findByRole('button', { name: '连接 GitHub' }));
   await screen.findByRole('button', { name: '返回账号列表' });
   expect(screen.queryByLabelText('访问令牌')).toBeNull();

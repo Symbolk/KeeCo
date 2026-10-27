@@ -777,12 +777,16 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         /^@keeco\//.test(dep) &&
         !CLIENT_ALLOWED_EXTERNAL.has(dep) &&
         !CLIENT_ALLOWED_WORKSPACE.has(dep) &&
-        !resolveSpecifier(
-          dep,
-          resolve(rootDir, 'src/client/package.json'),
-          rootDir,
-          workspaceByPackage
-        )?.browserTarget
+        !Object.keys(workspaceByPackage.get(dep)?.exports ?? {}).some(
+          (key) =>
+            !key.includes('*') &&
+            resolveSpecifier(
+              dep + (key === '.' ? '' : key.slice(1)),
+              resolve(rootDir, 'src/client/package.json'),
+              rootDir,
+              workspaceByPackage
+            )?.browserTarget
+        )
       )
         push(
           'src/client/package.json',

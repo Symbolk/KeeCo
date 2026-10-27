@@ -3,12 +3,15 @@
   --device-accent: #217567;
   --device-soft: color-mix(in srgb, var(--device-accent) 8%, var(--app-surface, white));
   width: min(100%, 1060px);
+  min-width: 0;
+  box-sizing: border-box;
   margin-inline: auto;
   padding: 12px 12px 40px;
   color: var(--app-text, #243244);
 }
 .devices-heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
@@ -86,6 +89,7 @@
 }
 .device-primary-body {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 24px;
   padding: 26px;
@@ -100,6 +104,10 @@
   color: var(--device-accent);
   background: color-mix(in srgb, var(--app-surface, white) 70%, transparent);
   border-radius: 22px;
+}
+.device-primary-body > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .device-illustration > span {
   position: absolute;
@@ -162,6 +170,7 @@
 }
 .devices-list-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -214,6 +223,7 @@
 }
 .device-row-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
   padding-top: 8px;

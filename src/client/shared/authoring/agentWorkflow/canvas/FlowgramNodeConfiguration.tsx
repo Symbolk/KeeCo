@@ -1,3 +1,4 @@
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   JsonCodeEditor,
@@ -1407,16 +1408,22 @@ function ModelResourceControl({
     normalizedValue && normalizedValue !== 'model-unresolved' ? normalizedValue : undefined;
   // Authoring view omits protocol-graph fields; openai.chat pin is resolved on
   // model selection via revisions, not by filtering the picker list here.
-  const options = resources.models.flatMap((model) => {
-    const catalogId = model.modelCatalogId?.trim();
-    if (!catalogId) return [];
-    return [
-      {
-        value: catalogId.toLowerCase(),
-        label: `${model.displayName || model.modelId} · ${model.providerName}`
-      }
-    ];
-  });
+  const options: { value: string; label: import('react').ReactNode; searchLabel?: string }[] =
+    resources.models.flatMap((model) => {
+      const catalogId = model.modelCatalogId?.trim();
+      if (!catalogId) return [];
+      return [
+        {
+          value: catalogId.toLowerCase(),
+          label: (
+            <ModelLabel
+              model={model}
+            >{`${model.displayName || model.modelId} · ${model.providerName}`}</ModelLabel>
+          ),
+          searchLabel: `${model.displayName || model.modelId} ${model.providerName}`
+        }
+      ];
+    });
   const currentAvailable = resolvedValue
     ? options.some((option) => option.value === resolvedValue)
     : true;
@@ -1439,7 +1446,7 @@ function ModelResourceControl({
       error={validationActive ? '选择一个已授权模型。' : undefined}
     >
       <Select
-        showSearch={{ optionFilterProp: 'label' }}
+        showSearch={{ optionFilterProp: 'searchLabel' }}
         value={resolvedValue}
         placeholder={interfaceCopy('选择已授权模型')}
         aria-label={label}

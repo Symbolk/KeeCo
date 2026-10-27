@@ -1,4 +1,5 @@
 import {
+  UserRound,
   Bell,
   BookOpen,
   Bot,
@@ -10,7 +11,6 @@ import {
   Plug,
   Server,
   Settings2,
-  UserRound,
   Workflow,
   ChartNoAxesCombined,
   ReceiptText
@@ -22,8 +22,9 @@ export const settingsGroups = [
   {
     label: '基础设置',
     items: [
+      { id: 'account', label: '我的 KeeCo', href: '/profile', Icon: UserRound },
       { id: 'general', label: '常规', href: '/settings', Icon: Settings2 },
-      { id: 'companion', label: '扣嗒', href: '/settings/companion', Icon: Bot },
+      { id: 'companion', label: '考拉', href: '/settings/companion', Icon: Bot },
       { id: 'notifications', label: '通知', href: '/notifications', Icon: Bell }
     ]
   },
@@ -46,8 +47,7 @@ export const settingsGroups = [
   {
     label: '账号与安全',
     items: [
-      { id: 'account', label: '账号与企业', href: '/profile', Icon: UserRound },
-      { id: 'devices', label: '登录设备', href: '/profile/devices', Icon: Monitor },
+      { id: 'devices', label: '设备', href: '/profile/devices', Icon: Monitor },
       { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: KeyRound },
       { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: ChartNoAxesCombined },
       { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: ReceiptText }
@@ -82,6 +82,8 @@ export function settingsSectionFor(path: string, search = '', hash = ''): string
     const section = new URLSearchParams(search).get('section') || 'general';
     return section === 'about' ? 'about' : 'general';
   }
+  if (path === '/profile/card') return 'account';
+  if (path === '/profile/insights') return 'token';
   if (path.startsWith('/profile')) return path.split('/')[2] || 'account';
   if (path === '/market') return 'plugins';
   if (path.startsWith('/market/')) return marketplaceTabFromPath(path);

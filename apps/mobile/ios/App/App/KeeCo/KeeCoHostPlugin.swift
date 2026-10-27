@@ -1,5 +1,6 @@
 import Capacitor
 import Foundation
+import UIKit
 
 /**
  * The ONLY native surface the web UI can call.
@@ -49,7 +50,9 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
   public let jsName = "KeeCoHost"
   public let pluginMethods: [CAPPluginMethod] = [
     CAPPluginMethod(name: "getHostStatus", returnType: CAPPluginReturnPromise),
-    CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise)
+    CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "scanCode", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "cancelCodeScan", returnType: CAPPluginReturnPromise)
   ]
 
   /** Bump on any breaking change to this status surface. */
@@ -70,6 +73,7 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
 
   private var observer: NSObjectProtocol?
   private var documentGeneration: UInt64 = 0
+  private var codeScanner: KeeCodeScanner?
   private struct DocumentTransfer {
     let release: KeeTrustedRuntime.ResultTransferRelease
     let sourceCallId: String
@@ -79,6 +83,7 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
 
   /// Called by the owning WK navigation lifecycle, never by page content.
   func invalidateDocumentTransfers() {
+    codeScanner?.cancel()
     documentGeneration &+= 1
     let expired = documentTransfers
     documentTransfers.removeAll()
@@ -182,6 +187,36 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
         facts["imeOpen"] = imeOpen
       }
       call.resolve(facts)
+    }
+  }
+
+  @objc func scanCode(_ call: CAPPluginCall) {
+    handleOnMain(call) { admitted in
+      guard admitted, call.options.isEmpty else { call.reject("host_origin_refused"); return }
+      guard self.codeScanner == nil else { call.reject("scanner_busy"); return }
+      guard UIApplication.shared.applicationState == .active,
+        let presenter = self.bridge?.viewController,
+        presenter.viewIfLoaded?.window != nil,
+        presenter.presentedViewController == nil else { call.reject("camera_unavailable"); return }
+      let generation = self.documentGeneration
+      let scanner = KeeCodeScanner { [weak self] value, error in
+        guard let self else { call.reject("camera_unavailable"); return }
+        self.codeScanner = nil
+        guard generation == self.documentGeneration else { call.reject("camera_unavailable"); return }
+        if let error { call.reject(error) }
+        else if let value { call.resolve(["status": "scanned", "value": value]) }
+        else { call.resolve(["status": "cancelled"]) }
+      }
+      self.codeScanner = scanner
+      presenter.present(scanner, animated: true)
+    }
+  }
+
+  @objc func cancelCodeScan(_ call: CAPPluginCall) {
+    handleOnMain(call) { admitted in
+      guard admitted, call.options.isEmpty else { call.reject("host_origin_refused"); return }
+      self.codeScanner?.cancel()
+      call.resolve()
     }
   }
 

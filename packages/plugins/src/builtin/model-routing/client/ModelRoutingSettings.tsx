@@ -1,3 +1,4 @@
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,7 +30,13 @@ export function ModelRoutingSettings({
   models
 }: {
   accountId?: string;
-  models: { value: string; label: string; disabled?: boolean }[];
+  models: {
+    value: string;
+    label: string;
+    disabled?: boolean;
+    modelOrigin?: import('@keeco/contracts').ModelOrigin;
+    enterpriseProvided?: boolean;
+  }[];
 }) {
   const signal = useSurfaceSignal();
   const key = ['model-routing', accountId];
@@ -60,7 +67,10 @@ export function ModelRoutingSettings({
       setSaved(false);
     }
   };
-  const candidates = query.data?.models ?? models;
+  const candidates = (query.data?.models ?? models).map((model) => ({
+    ...model,
+    modelOrigin: models.find((item) => item.value === model.value)?.modelOrigin
+  }));
   const label = (id: string) => candidates.find((m) => m.value === id)?.label ?? id;
   const reasons: Record<string, string> = {
     cost: '预计费用较低',

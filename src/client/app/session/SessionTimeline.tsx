@@ -3,7 +3,7 @@ import { PluginSurface } from '@keeco/shared/pluginUI';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
-import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
+import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { CopyButton as CopyTextButton } from '@keeco/components/basic/Controls';
@@ -81,6 +81,8 @@ export interface BranchFrom {
 interface SessionTimelineProps {
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
   presentation?: 'full' | 'assistant';
+  /** An existing task that continues alongside the conversation; presentation only. */
+  backgroundTask?: { runId?: string };
   supplementalEntries?: { key: string; at: string; node: ReactNode }[];
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
@@ -293,7 +295,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     message: /connected_model_unavailable/,
     get text() {
       return interfaceCopy(
-        '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
+        '模型服务未能完成回复，未返回具体错误。请重新发送，或选择其他可用模型；若仍失败，请联系支持人员检查模型调用日志。'
       );
     }
   },
@@ -318,7 +320,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     message: /^企业模型暂时无法响应/,
     get text() {
       return interfaceCopy(
-        '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
+        '模型服务未能完成回复，未返回具体错误。请重新发送，或选择其他可用模型；若仍失败，请联系支持人员检查模型调用日志。'
       );
     }
   },
@@ -881,9 +883,11 @@ function AgentTurn({
   actions,
   profile,
   latest,
+  background = false,
   compact = false
 }: {
   compact?: boolean;
+  background?: boolean;
   profile?: { name: string; avatarUrl?: string };
   turn: TurnEntry;
   renderEntry: (entry: TimelineEntry) => JSX.Element | null;
@@ -894,8 +898,17 @@ function AgentTurn({
 }): JSX.Element {
   useInterfaceLanguage();
   const answer = turn.answer ? renderEntry(turn.answer) : null;
-  const lastToolCall = turn.process?.entries.filter(entry => entry.kind === 'item' && entry.item.kind === 'call' && presentCall(entry.item.payload).category !== 'model').at(-1);
-  const needsRecovery = lastToolCall?.kind === 'item' && ['failed', 'unknown'].includes(presentCall(lastToolCall.item.payload).status);
+  const lastToolCall = turn.process?.entries
+    .filter(
+      (entry) =>
+        entry.kind === 'item' &&
+        entry.item.kind === 'call' &&
+        presentCall(entry.item.payload).category !== 'model'
+    )
+    .at(-1);
+  const needsRecovery =
+    lastToolCall?.kind === 'item' &&
+    ['failed', 'unknown'].includes(presentCall(lastToolCall.item.payload).status);
   const body =
     !!turn.process ||
     turn.inline.length > 0 ||
@@ -913,14 +926,23 @@ function AgentTurn({
       data-latest={latest || undefined}
     >
       {!compact && <AgentHeading profile={profile} />}
-      {compact && !turn.process?.attention ? (turn.process?.outcome === 'failed' || needsRecovery ? <p role="status">{interfaceCopy('调用未完成，请查看完整记录处理')}</p> : null) : turn.process ? (
-        <ProcessDisclosure process={turn.process}>
+      {compact && !turn.process?.attention ? (
+        turn.process?.outcome === 'failed' || needsRecovery ? (
+          <p role="status">{interfaceCopy('调用未完成，请查看完整记录处理')}</p>
+        ) : null
+      ) : turn.process ? (
+        <ProcessDisclosure process={turn.process} defaultCollapsed={background}>
           {turn.process.entries.map(renderEntry)}
+          {background && turn.plan?.kind === 'item' ? (
+            <PlanItem item={turn.plan.item} live={turn.running} />
+          ) : null}
         </ProcessDisclosure>
       ) : (
         turn.inline.map(renderEntry)
       )}
-      {!compact && turn.plan?.kind === 'item' ? <PlanItem item={turn.plan.item} live /> : null}
+      {!compact && (!background || !turn.process) && turn.plan?.kind === 'item' ? (
+        <PlanItem item={turn.plan.item} live />
+      ) : null}
       {answer}
       {turn.surfaces.map(renderEntry)}
       {turn.files.length ? (
@@ -946,6 +968,7 @@ function AgentTurn({
 
 export default function SessionTimeline({
   presentation = 'full',
+  backgroundTask,
   state,
   agentProfile,
   supplementalEntries = [],
@@ -1315,7 +1338,7 @@ export default function SessionTimeline({
         {busy ? (
           <Loader2 size={14} className="sess-spinner" aria-hidden />
         ) : from.placement === 'after' ? (
-          <Split size={15} aria-hidden />
+          <Split size={15} style={{ transform: 'rotate(90deg)' }} aria-hidden />
         ) : (
           <Undo2 size={14} aria-hidden />
         )}
@@ -1366,10 +1389,8 @@ export default function SessionTimeline({
     if (presentation === 'assistant') return null;
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, enterpriseProvided, inputTokens, outputTokens } = turnRuntimeInfo(
-      items,
-      turn.runIds ?? []
-    );
+    const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } =
+      turnRuntimeInfo(items, turn.runIds ?? []);
     const hasUsage =
       modelName !== undefined || inputTokens !== undefined || outputTokens !== undefined;
     if (!text && !hasUsage) return null;
@@ -1393,7 +1414,7 @@ export default function SessionTimeline({
           : null}
         {hasUsage ? (
           <span className="sess-turn-usage" aria-label={interfaceCopy('模型与 token 用量')}>
-            <EnterpriseResourceMark enterprise={enterpriseProvided} />
+            <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />
             <span className="sess-live-model">{modelName ?? '—'}</span>
             <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
           </span>
@@ -1408,6 +1429,7 @@ export default function SessionTimeline({
         <AgentTurn
           key={entry.key}
           compact={presentation === 'assistant'}
+          background={!!backgroundTask?.runId && !!entry.runIds?.includes(backgroundTask.runId)}
           profile={turnAgentProfile(entry, items) ?? agentProfile}
           turn={entry}
           renderEntry={renderEntry}
@@ -1617,37 +1639,40 @@ export default function SessionTimeline({
             </p>
           );
         }
-        if (
-          items.some(
-            (candidate) =>
-              candidate.kind === 'artifact_version' &&
-              payloadOf(candidate).resourceId === payload.resourceId &&
-              payloadOf(candidate).versionRef === payload.versionRef
-          )
-        )
-          return null;
-        return (
-          <p key={item.itemId} className="sess-notice-item" data-kind="resource_notice">
-            <SessionResourceName
-              sessionId={item.sessionId}
-              resourceId={payload.resourceId}
-              versionRef={payload.versionRef}
-            />{' '}
-            {interfaceCopy('已加入会话。')}
-          </p>
-        );
+        // Attachments already appear with their message; ordinary resource links
+        // remain in the session ledger without adding a second timeline entry.
+        return null;
       }
       case 'plan':
         return <PlanItem key={item.itemId} item={item} />;
       default:
         if (payloadOf(item).memory) {
-          return !remoteSession ? <PluginSurface key={item.itemId} slot="session.event"
-            event={{ kind: 'memory', sessionId: item.sessionId, callItemId: payloadOf(item).memory!.callItemId }} /> : null;
+          return !remoteSession ? (
+            <PluginSurface
+              key={item.itemId}
+              slot="session.event"
+              event={{
+                kind: 'memory',
+                sessionId: item.sessionId,
+                callItemId: payloadOf(item).memory!.callItemId
+              }}
+            />
+          ) : null;
         }
         if (payloadOf(item).decision) {
           const decision = payloadOf(item).decision!;
-          if (decision.providerKind === 'human' && decision.id && ['pending', 'answered'].includes(decision.status)) {
-            return !remoteSession ? <HumanDecisionPanel key={item.itemId} sessionId={item.sessionId} decisionId={decision.id} /> : null;
+          if (
+            decision.providerKind === 'human' &&
+            decision.id &&
+            ['pending', 'answered'].includes(decision.status)
+          ) {
+            return !remoteSession ? (
+              <HumanDecisionPanel
+                key={item.itemId}
+                sessionId={item.sessionId}
+                decisionId={decision.id}
+              />
+            ) : null;
           }
           const summary = decisionSummary(decision);
           if (!summary) return null;
@@ -1817,6 +1842,9 @@ export default function SessionTimeline({
               key: round.key,
               at: String(
                 (round.head?.payload as { timelineAt?: string } | undefined)?.timelineAt ??
+                  (round.entries[0]?.kind === 'item'
+                    ? (round.entries[0].item.payload as { timelineAt?: string })?.timelineAt
+                    : undefined) ??
                   state.session?.createdAt ??
                   ''
               ),

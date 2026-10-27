@@ -198,6 +198,7 @@ export function AgentConversationEntry({
         modelId={signedIn ? modelId : 'auto'}
         defaultModelLabel={defaultModel.label}
         defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
+        defaultModelOrigin={defaultModel.data?.modelOrigin}
         onModelChange={setModelId}
         thinking={defaults.thinking}
         onThinkingChange={(thinking) => updateDefaults({ thinking })}

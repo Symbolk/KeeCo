@@ -201,6 +201,7 @@ it.each(['organization', 'personal'] as const)(
     const w = world(kind);
     expect((await w.service.views(w.principal))[0]).toMatchObject({
       enterpriseProvided: kind === 'organization',
+      modelOrigin: kind === 'organization' ? 'cloud-enterprise' : 'cloud-personal',
       providerId: 'actual-provider',
       name: 'Enterprise model',
       i18n: { defaultLocale: 'en', translations: { 'zh-CN': { name: '企业模型' } } },
@@ -211,7 +212,10 @@ it.each(['organization', 'personal'] as const)(
       await w.service
         .authority(w.localAuthority, new InMemoryModelCatalogStore())
         .resolveAuthorized(w.principal, identifier)
-    ).toMatchObject({ enterpriseProvided: kind === 'organization' });
+    ).toMatchObject({
+      enterpriseProvided: kind === 'organization',
+      modelOrigin: kind === 'organization' ? 'cloud-enterprise' : 'cloud-personal'
+    });
   }
 );
 it('uses normal multi-turn messages, validates context before dispatch, and never sends local identity or credentials in the body', async () => {

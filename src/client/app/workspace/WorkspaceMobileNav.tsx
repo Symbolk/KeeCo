@@ -1,7 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
-import { Heart, Menu, Settings, SquarePen, LayoutGrid } from 'lucide-react';
+import { Heart, Settings, SquarePen, LayoutGrid } from 'lucide-react';
+import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { PinnedSessions } from '../session/PinnedSessions';
@@ -28,7 +29,7 @@ export function WorkspaceMobileNav({
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
   };
   const entries = workspaceNavEntries.filter(
-    (entry) => !native || ['home', 'connections'].includes(entry.key)
+    (entry) => !native || ['home', 'plugins'].includes(entry.key)
   );
   return (
     <div className="mobile-menu-content">
@@ -37,9 +38,10 @@ export function WorkspaceMobileNav({
         <button
           type="button"
           aria-label={interfaceCopy('收起导航')}
+          aria-expanded={history?.historyOpen}
           onClick={history?.toggleHistory}
         >
-          <Menu size={22} />
+          <NavigationMenuIcon mirrored />
         </button>
       </header>
       <div className="mobile-menu-scroll">
@@ -72,7 +74,7 @@ export function WorkspaceMobileNav({
           {!native && (
             <Link to="/session/companion" onClick={guardLink}>
               <Heart size={22} aria-hidden />
-              <span>{interfaceCopy('扣嗒')}</span>
+              <span>{interfaceCopy('考拉')}</span>
             </Link>
           )}
         </nav>

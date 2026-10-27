@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { DeviceAuthorizationCode } from './DeviceAuthorizationCode';
 import DeviceAuthorizationPage from './DeviceAuthorizationPage';
@@ -10,10 +11,52 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: mocks.status }),
   useAuthChallenge: () => ({ requestLogin: mocks.login })
 }));
+const mount = () =>
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <DeviceAuthorizationPage />
+    </QueryClientProvider>
+  );
 beforeEach(() => {
+  window.history.replaceState(null, '', '/device/authorize');
   mocks.request.mockReset();
   mocks.login.mockReset();
   mocks.status = 'authenticated';
+});
+
+it('requires explicit enterprise acceptance, preserves pending membership, then explicitly authorizes the phone', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/device/authorize#enterprise=ABCD-EFGH-JKMN&code=ABCD-1234-EFGH-5678'
+  );
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/resolve')) return { organizationName: '示例企业' };
+    if (path.endsWith('/redeem')) return { status: 'invited' };
+    return {
+      accountId: 'same-account',
+      displayName: '我的账号',
+      deviceName: '我的手机',
+      expiresAt: '2030-01-01T00:00:00Z'
+    };
+  });
+  mount();
+  await screen.findByText('示例企业');
+  expect(window.location.hash).toBe('');
+  expect(mocks.request).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '确认加入企业' }));
+  await screen.findByText(/加入申请已提交，等待企业审核/);
+  expect(mocks.request).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '核验设备' }));
+  await screen.findByText('我的手机');
+  fireEvent.click(screen.getByRole('button', { name: '确认授权此设备' }));
+  await screen.findByRole('heading', { name: '授权已完成' });
+  expect(mocks.request).toHaveBeenLastCalledWith('/api/v1/account/device-authorization/approve', {
+    method: 'POST',
+    body: { code: 'ABCD1234EFGH5678', confirmAccountId: 'same-account' }
+  });
 });
 
 it('supports sixteen accessible positions, full-code paste, uppercase and keyboard deletion', () => {
@@ -41,7 +84,7 @@ it('requires account inspection and explicit confirmation before granting a devi
     deviceName: 'KeeCo 桌面应用',
     expiresAt: '2030-01-01T00:00:00Z'
   });
-  render(<DeviceAuthorizationPage />);
+  mount();
   expect(screen.queryByRole('button', { name: '确认授权此设备' })).toBeNull();
   fireEvent.paste(screen.getByLabelText('授权码第 1 位'), {
     clipboardData: { getData: () => 'ABCD-1234-EFGH-5678' }
@@ -61,7 +104,7 @@ it('requires account inspection and explicit confirmation before granting a devi
 
 it('prompts guests to sign in and does not send a grant request', () => {
   mocks.status = 'guest';
-  render(<DeviceAuthorizationPage />);
+  mount();
   fireEvent.click(screen.getByRole('button', { name: '登录 KeeCo 继续' }));
   expect(mocks.login).toHaveBeenCalledWith('manual');
   expect(mocks.request).not.toHaveBeenCalled();
@@ -91,7 +134,7 @@ it.each([
       accountId: 'second-account',
       displayName: '重新核验的账号'
     });
-  render(<DeviceAuthorizationPage />);
+  mount();
   fireEvent.paste(screen.getByLabelText('授权码第 1 位'), {
     clipboardData: { getData: () => 'ABCD-1234-EFGH-5678' }
   });
@@ -113,7 +156,7 @@ it.each([
 
 it('clears an invalid-code error when the user corrects the code without auto-submitting', async () => {
   mocks.request.mockRejectedValueOnce(new ApiError(409, '授权码无效，请重新输入。'));
-  render(<DeviceAuthorizationPage />);
+  mount();
   fireEvent.paste(screen.getByLabelText('授权码第 1 位'), {
     clipboardData: { getData: () => 'ABCD-1234-EFGH-5678' }
   });

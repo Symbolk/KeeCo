@@ -8,7 +8,11 @@ import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { authorizeGoalExecution, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
-import type { SessionDocumentReference } from '@keeco/contracts';
+import {
+  sessionPluginSelectionKey,
+  type SessionPluginSelection,
+  type SessionDocumentReference
+} from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
 import {
   isBindingIntact,
@@ -140,6 +144,8 @@ export function createAgentRunSessionExecutionPort(options: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
+  /** Host-owned defaults for fresh ordinary conversations; sealed runs keep their original bindings. */
+  defaultSessionPlugins?: (principal: ExecutionPrincipal) => Promise<readonly SessionPluginSelection[]>;
   /** Optional governed pre-binding choice; absence preserves existing explicit/default resolution. */
   modelSelection?: import('./model-selection-port.js').SessionModelSelectionPort;
   h2h?: {
@@ -741,6 +747,21 @@ export function createAgentRunSessionExecutionPort(options: {
         }, AbortSignal.timeout(5000));
         if (selected) selectedModel = selected.key;
       }
+      let plugins = input.plugins;
+      if (
+        options.defaultSessionPlugins && principal.subject.kind === 'user' &&
+        !externalAgent && !researchLane && !isCompanionGreetingActor(input.actor) &&
+        !isH2h && !inherited && !agent && !agentDebug && !documentReferences.length &&
+        !isGoalContinuationActor(input.actor)
+      ) {
+        const defaults = await options.defaultSessionPlugins(principal);
+        const explicit = new Set((plugins ?? []).map(sessionPluginSelectionKey));
+        // An explicit operation subset remains authoritative; defaults never widen it.
+        plugins = [
+          ...(plugins ?? []),
+          ...defaults.filter((item) => !explicit.has(sessionPluginSelectionKey(item)))
+        ];
+      }
       const result = await runs.prepareSessionExecution(
         {
           ...(externalAgent ? { approvalMode: executionOptions.approvalMode } : runOptions),
@@ -766,7 +787,7 @@ export function createAgentRunSessionExecutionPort(options: {
         },
         {
           principal,
-          plugins: input.plugins,
+          plugins,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(input.skills?.length ? { skills: input.skills } : {}),
           ...(agent ? { agent } : {}),

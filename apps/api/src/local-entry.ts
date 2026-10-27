@@ -113,7 +113,7 @@ import { createLocalGraphPort } from './local-graph.js';
 import {
   createAutomationCreatorPlugin,
   automationCreatorNativeTools
-} from '@keeco/plugins/builtin/automation';
+} from '@keeco/automation';
 import { openLocalMemory } from './local-memory.js';
 import {
   createMemoryContextPlugin,
@@ -164,6 +164,7 @@ import { mountLocalDocumentFiles } from './local-document-files.js';
 import { mountLocalAgentAttachments } from './local-agent-attachments.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { mountLocalBuiltinTools } from './local-builtin-tools.js';
+import { registerBusinessWorkflowRoutes } from './business-workflows.js';
 import {
   createNativeAgentCatalogPlugin,
   createCodexCordisPlugin,
@@ -213,7 +214,7 @@ import {
   validateNativeBinding,
   ModelCatalogService,
   ProviderProbe,
-  TenantScopeModelAccessPolicy
+  PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import { registerSessionEventRoutes } from './session-events.js';
 import { hydrateSessionItems } from './session-item-hydration.js';
@@ -1524,7 +1525,7 @@ export async function startPersonalLocal(
             modelAuthority: connectedModels.authority(
               modelAuthorityOf(
                 services.catalog,
-                new TenantScopeModelAccessPolicy(services.catalog, async (principal) => [
+                new PersonalLocalModelAccessPolicy(services.catalog, async (principal) => [
                   principal
                 ]),
                 new ProviderCredentialResolver(await secrets.box())
@@ -2063,7 +2064,7 @@ export async function startPersonalLocal(
       ...(options.speechModelDial ? { dial: options.speechModelDial } : {}),
       ...(await localModelGovernance(database)),
       store: speechCatalog,
-      policy: new TenantScopeModelAccessPolicy(speechCatalog, async (principal) => [principal]),
+      policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box())
     });
     await mountLocalAsr(app, {
@@ -2402,7 +2403,7 @@ export async function startPersonalLocal(
       ...(await localModelGovernance(database)),
       usageMeter: null,
       store: catalog,
-      policy: new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]),
+      policy: new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box()),
       ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
     });
@@ -2493,7 +2494,7 @@ export async function startPersonalLocal(
               if (!catalog)
                 throw Object.assign(new Error('请先配置默认会话模型。'), { statusCode: 503 });
               const credentials = new ProviderCredentialResolver(await secrets.box());
-              const policy = new TenantScopeModelAccessPolicy(catalog, async (principal) => [
+              const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [
                 principal
               ]);
               const models = new ModelCatalogService(
@@ -2672,6 +2673,11 @@ export async function startPersonalLocal(
       root: layout.root
     });
     sandboxReadiness = localBuiltins.sandboxReadiness;
+    registerBusinessWorkflowRoutes(app, localBuiltins.businessWorkflows, async (actor, id) => {
+      const session = await sessions.store.getSession(actor, id);
+      const members = await sessions.store.listMemberships(actor, id);
+      if (!session || !readingPositionOf(session, members, 'human', actor.userId)) throw new Error('business_session_unavailable');
+    });
     if (runtime.context.peerConnections) {
       const transfers = new ResumableMaterialTransfer(
         database,
@@ -3156,7 +3162,7 @@ export async function startPersonalLocal(
           ...(await localModelGovernance(database)),
           usageMeter: null,
           store: runtime.context.personalLocalModelCatalog.catalog,
-          policy: new TenantScopeModelAccessPolicy(
+          policy: new PersonalLocalModelAccessPolicy(
             runtime.context.personalLocalModelCatalog.catalog,
             async (principal) => [principal]
           ),
@@ -3287,7 +3293,7 @@ export async function startPersonalLocal(
           if (!catalog || !secrets || !run.input.principal)
             throw new Error('external_agent_model_authority_required');
           const principal = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const policy = new TenantScopeModelAccessPolicy(catalog, async (actor) => [actor]);
+          const policy = new PersonalLocalModelAccessPolicy(catalog, async (actor) => [actor]);
           const binding = await resolveNativeBinding(catalog, policy, principal, identifier);
           const protocol = binding.route.protocol;
           if (protocol !== 'anthropic.messages' && protocol !== 'openai.chat')
@@ -3939,7 +3945,7 @@ export async function startPersonalLocal(
           () => runtime.agentContext,
           createAssemblyModelCapacity({
             store: services.catalog,
-            policy: new TenantScopeModelAccessPolicy(services.catalog, async (principal) => [
+            policy: new PersonalLocalModelAccessPolicy(services.catalog, async (principal) => [
               principal
             ])
           })
@@ -4524,6 +4530,7 @@ export async function startPersonalLocal(
               workspaceId: config.runtime.workspaceId,
               // Seal exactly the tools provided by the mounted plugin owners.
               nativeTools: localTools?.capabilities ?? [],
+              defaultSessionPlugins: async (principal) => localData ? localData.defaultSessionPlugins(principal) : [],
               ...(externalDiscovery && localPermissions
                 ? {
                     externalAgents: {
@@ -4646,7 +4653,7 @@ export async function startPersonalLocal(
                 goals: runtime.context.personalLocalSessions.store
               }),
               store: catalog,
-              policy: new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]),
+              policy: new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
               credentials: new ProviderCredentialResolver(await secrets.box()),
               ...titleGovernance,
               usageMeter: null
@@ -5026,7 +5033,7 @@ export async function startPersonalLocal(
       catalog,
       credentials,
       new ProviderProbe({ store: catalog, credentials }),
-      new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]),
+      new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
       // B04 parity: a provider change hot-swaps the governed route set for
       // subsequent dispatches (in-flight requests keep the registration
       // they resolved, C08.12). The holder is unfilled on hosts without the

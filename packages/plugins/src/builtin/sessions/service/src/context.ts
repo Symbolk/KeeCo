@@ -323,13 +323,14 @@ export class SessionContextService {
     keptEntries.reverse();
     const inputSections: ContextSection[] = keptEntries.map(({ input, seq }) => {
       const claim = input.claim as { requestRef?: string } | null;
+      const meetingOperation = input.actorType === 'service' && input.actorId === 'meeting-organizer';
       return {
-        role: 'input' as const,
+        role: meetingOperation ? 'notice' as const : 'input' as const,
         sourceItemId: `input:${input.id}`,
         inputId: input.id,
         runId: input.targetRunId,
         adoptedByRequest: claim?.requestRef ?? null,
-        text: textOf(input.content),
+        text: meetingOperation ? JSON.stringify(input.content) : textOf(input.content),
         ...(input.attachmentVersionIds.length ? {attachmentVersionIds:[...input.attachmentVersionIds]} : {}),
         seq
       };

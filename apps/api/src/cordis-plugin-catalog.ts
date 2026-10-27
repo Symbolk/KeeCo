@@ -8,6 +8,8 @@ import { TEXT_PACKAGE_DIGEST } from './first-party-text-package.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 
 export interface CordisPluginDocument {
+  /** Internal package identity already represented by this native product. Not public metadata. */
+  managedPackageId?: string;
   lifecycle?: {
     packageKey: string;
     action: 'install' | 'enable' | 'disable';
@@ -48,7 +50,7 @@ export interface CordisPluginDocument {
     entryId: string;
   };
   /** Server-owned executable projection; never part of the public display schema. */
-  sessionExecution?: { selection: SessionPluginSelection; version?: string } | undefined;
+  sessionExecution?: { selection: SessionPluginSelection; version?: string; defaultForSession?: boolean } | undefined;
   /** Standard installations retain their identity without claiming a Cordis module. */
   sessionInstallation?: {
     id: string;
@@ -328,6 +330,7 @@ export function cordisDisplayDocument(document: CordisPluginDocument) {
     product: document.product,
     release: document.release,
     context: document.context,
+    ...(document.lifecycle ? { lifecycle: document.lifecycle } : {}),
     actions: document.actions
   };
 }

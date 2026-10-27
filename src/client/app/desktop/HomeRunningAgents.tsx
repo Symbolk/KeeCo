@@ -183,7 +183,6 @@ export function HomeRunningAgentScope({
 }) {
   const [open, setOpen] = useState(false);
   if (!originalApps.length) return null;
-  const connected = originalApps.some((app) => app.state === 'ready');
   return (
     <PickerPopover
       open={open}
@@ -212,13 +211,13 @@ export function HomeRunningAgentScope({
       <button
         type="button"
         className="home-agent-scope-button"
+        aria-label={interfaceCopy('智能体状态来源')}
         aria-expanded={open}
         onKeyDown={(event) => {
           if (event.key === 'Escape') setOpen(false);
         }}
       >
-        {interfaceCopy(connected ? '本机任务' : 'KeeCo 中的任务')}
-        <Info size={13} aria-hidden />
+        <Info size={15} aria-hidden />
       </button>
     </PickerPopover>
   );

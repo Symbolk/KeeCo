@@ -1,5 +1,27 @@
 # 验收数据隔离
 
+## 业务能力编译与会话工作区（2026-10-27）
+
+Node 24 构建 `node_modules/.bin/tsc -b apps/api` 后，运行 `KEECO_BUSINESS_SESSION_UI=1 node_modules/.bin/vitest run tests/local-creator-harness.test.ts -t business-system`，再运行 `node scripts/acceptance/business-workflow.mjs`。前者连接完整原生 Harness 与生产会话 UI，后者覆盖实际编译产物的版本、错误重试与导出。均使用临时 SQLite、独立附件、cookie、浏览器及页面服务，不向日常库写入实体；模型为确定性协议夹具。报告分别在 `.local/business-session/`、`.local/business-workflow/`，须同时 `passed=true`、`cleaned=true` 且异常为空。实际范围见 [编译与会话联调](../../docs/reviews/2026-10-27-business-system-compiler-validation.md)。
+
+## 真实 qwen 与桌面会议
+
+构建当前工作区后，用 Node 24 执行 `node --import tsx scripts/acceptance/meeting-real-desktop.mjs .local/meeting-real-desktop/<轮次>`。入口启动完整桌面宿主、OS 钥匙串、独立 SQLite／附件／cookie 及无热更新的独立 Vite 服务。现有开发桌面须保持运行且授权可用；该进程只读现有账号与设备连接，逐次经现有企业资源入口调用 `sophnet/qwen3.7-max` 和 `fun-asr-realtime`，不复制供应商密钥，不替换模型或识别输出。
+
+输入是本地生成的中文预录 WAV，经桌面 getUserMedia、真实 ASR、会议 Agent、持久化及回放。三段发言包含交付日期更正和未批准预算；验证会中更新、窗口隐藏时连续采集、结束收尾、回放、390px 布局及重载。它不是物理麦克风、实际会议系统音频或安装包验收。用户当前不方便进行物理麦克风测试，该项不可计为通过。
+
+报告含调用状态、耗时、token 和自有测试转写，不含凭据。先完成构建再运行；开发宿主热重启会断开已有授权通道并使流式转写失败，不得把此轮计为成功。脚本结束关闭自有进程、清理临时数据和验收钥匙串；仅 `passed=true` 且 `cleaned=true` 才算完整通过。
+
+追加 `--conversation` 可验收左侧会话展示：后台整理过程默认折叠、键盘展开／收起、完整转写按需展开、持续录音时保留未发送草稿、字幕区域高度稳定、自动整理请求不重复吸顶。记录见 [会议会话展示验收](../../docs/reviews/2026-10-26-meeting-conversation-presentation.md)。
+
+追加 `--operation-origin` 从隔离 SQLite 核验整理任务的 service 身份、结构化请求和 notice 投影，确认自动整理没有创建 human 输入，同时实际提交一条补充并检查它才是 human 输入。与 `--conversation` 一起使用；纪要保存后还须等待共享任务及真实补充处理结束，避免验收主动断开未结束的模型请求。见 [会议整理操作来源验收](../../docs/reviews/2026-10-26-meeting-operation-origin.md)。
+
+## 会议录音与实时整理（2026-10-26）
+
+Node 24 构建 `node_modules/.bin/tsc -b apps/api apps/desktop` 后，执行 `node scripts/acceptance/meeting-duplex.mjs` 和 `node scripts/acceptance/meeting-duplex.mjs .local/meeting-duplex-desktop --desktop`。两次各自启动独立 SQLite、附件目录、cookie、浏览器 profile、Vite、模拟 ASR 与模型服务。桌面模式使用隐藏的 Electron 测试窗口，保持应用主窗口相同的沙箱和后台节流配置，不启动日常桌面宿主或读取真实会议。
+
+覆盖首段转写立即启动整理、首轮已授权工具定义、模型认证失败时录音与转写继续、键盘重试、同一整理任务持续消费新增原文、1440px/390px、真实一分钟音频轮换、计时超过一分钟、片段回放、结束收尾及刷新恢复。报告 `.local/meeting-duplex/report.json` 与 `.local/meeting-duplex-desktop/report.json` 均须 `passed=true`、`cleaned=true`、`pageErrors=[]`。真实供应商、操作系统系统音频权限、休眠及长时会议不在此模拟验收范围，详见 [修复与验收记录](../../docs/reviews/2026-10-26-meeting-duplex-recovery.md)。
+
 ## 日程打开会议与会议记录（2026-10-26）
 
 Node 24 执行 `node scripts/acceptance/agenda-recording.mjs`。入口自行启动当前工作区 Vite、独立 SQLite、附件目录、cookie 和浏览器上下文；验证 1440px／390px 弹窗、键盘关闭恢复焦点、仅打开不创建会话、开启记录关联权威会话并实际采集音频、暂停保存及刷新不重启录音。使用合成麦克风、本机 ASR 对端与显式会议启动替身，不打开真实会议或访问日常数据库。退出关闭自有服务并清理临时目录，报告 `.local/agenda-recording/report.json` 须 `passed=true`、`cleaned=true`、`pageErrors=[]`。真实系统音频权限和外部客户端入会不在本轮范围，见 [验收记录](../../docs/reviews/2026-10-26-agenda-recording-dialog.md)。
@@ -43,6 +65,12 @@ Android 低层回归类在 `ac.cn.tlaic.keeco.trusted` 包内：`TrustedEngineIn
 保持工作区 Vite 5173 与当前后端构建可用，使用 Node 24 执行 `node scripts/acceptance/project-overview.mjs`。该入口使用独立 SQLite、附件、cookie、浏览器和临时 Git 目录；目录选择为显式测试端口，不调用真实模型。验证无项目 Tabs 的卡片首页、最近四条会话与完整列表、搜索和返回焦点、共享输入草稿、真实文件读取及关联／更换／取消关联、记忆／收藏／设置卡片入口、深浅主题和 390px 布局。退出清理自有临时资源。
 
 可用 `PROJECT_OVERVIEW_EVIDENCE` 指定证据目录，`PROJECT_OVERVIEW_UI_ORIGIN` 指向当前工作区的独立前端预览。报告须 `passed=true`、`cleaned=true`、`pageErrors=[]`；本轮记录见 `docs/reviews/2026-10-25-project-home-cards.md`。不代表线上 Web、原生文件夹选择器或安装包验收。
+
+## 移动端视口与设置导航
+
+当前工作区 Vite 5173 运行时，执行 `node scripts/acceptance/mobile-settings-ui.mjs`，并执行 `node scripts/acceptance/mobile-session-detail-ui.mjs`（Safari 内核检查加 `--webkit`）。设置脚本临时挂载共享组件，结束删除入口；两者均隔离浏览器、拦截业务 API，不访问日常数据库。覆盖 320px／390px／横屏布局、底部设置分类、设备错误状态、新建会话单头部、输入及操作可达性；报告须 `passed=true`、`cleaned=true`。WebKit 需已安装 Playwright 对应浏览器。真机和安装包边界见[修复记录](../../docs/reviews/2026-10-27-mobile-viewport-navigation.md)。
+
+共享开发服务持续热更新时，可将当前工作区前端构建到独立临时目录、用 Vite preview 启动仅监听本机的预览，并用 `MOBILE_UI_ORIGIN=http://127.0.0.1:<端口>` 指定会话脚本的前端地址。验收后关闭预览并清理临时构建，不更改日常服务配置。
 
 ## 社区技能市场联调
 
@@ -803,3 +831,47 @@ Node 24 下构建 API、保持当前工作区 Vite 5173 运行后，执行 `node
 ## GitHub / Gitee 网页授权（2026-10-26）
 
 使用 Node 24 构建 API 后执行 `node scripts/acceptance/repository-web-authorization.mjs`。独立 Fastify、Vite、内存凭据存储和浏览器上下文走真实授权路由、连接服务及 UI；平台同意页、令牌交换和仓库 API 为受控夹具。覆盖两平台的桌面/390px、键盘、取消、回放拒绝、不同账号重授拒绝及原连接恢复，不使用日常库、附件、真实平台账号或 cookie。检查 `.local/repository-web-authorization/report.json` 的 `passed`、`cleaned` 与 `errors`。真实 OAuth 应用与回调部署前置条件见 [GitHub/Gitee 网页授权记录](../../docs/reviews/2026-10-26-repository-web-authorization.md)。
+
+## 插件目录、安装与连接管理（2026-10-26）
+
+构建当前 API 后，Node 24 执行 `node scripts/acceptance/plugin-management.mjs`。入口启动当前工作区 Vite、独立 SQLite、附件目录、cookie 与浏览器，验证真实插件导入／安装、Bearer 凭据保存与重开恢复、修改工具范围保留凭据、页签草稿、目录筛选返回及 390px 布局。退出清理自有服务与临时数据，报告 `.local/plugin-management/report.json` 须 `passed=true`、`cleaned=true`、`pageErrors=[]`。此入口不调用真实第三方服务，不代表 OAuth、多账号或云端验收。
+
+## 考拉轻量浮窗（2026-10-26）
+
+Node 24 构建 `node_modules/.bin/tsc -b apps/api apps/desktop` 并保持当前工作区 Vite 5173 运行，执行 `node scripts/acceptance/companion-window.mjs .local/companion-compact-verified`。入口使用独立 SQLite、附件、cookie、profile 和确定性模型，退出清理自己的数据及宿主。验证整只考拉鼠标拖动、点击与拖动分离、键盘移动、待机与执行动效、单击直接打开同一个主会话、浮窗不再展开输入面板、主会话执行状态、日程/待办跳转、免打扰/减少动态效果、窄屏及位置重启恢复。仅报告 `passed=true` 与 `cleaned=true` 共同成立算通过；不代表安装包或真实模型质量验收。
+
+考拉浮窗验收同时覆盖状态卡片默认隐藏、悬停跨到卡片、键盘访问和原生右键菜单。菜单对象由真实 Electron 创建，自动脚本替换 popup 为受控回调，检查固定条目并模拟选择/关闭，校验免打扰持久化、设置跳转及隐藏恢复；报告通过仅代表动作及 IPC 路径通过，不代表原生菜单渲染、系统关闭行为或逐项鼠标点击验收。网页中不得再出现右键菜单 DOM 或因菜单产生额外滚动区域。
+
+
+## DataMind 真实会话（2026-10-26）
+
+先构建当前工作区 API，保持日常桌面宿主授权及 Vite 5173 运行，使用 Node 24：`node --import tsx scripts/acceptance/datamind-session-real.mjs .local/datamind-session-real`。可追加第三个位置参数指定现有授权模型标识；缺省取已连接资源的首选模型，不复制供应商凭据。
+
+入口自建并仅写入独立 SQLite、附件目录和 cookie，真实上传四份仓库测试资料，以 plugins=[] 提交普通会话。单次输出上限 8192；验证 DataMind 成功结果、四份接入记录、金额、排除项及依据。显示 settled 后保留临时服务供页面检查，完成后对其日志中的 PID 发送 SIGTERM，并确认报告 passed=true、cleaned=true。中途失败不计通过；不得把最终回复数字正确当作工具验证成功。记录见 `docs/reviews/2026-10-26-datamind-real-session.md`。
+
+## 四条真实模型路径（2026-10-27）
+
+本轮使用现有桌面宿主授权的 `sophnet/qwen3.7-max`，隔离数据库、附件及 cookie；不复制提供方凭据。先以 Node 24 构建 `tsc -b apps/api apps/desktop`，保持当前工作区 Vite 5173 和日常宿主稳定。模型调用期间重启日常宿主可能使临时转发授权失效。
+
+- 会议：`node --import tsx scripts/acceptance/meeting-real-desktop.mjs .local/real-four-paths/meeting-diagnostic --conversation --operation-origin`。通过 Electron getUserMedia 输入预录中文语音，调用真实 ASR 与模型；不代表物理麦克风、系统音频权限或安装包验收。
+- 中文文档：`node --import tsx scripts/acceptance/datamind-session-real.mjs .local/real-four-paths/datamind-documents sophnet/qwen3.7-max --documents`。上传三份合成交付资料，检验跨文档对照、证据引用、批准状态、责任和日期；断言通过仍须人工核对语义。
+- Word 协同：`ARTIFACT_EVIDENCE=.local/real-four-paths/documents-final node --import tsx scripts/acceptance/artifact-recovery-real.mjs --connected-host`。根据输出的独立会话 URL 审核本次创建、导出和修改调用；保留正常逐次审批，不开启持续授权。原生文件下载用于核对人工修改与模型续写是否同时保存。
+- Word 读取：完成上一步保留三版 DOCX 后，执行 `node --import tsx scripts/acceptance/datamind-session-real.mjs .local/real-four-paths/datamind-word-final sophnet/qwen3.7-max --office-documents`。附件必须使用真实 DOCX MIME；检验三版实际接入、逐段比较及引用。
+
+DataMind 入口结束后保留服务最多 20 分钟供截图；完成后向该入口输出的 PID 发送 SIGTERM，核对 `cleaned=true`。第三方 OAuth 须另记真实平台同意及回调结果；`plugin-management.mjs` 的示例服务连接回归不能代替真实授权。完整证据和已知问题见 [四路径调试记录](../../docs/reviews/2026-10-27-real-model-four-paths.md)。
+
+腾讯会议真实授权：`node --import tsx scripts/acceptance/tencent-connection-real.mjs` 启动独立宿主，使用输出地址的日程来源入口发起官方授权。最终同意需获得用户对服务协议和权限范围的明确确认。回调成功后入口仅查询未来七天会议并保存计数，不输出令牌或会议正文。页面验证后断开连接，对输出 PID 发送 SIGTERM，确认 `.local/real-four-paths/connections/tencent-real/report.json` 的 `passed`、`cleaned`、`localDisconnected`。本地断开不会撤销腾讯平台侧授权。
+### 真实 Agent 业务能力生成
+
+`node --import tsx scripts/acceptance/business-agentic.ts` 使用已有宿主授权模型、生产 KeeCo 页面及真实源码，在独立 SQLite、附件目录、cookie 和浏览器环境中运行。不会生成替代业务页面，不写入日常业务库。默认模型为 `sophnet/qwen3.7-max`；可用 `KEECO_BUSINESS_AGENTIC_MODEL` 指定已授权模型，`KEECO_BUSINESS_AGENTIC_OUTPUT` 指定独立证据目录，保留失败记录。
+
+共享授权模型转发器不再设置额外的总调用次数上限，业务入口不设置固定 10 分钟退出；运行由任务终态或人工停止结束，既有明确配置的 Run 预算和授权继续生效。
+
+这是完整链路验收入口，**入口存在不代表验收已通过**。必须加载插件内置 Skill，保存动静态分析，编译并独立核验执行，再保存与已验证导出一致的真实 Skill 草稿。普通 Creator 草稿和确定性模型夹具不能代替此结果。原始调用、模型与业务失败分别保留；结束关闭自有进程并清理临时库，报告中的 `passed`、`cleaned` 是实际结果。当前结论见 [业务能力编译与会话联调](../../docs/reviews/2026-10-27-business-system-compiler-validation.md)。
+
+
+## 系统扫一扫与连接（2026-10-27）
+
+使用 Node 24 执行 `node scripts/acceptance/connection-scan.mjs`：临时 Vite 夹具、独立浏览器上下文、所有业务 API 拦截，验证 1280／390／320px 的系统菜单、扫码预览、显式账号连接、企业加入待审核及二维码撤销；结束清理夹具和浏览器。报告位于 `.local/connection-scan/report.json`，须 `passed=true`、`cleaned=true`、`pageErrors=[]`。
+
+保持工作区 Vite 5173 运行，执行 `node scripts/acceptance/system-scan-navigation.mjs` 验证真实首页的搜索位置、＋菜单键盘操作、扫码关闭焦点与搜索草稿保留；同样隔离浏览器并拦截全部业务 API，非本轮功能的请求明确返回未配置状态。报告 `.local/system-scan-navigation/report.json` 不代表日常库、真实企业或物理相机验收。详见 `docs/reviews/2026-10-27-system-scan.md`。

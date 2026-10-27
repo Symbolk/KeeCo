@@ -2,6 +2,8 @@
   container: connection-sources / inline-size;
   --connection-accent: #217567;
   width: min(100%, 1060px);
+  min-width: 0;
+  box-sizing: border-box;
   margin-inline: auto;
   padding: 12px 12px 40px;
   color: var(--app-text, #243244);
@@ -14,7 +16,7 @@
   gap: 16px;
   margin-bottom: 8px;
 }
-.connection-sources-heading h1 {
+.connection-sources-heading h2 {
   font-size: 20px;
   font-weight: 650;
   letter-spacing: 0;
@@ -177,7 +179,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
 }
-.account-connection-heading h3 {
+.account-connection-heading h2 {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -271,7 +273,7 @@
 .profile-local-account .account-connection {
   margin-top: 12px;
 }
-.profile-local-account .account-connection-heading h3 {
+.profile-local-account .account-connection-heading h2 {
   font-size: 12px;
   color: var(--app-muted, #64748b);
   font-weight: 500;
@@ -283,6 +285,9 @@
   background: transparent;
 }
 @media (max-width: 600px) {
+  .connection-sources {
+    padding-inline: 0;
+  }
   .profile-main-column > .profile-local-account {
     padding: 8px 0 32px;
   }
@@ -291,16 +296,16 @@
 @container connection-sources (max-width: 560px) {
   .connection-source {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px 12px;
     align-items: start;
     padding: 14px;
   }
   .connection-source-body {
-    grid-column: 2 / -1;
+    grid-column: 1 / -1;
   }
   .connection-source-status {
-    grid-column: 2;
+    grid-column: 1;
     align-self: center;
     margin-left: 0;
   }
@@ -308,4 +313,11 @@
     grid-column: 3;
     justify-self: end;
   }
+}
+.account-connection-row {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--app-border, #e2e8ec);
+}
+.account-connection-row:last-child {
+  border-bottom: 0;
 }

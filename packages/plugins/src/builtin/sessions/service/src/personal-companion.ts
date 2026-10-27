@@ -233,7 +233,7 @@ export class PgPersonalCompanion {
         const sessionId = newEntityId();
         await db.query(
           `INSERT INTO sessions(id,tenant_id,workspace_id,owner_type,owner_id,title,title_source)
-          VALUES($1,$2,$3,'human',$4,'扣嗒','manual')`,
+          VALUES($1,$2,$3,'human',$4,'考拉','manual')`,
           [sessionId, actor.tenantId, this.workspaceId, actor.userId]
         );
         await db.query(

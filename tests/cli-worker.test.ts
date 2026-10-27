@@ -458,7 +458,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
         '@keeco/execution-plane/budget',
         '@keeco/document',
         '@keeco/agent-context',
-        '@keeco/plugins/builtin/automation',
+        '@keeco/automation/creator',
         '@keeco/execution-plane/native-tools',
         '@keeco/execution-plane/agent-driver',
         '@keeco/execution-plane/agent-runs'

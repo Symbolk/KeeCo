@@ -19,6 +19,7 @@ afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -48,10 +49,16 @@ it('counts owned running sessions once, excluding native-only and idle observati
             { sessionId: 'idle', taskCount: 0 }
           ]
         },
-        { scope: 'local', sessions: [{ nativeRef: 'external', taskCount: 3 }] }
+        {
+          scope: 'local',
+          sessions: [
+            { nativeRef: 'external', taskCount: 3 },
+            { sessionId: 'managed-external', taskCount: 1 }
+          ]
+        }
       ]
     } as RunningAgentsSnapshot)
-  ).toEqual(['one']);
+  ).toEqual(['one', 'managed-external']);
 });
 it('only signals scheduled, enabled, timed events in the next 30 minutes', () => {
   const now = Date.parse('2026-10-26T10:00:00+08:00');
@@ -120,4 +127,35 @@ it('does not keep stale running or agenda signals after reads fail', async () =>
     expect(result.current.next).toBeUndefined();
     expect(result.current.unavailable).toBe(true);
   });
+});
+
+it('keeps unread todo counts after the pulse ends, clears completed items and acknowledges the rest', async () => {
+  const { client, wrapper } = setup();
+  const { result } = renderHook(() => useCompanionSignals('account', true), { wrapper });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  act(() =>
+    client.setQueryData(['companion-signals', 'account', 'manual'], {
+      todos: [
+        { id: 'one', completed: false },
+        { id: 'two', completed: false }
+      ]
+    })
+  );
+  await waitFor(() => expect(result.current.newTodoCount).toBe(2));
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.now() + 9_000);
+  await waitFor(() => expect(result.current.todoPulse).toBe(false), { timeout: 2_000 });
+  expect(result.current.newTodo).toBe(true);
+  act(() =>
+    client.setQueryData(['companion-signals', 'account', 'manual'], {
+      todos: [
+        { id: 'one', completed: true },
+        { id: 'two', completed: false }
+      ]
+    })
+  );
+  await waitFor(() => expect(result.current.newTodoCount).toBe(1));
+  act(() => result.current.acknowledgeTodos());
+  expect(result.current.newTodo).toBe(false);
+  expect(result.current.todoCount).toBe(1);
 });

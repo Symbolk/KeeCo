@@ -4,7 +4,7 @@ import {
   createAutomationCreatorPlugin,
   createSessionAutomationTools,
   conversationAutomationSchema
-} from '@keeco/plugins/builtin/automation';
+} from '@keeco/automation';
 import { createSessionApprovalPolicy } from '@keeco/execution-plane';
 
 const actor = { tenantId: 'tenant', userId: 'owner' };
@@ -169,9 +169,10 @@ describe('conversation scheduling authority', () => {
   it('does not expose or save inaccessible agents and does not waive write approval', async () => {
     const f = fixture(false);
     expect(await f.tools.catalog(actor)).toMatchObject({ agents: [] });
-    await expect(f.tools.create(actor, input, 'run:call')).rejects.toThrow(
-      'automation_agent_unavailable'
-    );
+    await expect(f.tools.create(actor, input, 'run:call')).rejects.toMatchObject({
+      code: 'automation_agent_unavailable',
+      status: 403
+    });
     expect(f.write).not.toHaveBeenCalled();
     expect(
       await createSessionApprovalPolicy({ createdInSession: async () => true }).waiver({

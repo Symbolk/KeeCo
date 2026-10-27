@@ -20,9 +20,13 @@
   flex-direction: column;
   gap: 16px;
   min-height: 0;
+  min-width: 0;
   padding: 24px 16px 16px;
   border-right: 1px solid var(--app-border-soft);
   background: var(--app-surface);
+}
+.settings-layout-mobile-picker {
+  display: none;
 }
 .settings-layout-sidebar > nav {
   min-height: 0;
@@ -264,35 +268,68 @@
     padding: 28px 24px 40px;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
   .settings-layout-sidebar {
-    padding: 14px 16px 8px;
-    gap: 10px;
+    grid-row: 2;
+    padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+    gap: 0;
     border-right: 0;
+    border-top: 1px solid var(--app-border-soft);
+  }
+  .settings-layout[data-compact-navigation='bottom'] {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .settings-layout[data-compact-navigation='bottom'] .settings-layout-panel {
+    grid-row: 1;
+  }
+  .settings-layout-sidebar > :not(nav),
+  .settings-layout[data-compact-navigation='select'] .settings-layout-sidebar {
+    display: none;
+  }
+  .settings-layout-mobile-picker {
+    display: block;
+    min-width: 0;
+    padding: 8px 18px;
     border-bottom: 1px solid var(--app-border-soft);
   }
+  .settings-layout-mobile-picker .ant-select {
+    width: 100%;
+    min-height: 44px;
+  }
   .settings-layout-sidebar > nav {
-    display: flex;
-    gap: 20px;
-    max-height: 120px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    min-width: 0;
   }
   .settings-layout-group {
-    flex: none;
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 4px;
+    display: contents;
   }
   .settings-layout-group h2 {
     display: none;
   }
   .settings-layout-group a {
-    padding-inline: 8px;
-    white-space: nowrap;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 4px 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .settings-layout-nav-label {
+    max-width: 100%;
+  }
+  .settings-layout-panel {
+    scrollbar-gutter: auto;
   }
   .settings-layout-panel-inner {
     padding: 24px 18px 40px;

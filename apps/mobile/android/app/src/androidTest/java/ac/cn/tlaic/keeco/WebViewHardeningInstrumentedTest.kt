@@ -198,6 +198,9 @@ class WebViewHardeningInstrumentedTest {
             assertEquals(
                 "object", evaluate(harness.webView, "typeof window.__keecoNativeBridge")
             )
+            assertEquals("function", evaluate(harness.webView, "typeof window.__keecoCodeScanner.scan"))
+            assertEquals("function", evaluate(harness.webView, "typeof window.__keecoCodeScanner.cancel"))
+            assertEquals("true", evaluate(harness.webView, "Object.isFrozen(window.__keecoCodeScanner)"))
             assertEquals(
                 "function",
                 evaluate(harness.webView, "typeof window.__keecoNativeBridge.request")

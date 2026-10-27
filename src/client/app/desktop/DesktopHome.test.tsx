@@ -65,15 +65,24 @@ vi.mock('./HomeOverview', () => ({
   )
 }));
 vi.mock('./MobileHomeDevices', () => ({ MobileHomeDevices: () => null }));
-vi.mock('../session/useSessionView', () => ({ useSessionView: (...args: unknown[]) => { mocks.view(...args); return mocks.session; } }));
-vi.mock('../session/personalCompanionApi', () => ({ personalCompanionApi: { ensure: mocks.companion } }));
+vi.mock('../session/useSessionView', () => ({
+  useSessionView: (...args: unknown[]) => {
+    mocks.view(...args);
+    return mocks.session;
+  }
+}));
+vi.mock('../session/personalCompanionApi', () => ({
+  personalCompanionApi: { ensure: mocks.companion }
+}));
 // The unified home reads (never creates) the host session layout: history
 // drawer, search dialog and the newConversation chain stay single-authority.
 vi.mock('../session/SessionLayout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../session/SessionLayout')>()),
   useSharedSessionLayout: () => mocks.sessionLayout
 }));
-vi.mock('@keeco/shared/host/useHostFeature', () => ({ useHostFeature: (feature: string) => !mocks.unavailableFeatures.includes(feature) }));
+vi.mock('@keeco/shared/host/useHostFeature', () => ({
+  useHostFeature: (feature: string) => !mocks.unavailableFeatures.includes(feature)
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
     status: 'authenticated',
@@ -150,7 +159,9 @@ it('routes an ordinary home send to the singleton while explicit agent sends kee
   expect(mocks.companion).not.toHaveBeenCalled();
   const resolver = mocks.view.mock.lastCall![2].resolveTarget;
   expect(await resolver({ text: '推进安排', attachments: [] })).toBe('owned-companion');
-  expect(await resolver({ text: '代码任务', attachments: [], externalAgent: 'codex' })).toBeUndefined();
+  expect(
+    await resolver({ text: '代码任务', attachments: [], externalAgent: 'codex' })
+  ).toBeUndefined();
   expect(await resolver({ text: '专项任务', attachments: [], agentId: 'chosen' })).toBeUndefined();
   expect(mocks.companion).toHaveBeenCalledTimes(1);
 });
@@ -181,7 +192,8 @@ it('shows KeeCo with navigation and inline search above the existing composer', 
   const header = container.querySelector('.home-mobile-header') as HTMLElement;
   expect(within(header).getByRole('heading', { name: 'KeeCo' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
-  expect(within(header).getByRole('button', { name: '搜索会话' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
 });
@@ -212,7 +224,8 @@ it('hides the history entry when no shared session layout context exists', () =>
   const header = container.querySelector('.home-mobile-header') as HTMLElement;
   expect(within(header).queryByRole('button', { name: '展开导航' })).toBeNull();
   // Search and fresh conversation stay reachable without the layout context.
-  expect(within(header).getByRole('button', { name: '搜索会话' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
 });
 it('keeps the composer mounted while searching and restores search focus', async () => {
   mocks.compact = true;
@@ -303,7 +316,6 @@ it('opens a drawing dialog on home and returns an attachment without navigating 
   expect(mocks.startFresh).not.toHaveBeenCalled();
   expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });
-
 
 it('uses the shared conversation start and history when the host has no overview or companion owner', async () => {
   mocks.compact = true;

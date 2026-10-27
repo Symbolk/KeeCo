@@ -7,6 +7,7 @@ import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-comman
 import { StandardPluginError } from '@keeco/plugin-platform';
 import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
+import { newEntityId } from '@keeco/ids';
 import type { SkillService } from '@keeco/plugins/builtin/skills';
 import { ensureRecommendedSkills } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -392,6 +393,34 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
     return reply.code(201).send(await service.createDraft(tenantOf(actor), actor));
+  });
+
+  // Creating a conversation is a management operation, not an input/message.
+  app.post('/api/v1/sessions', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const parsed = z.strictObject({
+      commandKey: z.string().min(8).max(200),
+      title: z.string().trim().min(1).max(200),
+      projectId: z.string().uuid().optional()
+    }).safeParse(request.body);
+    if (!parsed.success)
+      return sendError(request, reply, { status: 400, code: 'invalid_request', message: '会话创建参数无效。' });
+    try {
+      const session = await store.createSession({
+        sessionId: newEntityId(), tenantId: tenantOf(actor), workspaceId,
+        ownerType: 'human', ownerId: actor.id, title: parsed.data.title, now: new Date(),
+        management: { commandKey: `http:${parsed.data.commandKey}`, ...(parsed.data.projectId ? { projectId: parsed.data.projectId } : {}) }
+      });
+      return reply.code(201).send({ sessionId: session.id });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'session_creation_conflict')
+        return sendError(request, reply, { status: 409, code, message: '会话创建请求已变化，请重新打开。' });
+      if (['permission_denied', 'session_not_accessible', 'project_not_found', 'project_not_accessible', 'session_management_identity_denied'].includes(code))
+        return sendError(request, reply, { status: 403, code, message: '无权在该位置创建会话。' });
+      throw error;
+    }
   });
 
   app.get('/api/v1/session-submissions/:token', async (request, reply) => {

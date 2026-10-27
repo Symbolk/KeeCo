@@ -51,6 +51,26 @@ function gate<T>() {
 }
 
 describe('unified connections Cordis plugin', () => {
+  it('records trusted authorization methods without accepting claims from account input', async () => {
+    const { service } = fixture();
+    const legacy = await connect(service, { authorizationMethod: 'oauth' });
+    expect(legacy.authorizationMethod).toBeUndefined();
+    const verified = await service.connect({
+      tenantId: tenant,
+      userId: user,
+      connectorId: 'test-service',
+      visibility: 'personal',
+      authorizationMethod: 'oauth',
+      account: {}
+    });
+    expect(verified.authorizationMethod).toBe('oauth');
+    const listed = await service.list(tenant, user);
+    expect(
+      listed.find((item) => item.connectionId === verified.connectionId)?.authorizationMethod
+    ).toBe('oauth');
+    expect(JSON.stringify(listed)).not.toContain('test-token');
+    service.close();
+  });
   it('registers from a provider fiber, retracts on unload, and preserves accounts for reload', async () => {
     const ctx = new Context();
     const handle = createInMemoryTestConnector();
@@ -385,4 +405,12 @@ describe('unified connections Cordis plugin', () => {
       await app.close();
     }
   });
+});
+
+it('retains unknown authorization provenance on legacy rows after listing', async () => {
+  const { service } = fixture();
+  const legacy = await connect(service);
+  expect(legacy.authorizationMethod).toBeUndefined();
+  expect((await service.list(tenant, user))[0]?.authorizationMethod).toBeUndefined();
+  service.close();
 });

@@ -60,7 +60,7 @@ export function SessionTabStart({
           )}
           {hasSession && (
             <Button type="text" onClick={() => onOpen('fork')}>
-              <Split size={18} aria-hidden />
+              <Split size={18} style={{ transform: 'rotate(90deg)' }} aria-hidden />
               <span>{interfaceCopy('会话分支')}</span>
             </Button>
           )}

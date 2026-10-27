@@ -46,7 +46,18 @@ export function registerWebDeviceAccess(
       return reply.code(404).send();
     return { state: 'revoked' };
   });
+  app.get('/api/v1/account/device-access/invitations/:id', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
+    if (!principal) return reply.code(401).send();
+    const { id } = request.params as { id: string };
+    if (!isEntityId(id)) return reply.code(400).send();
+    const result = await deps.access.invitationState(principal.authentication.accountId, id);
+    if (!result) return reply.code(404).send();
+    return result;
+  });
   app.post('/api/v1/account/device-access', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const origin = `${request.protocol}://${request.host}`;
     if (request.headers.origin !== origin)
       return reply
@@ -60,17 +71,20 @@ export function registerWebDeviceAccess(
         .send({ error: { code: 'web_login_required', message: '请先在 Web 登录。' } });
     const invitation = await deps.devices.createPairingInvitation({
       token,
-      purpose: 'device-connect'
+      purpose: 'device-connect',
+      ttlMs: 5 * 60 * 1000
     });
     const authorizationCode = `keeco-connect:${Buffer.from(JSON.stringify({ version: 1, origin, code: invitation.code })).toString('base64url')}`;
     return {
       authorizationCode,
       invitationId: invitation.invitationId,
       expiresAt: invitation.expiresAt,
-      accountId: principal.authentication.accountId
+      accountId: principal.authentication.accountId,
+      displayName: principal.displayName
     };
   });
   app.post('/api/v1/device-access/preview', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const parsed = z
       .object({ code: z.string().min(1).max(512) })
       .strict()

@@ -62,6 +62,7 @@ export interface RunFacts {
   /** Actual upstream model name, without provider routing metadata. */
   readonly modelName?: string;
   readonly modelEnterpriseProvided?: boolean;
+  readonly modelOrigin?: import('@keeco/contracts').ModelOrigin;
 }
 
 export interface NativeApprovalFacts {
@@ -857,7 +858,8 @@ export class SessionAdvance {
             ...(call.kind === 'model' && run.modelName
               ? {
                   modelName: run.modelName,
-                  enterpriseProvided: run.modelEnterpriseProvided === true
+                  enterpriseProvided: run.modelEnterpriseProvided === true,
+                  ...(run.modelOrigin ? { modelOrigin: run.modelOrigin } : {})
                 }
               : {}),
             status: call.status,
@@ -942,8 +944,11 @@ export class SessionAdvance {
             runId: run.runId,
             callId,
             tool: approval.toolName,
-            ...(run.tools?.find(tool => tool.capability === approval.toolName)?.display
-              ? { toolDisplay: run.tools.find(tool => tool.capability === approval.toolName)!.display }
+            ...(run.tools?.find((tool) => tool.capability === approval.toolName)?.display
+              ? {
+                  toolDisplay: run.tools.find((tool) => tool.capability === approval.toolName)!
+                    .display
+                }
               : {}),
             kind: 'tool',
             status:
@@ -1025,7 +1030,8 @@ export class SessionAdvance {
             ...(call.kind === 'model' && run.modelName
               ? {
                   modelName: run.modelName,
-                  enterpriseProvided: run.modelEnterpriseProvided === true
+                  enterpriseProvided: run.modelEnterpriseProvided === true,
+                  ...(run.modelOrigin ? { modelOrigin: run.modelOrigin } : {})
                 }
               : {}),
             status,

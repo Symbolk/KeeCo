@@ -131,6 +131,7 @@ export default function MarketPage() {
 
 function MarketPageContent() {
   useInterfaceLanguage();
+  const signedIn = useSignedIn();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -213,24 +214,36 @@ function MarketPageContent() {
         actions={
           !localAgentsView && (
             <>
+              {activeTab === 'plugins'
+                ? signedIn && (
+                    <Button
+                      type="text"
+                      onClick={() =>
+                        setSearchParams((previous) => {
+                          const next = new URLSearchParams(previous);
+                          next.set('manage', 'runtime');
+                          return next;
+                        })
+                      }
+                    >
+                      {interfaceCopy('插件管理')}
+                    </Button>
+                  )
+                : null}
               {activeTab === 'plugins' ? (
                 <Button
-                  type="text"
-                  onClick={() =>
-                    setSearchParams((previous) => {
-                      const next = new URLSearchParams(previous);
-                      next.set('manage', 'runtime');
-                      return next;
-                    })
-                  }
+                  type="primary"
+                  icon={<Download size={14} />}
+                  onClick={() => setPluginImportOpen(true)}
                 >
-                  {interfaceCopy('插件管理')}
+                  {interfaceCopy('导入插件')}
                 </Button>
-              ) : null}
-              <CreateActionsDropdown
-                actions={createActions}
-                buttonClassName="market-create-button"
-              />
+              ) : (
+                <CreateActionsDropdown
+                  actions={createActions}
+                  buttonClassName="market-create-button"
+                />
+              )}
             </>
           )
         }
@@ -261,7 +274,9 @@ function MarketPageContent() {
           onClose={() => setPluginImportOpen(false)}
           onImported={(revision) => {
             setPluginImportOpen(false);
-            navigate(marketPluginHref(revision.packageKey, 'agent-plugins', revision.packageId));
+            navigate(marketPluginHref(revision.packageKey, 'agent-plugins', revision.packageId), {
+              state: marketDetailOrigin(location)
+            });
           }}
         />
       )}
@@ -305,7 +320,8 @@ function PluginLibraryPanel() {
           search: params.get('keyword') ?? '',
           source: params.get('source') ?? 'all',
           sort: sort === 'name' || sort === 'recent' ? sort : 'default',
-          layout: params.get('layout') === 'grid' ? 'grid' : 'list'
+          layout: params.get('layout') === 'list' ? 'list' : 'grid',
+          view: params.get('view') === 'installed' ? 'installed' : 'catalog'
         }}
         onBrowseChange={(browse) => {
           const next = new URLSearchParams(params);
@@ -313,7 +329,8 @@ function PluginLibraryPanel() {
             ['keyword', browse.search, ''],
             ['source', browse.source, 'all'],
             ['sort', browse.sort, 'default'],
-            ['layout', browse.layout, 'list']
+            ['layout', browse.layout, 'grid'],
+            ['view', browse.view ?? 'catalog', 'catalog']
           ]) {
             if (value === fallback) next.delete(key);
             else next.set(key, value);

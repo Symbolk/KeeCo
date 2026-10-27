@@ -20,6 +20,8 @@
   body:has(.unified-workspace.sess-root),
   #root:has(.unified-workspace.sess-root) {
     height: 100%;
+    min-height: 0;
+    min-width: 0;
     overflow: hidden;
   }
   .ant-app:has(.unified-workspace.sess-root),
@@ -28,7 +30,7 @@
     min-height: 0;
   }
   .unified-workspace.sess-root {
-    height: 100%;
+    height: var(--mobile-viewport-height, 100%);
   }
 }
 .workspace-rail {

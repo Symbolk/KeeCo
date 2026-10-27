@@ -14,6 +14,7 @@ export function discoveredComposerModel(
   const modelId = `personal/${provider.id}/${discovered.id}`;
   return {
     modelId,
+    modelOrigin: provider.modelOrigin,
     upstreamModelId: discovered.id,
     displayName: discovered.displayName || discovered.id,
     modelTypes: [],

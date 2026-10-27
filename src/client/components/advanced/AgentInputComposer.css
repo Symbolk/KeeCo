@@ -2530,7 +2530,7 @@
   opacity: 1;
 }
 
-/* Mobile uses the same controls and handlers, with a one-line editing row. */
+/* Mobile rests on one line and opens an editing surface on focus. */
 .agent-home-input-context {
   display: contents;
 }
@@ -2608,42 +2608,54 @@
 }
 .agent-home-mobile-options {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  grid-column: 1 / -1;
-  grid-row: 1;
-  padding: 8px 4px;
-  max-height: min(35dvh, 240px);
-  overflow-y: auto;
-  border-bottom: 1px solid var(--agent-composer-line);
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
-.agent-home-mobile-options :is(button, .agent-home-model-config) {
+.agent-home-mobile-options > * {
+  flex-shrink: 0;
+}
+.agent-home-mobile-options button {
+  min-width: 44px;
   min-height: 44px;
 }
-.agent-home-mobile-options .agent-home-permission-label,
 .agent-home-mobile-options .agent-home-model-config-name {
   display: inline;
 }
-.agent-home-mobile-options :is(.agent-home-permission, .agent-home-model-config) {
+.agent-home-mobile-options .agent-home-model-config {
+  order: -2;
   width: auto;
-  min-width: 0;
-  max-width: 100%;
-  gap: 6px;
-  padding-inline: 8px;
+  min-width: 44px;
+  max-width: min(120px, calc(100% - 46px));
+  gap: 4px;
+  padding-inline: 6px;
 }
 .agent-home-mobile-options .agent-home-model-config-icon {
   display: none;
 }
-.agent-home-mobile-options .agent-home-extension-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding-inline: 8px;
+.agent-home-mobile-options .agent-home-permission {
+  order: -1;
 }
-.agent-home-mobile-options .agent-home-extension-trigger > span {
-  font-size: 13px;
+.agent-input-composer[data-mobile-expanded] .agent-home-composer.agent-composer__surface {
+  border-radius: var(--keeco-composer-radius, 20px);
+  grid-template-rows: auto auto auto auto;
+}
+.agent-input-composer[data-mobile-expanded] .agent-composer__text-surface {
+  grid-column: 1 / -1;
+}
+.agent-input-composer[data-mobile-expanded] .agent-home-composer textarea.agent-composer__input {
+  padding-inline: 10px;
+}
+.agent-input-composer[data-mobile-expanded] .agent-home-mobile-options {
+  grid-column: 2;
+  grid-row: 4;
+}
+.agent-input-composer[data-mobile-expanded]
+  .agent-home-composer-actions
+  > .agent-composer__actions {
+  grid-row: 4;
 }
 
 /* Empty conversations keep their introduction in the scrollable content area. */

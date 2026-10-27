@@ -44,10 +44,12 @@ export function modelAuthorityOf(
         if (catalogId === null && resolved.model.id !== null)
           throw new ModelAuthorityError('model_unavailable', 'Personal provider binding changed');
         credentials.resolve(resolved.provider);
+        const enterpriseProvided =
+          resolved.model.id !== null &&
+          (await policy.isEnterpriseResource?.(resolved.model as ModelRecord)) === true;
         return {
-          enterpriseProvided:
-            resolved.model.id !== null &&
-            (await policy.isEnterpriseResource?.(resolved.model as ModelRecord)) === true,
+          enterpriseProvided,
+          modelOrigin: enterpriseProvided ? 'cloud-enterprise' : policy.personalModelOrigin,
           modelCatalogId: resolved.model.id,
           routeId: resolved.route.id,
           providerId: resolved.provider.id,

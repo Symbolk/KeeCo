@@ -9,9 +9,11 @@ import { presentCall } from './callPresentation';
  * turn; this header only names and folds the steps. */
 export default function ProcessDisclosure({
   process,
+  defaultCollapsed = false,
   children
 }: {
   process: ProcessEntry;
+  defaultCollapsed?: boolean;
   children: ReactNode;
 }) {
   useTranslation();
@@ -28,8 +30,12 @@ export default function ProcessDisclosure({
       ['failed', 'unknown'].includes(call.status)
     );
   }).length;
+  const choicePhase = `${phase}:${defaultCollapsed ? exceptionalCalls : 0}`;
   const open =
-    process.attention || (choice?.phase === phase ? choice.open : !process.settled || failed);
+    process.attention ||
+    (choice?.phase === choicePhase
+      ? choice.open
+      : failed || (defaultCollapsed ? exceptionalCalls > 0 : !process.settled));
   const label = process.attention
     ? interfaceCopy('等待你的确认')
     : failed
@@ -51,7 +57,7 @@ export default function ProcessDisclosure({
         aria-expanded={open}
         aria-disabled={process.attention || undefined}
         onClick={() => {
-          if (!process.attention) setChoice({ phase, open: !open });
+          if (!process.attention) setChoice({ phase: choicePhase, open: !open });
         }}
       >
         <span className="sess-process-label">{label}</span>

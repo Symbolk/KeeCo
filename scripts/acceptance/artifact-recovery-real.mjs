@@ -13,9 +13,11 @@ import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const connected = process.argv.includes('--connected-test');
+const connectedHost = process.argv.includes('--connected-host');
 const toolsOnly = process.argv.includes('--tools-only');
 assert.ok(
   toolsOnly ||
+    connectedHost ||
     connected ||
     (process.env.ANTHROPIC_AUTH_TOKEN &&
       process.env.ANTHROPIC_BASE_URL &&
@@ -24,7 +26,8 @@ assert.ok(
 );
 const root = await mkdtemp(join(tmpdir(), 'keeco-artifact-loop-'));
 const evidence = resolve(
-  toolsOnly ? '.local/artifact-recovery-engineering' : '.local/artifact-recovery-real'
+  process.env.ARTIFACT_EVIDENCE ??
+    (toolsOnly ? '.local/artifact-recovery-engineering' : '.local/artifact-recovery-real')
 );
 await mkdir(evidence, { recursive: true });
 const socket = createServer();
@@ -49,6 +52,7 @@ const config = configSchema.parse({
   },
   personal: { dataRoot: join(root, 'owner') },
   artifacts: { directory: join(root, 'attachments') },
+  ...(connectedHost ? { dev: { ui: { upstream: 'http://127.0.0.1:5173' } } } : {}),
   logging: { level: 'warn' }
 });
 const report = {
@@ -59,12 +63,13 @@ const report = {
       ? 'testplatform (pending selection)'
       : process.env.ANTHROPIC_MODEL,
   checks: [],
-  directProviderCalls: connected || toolsOnly ? null : 0,
+  directProviderCalls: connected || connectedHost || toolsOnly ? null : 0,
   delegatedRuns: [],
   pageErrors: [],
   cleaned: false
 };
 let host, browser, page, cookie, sessionId, modelId, plugins;
+let connectedProvider;
 const persist = () =>
   writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
 const check = async (name) => {
@@ -75,7 +80,7 @@ const check = async (name) => {
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
   const url = String(args[0] instanceof globalThis.Request ? args[0].url : args[0]);
-  if (!connected && url.startsWith(process.env.ANTHROPIC_BASE_URL)) {
+  if (!connected && !connectedHost && process.env.ANTHROPIC_BASE_URL && url.startsWith(process.env.ANTHROPIC_BASE_URL)) {
     assert.ok(++report.directProviderCalls <= 32, 'Real model call budget exhausted');
     await persist();
   }
@@ -146,6 +151,8 @@ async function task(text) {
   assert.notEqual(accepted.status, 'rejected');
   sessionId = accepted.sessionId;
   report.sessionId = sessionId;
+  report.url = `${origin}/session/${sessionId}`;
+  console.log(JSON.stringify({ sessionUrl: report.url, evidence }));
   await persist();
   const runId = await until(async () => {
     const inputs = await host.runtime.context.personalLocalSessions.admission.listInputs(
@@ -157,8 +164,13 @@ async function task(text) {
     const id = (await req(`/api/v1/sessions/${sessionId}`)).session.mainRunId;
     return id && id !== previous ? id : null;
   });
+  let lastSnapshot = 0;
   await until(async () => {
     const run = await host.runs.store.getRun(runId);
+    if (Date.now() - lastSnapshot > 5000) {
+      lastSnapshot = Date.now();
+      await persist();
+    }
     if (['failed', 'canceled'].includes(run?.status))
       throw Error(`Real task failed: ${JSON.stringify(run.failure)}`);
     return run?.status === 'succeeded';
@@ -240,6 +252,68 @@ try {
     assert.ok(selected, 'Requested SophNet model must be available');
     modelId = selected.modelId;
     report.realModel = selected.displayName;
+  } else if (connectedHost) {
+    const { openConnectedCodingModel } = await import('./connected-coding-model.ts');
+    connectedProvider = await openConnectedCodingModel(
+      '/Users/zhpeng/.keeco-dev',
+      process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max',
+      { maxOutputTokens: 8192 }
+    );
+    report.realModel = connectedProvider.model;
+    report.calls = connectedProvider.calls;
+    const catalog = host.runtime.context.personalLocalModelCatalog.catalog;
+    const providerId = newEntityId(),
+      catalogId = newEntityId();
+    modelId = connectedProvider.model.modelId;
+    await catalog.createProvider({
+      id: providerId,
+      tenantId: me.tenantId,
+      providerKey: 'openai',
+      name: '已授权真实模型',
+      baseUrl: connectedProvider.baseUrl,
+      credentialRef: new ProviderCredentialResolver(await host.secrets.box()).seal(
+        connectedProvider.apiKey
+      ),
+      rpmLimit: 60,
+      tpmLimit: null,
+      spendLimitMicros: null,
+      status: 'active',
+      ownerUserId: null
+    });
+    await catalog.createModel({
+      id: catalogId,
+      tenantId: me.tenantId,
+      providerId,
+      ownerUserId: null,
+      modelId,
+      legacyModelIds: [],
+      upstreamModelId: modelId,
+      upstreamModelName: null,
+      baseModelName: null,
+      name: { zh: connectedProvider.model.name },
+      modelVendor: null,
+      modelTypes: ['chat'],
+      modelFeatures: ['tool-calling'],
+      protocolCapabilities: null,
+      webSearchEnabled: false,
+      contextLength: connectedProvider.model.contextLength,
+      maxOutputTokens: 8192,
+      modelSource: null,
+      pricing: null,
+      status: 'enabled'
+    });
+    await catalog.createManualRoute({
+      tenantId: me.tenantId,
+      modelCatalogId: catalogId,
+      providerId,
+      upstreamModelId: modelId,
+      priority: 100,
+      weight: 100,
+      complianceTags: [],
+      protocolCapabilities: null,
+      protocol: 'openai.chat',
+      status: 'enabled'
+    });
   } else if (!toolsOnly) {
     const catalog = host.runtime.context.personalLocalModelCatalog.catalog;
     const providerId = newEntityId();
@@ -357,7 +431,11 @@ try {
   await page.goto(origin + '/files', { waitUntil: 'networkidle' });
   const welcome = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await welcome.isVisible()) await welcome.click();
-  await page.getByText('产物闭环验收', { exact: false }).first().dblclick();
+  await page
+    .getByText('产物闭环验收.docx', { exact: true })
+    .filter({ visible: true })
+    .first()
+    .dblclick();
   const paragraph = page
     .getByRole('textbox', { name: /编辑第/ })
     .filter({ hasText: '活动安排在周六下午三点。' });
@@ -373,6 +451,7 @@ try {
   assert.match(manual.xml, /活动安排在周日下午四点。/);
   assert.match(manual.xml, /请带一本喜欢的书。/);
   report.manual = manual;
+  await page.screenshot({ path: join(evidence, '02-manual-saved.png') });
   await check('real_preview_manual_edit_save_and_native_download');
   if (toolsOnly) {
     const view = await office('inspect', { documentId });
@@ -584,9 +663,11 @@ try {
     }
   }
   await host?.close();
+  await connectedProvider?.close();
   globalThis.fetch = nativeFetch;
   await rm(root, { recursive: true, force: true });
   report.cleaned = true;
+  report.passed = !report.failure && !report.cleanupFailure && report.pageErrors.length === 0;
   await persist();
   console.log(
     JSON.stringify({

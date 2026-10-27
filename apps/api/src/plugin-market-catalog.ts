@@ -243,6 +243,11 @@ export function registerPluginMarketCatalog(
         const query = allowedQuery(request, ['tenantId', 'cursor', 'pageSize']);
         const pageSize = parsePageSize(query['pageSize'], 100);
         const nativeDocuments = await options.cordis(actor);
+        const nativePackageIds = new Set(
+          nativeDocuments.flatMap((document) =>
+            document.managedPackageId ? [document.managedPackageId] : []
+          )
+        );
         const revisions = await readableStandardRevisions(
           options.standard,
           actor,
@@ -268,6 +273,7 @@ export function registerPluginMarketCatalog(
               display: cordisDisplayDocument(document)
             })),
           ...[...heads.values()]
+            .filter((revision) => !nativePackageIds.has(revision.packageId))
             .sort((a, b) => a.packageKey.localeCompare(b.packageKey))
             .map((revision) => ({
               identity: ['agent-plugins', revision.packageKey, revision.packageId],

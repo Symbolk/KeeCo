@@ -1,4 +1,53 @@
 /* 交互控制面（WP06）：画面元数据、步骤条、目标选择与控制按钮。 */
+.ix-operation-history {
+  flex: 0 0 auto;
+  min-height: 0;
+  border-top: 1px solid var(--sess-border, #e9e9ed);
+  font-size: 12px;
+}
+.ix-operation-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+}
+.ix-operation-history-content {
+  max-height: 180px;
+  overflow: auto;
+  padding: 0 12px 8px;
+}
+.ix-operation-history-content ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.ix-operation-history-content li {
+  padding: 8px 0;
+}
+.ix-operation-history-content li > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ix-operation-history-content li > span,
+.ix-operation-history-content time {
+  color: var(--sess-text-muted, #707078);
+}
+.ix-operation-history-content time {
+  white-space: nowrap;
+}
+.ix-operation-history-content p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.ix-operation-history-content li[data-status='verified'] > span {
+  color: var(--color-success, #227d50);
+}
+@media (max-width: 640px) {
+  .ix-operation-history-content {
+    max-height: 130px;
+  }
+}
 .sess-interaction-view {
   margin: 12px 0;
   padding: 12px 16px;

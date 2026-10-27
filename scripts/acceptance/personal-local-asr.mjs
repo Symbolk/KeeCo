@@ -587,7 +587,7 @@ try {
     }
     if (!real) {
       await page.waitForURL(/\/session\/[^/?]+\?meeting=1/);
-      await page.getByRole('button', { name: '开始会议录音', exact: true }).waitFor();
+      await page.getByRole('button', { name: '开始录音并整理', exact: true }).waitFor();
       const settingsSessionUrl = page.url();
       await page.getByRole('button', { name: '会议设置', exact: true }).click();
       await page.getByRole('button', { name: '会议语音设置', exact: true }).click();
@@ -673,7 +673,7 @@ try {
       const launches = await host.evaluate(() => globalThis.__agendaAcceptance.launches);
       assert.equal(launches.length, 2);
       await check('native_launch_retry_starts_the_same_shared_recorder');
-    } else await page.getByRole('button', { name: '开始会议录音', exact: true }).click();
+    } else await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
     if (delayedMicrophone) {
       await page.getByText('正在启动录音…', { exact: true }).waitFor();
       assert.equal(await page.getByRole('timer').innerText(), '00:00');
@@ -706,11 +706,11 @@ try {
       'Meeting must not resize the shared navigation'
     );
     assert.equal(
-      await page.getByRole('button', { name: '打开浏览器交互', exact: true }).isVisible(),
-      true
+      await page.getByRole('button', { name: '打开浏览器交互', exact: true }).count(),
+      0
     );
     assert.equal(await page.locator('.agent-home-composer-meeting').count(), 0);
-    await check('meeting_keeps_shared_navigation_composer_and_browser_entry');
+    await check('meeting_keeps_shared_navigation_and_composer_without_retired_overview');
     assert.equal((await input.inputValue()).trim(), '原有草稿：');
     if (intelligence) {
       await until(async () => {

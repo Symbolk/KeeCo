@@ -3,7 +3,6 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { type ConversationSpec } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@keeco/components/basic';
-import { Link } from 'react-router-dom';
 import { SessionRecommendations } from './SessionRecommendations';
 
 export default function SessionStart({
@@ -23,6 +22,7 @@ export default function SessionStart({
 }) {
   useInterfaceLanguage();
   const { i18n } = useTranslation();
+  const greeting = localizedAssetField(conversation, 'greeting', i18n.language)?.trim();
   const questions =
     conversation?.suggestedQuestions
       ?.map((text, index) =>
@@ -35,17 +35,11 @@ export default function SessionStart({
       .filter(Boolean) ?? [];
   return (
     <section className="sess-start" aria-label={interfaceCopy('开始新会话')}>
-      <header className="sess-start-greeting">
-        <h2>
-          {localizedAssetField(conversation, 'greeting', i18n.language) ||
-            (i18n.language.startsWith('en')
-              ? 'How can I help today?'
-              : interfaceCopy('今天有什么可以帮你？'))}
-        </h2>
-        <Link className="sess-text-button" to="/session/companion">
-          {interfaceCopy('扣嗒')}
-        </Link>
-      </header>
+      {greeting ? (
+        <header className="sess-start-greeting">
+          <h2>{greeting}</h2>
+        </header>
+      ) : null}
       {onSelect && questions.length ? (
         <div>
           {questions.map((text, index) => (

@@ -1,8 +1,4 @@
-import type {
-  CreatorPin,
-  CreatorJob,
-  CreatorTestEvidence
-} from '@keeco/creator-runtime';
+import type { CreatorPin, CreatorJob, CreatorTestEvidence } from '@keeco/creator-runtime';
 
 /**
  * Pure creator receipt/pin projections (phase 5d extraction, 2026-10-23).
@@ -95,7 +91,7 @@ export function creatorModelJob(job: CreatorJob, full = false) {
 
 /** Apply the same host/model boundary when replaying older saved tool receipts. */
 export function creatorModelReceipt(tool: string, receipt: unknown, full = false): unknown {
-  if (!/^(agent|skill)_(creator|optimizer)_/.test(tool)) return receipt;
+  if (!/^(?:(agent|skill)_(creator|optimizer)|business_system)_/.test(tool)) return receipt;
   const record = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
   const project = (value: unknown): unknown => {
@@ -108,7 +104,7 @@ export function creatorModelReceipt(tool: string, receipt: unknown, full = false
       return value;
     const job = creatorModelJob(value as unknown as CreatorJob, full);
     if (
-      !/^(agent|skill)_creator_(create|revise|test|prepare_publication|record_requirements)$/.test(
+      !/^(?:(agent|skill)_creator|business_system)_(create|revise|test|prepare_publication|record_requirements)$/.test(
         tool
       )
     )

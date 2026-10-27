@@ -62,7 +62,8 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
               actor.tenantId,
               actor.userId,
               previous.connectionId,
-              parsed.data
+              parsed.data,
+              'app-password'
             );
             id = previous.connectionId;
           } else {
@@ -72,6 +73,7 @@ export function createCaldavAuth(options: CaldavAuthOptions, provider: CaldavPro
               connectorId,
               visibility: 'personal',
               reservedConnectionId: id,
+              authorizationMethod: 'app-password',
               account: parsed.data
             });
           }

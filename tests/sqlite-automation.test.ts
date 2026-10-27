@@ -115,6 +115,7 @@ it('reuses a persisted prepared handoff after a lost admission response and canc
     expect(started).toBe(1);
     expect((await store.listRuns(actor, task.id))[0]?.status).toBe('succeeded');
     await store.delete(actor, task.id);
+    expect((await store.listRuns(actor, task.id))[0]?.taskName).toBe(task.name);
     await expect(store.get(actor, task.id)).rejects.toMatchObject({ status: 404 });
   } finally {
     await dispatcher.close();

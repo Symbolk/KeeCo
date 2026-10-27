@@ -1,3 +1,4 @@
+import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
@@ -44,7 +45,6 @@ import {
   Presentation,
   ShieldAlert,
   ShieldCheck,
-  Settings2,
   Sparkles,
   Square,
   TerminalSquare,
@@ -226,6 +226,7 @@ const defaultFeatures: AgentInputComposerFeatures = {
 };
 
 export interface AgentInputComposerModelSource {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   enterpriseProvided?: boolean;
   personalDirect?: boolean;
   unavailableReason?: string;
@@ -244,6 +245,7 @@ export interface AgentInputComposerModelSource {
 }
 
 interface AgentInputComposerModelOption {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   enterpriseProvided?: boolean;
   personalDirect?: boolean;
   unavailableReason?: string;
@@ -257,6 +259,7 @@ interface AgentInputComposerModelOption {
 }
 
 export interface AgentInputComposerProviderSource {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   id: string;
   name: string;
   providerKey?: string;
@@ -503,6 +506,7 @@ export interface AgentInputComposerProps {
   onModelsConfigure?: () => void;
   modelId?: string;
   defaultModelLabel?: string;
+  defaultModelOrigin?: import('@keeco/contracts').ModelOrigin;
   defaultModelId?: string;
   /** Display a model owned by an enclosing editor without offering per-turn overrides. */
   modelReadOnly?: boolean;
@@ -555,6 +559,7 @@ export function AgentInputComposer({
   messageReferences = [],
   modelId = 'auto',
   defaultModelLabel = interfaceCopy('跟随默认模型'),
+  defaultModelOrigin,
   defaultModelId,
   modelReadOnly = false,
   models = [],
@@ -613,9 +618,9 @@ export function AgentInputComposer({
   void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
   const mobile = useCompactViewport();
-  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
+  const [mobileEditing, setMobileEditing] = useState(false);
   useEffect(() => {
-    setMobileOptionsOpen(false);
+    setMobileEditing(false);
   }, [mobile]);
   const visibleRuntimeMode =
     runtimeModes?.selected?.id !== runtimeModes?.catalog?.defaultId
@@ -673,7 +678,7 @@ export function AgentInputComposer({
             : undefined;
         icon = ShieldCheck;
         execute = () => {
-          if (mobile) setMobileOptionsOpen(true);
+          if (mobile) setMobileEditing(true);
           setPermissionOpen(true);
         };
       }
@@ -710,7 +715,7 @@ export function AgentInputComposer({
       setModelMenuOpen(false);
       setPluginMenuOpen(false);
       setPermissionOpen(false);
-      setMobileOptionsOpen(false);
+      setMobileEditing(false);
     }
   }, [foreground]);
   const [modelMenuView, setModelMenuView] = useState<ModelMenuView>('root');
@@ -958,6 +963,7 @@ export function AgentInputComposer({
           unavailableReason: model.unavailableReason,
           personalDirect: model.personalDirect,
           enterpriseProvided: model.enterpriseProvided,
+          modelOrigin: model.modelOrigin,
           logoCandidates,
           searchText: [label, model.modelId, model.upstreamModelId, providerName]
             .filter(Boolean)
@@ -1710,8 +1716,7 @@ export function AgentInputComposer({
             execution.stop &&
             execution.stop.visible !== false)))
     );
-  function closeMobileOptions() {
-    setMobileOptionsOpen(false);
+  function closeMobileMenus() {
     setPermissionOpen(false);
     setModelMenuOpen(false);
     setPluginMenuOpen(false);
@@ -2081,11 +2086,20 @@ export function AgentInputComposer({
                                         })}
                                 </small>
                               </span>
-                              <EnterpriseResourceMark
-                                enterprise={provider.models.some(
-                                  (model) => model.enterpriseProvided === true
-                                )}
-                              />
+                              {[
+                                ...new Set([
+                                  provider.modelOrigin,
+                                  ...provider.models.map(
+                                    (model) =>
+                                      model.modelOrigin ??
+                                      (model.enterpriseProvided ? 'cloud-enterprise' : undefined)
+                                  )
+                                ])
+                              ]
+                                .filter(Boolean)
+                                .map((origin) => (
+                                  <ModelOriginMark key={origin} origin={origin} />
+                                ))}
                               <ChevronRight size={16} aria-hidden />
                             </button>
                           ))}
@@ -2195,8 +2209,9 @@ export function AgentInputComposer({
                                           : option.providerName)}
                                     </small>
                                   </span>
-                                  <EnterpriseResourceMark
-                                    enterprise={option.enterpriseProvided === true}
+                                  <ModelOriginMark
+                                    origin={option.modelOrigin}
+                                    enterpriseProvided={option.enterpriseProvided}
                                   />
                                   {modelId === option.value ? (
                                     <Check size={16} aria-hidden />
@@ -2320,10 +2335,13 @@ export function AgentInputComposer({
             <span className="agent-home-model-config-icon" aria-hidden>
               <Sparkles size={16} />
             </span>
-            <EnterpriseResourceMark
-              enterprise={
-                modelOptions.find((option) => option.value === effectiveModelId)
-                  ?.enterpriseProvided === true
+            <ModelOriginMark
+              origin={
+                modelOptions.find((option) => option.value === effectiveModelId)?.modelOrigin ??
+                (modelId === 'auto' ? defaultModelOrigin : undefined)
+              }
+              enterpriseProvided={
+                modelOptions.find((option) => option.value === effectiveModelId)?.enterpriseProvided
               }
             />
             <span className="agent-home-model-config-name">{selectedModel}</span>
@@ -2597,9 +2615,55 @@ export function AgentInputComposer({
       </>
     ) : null;
 
+  const mobileExpanded =
+    mobile &&
+    Boolean(
+      mobileEditing ||
+      hasComposerContent ||
+      plusMenuOpen ||
+      permissionOpen ||
+      modelMenuOpen ||
+      pluginMenuOpen ||
+      fullAccessConfirmOpen
+    );
+
   return (
     <div
       data-mobile={mobile || undefined}
+      data-mobile-expanded={mobileExpanded || undefined}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setMobileEditing(false);
+      }}
+      onKeyDown={(event) => {
+        if (
+          mobile &&
+          event.key === 'Escape' &&
+          (permissionOpen ||
+            modelMenuOpen ||
+            pluginMenuOpen ||
+            (event.target instanceof Element && event.target.closest('.agent-home-mobile-options')))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeMobileMenus();
+          composerInputRef.current?.focus();
+        }
+      }}
+      onMouseDownCapture={(event) => {
+        // Toolbar taps keep the phone keyboard and caret in place. Search
+        // fields in portalled menus retain their normal focus behavior.
+        // Cancel the focus-changing mouse event, not touch pointerdown:
+        // WebKit needs the latter to synthesize the button's click.
+        if (
+          mobileExpanded &&
+          document.activeElement === composerInputRef.current &&
+          event.target instanceof Element &&
+          event.target.closest(
+            '.agent-home-mobile-options button, .agent-home-composer-actions button'
+          )
+        )
+          event.preventDefault();
+      }}
       className={`agent-input-composer${className ? ` ${className}` : ''}${
         fileDropActive ? ' is-dropping-files' : ''
       }`}
@@ -2803,25 +2867,9 @@ export function AgentInputComposer({
                 </button>
               </section>
             ) : null}
-            {mobile && mobileOptionsOpen ? (
-              <div
-                className="agent-home-mobile-options"
-                role="group"
-                aria-label={interfaceCopy('输入选项')}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    closeMobileOptions();
-                    composerInputRef.current?.focus();
-                  }
-                }}
-              >
-                {composerStartControls}
-                {composerSettingsControls}
-                {mobileExecutionControls}
-              </div>
-            ) : null}
             <AgentComposerInput
               ref={composerInputRef}
+              onFocus={() => setMobileEditing(true)}
               inputAriaLabel={inputAriaLabel}
               disabled={inputDisabled}
               maxRows={mobile ? 3 : 8}
@@ -3162,17 +3210,6 @@ export function AgentInputComposer({
                     )
                   ) : (
                     <div className="agent-home-palette-groups">
-                      {mobile && hasMobileOptions && composerPaletteKind === 'plus' ? (
-                        <ComposerPaletteOption
-                          icon={Settings2}
-                          name={interfaceCopy('输入选项')}
-                          description={interfaceCopy('模型与会话选项')}
-                          onSelect={() => {
-                            dismissComposerTrigger();
-                            setMobileOptionsOpen(true);
-                          }}
-                        />
-                      ) : null}
                       {extensionActions
                         .filter((action) =>
                           matchesComposerQuery(
@@ -3365,26 +3402,22 @@ export function AgentInputComposer({
                 ) : null}
               </div>
             ) : null}
+            {mobileExpanded && hasMobileOptions ? (
+              <div
+                className="agent-home-mobile-options"
+                role="group"
+                aria-label={interfaceCopy('输入选项')}
+              >
+                {composerSettingsControls}
+                {composerStartControls}
+                {mobileExecutionControls}
+              </div>
+            ) : null}
             <AgentComposerToolbar
               className="agent-home-composer-actions"
               start={
                 mobile ? (
-                  <>
-                    {plusControl}
-                    {hasMobileOptions && !enabled.extensions ? (
-                      <button
-                        type="button"
-                        className="agent-home-circle-action"
-                        aria-label={interfaceCopy('输入选项')}
-                        aria-expanded={mobileOptionsOpen}
-                        onClick={() =>
-                          mobileOptionsOpen ? closeMobileOptions() : setMobileOptionsOpen(true)
-                        }
-                      >
-                        <Settings2 size={20} aria-hidden />
-                      </button>
-                    ) : null}
-                  </>
+                  plusControl
                 ) : (
                   <>
                     {composerStartControls}

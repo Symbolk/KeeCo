@@ -97,6 +97,38 @@ async function setup() {
   };
 }
 
+it('keeps business step history beyond the ordinary resync tail and scopes it to its owner', async () => {
+  const { store, resource, makePort } = await setup();
+  await store.appendResourceEvent(
+    resource.id,
+    { type: 'business.step', payload: { status: 'running' } },
+    new Date()
+  );
+  for (let i = 0; i < 110; i++)
+    await store.appendResourceEvent(
+      resource.id,
+      { type: 'operation.settled', payload: {} },
+      new Date()
+    );
+  await store.appendResourceEvent(
+    resource.id,
+    { type: 'business.step', payload: { status: 'verified' } },
+    new Date()
+  );
+  const port = makePort(ACCOUNT_A);
+  const first = await port.events({ resourceId: resource.id, kind: 'business', limit: 1 });
+  expect(first.events[0]?.payload.status).toBe('running');
+  const next = await port.events({
+    resourceId: resource.id,
+    kind: 'business',
+    cursor: first.nextCursor!
+  });
+  expect(next.events[0]?.payload.status).toBe('verified');
+  await expect(
+    makePort(newEntityId()).events({ resourceId: resource.id, kind: 'business' })
+  ).rejects.toMatchObject({ code: 'resource_not_found' });
+});
+
 describe('WP06 ClientPortService (§3.2)', () => {
   it('projects state facts with resync fields and controller identity', async () => {
     const { store, leases, resource, makePort } = await setup();

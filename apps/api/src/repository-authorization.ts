@@ -251,12 +251,14 @@ export function registerRepositoryAuthorization(
                 actor.tenantId,
                 actor.userId,
                 previous.connectionId,
-                { accessToken: previous.token }
+                { accessToken: previous.token },
+                'oauth'
               )
             : await connections.connect({
                 ...actor,
                 connectorId: provider,
                 expectedAccountId: previous.accountId,
+                authorizationMethod: 'oauth',
                 visibility: 'personal',
                 account: {
                   accessToken: previous.token,

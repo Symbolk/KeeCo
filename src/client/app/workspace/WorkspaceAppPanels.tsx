@@ -281,6 +281,7 @@ export function MarketPanel({
     ];
     return (
       <ResourceExplorer
+        presentation="catalog"
         title={interfaceCopy('应用商店')}
         className="market-explorer"
         showNavigation={!navigationProvided}

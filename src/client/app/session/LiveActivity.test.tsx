@@ -23,17 +23,29 @@ const call = (payload: unknown): SessionItemView => ({
 describe('live status', () => {
   it('keeps enterprise marks attached to the actual model instead of an earlier model', () => {
     const items = [
-      call({ runId: 'r', kind: 'model', modelName: '企业模型', enterpriseProvided: true })
+      call({
+        runId: 'r',
+        kind: 'model',
+        modelName: '企业模型',
+        enterpriseProvided: true,
+        modelOrigin: 'cloud-enterprise'
+      })
     ];
     expect(turnRuntimeInfo(items, ['r'])).toMatchObject({
       modelName: '企业模型',
-      enterpriseProvided: true
+      enterpriseProvided: true,
+      modelOrigin: 'cloud-enterprise'
     });
     items.push(call({ runId: 'r', kind: 'model', modelName: '个人模型' }));
     expect(turnRuntimeInfo(items, ['r'])).toMatchObject({
       modelName: '个人模型',
       enterpriseProvided: false
     });
+    expect(turnRuntimeInfo(items, ['r']).modelOrigin).toBeUndefined();
+    items.push(
+      call({ runId: 'r', kind: 'model', modelName: '云端个人模型', modelOrigin: 'cloud-personal' })
+    );
+    expect(turnRuntimeInfo(items, ['r']).modelOrigin).toBe('cloud-personal');
     expect(turnRuntimeInfo(items, ['other']).enterpriseProvided).toBe(false);
   });
   it('formats elapsed time compactly', () => {

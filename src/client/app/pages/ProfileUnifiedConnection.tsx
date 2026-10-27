@@ -4,12 +4,13 @@ import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { Cloud, Copy, Link2 } from 'lucide-react';
+import { Building2, Cloud, Copy, Link2 } from 'lucide-react';
 import './ProfileConnectionsSection.css';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { DeviceSessionGrants } from './DeviceSessionGrants';
+import { AccountConnectionCode } from './AccountConnectionCode';
 
 export {
   useAccountConnection,
@@ -21,12 +22,19 @@ import {
   type AccountConnectionView
 } from '../../shared/hooks/useAccountConnection';
 
-export function ProfileUnifiedConnection({ compact = false }: { compact?: boolean }) {
+export function ProfileUnifiedConnection({
+  compact = false,
+  summary = false
+}: {
+  compact?: boolean;
+  summary?: boolean;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const query = useAccountConnection();
   const native = hasMobileNativeCarrier();
   const client = useQueryClient();
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -83,8 +91,11 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
   const current = query.data.connections.filter((connection) => connection.state !== 'revoked');
   const history = query.data.connections.filter((connection) => connection.state === 'revoked');
   const renderConnection = (connection: AccountConnectionView['connections'][number]) => (
-    <article className="account-connection-card" key={connection.id}>
-      {!compact && (
+    <article
+      className={summary ? 'account-connection-row' : 'account-connection-card'}
+      key={connection.id}
+    >
+      {!compact && !summary && (
         <div className="account-connection-card-heading">
           <span className="connection-source-icon">
             <Cloud size={20} aria-hidden />
@@ -117,10 +128,65 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
           </span>
         </div>
       )}
-      {!cloud && <ConnectedEnterpriseCards connection={connection} />}
-      {(!compact || native) && (
+      {summary && !cloud && (
+        <div className="profile-enterprise-summary">
+          <Building2 size={22} aria-hidden />
+          <div>
+            {(connection.enterprises?.length
+              ? connection.enterprises
+              : [{ id: connection.id, name: connection.baseUrl }]
+            ).map((enterprise) => (
+              <strong key={enterprise.id}>{enterprise.name}</strong>
+            ))}
+            <span
+              className="profile-enterprise-state"
+              data-connected={
+                (connection.state === 'connected' && connection.availability === 'available') ||
+                undefined
+              }
+            >
+              {interfaceCopy(
+                connection.state === 'revoked'
+                  ? '已断开'
+                  : connection.state === 'revocation_pending'
+                    ? '断开待确认'
+                    : connection.state !== 'connected'
+                      ? '连接未完成'
+                      : connection.availability !== 'available'
+                        ? '暂不可用'
+                        : connection.enterprises?.length
+                          ? '已连接'
+                          : '账号已连接，尚未加入企业'
+              )}
+            </span>
+          </div>
+          <Button
+            type="text"
+            aria-expanded={expanded === connection.id}
+            onClick={() => setExpanded(expanded === connection.id ? null : connection.id)}
+          >
+            {interfaceCopy(expanded === connection.id ? '收起' : '管理')}
+          </Button>
+        </div>
+      )}
+      {!cloud && (!summary || expanded === connection.id) && (
+        <ConnectedEnterpriseCards connection={connection} />
+      )}
+      {(summary ? expanded === connection.id : !compact || native) && (
         <div className="account-connection-footer">
-          {cloud && connection.state === 'connected' && <Button type="text" onClick={() => setSessionDevice({ id: connection.deviceId!, name: connection.name || interfaceCopy('KeeCo 本地设备') })}>{interfaceCopy('会话授权')}</Button>}
+          {cloud && connection.state === 'connected' && (
+            <Button
+              type="text"
+              onClick={() =>
+                setSessionDevice({
+                  id: connection.deviceId!,
+                  name: connection.name || interfaceCopy('KeeCo 本地设备')
+                })
+              }
+            >
+              {interfaceCopy('会话授权')}
+            </Button>
+          )}
           {(connection.state !== 'connected' || connection.availability !== 'available') && (
             <p role="status">
               {connection.state === 'revoked'
@@ -144,12 +210,12 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
             >
               {connection.state === 'revocation_pending'
                 ? interfaceCopy('重试云端撤销')
-                : interfaceCopy('撤销此设备连接')}
+                : interfaceCopy(summary ? '断开此设备连接' : '撤销此设备连接')}
             </Button>
           )}
         </div>
       )}
-      {(!compact || native) && (
+      {!summary && (!compact || native) && (
         <details className="account-connection-details">
           <summary>{cloud ? interfaceCopy('设备详情') : interfaceCopy('连接详情')}</summary>
           <div className="account-connection-facts">
@@ -182,40 +248,44 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
   );
   return (
     <section className="account-connection" aria-label={interfaceCopy('统一账号连接')}>
-      <header className="account-connection-heading">
-        {!compact && (
-          <h3>
-            {cloud
-              ? interfaceCopy('授权本地设备')
-              : compact
-                ? interfaceCopy('企业连接')
-                : interfaceCopy('连接的账号')}
-          </h3>
-        )}
-        {compact && !native && current.length > 0 && (
-          <Link className="profile-link" to="/profile/connections">
-            {interfaceCopy('管理连接')}
-          </Link>
-        )}
-        {(cloud || current.length === 0) &&
-          (cloud ? (
-            <Button type="text" href="/device/authorize" icon={<Link2 size={16} />}>
-              {interfaceCopy('授权一台本地设备')}
-            </Button>
-          ) : (
-            <Button
-              type="text"
-              icon={<Link2 size={16} />}
-              onClick={() => {
-                setOpen(true);
-                setError('');
-                setNotice('');
-              }}
-            >
-              {history.length ? interfaceCopy('重新连接账号') : interfaceCopy('连接统一账号')}
-            </Button>
-          ))}
-      </header>
+      {!summary && (
+        <header className="account-connection-heading">
+          {!compact && (
+            <h2>
+              {cloud
+                ? interfaceCopy('授权本地设备')
+                : compact
+                  ? interfaceCopy('企业连接')
+                  : interfaceCopy('连接的账号')}
+            </h2>
+          )}
+          {compact && !native && current.length > 0 && (
+            <Link className="profile-link" to="/profile/devices">
+              {interfaceCopy('管理连接')}
+            </Link>
+          )}
+          {(cloud || current.length === 0) &&
+            (cloud ? (
+              <Button type="text" href="/device/authorize" icon={<Link2 size={16} />}>
+                {interfaceCopy('授权一台本地设备')}
+              </Button>
+            ) : (
+              <Button
+                type="text"
+                icon={<Link2 size={16} />}
+                onClick={() => {
+                  setOpen(true);
+                  setError('');
+                  setNotice('');
+                }}
+              >
+                {history.length ? interfaceCopy('重新连接账号') : interfaceCopy('连接统一账号')}
+              </Button>
+            ))}
+        </header>
+      )}
+      {summary && current.length === 0 && <p>{interfaceCopy('尚未连接企业')}</p>}
+      {cloud && <AccountConnectionCode />}
       {error && <Alert type="error" title={error} />}
       {notice && <Alert type="success" title={notice} />}
       {current.map(renderConnection)}
@@ -269,7 +339,9 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
           void refresh();
         }}
       />
-      {cloud && <DeviceSessionGrants device={sessionDevice} onClose={() => setSessionDevice(null)} />}
+      {cloud && (
+        <DeviceSessionGrants device={sessionDevice} onClose={() => setSessionDevice(null)} />
+      )}
     </section>
   );
 }

@@ -52,11 +52,17 @@ const activeChallengeRefetchGate = (query: {
 export function LocalDeviceAuthorization({
   open,
   initialOrigin,
+  enterpriseCode,
+  guided = false,
+  autoStart = false,
   onClose,
   onConnected
 }: {
   open: boolean;
   initialOrigin: string;
+  enterpriseCode?: string;
+  guided?: boolean;
+  autoStart?: boolean;
   onClose(): void;
   onConnected(): void;
 }) {
@@ -67,6 +73,8 @@ export function LocalDeviceAuthorization({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const started = useRef(false);
+  const working = useRef(false);
   const request = <T,>(action: string, body?: unknown) =>
     apiRequest<T>(`/api/v1/account/connection/authorization/${action}`, {
       method: 'POST',
@@ -104,6 +112,8 @@ export function LocalDeviceAuthorization({
     }
   }, [open, pending, status.data?.state, onConnected]);
   const run = async (work: () => Promise<void>) => {
+    if (working.current) return;
+    working.current = true;
     setBusy(true);
     setError('');
     try {
@@ -111,6 +121,7 @@ export function LocalDeviceAuthorization({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '操作未完成，请重试。');
     } finally {
+      working.current = false;
       setBusy(false);
     }
   };
@@ -121,6 +132,9 @@ export function LocalDeviceAuthorization({
       setError('');
       onClose();
     });
+  const verificationUrl = pending
+    ? `${pending.verificationUrl}#${new URLSearchParams({ code: pending.userCode, ...(enterpriseCode ? { enterprise: enterpriseCode } : {}) })}`
+    : '';
   const start = () =>
     void run(async () => {
       // The existing host start action cancels any previous challenge before
@@ -128,10 +142,16 @@ export function LocalDeviceAuthorization({
       setPending(await request<Pending>('start', { origin: origin.trim() }));
       setCopied(false);
     });
+  useEffect(() => {
+    if (open && autoStart && initialOrigin && !started.current) {
+      started.current = true;
+      start();
+    }
+  }, [open, autoStart, initialOrigin]);
   const expired = ['expired', 'canceled', 'idle'].includes(status.data?.state ?? '');
   return (
     <Modal
-      title={interfaceCopy('连接 KeeCo 账号')}
+      title={interfaceCopy(enterpriseCode ? '加入企业' : '连接 KeeCo 账号')}
       open={open}
       overlaySize="standard"
       footer={null}
@@ -144,61 +164,78 @@ export function LocalDeviceAuthorization({
         {error && <Alert type="error" title={error} />}
         {!pending ? (
           <>
-            <label htmlFor="device-authorization-origin">{interfaceCopy('KeeCo Web 地址')}</label>
-            <Input
-              id="device-authorization-origin"
-              aria-label={interfaceCopy('KeeCo Web 地址')}
-              placeholder={interfaceCopy('https://企业提供的 KeeCo 地址')}
-              value={origin}
-              disabled={busy}
-              onChange={(event) => setOrigin(event.target.value)}
-            />
+            {enterpriseCode || (guided && initialOrigin) ? (
+              <p>{origin}</p>
+            ) : (
+              <>
+                <label htmlFor="device-authorization-origin">
+                  {interfaceCopy(guided ? '企业地址' : 'KeeCo Web 地址')}
+                </label>
+                <Input
+                  id="device-authorization-origin"
+                  aria-label={interfaceCopy(guided ? '企业地址' : 'KeeCo Web 地址')}
+                  placeholder={interfaceCopy('https://企业提供的 KeeCo 地址')}
+                  value={origin}
+                  disabled={busy}
+                  onChange={(event) => setOrigin(event.target.value)}
+                />
+              </>
+            )}
             <div className="local-device-actions">
               <Button type="primary" loading={busy} disabled={!origin.trim()} onClick={start}>
-                {interfaceCopy('生成设备授权码')}
+                {interfaceCopy(
+                  enterpriseCode ? '登录并加入企业' : guided ? '继续' : '生成设备授权码'
+                )}
               </Button>
             </div>
           </>
         ) : (
           <>
+            {guided && <p>{origin}</p>}
             {!expired && (
               <>
-                <div className="local-device-code" aria-label={interfaceCopy('设备授权码')}>
-                  {pending.userCode.split('-').map((group, index) => (
-                    <span key={index}>{group}</span>
-                  ))}
-                </div>
-                <p>
-                  {interfaceCopy('有效至')}{' '}
-                  {new Date(pending.expiresAt).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  })}{' '}
-                  {interfaceCopy('· 仅限本次连接')}
-                </p>
+                {!enterpriseCode && !guided && (
+                  <div className="local-device-code" aria-label={interfaceCopy('设备授权码')}>
+                    {pending.userCode.split('-').map((group, index) => (
+                      <span key={index}>{group}</span>
+                    ))}
+                  </div>
+                )}
+                {!enterpriseCode && !guided && (
+                  <p>
+                    {interfaceCopy('有效至')}{' '}
+                    {new Date(pending.expiresAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}{' '}
+                    {interfaceCopy('· 仅限本次连接')}
+                  </p>
+                )}
                 <div className="local-device-actions">
                   <Button
                     type="primary"
-                    href={pending.verificationUrl}
+                    href={verificationUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     icon={<ExternalLink size={16} />}
                   >
-                    {interfaceCopy('打开 KeeCo Web 授权')}
+                    {interfaceCopy(enterpriseCode || guided ? '登录并确认' : '打开 KeeCo Web 授权')}
                   </Button>
-                  <Button
-                    type="text"
-                    icon={<Copy size={16} />}
-                    onClick={() =>
-                      void run(async () => {
-                        if (!(await copyTextToClipboard(pending.userCode)))
-                          throw Error('复制失败，请手动选择授权码。');
-                        setCopied(true);
-                      })
-                    }
-                  >
-                    {copied ? interfaceCopy('已复制') : interfaceCopy('复制授权码')}
-                  </Button>
+                  {!enterpriseCode && !guided && (
+                    <Button
+                      type="text"
+                      icon={<Copy size={16} />}
+                      onClick={() =>
+                        void run(async () => {
+                          if (!(await copyTextToClipboard(pending.userCode)))
+                            throw Error('复制失败，请手动选择授权码。');
+                          setCopied(true);
+                        })
+                      }
+                    >
+                      {copied ? interfaceCopy('已复制') : interfaceCopy('复制授权码')}
+                    </Button>
+                  )}
                 </div>
               </>
             )}

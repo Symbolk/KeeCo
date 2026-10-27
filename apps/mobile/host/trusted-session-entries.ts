@@ -85,7 +85,7 @@ import {
   SqliteModelCatalogStore,
   SqliteClaimPreferencePort,
   ModelCatalogService,
-  TenantScopeModelAccessPolicy,
+  PersonalLocalModelAccessPolicy,
   ProviderCredentialResolver,
   type CatalogAccountResolver,
   type SealedCredentialBox,
@@ -264,7 +264,7 @@ export async function openTrustedSessionStores(
       );
     }
   };
-  const policy = new TenantScopeModelAccessPolicy(catalog);
+  const policy = new PersonalLocalModelAccessPolicy(catalog);
   const catalogService = new ModelCatalogService(catalog, credentials, probe, policy);
   return { runs, sessions, projects, admission, hydrateItems, catalog, preferences, credentials, catalogService };
 }

@@ -115,7 +115,7 @@ try {
   if (await onboarding.isVisible())
     await onboarding.getByRole('button', { name: '先看看工作台' }).click();
   const home = page.getByRole('region', { name: '首页', exact: true });
-  await home.getByRole('heading', { name: '日程与待办', exact: true }).waitFor();
+  await home.getByRole('region', { name: '日历', exact: true }).waitFor();
   assert.equal((await api('/api/v1/personal-companion')).companion, null);
   report.checks.push('opening home does not create a companion or invoke a model');
   const composer = page

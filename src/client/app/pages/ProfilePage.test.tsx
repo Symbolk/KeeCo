@@ -6,6 +6,7 @@ import { setupI18n } from '@keeco/shared/domain';
 import ProfilePage from './ProfilePage';
 import { ConfigProvider } from '@keeco/components/basic';
 
+vi.mock('./ConnectionCardPage', () => ({ default: () => <div>统一名片页面</div> }));
 const connectionMock = vi.hoisted(() => vi.fn());
 vi.mock('./ProfileUnifiedConnection', () => ({
   useAccountConnection: connectionMock,
@@ -80,7 +81,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
   };
 });
 
-function renderProfile(path = '/profile') {
+function renderProfile(path = '/profile/insights') {
   return render(
     <AntdApp>
       <MemoryRouter initialEntries={[path]}>
@@ -676,10 +677,16 @@ describe('ProfilePage', () => {
     const links = within(menu).getAllByRole('link');
     expect(links.some((link) => link.getAttribute('href')?.startsWith('#'))).toBe(false);
     expect(links.some((link) => link.getAttribute('href') === '/usage')).toBe(false);
-    expect(within(menu).getByRole('link', { name: /概览/ }).getAttribute('href')).toBe('/profile');
-    expect(within(menu).getByRole('link', { name: /概览/ }).getAttribute('aria-current')).toBe(
-      'page'
-    );
+    expect(
+      within(menu)
+        .getByRole('link', { name: /我的 KeeCo/ })
+        .getAttribute('href')
+    ).toBe('/profile');
+    expect(
+      within(menu)
+        .getByRole('link', { name: /Token 用量/ })
+        .getAttribute('aria-current')
+    ).toBe('page');
     expect(
       within(menu)
         .getByRole('link', { name: /Token 用量/ })
@@ -718,10 +725,10 @@ describe('ProfilePage', () => {
     expect(writeText).not.toHaveBeenCalledWith('user-12345678');
   });
 
-  it('shows the local enterprise directory without requesting remote profile or billing', () => {
+  it('opens the unified profile without requesting remote billing or usage', () => {
     connectionMock.mockReturnValue({ data: { mode: 'local', connections: [] } });
-    renderProfile();
-    expect(screen.getByRole('heading', { name: '账号与企业资源' })).toBeTruthy();
+    renderProfile('/profile');
+    expect(screen.getByText('统一名片页面')).toBeTruthy();
     expect(sharedMock.useSelfProfile).not.toHaveBeenCalled();
     expect(sharedMock.useSelfUsage).not.toHaveBeenCalled();
     expect(sharedMock.useAccountQuotas).not.toHaveBeenCalled();
@@ -740,7 +747,7 @@ describe('ProfilePage', () => {
       vi.stubGlobal('keecoHost', undefined);
       for (const mode of ['cloud', 'local']) {
         connectionMock.mockReturnValue({ data: { mode, connections: [] } });
-        const view = renderProfile();
+        const view = renderProfile('/profile');
         expect(screen.getByRole('link', { name: '下载应用' }).getAttribute('href')).toBe(
           '/profile/downloads'
         );

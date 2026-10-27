@@ -81,6 +81,7 @@ export function registerEnterpriseCodeRoutes(
     });
 
   app.get('/api/public/v1/enterprise-codes/resolve', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     if (!codes) return unavailable(reply);
     const code = String((request.query as { code?: string }).code ?? '');
     if (!code.trim()) {
@@ -152,6 +153,7 @@ export function registerEnterpriseCodeRoutes(
   });
 
   app.post('/api/v1/enterprise-codes', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     if (!codes) return unavailable(reply);
     const actor = await requireCodeAdmin(request, reply);
     if (!actor) return reply;

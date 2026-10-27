@@ -507,10 +507,14 @@ describe('SessionTimeline', () => {
     const items = [
       item('reply1', 'agent_message', { runId: 'r1', text: answer }),
       item('decision1', 'notice', {
-        runId: 'r1', lastEventType: 'decision.recorded',
+        runId: 'r1',
+        lastEventType: 'decision.recorded',
         decision: {
-          id: 'd1', point: 'agent.turn.complete', providerKind: 'human',
-          choice: 'complete', status: 'applied'
+          id: 'd1',
+          point: 'agent.turn.complete',
+          providerKind: 'human',
+          choice: 'complete',
+          status: 'applied'
         }
       })
     ];
@@ -519,7 +523,9 @@ describe('SessionTimeline', () => {
     );
     const receipt = container.querySelector('[data-kind="decision"]');
     expect(receipt).not.toBeNull();
-    expect(screen.getByText(answer).compareDocumentPosition(receipt!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByText(answer).compareDocumentPosition(receipt!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(receipt!.closest('.sess-process')).toBeNull();
   });
 
@@ -554,7 +560,7 @@ describe('SessionTimeline', () => {
       })
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
-    const failure = screen.getByText(/未能生成回复，当前记录没有具体失败原因/);
+    const failure = screen.getByText(/模型服务未能完成回复，未返回具体错误/);
     expect(failure.closest('.sess-turn')).toBeTruthy();
     expect(
       screen.queryByText(/^(失败恢复.*|执行遇到问题|生成回复|结束并保留失败结果)$/)
@@ -1224,7 +1230,7 @@ describe('SessionTimeline', () => {
     expect(screen.getByText('export · exports/q4 · 待发送')).toBeTruthy();
   });
 
-  it('renders supersedes relations and plain resource links distinctly', () => {
+  it('hides ordinary resource links but preserves stale-version and removal notices', () => {
     render(
       <SessionTimeline
         state={stateWith([
@@ -1255,7 +1261,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByText('文件已更新。 依赖旧版本的验证需要重新检查。')).toBeTruthy();
-    expect(screen.getByText('文件 已加入会话。')).toBeTruthy();
+    expect(screen.queryByText(/已加入会话/)).toBeNull();
     expect(screen.getByText('已移除文件引用。')).toBeTruthy();
   });
 });
@@ -1814,7 +1820,11 @@ it.each(['running', 'succeeded'])(
           tool: 'model.generate',
           status
         }),
-        item('memory:memory-run:memory-model', 'notice', { runId: 'memory-run', sourceInputSeq: 1, memory: { callItemId: 'native-call:memory-run:memory-model' } }),
+        item('memory:memory-run:memory-model', 'notice', {
+          runId: 'memory-run',
+          sourceInputSeq: 1,
+          memory: { callItemId: 'native-call:memory-run:memory-model' }
+        }),
         ...(status === 'succeeded'
           ? [
               item('memory-answer', 'agent_message', {
@@ -1833,7 +1843,11 @@ it.each(['running', 'succeeded'])(
           }
         : {}
     );
-    render(<ApplicationUIProvider><SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} /></ApplicationUIProvider>);
+    render(
+      <ApplicationUIProvider>
+        <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
+      </ApplicationUIProvider>
+    );
     expect(await screen.findByText('已载入记忆')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '使用的记忆' })).toBeNull();
     if (status === 'running') expect(screen.queryByRole('button', { name: '复制回复' })).toBeNull();
@@ -1842,16 +1856,113 @@ it.each(['running', 'succeeded'])(
 
 it('assistant presentation keeps the current exchange while the full session preserves history', () => {
   const state = stateWith([
-    item('u1', 'user_message', { inputSeq: 1, text: '上一件事情', timelineAt: '2026-10-26T01:00:00Z' }),
+    item('u1', 'user_message', {
+      inputSeq: 1,
+      text: '上一件事情',
+      timelineAt: '2026-10-26T01:00:00Z'
+    }),
     item('a1', 'agent_message', { runId: 'r1', answeringInputSeq: 1, text: '上一件事情的结果' }),
-    item('u2', 'user_message', { inputSeq: 2, text: '安排中层会议', timelineAt: '2026-10-26T02:00:00Z' }),
+    item('u2', 'user_message', {
+      inputSeq: 2,
+      text: '安排中层会议',
+      timelineAt: '2026-10-26T02:00:00Z'
+    }),
     item('a2', 'agent_message', { runId: 'r2', answeringInputSeq: 2, text: '会议具体几点开始？' })
   ]);
-  const view = render(<SessionTimeline presentation="assistant" state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+  const view = render(
+    <SessionTimeline
+      presentation="assistant"
+      state={state}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
   expect(screen.queryByText('上一件事情')).toBeNull();
   expect(screen.getByText('安排中层会议')).toBeTruthy();
   expect(screen.getByText('会议具体几点开始？')).toBeTruthy();
   expect(screen.queryByLabelText('模型与 token 用量')).toBeNull();
   view.rerender(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
   expect(screen.getByText('上一件事情')).toBeTruthy();
+});
+
+it('folds only the designated background run and its plan while keeping replies readable', () => {
+  const state = stateWith(
+    [
+      item('input:bg', 'user_message', { inputId: 'bg', inputSeq: 1, text: '持续整理' }),
+      item('call:bg', 'call', {
+        runId: 'bg-run',
+        sourceInputSeq: 1,
+        tool: 'session.meeting.next',
+        status: 'running'
+      }),
+      item('plan:bg', 'plan', {
+        runId: 'bg-run',
+        sourceInputSeq: 1,
+        steps: [{ text: '持续整理原文', status: 'in_progress' }]
+      })
+    ],
+    { liveRun: { id: 'bg-run' } }
+  );
+  const props = { state, draft: false, onSurfaceApplied: vi.fn() };
+  const view = render(
+    <SessionTimeline {...props} backgroundTask={{ runId: 'bg-run' }} />
+  );
+  expect(screen.queryByRole('region', { name: '计划' })).toBeNull();
+  const process = screen.getByRole('region', { name: '处理过程' });
+  expect(within(process).getByRole('button').getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(within(process).getByRole('button'));
+  expect(within(process).getByRole('region', { name: '计划' })).toBeTruthy();
+  // A different task is never subdued merely because the session has a meeting.
+  view.rerender(
+    <SessionTimeline {...props} backgroundTask={{ runId: 'other-run' }} />
+  );
+  expect(process.contains(screen.getByRole('region', { name: '计划' }))).toBe(false);
+});
+
+it('orders a service operation after the recording event without requiring a user message', () => {
+  const state = stateWith([
+    item('input:operation', 'notice', {
+      origin: 'meeting-organizer', text: '会议整理已开启',
+      timelineAt: '2026-10-26T02:00:00Z'
+    })
+  ]);
+  render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()}
+    supplementalEntries={[{ key: 'recording', at: '2026-10-26T01:00:00Z', node: <span>录音开始事件</span> }]} />);
+  const recording = screen.getByText('录音开始事件');
+  const operation = screen.getByText('会议整理已开启');
+  expect(recording.compareDocumentPosition(operation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(document.querySelector('.sess-message-bubble')).toBeNull();
+});
+
+it('never suppresses a real user message or its pin because a meeting task is running', () => {
+  const props = {
+    state: stateWith([
+      item('input:background', 'user_message', {
+        inputId: 'background',
+        inputSeq: 1,
+        text: '自动整理指令'
+      }),
+      item('reply', 'agent_message', { runId: 'r', sourceInputSeq: 1, text: '已处理' })
+    ]),
+    draft: false,
+    onSurfaceApplied: vi.fn()
+  };
+  const view = render(
+    <SessionTimeline {...props} backgroundTask={{ runId: 'r' }} />
+  );
+  const root = screen.getByLabelText('会话时间线');
+  vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
+    top: 0,
+    bottom: 600,
+    height: 600
+  } as DOMRect);
+  vi.spyOn(
+    document.querySelector('.sess-round-question')!,
+    'getBoundingClientRect'
+  ).mockReturnValue({ top: -100, bottom: -20, height: 80 } as DOMRect);
+  fireEvent.scroll(root);
+  expect(screen.getByRole('button', { name: '回到这条消息：自动整理指令' })).toBeTruthy();
+  expect(document.querySelector('.sess-message-bubble')?.textContent).toBe('自动整理指令');
+  view.rerender(<SessionTimeline {...props} />);
+  expect(screen.getByRole('button', { name: '回到这条消息：自动整理指令' })).toBeTruthy();
 });

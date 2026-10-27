@@ -161,6 +161,17 @@ const runItemPayload = (row: SessionEventRow): Record<string, unknown> => {
 
 const inputItemPayload = (row: SessionEventRow): Record<string, unknown> => {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
+  if (row.actor.type === 'service' && row.actor.id === 'meeting-organizer')
+    return {
+      ...payload,
+      origin: 'meeting-organizer',
+      text: row.type === 'input.rejected'
+        ? '会议整理未启动'
+        : row.type === 'input.queued' || payload['disposition'] === 'queued'
+          ? '会议整理等待开始'
+          : '会议整理已开启',
+      ...(row.type === 'input.rejected' ? { rejected: true } : {})
+    };
   if (row.actor.type === 'service' && row.actor.id === 'goal-continuation')
     return { ...payload, origin: 'goal-continuation', ...(row.type === 'input.rejected' ? { rejected: true } : {}) };
   if (row.type === 'input.rejected') return { ...payload, rejected: true };
@@ -257,7 +268,9 @@ export class SessionItemProjection {
     const audience = row.audience ?? 'members';
     if (row.itemId !== null && row.itemId !== undefined) {
       const kind =
-        row.type === 'control.acknowledged' && row.itemId.startsWith('input:')
+        row.itemId.startsWith('input:') && row.actor.type === 'service' && row.actor.id === 'meeting-organizer'
+          ? 'notice'
+        : row.type === 'control.acknowledged' && row.itemId.startsWith('input:')
           ? 'user_message'
           : row.type === 'run.settled' &&
               (row.payload as { modelMessageProjection?: boolean } | null)?.modelMessageProjection

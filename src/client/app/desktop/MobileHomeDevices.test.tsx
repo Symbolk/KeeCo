@@ -61,7 +61,7 @@ it('shows only actual device connections and their reported state', () => {
   ];
   show();
   expect(screen.getByRole('link', { name: /工作电脑\s*待确认/ }).getAttribute('href')).toBe(
-    '/profile/connections'
+    '/profile/devices'
   );
   expect(screen.queryByText('资料服务')).toBeNull();
   expect(screen.queryByText('旧电脑')).toBeNull();

@@ -1,10 +1,11 @@
-import { useSessionApi, useRemoteSession, useSessionSubmission } from './SessionAccess';
+import { useSessionApi, useRemoteSession } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { assetSearchText } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
 import { apiCommand } from '../../shared/api/client';
+import { createClientIdempotencyKey } from '../../shared/api';
 import { SessionPlanReview } from './SessionPlanReview';
 import { SessionGoalSettings } from './SessionGoalSettings';
 import type { SessionPlanReference } from '@keeco/contracts';
@@ -215,8 +216,7 @@ export default function SessionComposerAdapter({
   const signedIn = status === 'authenticated';
   const compactViewport = useCompactViewport();
   const remoteSession = useRemoteSession();
-  const { getRunApprovalMode, changeRunApprovalMode } = useSessionApi();
-  const { sendSessionInput } = useSessionSubmission();
+  const { getRunApprovalMode, changeRunApprovalMode, createEmptySession } = useSessionApi();
   const defaultModel = useUserDefaultModel();
   const userId = user?.id;
   const operationScope = (userId ?? 'guest') + ':' + scope;
@@ -405,19 +405,34 @@ export default function SessionComposerAdapter({
   const activeScope = useRef(operationScope);
   activeScope.current = operationScope;
   const [notice, setNotice] = useState<string>();
-  const meetingBusy = meeting?.blocked ?? false;
+  const [meetingCreating, setMeetingCreating] = useState(false);
+  const meetingCreation = useRef<
+    { scope: string; commandKey: string; pending: boolean } | undefined
+  >(undefined);
+  const meetingBusy = meetingCreating || (meeting?.blocked ?? false);
   const navigateMeeting = useNavigate();
   async function openMeeting() {
     if (session.state.session?.id || scope.startsWith('session:')) {
       meeting?.setOpen(true);
       return;
     }
+    if (meetingCreation.current?.pending) return;
+    if (meetingCreation.current?.scope !== operationScope)
+      meetingCreation.current = {
+        scope: operationScope,
+        commandKey: createClientIdempotencyKey('meeting-session'),
+        pending: false
+      };
+    const creation = meetingCreation.current;
+    creation.pending = true;
+    setMeetingCreating(true);
     try {
-      const receipt = await sendSessionInput(`${operationScope}:meeting`, {
-        kind: 'context',
-        text: interfaceCopy('会议记录已准备。'),
-        plugins: []
+      const receipt = await createEmptySession({
+        commandKey: creation.commandKey,
+        title: interfaceCopy('会议记录'),
+        ...(projectContext?.projectId ? { projectId: projectContext.projectId } : {})
       });
+      if (activeScope.current !== creation.scope) return;
       saveSessionDraft(userId, `session:${receipt.sessionId}`, valueRef.current);
       saveSessionCapabilities(userId, `session:${receipt.sessionId}`, {
         ...initialCapabilities,
@@ -431,6 +446,9 @@ export default function SessionComposerAdapter({
       navigateMeeting(`/session/${receipt.sessionId}?meeting=1`);
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : interfaceCopy('会议创建失败'));
+    } finally {
+      creation.pending = false;
+      setMeetingCreating(false);
     }
   }
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -965,9 +983,14 @@ export default function SessionComposerAdapter({
         if (locked || session.submitting || !valueRef.current.trim()) return;
         const text = valueRef.current;
         const result = await session.submit({ text, attachments: [], kind: sendMode });
-        if (!result.ok) { setNotice(result.error ?? interfaceCopy('发送未完成')); return; }
+        if (!result.ok) {
+          setNotice(result.error ?? interfaceCopy('发送未完成'));
+          return;
+        }
         if (activeScope.current === operationScope && valueRef.current === text) {
-          valueRef.current = ''; setValue(''); persist('');
+          valueRef.current = '';
+          setValue('');
+          persist('');
         }
         onSubmitted?.();
         return;
@@ -1553,7 +1576,10 @@ export default function SessionComposerAdapter({
                   <FileText size={13} aria-hidden />
                   <span>
                     <SessionResourceName
-                      sessionId={session.state.session?.id ?? (scope.startsWith('session:') ? scope.slice(8) : '')}
+                      sessionId={
+                        session.state.session?.id ??
+                        (scope.startsWith('session:') ? scope.slice(8) : '')
+                      }
                       resourceId={reference.resourceId}
                       versionRef={reference.versionRef}
                     />
@@ -1762,7 +1788,9 @@ export default function SessionComposerAdapter({
             attachedTop={
               modelSetupOpen || attachedTop || meetingControls ? (
                 <>
-                  {modelSetupOpen && !preparingFresh && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
+                  {modelSetupOpen && !preparingFresh && (
+                    <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />
+                  )}
                   {attachedTop}
                   {meetingControls}
                 </>
@@ -1952,6 +1980,7 @@ export default function SessionComposerAdapter({
               externalProvider ? interfaceCopy('沿用智能体模型') : defaultModel.label
             }
             defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
+            defaultModelOrigin={defaultModel.data?.modelOrigin}
             modelId={modelId}
             onModelChange={setModelId}
             permission={executionOptions.approvalMode}
@@ -2018,7 +2047,9 @@ export default function SessionComposerAdapter({
             execution={{
               busy: busy || waitingToStart,
               stop: {
-                visible: !remoteSession || !!session.state.session?.remoteAccess?.actions.includes('control.stop'),
+                visible:
+                  !remoteSession ||
+                  !!session.state.session?.remoteAccess?.actions.includes('control.stop'),
                 disabled: !busy && !waitingToStart,
                 label: interfaceCopy('停止'),
                 onAction: () => {

@@ -15,3 +15,36 @@
   color: var(--color-text-secondary, #788294);
   overflow-wrap: anywhere;
 }
+
+.plugin-documentation-related {
+  margin-block: 24px;
+  font-size: 14px;
+}
+.plugin-documentation-related summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: var(--app-muted, #64748b);
+}
+.plugin-documentation-related ul {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.plugin-documentation-path {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  margin-left: 12px;
+  overflow-wrap: anywhere;
+}
+.plugin-documentation-related button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+}
+
+.plugin-documentation-content:focus {
+  outline: none;
+}

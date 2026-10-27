@@ -28,7 +28,8 @@ export function ResourceExplorer<T extends string>({
   actions,
   path,
   footer,
-  className = ''
+  className = '',
+  presentation
 }: {
   title: string;
   section: T;
@@ -41,6 +42,7 @@ export function ResourceExplorer<T extends string>({
   path?: ReactNode;
   footer?: ReactNode;
   className?: string;
+  presentation?: 'catalog';
 }) {
   useInterfaceLanguage();
   const settings = useSettingsLayout();
@@ -58,6 +60,7 @@ export function ResourceExplorer<T extends string>({
   );
   return (
     <div
+      data-presentation={presentation}
       className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${sidebar ? '' : ' without-sidebar'}${settings ? ' settings-resource-explorer' : ''} ${className}`}
     >
       {sidebar && (
@@ -82,9 +85,15 @@ export function ResourceExplorer<T extends string>({
         </aside>
       )}
       <div className="resource-main">
-        <WindowToolbar as="header" className="resource-toolbar" disabled={compact}>
-          {embedded && !settings && !path && <h1>{active?.label ?? title}</h1>}
-          {(!embedded || path) && (
+        <WindowToolbar
+          as="header"
+          className="resource-toolbar"
+          disabled={compact || presentation === 'catalog'}
+        >
+          {(embedded || presentation === 'catalog') && !settings && !path && (
+            <h1>{active?.label ?? title}</h1>
+          )}
+          {((!embedded && presentation !== 'catalog') || path) && (
             <nav className="resource-path" aria-label={interfaceCopy('{{v0}}路径', { v0: title })}>
               {Icon && <Icon size={16} aria-hidden="true" />}
               <ControlButton

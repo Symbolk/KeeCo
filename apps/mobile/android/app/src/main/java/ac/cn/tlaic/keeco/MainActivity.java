@@ -63,6 +63,8 @@ import com.getcapacitor.BridgeActivity;
  *    are preserved for the next launch; nothing destructive runs here.
  */
 public class MainActivity extends BridgeActivity {
+    private final KeecoCodeScanner codeScanner = new KeecoCodeScanner(this);
+    public KeecoCodeScanner getCodeScanner() { return codeScanner; }
 
     private boolean imeInsetsObserved = false;
     private boolean webViewCapable = false;
@@ -231,6 +233,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        codeScanner.close();
         if (isFinishing()) {
             TrustedHostHolder.requestFinish(this);
         }

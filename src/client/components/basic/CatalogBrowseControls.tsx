@@ -20,7 +20,8 @@ export function CatalogBrowseControls<Value extends string>({
   value,
   onFilterChange,
   searchActions,
-  searchInputRef
+  searchInputRef,
+  presentation
 }: {
   searchLabel: string;
   searchPlaceholder: string;
@@ -32,9 +33,10 @@ export function CatalogBrowseControls<Value extends string>({
   onFilterChange: (value: Value) => void;
   searchActions?: ReactNode;
   searchInputRef?: Ref<HTMLInputElement>;
+  presentation?: 'compact';
 }) {
   return (
-    <div className="catalog-browse-controls">
+    <div className="catalog-browse-controls" data-presentation={presentation}>
       <div className="catalog-browse-controls__toolbar">
         <div
           className="catalog-browse-controls__filters tm-option-switch"

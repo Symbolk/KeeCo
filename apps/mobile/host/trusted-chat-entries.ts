@@ -54,7 +54,7 @@ import { buildTrustedControlEntries } from './trusted-control-entries.js';
 import { openMobileHarness } from './harness-runtime.js';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
 import { capabilityDiscoveryTool } from '@keeco/plugins/builtin/sessions';
-import { TenantScopeModelAccessPolicy } from '@keeco/model-gateway/portable';
+import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import type { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity/portable';
 
@@ -484,7 +484,7 @@ export async function openTrustedChatServices(
                   modelAuthority: connectedModels.authority(
                     modelAuthorityOf(
                       stores.catalog,
-                      new TenantScopeModelAccessPolicy(stores.catalog, async (principal) => [
+                      new PersonalLocalModelAccessPolicy(stores.catalog, async (principal) => [
                         principal
                       ]),
                       stores.credentials

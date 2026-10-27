@@ -1,1 +1,1 @@
-export * from '../../../../packages/plugins/src/builtin/automation/client/automationTemplates';
+export * from '../../../../packages/automation/src/client/automationTemplates';

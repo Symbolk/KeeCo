@@ -96,7 +96,7 @@ export class CompanionSystemNotifications {
         this.accountId === batch.accountId &&
         this.entries.get(item.id) === current;
       try {
-        const native = this.options.create({ title: '扣嗒', body: '有新的结果或待处理事项' });
+        const native = this.options.create({ title: '考拉', body: '有新的结果或待处理事项' });
         current.native = native;
         native.on('show', () => {
           if (valid()) current.state = 'shown';

@@ -1,3 +1,4 @@
+import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Tag, Tabs, type TabsProps } from '@keeco/components/basic';
@@ -11,6 +12,7 @@ export function MarketDetailLayout({
   name,
   identifier,
   enterpriseProvided,
+  modelOrigin,
   description,
   icon,
   status,
@@ -25,6 +27,7 @@ export function MarketDetailLayout({
   name: string;
   identifier?: string;
   enterpriseProvided?: boolean;
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   description?: string;
   icon: ReactNode;
   status?: string;
@@ -50,7 +53,11 @@ export function MarketDetailLayout({
         <div className="market-skill-hero-copy">
           <div className="market-skill-hero-title">
             <Title>{name}</Title>
-            <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
+            {modelOrigin ? (
+              <ModelOriginMark origin={modelOrigin} />
+            ) : (
+              <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
+            )}
             {status && (
               <Tag variant="filled" className="market-skill-status">
                 {status}

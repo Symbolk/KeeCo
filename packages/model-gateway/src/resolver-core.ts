@@ -26,6 +26,7 @@ export interface ModelPrincipal {
 
 /** Authorization port: decides whether a principal may use a catalog model. */
 export interface ModelAccessPolicy {
+  readonly personalModelOrigin?: 'local-personal' | 'cloud-personal';
   /** Live resource subjects. Membership adds capabilities without changing the caller. */
   subjects?(principal: ModelPrincipal): Promise<readonly ModelPrincipal[]>;
   isEnterpriseResource?(model: ModelRecord): Promise<boolean>;
@@ -47,7 +48,8 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
     private readonly resourceAllowed?: (
       principal: ModelPrincipal,
       model: ModelRecord
-    ) => Promise<boolean>
+    ) => Promise<boolean>,
+    readonly personalModelOrigin: 'local-personal' | 'cloud-personal' = 'cloud-personal'
   ) {}
 
   isEnterpriseResource(model: ModelRecord): Promise<boolean> {
@@ -79,6 +81,11 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
         )
     );
   }
+}
+
+/** Trusted personal host; model API endpoints may still be remote. */
+export class PersonalLocalModelAccessPolicy extends TenantScopeModelAccessPolicy {
+  override readonly personalModelOrigin = 'local-personal' as const;
 }
 
 /** The catalog searches only currently authorized memberships; exact UUID wins

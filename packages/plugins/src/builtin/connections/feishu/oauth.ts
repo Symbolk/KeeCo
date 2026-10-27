@@ -113,7 +113,8 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
           actor.tenantId,
           actor.userId,
           attempt.connectionId,
-          attempt.credential
+          attempt.credential,
+          'oauth'
         );
       else
         await options.connections.connect({
@@ -121,6 +122,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
           connectorId: connectorId,
           visibility: 'personal',
           reservedConnectionId: attempt.connectionId,
+          authorizationMethod: 'oauth',
           account: attempt.credential
         });
       await actorFor(actor.accountId);

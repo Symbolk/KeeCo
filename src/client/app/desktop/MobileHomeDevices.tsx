@@ -23,7 +23,7 @@ export function MobileHomeDevices() {
       {devices.map((device) => {
         const Icon = device.view.peerKind === 'mobile' ? Smartphone : Monitor;
         return (
-          <Link key={device.id} to="/profile/connections" title={device.summary.label}>
+          <Link key={device.id} to="/profile/devices" title={device.summary.label}>
             <Icon size={18} aria-hidden />
             <span>{device.view.peerLabel}</span>
             <small>

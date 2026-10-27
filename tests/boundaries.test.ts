@@ -48,6 +48,7 @@ describe('shared browser exports and host configuration', () => {
       'packages/plugin/src/client/index.ts': "export { value } from './helper.js';",
       'packages/plugin/src/client/helper.ts': "export const value = 'portable';",
       'packages/plugin/src/index.ts': "import 'node:fs';",
+      'src/client/package.json': manifest('@keeco/client', { '@keeco/plugin': '0.1.0' }),
       'src/client/app/main.ts': "import '@keeco/plugin/client';"
     });
     expect(await rendered(root)).toEqual([]);

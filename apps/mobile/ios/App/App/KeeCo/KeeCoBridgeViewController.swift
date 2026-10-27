@@ -115,7 +115,7 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
 
   /// The plugin methods the message guard lets through, explicitly listed.
   open var allowedMessageRoutes: [String: Set<String>] {
-    ["KeeCoHost": ["getHostStatus", "request"]]
+    ["KeeCoHost": ["getHostStatus", "request", "scanCode", "cancelCodeScan"]]
   }
 
   /**
@@ -184,6 +184,10 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
     (function () {
       'use strict';
       var listeners = new Set();
+      Object.defineProperty(window, '__keecoCodeScanner', { configurable: false, writable: false, value: Object.freeze({
+        scan: function () { return Capacitor.nativePromise('KeeCoHost', 'scanCode', {}); },
+        cancel: function () { Capacitor.nativePromise('KeeCoHost', 'cancelCodeScan', {}).catch(function () {}); }
+      }) });
       var pushes = 0;
       function deliver(event) {
         listeners.forEach(function (listener) {

@@ -1,17 +1,20 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { usePluginProductDisplay } from './productPresentation';
-import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
-import type { ReactNode } from 'react';
-import { Button, type TabsProps } from '@keeco/components/basic';
-import { Plug } from 'lucide-react';
+import { type ReactNode } from 'react';
+import { Button } from '@keeco/components/basic';
+import { MessageCircle } from 'lucide-react';
+import { PluginBundledContents } from './PluginBundledContents';
+import { PluginScenarioShowcase } from './PluginScenarioShowcase';
+import { pluginScenarios } from './pluginScenarios';
+import { PluginIdentityIcon } from './PluginIdentityIcon';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { PluginDocumentation } from './PluginDocumentation';
 import type { ProductDetailProps } from './localizedProductProps';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { MarketDetailLayout } from '@keeco/components/advanced/market/MarketDetailLayout';
-import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
-import { sessionAvailabilityLabel } from './sessionAvailability';
-import { pluginStatusLabels as stateLabels } from './statusLabels';
+import {
+  PluginDetailLayout,
+  type PluginDetailSection
+} from '@keeco/components/advanced/market/PluginDetailLayout';
 
 const actionLabels: Record<string, string> = {
   get install() {
@@ -57,31 +60,6 @@ const actionLabels: Record<string, string> = {
     return interfaceCopy('查看');
   }
 };
-const sourceLabels = {
-  get bundled() {
-    return interfaceCopy('随平台');
-  },
-  get enterprise() {
-    return interfaceCopy('企业');
-  },
-  get community() {
-    return interfaceCopy('社区');
-  }
-};
-const deliveryLabels = {
-  get 'builtin-static'() {
-    return interfaceCopy('平台内置');
-  },
-  get remote() {
-    return interfaceCopy('远程服务');
-  },
-  get 'container-managed'() {
-    return interfaceCopy('受管容器');
-  },
-  get 'deploy-authorized-local'() {
-    return interfaceCopy('授权本地部署');
-  }
-};
 const blockerLabels: Record<string, string> = {
   get already_installed() {
     return interfaceCopy('已安装，可在下方管理。');
@@ -105,195 +83,153 @@ export function PluginProductDetail({
   onAction,
   children,
   installationContent,
-  tabs
+  statusContent,
+  pendingAction,
+  capabilityContent,
+  sections,
+  onTry,
+  lifecycleActions
 }: ProductDetailProps & {
   installationContent?: ReactNode;
-  tabs?: TabsProps;
+  statusContent?: ReactNode;
+  pendingAction?: boolean;
+  capabilityContent?: ReactNode;
+  sections?: PluginDetailSection[];
+  onTry?: (prompt: string) => void;
+  lifecycleActions?: ReactNode;
   documentationFiles?: PluginDocumentationFile[];
 }) {
   useInterfaceLanguage();
-  const { release, context } = document;
+  const { release } = document;
   const product = usePluginProductDisplay(document.product);
-  const actions = document.actions.filter((action) => action.code !== 'view' && onAction);
-  return (
-    <MarketDetailLayout
-      name={product.name}
-      identifier={product.packageKey}
-      description={product.summary}
-      icon={
-        product.icon ? (
-          <img
-            src={product.icon}
-            alt=""
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-          />
-        ) : (
-          <Plug size={24} />
+  const examples = pluginScenarios(product);
+  const actions = document.actions.filter(
+    (action) =>
+      action.code !== 'view' &&
+      onAction &&
+      !(
+        installationContent &&
+        action.code === 'install' &&
+        action.blockers.some((blocker) =>
+          ['already_installed', 'explicit_upgrade_required'].includes(blocker)
         )
-      }
-      tags={product.sceneTags}
+      )
+  );
+  return (
+    <PluginDetailLayout
+      name={product.name}
+      publisher={product.publisher}
+      description={product.summary}
+      icon={<PluginIdentityIcon product={product} />}
       onBack={onBack}
       backLabel={backLabel}
       facts={[
-        { label: interfaceCopy('发布者'), value: product.publisher },
-        {
-          label: interfaceCopy('来源'),
-          value: (
-            <>
-              {sourceLabels[product.distributionSource]}{' '}
-              <EnterpriseResourceMark enterprise={product.distributionSource === 'enterprise'} />
-            </>
-          )
-        },
-        { label: interfaceCopy('交付'), value: deliveryLabels[product.delivery] },
-        {
-          label: interfaceCopy('版本'),
-          value: release
-            ? `v${release.version}`
-            : product.distributionSource === 'bundled'
-              ? interfaceCopy('随平台更新')
-              : interfaceCopy('未提供')
-        },
-        ...(release
-          ? [
-              { label: interfaceCopy('协议'), value: release.protocol },
-              { label: interfaceCopy('发布'), value: formatFullDateTime(release.publishedAt) }
-            ]
+        ...(product.sceneTags.length
+          ? [{ label: interfaceCopy('分类'), value: product.sceneTags.join('、') }]
           : []),
-        ...(context.installation
-          ? [
-              {
-                label: interfaceCopy('安装'),
-                value: stateLabels[context.installation] ?? context.installation
-              }
-            ]
+        ...(product.publisher
+          ? [{ label: interfaceCopy('开发者'), value: product.publisher }]
           : []),
-        ...(context.health
-          ? [
-              {
-                label: interfaceCopy('状态'),
-                value:
-                  sessionAvailabilityLabel(document) ??
-                  stateLabels[context.health] ??
-                  context.health
-              }
-            ]
+        ...(release?.version &&
+        /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(release.version)
+          ? [{ label: interfaceCopy('版本'), value: release.version.replace(/^v/, '') }]
+          : []),
+        ...(release?.publishedAt && Number.isFinite(Date.parse(release.publishedAt))
+          ? [{ label: interfaceCopy('发布日期'), value: formatFullDateTime(release.publishedAt) }]
           : [])
       ]}
+      showcase={<PluginScenarioShowcase product={product} examples={examples} onTry={onTry} />}
       actions={
-        actions.length
-          ? actions.map((action) => (
-              <div key={action.code}>
-                <Button
-                  autoInsertSpace={false}
-                  type={action.code === 'install' || action.code === 'import' ? 'primary' : 'text'}
-                  disabled={!action.executable}
-                  onClick={() => onAction?.(action.code)}
-                >
-                  {actionLabels[action.code] ?? action.code}
-                </Button>
-                {action.blockers.length > 0 && (
-                  <p>{action.blockers.map((code) => blockerLabels[code] ?? code).join('；')}</p>
-                )}
-              </div>
-            ))
-          : undefined
+        <>
+          {lifecycleActions}
+          {onTry && examples[0] && (
+            <Button
+              type="primary"
+              icon={<MessageCircle size={16} />}
+              onClick={() => onTry(examples[0]!)}
+            >
+              {interfaceCopy('立即试用')}
+            </Button>
+          )}
+          {actions.map((action) => (
+            <div key={action.code}>
+              <Button
+                autoInsertSpace={false}
+                type={action.code === 'install' || action.code === 'import' ? 'primary' : 'text'}
+                disabled={!action.executable || pendingAction}
+                loading={pendingAction && action.code === 'install'}
+                onClick={() => onAction?.(action.code)}
+              >
+                {actionLabels[action.code] ?? action.code}
+              </Button>
+              {action.blockers.length > 0 && (
+                <p>{action.blockers.map((code) => blockerLabels[code] ?? code).join('；')}</p>
+              )}
+            </div>
+          ))}
+        </>
       }
-      tabs={
-        tabs ?? {
-          items: [
-            {
-              key: 'overview',
-              label: interfaceCopy('介绍'),
-              children: (
-                <div className="market-skill-overview">
-                  {documentationFiles?.length ||
-                  (product.documentation?.trim() &&
-                    product.documentation.trim() !== product.summary?.trim()) ? (
-                    <PluginDocumentation
-                      key={`${product.sourceNamespace}:${product.packageKey}:${release?.releaseDigest ?? 'current'}`}
-                      files={documentationFiles ?? []}
-                      markdown={product.documentation}
-                      documentTitle={product.name}
-                    />
-                  ) : (
-                    <ResourceDocument markdown="">
-                      <h2>{interfaceCopy('使用方式')}</h2>
-                      <p>
-                        {product.distributionSource === 'bundled'
-                          ? interfaceCopy(
-                              '此插件由平台统一提供，无需单独安装。在对应功能中使用，运行状态可在“信息”中查看。'
-                            )
-                          : product.delivery === 'remote'
-                            ? interfaceCopy('安装后配置远程服务地址，并在需要的智能体中启用。')
-                            : interfaceCopy('安装后在智能体配置中选择此插件。')}
-                      </p>
-                    </ResourceDocument>
-                  )}
-                </div>
-              )
-            },
-            ...(documentationFiles?.some((file) => file.path === 'configuration.md')
-              ? [
-                  {
-                    key: 'configuration',
-                    label: interfaceCopy('配置说明'),
-                    children: (
-                      <PluginDocumentation
-                        files={documentationFiles}
-                        initialPath="configuration.md"
-                        documentTitle={product.name}
-                      />
-                    )
-                  }
-                ]
-              : []),
-            {
-              key: 'capabilities',
-              label: interfaceCopy('能力与权限'),
-              children: (
-                <ResourceDocument className="market-skill-overview" markdown="">
-                  <h2>{interfaceCopy('提供的能力')}</h2>
-                  {product.distributionSource === 'bundled' ? (
-                    <p>{product.summary}</p>
-                  ) : product.contracts.length ? (
+      management={installationContent}
+      sections={
+        sections ?? [
+          {
+            key: 'overview',
+            label: interfaceCopy('介绍'),
+            children:
+              documentationFiles?.length ||
+              (product.documentation?.trim() &&
+                product.documentation.trim() !== product.summary?.trim()) ? (
+                <PluginDocumentation
+                  key={`${product.sourceNamespace}:${product.packageKey}:${release?.releaseDigest ?? 'current'}`}
+                  files={documentationFiles ?? []}
+                  markdown={product.documentation}
+                  documentTitle={product.name}
+                  presentation="reading"
+                />
+              ) : null
+          },
+          {
+            key: 'capabilities',
+            label: interfaceCopy('能力与权限'),
+            children: (
+              <>
+                <PluginBundledContents product={product} />
+                {capabilityContent ??
+                  (product.distributionSource !== 'bundled' && product.contracts.length > 0 ? (
                     <ul>
                       {product.contracts.map((item) => (
                         <li key={item}>{item}</li>
                       ))}
                     </ul>
-                  ) : (
-                    <p>{interfaceCopy('当前目录未提供能力清单。')}</p>
-                  )}
-                  <h2>{interfaceCopy('权限要求')}</h2>
-                  {release?.permissionSummary.length ? (
-                    <ul>
-                      {release.permissionSummary.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>
-                      {product.distributionSource === 'bundled'
-                        ? interfaceCopy('访问范围由当前账号及所用功能的权限控制。')
-                        : interfaceCopy('当前目录未提供权限清单，安装时以实际确认内容为准。')}
-                    </p>
-                  )}
-                  {release?.compatibility.platforms?.length ? (
-                    <>
-                      <h2>{interfaceCopy('运行环境')}</h2>
-                      <p>{release.compatibility.platforms.join('、')}</p>
-                    </>
-                  ) : null}
-                </ResourceDocument>
-              )
-            }
-          ]
-        }
+                  ) : null)}
+                {release?.permissionSummary.length ? (
+                  <ul>
+                    {release.permissionSummary.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>
+                    {product.distributionSource === 'bundled'
+                      ? product.sourceNamespace === 'bundled' && product.packageKey === 'whiteboard'
+                        ? interfaceCopy('仅访问你明确分享的白板范围；锁定对象不会被修改。')
+                        : interfaceCopy('访问范围由当前账号及所用功能的权限控制。')
+                      : interfaceCopy('当前目录未提供权限清单，安装时以实际确认内容为准。')}
+                  </p>
+                )}
+                {release?.compatibility.platforms?.length ? (
+                  <p>
+                    {interfaceCopy('运行环境')}：{release.compatibility.platforms.join('、')}
+                  </p>
+                ) : null}
+              </>
+            )
+          }
+        ]
       }
     >
-      {installationContent}
+      {statusContent}
       {children}
-    </MarketDetailLayout>
+    </PluginDetailLayout>
   );
 }

@@ -121,6 +121,7 @@ export interface ExecutionPrincipal {
  * key must not look like semantic drift.
  */
 export interface BoundModel {
+  readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   /** Trusted provenance for presentation; authorization is still revalidated at dispatch. */
   readonly enterpriseProvided?: boolean;
   readonly parameterProfileDigest?: string;

@@ -6,9 +6,10 @@ import type { AgentRunService, ExecutionBindingAuthority, RunStore } from '@keec
 import {
   SqliteAutomationStore,
   createAutomationPlugin,
+  createAutomationAccess,
   createSessionAutomationTools,
   type AutomationExecutionPort
-} from '@keeco/plugins/builtin/automation';
+} from '@keeco/automation';
 import {
   BoundSessionEntry,
   NativeAutomationExecution,
@@ -105,7 +106,9 @@ export async function openLocalAutomation(options: {
     outcome: async (work) => (await engine()).outcome(work),
     cancel: async (run) => (await engine()).cancel(run)
   };
+  const access = createAutomationAccess({ lifecycle: options.agents.lifecycle, resolver, workspaceId: options.workspaceId });
   const plugin = createAutomationPlugin({
+    authorize: access.checkExecution,
     store,
     execution,
     onError: (error) =>

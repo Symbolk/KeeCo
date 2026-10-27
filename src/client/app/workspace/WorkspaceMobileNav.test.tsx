@@ -67,7 +67,7 @@ it('keeps native navigation limited to usable mobile destinations', () => {
   show();
   expect(screen.getByRole('link', { name: '会话' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '记忆', '自动化', '应用商店', '扣嗒']) {
+  for (const name of ['资料', '记忆', '自动化', '应用商店', '考拉']) {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });

@@ -79,7 +79,7 @@ try {
   await home.getByRole('button', { name: '新增待办', exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.workspace-home [role=status]'));
   assert.equal(
-    await home.getByRole('heading', { name: /^(日程|待办|执行中的智能体|项目)$/ }).count(),
+    await home.getByRole('heading', { name: /^(日程|待办|运行中|项目)$/ }).count(),
     0
   );
   await home.getByRole('region', { name: '日历', exact: true }).waitFor();
@@ -232,7 +232,7 @@ try {
     })
   );
   await page.reload();
-  const agent = home.getByRole('region', { name: '执行中的智能体' });
+  const agent = home.getByRole('region', { name: '运行中' });
   const codex = agent.getByRole('button', { name: 'Codex，3 项执行任务' });
   await codex.hover();
   const popover = page.getByRole('dialog', { name: 'Codex的执行任务' });

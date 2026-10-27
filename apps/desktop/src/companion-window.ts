@@ -1,7 +1,8 @@
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, Menu, screen } from 'electron';
 import {
   desktopCompanionCommandSchema,
   type DesktopCompanionPreferences,
+  type DesktopCompanionMenuAction,
   type DesktopCompanionState
 } from '@keeco/contracts';
 import { companionAnchor, companionBounds, COMPANION_SMALL } from './companion-window-geometry.js';
@@ -10,11 +11,12 @@ import { HOST_IPC } from './protocol.js';
 /** Presentation only. This window shares the main renderer's authenticated backend. */
 export class CompanionWindow {
   window: BrowserWindow | null = null;
-  private expanded = false;
   private disposed = false;
   private placementRevision = 0;
   private moved?: ReturnType<typeof setTimeout>;
   private writes = Promise.resolve();
+  private drag: { x: number; y: number; bounds: Electron.Rectangle } | undefined;
+  private dismissMenu: (() => void) | undefined;
   constructor(
     private prefs: DesktopCompanionPreferences,
     private readonly options: {
@@ -30,7 +32,46 @@ export class CompanionWindow {
     screen.on('display-metrics-changed', this.reposition);
   }
   snapshot(): DesktopCompanionState {
-    return { enabled: this.prefs.enabled, quiet: this.prefs.quiet, expanded: this.expanded };
+    return { enabled: this.prefs.enabled, quiet: this.prefs.quiet };
+  }
+  showMenu(): Promise<DesktopCompanionMenuAction | null> {
+    const window = this.window;
+    if (this.disposed || !window || window.isDestroyed() || !this.prefs.enabled)
+      return Promise.resolve(null);
+    this.dismissMenu?.();
+    window.focus();
+    return new Promise((resolve) => {
+      const items: { id: DesktopCompanionMenuAction; label: string }[] = [
+        { id: 'open', label: '打开会话' },
+        {
+          id: this.prefs.quiet ? 'quiet-off' : 'quiet-on',
+          label: this.prefs.quiet ? '关闭免打扰' : '开启免打扰'
+        },
+        { id: 'settings', label: '考拉设置' },
+        { id: 'hide', label: '隐藏考拉' }
+      ];
+      let selected: DesktopCompanionMenuAction | null = null;
+      const menu = Menu.buildFromTemplate(
+        items.map((item) => ({
+          ...item,
+          click: () => {
+            selected = item.id;
+          }
+        }))
+      );
+      const dismiss = () => {
+        menu.closePopup(window);
+        resolve(null);
+      };
+      this.dismissMenu = dismiss;
+      menu.popup({
+        window,
+        callback: () => {
+          if (this.dismissMenu === dismiss) this.dismissMenu = undefined;
+          resolve(selected);
+        }
+      });
+    });
   }
   private publish() {
     const state = this.snapshot();
@@ -54,6 +95,7 @@ export class CompanionWindow {
       : screen.getPrimaryDisplay().workArea;
   }
   private reposition = () => {
+    this.drag = undefined;
     this.placementRevision++;
     if (this.moved) clearTimeout(this.moved);
     if (this.disposed || !this.window || this.window.isDestroyed()) return;
@@ -62,7 +104,7 @@ export class CompanionWindow {
       x: area.x + area.width - COMPANION_SMALL.width,
       y: area.y + area.height - 180
     };
-    const next = companionBounds(anchor, area, this.expanded);
+    const next = companionBounds(anchor, area);
     const current = this.window.getBounds();
     if (
       current.x !== next.x ||
@@ -95,7 +137,7 @@ export class CompanionWindow {
         maximizable: false,
         fullscreenable: false,
         hasShadow: false,
-        title: '扣嗒',
+        title: '考拉',
         webPreferences: {
           preload: this.options.preload,
           contextIsolation: true,
@@ -104,6 +146,8 @@ export class CompanionWindow {
           nodeIntegrationInWorker: false,
           webviewTag: false,
           spellcheck: false,
+          // Keep status polling and lights responsive while the main app has focus.
+          backgroundThrottling: false,
           webSecurity: true,
           allowRunningInsecureContent: false
         }
@@ -127,7 +171,7 @@ export class CompanionWindow {
           const area = screen.getDisplayMatching(bounds).workArea;
           void this.persist({ anchor: companionAnchor(bounds, area) })
             .then(() => {
-              // A newer drag or expand/collapse takes precedence over a slow save.
+              // A newer placement takes precedence over a slow save.
               if (revision === this.placementRevision) this.reposition();
             })
             .catch(this.options.failed);
@@ -155,28 +199,67 @@ export class CompanionWindow {
     const command = desktopCompanionCommandSchema.parse(value);
     if (this.disposed) throw new Error('companion_window_closed');
     switch (command.action) {
+      case 'drag': {
+        const window = this.window;
+        if (!window || window.isDestroyed() || !this.prefs.enabled) break;
+        if (command.phase === 'start') {
+          this.placementRevision++;
+          if (this.moved) clearTimeout(this.moved);
+          this.drag = { x: command.x, y: command.y, bounds: window.getBounds() };
+          return this.snapshot();
+        }
+        const drag = this.drag;
+        if (!drag) return this.snapshot();
+        if (command.phase === 'cancel') {
+          this.drag = undefined;
+          window.setBounds(drag.bounds, false);
+          return this.snapshot();
+        }
+        const area = screen.getDisplayNearestPoint({
+          x: Math.round(command.x),
+          y: Math.round(command.y)
+        }).workArea;
+        const bounds = {
+          ...drag.bounds,
+          x: Math.round(
+            Math.max(
+              area.x,
+              Math.min(drag.bounds.x + command.x - drag.x, area.x + area.width - drag.bounds.width)
+            )
+          ),
+          y: Math.round(
+            Math.max(
+              area.y,
+              Math.min(
+                drag.bounds.y + command.y - drag.y,
+                area.y + area.height - drag.bounds.height
+              )
+            )
+          )
+        };
+        window.setBounds(bounds, false);
+        if (command.phase === 'end') {
+          this.drag = undefined;
+          try {
+            await this.persist({ anchor: companionAnchor(bounds, area) });
+          } catch (error) {
+            this.reposition();
+            throw error;
+          }
+        }
+        return this.snapshot();
+      }
       case 'show':
         await this.persist({ enabled: true });
         await this.show();
         break;
       case 'hide':
         await this.persist({ enabled: false });
-        this.expanded = false;
         this.window?.hide();
         this.reposition();
         break;
       case 'quiet':
         await this.persist({ quiet: command.value });
-        break;
-      case 'expand':
-        this.expanded = true;
-        this.reposition();
-        this.window?.show();
-        this.window?.focus();
-        break;
-      case 'collapse':
-        this.expanded = false;
-        this.reposition();
         break;
       case 'open':
         this.options.open(command.route);
@@ -201,6 +284,8 @@ export class CompanionWindow {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.dismissMenu?.();
+    this.dismissMenu = undefined;
     if (this.moved) clearTimeout(this.moved);
     screen.removeListener('display-removed', this.reposition);
     screen.removeListener('display-metrics-changed', this.reposition);

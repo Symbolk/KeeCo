@@ -1,0 +1,118 @@
+.plugin-scenario-showcase {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-height: 300px;
+  padding: 32px 64px;
+  margin-bottom: 28px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(125deg, #b9cdef 0%, #d9d9f5 56%, #c5b7e8 100%);
+  color: #292d37;
+}
+.plugin-scenario-showcase::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -80px -20px;
+  background:
+    radial-gradient(ellipse at 70% 30%, #fff9, transparent 50%),
+    radial-gradient(ellipse at 10% 85%, #7197dd44, transparent 65%);
+  transform: rotate(-15deg);
+  pointer-events: none;
+}
+.plugin-scenario-examples {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.plugin-scenario-examples > button,
+.plugin-scenario-example {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 16px 18px;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.75;
+  text-align: left;
+  background: #ffffffb5;
+  border: 1px solid #ffffff70;
+  border-radius: 17px;
+}
+.plugin-scenario-examples > button {
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.plugin-scenario-examples > button:hover {
+  background: #ffffffe8;
+}
+.plugin-scenario-examples > button:focus-visible {
+  outline: 2px solid #4d559d;
+  outline-offset: 3px;
+}
+.plugin-scenario-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plugin-scenario-product {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #545a9a;
+  font-weight: 550;
+  margin-right: 4px;
+}
+.plugin-scenario-product .plugin-identity-icon {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.plugin-scenario-product svg {
+  width: 15px;
+  height: 15px;
+}
+.plugin-scenario-arrow {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #353b5810;
+}
+@media (max-width: 600px) {
+  .plugin-scenario-showcase {
+    min-height: 0;
+    padding: 22px 14px;
+    margin-bottom: 24px;
+    border-radius: 16px;
+  }
+  .plugin-scenario-examples {
+    gap: 12px;
+  }
+  .plugin-scenario-examples > button,
+  .plugin-scenario-example {
+    padding: 14px;
+    gap: 10px;
+    font-size: 14px;
+    line-height: 1.7;
+    border-radius: 14px;
+  }
+  .plugin-scenario-arrow {
+    width: 28px;
+    height: 28px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plugin-scenario-examples > button {
+    transition: none;
+  }
+}

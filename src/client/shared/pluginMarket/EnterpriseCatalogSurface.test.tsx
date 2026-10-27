@@ -92,9 +92,8 @@ describe('enterprise and community catalog boundaries', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: '社区检索 企业' }));
     expect(await screen.findByRole('heading', { name: '配置检索源' })).toBeTruthy();
-    expect(container.querySelector('.market-skill-detail')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '能力与权限' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
+    expect(container.querySelector('.plugin-detail-document')).toBeTruthy();
+    expect(screen.getByRole('region', { name: '能力与权限' })).toBeTruthy();
     expect(screen.getByLabelText('资源信息').textContent).toContain('publisher');
     expect(screen.queryByRole('region', { name: '上传企业插件' })).toBeNull();
     expect(pluginMarketApi.searchCommunity).not.toHaveBeenCalled();
@@ -103,7 +102,7 @@ describe('enterprise and community catalog boundaries', () => {
   it('keeps source management separate from the browsing list', async () => {
     render(<EnterpriseCatalogSurface tenantId="tenant-a" mode="sources" />, { wrapper: wrapper() });
     expect(await screen.findByRole('region', { name: '搜索社区' })).toBeTruthy();
-    expect(screen.queryByRole('searchbox', { name: '搜索企业插件' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: '搜索插件' })).toBeNull();
     expect(pluginMarketApi.listEnterpriseCatalog).not.toHaveBeenCalled();
   });
 
@@ -141,14 +140,14 @@ describe('enterprise and community catalog boundaries', () => {
         (item) => item.textContent
       )
     ).toEqual(['Alpha', 'Zulu']);
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索企业插件' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件' }), {
       target: { value: 'Zulu' }
     });
     expect(screen.queryByText('Alpha')).toBeNull();
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索企业插件' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件' }), {
       target: { value: '' }
     });
-    fireEvent.click(screen.getByRole('option', { name: '随平台' }));
+    fireEvent.click(screen.getByRole('option', { name: '官方' }));
     expect(screen.queryByText('Alpha')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '网格' }));
     expect(container.querySelector('.lk-list[data-layout="grid"]')).toBeTruthy();
@@ -403,4 +402,25 @@ describe('enterprise and community catalog boundaries', () => {
     ).toBe(true);
     expect(imported).not.toHaveBeenCalled();
   });
+});
+
+it('filters installed plugins without hiding failed installations that need recovery', async () => {
+  const installed = document('日历');
+  installed.context.installation = 'installed_disabled';
+  const failed = document('待恢复');
+  failed.context.installation = 'failed';
+  const available = document('待安装');
+  available.context.installation = 'not-installed';
+  vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockResolvedValue({
+    items: [installed, failed, available],
+    nextCursor: ''
+  });
+  render(<EnterpriseCatalogSurface mode="browse" tenantId="tenant" />, { wrapper: wrapper() });
+  await screen.findByText('待安装');
+  fireEvent.click(screen.getByRole('tab', { name: '已安装' }));
+  expect(screen.getByText('日历')).toBeTruthy();
+  expect(screen.getByText('待恢复')).toBeTruthy();
+  expect(screen.queryByText('待安装')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '浏览插件' }));
+  expect(screen.getByText('待安装')).toBeTruthy();
 });

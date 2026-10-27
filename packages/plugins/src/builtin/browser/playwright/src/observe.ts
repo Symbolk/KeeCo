@@ -38,6 +38,7 @@ interface CollectedNode {
   role: string;
   name: string | null;
   valuePreview: string | null;
+  sensitive: boolean;
   actionable: boolean;
   tag: string;
   id: string | null;
@@ -49,6 +50,7 @@ interface CollectedNode {
 
 const COLLECTOR_SOURCE = `(() => {
   const roleFor = (el) => {
+    if (el.tagName.toLowerCase() === 'input' && el.type === 'hidden') return null;
     const explicit = el.getAttribute('role');
     if (explicit) return explicit;
     const tag = el.tagName.toLowerCase();
@@ -67,6 +69,11 @@ const COLLECTOR_SOURCE = `(() => {
     if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') return 'heading';
     if (tag === 'img') return 'img';
     if (tag === 'label') return 'label';
+    if (tag === 'td') return 'cell';
+    if (tag === 'th') return 'columnheader';
+    if (tag === 'p') return 'paragraph';
+    if (tag === 'dt') return 'term';
+    if (tag === 'dd') return 'definition';
     return null;
   };
   const nameFor = (el) => {
@@ -78,7 +85,7 @@ const COLLECTOR_SOURCE = `(() => {
     }
     const title = el.getAttribute('title');
     if (title) return title;
-    if (el.tagName.toLowerCase() === 'input') {
+    if (el.tagName.toLowerCase() === 'input' && ['button', 'submit', 'reset'].includes(el.type)) {
       const value = el.getAttribute('value');
       if (value) return value;
     }
@@ -113,9 +120,12 @@ const COLLECTOR_SOURCE = `(() => {
         || (el.tagName.toLowerCase() === 'a' && el.hasAttribute('href'))
         || ['select', 'option', 'textarea', 'input'].includes(el.tagName.toLowerCase());
       const rect = el.getBoundingClientRect();
+      const sensitive = el.type === 'password' || /(?:^|\\s)(?:current-password|new-password|one-time-code)(?:\\s|$)/i.test(el.getAttribute('autocomplete') || '');
       nodes.push({
         role, name: nameFor(el),
-        valuePreview: 'value' in el && el.value !== '' ? String(el.value) : null,
+        sensitive,
+        valuePreview: !sensitive && 'value' in el ? String(el.value)
+          : !sensitive && ['status', 'cell', 'columnheader', 'heading', 'paragraph', 'term', 'definition'].includes(role) && !el.querySelector('input,textarea,select') ? (el.textContent || '').trim() : null,
         actionable, tag: el.tagName.toLowerCase(),
         id: el.id || null,
         testId: el.getAttribute('data-testid'),
@@ -203,8 +213,13 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
         ref: entry.targetRef,
         role: node.role,
         ...(node.name ? { name: node.name.slice(0, NAME_MAX) } : {}),
-        ...(node.valuePreview
-          ? { valuePreview: node.valuePreview.slice(0, VALUE_PREVIEW_MAX) }
+        ...(node.name && node.name.length > NAME_MAX ? { nameTruncated: true } : {}),
+        ...(node.sensitive ? { sensitive: true } : {}),
+        ...(node.valuePreview !== null
+          ? {
+              valuePreview: node.valuePreview.slice(0, VALUE_PREVIEW_MAX),
+              ...(node.valuePreview.length > VALUE_PREVIEW_MAX ? { valueTruncated: true } : {})
+            }
           : {}),
         actionable: node.actionable,
         ...(node.box ? { box: node.box } : {})

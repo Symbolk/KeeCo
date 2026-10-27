@@ -28,6 +28,7 @@ import {
 import { ApiError } from '@keeco/shared/api';
 import type { SessionTargetAnnotationMark } from './types';
 import { InteractionSteps, interactionStatusLabel } from './InteractionSteps';
+import { InteractionOperationHistory } from './InteractionOperationHistory';
 import { InteractionTargetPicker, type PendingImagePoint } from './InteractionTargetPicker';
 import './InteractionView.css';
 
@@ -905,6 +906,9 @@ export function InteractionView({
             </div>
           )}
         </div>
+        {resourceKind === 'browser' ? (
+          <InteractionOperationHistory key={resourceId} resourceId={resourceId} active={active} />
+        ) : null}
         {error ? (
           <p className="ix-surface-error" role="alert">
             {error}

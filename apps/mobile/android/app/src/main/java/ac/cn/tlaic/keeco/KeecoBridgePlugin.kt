@@ -485,6 +485,7 @@ class KeecoBridgePlugin : Plugin() {
         //    it on THIS WebView fences whatever a previous instance/channel
         //    left behind (state, proxy, generation) BEFORE this frame loads.
         onChannelInstalled(webView)
+        (activity as? MainActivity)?.codeScanner?.install(webView)
         WebViewCompat.addWebMessageListener(
             webView,
             CHANNEL_NAME,

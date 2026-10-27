@@ -96,6 +96,7 @@ export { ProviderProbe } from './discovery.js';
 export type { DiscoveredModel, ProviderProbeOptions } from './discovery.js';
 export {
   TenantScopeModelAccessPolicy,
+  PersonalLocalModelAccessPolicy,
   createBoundModelClient,
   createDatabaseModelClient,
   validateAuthorizedModelBinding,

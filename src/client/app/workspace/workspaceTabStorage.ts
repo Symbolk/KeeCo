@@ -42,7 +42,6 @@ function descriptor(value: unknown): SessionTab | undefined {
       'participants',
       'fork',
       'start',
-      'interaction',
       'browser',
       'computer'
     ].includes(String(kind))

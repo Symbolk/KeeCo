@@ -28,6 +28,11 @@
   justify-content: space-between;
   gap: 12px;
 }
+.session-plugin-composer__list article > small,
+.session-plugin-composer__list article > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .session-plugin-composer__list p,
 .session-plugin-composer__hint {
   font-size: 13px;

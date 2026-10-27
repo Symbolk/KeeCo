@@ -10,8 +10,10 @@ export function CaldavConnectionDialog({
   onClose,
   onConnected,
   assertActive,
-  onSelectCalendar
+  onSelectCalendar,
+  returnAfterAuthorization = false
 }: {
+  returnAfterAuthorization?: boolean;
   open: boolean;
   onClose: () => void;
   onConnected: () => Promise<void>;
@@ -127,7 +129,10 @@ export function CaldavConnectionDialog({
                 });
                 if (valid()) {
                   setPassword('');
-                  await select(result.connectionId, valid);
+                  if (returnAfterAuthorization) {
+                    await onConnected();
+                    if (valid()) onClose();
+                  } else await select(result.connectionId, valid);
                 }
               });
             }}
@@ -156,7 +161,7 @@ export function CaldavConnectionDialog({
             </label>
             <p>专用凭据：腾讯会议 → 设置 → 同步日历 → 通过账号同步至其他日历</p>
             <Button type="text" htmlType="submit" loading={busy}>
-              连接并读取日历
+              {returnAfterAuthorization ? '连接账号' : '连接并读取日历'}
             </Button>
           </form>
           {!!connections?.length && (
@@ -168,15 +173,17 @@ export function CaldavConnectionDialog({
                     {connection.status === 'active' ? '' : ' · 授权已失效'}
                   </span>
                   <div className="tencent-connection-actions">
-                    {connection.status === 'active' && selected !== connection.id && (
-                      <Button
-                        type="text"
-                        disabled={busy}
-                        onClick={() => void run((valid) => select(connection.id, valid))}
-                      >
-                        选择日历
-                      </Button>
-                    )}
+                    {!returnAfterAuthorization &&
+                      connection.status === 'active' &&
+                      selected !== connection.id && (
+                        <Button
+                          type="text"
+                          disabled={busy}
+                          onClick={() => void run((valid) => select(connection.id, valid))}
+                        >
+                          选择日历
+                        </Button>
+                      )}
                     <Button
                       type="text"
                       disabled={busy}

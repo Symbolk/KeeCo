@@ -62,6 +62,9 @@ export function useUnifiedMeeting(
   }, [speechKey]);
   const [busy, setBusy] = useState(false);
   const [researchBusy, setResearchBusy] = useState(false);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [analysisError, setAnalysisError] = useState('');
+  const analysisRequest = useRef<{ owner: object; promise: Promise<void> } | null>(null);
   const [researchError, setResearchError] = useState('');
   const researchPending = useRef(false);
   const [starting, setStarting] = useState(false);
@@ -159,8 +162,10 @@ export function useUnifiedMeeting(
   const ref = useRef(record);
   ref.current = record;
   const model = useRef<string | undefined>(undefined);
+  const [analysisModel, setAnalysisModelState] = useState<string | undefined>(undefined);
   const setAnalysisModel = useCallback((id: string | undefined) => {
     model.current = id;
+    setAnalysisModelState(id);
   }, []);
   const capture = useRef<MeetingTranscriptionController | undefined>(undefined);
   const activeCaptureId = useRef<string | undefined>(undefined);
@@ -261,20 +266,32 @@ export function useUnifiedMeeting(
     chain.current = run;
     await run;
   }
-  async function analyze(refresh = false) {
-    if (!current() || !model.current || !sessionId) return;
-    try {
-      await flush();
+  function analyze(refresh = false): Promise<void> {
+    if (!current() || !sessionId) return Promise.resolve();
+    if (analysisRequest.current?.owner === operation) return analysisRequest.current.promise;
+    const modelId = model.current;
+    const promise = Promise.resolve().then(async () => {
       if (!current()) return;
-      await command({
-        action: 'analyze',
-        modelId: model.current,
-        ...(refresh ? { refresh: true } : {})
-      });
-    } catch (cause) {
-      if (current()) setError(cause instanceof Error ? cause.message : '整理失败，请重试');
-      throw cause;
-    }
+      setAnalysisBusy(true);
+      try {
+        if (!modelId) throw new Error('请先在输入框选择整理模型。');
+        await flush();
+        if (!current()) return;
+        await command({ action: 'analyze', modelId, ...(refresh ? { refresh: true } : {}) });
+        if (current()) setAnalysisError('');
+      } catch (cause) {
+        if (current())
+          setAnalysisError(cause instanceof Error ? cause.message : '整理失败，请重试');
+        throw cause;
+      } finally {
+        if (current()) {
+          analysisRequest.current = null;
+          setAnalysisBusy(false);
+        }
+      }
+    });
+    analysisRequest.current = { owner: operation, promise };
+    return promise;
   }
   async function setResearch(enabled: boolean) {
     if (!current() || researchPending.current || !ref.current) return;
@@ -289,7 +306,7 @@ export function useUnifiedMeeting(
       if (current()) setResearchError('');
     } catch (cause) {
       if (current())
-        setResearchError(cause instanceof Error ? cause.message : '扣嗒跟进设置未保存，请重试。');
+        setResearchError(cause instanceof Error ? cause.message : '考拉跟进设置未保存，请重试。');
     } finally {
       if (current()) {
         researchPending.current = false;
@@ -300,7 +317,25 @@ export function useUnifiedMeeting(
   const actions = useRef({ analyze, flush });
   actions.current = { analyze, flush };
   useEffect(() => {
+    // The first durable transcript starts one ordinary task immediately. Later
+    // transcript is consumed by that task; failures require an explicit retry.
+    if (
+      record &&
+      record.sessionId === sessionId &&
+      record.sources.length > 0 &&
+      record.analysis === 'idle' &&
+      !record.task &&
+      analysisModel &&
+      !analysisBusy &&
+      !analysisError
+    )
+      void actions.current.analyze().catch(() => undefined);
+  }, [record, sessionId, analysisModel, analysisBusy, analysisError]);
+  useEffect(() => {
     epoch.current = operation;
+    analysisRequest.current = null;
+    setAnalysisBusy(false);
+    setAnalysisError('');
     setRecord(null);
     researchPending.current = false;
     setResearchBusy(false);
@@ -395,25 +430,10 @@ export function useUnifiedMeeting(
     const poll = window.setInterval(() => {
       if (ref.current || live.current) void read();
     }, 1500);
-    const tick = window.setInterval(() => {
-      const value = ref.current;
-      if (
-        value &&
-        value.analysis === 'idle' &&
-        !value.task &&
-        model.current &&
-        (value.processedThrough < value.sources.length ||
-          (value.status === 'ended' && !value.finalized))
-      )
-        void actions.current.analyze().catch((cause) => {
-          if (current()) setError(String(cause.message ?? cause));
-        });
-    }, 15000);
     return () => {
       stopped = true;
       if (current()) epoch.current = null;
       clearInterval(poll);
-      clearInterval(tick);
       if (preparingAudio.current?.owner === operation) preparingAudio.current.abort.abort();
       const owner = capture.current;
       const lease = audioLease.current?.owner === operation ? audioLease.current : null;
@@ -504,9 +524,7 @@ export function useUnifiedMeeting(
       if (failure?.status === 'rejected') throw failure.reason;
       if (result.audioLimitExceeded)
         setError('本段音频超过容量限制，转写已保存。请继续录制新片段。');
-      void analyze().catch((cause) => {
-        if (current()) setError(cause.message);
-      });
+      if (ref.current?.sources.length) void analyze().catch(() => undefined);
     } catch (cause) {
       if (current()) setError(cause instanceof Error ? cause.message : '保存失败，请重试保存');
     } finally {
@@ -727,6 +745,9 @@ export function useUnifiedMeeting(
   return {
     record,
     researchBusy,
+    analysisBusy,
+    analysisError,
+    analysisModel,
     researchError,
     setResearch,
     open,

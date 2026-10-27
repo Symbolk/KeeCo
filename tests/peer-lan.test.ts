@@ -1,3 +1,4 @@
+import { deviceConnectionCard, readConnectionCode } from '@keeco/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ import {
 import type { HostNetworkAddress, PeerConnectionsStatus } from '@keeco/contracts';
 
 const fixtures: { close(): Promise<void> }[] = [];
-async function host(label: string, portable = false) {
+async function host(label: string, portable = false, automatic = false) {
   let cryptoCalls = 0;
   const crypto = {
     sha256Hex: (text: string) => {
@@ -107,7 +108,8 @@ async function host(label: string, portable = false) {
       ? new PeerConnectionsCore(platform, trust, network, undefined, discovery)
       : new PeerConnectionsService(trust, network, undefined, discovery);
   let service = create();
-  await service.command(token, 'configure', {
+  if (automatic) await service.command(token, 'prepare', {});
+  else await service.command(token, 'configure', {
     label,
     interfaceName: 'isolated-loopback',
     address: '127.0.0.1',
@@ -175,7 +177,9 @@ afterEach(async () => {
 async function pair(a: Host, b: Host) {
   const issued = await a.command<{ code: string }>('invite');
   const invitation = JSON.parse(Buffer.from(issued.code, 'base64url').toString()) as PeerInvitation;
-  const result = await b.command<{ pairingId: string }>('join', { code: issued.code });
+  const card = readConnectionCode(deviceConnectionCard(issued.code, 'https://enterprise.example'));
+  if (card.kind !== 'device') throw new Error('Expected device card');
+  const result = await b.command<{ pairingId: string }>('join', { code: card.code });
   return { pairingId: result.pairingId, invitation, code: issued.code };
 }
 async function connected(a: Host, b: Host) {
@@ -584,4 +588,30 @@ it('runs the same pairing and grant owners through injected host facilities with
   await b.command('inspect', { pairingId });
   await a.command('revoke-grant', { pairingId, grantId: approved.id });
   await expect(b.command('inspect', { pairingId })).rejects.toThrow();
+});
+
+
+it('prepares a first-use network and pairs over real TLS without UI network configuration', async () => {
+  const computer = await host('computer', false, true);
+  const phone = await host('phone', true, true);
+  const first = await computer.status();
+  const invitation = await computer.command<{ code: string }>('invite');
+  await phone.command('prepare', { code: invitation.code });
+  const preview = await phone.command<{ fingerprint: string }>('preview', { code: invitation.code });
+  expect(preview.fingerprint).toBeTruthy();
+  const { pairingId } = await phone.command<{ pairingId: string }>('join', { code: invitation.code });
+  const incoming = (await computer.status()).pairs.find(pair => pair.state === 'pending')!;
+  expect(incoming).toBeTruthy();
+  await computer.command('decide', { pairingId: incoming.id, approve: true });
+  await phone.command('sync', { pairingId });
+  expect((await phone.status()).pairs.find(pair => pair.id === pairingId)?.state).toBe('paired');
+  await computer.command('prepare');
+  expect((await computer.status()).endpoint).toBe(first.endpoint);
+  expect((await computer.status()).device?.deviceId).toBe(first.device?.deviceId);
+  const remote = JSON.parse(Buffer.from(invitation.code, 'base64url').toString());
+  remote.endpoint = 'https://203.0.113.5:9000';
+  await expect(phone.command('prepare', { code: Buffer.from(JSON.stringify(remote)).toString('base64url') })).rejects.toMatchObject({ code: 'peer_same_network_required' });
+  await expect(phone.service.command('invalid-session', 'prepare', {})).rejects.toThrow();
+  computer.disconnectInterface();
+  await expect(computer.command('prepare')).rejects.toMatchObject({ code:'peer_network_unavailable' });
 });

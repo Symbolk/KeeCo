@@ -1,3 +1,9 @@
+import { PluginLifecycleActions } from '../../shared/pluginMarket/PluginLifecycleActions';
+import {
+  PluginServiceAccounts,
+  PluginServiceCapabilities
+} from '../../shared/connections/PluginServiceAccounts';
+import { pluginServiceProvider } from '../../shared/pluginMarket/pluginCapabilities';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StandardPluginManagement } from './StandardPluginManagement';
@@ -9,7 +15,7 @@ import { App, Button } from '@keeco/components/basic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { offerDetailToDisplay } from '@keeco/shared/pluginMarket';
 import type { PluginDisplayDocument } from '@keeco/shared/pluginMarket';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { queryKeys, usePluginMarketOffer, usePluginMarketOffers } from '@keeco/shared/hooks';
@@ -33,9 +39,12 @@ import { MarketPluginDocument } from './MarketPluginDocument';
 
 export default function MarketPluginDetailPage() {
   useInterfaceLanguage();
+  const [params] = useSearchParams();
   return (
     <CollaborationThemeProvider>
-      <MarketPluginDetailContent />
+      <MarketPluginDetailContent
+        key={JSON.stringify([params.get('sourceId'), params.get('id'), params.get('packageId')])}
+      />
     </CollaborationThemeProvider>
   );
 }
@@ -47,7 +56,6 @@ function MarketPluginDetailContent() {
   const signedIn = useSignedIn();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState('overview');
   const offerId = searchParams.get('id')?.trim() ?? '';
   const sourceNamespace = searchParams.get('sourceId')?.trim() ?? '';
   const standardPackageId =
@@ -89,60 +97,8 @@ function MarketPluginDetailContent() {
   const catalogDocument = sourceNamespace
     ? exactCatalog.data?.document
     : enterpriseCatalog.data?.items.find((item) => item.product.packageKey === offerId);
-  const { message, modal } = App.useApp();
   const [acceptance, setAcceptance] = useState<PluginInstallAcceptance | null>(null);
-  async function installFromCatalog(document: PluginDisplayDocument) {
-    if (!document.release || document.release.catalogOnly) {
-      void message.warning(interfaceCopy('该条目还没有可安装发行'));
-      return;
-    }
-    try {
-      const plan = await pluginMarketApi.previewInstall({
-        sourceNamespace: document.product.sourceNamespace,
-        packageKey: document.product.packageKey,
-        releaseDigest: document.release.releaseDigest,
-        scopeKind: 'tenant',
-        scopeId: user?.tenantId
-      });
-      if (plan.blockers.length > 0) {
-        void message.warning(plan.blockers.join('；') || interfaceCopy('当前无法安装'));
-        return;
-      }
-      const submit = async () => {
-        try {
-          const accepted = await pluginMarketApi.installFromPlan(
-            {
-              planRef: plan.planRef,
-              planDigest: plan.planDigest,
-              scope: { kind: 'tenant' }
-            },
-            createClientIdempotencyKey('plugin-install-plan')
-          );
-          setAcceptance(accepted);
-          if (accepted.state === 'waiting_input') {
-            void message.info(interfaceCopy('安装计划已接受，请填写远程服务地址。'));
-            return;
-          }
-          void message.success(interfaceCopy('安装请求已受理。'));
-        } catch (error) {
-          void message.error(error instanceof Error ? error.message : interfaceCopy('安装失败'));
-        }
-      };
-      if (plan.dependencyLocks.length > 0) {
-        modal.confirm({
-          title: interfaceCopy('确认依赖修订'),
-          content: dependencyReviewContent(plan),
-          okText: interfaceCopy('确认安装'),
-          cancelText: interfaceCopy('取消'),
-          onOk: submit
-        });
-        return;
-      }
-      await submit();
-    } catch (error) {
-      void message.error(error instanceof Error ? error.message : interfaceCopy('安装失败'));
-    }
-  }
+  const installer = usePluginInstaller(setAcceptance);
   const loading =
     signedIn &&
     ((Boolean(offerId) && (sourceNamespace ? exactCatalog.isLoading : catalogQuery.isLoading)) ||
@@ -179,58 +135,65 @@ function MarketPluginDetailContent() {
               ) : undefined
             }
             onRetry={() => {
-              void catalogQuery.refetch();
-              void offerQuery.refetch();
+              if (sourceNamespace) void exactCatalog.refetch();
+              else {
+                void catalogQuery.refetch();
+                if (resolvedRef) void offerQuery.refetch();
+              }
             }}
             emptyDescription={interfaceCopy('没有找到该插件')}
           >
             {(detail) => (
               <div className="market-plugin-detail lk-plugin">
                 <MarketPluginDocument
-                  document={offerDetailToDisplay(detail)}
+                  document={
+                    acceptance
+                      ? { ...offerDetailToDisplay(detail), actions: [] }
+                      : offerDetailToDisplay(detail)
+                  }
+                  pendingAction={installer.pending}
+                  statusContent={
+                    installer.error ? <p role="alert">{installer.error}</p> : undefined
+                  }
                   onBack={() => navigate(marketPathForTab('plugins'), { replace: true })}
                   backLabel={interfaceCopy('返回插件集市')}
                   onAction={
                     catalogDocument
                       ? (code) => {
                           if (code === 'install') {
-                            void installFromCatalog(catalogDocument);
+                            void installer.install(catalogDocument);
                           }
                         }
                       : undefined
                   }
-                  tabs={{
-                    activeKey: tab,
-                    onChange: setTab,
-                    items: [
-                      {
-                        key: 'overview',
-                        label: interfaceCopy('介绍'),
-                        children: <OverviewPane detail={detail} />
-                      },
-                      {
-                        key: 'dependencies',
-                        label: (
-                          <span className="market-plugin-tab-label">
-                            {interfaceCopy('依赖')}
-                            <span aria-hidden>{detail.offer.dependencies.length}</span>
-                          </span>
-                        ),
-                        children: (
-                          <DependenciesPane
-                            dependencies={detail.offer.dependencies}
-                            names={Object.fromEntries(
-                              (catalogQuery.data?.items ?? []).map((item) => [
-                                item.latestKnown.offerId,
-                                item.display.name
-                              ])
-                            )}
-                            onOpen={(reference) => navigate(marketPluginHref(reference.offerId))}
-                          />
-                        )
-                      }
-                    ]
-                  }}
+                  sections={[
+                    {
+                      key: 'overview',
+                      label: interfaceCopy('介绍'),
+                      children: <OverviewPane detail={detail} />
+                    },
+                    {
+                      key: 'dependencies',
+                      label: (
+                        <span className="market-plugin-section-label">
+                          {interfaceCopy('依赖')}
+                          <span aria-hidden>{detail.offer.dependencies.length}</span>
+                        </span>
+                      ),
+                      children: (
+                        <DependenciesPane
+                          dependencies={detail.offer.dependencies}
+                          names={Object.fromEntries(
+                            (catalogQuery.data?.items ?? []).map((item) => [
+                              item.latestKnown.offerId,
+                              item.display.name
+                            ])
+                          )}
+                          onOpen={(reference) => navigate(marketPluginHref(reference.offerId))}
+                        />
+                      )
+                    }
+                  ]}
                 >
                   {acceptance ? (
                     <RemoteBindForm
@@ -269,13 +232,15 @@ function CatalogInstallDetail({
   onAcceptance?: (value: PluginInstallAcceptance) => void;
 }) {
   useInterfaceLanguage();
-  const { message, modal } = App.useApp();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [localAcceptance, setLocalAcceptance] = useState<PluginInstallAcceptance | null>(
     acceptance ?? null
   );
   const current = acceptance ?? localAcceptance;
+  const installer = usePluginInstaller(remember);
+  const navigate = useNavigate();
+  const provider = pluginServiceProvider(document);
   function remember(value: PluginInstallAcceptance) {
     setLocalAcceptance(value);
     onAcceptance?.(value);
@@ -290,92 +255,125 @@ function CatalogInstallDetail({
   return (
     <div className="market-plugin-detail lk-plugin">
       <MarketPluginDocument
-        document={document}
+        document={
+          current
+            ? {
+                ...document,
+                actions: document.actions.filter((action) => action.code !== 'install')
+              }
+            : document
+        }
         documentationFiles={documentationFiles}
+        lifecycleActions={<PluginLifecycleActions document={document} />}
+        onTry={
+          document.context.health === 'available' && document.product.sourceNamespace === 'bundled'
+            ? (prompt) => navigate('/session', { state: { launchPrompt: prompt } })
+            : undefined
+        }
         onBack={onBack}
         backLabel={interfaceCopy('返回插件集市')}
+        pendingAction={installer.pending}
         onAction={(code) => {
-          const release = document.release;
-          if (code !== 'install' || !release || release.catalogOnly) {
-            return;
-          }
-          void (async () => {
-            try {
-              const plan = await pluginMarketApi.previewInstall({
-                sourceNamespace: document.product.sourceNamespace,
-                packageKey: document.product.packageKey,
-                releaseDigest: release.releaseDigest,
-                scopeKind: 'tenant',
-                scopeId: user?.tenantId
-              });
-              if (plan.blockers.length > 0) {
-                void message.warning(plan.blockers.join('；') || interfaceCopy('当前无法安装'));
-                return;
-              }
-              const submit = async () => {
-                try {
-                  const accepted = await pluginMarketApi.installFromPlan(
-                    {
-                      planRef: plan.planRef,
-                      planDigest: plan.planDigest,
-                      scope: { kind: 'tenant' }
-                    },
-                    createClientIdempotencyKey('plugin-install-plan')
-                  );
-                  remember(accepted);
-                  if (accepted.state === 'waiting_input') {
-                    void message.info(interfaceCopy('安装计划已接受，请填写远程服务地址。'));
-                    return;
-                  }
-                  void message.success(interfaceCopy('安装请求已受理。'));
-                } catch (error) {
-                  void message.error(
-                    error instanceof Error ? error.message : interfaceCopy('安装失败')
-                  );
-                }
-              };
-              if (plan.dependencyLocks.length > 0) {
-                modal.confirm({
-                  title: interfaceCopy('确认依赖修订'),
-                  content: dependencyReviewContent(plan),
-                  okText: interfaceCopy('确认安装'),
-                  cancelText: interfaceCopy('取消'),
-                  onOk: submit
-                });
-                return;
-              }
-              await submit();
-            } catch (error) {
-              void message.error(
-                error instanceof Error ? error.message : interfaceCopy('安装失败')
-              );
-            }
-          })();
+          if (code === 'install') void installer.install(document);
         }}
-        installationContent={
+        statusContent={
           <>
-            {current ? (
+            {installer.error && <p role="alert">{installer.error}</p>}
+            {current && (
               <RemoteBindForm
                 acceptance={current}
                 onBound={(next) => remember({ ...current, ...next })}
               />
-            ) : null}
-            {document.product.sourceNamespace === 'agent-plugins' && (
-              <StandardPluginManagement
-                key={current?.installationHandle ?? document.release?.releaseId}
-                packageKey={document.product.packageKey}
-                packageId={
-                  document.release?.releaseId?.startsWith('standard:')
-                    ? document.release.releaseId.slice(9)
-                    : undefined
-                }
-              />
             )}
           </>
+        }
+        capabilityContent={provider ? <PluginServiceCapabilities provider={provider} /> : undefined}
+        installationContent={
+          provider ? (
+            <PluginServiceAccounts provider={provider} />
+          ) : document.product.sourceNamespace === 'agent-plugins' ? (
+            <StandardPluginManagement
+              packageKey={document.product.packageKey}
+              packageId={
+                document.release?.releaseId?.startsWith('standard:')
+                  ? document.release.releaseId.slice(9)
+                  : undefined
+              }
+            />
+          ) : undefined
         }
       />
     </div>
   );
+}
+
+function usePluginInstaller(onAccepted: (value: PluginInstallAcceptance) => void) {
+  const { modal } = App.useApp();
+  const { user } = useAuth();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const requestKeys = useRef(new Map<string, string>());
+  async function install(document: PluginDisplayDocument) {
+    if (inFlight.current || !document.release || document.release.catalogOnly) return;
+    inFlight.current = true;
+    setPending(true);
+    setError('');
+    try {
+      const plan = await pluginMarketApi.previewInstall({
+        sourceNamespace: document.product.sourceNamespace,
+        packageKey: document.product.packageKey,
+        releaseDigest: document.release.releaseDigest,
+        scopeKind: 'tenant',
+        scopeId: user?.tenantId
+      });
+      if (plan.blockers.length) throw new Error(plan.blockers.join('；'));
+      const dependencies = plan.dependencyLocks.filter(
+        (lock) =>
+          lock.kind !== 'plugin' ||
+          lock.sourceNamespace !== document.product.sourceNamespace ||
+          lock.key !== document.product.packageKey
+      );
+      if (dependencies.length) {
+        const approved = await new Promise<boolean>((resolve) => {
+          modal.confirm({
+            title: interfaceCopy('确认依赖修订'),
+            content: dependencyReviewContent({ ...plan, dependencyLocks: dependencies }),
+            okText: interfaceCopy('确认安装'),
+            cancelText: interfaceCopy('取消'),
+            onOk: () => {
+              resolve(true);
+            },
+            onCancel: () => {
+              resolve(false);
+            }
+          });
+        });
+        if (!approved) return;
+      }
+      let requestKey = requestKeys.current.get(plan.planDigest);
+      if (!requestKey) {
+        requestKey = createClientIdempotencyKey('plugin-install-plan');
+        requestKeys.current.set(plan.planDigest, requestKey);
+      }
+      onAccepted(
+        await pluginMarketApi.installFromPlan(
+          {
+            planRef: plan.planRef,
+            planDigest: plan.planDigest,
+            scope: { kind: 'tenant' }
+          },
+          requestKey
+        )
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : interfaceCopy('安装失败，请重试'));
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  }
+  return { install, pending, error };
 }
 
 function dependencyReviewContent(plan: PluginInstallPlan) {
@@ -417,6 +415,9 @@ function RemoteBindForm({
   useInterfaceLanguage();
   const { message } = App.useApp();
   const [endpoint, setEndpoint] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submitting = useRef(false);
   if (acceptance.installationHandle) {
     return (
       <QueuedInstallationStatus
@@ -440,6 +441,10 @@ function RemoteBindForm({
       aria-label={interfaceCopy('绑定远程服务')}
       onSubmit={(event) => {
         event.preventDefault();
+        if (submitting.current) return;
+        submitting.current = true;
+        setBusy(true);
+        setError('');
         void (async () => {
           try {
             const bound = await pluginMarketApi.bindRemote({
@@ -453,7 +458,10 @@ function RemoteBindForm({
             }
             void message.success(interfaceCopy('远程服务已绑定。'));
           } catch (error) {
-            void message.error(error instanceof Error ? error.message : interfaceCopy('绑定失败'));
+            setError(error instanceof Error ? error.message : interfaceCopy('绑定失败'));
+          } finally {
+            submitting.current = false;
+            setBusy(false);
           }
         })();
       }}
@@ -465,9 +473,11 @@ function RemoteBindForm({
           onChange={(event) => setEndpoint(event.target.value)}
           placeholder="https://plugin.example/mcp"
           required
+          disabled={busy}
         />
       </label>
-      <Button htmlType="submit" type="primary" size="small">
+      {error && <p role="alert">{error}</p>}
+      <Button htmlType="submit" type="primary" size="small" loading={busy} disabled={busy}>
         {interfaceCopy('绑定并握手')}
       </Button>
     </form>
@@ -480,6 +490,7 @@ function QueuedInstallationStatus({ operationHandle }: { operationHandle: string
     queryKey: ['plugin-installation-operation', operationHandle],
     queryFn: ({ signal }) => pluginMarketApi.getInstallationOperation(operationHandle, signal),
     refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
       const operation = query.state.data;
       return operation &&
         ['succeeded', 'failed', 'cancelled'].includes(operation.executionState ?? operation.state)
@@ -487,6 +498,17 @@ function QueuedInstallationStatus({ operationHandle }: { operationHandle: string
         : 1500;
     }
   });
+  const client = useQueryClient();
+  const { user } = useAuth();
+  const settled = status.data?.executionState ?? status.data?.state;
+  useEffect(() => {
+    if (!settled || !['succeeded', 'failed', 'cancelled'].includes(settled)) return;
+    void client.invalidateQueries({ queryKey: ['standard-plugin-management'] });
+    void client.invalidateQueries({
+      queryKey: queryKeys.pluginMarket.catalog(user?.tenantId ?? '')
+    });
+    void client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
+  }, [client, settled, user?.tenantId]);
   if (status.isError) {
     return (
       <p role="alert">

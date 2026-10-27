@@ -1,5 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { Select } from '../basic';
+import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
 import { UnifiedSearchInput } from '../basic/UnifiedSearchInput';
 import './SettingsLayout.css';
 
@@ -41,8 +43,12 @@ export function SettingsLayout({
   workspace?: boolean;
   children: ReactNode;
 }) {
+  const navigate = useNavigate();
+  const compact = useCompactViewport();
   const [query, setQuery] = useState('');
-  const active = groups.flatMap((group) => group.items).find((item) => item.id === activeId);
+  const items = groups.flatMap((group) => group.items);
+  const compactNavigation = items.length <= 5;
+  const active = items.find((item) => item.id === activeId);
   const keyword = query.trim().toLocaleLowerCase();
   const visible = groups
     .map((group) => ({
@@ -52,10 +58,32 @@ export function SettingsLayout({
       )
     }))
     .filter((group) => group.items.length > 0);
+  const navigationGroups = compact && compactNavigation ? groups : visible;
 
   return (
     <SettingsLayoutContext.Provider value>
-      <div className={`settings-layout${workspace ? ' settings-layout-workspace' : ''}`}>
+      <div
+        className={`settings-layout${workspace ? ' settings-layout-workspace' : ''}`}
+        data-compact-navigation={compactNavigation ? 'bottom' : 'select'}
+      >
+        {!compactNavigation && (
+          <div className="settings-layout-mobile-picker">
+            <Select
+              aria-label={navigationLabel}
+              value={active?.id}
+              placeholder={navigationLabel}
+              showSearch={{ optionFilterProp: 'label' }}
+              options={groups.map((group) => ({
+                label: group.label,
+                options: group.items.map((item) => ({ value: item.id, label: item.label }))
+              }))}
+              onChange={(id) => {
+                const destination = items.find((item) => item.id === id);
+                if (destination) void navigate(destination.href);
+              }}
+            />
+          </div>
+        )}
         <aside className="settings-layout-sidebar" aria-label={title}>
           <UnifiedSearchInput
             type="search"
@@ -65,7 +93,7 @@ export function SettingsLayout({
             placeholder={searchLabel}
           />
           <nav aria-label={navigationLabel}>
-            {visible.map((group) => (
+            {navigationGroups.map((group) => (
               <section className="settings-layout-group" key={group.label} aria-label={group.label}>
                 <h2>{group.label}</h2>
                 {group.items.map((item) => (
@@ -80,7 +108,7 @@ export function SettingsLayout({
                 ))}
               </section>
             ))}
-            {!visible.length && <p role="status">{emptyLabel}</p>}
+            {!navigationGroups.length && <p role="status">{emptyLabel}</p>}
           </nav>
         </aside>
         <section className="settings-layout-panel" aria-label={active?.label ?? title}>

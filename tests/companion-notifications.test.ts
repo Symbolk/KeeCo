@@ -107,7 +107,7 @@ it('deduplicates across concurrent publishers and restart, preserving unread/rea
   expect(items.data).toHaveLength(1);
   expect(items.unreadCount).toBe(1);
   expect(items.data[0]).toMatchObject({
-    title: '扣嗒执行失败',
+    title: '考拉执行失败',
     actionRoute: `/session/${f.sessionId}?panel=goals`
   });
   const read = await f.mark(items.data[0]!.id);
@@ -149,7 +149,7 @@ it('defers quiet hours, drops resolved attention, and honors opt-out and fresh a
   expect((await f.list()).data).toEqual([]);
   f.readable.mockResolvedValue(true);
   await f.publisher().pump();
-  expect((await f.list()).data[0]?.title).toBe('扣嗒已报告完成');
+  expect((await f.list()).data[0]?.title).toBe('考拉已报告完成');
   expect(f.onError).not.toHaveBeenCalled();
 });
 it('notifies only an unresolved question from a companion goal run and delays budget notices until the run settles', async () => {
@@ -182,7 +182,7 @@ it('notifies only an unresolved question from a companion goal run and delays bu
       runId
     ]);
   await f.publisher().pump();
-  expect((await f.list()).data.map((n) => n.title)).toEqual(['扣嗒正在等待你的答复']);
+  expect((await f.list()).data.map((n) => n.title)).toEqual(['考拉正在等待你的答复']);
   await f.db().query("UPDATE session_questions SET status='answered'");
   await f.db().query("UPDATE agent_runs SET status='succeeded'");
   await f.publisher().pump();

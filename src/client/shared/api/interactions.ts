@@ -261,9 +261,14 @@ export const interactionsApi = {
     return toClientObservation(raw);
   },
 
-  events: (resourceId: string, options?: { cursor?: string; limit?: number }) =>
+  events: (
+    resourceId: string,
+    options?: { cursor?: string; limit?: number; signal?: AbortSignal; kind?: 'business' }
+  ) =>
     apiQuery<InteractionEventPage>(interactionPath(resourceId, '/events'), {
+      ...(options?.signal ? { signal: options.signal } : {}),
       query: {
+        ...(options?.kind ? { kind: options.kind } : {}),
         ...(options?.cursor === undefined ? {} : { cursor: options.cursor }),
         ...(options?.limit === undefined ? {} : { limit: String(options.limit) })
       }

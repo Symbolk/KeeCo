@@ -309,6 +309,7 @@ export class ModelAuthorityError extends Error {
 
 /** The non-secret semantics of one authorized model resolution. */
 export interface ResolvedModelView {
+  readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   readonly enterpriseProvided?: boolean;
   readonly protocolCapabilities?: unknown;
   readonly modelCatalogId: string | null;
@@ -2284,6 +2285,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           ...fact,
           semanticDigest: modelSemanticDigest(fact),
           ...(view.enterpriseProvided === true ? { enterpriseProvided: true } : {}),
+          ...(view.modelOrigin ? { modelOrigin: view.modelOrigin } : {}),
           ...(profile
             ? {
                 parameterProfileDigest: parameterProfileDigest(profile)!,

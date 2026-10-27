@@ -31,7 +31,6 @@ import {
   documentResources,
   analyzeData,
   parseTable,
-  DATA_DISPLAY_NAME,
   dataChatCapabilities,
   dataChatSchemas,
   dataChatEntry,
@@ -44,10 +43,7 @@ import type { ModelCatalogStore, ProviderCredentialResolver } from '@keeco/model
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { openLocalDataPluginHost } from './local-data-plugin.js';
 import { localDataGateway, dataGenerationBody } from './local-data-models.js';
-import {
-  permissionDigest,
-  type CapabilityPermissions
-} from '@keeco/execution-plane';
+import { permissionDigest, type CapabilityPermissions } from '@keeco/execution-plane';
 import {
   DATA_PACKAGE_NAME,
   DATA_PACKAGE_FILES,
@@ -212,8 +208,12 @@ export async function mountLocalDataChat(options: {
       signal.throwIfAborted();
       const run = await runFor(pin.actor, pin.runId);
       const call = callAuthority.getStore();
-      await options.permissions.assertCall(run, input.tool, args,
-        call?.runId === run.id ? call.callId : undefined);
+      await options.permissions.assertCall(
+        run,
+        input.tool,
+        args,
+        call?.runId === run.id ? call.callId : undefined
+      );
       await host.owner.binding(pin.actor, pin.runId);
     };
     const actor = {
@@ -501,12 +501,9 @@ export async function mountLocalDataChat(options: {
         await options.permissions.assertCall(run, command.capabilityId, args, command.callId);
         const context = contextOf(entry);
         await host.owner.bind(actor, context.installationId, run.id);
-        const output = await callAuthority.run({ runId: run.id, callId: command.callId }, () => host.owner.invoke(
-          actor,
-          run.id,
-          { tool: command.capabilityId, args },
-          signal
-        ));
+        const output = await callAuthority.run({ runId: run.id, callId: command.callId }, () =>
+          host.owner.invoke(actor, run.id, { tool: command.capabilityId, args }, signal)
+        );
         return {
           ...receipt,
           outcome: 'succeeded',
@@ -519,7 +516,14 @@ export async function mountLocalDataChat(options: {
           outcome: signal.aborted ? 'canceled' : 'failed',
           error: {
             code: 'data_call_failed',
-            message: error instanceof Error ? error.message : 'Data operation failed'
+            message: [
+              error instanceof Error ? error.message : 'Data operation failed',
+              ...(command.capabilityId === 'data.query'
+                ? [
+                    'DataMind 查询未完成，未产生可核验结果。需如实报告失败，不得将自行计算或附件预览作为成功核验。'
+                  ]
+                : [])
+            ].join('。')
           },
           effectReport: { sideEffect, completed: false }
         };
@@ -548,7 +552,108 @@ export async function mountLocalDataChat(options: {
         }))
     };
   };
+  const authorizeNewCapabilities = async (actor: StandardActor) => {
+    const state = await options.permissions.contextsFor(
+      actor.subjectId,
+      Object.keys(dataChatSchemas)
+    );
+    const definitions = options.permissions.definitionsFor(state.identity.contexts);
+    const missing = dataChatCapabilities
+      .filter((c) => state.capabilities.get(c.id)?.settingsRevision === 0)
+      .map((c) => ({
+        capability: c.id,
+        revision: 0,
+        definitionDigest: permissionDigest(definitions.find((d) => d.id === c.id))
+      }));
+    // Core defaults only apply to capabilities without an explicit saved decision.
+    if (missing.length) await options.permissions.setEnabledBatch(actor.subjectId, missing, true);
+  };
+  const installCore = async (actor: StandardActor) => {
+    const parsed = parseAgentPluginPackage({
+      market: 'agent-plugins',
+      files: DATA_PACKAGE_FILES.map((file) => ({
+        path: file.path,
+        content: Buffer.from(file.content)
+      }))
+    });
+    if (!parsed.ok) throw new Error('bundled_data_package_invalid');
+    const revision = await host.service.importPackage(
+      actor,
+      toStandardPackageSupply(parsed.pkg),
+      'bundled-data-0.1.0',
+      null
+    );
+    const installation = await host.service.install(actor, {
+      packageId: revision.packageId,
+      // The account lock and current installation lookup provide retry identity; a revoked install must not be reused.
+      idempotencyKey: `data:${newEntityId()}`,
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
+    await host.service.enable(actor, installation.id, installation.controlVersion);
+    publish(true);
+    await authorizeNewCapabilities(actor);
+    return host.service.inspect(actor, installation.id);
+  };
+  const preparedOwners = new Set<string>();
+  // Provision once for the verified owner. Existing disabled/revoked records are user decisions.
+  const prepareCore = async (actor: StandardActor) => {
+    const owner = await validActor(actor);
+    if (!owner) throw new Error('data_account_unavailable');
+    const ownerKey = `${actor.tenantId}:${actor.subjectId}:${owner.accountId}`;
+    if (preparedOwners.has(ownerKey)) return;
+    await db.coordinate(`data-install:${actor.subjectId}`, async () => {
+      if (preparedOwners.has(ownerKey)) return;
+      const history = (await host.service.listInstallations(actor)).filter(
+        (row) =>
+          row.installation.scopeKind === 'user' &&
+          row.installation.scopeId === actor.subjectId &&
+          row.revision.packageKey === DATA_PACKAGE_NAME
+      );
+      if (history.length) {
+        const active = history.find(
+          (row) =>
+            !row.installation.revokedAt &&
+            row.installation.desiredState === 'enabled' &&
+            row.installation.observedState === 'active'
+        );
+        if (active) {
+          publish(true);
+          await authorizeNewCapabilities(actor);
+        }
+        preparedOwners.add(ownerKey);
+        return;
+      }
+      await installCore(actor);
+      preparedOwners.add(ownerKey);
+    });
+  };
+  const defaultSessionPlugins = async (
+    principal: ExecutionPrincipal
+  ): Promise<SessionPluginSelection[]> => {
+    if (principal.subject.kind !== 'user') return [];
+    const actor = actorOf(principal);
+    await prepareCore(actor);
+    const item = await current(actor);
+    if (
+      item?.installation.desiredState !== 'enabled' ||
+      item.installation.observedState !== 'active'
+    )
+      return [];
+    const state = await options.permissions.contextsFor(
+      actor.subjectId,
+      Object.keys(dataChatSchemas)
+    );
+    const operations = Object.keys(dataChatSchemas).filter((id) => {
+      const permission = state.capabilities.get(id);
+      return permission?.enabled && permission.contexts.length > 0;
+    });
+    return operations.length
+      ? [{ cordis: { sourceNamespace: 'keeco-data', packageKey: DATA_PACKAGE_NAME }, operations }]
+      : [];
+  };
   const catalog = async (actor: StandardActor): Promise<CordisPluginDocument[]> => {
+    await prepareCore(actor);
     const item = await current(actor);
     const enabled =
       item?.installation.desiredState === 'enabled' && item.installation.observedState === 'active';
@@ -560,21 +665,22 @@ export async function mountLocalDataChat(options: {
     return [
       {
         schemaVersion: 'keeco.plugin.display/v4',
+        ...(item ? { managedPackageId: item.revision.packageId } : {}),
         product: {
           sourceNamespace: 'keeco-data',
           packageKey: DATA_PACKAGE_NAME,
           ...assetLocalization({
-            name: DATA_PACKAGE_NAME,
+            name: 'DataMind',
             summary: '统一接入、跨文档/关系/表格查询与原始证据核验。',
             i18n: {
               defaultLocale: 'zh-CN',
               translations: {
                 'zh-CN': {
-                  name: DATA_DISPLAY_NAME,
+                  name: 'DataMind',
                   summary: '统一接入、跨文档/关系/表格查询与原始证据核验。'
                 },
                 en: {
-                  name: 'Data workspace',
+                  name: 'DataMind',
                   summary:
                     'Connect data, query across documents, relationships and tables, and verify original evidence.'
                 }
@@ -582,7 +688,7 @@ export async function mountLocalDataChat(options: {
             }
           }),
           documentation:
-            '安装并启用后，加入当前会话组合并保存，即可通过聊天使用。首次安装会启用查看已接入资料、接入指定文档和跨数据查询三个能力；你可以在账号能力授权中单独撤销。\n\n当前支持已有 KeeCo 文本文档和 CSV，保留原文。关系 CSV 使用 subject、relation、object 三列；条件文档需有独立的 `Condition: relation=object` 行。可将文档条件、关系和两张表结合计算，并回看原文证据。\n\n接入文档及查询前，请配置一个可用的 embedding 模型，并在聊天中选择生成模型。多个 embedding 候选会明确报错，当前尚不支持自动选择。插件不会自动扫描全部文件。',
+            'DataMind 已内置于普通会话。上传资料后直接提问，无需加入插件组合。支持文档与 CSV 的跨文件查询、表格计算和原文证据核验。\n\n使用会话所选的生成模型；有可用的向量模型时可用于文档检索。仅处理你提供或明确指定的资料，不自动扫描全部文件。查看资料、接入资料和查询的权限可在账号能力授权中分别管理。',
           publisher: 'KeeCo',
           publisherOrigin: 'first-party',
           distributionSource: 'bundled',
@@ -602,12 +708,20 @@ export async function mountLocalDataChat(options: {
           health: enabled ? 'available' : 'unavailable',
           admission: enabled ? 'session_available' : 'session_unavailable'
         },
-        ...(enabled ? { sessionExecution: { selection, version: item!.revision.digest } } : {}),
+        ...(enabled
+          ? {
+              sessionExecution: {
+                selection,
+                version: item!.revision.digest,
+                defaultForSession: true
+              }
+            }
+          : {}),
         actions: []
       }
     ];
   };
-  // Installation uses the same durable import/enable lifecycle; no automatic install at boot.
+  // Explicit lifecycle commands remain available for disabling, enabling, and revoked-record recovery.
   app.post('/api/v1/session-plugins/lifecycle', async (request, reply) => {
     const parsed = z
       .strictObject({
@@ -634,23 +748,6 @@ export async function mountLocalDataChat(options: {
         publish(command.action === 'enable');
         return host.service.inspect(actor, existing.installation.id);
       }
-      const authorizeNewCapabilities = async () => {
-        const state = await options.permissions.contextsFor(
-          actor.subjectId,
-          Object.keys(dataChatSchemas)
-        );
-        const definitions = options.permissions.definitionsFor(state.identity.contexts);
-        const missing = dataChatCapabilities
-          .filter((c) => state.capabilities.get(c.id)?.settingsRevision === 0)
-          .map((c) => ({
-            capability: c.id,
-            revision: 0,
-            definitionDigest: permissionDigest(definitions.find((d) => d.id === c.id))
-          }));
-        // Explicit installation grants these advertised capabilities once; never overwrite revocations.
-        if (missing.length)
-          await options.permissions.setEnabledBatch(actor.subjectId, missing, true);
-      };
       if (existing) {
         // Recover an interrupted import/install/enable sequence without replacing the installation.
         if (
@@ -663,34 +760,10 @@ export async function mountLocalDataChat(options: {
             existing.installation.controlVersion
           );
         publish(true);
-        await authorizeNewCapabilities();
+        await authorizeNewCapabilities(actor);
         return host.service.inspect(actor, existing.installation.id);
       }
-      const parsed = parseAgentPluginPackage({
-        market: 'agent-plugins',
-        files: DATA_PACKAGE_FILES.map((file) => ({
-          path: file.path,
-          content: Buffer.from(file.content)
-        }))
-      });
-      if (!parsed.ok) throw new Error('bundled_data_package_invalid');
-      const revision = await host.service.importPackage(
-        actor,
-        toStandardPackageSupply(parsed.pkg),
-        'bundled-data-0.1.0',
-        null
-      );
-      const installation = await host.service.install(actor, {
-        packageId: revision.packageId,
-        // The account lock and current installation lookup provide retry identity; a revoked install must not be reused.
-        idempotencyKey: `data:${newEntityId()}`,
-        scopeKind: 'user',
-        scopeId: actor.subjectId
-      });
-      await host.service.enable(actor, installation.id, installation.controlVersion);
-      publish(true);
-      await authorizeNewCapabilities();
-      return host.service.inspect(actor, installation.id);
+      return installCore(actor);
     });
   });
   const sweep = async () => {
@@ -719,5 +792,13 @@ export async function mountLocalDataChat(options: {
     clearInterval(timer);
     await sweeping;
   });
-  return { host, target, compose, catalog, registration: dataChatRegistration, sweep };
+  return {
+    host,
+    target,
+    compose,
+    catalog,
+    defaultSessionPlugins,
+    registration: dataChatRegistration,
+    sweep
+  };
 }

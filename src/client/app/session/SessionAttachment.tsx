@@ -1,4 +1,5 @@
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { useEffect, useRef, useState } from 'react';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import type { AgentAttachmentView } from '../../shared/api/types';
@@ -6,7 +7,6 @@ import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
 import { useFileOpen } from '../workspace/FileOpenContext';
 import type { FileEntry } from '../workspace/FileEntries';
 import { artifactImageType, artifactKind } from './artifactPayload';
-import { ArtifactIcon } from './ArtifactPreview';
 
 const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
 
@@ -130,11 +130,9 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
         {url ? (
           <img className="sess-attachment-thumb" src={url} alt="" />
         ) : (
-          <span className="sess-artifact-glyph" data-kind={kind}>
-            <ArtifactIcon kind={kind} size={14} />
-          </span>
+          <FileTypeIcon name={attachment?.name ?? ''} />
         )}
-        <span className="sess-attachment-name">
+        <span className="sess-attachment-name" title={attachment?.name}>
           {attachment?.name ?? (failed ? '附件不可读取' : '正在读取附件…')}
         </span>
       </ConversationContentButton>

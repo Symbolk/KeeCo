@@ -129,7 +129,16 @@ it('keeps every existing management destination inside the same settings navigat
       expect(link.getAttribute('href')).toBe(item.href);
     }
   }
-  await act(async () => fireEvent.click(within(nav).getByRole('link', { name: '登录设备' })));
+  await act(async () => fireEvent.click(within(nav).getByRole('link', { name: '设备' })));
   expect(screen.getByLabelText('当前分类地址').textContent).toBe('/profile/devices');
-  expect(screen.getByRole('heading', { name: '登录设备', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '设备', level: 1 })).toBeTruthy();
+});
+
+it('exposes the card directly as the first settings destination', () => {
+  setup('/settings');
+  const nav = screen.getByRole('navigation', { name: '设置分类' });
+  const card = within(nav).getByRole('link', { name: '我的 KeeCo' });
+  expect(within(nav).getAllByRole('link')[0]).toBe(card);
+  fireEvent.click(card);
+  expect(screen.getByLabelText('当前分类地址').textContent).toBe('/profile');
 });

@@ -6,6 +6,25 @@ import {
   presentCall
 } from './callPresentation';
 
+it.each([
+  { reason: 'native_tool_pin_required' },
+  {
+    output: {
+      isError: true,
+      error: { message: 'unknown tool "unavailable"', info: { code: 'UNKNOWN_TOOL' } },
+      content: []
+    }
+  }
+])('explains unexecuted tools while retaining the original diagnostic receipt', (receipt) => {
+  const view = presentCall({ tool: 'unavailable', status: 'failed', receipt });
+  expect(view.error).toBe('本次调用未匹配到可执行工具，未执行该操作。');
+  expect(view.status).toBe('failed');
+  expect(view.technical).toEqual(receipt);
+  expect(presentCall({ tool: 'model.generate', status: 'failed', receipt }).error).not.toBe(
+    view.error
+  );
+});
+
 it('names historical native calls and decodes their failure envelopes without changing receipts', () => {
   const receipt = {
     parameters: JSON.stringify({ path: 'README.md' }),
@@ -591,6 +610,19 @@ it('uses the same declared display for live events before history hydration', ()
   ).toBe('创建技能 · 测试草稿');
 });
 
+it('keeps the saved provider beside a localized operation without repeating its activity name', () => {
+  const toolDisplay = { provider: 'DataMind', operation: 'ingest', name: '接入指定资料' };
+  const view = presentCall({
+    tool: 'data.ingest',
+    toolDisplay,
+    activity: { version: 1, action: 'tool', source: 'call', identity: 'data.ingest', name: '接入指定资料', toolDisplay }
+  }, 'zh-CN');
+  expect(view.label).toBe('DataMind · 接入指定资料');
+  expect(view.provider).toBe('DataMind');
+  expect(view.subject).toBe('');
+  expect(presentCall({ tool: 'data.ingest', toolDisplay: { ...toolDisplay, name: 'DataMind · 接入指定资料' } }, 'zh-CN').label).toBe(view.label);
+});
+
 it('presents a federated model call as generation even with a generic tool activity', () => {
   const view = presentCall({
     kind: 'model',
@@ -604,10 +636,19 @@ it('presents a federated model call as generation even with a generic tool activ
 
 it('keeps capability search text in arguments instead of presenting it as an asset name', () => {
   const view = presentCall({
-    tool: 'capabilities.search', status: 'failed',
+    tool: 'capabilities.search',
+    status: 'failed',
     toolDisplay: { provider: 'KeeCo', operation: '发现可用工具' },
-    activity: { version: 1, action: 'tool', source: 'call', identity: 'capabilities.search', query: 'PowerPoint PPT presentation create' },
-    detail: JSON.stringify({ parameters: JSON.stringify({ query: 'PowerPoint PPT presentation create' }) })
+    activity: {
+      version: 1,
+      action: 'tool',
+      source: 'call',
+      identity: 'capabilities.search',
+      query: 'PowerPoint PPT presentation create'
+    },
+    detail: JSON.stringify({
+      parameters: JSON.stringify({ query: 'PowerPoint PPT presentation create' })
+    })
   });
   expect(view.subject).not.toContain('PowerPoint PPT presentation create');
   expect(view.input).toMatchObject({ query: 'PowerPoint PPT presentation create' });

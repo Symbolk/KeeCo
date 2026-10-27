@@ -22,6 +22,7 @@ function partSummary(part: ObservationPart): Record<string, unknown> {
       return {
         mode: 'dom',
         frameRef: part.frameRef,
+        ...(part.url ? { origin: safeOrigin(part.url) } : {}),
         nodes: part.nodes,
         truncated: part.truncated
       };
@@ -34,6 +35,14 @@ function partSummary(part: ObservationPart): Record<string, unknown> {
         attachmentRef: part.attachmentRef,
         byteSize: part.byteSize
       };
+  }
+}
+
+function safeOrigin(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
   }
 }
 
@@ -136,7 +145,7 @@ const actionTargetJsonSchema = {
 const semanticActionJsonSchema = {
   type: 'object',
   description:
-    '语义动作判别联合：按 kind 选择一种，target 必须整体引用最近一次观察；页面变化后先重新观察',
+    'JSON 对象，不是编码后的 JSON 字符串。按 kind 选择一种，target 必须整体引用最近一次观察；页面变化后先重新观察。示例 action: {"kind":"activate","target":{"observationId":"观察 ID","targetRef":"节点 ref","revision":1}}',
   oneOf: [
     {
       type: 'object',
@@ -289,7 +298,11 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
       properties: {
         modes: { type: 'array', items: { type: 'string', enum: ['dom', 'ax', 'image'] } },
         textBudgetBytes: { type: 'integer', minimum: 256, maximum: 32768 },
-        imageLongEdgePx: { type: 'integer', minimum: 64, maximum: 1600 }
+        imageLongEdgePx: { type: 'integer', minimum: 64, maximum: 1600 },
+        fresh: {
+          type: 'boolean',
+          description: '返回完整观察，供语义契约逐步核验；不复用去重摘要。'
+        }
       },
       additionalProperties: false
     }
@@ -477,7 +490,7 @@ export function createBrowserUseToolAccess(service: BrowserUseService): ToolInvo
           observeDedupe.delete(key);
         } else {
           const stored = observeDedupe.get(key);
-          if (stored !== undefined && stored.digest === digest) {
+          if (args['fresh'] !== true && stored !== undefined && stored.digest === digest) {
             // Refresh recency, keep pointing at the last FULL observation.
             observeDedupe.delete(key);
             observeDedupe.set(key, stored);

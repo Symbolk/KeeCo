@@ -15,6 +15,7 @@ import {
 
 export const REALTIME_ASR_PROTOCOL = 'dashscope.asr.realtime';
 export interface SpeechModelView {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   i18n?: import('@keeco/contracts').AssetI18n | undefined;
   modelId: string;
   name: AssetText;
@@ -58,11 +59,16 @@ export class CatalogSpeechModels implements SpeechModelResources {
             REALTIME_ASR_PROTOCOL
           );
           if (/8k/i.test(binding.route.upstreamModelId)) continue;
+          const enterpriseProvided =
+            (await this.deps.policy.isEnterpriseResource?.(model)) === true;
           result.push({
+            modelOrigin: enterpriseProvided
+              ? 'cloud-enterprise'
+              : this.deps.policy.personalModelOrigin,
             modelId: model.id,
             name: model.name ?? model.modelId,
             i18n: model.i18n,
-            source: (await this.deps.policy.isEnterpriseResource?.(model))
+            source: enterpriseProvided
               ? { zh: '企业授权', en: 'Enterprise access' }
               : binding.provider.name
           });

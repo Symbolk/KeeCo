@@ -210,6 +210,7 @@ describePg('automation durable owner-scoped work', () => {
     await store.setEnabled(actor, a.id, false);
     await store.delete(actor, b.id);
     const runs = await store.listRuns(actor);
+    expect(runs.find((run) => run.taskId === b.id)?.taskName).toBe(b.name);
     expect(runs.find((r) => r.id === claimed.run.id)?.status).toBe('pending');
     expect(runs.filter((r) => r.status === 'skipped')).toHaveLength(1);
     await expect(store.get(actor, b.id)).rejects.toMatchObject({ status: 404 });

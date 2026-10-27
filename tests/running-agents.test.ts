@@ -132,3 +132,33 @@ it('counts all active tasks by actual executor, deduplicates sessions, and prese
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('returns authorized managed state without waiting for native application observation', async () => {
+  const app = Fastify();
+  let scans = 0;
+  let authenticated = true;
+  try {
+    registerRunningAgentRoutes(app, {
+      service: new RunningAgents(async () => [], 'sqlite'),
+      workspaceId: newEntityId(),
+      actor: () => (authenticated ? { tenantId: newEntityId(), userId: newEntityId() } : null),
+      original: {
+        read: async () => {
+          scans++;
+          throw new Error('native_scan_unavailable');
+        },
+        open: async () => undefined
+      }
+    });
+    const response = await app.inject('/api/v1/running-agents?includeNative=0');
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ agents: [], originalApps: [] });
+    expect(scans).toBe(0);
+    expect((await app.inject('/api/v1/running-agents')).statusCode).toBe(500);
+    expect(scans).toBe(1);
+    authenticated = false;
+    expect((await app.inject('/api/v1/running-agents?includeNative=0')).statusCode).toBe(401);
+  } finally {
+    await app.close();
+  }
+});

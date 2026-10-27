@@ -149,16 +149,23 @@ it('routes meeting analysis through the selected enterprise connection and recov
     const identifier =
       'connected/' +
       [connection.id, connection.deviceId!, tenantId, modelId].map(encodeURIComponent).join('/');
-    const sessionId = newEntityId();
-    await host.runtime.context.personalLocalSessions.store.createSession({
-      sessionId,
-      tenantId: me.tenantId,
-      workspaceId: config.runtime.workspaceId,
-      ownerType: 'human',
-      ownerId: me.id,
-      title: '隔离会议',
-      now: new Date()
+    const creation = { commandKey: 'isolated-meeting-empty-session', title: '隔离会议' };
+    const create = (payload = creation, requestHeaders = headers) => host!.app.inject({
+      method: 'POST', url: '/api/v1/sessions', headers: requestHeaders, payload
     });
+    expect((await create(creation, { host: '127.0.0.1', origin: 'http://127.0.0.1', cookie: '' })).statusCode).toBe(401);
+    const created = await create();
+    expect(created.statusCode, created.body).toBe(201);
+    const sessionId = created.json().sessionId;
+    expect((await create()).json().sessionId).toBe(sessionId);
+    expect((await create({ ...creation, title: '不同标题' })).statusCode).toBe(409);
+    const inaccessible = await host.app.inject({
+      method: 'POST', url: '/api/v1/sessions', headers,
+      payload: { ...creation, commandKey: 'isolated-inaccessible-project', projectId: newEntityId() }
+    });
+    expect(inaccessible.statusCode).toBe(403);
+    expect((await db.query('SELECT id FROM session_inputs WHERE session_id=?', [sessionId])).rows).toHaveLength(0);
+    expect(conversations).toHaveLength(0);
     const url = `/api/v1/sessions/${sessionId}/meeting`;
     const post = async (payload: object) => {
       const result = await host!.app.inject({ method: 'POST', url, headers, payload });
@@ -171,10 +178,29 @@ it('routes meeting analysis through the selected enterprise connection and recov
     await post({ action: 'analyze', modelId: identifier });
     await expect.poll(async () => (await read()).analysis, { timeout: 10000 }).toBe('failed');
     expect((await read()).sources).toHaveLength(1);
+    expect((await read()).error).toContain('授权不可用');
     expect((await links.list(me.accountId))[0]?.state).toBe('connected');
+    const failedAppend = await post({
+      action: 'append',
+      position: 2,
+      elapsedMs: 2000,
+      text: '请提前准备材料'
+    });
+    expect(failedAppend).toMatchObject({ status: 'recording', analysis: 'failed' });
     fail = false;
-    await post({ action: 'state', status: 'ended', durationMs: 1000 });
     await post({ action: 'analyze', modelId: identifier, refresh: true });
+    await expect.poll(async () => (await read()).processedThrough, { timeout: 10000 }).toBe(2);
+    const activeMeeting = await read();
+    expect(activeMeeting).toMatchObject({
+      status: 'recording',
+      analysis: 'running',
+      finalized: false
+    });
+    await post({ action: 'analyze', modelId: identifier, refresh: true });
+    expect((await read()).task.submissionToken).toBe(activeMeeting.task.submissionToken);
+    await post({ action: 'append', position: 3, elapsedMs: 3000, text: '会议地点待确认' });
+    await expect.poll(async () => (await read()).processedThrough, { timeout: 10000 }).toBe(3);
+    await post({ action: 'state', status: 'ended', durationMs: 3000 });
     await expect
       .poll(async () => (await read()).finalized && (await read()).analysis === 'idle', {
         timeout: 10000
@@ -183,15 +209,22 @@ it('routes meeting analysis through the selected enterprise connection and recov
     expect(await read()).toMatchObject({
       analysis: 'idle',
       error: '',
-      sources: [{ text: '下午三点开会' }],
+      sources: [{ text: '下午三点开会' }, { text: '请提前准备材料' }, { text: '会议地点待确认' }],
       digest: { notes: [{ text: '下午三点开会', sources: [1] }] }
     });
     expect(conversations.length).toBeGreaterThan(2);
     expect(conversations[0]).toMatchObject({ tenantId, resourceId: modelId });
+    expect((conversations[0]!.tools as Array<{ id: string }>).map((tool) => tool.id)).toEqual(
+      expect.arrayContaining([
+        'session.meeting.read',
+        'session.meeting.next',
+        'session.meeting.update'
+      ])
+    );
     const beforeRevocation = conversations.length;
     await links.finish(connection);
     await post({ action: 'start' });
-    await post({ action: 'append', position: 2, elapsedMs: 2000, text: '请提前准备材料' });
+    await post({ action: 'append', position: 4, elapsedMs: 4000, text: '后续事项待确认' });
     const revoked = await host.app.inject({
       method: 'POST',
       url,
@@ -200,7 +233,7 @@ it('routes meeting analysis through the selected enterprise connection and recov
     });
     expect(revoked.statusCode).toBeGreaterThanOrEqual(400);
     expect(conversations).toHaveLength(beforeRevocation);
-    expect((await read()).sources).toHaveLength(2);
+    expect((await read()).sources).toHaveLength(4);
   } finally {
     await host?.close();
     await rm(root, { recursive: true, force: true });

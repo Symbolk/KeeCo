@@ -218,6 +218,7 @@ function asrStreamURL(modelId?: string): string {
 }
 
 export interface SpeechModelChoice {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
   modelId: string;
   name: AssetText;
   source: AssetText;

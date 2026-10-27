@@ -533,6 +533,20 @@ export class InstalledMcpOwner implements StandardResourceOwner {
           : {}),
         profile: copy.profile ?? '2026-07-28',
         tools: copy.tools,
+        credentialMethod:
+          config.kind === 'stdio'
+            ? Object.keys(copy.environment ?? {}).length
+              ? 'environment'
+              : 'none'
+            : Object.keys(copy.headers).length === 0
+              ? 'none'
+              : Object.entries(copy.headers).length === 1 &&
+                  Object.entries(copy.headers).some(
+                    ([name, value]) =>
+                      name.toLowerCase() === 'authorization' && /^Bearer\s+\S+/i.test(value)
+                  )
+                ? 'bearer'
+                : 'headers',
         status: 'approved',
         createdAt: old?.createdAt ?? now(),
         updatedAt: now()

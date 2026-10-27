@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
+import { AutomationEditorModal } from './AutomationEditorModal';
+import { fromAutomationTaskWire } from './automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   AutomationEnablementRequest,
@@ -33,6 +35,12 @@ vi.mock('@keeco/shared/hooks', () => ({
     isLoading: false
   }),
   useSelfModels: () => ({ data: [], isLoading: false }),
+  useAutomationTask: (id?: string) => ({
+    data: tenant.tasks.find((task) => task.id === id),
+    isLoading: false,
+    error: null,
+    refetch: refetchTasks
+  }),
   useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
   useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
   useAgentExecutionResult: (executionId: string) => ({
@@ -112,7 +120,9 @@ async function renderAutomation(initialEntry = '/automations') {
       </AntdApp>
     </QueryClientProvider>
   );
-  await waitFor(() => expect(rendered.container.querySelector('.automation-page')).not.toBeNull(),{timeout:5000});
+  await waitFor(() => expect(rendered.container.querySelector('.automation-page')).not.toBeNull(), {
+    timeout: 5000
+  });
   return rendered;
 }
 
@@ -241,7 +251,7 @@ describe('AutomationPage interactions', () => {
     });
     const [created] = tenant.created;
     expect(created.name).toBe('每日待办摘要');
-    expect(created.permission).toBe('auto_approve');
+    expect(created.permission).toBe('request_approval');
     expect(created.schedule.kind).toBe('weekly');
     expect(created.schedule.weekdays).toEqual([1, 2, 3, 4, 5]);
     // A recurring schedule is meaningless without the zone it is read in.
@@ -366,5 +376,63 @@ describe('AutomationPage interactions', () => {
     await waitFor(() => {
       expect(tenant.enablement).toEqual([{ id: 'automation-daily', enabled: false }]);
     });
+  });
+
+  it('keeps the reviewed definition when refreshed data arrives during editing', async () => {
+    const save = vi.fn();
+    const client = new QueryClient();
+    const view = (digest: string) => (
+      <QueryClientProvider client={client}>
+        <AntdApp>
+          <AutomationEditorModal
+            open
+            mode="edit"
+            task={fromAutomationTaskWire(task({ definitionDigest: digest }))}
+            onCancel={() => {}}
+            onSave={save}
+          />
+        </AntdApp>
+      </QueryClientProvider>
+    );
+    const rendered = render(view('reviewed'));
+    fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '我的修改' } });
+    rendered.rerender(view('changed-elsewhere'));
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: '我的修改', definitionDigest: 'reviewed' })
+      )
+    );
+  });
+
+  it('shows a one-shot instant in its saved timezone and preserves that instant', async () => {
+    const save = vi.fn();
+    const runAt = '2035-01-02T01:00:00.000Z';
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AntdApp>
+          <AutomationEditorModal
+            open
+            mode="edit"
+            task={fromAutomationTaskWire(
+              task({ schedule: { kind: 'once', runAt, timezone: 'Asia/Shanghai' } })
+            )}
+            onCancel={() => {}}
+            onSave={save}
+          />
+        </AntdApp>
+      </QueryClientProvider>
+    );
+    expect(
+      (screen.getByRole('textbox', { name: '执行日期与时间' }) as HTMLInputElement).value
+    ).toBe('2035-01-02 09:00');
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          frequency: expect.objectContaining({ runAt, timezone: 'Asia/Shanghai' })
+        })
+      )
+    );
   });
 });

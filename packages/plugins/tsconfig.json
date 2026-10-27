@@ -28,7 +28,7 @@
       "path": "../artifacts"
     },
     {
-      "path": "./src/builtin/automation/scheduler"
+      "path": "../automation"
     },
     {
       "path": "../config"
@@ -141,7 +141,6 @@
     "src/builtin/browser/mcp/**",
     "src/builtin/computer/service/**",
     "src/builtin/computer/cua/**",
-    "src/builtin/automation/scheduler/**",
     "src/builtin/skills/service/**",
     "src/builtin/agents/platform/**",
     "src/builtin/interactions/genui/**",
@@ -160,7 +159,6 @@
     "src/builtin/meeting-agenda/client",
     "src/builtin/whiteboard/client",
     "src/builtin/memory/client",
-    "src/builtin/automation/client",
     "src/builtin/model-routing/client"
   ]
 }

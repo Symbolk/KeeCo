@@ -67,3 +67,16 @@ export {
 export { ProviderRouter } from './router.js';
 
 export { RemoteAttachmentBridge } from './remote-attachments.js';
+export {
+  businessContractSchema,
+  businessStepSchema,
+  businessTargetSchema,
+  parseBusinessContract,
+  businessInputs,
+  resolveBusinessValue,
+  serializeBusinessSkill,
+  type BusinessContract,
+  type BusinessStep,
+  type BusinessTarget,
+  type BusinessAssertion
+} from './business-contract.js';

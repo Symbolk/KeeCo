@@ -1,0 +1,38 @@
+import { ApiError, apiProblemCode } from '../api/errors';
+import type { PeerConnectionsStatus } from '@keeco/contracts';
+import { apiRequest } from '../api/client';
+import type { AccountConnectionView } from '../hooks/useAccountConnection';
+
+export const peerCommand = <T>(action: string, body: unknown = {}) =>
+  apiRequest<T>(`/api/v1/connectors/devices/lan/${action}`, { method: 'POST', body });
+
+export function connectedService(view: AccountConnectionView, origin: string, accountId?: string) {
+  return view.connections.find((connection) => {
+    try {
+      return (
+        new URL(connection.baseUrl).origin === origin &&
+        connection.state === 'connected' &&
+        connection.availability !== 'stopped' &&
+        (!accountId || connection.accountId === accountId)
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+export async function preparePeerConnection(code?: string): Promise<PeerConnectionsStatus> {
+  try {
+    return await peerCommand<PeerConnectionsStatus>('prepare', code ? { code } : {});
+  } catch (error) {
+    const messages: Record<string, string> = {
+      peer_network_unavailable: '请连接 Wi-Fi 后重试。',
+      peer_same_network_required: '请让两台设备连接同一个 Wi-Fi 后重试。',
+      peer_interface_unavailable: '网络已变化，请重试。',
+      peer_listener_unavailable: '暂时无法连接附近设备，请检查系统局域网权限后重试。'
+    };
+    const code = error instanceof ApiError ? apiProblemCode(error) : undefined;
+    if (code && messages[code]) throw new Error(messages[code], { cause: error });
+    throw error;
+  }
+}

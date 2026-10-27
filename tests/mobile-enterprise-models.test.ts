@@ -586,7 +586,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         const connected = executionRows[0]!;
         expect(String(connected['modelId'])).toMatch(/^connected\//u);
         expect(connected['modelSource']).toBe('enterprise');
-        expect(connected['name']).toEqual({ zh: 'GLM-5.3 企业版' });
+        expect(connected['name']).toBe('GLM-5.3 企业版');
         expect(connected['providerName']).toBe('智谱');
         const connectedId = String(connected['modelId']);
 
@@ -617,7 +617,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           effectiveModelId: connectedId,
           available: true
         });
-        expect(auto['displayName']).toMatchObject({ zh: 'GLM-5.3 企业版 · 测试企业' });
+        expect(auto['displayName']).toBe('GLM-5.3 企业版');
 
         // SAVE the connected identifier; the reload answers the SAME
         // effective identifier the composer's next read serves.

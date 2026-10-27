@@ -219,12 +219,16 @@ export function SessionPluginComposer({
                         item.cordisDocument?.product.distributionSource === 'enterprise'
                       }
                     />
-                    <IconButton
-                      label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
-                      icon={chosen ? <Check size={18} /> : <Plus size={18} />}
-                      disabled={!item.selectable || Boolean(chosen)}
-                      onClick={() => add(item)}
-                    />
+                    {item.defaultForSession && !chosen ? (
+                      <small>{interfaceCopy('会话内置')}</small>
+                    ) : (
+                      <IconButton
+                        label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
+                        icon={chosen ? <Check size={18} /> : <Plus size={18} />}
+                        disabled={!item.selectable || Boolean(chosen)}
+                        onClick={() => add(item)}
+                      />
+                    )}
                     {item.lifecycle ? (
                       <Button
                         type="text"

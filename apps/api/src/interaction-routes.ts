@@ -64,6 +64,7 @@ const annotateBodySchema = z.strictObject({
 const deliveryParamsSchema = z.strictObject({ deliveryId: z.string().min(1).max(128) });
 
 const eventsQuerySchema = z.strictObject({
+  kind: z.literal('business').optional(),
   cursor: z.string().min(1).max(64).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional()
 });
@@ -310,6 +311,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       const query = eventsQuerySchema.parse(request.query);
       return port(request).events({
         resourceId: resourceIdOf(request),
+        ...(query.kind ? { kind: query.kind } : {}),
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         ...(query.limit === undefined ? {} : { limit: query.limit })
       });

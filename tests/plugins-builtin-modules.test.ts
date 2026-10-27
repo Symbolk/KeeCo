@@ -20,7 +20,7 @@ import {
   automationCreatorNativeTools,
   automationCreatorTools,
   conversationAutomationSchema
-} from '@keeco/plugins/builtin/automation';
+} from '@keeco/automation';
 import { interactionNativeTools } from '@keeco/plugins/builtin/interactions';
 import {
   agentRuntimeTools,
@@ -133,7 +133,7 @@ describe('builtin module catalogue', () => {
       builtinModules.length
     );
     expect(
-      builtinModules.every((entry) => entry.entrypoint === `@keeco/plugins/builtin/${entry.module}`)
+      builtinModules.every((entry) => entry.entrypoint === (entry.module === 'automation' ? '@keeco/automation' : `@keeco/plugins/builtin/${entry.module}`))
     ).toBe(true);
   });
 
@@ -250,7 +250,7 @@ describe('builtin module catalogue', () => {
       'automation'
     ]);
     for (const entry of migrated) {
-      expect(entry.owner).toBe(`packages/plugins/src/builtin/${entry.module}`);
+      expect(entry.owner).toBe(entry.module === 'automation' ? 'packages/automation' : `packages/plugins/src/builtin/${entry.module}`);
       expect(entry.capabilities?.length).toBe(entry.operationCount);
       await expect(entry.load()).resolves.toBeTypeOf('object');
     }
@@ -1021,6 +1021,17 @@ describe('builtin authoring command bindings', () => {
     ]);
     expect(agentCreatorTools(creatorOptions([]))).toEqual([]);
     expect(skillCreatorTools(creatorOptions([]))).toEqual([]);
+    expect(skillCreatorTools(creatorOptions(['business-system'])).map((entry) => entry.id)).toEqual(
+      [
+        'business_system_catalog',
+        'business_system_create',
+        'business_system_read',
+        'business_system_record_requirements',
+        'business_system_revise',
+        'business_system_test',
+        'business_system_prepare_publication'
+      ]
+    );
   });
 
   it('refuses a creator draft outside a Session before reaching the registry', async () => {
@@ -1221,12 +1232,12 @@ describe('builtin automation tools', () => {
     expect(automationCreatorTools.map((entry) => entry.id)).toEqual([
       'automation.catalog',
       'automation.list',
-      'automation.create'
+      'automation.create', 'automation.guide', 'automation.get', 'automation.update', 'automation.pause', 'automation.resume', 'automation.delete', 'automation.runs'
     ]);
     expect(automationCreatorTools.map((entry) => entry.sideEffect)).toEqual([
       'none',
       'none',
-      'idempotent'
+      'idempotent', 'none', 'none', 'idempotent', 'idempotent', 'idempotent', 'idempotent', 'none'
     ]);
   });
 

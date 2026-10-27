@@ -8,7 +8,6 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     goals: '目标与续行',
     participants: '参与与权限',
     fork: '会话分支',
-    interaction: '运行中的页面与桌面',
     browser: '浏览器',
     computer: '电脑操作',
     meeting: '会议记录',

@@ -1,5 +1,10 @@
 /** Maintained alongside the bundled Chinese catalog; keys are stable package aliases. */
 export const bundledPluginEnglish: Readonly<Record<string, readonly [string, string]>> = {
+  'connector-feishu': ['Feishu Calendar', 'Read authorized calendars and events.'],
+  'connector-tencent-meeting': [
+    'Tencent Meeting',
+    'Read authorized meetings using browser authorization or a calendar sync account.'
+  ],
   'benchmark-registry': [
     'Benchmark catalog',
     'Register evaluation benchmarks and their versions for skill evaluation.'
@@ -67,11 +72,11 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Send GET or POST requests to authorized HTTPS services and return their responses.'
   ],
   'connector-github': [
-    'GitHub connection',
+    'GitHub',
     'Connect a GitHub account to read repositories and branches and perform supported repository operations within granted scopes.'
   ],
   'connector-gitee': [
-    'Gitee connection',
+    'Gitee',
     'Connect a Gitee account to read repositories and branches and perform supported repository operations within granted scopes.'
   ],
   'personal-local-storage': [
@@ -175,7 +180,8 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Advance agent tasks, record call results and handle failure recovery.'
   ],
   memory: ['Memory', 'Store conversation memories for retrieval by authorized agents.'],
-  automation: ['Scheduled tasks', 'Schedule tasks and recover execution from the durable ledger.'],
+  automation: ['Automation tasks', 'Create, manage and execute automation tasks and view results.'],
+  'automation-skills': ['Automation task skills', 'Provide instructions for task creation, management, approvals and results.'],
   tags: ['Tag service', 'Maintain tags used by capability and model catalogs.'],
   websearch: [
     'Web search',

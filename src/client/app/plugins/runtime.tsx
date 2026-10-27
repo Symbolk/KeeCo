@@ -13,7 +13,7 @@ import {
   type SurfaceProps
 } from '@keeco/shared/pluginUI';
 import { createMemoryUIPlugin } from '@keeco/plugins/builtin/memory/client';
-import { createAutomationUIPlugin } from '@keeco/plugins/builtin/automation/client';
+import { createAutomationUIPlugin } from '@keeco/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/builtin/model-routing/client';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';

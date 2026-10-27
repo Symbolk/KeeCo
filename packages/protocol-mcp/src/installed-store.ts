@@ -40,6 +40,8 @@ export interface InstalledMcpApproval {
   tools: string[];
   /** SecretsBox ciphertext of the header map (http) or environment map (stdio); AAD binds scope/installation/component/origin/revision. */
   sealedHeaders: string;
+  /** Non-secret metadata derived by the owner when saving; absent on older approvals. */
+  credentialMethod?: 'none' | 'bearer' | 'headers' | 'environment';
   status: 'approved' | 'revoked';
   createdAt: string;
   updatedAt: string;

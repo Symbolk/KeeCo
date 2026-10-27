@@ -1,3 +1,4 @@
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
@@ -195,11 +196,23 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
       ...(models.data ?? []).map((model) => ({
         value: model.modelCatalogId || model.modelId,
         label: `${model.displayName || model.modelId} · ${model.providerName || interfaceCopy('模型服务')}`,
+        modelOrigin: model.modelOrigin,
+        enterpriseProvided: model.enterpriseProvided,
+        searchLabel: model.displayName || model.modelId,
         disabled: Boolean(model.unavailableReason)
       }))
     ],
     [models.data, interfaceLanguage]
   );
+  const displayedModelOptions = modelOptions.map((option) => ({
+    ...option,
+    label:
+      'modelOrigin' in option ? (
+        <ModelLabel model={option}>{option.label}</ModelLabel>
+      ) : (
+        option.label
+      )
+  }));
   const [languageError, setLanguageError] = useState(false);
   const modelValue = defaultModel.data?.defaultModelId ?? 'auto';
 
@@ -290,13 +303,19 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                       value={modelValue}
                       options={
                         modelOptions.some((option) => option.value === modelValue)
-                          ? modelOptions
+                          ? displayedModelOptions
                           : [
                               {
                                 value: modelValue,
-                                label: defaultModel.data?.displayName ?? modelValue
+                                label: (
+                                  <ModelLabel
+                                    model={{ modelOrigin: defaultModel.data?.modelOrigin }}
+                                  >
+                                    {defaultModel.data?.displayName ?? modelValue}
+                                  </ModelLabel>
+                                )
                               },
-                              ...modelOptions
+                              ...displayedModelOptions
                             ]
                       }
                       loading={

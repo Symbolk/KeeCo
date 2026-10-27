@@ -1,3 +1,4 @@
+import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import { LocalDocumentHandoff } from './local-document-handoff.js';
 import { LocalArtifactHandoff } from './local-artifact-handoff.js';
 import { LocalMemoryHandoff } from './local-memory-handoff.js';
@@ -600,8 +601,9 @@ import { createKnowledgeService } from '@keeco/plugins/builtin/knowledge';
 import { WorkManagement } from '@keeco/plugins/builtin/work-management';
 import {
   createAutomationCreatorPlugin,
-  createSessionAutomationTools
-} from '@keeco/plugins/builtin/automation';
+  createSessionAutomationTools,
+  createAutomationAccess
+} from '@keeco/automation';
 import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
 import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import { MatterHistoryReader, PgMatterHistoryStore } from '@keeco/legacy-history';
@@ -3815,7 +3817,7 @@ async function buildAppCore(
     null;
   if (pool)
     await composition.mount({
-      name: '@keeco/plugins/builtin/automation',
+      name: '@keeco/automation/creator',
       plugin: createAutomationCreatorPlugin({
         port: () => nativeSessionCapabilities?.automations ?? null
       })
@@ -5245,6 +5247,7 @@ async function buildAppCore(
       runtimePluginControls!.registration(
         'keeco.automation',
         automationRegistration({
+          authorize: createAutomationAccess({ lifecycle: agentLifecycle, resolver: executionBinding, workspaceId: config.runtime.workspaceId }).checkExecution,
           pool,
           execution: new NativeAutomationExecution({
             sessionEntry: () => boundSessionEntryRef.current,
@@ -6703,6 +6706,7 @@ async function buildAppCore(
               ? {
                   modelIdentifier: run.binding.model.identifier,
                   modelEnterpriseProvided: run.binding.model.enterpriseProvided === true,
+                  ...(run.binding.model.modelOrigin ? { modelOrigin: run.binding.model.modelOrigin } : {}),
                   modelName: run.binding.model.upstreamModelId
                 }
               : {}),
@@ -8753,11 +8757,13 @@ async function buildAppCore(
             plugin: createCodingPlugin(skills)
           })
         : null;
+      const automationSkills = skills ? await runtime.composition.mount({ name: '@keeco/automation/skills', plugin: createAutomationSkillsPlugin(skills) }) : null;
       registerSkillRoutes(app, {
         ...(coding
           ? {
               prepareCatalog: async (tenantId: string) => {
                 await coding.ctx.codingSkills.ensure(tenantId);
+                await automationSkills?.ctx.automationSkills.ensure(tenantId);
                 await runtime.context.meetingSkills.ensure(tenantId);
               }
             }
@@ -8973,6 +8979,7 @@ async function buildAppCore(
       ]
     });
     registerAutomationRoutes(app, {
+      resolveActors: (request) => request.resourceActors ?? [],
       currentService: () => runtime.context.get('automation') ?? null,
       resolveActor: (request) =>
         request.sessionPrincipal

@@ -22,6 +22,8 @@ export const speedPreferenceSchema = z.enum(['fast', 'balanced', 'stable']);
 /** Shared by Session admission and the existing Run execution path. */
 export const sessionExecutionOptionsSchema = z.strictObject({
   taskMode: sessionTaskModeSchema.optional(),
+  /** Task-scoped schema visibility only; never grants tool or resource access. */
+  initialTools: z.array(z.string().min(1).max(256)).max(16).optional(),
   approvalMode: toolApprovalModeSchema.optional(),
   thinkingEffort: thinkingEffortSchema.optional(),
   speedPreference: speedPreferenceSchema.optional(),

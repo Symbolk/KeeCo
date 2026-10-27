@@ -1,7 +1,13 @@
 import { ApplicationSurface } from '../plugins/runtime';
 export function ModelRoutingSettings(props: {
   accountId?: string;
-  models: { value: string; label: string; disabled?: boolean }[];
+  models: {
+    value: string;
+    label: string;
+    disabled?: boolean;
+    modelOrigin?: import('@keeco/contracts').ModelOrigin;
+    enterpriseProvided?: boolean;
+  }[];
 }) {
   return (
     <ApplicationSurface

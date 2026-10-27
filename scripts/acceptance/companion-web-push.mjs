@@ -304,7 +304,7 @@ try {
     observations: self.notificationObservations
   }));
   assert.deepEqual(notices, [
-    { title: '扣嗒', body: '有新的结果或待处理事项', tag: `companion:${notification.id}` }
+    { title: '考拉', body: '有新的结果或待处理事项', tag: `companion:${notification.id}` }
   ]);
   report.checks.push('application page closed; worker notification exists with generic content');
   report.passed = true;

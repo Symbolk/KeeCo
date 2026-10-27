@@ -2588,7 +2588,17 @@ export class ToolRuntime extends Service {
       // allow without next() must not bypass the run's approval policy.
       const approval = this.ctx.get('approval');
       if (gate.kind === 'allow' || gate.kind === 'ask') {
-        const required = await approval?.check?.(exec, this.dispatchFacts(exec));
+        const facts = this.dispatchFacts(exec);
+        // An unresolved name has no executable contract to approve. Refuse it
+        // before dispatch so the host records a not-dispatched UNKNOWN_TOOL
+        // receipt, rather than misclassifying it as a missing security pin.
+        if (!facts)
+          return await next({
+            kind: 'post-result',
+            exec,
+            result: toolErrorResult(new ToolNotFoundError(exec.name))
+          });
+        const required = await approval?.check?.(exec, facts);
         if (
           (required?.kind === 'allow' || required?.kind === 'ask') &&
           required.approvalRevision !== undefined

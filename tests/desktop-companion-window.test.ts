@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen } from 'electron';
+import { Menu, screen } from 'electron';
 import { desktopCompanionCommandSchema } from '@keeco/contracts';
 import { companionAnchor, companionBounds } from '../apps/desktop/src/companion-window-geometry.js';
 import { CompanionWindow } from '../apps/desktop/src/companion-window.js';
@@ -14,7 +14,7 @@ vi.mock('electron', async () => {
   });
   class BrowserWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isCrashed: () => false });
-    bounds = { x: 0, y: 0, width: 88, height: 104 };
+    bounds = { x: 0, y: 0, width: 336, height: 156 };
     destroyed = false;
     visible = false;
     showInactive = vi.fn(() => {
@@ -43,7 +43,13 @@ vi.mock('electron', async () => {
       this.destroyed = true;
     }
   }
-  return { BrowserWindow, screen };
+  return {
+    BrowserWindow,
+    screen,
+    Menu: {
+      buildFromTemplate: vi.fn((items) => ({ items, popup: vi.fn(), closePopup: vi.fn() }))
+    }
+  };
 });
 const controllers: CompanionWindow[] = [];
 afterEach(() => {
@@ -73,32 +79,31 @@ it('clamps disconnected displays and narrow work areas without hiding controls',
     { x: -1920, y: 0, width: 1920, height: 1040 },
     { x: 0, y: 40, width: 320, height: 480 }
   ]) {
-    for (const expanded of [false, true]) {
-      const bounds = companionBounds({ x: 8000, y: -8000 }, area, expanded);
-      expect(bounds.x).toBeGreaterThanOrEqual(area.x);
-      expect(bounds.y).toBeGreaterThanOrEqual(area.y);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(area.x + area.width);
-      expect(bounds.y + bounds.height).toBeLessThanOrEqual(area.y + area.height);
-    }
+    const bounds = companionBounds({ x: 8000, y: -8000 }, area);
+    expect(bounds.x).toBeGreaterThanOrEqual(area.x);
+    expect(bounds.y).toBeGreaterThanOrEqual(area.y);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(area.x + area.width);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(area.y + area.height);
   }
   expect(
     companionAnchor(
-      { x: 900, y: 400, width: 88, height: 104 },
+      { x: 900, y: 400, width: 336, height: 156 },
       { x: 0, y: 0, width: 1200, height: 800 }
     )
-  ).toEqual({ x: 1112, y: 400 });
+  ).toEqual({ x: 864, y: 400 });
 });
 it('opens without focus theft, reuses the renderer, and hides without destroying it', async () => {
-  const { controller } = world();
+  const { controller, open } = world();
   await controller.start();
   const window = controller.window!;
   expect(window.showInactive).toHaveBeenCalledOnce();
   expect(window.focus).not.toHaveBeenCalled();
-  await controller.command({ action: 'expand' });
-  expect(window.focus).toHaveBeenCalledOnce();
-  expect(window.getBounds().width).toBe(440);
+  await controller.command({ action: 'open', route: '/session/companion' });
+  expect(open).toHaveBeenCalledWith('/session/companion');
+  expect(window.focus).not.toHaveBeenCalled();
+  expect(window.getBounds().width).toBe(336);
   await controller.command({ action: 'hide' });
-  expect(controller.snapshot()).toEqual({ enabled: false, expanded: false, quiet: false });
+  expect(controller.snapshot()).toEqual({ enabled: false, quiet: false });
   expect(window.isDestroyed()).toBe(false);
   await controller.command({ action: 'show' });
   expect(controller.window).toBe(window);
@@ -127,6 +132,7 @@ it('refuses generic URLs, traversal, extra properties and invalid commands', asy
   expect(
     desktopCompanionCommandSchema.safeParse({ action: 'show', shell: 'anything' }).success
   ).toBe(false);
+  await expect(controller.command({ action: 'expand' })).rejects.toThrow();
   expect(open).not.toHaveBeenCalled();
   await controller.command({ action: 'open', route: '/session/companion' });
   for (const route of [
@@ -159,41 +165,37 @@ it('does not feed asynchronous programmatic move events back into saving and pos
   await vi.advanceTimersByTimeAsync(2400);
   expect(save).not.toHaveBeenCalled();
   expect(setBounds).not.toHaveBeenCalled();
-  await controller.command({ action: 'expand' });
-  await vi.advanceTimersByTimeAsync(1200);
-  await controller.command({ action: 'collapse' });
+  await controller.command({ action: 'open', route: '/session/companion' });
   await vi.advanceTimersByTimeAsync(1200);
   expect(window.getBounds()).toEqual(initial);
-  expect(setBounds).toHaveBeenCalledTimes(2);
+  expect(setBounds).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalled();
 });
 
-it('saves and snaps a native drag once, then remains still even after display notifications', async () => {
+it('saves a native drag where released, then remains still after display notifications', async () => {
   vi.useFakeTimers();
   const { controller, save } = world();
   await controller.start();
   const window = controller.window!;
-  const dragged = { x: 800, y: 60, width: 88, height: 104 };
+  const dragged = { x: 800, y: 60, width: 336, height: 156 };
   window.emit('will-move', { preventDefault: vi.fn() }, dragged);
   window.setBounds(dragged);
   await vi.advanceTimersByTimeAsync(2400);
   expect(save).toHaveBeenCalledExactlyOnceWith({
     enabled: true,
     quiet: false,
-    anchor: { x: 1112, y: 60 }
+    anchor: { x: 800, y: 60 }
   });
-  expect(window.getBounds()).toEqual({ ...dragged, x: 1112 });
+  expect(window.getBounds()).toEqual(dragged);
   const setBounds = vi.spyOn(window, 'setBounds');
   screen.emit('display-metrics-changed');
   screen.emit('display-metrics-changed');
   await vi.advanceTimersByTimeAsync(1200);
   expect(setBounds).not.toHaveBeenCalled();
-  // Expansion clamps at the top of the work area; its move must not replace the anchor.
-  await controller.command({ action: 'expand' });
+  // Opening the main conversation must not replace the anchor.
+  await controller.command({ action: 'open', route: '/session/companion' });
   await vi.advanceTimersByTimeAsync(1200);
-  await controller.command({ action: 'collapse' });
-  await vi.advanceTimersByTimeAsync(1200);
-  expect(window.getBounds()).toEqual({ ...dragged, x: 1112 });
+  expect(window.getBounds()).toEqual(dragged);
   expect(save).toHaveBeenCalledTimes(1);
 });
 
@@ -209,29 +211,83 @@ it('does not fight a position correction from the window manager', async () => {
   expect(save).not.toHaveBeenCalled();
 });
 
-it('cancels a pending drag when expanding and does not snap again after a slow save', async () => {
-  vi.useFakeTimers();
+it('follows a pointer gesture, saves only the drop, and preserves it when opening the main conversation', async () => {
   const { controller, save } = world();
   await controller.start();
-  const window = controller.window!;
-  window.emit('will-move');
-  await controller.command({ action: 'expand' });
-  await vi.advanceTimersByTimeAsync(1200);
+  const initial = controller.window!.getBounds();
+  await controller.command({ action: 'drag', phase: 'start', x: 1000, y: 700 });
+  await controller.command({ action: 'drag', phase: 'move', x: 880, y: 640 });
+  expect(controller.window!.getBounds()).toEqual({
+    ...initial,
+    x: initial.x - 120,
+    y: initial.y - 60
+  });
   expect(save).not.toHaveBeenCalled();
-  let finish!: () => void;
-  save.mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      })
-  );
-  window.emit('will-move');
-  window.setBounds({ x: 300, y: 40, width: 440, height: 560 });
-  await vi.advanceTimersByTimeAsync(300);
-  await controller.command({ action: 'collapse' });
-  const collapsed = { ...window.getBounds() };
-  finish();
-  await vi.advanceTimersByTimeAsync(1200);
-  expect(window.getBounds()).toEqual(collapsed);
-  expect(save).toHaveBeenCalledTimes(1);
+  await controller.command({ action: 'drag', phase: 'end', x: 850, y: 600 });
+  const dropped = { ...initial, x: initial.x - 150, y: initial.y - 100 };
+  expect(controller.window!.getBounds()).toEqual(dropped);
+  expect(save).toHaveBeenCalledOnce();
+  await controller.command({ action: 'open', route: '/session/companion' });
+  expect(controller.window!.getBounds()).toEqual(dropped);
+  await controller.command({ action: 'drag', phase: 'move', x: 200, y: 200 });
+  expect(controller.window!.getBounds()).toEqual(dropped);
+});
+
+it('clamps pointer movement and cancels without saving; failed drops restore saved position', async () => {
+  const { controller, save } = world();
+  await controller.start();
+  const initial = controller.window!.getBounds();
+  await controller.command({ action: 'drag', phase: 'start', x: 1000, y: 700 });
+  await controller.command({ action: 'drag', phase: 'move', x: -9000, y: -9000 });
+  expect(controller.window!.getBounds()).toEqual({ ...initial, x: 0, y: 0 });
+  await controller.command({ action: 'drag', phase: 'cancel', x: -9000, y: -9000 });
+  expect(controller.window!.getBounds()).toEqual(initial);
+  expect(save).not.toHaveBeenCalled();
+  await controller.command({ action: 'drag', phase: 'start', x: 1000, y: 700 });
+  save.mockRejectedValueOnce(new Error('disk_full'));
+  await expect(
+    controller.command({ action: 'drag', phase: 'end', x: 800, y: 600 })
+  ).rejects.toThrow('disk_full');
+  expect(controller.window!.getBounds()).toEqual(initial);
+});
+
+it('uses a native menu outside renderer bounds and returns only the selected action', async () => {
+  const { controller, save, open } = world();
+  await controller.start();
+  const original = controller.window!.getBounds();
+  const choice = controller.showMenu();
+  const menu = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
+  expect(menu.items.map((item) => [item.id, item.label])).toEqual([
+    ['open', '打开会话'],
+    ['quiet-on', '开启免打扰'],
+    ['settings', '考拉设置'],
+    ['hide', '隐藏考拉']
+  ]);
+  expect(menu.popup).toHaveBeenCalledWith(expect.objectContaining({ window: controller.window }));
+  const settled = vi.fn();
+  void choice.then(settled);
+  (menu.items[1]!.click as () => void)();
+  await Promise.resolve();
+  expect(settled).not.toHaveBeenCalled();
+  vi.mocked(menu.popup).mock.calls[0]![0]!.callback?.();
+  expect(await choice).toBe('quiet-on');
+  expect(save).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(controller.window!.getBounds()).toEqual(original);
+  await controller.command({ action: 'quiet', value: true });
+  const cancelled = controller.showMenu();
+  const second = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
+  expect(second.items[1]!.id).toBe('quiet-off');
+  vi.mocked(second.popup).mock.calls[0]![0]!.callback?.();
+  expect(await cancelled).toBeNull();
+});
+
+it('dismisses a pending native menu when its window is disposed', async () => {
+  const { controller } = world();
+  await controller.start();
+  const choice = controller.showMenu();
+  const menu = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
+  controller.dispose();
+  expect(await choice).toBeNull();
+  expect(menu.closePopup).toHaveBeenCalledOnce();
 });

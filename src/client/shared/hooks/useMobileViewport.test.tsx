@@ -47,6 +47,31 @@ it('uses CSS viewport units when VisualViewport is unavailable', () => {
   expect(document.documentElement.style.getPropertyValue('--mobile-viewport-height')).toBe('');
 });
 
+it('recovers the composer height when the keyboard closes while focus zoom persists', () => {
+  const viewport = Object.assign(new EventTarget(), { height: 800, offsetTop: 0, scale: 1 });
+  vi.stubGlobal('visualViewport', viewport);
+  vi.stubGlobal('innerHeight', 800);
+  render(<Probe />);
+  const style = document.documentElement.style;
+  act(() => {
+    viewport.height = 400;
+    viewport.dispatchEvent(new Event('resize'));
+    viewport.scale = 1.25;
+    viewport.height = 320;
+    viewport.offsetTop = 120;
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('400px');
+  expect(style.getPropertyValue('--mobile-keyboard-inset')).toBe('400px');
+  act(() => {
+    viewport.height = 640;
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('800px');
+  expect(style.getPropertyValue('--mobile-keyboard-inset')).toBe('0px');
+  expect(style.getPropertyValue('--mobile-viewport-top')).toBe('0px');
+});
+
 it('tracks keyboard panning and reopening without accepting transient zero heights', () => {
   const viewport = Object.assign(new EventTarget(), { height: 800, offsetTop: 0, scale: 1 });
   vi.stubGlobal('visualViewport', viewport);

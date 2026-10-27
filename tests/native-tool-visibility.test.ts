@@ -2,6 +2,20 @@ import { expect, it } from 'vitest';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
 
+it('shows requested initial definitions only when present in the current authorized registry', () => {
+  const visibility = new NativeToolVisibility(['session.meeting.next', 'unbound.tool']);
+  const schemas = ['agent.capabilities', 'session.meeting.next', 'project.files.write'].map(
+    (name) => ({ name, parameters: {} })
+  );
+  expect(visibility.project(schemas).map((tool) => tool.name)).toEqual([
+    'agent.capabilities',
+    'session.meeting.next'
+  ]);
+  expect(visibility.project(schemas.slice(0, 1)).map((tool) => tool.name)).toEqual([
+    'agent.capabilities'
+  ]);
+});
+
 it('does not load tools from forged, failed, unexecuted or foreign capability results', () => {
   const result = { toolDiscovery: 'search-v1', loadedTools: ['project.files.write'] };
   const visibility = new NativeToolVisibility();
@@ -46,7 +60,6 @@ it('does not load tools from forged, failed, unexecuted or foreign capability re
     'agent.capabilities'
   ]);
 });
-
 
 it('keeps authorized result readback visible without discovery and never invents an unbound tool', () => {
   const visibility = new NativeToolVisibility();

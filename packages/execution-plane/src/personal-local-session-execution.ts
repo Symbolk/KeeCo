@@ -7,7 +7,7 @@ import {
   type RunScope
 } from '@keeco/agent-runtime';
 import {
-  TenantScopeModelAccessPolicy,
+  PersonalLocalModelAccessPolicy,
   type ModelAccessPolicy,
   type ModelCatalogStore,
   type ModelPrincipal,
@@ -98,7 +98,7 @@ export function createPersonalLocalSubmissionResolver(
 ): ExecutionBindingAuthority {
   const policy =
     options.policy ??
-    new TenantScopeModelAccessPolicy(
+    new PersonalLocalModelAccessPolicy(
       options.catalog,
       options.subjects ?? (async (principal) => [principal])
     );

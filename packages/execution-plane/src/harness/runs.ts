@@ -552,7 +552,7 @@ export class AgentRunBridge {
         const visibility =
           input.sessionContext &&
           input.executionBinding?.tools.some((tool) => tool.capability === 'agent.capabilities')
-            ? new NativeToolVisibility()
+            ? new NativeToolVisibility(input.sessionContext.executionOptions?.initialTools)
             : undefined;
         if (visibility) {
           if (input.resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));

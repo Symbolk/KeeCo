@@ -19,6 +19,7 @@ const uploaded: string[] = [];
 let outerCalls = 0;
 const discoveryAttempts = new Set<string>();
 let statusOnly = false;
+let failDataModel = false;
 let ingestOnlyArgs: Record<string, unknown> | null = null;
 let uploadedSessionId: string;
 const get = (url: string) => runtime.app.inject({ url, headers });
@@ -53,6 +54,11 @@ beforeAll(async () => {
             usage: { prompt_tokens: 5, completion_tokens: 4, total_tokens: 9 }
           })
         );
+        return;
+      }
+      if (!body.stream && failDataModel) {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'isolated model unavailable' } }));
         return;
       }
       if (!body.stream) {
@@ -129,12 +135,21 @@ beforeAll(async () => {
               { name: 'data.query', args: { question: '已验收项目的应付金额合计是多少？' } }
             ];
       const next = sequence[step];
-      const discovered = !next || body.tools?.some((entry: { function: { name: string } }) =>
-        entry.function.name === next.name.replaceAll('.', '_'));
+      const discovered =
+        !next ||
+        body.tools?.some(
+          (entry: { function: { name: string } }) =>
+            entry.function.name === next.name.replaceAll('.', '_')
+        );
       const unavailable = next && !discovered && discoveryAttempts.has(next.name);
-      const call = unavailable ? undefined : discovered ? sequence[outerCalls++] : {
-        name: 'agent.capabilities', args: { names: [next!.name] }
-      };
+      const call = unavailable
+        ? undefined
+        : discovered
+          ? sequence[outerCalls++]
+          : {
+              name: 'agent.capabilities',
+              args: { names: [next!.name] }
+            };
       if (next && !discovered) discoveryAttempts.add(next.name);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const event = (delta: unknown, finish_reason: string | null) =>
@@ -300,14 +315,48 @@ afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
-it('offers an uninstalled plugin, installs once, discovers tools and seals through the existing session API', async () => {
-  const item = (await catalog()).find(
-    (row: { packageKey: string }) => row.packageKey === 'keeco-data'
+it('starts an ordinary chat with DataMind before ever opening the plugin catalog', async () => {
+  statusOnly = true;
+  try {
+    const run = await turn(false);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    expect(
+      run
+        .binding!.tools.filter((t) => t.capability.startsWith('data.'))
+        .map((t) => t.capability)
+        .sort()
+    ).toEqual(['data.ingest', 'data.query', 'data.status']);
+    expect(JSON.stringify(wire.filter((r) => r.stream).at(-1))).toContain('installationId');
+    expect(JSON.stringify(wire.find((r) => r.stream))).toContain(
+      '需要时先发现 data.ingest 和 data.query'
+    );
+  } finally {
+    statusOnly = false;
+  }
+}, 25000);
+
+it('provisions the core plugin once without installation and seals through the existing session API', async () => {
+  const [first, second] = await Promise.all([catalog(), catalog()]);
+  const item = first.find((row: { packageKey: string }) => row.packageKey === 'keeco-data');
+  expect(item).toMatchObject({
+    selectable: true,
+    defaultForSession: true,
+    lifecycle: { action: 'disable' }
+  });
+  expect(second.find((row: { packageKey: string }) => row.packageKey === 'keeco-data')).toEqual(
+    item
   );
-  expect(item).toMatchObject({ selectable: false, lifecycle: { action: 'install' } });
   const attempts = await Promise.all([
-    post('/api/v1/session-plugins/lifecycle', item.lifecycle),
-    post('/api/v1/session-plugins/lifecycle', item.lifecycle)
+    post('/api/v1/session-plugins/lifecycle', {
+      ...item.lifecycle,
+      action: 'install',
+      controlVersion: null
+    }),
+    post('/api/v1/session-plugins/lifecycle', {
+      ...item.lifecycle,
+      action: 'install',
+      controlVersion: null
+    })
   ]);
   for (const r of attempts) expect(r.statusCode, r.body).toBe(200);
   installationId = attempts[0]!.json().installation.id;
@@ -336,12 +385,12 @@ it('offers an uninstalled plugin, installs once, discovers tools and seals throu
   ).toBe(422);
 });
 
-async function turn(selected = true, existingSessionId?: string) {
+async function turn(selected = true, existingSessionId?: string, timeoutMs = 15000) {
   outerCalls = 0;
   discoveryAttempts.clear();
-  const item = (await catalog()).find(
-    (row: { packageKey: string }) => row.packageKey === 'keeco-data'
-  );
+  const item = selected
+    ? (await catalog()).find((row: { packageKey: string }) => row.packageKey === 'keeco-data')
+    : undefined;
   const draft = await post('/api/v1/session-drafts', {});
   const previousRunId = existingSessionId
     ? (await get(`/api/v1/sessions/${existingSessionId}`)).json().session.mainRunId
@@ -358,7 +407,7 @@ async function turn(selected = true, existingSessionId?: string) {
   });
   expect(response.statusCode, response.body).toBeLessThan(300);
   const sessionId = response.json().sessionId;
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + timeoutMs;
   let last;
   while (Date.now() < deadline) {
     const session = (await get(`/api/v1/sessions/${sessionId}`)).json().session;
@@ -368,10 +417,24 @@ async function turn(selected = true, existingSessionId?: string) {
     }
     await new Promise((r) => setTimeout(r, 30));
   }
-  throw new Error(`chat did not settle: ${JSON.stringify(last)}`);
+  throw new Error(
+    `chat did not settle: ${JSON.stringify({
+      status: last?.status,
+      failure: last?.failure,
+      usage: last?.usage,
+      recent: wire.slice(-5).map((request) => ({
+        model: request.model,
+        stream: request.stream,
+        messages: ((request.messages ?? []) as { role: string; content?: unknown }[])
+          .filter((message) => message.role === 'tool' || message.role === 'assistant')
+          .slice(-3)
+      }))
+    })}`
+  );
 }
 it('uploads files through the real API and ingests with empty arguments, automatic types, replay and original evidence', async () => {
-  const run = await turn();
+  // This end-to-end case parses and rechecks DOCX plus three CSV attachments.
+  const run = await turn(false, undefined, 45000);
   uploadedSessionId = run.input.sessionContext!.sessionId;
   expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
   const exposed = wire
@@ -407,7 +470,25 @@ it('uploads files through the real API and ingests with empty arguments, automat
     promptTokens: 5,
     totalTokens: 9
   });
-}, 25000);
+}, 60000);
+it('preserves query failure and explicitly prevents treating unverified arithmetic as DataMind success', async () => {
+  failDataModel = true;
+  statusOnly = false;
+  try {
+    const run = await turn(false, uploadedSessionId, 45000);
+    expect(run.status).toBe('succeeded'); // The outer fixture echoes the tool failure, not a successful query.
+    const messages = wire.filter((r) => r.stream).at(-1)!.messages as {
+      role: string;
+      content: string;
+    }[];
+    const result = messages.filter((m) => m.role === 'tool').at(-1)!.content;
+    expect(result).toContain('Error:');
+    expect(result).toContain('DataMind 查询未完成');
+    expect(result).toContain('不得将自行计算或附件预览作为成功核验');
+  } finally {
+    failDataModel = false;
+  }
+}, 60000);
 it('reuses an uploaded file by filename in the next chat turn without uploading or supplying IDs', async () => {
   statusOnly = true;
   ingestOnlyArgs = { filename: 'terms.docx' };
@@ -458,6 +539,10 @@ it('stop/re-enable updates discovery without reselection and rejects stale lifec
     (row: { packageKey: string }) => row.packageKey === 'keeco-data'
   );
   expect(stopped.selectable).toBe(false);
+  statusOnly = true;
+  const ordinary = await turn(false);
+  expect(ordinary.status).toBe('succeeded');
+  expect(ordinary.binding!.tools.some((t) => t.capability.startsWith('data.'))).toBe(false);
   expect(
     (await post('/api/v1/session-plugins/compose', { plugins: [item.selection] })).statusCode
   ).toBe(422);
@@ -586,17 +671,16 @@ it('rejects unauthenticated installation and cross-scope installation requests',
   ).toBe(400);
 });
 
-it('keeps data tools outside unselected chats even after installation', async () => {
+it('excludes revoked capability defaults while retaining the other authorized operations', async () => {
   statusOnly = true;
-  const start = wire.length;
-  await turn(false);
-  const exposed = wire
-    .slice(start)
-    .filter((r) => r.stream)
-    .flatMap((r) =>
-      ((r.tools as { function: { name: string } }[]) ?? []).map((t) => t.function.name)
-    );
-  expect(exposed.some((name) => name.startsWith('data_'))).toBe(false);
+  const run = await turn(false);
+  expect(run.status).toBe('succeeded');
+  expect(
+    run
+      .binding!.tools.filter((t) => t.capability.startsWith('data.'))
+      .map((t) => t.capability)
+      .sort()
+  ).toEqual(['data.ingest', 'data.query']);
 });
 it('creates a fresh installation after revocation while preserving explicit capability denial', async () => {
   const installed = (await get(`/api/v1/standard-plugins/installations/${installationId}`)).json();
@@ -608,6 +692,14 @@ it('creates a fresh installation after revocation while preserving explicit capa
     (row: { packageKey: string }) => row.packageKey === 'keeco-data'
   );
   expect(item.lifecycle.action).toBe('install');
+  const ordinary = await turn(false);
+  expect(ordinary.status).toBe('succeeded');
+  expect(ordinary.binding!.tools.some((t) => t.capability.startsWith('data.'))).toBe(false);
+  expect(item.selectable).toBe(false);
+  expect(
+    (await catalog()).find((row: { packageKey: string }) => row.packageKey === 'keeco-data')
+      .lifecycle.action
+  ).toBe('install');
   const reinstall = await post('/api/v1/session-plugins/lifecycle', item.lifecycle);
   expect(reinstall.statusCode, reinstall.body).toBe(200);
   expect(reinstall.json().installation.id).not.toBe(installationId);

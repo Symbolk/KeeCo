@@ -48,21 +48,20 @@ function mount() {
 
 it('opens the shared product detail from an installed row and keeps management out of the list', async () => {
   mount();
-  const row = await screen.findByRole('button', { name: '资料检索插件 企业' });
+  const row = await screen.findByRole('button', { name: 'retrieval 企业' });
   expect(screen.queryByRole('button', { name: '启用' })).toBeNull();
   expect(screen.queryByRole('region', { name: '添加插件' })).toBeNull();
   fireEvent.keyDown(row, { key: 'Enter' });
-  expect(await screen.findByRole('heading', { name: '资料检索插件' })).toBeTruthy();
-  expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
-  expect(screen.getByRole('tab', { name: '能力与权限' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'retrieval' })).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByRole('region', { name: '能力与权限' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '启用' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: '信息' }));
   expect(screen.getByLabelText('资源信息').textContent).toContain('Community');
 });
 
 it('opens installation controls only through the add action', async () => {
   mount();
-  await screen.findByRole('button', { name: '资料检索插件 企业' });
+  await screen.findByRole('button', { name: 'retrieval 企业' });
   fireEvent.click(screen.getByRole('button', { name: '添加插件' }));
   expect(await screen.findByRole('region', { name: '添加插件' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '安装到当前租户' })).toBeTruthy();

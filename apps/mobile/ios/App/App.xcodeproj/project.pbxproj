@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5A30000000000000000000F0 /* KeeCodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F0 /* KeeCodeScanner.swift */; };
 		5A3000000000000000000001 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000001 /* App.swift */; };
 		5A3000000000000000000002 /* KeeCoHostError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000002 /* KeeCoHostError.swift */; };
 		5A3000000000000000000003 /* KeeCoAppHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000003 /* KeeCoAppHost.swift */; };
@@ -44,6 +45,7 @@
 		5A3000000000000000000032 /* KeeCredentialVaultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000044 /* KeeCredentialVaultTests.swift */; };
 		5A3000000000000000000040 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 5A9000000000000000000001 /* CapApp-SPM */; };
 		5A3000000000000000000041 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 5A9000000000000000000002 /* CapApp-SPM */; };
+		5A3000000000000000000042 /* CapApp-SPM in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 5A9000000000000000000001 /* CapApp-SPM */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		5A30000000000000000000A /* KeeSqliteDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000A /* KeeSqliteDatabase.swift */; };
 		5A30000000000000000000B /* KeeTrustedEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000B /* KeeTrustedEngine.swift */; };
 		5A30000000000000000000C /* KeeTrustedRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000C /* KeeTrustedRuntime.swift */; };
@@ -64,7 +66,22 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		5A5000000000000000000004 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				5A3000000000000000000042 /* CapApp-SPM in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		5A10000000000000000000F0 /* KeeCodeScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCodeScanner.swift; sourceTree = "<group>"; };
 		5A1000000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		5A1000000000000000000002 /* KeeCoHostError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCoHostError.swift; sourceTree = "<group>"; };
 		5A1000000000000000000003 /* KeeCoAppHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCoAppHost.swift; sourceTree = "<group>"; };
@@ -174,6 +191,7 @@
 				5A100000000000000000000F /* KeeBridgeMessageGuard.swift */,
 				5A1000000000000000000006 /* KeeCoBridgeViewController.swift */,
 				5A1000000000000000000007 /* KeeCoHostPlugin.swift */,
+				5A10000000000000000000F0 /* KeeCodeScanner.swift */,
 				5A1000000000000000000008 /* KeeKeychainStore.swift */,
 				5A1000000000000000000043 /* KeeCredentialVault.swift */,
 				5A10000000000000000000E1 /* KeeTrustedNetwork.swift */,
@@ -238,6 +256,7 @@
 				5A5000000000000000000001 /* Sources */,
 				5A5000000000000000000002 /* Frameworks */,
 				5A5000000000000000000003 /* Resources */,
+				5A5000000000000000000004 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -352,6 +371,7 @@
 				5A300000000000000000000F /* KeeBridgeMessageGuard.swift in Sources */,
 				5A3000000000000000000006 /* KeeCoBridgeViewController.swift in Sources */,
 				5A3000000000000000000007 /* KeeCoHostPlugin.swift in Sources */,
+				5A30000000000000000000F0 /* KeeCodeScanner.swift in Sources */,
 				5A3000000000000000000008 /* KeeKeychainStore.swift in Sources */,
 				5A3000000000000000000031 /* KeeCredentialVault.swift in Sources */,
 				5A30000000000000000000E1 /* KeeTrustedNetwork.swift in Sources */,

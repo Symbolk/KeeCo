@@ -52,9 +52,33 @@ it('keeps Cordis identity and complete instructions in session details and opens
       ]}
     />
   );
-  fireEvent.click(screen.getByRole('tab', { name: '配置说明' }));
+  fireEvent.click(screen.getByText('相关文档'));
+  fireEvent.click(screen.getByRole('button', { name: /配置逻辑与表单/ }));
   expect(screen.getByRole('heading', { name: '配置范围' })).toBeTruthy();
   expect(screen.getByText('默认保留 300 条，保存后用于后续任务。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回说明' }));
   expect(screen.getAllByText('记录事件。').length).toBeGreaterThan(0);
+});
+
+it('keeps plugin content and management separate and retains an unsaved management draft across detail and management views', () => {
+  render(
+    <PluginProductDetail
+      document={document}
+      installationContent={
+        <label>
+          连接草稿
+          <input aria-label="连接草稿" defaultValue="" />
+        </label>
+      }
+    />
+  );
+  expect(screen.getByText('记录事件。')).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '管理' }));
+  fireEvent.change(screen.getByLabelText('连接草稿'), { target: { value: 'keep-this-draft' } });
+  fireEvent.click(screen.getByRole('button', { name: '插件详情' }));
+  expect(screen.getByText('记录事件。')).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '管理' }));
+  expect(screen.getByDisplayValue('keep-this-draft')).toBeTruthy();
 });

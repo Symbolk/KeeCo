@@ -1,7 +1,7 @@
 import {
   createAssemblyModelCapacity,
   ProviderCredentialResolver,
-  TenantScopeModelAccessPolicy,
+  PersonalLocalModelAccessPolicy,
   type ModelCatalogStore
 } from '@keeco/model-gateway';
 import {
@@ -23,7 +23,7 @@ export function createLocalRunCompaction(options: {
   return async (input) => {
     const catalog = options.catalog();
     if (!catalog) return false;
-    const policy = new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]);
+    const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]);
     const call: ReturnType<typeof createGovernedAdHocModelCall> = async (request) =>
       createGovernedAdHocModelCall({
         store: catalog,
@@ -61,7 +61,7 @@ export function createLocalSessionAutoCompaction(options: {
           if (input.trigger === 'manual') throw new Error('session_compaction_model_unavailable');
           return null;
         }
-        const policy = new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]);
+        const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]);
         const call = createGovernedAdHocModelCall({
           store: catalog,
           policy,

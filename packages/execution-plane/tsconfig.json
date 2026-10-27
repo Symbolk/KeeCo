@@ -76,7 +76,7 @@
       "path": "../plugins/src/builtin/office/service"
     },
     {
-      "path": "../plugins/src/builtin/automation/scheduler"
+      "path": "../automation"
     },
     {
       "path": "../contracts"

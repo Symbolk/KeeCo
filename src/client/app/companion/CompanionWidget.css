@@ -21,88 +21,54 @@ html.companion-widget-document,
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 88px;
-  height: 104px;
+  width: min(336px, 100%);
+  height: 156px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
-.companion-robot {
-  --signal: #9479f4;
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 80px;
-  height: 88px;
+.companion-character {
+  position: absolute;
+  right: 4px;
+  bottom: 12px;
+  width: 132px;
+  height: 132px;
+  border-radius: 30px;
   border: 0;
-  padding: 8px;
+  padding: 0;
   background: transparent;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-.companion-robot-shell {
-  position: absolute;
-  width: 76px;
-  height: 58px;
-  top: 15px;
-  left: 2px;
-  border-radius: 25px;
-  background: linear-gradient(115deg, #168cf8, #6148f2 72%, #9746eb);
-  box-shadow: 0 3px 8px #403a7933;
-  -webkit-app-region: drag;
   cursor: grab;
-}
-.companion-robot-face {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 40px;
-  border-radius: 17px;
-  background: #20243f;
+  touch-action: none;
+  user-select: none;
   -webkit-app-region: no-drag;
 }
-.companion-robot-mark {
-  width: 44px;
-  height: 34px;
-  fill: none;
-  stroke: #f0edff;
-  stroke-width: 26;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.companion-character .companion-avatar {
+  animation: companion-koala-idle 4s ease-in-out infinite;
 }
-.companion-robot-antenna {
-  position: absolute;
-  width: 4px;
-  height: 10px;
-  background: #8a81bd;
-  top: 5px;
-  left: 38px;
-  -webkit-app-region: drag;
+.companion-character:hover .companion-avatar {
+  animation: companion-koala-greet 1.2s ease-in-out infinite;
 }
-.companion-robot-antenna::before {
-  content: '';
+.companion-character[data-dragging='true'] {
+  cursor: grabbing;
+}
+.companion-ear-light {
   position: absolute;
-  width: 8px;
-  height: 8px;
-  left: -2px;
-  top: -3px;
+  top: 29%;
+  width: 15%;
+  height: 22%;
   border-radius: 50%;
-  background: var(--signal);
+  opacity: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
 }
-.companion-robot-feet {
-  position: absolute;
-  width: 10px;
-  height: 5px;
-  bottom: 6px;
-  left: 23px;
-  border-radius: 4px;
-  background: #7d79b4;
-  box-shadow: 24px 0 #7d79b4;
-  -webkit-app-region: drag;
+.companion-ear-light-left {
+  left: 13%;
 }
-.companion-robot-quiet {
+.companion-ear-light-right {
+  right: 13%;
+}
+.companion-character-quiet {
   position: absolute;
   right: 0;
   top: 0;
@@ -112,44 +78,92 @@ html.companion-widget-document,
   padding: 3px;
   box-sizing: content-box;
 }
-.companion-signal {
+.companion-signals {
   position: absolute;
-  z-index: 2;
-  width: 26px;
-  min-height: 26px;
-  display: grid;
-  place-items: center;
+  left: 6px;
+  right: 144px;
+  top: 8px;
+  padding: 6px 8px;
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  border-radius: 14px;
+  background: var(--ant-color-bg-container, #fff);
+  box-shadow: 0 2px 12px #20243f18;
+}
+.companion-signal {
+  --signal: #9388c9;
+  width: 100%;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   border: 0;
-  border-radius: 50%;
-  padding: 2px;
+  border-radius: 6px;
+  padding: 4px 2px;
+  background: transparent;
+  color: var(--ant-color-text-secondary, #63677b);
+  text-align: left;
   cursor: pointer;
-  font: 600 11px/1 system-ui;
+  font: 500 12px/1.4 system-ui;
   -webkit-app-region: no-drag;
 }
+.companion-signal > svg,
+.companion-status-light {
+  flex-shrink: 0;
+}
 .companion-signal:hover {
-  filter: brightness(1.1);
+  background: var(--ant-color-fill-tertiary, #8172c312);
 }
-.companion-signal-running {
-  right: 0;
-  top: 12px;
-  color: #fff;
-  background: #6148f2;
+.companion-signal-copy {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
 }
-.companion-signal-agenda {
-  bottom: 0;
-  left: 0;
-  color: #784300;
-  background: #ffdfa1;
+.companion-signal-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ant-color-text, #26312e);
 }
-.companion-signal-todos {
-  bottom: 0;
-  right: 0;
-  color: #5b3199;
-  background: #eadbff;
+.companion-signal-running[data-active='true'] {
+  color: var(--ant-color-primary, #6148f2);
+}
+.companion-status-light {
+  width: 9px;
+  height: 9px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: #9b9daa;
+}
+.companion-signal-running[data-active='true'] .companion-status-light {
+  --signal: #7284ff;
+  background: #7284ff;
+  animation: companion-breathe 2.2s ease-in-out infinite;
+}
+.companion-signal-agenda[data-active='true'] > svg {
+  color: #bd7b16;
 }
 .companion-signal-todos[data-new='true'] {
-  animation: companion-notice 1.4s ease-in-out;
-  animation-iteration-count: 5;
+  color: var(--ant-color-primary, #7952bf);
+}
+.companion-signal-todos[data-pulse='true'] > svg {
+  animation: companion-notice 1.4s ease-in-out 5;
+}
+.companion-quiet-label {
+  display: block;
+  padding: 2px;
+  font-size: 11px;
+  color: var(--ant-color-text-secondary, #63677b);
+}
+.companion-signal-retry {
+  border: 0;
+  background: transparent;
+  color: var(--ant-color-error, #b33d3d);
+  padding: 2px;
+  cursor: pointer;
+  font-size: 11px;
 }
 .companion-mini-error {
   position: absolute;
@@ -158,109 +172,61 @@ html.companion-widget-document,
   background: #fff;
   color: #a32626;
 }
-.companion-robot[data-activity='working'] {
+.companion-character[data-working='true'] .companion-avatar {
+  animation: companion-koala-breathe 2.8s ease-in-out infinite;
+}
+.companion-character[data-working='true'] .companion-ear-light-left {
   --signal: #69b5ff;
+  background: #69b5ff;
+  opacity: 0.55;
+  animation: companion-breathe 2.2s ease-in-out infinite;
 }
-.companion-robot[data-activity='working'] .companion-robot-shell {
-  animation: companion-breathe 2.8s ease-in-out infinite;
-}
-.companion-robot[data-activity='working'] .companion-robot-mark {
-  animation: companion-glow 2.8s ease-in-out infinite;
-}
-.companion-robot[data-activity='agenda'] {
+.companion-character[data-agenda='true'] .companion-ear-light-right {
   --signal: #ffc36c;
+  background: #ffc36c;
+  opacity: 0.65;
+  animation: companion-breathe 3s ease-in-out infinite;
 }
-.companion-robot[data-activity='agenda'] .companion-robot-antenna::before {
-  animation: companion-breathe 3.6s ease-in-out infinite;
+.companion-character[data-new-todo='true'] .companion-avatar-badge {
+  animation: companion-notice 1.4s ease-in-out 5;
 }
-.companion-robot[data-activity='attention'] {
-  --signal: #ffc36c;
+.companion-character[data-activity='offline'] .companion-avatar {
+  opacity: 0.65;
 }
-.companion-robot[data-activity='new-todo'] {
-  --signal: #c49aff;
-}
-.companion-robot[data-activity='new-todo'] .companion-robot-antenna::before {
-  animation: companion-breathe 1.6s ease-in-out infinite;
-}
-.companion-robot[data-activity='offline'] {
-  --signal: #a6aaa8;
+.companion-character[data-dragging='true'] .companion-avatar {
+  animation: none;
+  transform: translateY(-5px) rotate(-6deg);
 }
 .companion-widget button:focus-visible {
   outline: 2px solid var(--ant-color-primary, #6148f2);
   outline-offset: -2px;
 }
-.companion-widget-panel {
-  display: flex;
-  flex-direction: column;
-  height: calc(100% - 108px);
-  margin: 4px;
-  overflow: hidden;
-  border-radius: 18px;
-  background: var(--ant-color-bg-container, #fff);
-  box-shadow: 0 0 0 1px #82948b33;
-}
-.companion-widget-header {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  min-height: 48px;
-  padding: 4px 8px 4px 16px;
-  -webkit-app-region: drag;
-}
-.companion-widget-header strong {
-  flex: 1;
-  font-size: 15px;
-}
-.companion-widget-header button {
-  -webkit-app-region: no-drag;
-  min-width: 32px;
-  padding: 4px;
-}
-.companion-widget-header button[aria-pressed='true'] {
-  color: var(--ant-color-primary, #6148f2);
-}
-.companion-widget-conversation {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1;
-  overflow: auto;
-}
-.companion-widget-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px 16px;
-  font-size: 12px;
-}
-.companion-widget-panel > p,
-.companion-widget-conversation > p {
-  margin: 12px 16px;
-}
-.companion-execution-access {
-  flex-shrink: 0;
-  max-height: 180px;
-  overflow: auto;
-  padding: 6px 16px;
-  font-size: 12px;
-}
-.companion-execution-access summary {
-  cursor: pointer;
-  color: var(--ant-color-text-secondary, #69746d);
-}
-.companion-execution-access p {
-  margin: 8px 0;
-}
 @keyframes companion-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 3px 1px var(--signal);
+  }
   50% {
-    box-shadow: 0 0 8px 3px var(--signal);
+    box-shadow: 0 0 15px 5px var(--signal);
   }
 }
-@keyframes companion-glow {
+@keyframes companion-koala-breathe {
   50% {
-    opacity: 0.6;
+    transform: translateY(-6px) scale(1.045);
+  }
+}
+@keyframes companion-koala-idle {
+  50% {
+    transform: translateY(-4px) rotate(2deg);
+  }
+}
+@keyframes companion-koala-greet {
+  0%,
+  100% {
+    transform: translateY(-3px) rotate(-5deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(5deg);
   }
 }
 @keyframes companion-notice {
@@ -268,15 +234,17 @@ html.companion-widget-document,
     transform: translateY(-3px);
   }
 }
-.companion-widget[data-quiet='true'] .companion-robot *,
-.companion-widget[data-quiet='true'] .companion-robot *::before,
-.companion-widget[data-quiet='true'] .companion-signal {
+.companion-widget[data-quiet='true'] .companion-character *,
+.companion-widget[data-quiet='true'] .companion-character *::before,
+.companion-widget[data-quiet='true'] .companion-signal,
+.companion-widget[data-quiet='true'] .companion-signal * {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .companion-widget .companion-robot *,
-  .companion-widget .companion-robot *::before,
-  .companion-widget .companion-signal {
+  .companion-widget .companion-character *,
+  .companion-widget .companion-character *::before,
+  .companion-widget .companion-signal,
+  .companion-widget .companion-signal * {
     animation: none !important;
   }
 }

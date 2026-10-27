@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Button, Input } from '@keeco/components/basic';
+import { App, Button, Input, Select } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { queryKeys } from '../../shared/hooks/queryKeys';
 import { useAuth } from '../../shared/auth';
@@ -44,6 +44,8 @@ type Approval = {
   addresses: string[];
   allowPrivateNetwork: boolean;
   tools: string[];
+  credentialMethod?: 'none' | 'bearer' | 'headers' | 'environment';
+  updatedAt?: string;
 };
 
 /** The same installation and approval controls are used on every host. */
@@ -57,6 +59,7 @@ export function StandardPluginManagement({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
+  const { modal } = App.useApp();
   const client = useQueryClient();
   const key = ['standard-plugin-management', user?.accountId, packageKey];
   const state = useQuery({
@@ -65,12 +68,29 @@ export function StandardPluginManagement({
       const installations = await apiGet<Snapshot[]>('/api/v1/standard-plugins/installations', {
         signal
       });
-      const approvals = await apiGet<{ data: Approval[] }>('/api/v1/mcp/approvals', { signal });
       return {
-        installations: installations.filter((row) => row.revision.packageKey === packageKey),
-        approvals: approvals.data
+        installations: installations.filter(
+          (row) =>
+            row.revision.packageKey === packageKey &&
+            row.installation.observedState !== 'tombstoned'
+        )
       };
     },
+    refetchInterval: (query) =>
+      query.state.status !== 'error' &&
+      query.state.data?.installations.some((row) => row.control.phase !== 'idle')
+        ? 1500
+        : false,
+    retry: false
+  });
+  const approvals = useQuery({
+    queryKey: [...key, 'approvals'],
+    queryFn: ({ signal }) => apiGet<{ data: Approval[] }>('/api/v1/mcp/approvals', { signal }),
+    enabled: Boolean(
+      state.data?.installations.some((row) =>
+        row.revision.components.some((component) => component.kind === 'mcp-server')
+      )
+    ),
     retry: false
   });
   const [error, setError] = useState('');
@@ -110,7 +130,7 @@ export function StandardPluginManagement({
         </Button>
       </p>
     );
-  if (!state.data.installations.length) return null;
+  if (!state.data.installations.length) return <p>{interfaceCopy('尚未安装此插件')}</p>;
   return (
     <section className="standard-plugin-management" aria-label={interfaceCopy('插件安装管理')}>
       <h2>
@@ -167,7 +187,17 @@ export function StandardPluginManagement({
                 <Button
                   type="text"
                   disabled={busy || active || transitioning}
-                  onClick={() => void action(row, 'revoke')}
+                  onClick={() =>
+                    modal.confirm({
+                      title: interfaceCopy('移除安装'),
+                      content: interfaceCopy(
+                        '此插件将不再可用于新任务。已有任务的执行绑定不会替换。'
+                      ),
+                      okText: interfaceCopy('移除安装'),
+                      cancelText: interfaceCopy('取消'),
+                      onOk: () => action(row, 'revoke')
+                    })
+                  }
                 >
                   {interfaceCopy('移除安装')}
                 </Button>
@@ -175,12 +205,27 @@ export function StandardPluginManagement({
               {row.revision.components
                 .filter((c) => c.kind === 'mcp-server')
                 .map((component) => {
-                  const approval = state.data.approvals.find(
+                  const approval = approvals.data?.data.find(
                     (a) =>
                       a.installationId === row.installation.id &&
                       a.componentId === component.id &&
                       a.packageDigest === row.revision.digest
                   );
+                  if (approvals.isError)
+                    return (
+                      <p role="alert" key={component.id}>
+                        {interfaceCopy('无法读取连接授权')}{' '}
+                        <Button type="text" onClick={() => void approvals.refetch()}>
+                          {interfaceCopy('重试')}
+                        </Button>
+                      </p>
+                    );
+                  if (approvals.isPending)
+                    return (
+                      <p role="status" key={component.id}>
+                        {interfaceCopy('正在读取连接授权…')}
+                      </p>
+                    );
                   return (
                     <McpApprovalForm
                       key={`${component.id}:${approval?.revision ?? 0}`}
@@ -222,6 +267,15 @@ function McpApprovalForm({
   const [tools, setTools] = useState(approval?.tools.join(', ') ?? '');
   const [privateNetwork, setPrivateNetwork] = useState(approval?.allowPrivateNetwork ?? false);
   const [credential, setCredential] = useState('');
+  const [method, setMethod] = useState('preserve');
+  const [headerName, setHeaderName] = useState('X-API-Key');
+  const { modal } = App.useApp();
+  const methodLabels = {
+    none: interfaceCopy('无凭据'),
+    bearer: 'Bearer Token',
+    headers: interfaceCopy('请求头凭据'),
+    environment: interfaceCopy('环境变量')
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const list = (value: string) =>
@@ -230,6 +284,7 @@ function McpApprovalForm({
       .map((part) => part.trim())
       .filter(Boolean);
   const run = async (kind: 'approve' | 'revoke' | 'resolve') => {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -249,7 +304,20 @@ function McpApprovalForm({
       };
       if (kind === 'revoke') await apiCommand('/api/v1/mcp/approvals/revoke', identity);
       else {
-        const values: unknown = credential ? JSON.parse(credential) : {};
+        if (['bearer', 'api-key', 'custom'].includes(method) && !credential.trim())
+          throw new Error('Missing credential');
+        if (method === 'api-key' && !/^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$/.test(headerName))
+          throw new Error('Invalid header name');
+        const values: unknown =
+          method === 'bearer'
+            ? { Authorization: 'Bearer ' + credential.trim() }
+            : method === 'api-key'
+              ? { [headerName]: credential.trim() }
+              : method === 'none' || method === 'preserve'
+                ? {}
+                : credential
+                  ? JSON.parse(credential)
+                  : {};
         if (
           !values ||
           typeof values !== 'object' ||
@@ -265,9 +333,12 @@ function McpApprovalForm({
           tools: list(tools),
           headers: stdio ? {} : values,
           ...(stdio ? { environment: values } : {}),
-          ...(!credential && approval?.status === 'approved' ? { preserveCredentials: true } : {})
+          ...(method === 'preserve' && approval?.status === 'approved'
+            ? { preserveCredentials: true }
+            : {})
         });
         setCredential('');
+        setMethod('preserve');
       }
       await changed();
     } catch {
@@ -281,7 +352,7 @@ function McpApprovalForm({
       className="mcp-connection-form"
       aria-label={interfaceCopy('MCP 连接 {{v0}}', { v0: component.name })}
     >
-      <h3>{component.name}</h3>
+      <h2>{component.name}</h2>
       <p>
         {approval?.status === 'approved'
           ? interfaceCopy('连接已授权')
@@ -305,73 +376,164 @@ function McpApprovalForm({
           {interfaceCopy('启用后将以当前系统账号运行该版本的插件程序；插件数据在升级后保留。')}
         </p>
       )}
-      {!stdio && (
-        <>
+      <dl className="plugin-connection-facts">
+        <div>
+          <dt>{interfaceCopy('可配置的凭据方式')}</dt>
+          <dd>
+            {stdio
+              ? interfaceCopy('环境变量')
+              : interfaceCopy('Bearer Token、API Key、自定义请求头')}
+          </dd>
+        </div>
+        <div>
+          <dt>{interfaceCopy('使用的凭据方式')}</dt>
+          <dd>
+            {approval?.status !== 'approved'
+              ? interfaceCopy('尚未授权')
+              : approval.credentialMethod
+                ? methodLabels[approval.credentialMethod]
+                : interfaceCopy('旧授权未记录凭据方式')}
+          </dd>
+        </div>
+        <div>
+          <dt>{interfaceCopy('允许的工具')}</dt>
+          <dd>{approval?.tools.join('、') || interfaceCopy('尚未授权')}</dd>
+        </div>
+      </dl>
+      <details
+        className="plugin-connection-editor"
+        open={approval?.status !== 'approved' || undefined}
+      >
+        <summary>{interfaceCopy('配置连接授权')}</summary>
+        <fieldset disabled={busy || active}>
+          {!stdio && (
+            <>
+              <label>
+                {interfaceCopy('允许的 IP 地址')}
+                <Input
+                  aria-label={interfaceCopy('{{v0}} 允许的 IP 地址', { v0: component.name })}
+                  value={addresses}
+                  onChange={(e) => setAddresses(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <Button type="text" disabled={busy} onClick={() => void run('resolve')}>
+                {interfaceCopy('解析地址')}
+              </Button>
+              <label className="mcp-network-toggle">
+                <input
+                  type="checkbox"
+                  checked={privateNetwork}
+                  disabled={busy}
+                  onChange={(e) => setPrivateNetwork(e.target.checked)}
+                />
+                {interfaceCopy('允许访问私有网络')}
+              </label>
+            </>
+          )}
           <label>
-            {interfaceCopy('允许的 IP 地址')}
+            {interfaceCopy('允许的工具名（逗号分隔）')}
             <Input
-              aria-label={interfaceCopy('{{v0}} 允许的 IP 地址', { v0: component.name })}
-              value={addresses}
-              onChange={(e) => setAddresses(e.target.value)}
+              aria-label={interfaceCopy('{{v0}} 允许的工具名', { v0: component.name })}
+              value={tools}
               disabled={busy}
+              onChange={(e) => setTools(e.target.value)}
             />
           </label>
-          <Button type="text" disabled={busy} onClick={() => void run('resolve')}>
-            {interfaceCopy('解析地址')}
+          <label>
+            {interfaceCopy('凭据方式')}
+            <Select
+              aria-label={interfaceCopy('{{v0}} 凭据方式', { v0: component.name })}
+              value={method}
+              disabled={busy || active}
+              onChange={(value) => {
+                setMethod(value);
+                setCredential('');
+              }}
+              options={[
+                {
+                  value: 'preserve',
+                  label:
+                    approval?.status === 'approved'
+                      ? interfaceCopy('保留已保存凭据')
+                      : interfaceCopy('不提供凭据')
+                },
+                ...(stdio
+                  ? [{ value: 'custom', label: interfaceCopy('环境变量（JSON）') }]
+                  : [
+                      { value: 'bearer', label: 'Bearer Token' },
+                      { value: 'api-key', label: 'API Key' },
+                      { value: 'custom', label: interfaceCopy('自定义请求头（JSON）') }
+                    ]),
+                ...(approval?.status === 'approved'
+                  ? [{ value: 'none', label: interfaceCopy('清除凭据') }]
+                  : [])
+              ]}
+            />
+          </label>
+          {method === 'api-key' && (
+            <label>
+              {interfaceCopy('请求头名称')}
+              <Input
+                aria-label={interfaceCopy('请求头名称')}
+                value={headerName}
+                onChange={(event) => setHeaderName(event.target.value)}
+              />
+            </label>
+          )}
+          {!['preserve', 'none'].includes(method) && (
+            <label>
+              {method === 'custom'
+                ? stdio
+                  ? interfaceCopy('程序环境变量（JSON）')
+                  : interfaceCopy('出站请求头（JSON）')
+                : method === 'bearer'
+                  ? 'Token'
+                  : 'API Key'}
+              <Input.Password
+                aria-label={interfaceCopy('{{v0}} 连接凭据', { v0: component.name })}
+                value={credential}
+                disabled={busy || active}
+                autoComplete="off"
+                onChange={(e) => setCredential(e.target.value)}
+              />
+            </label>
+          )}
+          {method === 'none' && (
+            <p>{interfaceCopy('保存后将清除已保存的凭据，连接可能无法使用。')}</p>
+          )}
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+        {active && (
+          <p>{interfaceCopy('修改连接授权前请先停用插件；已有任务的绑定不会自动更换。')}</p>
+        )}
+        <div className="mcp-connection-actions">
+          <Button
+            type="text"
+            disabled={busy || active || !list(tools).length || (!stdio && !list(addresses).length)}
+            onClick={() => void run('approve')}
+          >
+            {interfaceCopy('保存连接授权')}
           </Button>
-          <label className="mcp-network-toggle">
-            <input
-              type="checkbox"
-              checked={privateNetwork}
-              disabled={busy}
-              onChange={(e) => setPrivateNetwork(e.target.checked)}
-            />
-            {interfaceCopy('允许访问私有网络')}
-          </label>
-        </>
-      )}
-      <label>
-        {interfaceCopy('允许的工具名（逗号分隔）')}
-        <Input
-          aria-label={interfaceCopy('{{v0}} 允许的工具名', { v0: component.name })}
-          value={tools}
-          disabled={busy}
-          onChange={(e) => setTools(e.target.value)}
-        />
-      </label>
-      <label>
-        {stdio ? interfaceCopy('程序环境变量') : interfaceCopy('出站请求头')}（JSON）
-        <Input.Password
-          aria-label={interfaceCopy('{{v0}} 连接凭据', { v0: component.name })}
-          value={credential}
-          disabled={busy}
-          autoComplete="off"
-          placeholder={
-            approval?.status === 'approved'
-              ? interfaceCopy('留空保留已加密的凭据；填写 {} 清空')
-              : interfaceCopy('例如 {"Authorization":"Bearer …"}')
-          }
-          onChange={(e) => setCredential(e.target.value)}
-        />
-      </label>
-      {error && <p role="alert">{error}</p>}
-      {active && <p>{interfaceCopy('修改连接授权前请先停用插件；已有任务的绑定不会自动更换。')}</p>}
-      <div className="mcp-connection-actions">
-        <Button
-          type="text"
-          disabled={busy || active || !list(tools).length || (!stdio && !list(addresses).length)}
-          onClick={() => void run('approve')}
-        >
-          {interfaceCopy('保存连接授权')}
-        </Button>
-        <Button
-          type="text"
-          disabled={busy || approval?.status !== 'approved'}
-          onClick={() => void run('revoke')}
-        >
-          {interfaceCopy('撤销连接授权')}
-        </Button>
-      </div>
+          <Button
+            type="text"
+            disabled={busy || approval?.status !== 'approved'}
+            onClick={() =>
+              modal.confirm({
+                title: interfaceCopy('撤销连接授权'),
+                content: interfaceCopy(
+                  '插件将无法继续通过此授权访问服务；这不会撤销第三方账号中的凭据。'
+                ),
+                okText: interfaceCopy('撤销授权'),
+                cancelText: interfaceCopy('取消'),
+                onOk: () => run('revoke')
+              })
+            }
+          >
+            {interfaceCopy('撤销连接授权')}
+          </Button>
+        </div>
+      </details>
     </section>
   );
 }

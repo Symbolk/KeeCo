@@ -1743,14 +1743,12 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: 260px;
+  max-width: min(260px, 100%);
   min-height: 34px;
   transition: border-color 150ms ease;
 }
-.sess-attachment .sess-artifact-glyph {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+.sess-attachment .file-type-icon {
+  flex-shrink: 0;
 }
 .sess-attachment-thumb {
   width: 26px;

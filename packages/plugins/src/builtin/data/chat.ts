@@ -3,6 +3,7 @@ import type { StandardResourceContext } from '@keeco/plugin-platform';
 import type { BoundSessionPlugin, ToolCapability } from '@keeco/agent-runtime';
 import type { PluginRegistration } from '../../composition/mount.js';
 import type { Context } from '@keeco/cordis';
+import type { SystemPrompt } from '@keeco/harness/runtime/context';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import { queryInputSchema } from './contracts.js';
 export const DATA_DISPLAY_NAME = '灵玑 • DataMind';
@@ -62,7 +63,7 @@ export function dataChatEntry(
       name: `keeco-data.${context.revisionDigest.slice(7)}`,
       config: { context }
     },
-    inject: ['sessionCapabilities'],
+    inject: ['sessionCapabilities', 'systemPrompt'],
     provide: []
   };
 }
@@ -71,11 +72,25 @@ export function dataChatRegistration(entry: BoundSessionPlugin): PluginRegistrat
     id: entry.entry.id,
     name: entry.entry.name,
     plugin: {
-      inject: ['sessionCapabilities'],
+      inject: ['sessionCapabilities', 'systemPrompt'],
       apply(ctx) {
         (
           ctx.get('sessionCapabilities') as { register(ctx: Context, ids: string[]): void }
         ).register(ctx, [...entry.selection.operations]);
+        if (
+          entry.selection.operations.includes('data.ingest') &&
+          entry.selection.operations.includes('data.query')
+        ) {
+          (ctx.get('systemPrompt') as SystemPrompt).section({
+            name: 'keeco-data-session',
+            order: 840,
+            interpolate: false,
+            text:
+              '仅在用户要求分析所提供的资料时使用 DataMind。需要时先发现 data.ingest 和 data.query 工具。' +
+              DATA_INSTRUCTIONS +
+              '查询失败或返回 insufficient 时，明确说明未完成核验，不得以附件预览或自行计算替代 DataMind 的成功结果。'
+          });
+        }
       }
     }
   };

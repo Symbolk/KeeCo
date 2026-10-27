@@ -5,7 +5,6 @@ import { copyTextToClipboard } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Modal, Skeleton } from '@keeco/components/basic';
 import {
@@ -70,7 +69,6 @@ export default function ProfileDevicesSection() {
   void interfaceLanguage;
   useTranslation();
   const { message, modal } = App.useApp();
-  const settings = useSettingsLayout();
   const submitting = useRef(false);
   const presenceAvailable = useHostFeature('loginPresence');
   const qc = useQueryClient();
@@ -187,7 +185,7 @@ export default function ProfileDevicesSection() {
   return (
     <section className="login-devices" aria-label={interfaceCopy('登录设备管理')}>
       <header className="devices-heading">
-        {!settings && <h1>{interfaceCopy('登录设备')}</h1>}
+        <h2>{interfaceCopy('登录设备')}</h2>
         <Button
           type="text"
           icon={<RefreshCw size={16} />}

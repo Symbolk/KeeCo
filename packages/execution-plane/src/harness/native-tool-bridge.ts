@@ -155,6 +155,13 @@ export function defineNativeTargetToolDefinitions(input: {
       );
       if (!pinned) throw new Error('native_target_not_bound');
       if (!dispatch) throw new Error('native_target_call_identity_required');
+      // NativeAgentTools owns a Harness dispatch path with current binding,
+      // membership and resource-policy checks. A selected Cordis plugin must
+      // retain that path: execute() is the legacy agent_calls adapter and
+      // cannot validate a call committed to the native correlation ledger.
+      const nativeTarget = input.target as ExecutionTarget & { invokeTool?: NativeToolInvoker };
+      if (typeof nativeTarget.invokeTool === 'function')
+        return nativeTarget.invokeTool(id, args, run, signal, dispatch);
       const callId = `tool:${dispatch.callId}`;
       const attemptId = `tool:${run.id}:${dispatch.callId}`;
       const invocation = invocationOf(
@@ -223,7 +230,10 @@ export function defineNativeToolDefinitions(
       description: describeToolForModel(
         [
           spec.description,
-          ...['zh-CN', 'en'].flatMap(language => [localizedAssetField(localized, 'name', language), localizedAssetField(localized, 'description', language)]),
+          ...['zh-CN', 'en'].flatMap((language) => [
+            localizedAssetField(localized, 'name', language),
+            localizedAssetField(localized, 'description', language)
+          ]),
           ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
         ].join('\n'),
         spec.display

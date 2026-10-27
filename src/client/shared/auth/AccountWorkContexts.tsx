@@ -1,13 +1,16 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Building2, Users } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Button } from '@keeco/components/basic';
 import { useQuery } from '@tanstack/react-query';
 import { authApi } from '../api/endpoints';
 import { useAuth } from './useCurrentUser';
 
-const kindLabels = { personal: '个人', organization: '企业', team: '团队', platform: '平台' };
+import './AccountWorkContexts.css';
 const stateLabels = { active: '已加入', invited: '待加入', suspended: '已暂停', left: '已退出' };
 
 /** Display only memberships owned by the authenticated account. */
-export function AccountWorkContexts() {
+export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
@@ -18,13 +21,14 @@ export function AccountWorkContexts() {
     retry: false
   });
   return (
-    <section className="settings-detail-section" aria-label={interfaceCopy('企业与团队')}>
+    <section
+      className="settings-detail-section account-work-contexts"
+      aria-label={interfaceCopy('企业与团队')}
+    >
       <div className="settings-detail-heading">
-        <h3>{interfaceCopy('企业与团队')}</h3>
+        <h2>{interfaceCopy('企业与团队')}</h2>
+        {action}
       </div>
-      <p className="settings-detail-help">
-        {interfaceCopy('已加入的企业与团队为你提供更多资源与权限。')}
-      </p>
       {contexts.isLoading ? (
         <p className="settings-detail-help" role="status">
           {interfaceCopy('正在读取企业与团队…')}
@@ -32,24 +36,33 @@ export function AccountWorkContexts() {
       ) : null}
       {contexts.isError ? (
         <p className="settings-detail-help" role="alert">
-          {interfaceCopy('企业与团队读取失败，请稍后重试。')}
+          {interfaceCopy('企业与团队读取失败。')}
+          <Button type="text" onClick={() => void contexts.refetch()}>
+            {interfaceCopy('重试')}
+          </Button>
         </p>
       ) : null}
-      {contexts.data?.contexts
-        .filter((context) => context.kind === 'organization' || context.kind === 'team')
-        .map((context) => (
-          <div className="app-settings-row" key={context.id}>
-            <div className="app-settings-row-title">
-              <strong>{context.name}</strong>
-              <small>{kindLabels[context.kind]}</small>
-              {context.teams?.length ? (
-                <small>{context.teams.map((team) => team.name).join('、')}</small>
-              ) : null}
+      {!contexts.isError &&
+        contexts.data?.contexts
+          .filter((context) => context.kind === 'organization' || context.kind === 'team')
+          .map((context) => (
+            <div className="account-membership-row" key={context.id}>
+              {context.kind === 'team' ? (
+                <Users size={22} aria-hidden />
+              ) : (
+                <Building2 size={22} aria-hidden />
+              )}
+              <div className="account-membership-name">
+                <strong>{context.name}</strong>
+                {context.teams?.length ? (
+                  <small>{context.teams.map((team) => team.name).join('、')}</small>
+                ) : null}
+              </div>
+              <span className="settings-status">{interfaceCopy(stateLabels[context.state])}</span>
             </div>
-            <span className="settings-status">{stateLabels[context.state]}</span>
-          </div>
-        ))}
-      {contexts.data &&
+          ))}
+      {!contexts.isError &&
+      contexts.data &&
       !contexts.data.contexts.some(
         (context) => context.kind === 'organization' || context.kind === 'team'
       ) ? (

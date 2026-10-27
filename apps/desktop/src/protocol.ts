@@ -1,4 +1,8 @@
-import type { DesktopCompanionCommand, DesktopCompanionState } from '@keeco/contracts';
+import type {
+  DesktopCompanionCommand,
+  DesktopCompanionState,
+  DesktopCompanionMenuAction
+} from '@keeco/contracts';
 /**
  * Contracts shared by the Electron main process, the preload bridge and the
  * renderer's typed `window.keecoHost` surface, plus the private host-control
@@ -14,6 +18,7 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 export const HOST_IPC = {
   getCompanion: 'keeco-host:get-companion',
   controlCompanion: 'keeco-host:control-companion',
+  showCompanionMenu: 'keeco-host:show-companion-menu',
   companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
@@ -136,6 +141,7 @@ export interface PickFilesOptions {
 export interface DesktopHostBridge {
   getCompanion(): Promise<DesktopCompanionState>;
   controlCompanion(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
+  showCompanionMenu(): Promise<DesktopCompanionMenuAction | null>;
   onCompanion(listener: (state: DesktopCompanionState) => void): () => void;
   getLanguage?(): Promise<'zh-CN' | 'en-US'>;
   setLanguage?(language: 'zh-CN' | 'en-US'): Promise<void>;
@@ -145,8 +151,18 @@ export interface DesktopHostBridge {
   installUpdate(): Promise<DesktopUpdateSnapshot>;
   onUpdate(listener: (state: DesktopUpdateSnapshot) => void): () => void;
   readonly version: 1;
-  getCacheStorage(): Promise<{ httpBytes: number; codeBytes: number | null; httpBudget: number; codeBudget: number }>;
-  clearCaches(): Promise<{ httpBytes: number; codeBytes: number | null; httpBudget: number; codeBudget: number }>;
+  getCacheStorage(): Promise<{
+    httpBytes: number;
+    codeBytes: number | null;
+    httpBudget: number;
+    codeBudget: number;
+  }>;
+  clearCaches(): Promise<{
+    httpBytes: number;
+    codeBytes: number | null;
+    httpBudget: number;
+    codeBudget: number;
+  }>;
   getPerformance(): Promise<{
     cpuPercent: number;
     memoryBytes: number;

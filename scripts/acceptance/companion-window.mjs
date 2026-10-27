@@ -1,4 +1,4 @@
-// Real Electron + current workspace UI + isolated SQLite/profile/cookie. Scripted model only.
+// Real Electron + workspace UI + isolated SQLite, attachments, cookie and profile.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,101 +7,26 @@ import { createServer } from 'node:http';
 import { _electron } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
 const root = await mkdtemp(join(tmpdir(), 'keeco-companion-window-'));
-const evidence = resolve('.local/companion-window');
+const evidence = resolve(process.argv[2] ?? '.local/companion-window');
 const report = { passed: false, cleaned: false, isolated: true, realModel: false, checks: [] };
-let desktop, widget, inspectFailure;
-const modelTrace = [];
-const responseText = '已在 KeeCo 日程中创建 AOS 中层会议，10 月 29 日 10:00–11:00。未发送邀请。';
+let desktop, widget;
+const responseText = '你好，已收到这条隔离验收消息。';
 const model = createServer(async (req, res) => {
-  if (req.method === 'GET') {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ data: [{ id: 'companion-fixture', object: 'model' }] }));
-    return;
-  }
-  let raw = '';
-  for await (const chunk of req) raw += chunk;
-  const body = JSON.parse(raw);
-  const tools = body.tools ?? [];
-  modelTrace.push({
-    tools: tools.map((t) => t.function.name),
-    results: (body.messages ?? []).filter((m) => m.role === 'tool').map((m) => m.content)
-  });
-  const name = (id) =>
-    tools.find((t) => t.function.name === id || t.function.name === id.replaceAll('.', '_'))
-      ?.function.name;
-  const messages = body.messages ?? [];
-  const toolMessages = messages
-    .slice(messages.findLastIndex((m) => m.role === 'user') + 1)
-    .filter((m) => m.role === 'tool');
-  const hasCreated = toolMessages.some((m) => JSON.stringify(m).includes('invitationsSent'));
-  const hasRead = toolMessages.some(
-    (m) => JSON.stringify(m).includes('sources') && JSON.stringify(m).includes('events')
-  );
-  let call;
-  if (!hasCreated) {
-    const operation = !name('agenda.events.create')
-      ? 'agent.capabilities'
-      : !hasRead
-        ? 'agenda.events.read'
-        : 'agenda.events.create';
-    const args =
-      operation === 'agent.capabilities'
-        ? { names: ['agenda.events.read', 'agenda.events.create'] }
-        : operation === 'agenda.events.read'
-          ? { from: '2026-10-29T00:00:00+08:00', until: '2026-10-30T00:00:00+08:00' }
-          : {
-              title: 'AOS 中层会议',
-              startsAt: '2026-10-29T10:00:00+08:00',
-              endsAt: '2026-10-29T11:00:00+08:00'
-            };
-    if (name(operation))
-      call = {
-        id: 'fixture-call-' + toolMessages.length,
-        type: 'function',
-        function: { name: name(operation), arguments: JSON.stringify(args) }
-      };
-  }
-  if (modelTrace.length === 1) await new Promise((done) => setTimeout(done, 12_000));
-  const message = {
-    role: 'assistant',
-    content: call ? null : responseText,
-    ...(call ? { tool_calls: [call] } : {})
-  };
-  if (body.stream) {
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    res.write(
-      'data: ' +
-        JSON.stringify({
-          id: 'fixture-completion',
-          choices: [
-            {
-              index: 0,
-              delta: { ...message, ...(call ? { tool_calls: [{ index: 0, ...call }] } : {}) },
-              finish_reason: null
-            }
-          ]
-        }) +
-        '\n\n'
-    );
-    res.end(
-      'data: ' +
-        JSON.stringify({
-          id: 'fixture-completion',
-          choices: [{ index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }],
-          usage: { prompt_tokens: 20, completion_tokens: 20, total_tokens: 40 }
-        }) +
-        '\n\ndata: [DONE]\n\n'
-    );
-  } else {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(
+  for await (const chunk of req) void chunk;
+  // Leave a real active task long enough to observe the background indicator.
+  await new Promise((done) => setTimeout(done, 12_000));
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  res.end(
+    'data: ' +
       JSON.stringify({
         id: 'fixture-completion',
-        choices: [{ index: 0, message, finish_reason: call ? 'tool_calls' : 'stop' }],
+        choices: [
+          { index: 0, delta: { role: 'assistant', content: responseText }, finish_reason: 'stop' }
+        ],
         usage: { prompt_tokens: 20, completion_tokens: 20, total_tokens: 40 }
-      })
-    );
-  }
+      }) +
+      '\n\ndata: [DONE]\n\n'
+  );
 });
 async function launch() {
   desktop = await _electron.launch({
@@ -117,32 +42,85 @@ async function launch() {
     ],
     timeout: 60000
   });
+  // Playwright cannot select AppKit menu items. Keep native tracking out of this
+  // deterministic IPC/action suite; OS menu appearance needs a separate manual check.
+  await desktop.evaluate(({ Menu }) => {
+    Menu.prototype.popup = function (options) {
+      globalThis.companionAcceptanceMenu = this;
+      globalThis.companionAcceptanceMenuActive = true;
+      globalThis.companionAcceptanceMenuClosed = () => {
+        globalThis.companionAcceptanceMenuActive = false;
+        options.callback?.();
+      };
+    };
+  });
+  report.nativeMenuDriver = 'controlled-callbacks; OS rendering and mouse selection not verified';
   const main = await desktop.firstWindow();
   await main.waitForURL((url) => url.protocol === 'http:', { timeout: 60000 });
   return main;
 }
-async function assertStationary(label) {
-  // Observe the real native window for multiple old 300 ms debounce periods.
-  const observation = await desktop.evaluate(async ({ BrowserWindow, screen }) => {
+async function findWidget() {
+  for (let i = 0; i < 80; i++) {
+    widget = desktop.windows().find((page) => page.url().includes('/companion-widget'));
+    if (widget) break;
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  assert.ok(widget);
+  widget.setDefaultTimeout(20000);
+  await widget.getByRole('button', { name: '打开考拉会话', exact: true }).waitFor();
+}
+async function bounds() {
+  return desktop.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((w) => w.webContents.getURL().includes('/companion-widget'))
+      .getBounds()
+  );
+}
+async function stationary(label) {
+  const initial = await bounds();
+  for (let i = 0; i < 5; i++) {
+    await new Promise((done) => setTimeout(done, 200));
+    assert.deepEqual(await bounds(), initial, label);
+  }
+  report.checks.push(label);
+  return initial;
+}
+async function nativeMenuReady() {
+  for (let i = 0; i < 100; i++) {
+    if (
+      await desktop.evaluate(
+        () =>
+          globalThis.companionAcceptanceMenuActive === true &&
+          globalThis.companionAcceptanceMenu !== globalThis.companionConsumedMenu
+      )
+    )
+      return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw new Error('Native menu did not open');
+}
+async function nativeMenuAction(id) {
+  await nativeMenuReady();
+  await desktop.evaluate(({ BrowserWindow }, action) => {
+    const menu = globalThis.companionAcceptanceMenu;
+    globalThis.companionConsumedMenu = menu;
     const window = BrowserWindow.getAllWindows().find((w) =>
       w.webContents.getURL().includes('/companion-widget')
     );
-    const samples = [];
-    for (let i = 0; i < 12; i++) {
-      samples.push({
-        bounds: window.getBounds(),
-        minimum: window.getMinimumSize(),
-        maximum: window.getMaximumSize(),
-        area: screen.getPrimaryDisplay().workArea
-      });
-      await new Promise((done) => setTimeout(done, 150));
+    if (action) {
+      const item = menu.getMenuItemById(action);
+      if (!item) throw new Error('Missing native menu item: ' + action);
+      item.click(item, window, {});
     }
-    return samples;
-  });
-  (report.positions ??= []).push({ label, samples: observation });
-  for (const sample of observation) assert.deepEqual(sample.bounds, observation[0].bounds, label);
-  report.checks.push(label);
-  return observation[0].bounds;
+    globalThis.companionAcceptanceMenuClosed();
+  }, id);
+}
+async function noPanel() {
+  assert.equal(
+    await widget.locator('textarea, .companion-widget-panel, .companion-execution-access').count(),
+    0
+  );
+  assert.equal((await bounds()).height, 156);
 }
 try {
   await mkdir(evidence, { recursive: true });
@@ -171,14 +149,8 @@ try {
     const json = await response.json();
     return json.data ?? json;
   };
-  inspectFailure = async () => {
-    const current = await request('/api/v1/personal-companion');
-    if (!current.companion) return;
-    report.session = await request(`/api/v1/sessions/${current.companion.sessionId}`);
-    report.items = await request(`/api/v1/sessions/${current.companion.sessionId}/items?limit=100`);
-  };
-  // Only the temporary account/database is configured.
   await request('/api/v1/auth/local-default', {});
+  await request('/api/v1/running-agents?includeNative=0');
   const provider = await request('/api/v1/model-providers?scope=own', {
     providerKey: 'companion-fixture',
     name: '隔离验收模型',
@@ -195,53 +167,132 @@ try {
     protocol: 'openai.chat'
   });
   await request('/api/self/v1/models/default', { defaultModelId: entry.id });
-  const policy = await request('/api/v1/personal-companion/settings');
-  await request('/api/v1/personal-companion/settings', {
-    expectedRevision: policy.record.revision,
-    settings: {
-      ...policy.record.settings,
-      enabled: true,
-      delegatedTools: ['agenda.events.read', 'agenda.events.create']
-    }
-  });
-  for (let i = 0; i < 80 && !widget; i++) {
-    widget = desktop.windows().find((page) => page.url().includes('/companion-widget'));
-    if (!widget) await new Promise((done) => setTimeout(done, 250));
-  }
-  assert.ok(widget, 'native companion window exists');
-  widget.setDefaultTimeout(20000);
+  // Reload after fixture setup so onboarding does not retain the pre-setup model cache.
+  await main.goto(origin);
+  await findWidget();
   await widget.reload();
-  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).waitFor();
+  await widget.getByRole('button', { name: '打开考拉会话', exact: true }).waitFor();
+  await noPanel();
+  assert.equal(
+    (await request('/api/v1/personal-companion')).companion,
+    null,
+    'passive widget must not create a conversation'
+  );
+  report.checks.push('compact_widget_without_composer_or_passive_session_creation');
+  const mascot = widget.getByRole('button', { name: '打开考拉会话', exact: true });
+  const card = widget.locator('.companion-signals');
+  await widget.mouse.move(-10, -10);
+  assert.equal(await card.isVisible(), false);
+  await widget.screenshot({ path: join(evidence, 'idle-hidden.png') });
+  await mascot.hover();
+  assert.equal(await card.isVisible(), true);
+  await card.hover();
+  assert.equal(await card.isVisible(), true, 'status remains clickable while crossing from koala');
+  await widget.screenshot({ path: join(evidence, 'hover-status.png') });
+  await widget.mouse.move(-10, -10);
+  assert.equal(await card.isVisible(), false);
+  await mascot.focus();
+  await widget.keyboard.press('Tab');
+  assert.equal(await card.isVisible(), true);
+  await widget.keyboard.press('Escape');
+  assert.equal(await card.isVisible(), false);
+  report.checks.push('status_hidden_until_hover_or_keyboard_and_crossing_keeps_actions');
   await desktop.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((w) =>
-      w.webContents.getURL().includes('/companion-widget')
-    );
-    globalThis.companionPositionTrace = [];
-    for (const method of ['setBounds', 'setSize', 'setPosition']) {
-      const original = window[method].bind(window);
-      window[method] = (...args) => {
-        globalThis.companionPositionTrace.push({ method, args, stack: new Error().stack });
-        return original(...args);
-      };
-    }
-    for (const event of ['will-move', 'move', 'resize'])
-      window.on(event, () => {
-        globalThis.companionPositionTrace.push({ event, bounds: window.getBounds() });
-      });
+    BrowserWindow.getAllWindows()
+      .find((w) => w.webContents.getURL().includes('/companion-widget'))
+      .focus();
   });
-  const initialBounds = await assertStationary('native_robot_stays_still_when_idle');
-  for (let i = 0; i < 3; i++) {
-    await widget.evaluate(() => globalThis.keecoHost.controlCompanion({ action: 'expand' }));
-    await assertStationary(`native_expanded_stays_still_${i}`);
-    await widget.evaluate(() => globalThis.keecoHost.controlCompanion({ action: 'collapse' }));
-    assert.deepEqual(await assertStationary(`native_collapsed_stays_still_${i}`), initialBounds);
+  await mascot.click({ button: 'right' });
+  await nativeMenuReady();
+  assert.equal(await card.isVisible(), false);
+  assert.equal((await request('/api/v1/personal-companion')).companion, null);
+  assert.equal(await widget.getByRole('menu').count(), 0, 'menu must not be inside the renderer');
+  report.nativeMenu = await desktop.evaluate(() =>
+    globalThis.companionAcceptanceMenu.items.map((item) => ({ id: item.id, label: item.label }))
+  );
+  await nativeMenuAction('quiet-on');
+  await widget.waitForFunction(
+    () =>
+      globalThis.document.querySelector('.companion-widget')?.getAttribute('data-quiet') === 'true',
+    undefined,
+    { polling: 100 }
+  );
+  await mascot.click({ button: 'right' });
+  await nativeMenuAction('quiet-off');
+  await widget.waitForFunction(
+    () =>
+      globalThis.document.querySelector('.companion-widget')?.getAttribute('data-quiet') ===
+      'false',
+    undefined,
+    { polling: 100 }
+  );
+  await mascot.focus();
+  await widget.keyboard.press('Shift+F10');
+  await nativeMenuReady();
+  await nativeMenuAction(null);
+  await widget.waitForFunction(
+    () =>
+      globalThis.document.querySelector('.companion-character')?.getAttribute('aria-expanded') ===
+      'false',
+    undefined,
+    { polling: 100 }
+  );
+  assert.equal(await mascot.evaluate((e) => e === globalThis.document.activeElement), true);
+  await mascot.click({ button: 'right' });
+  await nativeMenuAction('settings');
+  await main.waitForURL((url) => url.pathname === '/settings/companion');
+  report.checks.push('native_context_menu_quiet_settings_keyboard_and_dismissal');
+  const initial = await stationary('idle_window_position_stable');
+  await widget.mouse.move(5, 150);
+  const frames = [];
+  for (let i = 0; i < 4; i++) {
+    frames.push(
+      await widget
+        .locator('.companion-character')
+        .screenshot({ path: join(evidence, `idle-${i}.png`), animations: 'allow' })
+    );
+    await new Promise((done) => setTimeout(done, 350));
   }
-  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).focus();
+  assert.ok(frames.some((frame) => !frame.equals(frames[0])));
+  report.checks.push('idle_rendered_motion_without_task');
+  const character = await widget.locator('.companion-character').boundingBox();
+  const beforeDrag = main.url();
+  await widget.mouse.move(character.x + character.width / 2, character.y + 40);
+  await widget.mouse.down();
+  await widget.mouse.move(character.x + character.width / 2 - 80, character.y + 10);
+  await widget.mouse.up();
+  const dragged = await stationary('head_drag_keeps_drop_position');
+  assert.ok(dragged.x < initial.x - 40 && dragged.y < initial.y);
+  assert.equal(main.url(), beforeDrag, 'drag must not open the conversation');
+  await noPanel();
+  await widget.getByRole('button', { name: '打开考拉会话' }).focus();
   await widget.keyboard.press('ArrowUp');
-  const movedBounds = await assertStationary('native_keyboard_move_stays_still');
-  assert.equal(movedBounds.y, initialBounds.y - 32);
-  await widget.locator('.companion-robot').evaluate((element) => element.blur());
-  await widget.screenshot({ path: join(evidence, 'robot.png') });
+  const moved = await stationary('keyboard_move_position_stable');
+  assert.equal(moved.y, dragged.y - 32);
+  await widget.keyboard.press('Enter');
+  await main.waitForURL((url) => /^\/session\/[0-9a-f-]{36}$/.test(url.pathname));
+  const sessionId = (await request('/api/v1/personal-companion')).companion.sessionId;
+  assert.equal(new URL(main.url()).pathname, `/session/${sessionId}`);
+  await noPanel();
+  await widget.getByRole('button', { name: '打开考拉会话' }).click();
+  await main.waitForURL((url) => url.pathname === `/session/${sessionId}`);
+  await stationary('opening_conversation_does_not_resize_widget');
+  assert.equal(new URL(main.url()).pathname, `/session/${sessionId}`);
+  assert.equal((await request('/api/v1/personal-companion')).companion.sessionId, sessionId);
+  report.checks.push('click_and_keyboard_open_same_main_conversation_without_panel');
+  for (const command of [{ action: 'expand' }, { action: 'open', route: 'https://example.org' }]) {
+    assert.equal(
+      await widget.evaluate(async (value) => {
+        try {
+          await globalThis.keecoHost.controlCompanion(value);
+          return 'allowed';
+        } catch {
+          return 'denied';
+        }
+      }, command),
+      'denied'
+    );
+  }
   assert.equal(
     await widget.evaluate(async () => {
       try {
@@ -253,77 +304,29 @@ try {
     }),
     'denied'
   );
-  assert.equal(
-    await widget.evaluate(async () => {
-      try {
-        await globalThis.keecoHost.controlCompanion({
-          action: 'open',
-          route: 'https://example.org'
-        });
-        return 'allowed';
-      } catch {
-        return 'denied';
-      }
-    }),
-    'denied'
-  );
-  report.checks.push('native_widget_rejects_privileged_main_ipc_and_external_routes');
-  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).click();
-  await widget.locator('.companion-execution-access summary').click();
-  await widget.getByRole('button', { name: '允许处理 KeeCo 日程' }).click();
-  await widget.getByText('已允许处理 KeeCo 日程', { exact: true }).waitFor();
-  await widget.locator('.companion-execution-access summary').click();
-  const input = widget.locator('textarea').first();
-  await input.waitFor();
-  await input.fill('保留浮窗草稿');
-  await widget.getByRole('button', { name: '收起扣嗒', exact: true }).click();
-  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).click();
-  assert.equal(await input.inputValue(), '保留浮窗草稿');
-  report.checks.push('collapse_expand_keeps_draft_and_same_session');
-  await input.fill(
-    '请在 KeeCo 中创建 AOS 中层会议，2026 年 10 月 29 日北京时间 10:00 到 11:00，不发送邀请。'
-  );
+  report.checks.push('no_expansion_command_external_route_or_privileged_ipc');
+  const input = main.locator('textarea:visible').first();
+  await input.fill('你好');
   await input.press('Enter');
+  await mascot.hover();
   await widget.getByRole('button', { name: '1 个会话正在执行', exact: true }).waitFor();
-  assert.equal(await widget.locator('.companion-robot').getAttribute('data-activity'), 'working');
-  await widget.screenshot({ path: join(evidence, 'working.png') });
-  report.checks.push('active_session_count_and_working_signal');
-  let events = [];
-  for (let i = 0; i < 90; i++) {
-    const approve = widget
-      .getByRole('button', { name: /允许一次|本次允许|批准本次|同意执行/ })
-      .first();
-    if (await approve.isVisible().catch(() => false)) await approve.click();
-    events = (await request('/api/v1/meeting-agenda')).events;
-    if (events.some((event) => event.title === 'AOS 中层会议')) break;
-    await new Promise((done) => setTimeout(done, 500));
-  }
+  await widget.mouse.move(5, 150);
   assert.equal(
-    events.filter((event) => event.title === 'AOS 中层会议').length,
-    1,
-    'calendar write must be backed by owner data'
+    await widget
+      .locator('.companion-avatar')
+      .evaluate((e) => globalThis.getComputedStyle(e).animationName),
+    'companion-koala-breathe'
   );
-  report.checks.push('widget_input_native_tool_approval_owned_calendar_receipt');
-  const completed = await request('/api/v1/personal-companion');
-  let detail;
-  for (let i = 0; i < 80; i++) {
-    detail = await request(`/api/v1/sessions/${completed.companion.sessionId}`);
-    if (!detail.liveRun) break;
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  assert.equal(detail.liveRun, null, 'task must settle after its actual calendar receipt');
-  assert.equal(await widget.locator('.sess-timeline-frame').count(), 0);
-  assert.equal(await widget.getByText(responseText, { exact: true }).count(), 0);
-  report.checks.push('widget_keeps_composer_without_independent_history');
-  report.event = events.find((event) => event.title === 'AOS 中层会议');
-
-  await widget.getByText('已连接', { exact: true }).waitFor();
-  await widget.screenshot({ path: join(evidence, 'current-task.png') });
-  const companion = await request('/api/v1/personal-companion');
-  await widget.getByRole('button', { name: '在主应用查看' }).click();
-  await main.waitForURL((url) => url.pathname === `/session/${companion.companion.sessionId}`);
-  await main.getByText(responseText, { exact: true }).first().waitFor();
-  report.checks.push('same_session_result_visible_in_main_application');
+  await widget.screenshot({ path: join(evidence, 'working.png') });
+  await main.getByText(responseText, { exact: true }).first().waitFor({ timeout: 60000 });
+  await widget.waitForFunction(
+    () =>
+      globalThis.document.querySelector('.companion-character')?.getAttribute('data-working') ===
+      'false',
+    undefined,
+    { polling: 100, timeout: 20000 }
+  );
+  report.checks.push('main_task_drives_widget_execution_and_settlement');
   const source = await request('/api/v1/meeting-agenda', {
     action: 'create-source',
     provider: 'feishu',
@@ -332,72 +335,56 @@ try {
   const nearby = await request('/api/v1/meeting-agenda', {
     action: 'create-event',
     sourceId: source.source.id,
-    commandKey: 'kouda-nearby-acceptance',
+    commandKey: 'koala-nearby-acceptance',
     event: {
       title: '即将开始的隔离日程',
       startsAt: new Date(Date.now() + 10 * 60_000).toISOString(),
       endsAt: new Date(Date.now() + 40 * 60_000).toISOString()
     }
   });
-  await widget.getByRole('button', { name: '查看邻近日程' }).waitFor({ timeout: 45_000 });
-  assert.equal(await widget.locator('.companion-robot').getAttribute('data-activity'), 'agenda');
+  await request('/api/v1/personal-todos', {
+    title: '新增隔离待办',
+    commandKey: 'koala-todo-acceptance'
+  });
+  await mascot.hover();
+  await widget.getByRole('button', { name: '查看邻近日程' }).waitFor({ timeout: 45000 });
+  await widget.locator('.companion-signal-todos[data-new="true"]').waitFor({ timeout: 45000 });
+  await widget.screenshot({ path: join(evidence, 'signals.png') });
   await widget.getByRole('button', { name: '查看邻近日程' }).click();
   await main.waitForURL(
     (url) => url.pathname === '/session/agenda' && url.searchParams.get('event') === nearby.event.id
   );
-  await request('/api/v1/personal-todos', {
-    title: '新增隔离待办',
-    commandKey: 'kouda-todo-acceptance'
-  });
-  await widget.locator('.companion-signal-todos[data-new="true"]').waitFor({ timeout: 45_000 });
-  await widget.screenshot({ path: join(evidence, 'signals.png') });
+  await mascot.hover();
   await widget.locator('.companion-signal-todos').click();
   await main.waitForURL(
     (url) => url.pathname === '/' && url.searchParams.get('homeTab') === 'todos'
   );
   await main.getByText('新增隔离待办', { exact: true }).waitFor();
+  assert.equal(await widget.locator('.companion-signal-todos').getAttribute('data-new'), 'false');
+  report.checks.push('agenda_and_todo_open_relevant_main_content');
+  const animations = () =>
+    widget.evaluate(() => [
+      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-avatar'))
+        .animationName,
+      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-ear-light-right'))
+        .animationName
+    ]);
   await widget.evaluate(() =>
     globalThis.keecoHost.controlCompanion({ action: 'quiet', value: true })
   );
-  const animations = () =>
-    widget.evaluate(() => [
-      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-robot-shell'))
-        .animationName,
-      globalThis.getComputedStyle(
-        globalThis.document.querySelector('.companion-robot-antenna'),
-        '::before'
-      ).animationName,
-      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-signal-todos'))
-        .animationName
-    ]);
-  assert.deepEqual(await animations(), ['none', 'none', 'none']);
+  assert.deepEqual(await animations(), ['none', 'none']);
   await widget.evaluate(() =>
     globalThis.keecoHost.controlCompanion({ action: 'quiet', value: false })
   );
   await widget.emulateMedia({ reducedMotion: 'reduce' });
-  assert.deepEqual(await animations(), ['none', 'none', 'none']);
+  assert.deepEqual(await animations(), ['none', 'none']);
   await widget.emulateMedia({ reducedMotion: 'no-preference' });
-  await widget.evaluate(() =>
-    globalThis.keecoHost.controlCompanion({ action: 'quiet', value: true })
-  );
-  report.checks.push('nearby_agenda_new_todo_routes_quiet_and_reduced_motion');
-  const lightBackground = await widget
-    .locator('.companion-widget-panel')
-    .evaluate((element) => globalThis.getComputedStyle(element).backgroundColor);
-  await main.goto(origin + '/settings');
-  await main.getByRole('button', { name: '暗色', exact: true }).click();
-  await widget.waitForFunction(
-    (light) =>
-      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-widget-panel'))
-        .backgroundColor !== light,
-    lightBackground
-  );
-  await widget.screenshot({ path: join(evidence, 'dark.png') });
+  report.checks.push('quiet_and_reduced_motion_stop_animations');
   await desktop.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((w) =>
+    const w = BrowserWindow.getAllWindows().find((w) =>
       w.webContents.getURL().includes('/companion-widget')
     );
-    window.setBounds({ ...window.getBounds(), width: 320, height: 480 });
+    w.setBounds({ ...w.getBounds(), width: 320 });
   });
   assert.equal(
     await widget.evaluate(
@@ -405,41 +392,48 @@ try {
     ),
     true
   );
-  assert.equal(await input.isVisible(), true);
   await widget.screenshot({ path: join(evidence, 'narrow.png') });
-  report.checks.push('dark_theme_narrow_composer_and_keyboard_move');
-  await widget.getByRole('button', { name: '隐藏扣嗒浮窗' }).click();
-  assert.deepEqual(await main.evaluate(() => globalThis.keecoHost.getCompanion()), {
-    enabled: false,
-    quiet: true,
-    expanded: false
-  });
+  await widget.evaluate(() =>
+    globalThis.keecoHost.controlCompanion({ action: 'quiet', value: true })
+  );
+  await mascot.click({ button: 'right' });
+  await nativeMenuAction('hide');
+  await widget.waitForFunction(
+    () =>
+      globalThis.document.querySelector('.companion-character')?.getAttribute('aria-expanded') ===
+      'false',
+    undefined,
+    { polling: 100 }
+  );
+  assert.equal(
+    await desktop.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().includes('/companion-widget'))
+        .isVisible()
+    ),
+    false
+  );
   await desktop.close();
   desktop = undefined;
   widget = undefined;
   const restarted = await launch();
   assert.deepEqual(await restarted.evaluate(() => globalThis.keecoHost.getCompanion()), {
     enabled: false,
-    quiet: true,
-    expanded: false
+    quiet: true
   });
   await restarted.evaluate(() => globalThis.keecoHost.controlCompanion({ action: 'show' }));
-  report.checks.push('hide_quiet_persist_after_real_process_restart_and_restore');
+  await findWidget();
+  assert.deepEqual(await stationary('drop_position_restored_after_restart'), moved);
+  await noPanel();
+  report.checks.push('narrow_layout_hide_quiet_persistence_and_restore');
   report.passed = true;
 } catch (error) {
-  report.positionTrace = await desktop
-    ?.evaluate(() => globalThis.companionPositionTrace)
-    .catch(() => undefined);
   report.failure = error.stack;
-  report.modelTrace = modelTrace;
-  await inspectFailure?.().catch(() => {});
   if (widget) {
-    report.visibleText = (
-      await widget
-        .locator('body')
-        .innerText()
-        .catch(() => '')
-    ).slice(-8000);
+    report.visibleText = await widget
+      .locator('body')
+      .innerText()
+      .catch(() => '');
     await widget.screenshot({ path: join(evidence, 'failure.png') }).catch(() => {});
   }
   process.exitCode = 1;

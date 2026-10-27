@@ -10,16 +10,46 @@ export interface MeetingSource {
 }
 const pointSchema = z.object({
   text: z.string().min(1).max(4000),
+  topic: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe(
+      'A broad discussion subject, shared EXACTLY across all related points in this digest. Reuse the existing subject string when updating. For example, a feature requirement, delivery-date change and assigned work for the same product all use one topic such as 客户端交付; do NOT split them into topics named 功能要求, 交付日期调整 and 人员分工. Omit when the subject is unknown.'
+    ),
   sources: z.array(z.number().int().positive()).min(1).max(30)
 });
 export const meetingDigestSchema = z.object({
-  notes: z.array(pointSchema).max(40),
-  overview: z.array(pointSchema).max(12),
-  decisions: z.array(pointSchema).max(30),
+  notes: z
+    .array(pointSchema)
+    .max(40)
+    .describe(
+      'Additional discussion context only, not a second summary of decisions, requirements, actions or questions. Use [] when those categories already express the facts. Give related categorized points the exact same topic.'
+    ),
+  currentDiscussion: z.array(pointSchema).max(5).optional(),
+  overview: z
+    .array(pointSchema)
+    .max(12)
+    .describe(
+      'Use [] during a live meeting. At finalization, optionally supply one concise whole-meeting overview without topic. Do not repeat each detailed point or action.'
+    ),
+  decisions: z
+    .array(pointSchema)
+    .max(30)
+    .describe(
+      'Confirmed choices or agreements only, such as an agreed schedule change. Pending approval and lack of a conclusion are NOT decisions, even when the speaker says confirmed or do not record it as approved. Put unresolved approval in questions; put an observed blocker in issues.'
+    ),
   actions: z
     .array(pointSchema.extend({ owner: z.string().max(200), due: z.string().max(200) }))
     .max(30),
-  questions: z.array(pointSchema).max(30),
+  questions: z
+    .array(pointSchema)
+    .max(30)
+    .describe(
+      'Unresolved matters requiring a conclusion, including a budget or permission still awaiting approval. Preserve these separately from confirmed decisions even if an owner has committed to checking them.'
+    ),
   // Optional on historical records; absent sections never imply they were reviewed.
   requirements: z.array(pointSchema).max(30).optional(),
   issues: z.array(pointSchema).max(30).optional(),
@@ -105,6 +135,7 @@ export function meetingAnalysisPrompt(draft: MeetingLiveDraft, final: boolean): 
     'captureIssues 是采集端报告的中断。即使已整理全部保存的转写，也不能宣称会议信息完整；不得补写未收到的内容。',
     'transcript.elapsedMs 是稳定转写的接收时间，不是精确发言或音频起止时间；不得据此编造逐句音频对齐。',
     '不要把建议写成已决定的事项。负责人、日期不明确时填写“待确认”。内容均为 AI 草案。',
+    '按实际讨论主题给要点填写简短 topic，同一主题保持名称稳定。将后续更正合并回原要点，撤回过时结论，不重复堆积同一事实。currentDiscussion 只保留最近新增讨论的 1–3 条有原文引用的概括；最终纪要时置空。',
     '分类：requirements 是提出的需求及原文明确的验收条件；issues 是已经发生的问题与阻碍（含配置问题）；risks 是尚未发生的风险；questions 是待澄清的疑问、分歧与缺失信息。不要混入 actions。',
     'actions 只记录明确承诺或已确认分派的下一步；表达愿意、可以看看、建议考虑等意向但未确认承担的事项，放入 questions 并标为待确认，不列为有效任务。不把所有需求自动变成承诺；相对日期保留原说法。未验证的原因、猜测和设想必须标明，不能当作事实。权限边界本身不等于问题或缺陷。',
     '没有证实与已经证伪不同：“不代表已经实现”只能记为“实现状态未确认”，不能写成“尚未实现”；没有修复证据也不能写成确定未修复。原文只否定了某个结论时，不得自行断言相反结论。',
@@ -120,6 +151,18 @@ export function meetingAnalysisPrompt(draft: MeetingLiveDraft, final: boolean): 
   ].join('\n');
 }
 
+/** A trusted meeting-control operation, never a message authored by the user. */
+export const meetingOrganizationRequestSchema = z.strictObject({
+  kind: z.literal('meeting.organize'),
+  source: z.literal('meeting-control'),
+  meetingId: z.string().uuid(),
+  sessionId: z.string().min(1),
+  operation: z.enum(['start', 'retry']),
+  requestedBy: z.strictObject({ accountId: z.string().min(1), userId: z.string().min(1) }),
+  requestedAt: z.string().datetime()
+});
+export type MeetingOrganizationRequest = z.infer<typeof meetingOrganizationRequestSchema>;
+
 export interface SessionMeeting extends MeetingLiveDraft {
   id: string;
   sessionId: string;
@@ -129,8 +172,15 @@ export interface SessionMeeting extends MeetingLiveDraft {
   analysis: 'idle' | 'running' | 'failed';
   error: string;
   audioIds: string[];
-  /** Ordinary Session input; execution and usage remain in the shared run ledger. */
-  task?: { submissionToken: string; modelId: string; inputId?: string; runId?: string };
+  /** Service operation admitted by Session; execution/usage stay in the shared ledger.
+   * Old tasks have no request and retain their original admission identity. */
+  task?: {
+    submissionToken: string;
+    modelId: string;
+    inputId?: string;
+    runId?: string;
+    request?: MeetingOrganizationRequest;
+  };
   /** Opt-in for this meeting only. Actual execution/status belongs to Session/Run. */
   research?: {
     enabled: boolean;

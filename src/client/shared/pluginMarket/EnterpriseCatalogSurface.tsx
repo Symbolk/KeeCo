@@ -1,3 +1,4 @@
+import { isUserFacingPlugin, isLingjiPlugin } from './pluginCapabilities';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
@@ -6,7 +7,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Select as AntSelect, Modal } from '@keeco/components/basic';
+import { Select as AntSelect, Modal, Tabs } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { createClientIdempotencyKey } from '../api/idempotency';
 import { pluginMarketApi, type PluginHubIntent } from '../api/pluginMarket';
@@ -29,9 +30,25 @@ type CatalogProps = {
     source: string;
     sort: 'default' | 'recent' | 'name';
     layout: 'list' | 'grid';
+    view?: 'catalog' | 'installed';
   };
   onBrowseChange?: (browse: NonNullable<CatalogProps['browse']>) => void;
 };
+
+export function isInstalledPlugin(document: PluginDisplayDocument): boolean {
+  return [
+    'installed',
+    'installed_disabled',
+    'installed_enabled',
+    'active',
+    'activating',
+    'releasing',
+    'failed',
+    'disabled',
+    'inactive',
+    'bound'
+  ].includes(document.context.installation ?? '');
+}
 
 export function EnterpriseCatalogSurface(props: CatalogProps) {
   useInterfaceLanguage();
@@ -176,7 +193,13 @@ function EnterpriseCatalog({
   ).filter((document) => document?.product?.packageKey);
   const visibleDocuments = documents
     .filter((document) => {
-      if (catalogSource !== 'all' && document.product.distributionSource !== catalogSource)
+      if (mode === 'browse' && !isUserFacingPlugin(document)) return false;
+      if (activeBrowse.view === 'installed' && !isInstalledPlugin(document)) return false;
+      if (
+        catalogSource === 'lingji'
+          ? !isLingjiPlugin(document)
+          : catalogSource !== 'all' && document.product.distributionSource !== catalogSource
+      )
         return false;
       const query = catalogSearch.trim().toLocaleLowerCase();
       return (
@@ -257,15 +280,29 @@ function EnterpriseCatalog({
       )}
       {showCatalog && (
         <>
+          {mode === 'browse' && (
+            <Tabs
+              activeKey={activeBrowse.view ?? 'catalog'}
+              onChange={(view) =>
+                updateBrowse({ view: view === 'installed' ? 'installed' : 'catalog' })
+              }
+              items={[
+                { key: 'catalog', label: interfaceCopy('浏览插件') },
+                { key: 'installed', label: interfaceCopy('已安装') }
+              ]}
+            />
+          )}
           <CatalogBrowseControls
-            searchLabel={interfaceCopy('搜索企业插件')}
-            searchPlaceholder={interfaceCopy('搜索插件名称、用途或来源')}
+            presentation={mode === 'browse' ? 'compact' : undefined}
+            searchLabel={interfaceCopy('搜索插件')}
+            searchPlaceholder={interfaceCopy('搜索插件')}
             searchValue={catalogSearch}
             onSearchChange={(search) => updateBrowse({ search })}
             filterLabel={interfaceCopy('插件来源')}
             options={[
               { value: 'all', label: interfaceCopy('全部') },
-              { value: 'bundled', label: interfaceCopy('随平台') },
+              { value: 'lingji', label: interfaceCopy('灵玑专区') },
+              { value: 'bundled', label: interfaceCopy('官方') },
               { value: 'enterprise', label: interfaceCopy('企业') },
               { value: 'community', label: interfaceCopy('社区') }
             ]}
@@ -273,6 +310,7 @@ function EnterpriseCatalog({
             onFilterChange={(source) => updateBrowse({ source })}
             searchActions={
               <CatalogViewControls
+                compact={mode === 'browse'}
                 allowLayoutChange={!settings}
                 label={interfaceCopy('插件目录')}
                 sort={catalogSort}
@@ -288,9 +326,21 @@ function EnterpriseCatalog({
             }
           />
           <CommunityProductList
+            groupByCapability={
+              mode === 'browse' &&
+              catalogSort === 'default' &&
+              catalogSource === 'all' &&
+              !catalogSearch.trim() &&
+              activeBrowse.view !== 'installed'
+            }
             documents={visibleDocuments}
             loading={loading}
             error={error}
+            emptyTitle={
+              activeBrowse.view === 'installed'
+                ? interfaceCopy('暂无匹配的已安装插件')
+                : interfaceCopy('暂无匹配的插件')
+            }
             emptyDetail={
               catalogSearch || catalogSource !== 'all'
                 ? interfaceCopy('试试调整搜索或来源。')

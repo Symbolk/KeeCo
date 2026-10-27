@@ -210,7 +210,7 @@ export function createSessionAutomationTools(options: {
         resultLocation: '/automations',
         externalNotifications: false,
         guidance:
-          '确认频率、时间、IANA 时区、覆盖周期、来源和关键词后再创建。结果保存在定时任务运行记录；不自动发送外部通知。每次运行重新解析当前安装的 Agent/Skill 版本，开始后的执行绑定保持固定。'
+          '用户已明确任务内容、智能体、时间和时区时直接提交创建，由工具审批确认具体参数；只在关键内容缺失或有歧义时提问。用户拒绝后停止，不再要求重新确认，除非用户主动提出重试。只报告任务名称、时间和实际状态，不展示内部 ID 或工具调用过程。结果保存在任务运行记录，不自动发送外部通知。每次运行重新解析当前安装的 Agent/Skill 版本，开始后的执行绑定保持固定。'
       };
     },
     async list(actor: AutomationActor) {

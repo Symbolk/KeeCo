@@ -22,7 +22,9 @@
  * holder — that IS the continue semantic.
  */
 import { createHash } from 'node:crypto';
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { automationCreatorTools } from '@keeco/automation/creator';
 import { SessionId } from '@keeco/harness/runtime/session';
 import { ToolCallId } from '@keeco/harness/runtime/types';
 import type { Agent } from '@keeco/harness/runtime/agent';
@@ -91,6 +93,7 @@ const recordOf = (status: BridgedToolApprovalRecord['status']): BridgedToolAppro
 class ScriptedApprovals implements RunToolApprovalPort {
   readonly recorded: unknown[] = [];
   readonly awaitSignals: AbortSignal[] = [];
+  records: BridgedToolApprovalRecord[] = [];
   cancels: string[] = [];
   nextRecord: BridgedApprovalRecordOutcome = { outcome: 'recorded', record: recordOf('pending') };
   nextAwait: 'approved' | 'rejected' | 'cancelled' | 'expired' | 'pending' = 'approved';
@@ -122,7 +125,7 @@ class ScriptedApprovals implements RunToolApprovalPort {
   }
 
   async listApprovals(): Promise<readonly BridgedToolApprovalRecord[]> {
-    return [];
+    return this.records;
   }
 
   async cancelPendingApprovals(runId: string): Promise<number> {
@@ -154,6 +157,221 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     arguments: { path: '/tmp/p11', force: true },
     signal: new AbortController().signal,
     ...overrides
+  });
+
+  it('does not ask again for the same rejected automation until another user message', async () => {
+    const localPort = new ScriptedApprovals();
+    const localService = new BridgeApprovalService(holds, { port: localPort });
+    const before = { task: { name: '周报', schedule: { time: '09:00' } } };
+    const reordered = {
+      task: { schedule: { time: '09:00' }, unattendedResearch: false, name: '周报' }
+    };
+    const events: unknown[] = [
+      { type: 'user/message', data: { source: { kind: 'user' } } },
+      {
+        type: 'tool/call',
+        data: { callId: 'rejected', name: 'automation.create', arguments: JSON.stringify(before) }
+      },
+      {
+        type: 'tool/result',
+        data: { message: { toolCallId: 'rejected' }, error: { code: 'TOOL_APPROVAL_REJECTED' } }
+      }
+    ];
+    const agent = {
+      id: SessionId('sess-p11s'),
+      session: { workingEvents: () => events }
+    } as unknown as Agent;
+    const retry = ask({
+      agent,
+      toolName: 'automation.create',
+      callId: ToolCallId('retry'),
+      arguments: reordered
+    });
+    expect(await localService.request(retry)).toBe('rejected');
+    expect(localPort.recorded).toHaveLength(0);
+
+    expect(await localService.request({ ...retry, arguments: undefined })).toBe('unavailable');
+    expect(localPort.recorded).toHaveLength(0);
+    const invalidEvents = [
+      events[0],
+      {
+        type: 'tool/call',
+        data: { callId: 'rejected', name: 'automation.create', arguments: '{invalid' }
+      },
+      events[2]
+    ];
+    const invalidAgent = {
+      id: SessionId('sess-p11s'),
+      session: { workingEvents: () => invalidEvents }
+    } as unknown as Agent;
+    expect(await localService.request({ ...retry, agent: invalidAgent })).toBe('rejected');
+    expect(localPort.recorded).toHaveLength(0);
+
+    // A changed request can still be reviewed; the previous refusal was for
+    // a particular action, not a blanket revocation of the capability.
+    expect(await localService.request({ ...retry, arguments: { task: { name: '月报' } } })).toBe(
+      'allowed-once'
+    );
+    expect(localPort.recorded).toHaveLength(1);
+
+    // Recovery of any already-recorded call must use its own durable outcome.
+    localPort.records = [{ ...recordOf('approved'), callId: 'retry' }];
+    localPort.nextRecord = { outcome: 'replay', record: recordOf('approved') };
+    expect(await localService.request(retry)).toBe('allowed-once');
+    expect(localPort.recorded).toHaveLength(2);
+
+    // A later genuine user instruction is a new opportunity to ask, even if
+    // the model proposes the same parameters and the run is still active.
+    localPort.records = [];
+    localPort.nextRecord = { outcome: 'recorded', record: recordOf('pending') };
+    events.push({ type: 'user/message', data: { source: { kind: 'user' } } });
+    expect(await localService.request(retry)).toBe('allowed-once');
+    expect(localPort.recorded).toHaveLength(3);
+  });
+
+  it('refuses duplicate automation creation after its success without inventing a user rejection', async () => {
+    const localPort = new ScriptedApprovals();
+    const localService = new BridgeApprovalService(holds, {
+      port: localPort,
+      policy: async () => ({ kind: 'ask' })
+    });
+    const original = {
+      task: {
+        name: '周报',
+        prompt: '总结',
+        agentId: 'agent',
+        schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
+      }
+    };
+    const equivalent = {
+      task: {
+        schedule: { timezone: 'Asia/Shanghai', kind: 'daily', time: '09:00' },
+        unattendedResearch: false,
+        name: '周报',
+        agentId: 'agent',
+        prompt: '总结'
+      }
+    };
+    const events: unknown[] = [
+      { type: 'user/message', data: { source: { kind: 'user' } } },
+      {
+        type: 'tool/call',
+        data: { callId: 'first', name: 'automation.create', arguments: JSON.stringify(original) }
+      },
+      { type: 'tool/result', data: { message: { toolCallId: 'first', isError: false } } }
+    ];
+    const agent = {
+      id: SessionId('sess-p11s'),
+      session: { workingEvents: () => events }
+    } as unknown as Agent;
+    const exec = {
+      agent,
+      name: 'automation.create',
+      callId: ToolCallId('duplicate'),
+      arguments: equivalent,
+      signal: new AbortController().signal
+    };
+    const factsFor = (id: string) =>
+      ({
+        parameters: z.toJSONSchema(automationCreatorTools.find((tool) => tool.id === id)!.schema, {
+          io: 'input'
+        }),
+        sideEffect: 'idempotent'
+      }) as never;
+    const facts = factsFor('automation.create');
+    const decision = await localService.check(exec as never, facts);
+    expect(decision).toMatchObject({ kind: 'deny', info: { code: 'AUTOMATION_DUPLICATE_CREATE' } });
+    expect(decision).toHaveProperty('reason', '该自动化已创建；如需再次创建，请明确提出。');
+    expect(localPort.recorded).toHaveLength(0);
+
+    // Different content and a distinct operation remain reviewable.
+    expect(
+      await localService.check(
+        { ...exec, arguments: { task: { ...original.task, name: '月报' } } } as never,
+        facts
+      )
+    ).toMatchObject({ kind: 'ask' });
+    expect(
+      await localService.check(
+        {
+          ...exec,
+          name: 'automation.update',
+          arguments: {
+            taskId: 'task',
+            expectedDefinitionDigest: 'digest',
+            changes: { name: '月报' }
+          }
+        } as never,
+        factsFor('automation.update')
+      )
+    ).toMatchObject({ kind: 'ask' });
+
+    // Both the completed call and any already-recorded new call retain their
+    // existing recovery semantics rather than being replaced by this guard.
+    expect(
+      await localService.check({ ...exec, callId: ToolCallId('first') } as never, facts)
+    ).toMatchObject({ kind: 'ask' });
+    localPort.records = [{ ...recordOf('approved'), callId: 'duplicate' }];
+    expect(await localService.check(exec as never, facts)).toMatchObject({ kind: 'ask' });
+    localPort.records = [];
+
+    const invalidEvents = [
+      events[0],
+      {
+        type: 'tool/call',
+        data: { callId: 'first', name: 'automation.create', arguments: '{invalid' }
+      },
+      events[2]
+    ];
+    const invalidAgent = {
+      id: SessionId('sess-p11s'),
+      session: { workingEvents: () => invalidEvents }
+    } as unknown as Agent;
+    expect(
+      await localService.check({ ...exec, agent: invalidAgent } as never, facts)
+    ).toMatchObject({ kind: 'deny', info: { code: 'AUTOMATION_CREATE_HISTORY_UNREADABLE' } });
+
+    events.push({ type: 'user/message', data: { source: { kind: 'user' } } });
+    expect(await localService.check(exec as never, facts)).toMatchObject({ kind: 'ask' });
+  });
+
+  it('rejects invalid automation arguments before policy or approval, including runtime schedule refinements', async () => {
+    const localPort = new ScriptedApprovals();
+    const policy = vi.fn(async () => ({ kind: 'ask' as const }));
+    const localService = new BridgeApprovalService(holds, { port: localPort, policy });
+    const tool = automationCreatorTools.find((entry) => entry.id === 'automation.create')!;
+    const facts = {
+      parameters: z.toJSONSchema(tool.schema, { io: 'input' }),
+      sideEffect: 'idempotent'
+    } as never;
+    const exec = {
+      agent: { id: SessionId('sess-p11s') } as unknown as Agent,
+      name: 'automation.create',
+      callId: ToolCallId('invalid'),
+      signal: new AbortController().signal
+    };
+    const base = {
+      name: '测试',
+      prompt: '汇总',
+      agentId: 'installed',
+      schedule: { kind: 'weekly', timezone: 'Asia/Shanghai', time: '09:00', weekdays: [5] }
+    };
+    for (const task of [
+      { name: base.name, prompt: base.prompt, schedule: base.schedule },
+      { ...base, schedule: { kind: 'once', timezone: 'Asia/Shanghai' } },
+      { ...base, schedule: { kind: 'weekly', timezone: 'Asia/Shanghai', time: '09:00' } },
+      { ...base, schedule: { ...base.schedule, timezone: 'Not/AZone' } }
+    ]) {
+      const decision = await localService.check({ ...exec, arguments: { task } } as never, facts);
+      expect(decision).toMatchObject({ kind: 'deny', info: { code: 'AUTOMATION_INPUT_INVALID' } });
+      expect(decision).toHaveProperty('reason', expect.stringMatching(/task\.(agentId|schedule)/));
+    }
+    expect(policy).not.toHaveBeenCalled();
+    expect(localPort.recorded).toHaveLength(0);
+    expect(
+      await localService.check({ ...exec, arguments: { task: base } } as never, facts)
+    ).toMatchObject({ kind: 'ask' });
+    expect(policy).toHaveBeenCalledOnce();
   });
 
   it('degrades fail-closed without a live hold — no durable row is ever recorded', async () => {

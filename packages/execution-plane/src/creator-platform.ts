@@ -61,6 +61,28 @@ import { modelPublicationResolver, skillPublicationResolver } from './candidate-
 import { assertExecutableGraphPlan, graphRuntimeRequirements } from './harness/workflow-runtime.js';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 
+/** Candidate inference identity, separate from a deployable Agent model publication. */
+export interface CreatorTestModel {
+  identifier: string;
+  revisionDigest: string;
+  fingerprint: string;
+  protocol: string;
+  contextWindowTokens: number;
+  modelOutputTokens: number;
+}
+
+export interface CreatorAdditionalTestModels {
+  supports(identifier: string): boolean;
+  list(actor: CreatorActor): Promise<{ id: string; name: string; revisionDigest: string }[]>;
+  defaultIdentifier(actor: CreatorActor): Promise<string | null>;
+  capture(actor: CreatorActor, identifier: string): Promise<CreatorTestModel>;
+  resolve(
+    actor: CreatorActor,
+    identifier: string,
+    revisionDigest: string
+  ): Promise<CreatorTestModel>;
+}
+
 export interface CreatorHostStorage {
   sessions: import('@keeco/plugins/builtin/sessions').SessionStore;
   agents: import('@keeco/plugins/builtin/agents').AgentPlatformStore;
@@ -86,6 +108,7 @@ export function createPersonalCreatorServices(options: {
   models: ModelCatalogStore;
   modelPolicy: ModelAccessPolicy;
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
+  additionalTestModels?: CreatorAdditionalTestModels;
   skills: SkillService;
   code?: Pick<CreatorCodeArchive, 'load'>;
   research?: ResearchTools;
@@ -184,11 +207,44 @@ export function createPersonalCreatorServices(options: {
     const identifier =
       selected?.modelCatalogId ??
       selected?.identifier ??
-      (await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor));
+      (await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor)) ??
+      (!(await options.models.getCatalogDefault(actor.tenantId))
+        ? await options.additionalTestModels?.defaultIdentifier(actor)
+        : null);
     if (!identifier)
       throw new CreatorError('creator_model_required', '请在当前会话选择一个可用模型后再测试。');
+    if (options.additionalTestModels?.supports(identifier)) {
+      await authorize(actor, 'test');
+      const model = await options.additionalTestModels.capture(actor, identifier);
+      return { identifier: model.identifier, revisionDigest: model.revisionDigest };
+    }
     const model = await captureModel(actor, identifier);
     return { identifier: model.catalogId, revisionDigest: model.revisionDigest };
+  };
+  const resolveTestModel = async (
+    actor: CreatorActor,
+    model: { identifier: string; revisionDigest: string }
+  ): Promise<CreatorTestModel> => {
+    if (options.additionalTestModels?.supports(model.identifier))
+      return options.additionalTestModels.resolve(actor, model.identifier, model.revisionDigest);
+    const pin = await models.resolve(actor, model.revisionDigest);
+    if (pin.catalogId !== model.identifier) throw new CreatorError('creator_model_changed');
+    return {
+      identifier: pin.catalogId,
+      revisionDigest: pin.revisionDigest,
+      protocol: pin.upstreamProtocol,
+      contextWindowTokens: pin.contextWindowTokens,
+      modelOutputTokens: pin.modelOutputTokens,
+      fingerprint: modelSemanticDigest({
+        identifier: pin.catalogId,
+        modelCatalogId: pin.catalogId,
+        routeId: pin.providerRouteId,
+        providerId: pin.providerId,
+        routeProtocol: pin.upstreamProtocol,
+        upstreamModelId: pin.upstreamModelId,
+        providerBaseUrl: pin.baseUrl
+      })
+    };
   };
   const readSkill = async (actor: CreatorActor, revisionDigest: string) => {
     await authorize(actor);
@@ -199,8 +255,7 @@ export function createPersonalCreatorServices(options: {
     return (await skills.readInstruction(actor.tenantId, pin.revisionId)).text;
   };
   const callModel: CreatorCandidateTestOptions['model'] = async (input) => {
-    const pin = await models.resolve(input.actor, input.model.revisionDigest);
-    if (pin.catalogId !== input.model.identifier) throw new CreatorError('creator_model_changed');
+    const pin = await resolveTestModel(input.actor, input.model);
     if (
       input.automaticRepair &&
       (!pin.contextWindowTokens ||
@@ -250,16 +305,8 @@ export function createPersonalCreatorServices(options: {
             ...(input.actor.modelOrigin ? { modelOrigin: modelOriginForActor(input.actor)! } : {}),
             tenantId: input.actor.tenantId,
             userId: input.actor.userId,
-            modelIdentifier: pin.catalogId,
-            expectedModelFingerprint: modelSemanticDigest({
-              identifier: pin.catalogId,
-              modelCatalogId: pin.catalogId,
-              routeId: pin.providerRouteId,
-              providerId: pin.providerId,
-              routeProtocol: pin.upstreamProtocol,
-              upstreamModelId: pin.upstreamModelId,
-              providerBaseUrl: pin.baseUrl
-            }),
+            modelIdentifier: pin.identifier,
+            expectedModelFingerprint: pin.fingerprint,
             generate: {
               instructions: [
                 ...input.instructions,
@@ -288,7 +335,7 @@ export function createPersonalCreatorServices(options: {
                   throw new CreatorError('creator_optimization_retry_blocked');
                 await input.authorizeRepair?.();
                 await authorize(input.actor, 'test');
-                await models.resolve(input.actor, input.model.revisionDigest);
+                await resolveTestModel(input.actor, input.model);
                 await options.execution!.validate(input.actor, input.authoringExecution!);
               }
             }
@@ -321,16 +368,8 @@ export function createPersonalCreatorServices(options: {
         ...(input.actor.modelOrigin ? { modelOrigin: modelOriginForActor(input.actor)! } : {}),
         tenantId: input.actor.tenantId,
         userId: input.actor.userId,
-        modelIdentifier: pin.catalogId,
-        expectedModelFingerprint: modelSemanticDigest({
-          identifier: pin.catalogId,
-          modelCatalogId: pin.catalogId,
-          routeId: pin.providerRouteId,
-          providerId: pin.providerId,
-          routeProtocol: pin.upstreamProtocol,
-          upstreamModelId: pin.upstreamModelId,
-          providerBaseUrl: pin.baseUrl
-        }),
+        modelIdentifier: pin.identifier,
+        expectedModelFingerprint: pin.fingerprint,
         generate: {
           instructions: [
             ...input.instructions,
@@ -354,7 +393,7 @@ export function createPersonalCreatorServices(options: {
           auditRequestId: `${input.auditRequestId}:round-${round}`,
           ...(input.responseFormat &&
           ['openai.chat', 'ark.chat', 'openai.responses', 'gemini.generate_content'].includes(
-            pin.upstreamProtocol
+            pin.protocol
           )
             ? { responseFormat: input.responseFormat }
             : {}),
@@ -376,7 +415,7 @@ export function createPersonalCreatorServices(options: {
               throw new CreatorError('creator_optimization_retry_blocked');
             await input.authorizeRepair?.();
             await authorize(input.actor, 'test');
-            await models.resolve(input.actor, input.model.revisionDigest);
+            await resolveTestModel(input.actor, input.model);
           }
         }
       });
@@ -899,6 +938,8 @@ export function createPersonalCreatorServices(options: {
           : [],
         agents: ownedAgents,
         models: accessible,
+        // Connected inference resources are usable for Skill tests, not local Agent deployment.
+        testModels: [...accessible, ...((await options.additionalTestModels?.list(actor)) ?? [])],
         skills: await Promise.all(
           inventory.map(async (skill) => ({
             id: skill.id,

@@ -1,7 +1,7 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import { agentResearchSchema } from '@keeco/contracts';
-import { definitionSchema, type AutomationActor } from './types.js';
+import { definitionSchema, type AutomationActor } from './contracts/index.js';
 
 /**
  * Authoring tools for scheduled tasks. The scheduler (`@keeco/automation`)
@@ -67,7 +67,7 @@ export const automationCreatorTools = [
     sideEffect: 'none',
     schema: z.strictObject({}),
     description:
-      '读取当前用户已保存的定时任务、启用状态与真实 nextDueAt。创建前先检查是否已有任务；文字描述不代表任务已保存。'
+      '读取当前用户已保存的定时任务、启用状态与真实 nextDueAt。创建前检查是否已有任务；修改、暂停、恢复、删除（update/pause/resume/delete/remove）前按名称定位任务。文字描述不代表已保存；用户未要求审计时不展示内部 ID。'
   },
   {
     operation: 'create',
@@ -76,7 +76,7 @@ export const automationCreatorTools = [
     sideEffect: 'idempotent',
     schema: conversationAutomationSchema,
     description:
-      '默认用简体中文沟通，并编写任务名称和 task.prompt；用户明确要求其他语言时遵循要求，代码、协议字段、URL 和必要的专有名词保持原样。用户选定频率、时间、明确的 IANA 时区、覆盖时段、来源或关键词，以及 automation.catalog 中已安装的智能体后，创建并启用真实定时任务。先展示具体配置，缺少关键选择时使用 session.question。对于仅做研究的智能体，说明 unattendedResearch=true 只授权读取已发布来源并在产品内保存 HTML。将 automation.catalog 返回的完整 research 原样复制到 task.researchConsent，让用户确认具体页面或目录范围，而非仅确认智能体名称。宿主拒绝已变化的范围，冻结批准的范围并拒绝后续扩大的工具或来源；其他工具仍可能等待审批。将确认过的周期要求写入 task.prompt。当前任务的覆盖时段优先于智能体的一般日期默认值，不能把不限日期的指令照搬到近七日报告中。旧资料可以明确标记为背景，不得作为覆盖时段内的更新。不得向外部发送。星期枚举：0 为周日，1 为周一。正常工具审批确认这份精确配置后才保存，不需要评测或优化。只有保存回执才能证明已启用及 nextDueAt，不得声称尚未到期的执行已经发生。'
+      '默认用简体中文沟通，并编写任务名称和 task.prompt；用户明确要求其他语言时遵循要求，代码、协议字段、URL 和必要的专有名词保持原样。用户选定频率、时间、明确的 IANA 时区、覆盖时段、来源或关键词，以及 automation.catalog 中已安装的智能体后，创建并启用真实定时任务。参数已明确时直接提交创建，工具审批会展示具体配置，不要先另行要求用户确认；仅在关键选择缺失或有歧义时使用 session.question。用户拒绝后停止，不要反复要求确认，除非用户主动要求重试。对于仅做研究的智能体，说明 unattendedResearch=true 只授权读取已发布来源并在产品内保存 HTML。将 automation.catalog 返回的完整 research 原样复制到 task.researchConsent，让用户确认具体页面或目录范围，而非仅确认智能体名称。宿主拒绝已变化的范围，冻结批准的范围并拒绝后续扩大的工具或来源；其他工具仍可能等待审批。将确认过的周期要求写入 task.prompt。当前任务的覆盖时段优先于智能体的一般日期默认值，不能把不限日期的指令照搬到近七日报告中。旧资料可以明确标记为背景，不得作为覆盖时段内的更新。不得向外部发送。星期枚举：0 为周日，1 为周一。正常工具审批确认这份精确配置后才保存，不需要评测或优化。只有保存回执才能证明已启用及 nextDueAt，不得声称尚未到期的执行已经发生。'
   },
   {
     operation: 'guide',
@@ -93,7 +93,7 @@ export const automationCreatorTools = [
     sideEffect: 'none',
     schema: automationTargetSchema,
     description:
-      '读取任务内容、时间、权限及 definitionDigest。修改、暂停、恢复或删除前核对真实任务；名称相同不得猜测 ID。'
+      '读取任务内容、时间、权限及 definitionDigest。修改、暂停、恢复或删除（update/pause/resume/delete/remove）前核对真实任务；名称相同不得猜测 ID。内部 ID 仅用于调用，用户未要求审计时不要展示。'
   },
   {
     operation: 'update',
@@ -129,7 +129,7 @@ export const automationCreatorTools = [
     sideEffect: 'idempotent',
     schema: automationMutationSchema,
     description:
-      '删除用户指定的任务，保留运行记录并请求取消在途执行。先读取任务，明确删除对象及后果，遵循工具审批。'
+      '删除用户指定的任务，保留运行记录并请求取消在途执行。先使用 automation.list 按名称定位，再用 automation.get 读取任务和 definitionDigest；如未加载这两个工具，先搜索并加载。随后调用本工具并遵循审批。仅在取得删除成功回执后说已删除；不要输出内部 ID 或工具调用过程。'
   },
   {
     operation: 'runs',

@@ -43,13 +43,16 @@ import {
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
-const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
+const isDeepStrictEqual = (left: unknown, right: unknown) =>
+  requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
 import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import { modelFacingToolSchema, ReferenceMaterialChangedError } from '@keeco/agent-runtime';
+import { automationCreatorTools } from '@keeco/automation/creator';
+import { validateJsonSchemaValue } from '@keeco/harness/runtime/tools';
 import type { Context } from '@keeco/cordis';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
@@ -1485,6 +1488,56 @@ export class BridgeApprovalService implements ApprovalService {
     const args = exec.arguments;
     if (!args || typeof args !== 'object' || Array.isArray(args))
       return { kind: 'deny', reason: 'approval_arguments_invalid' };
+    if (exec.name.startsWith('automation.')) {
+      // A person must never be asked to approve arguments that the pinned
+      // contract or the actual Creator will reject after approval.
+      const declaration = automationCreatorTools.find((tool) => tool.id === exec.name);
+      const schemaErrors = validateJsonSchemaValue(facts.parameters, args, '');
+      const parsed = declaration?.schema.safeParse(args);
+      const semanticErrors =
+        parsed && !parsed.success
+          ? parsed.error.issues.map(
+              (issue) => `${issue.path.join('.') || '参数'}: ${issue.message}`
+            )
+          : [];
+      const errors = [...new Set([...schemaErrors, ...semanticErrors])];
+      if (errors.length)
+        return {
+          kind: 'deny',
+          reason: `自动化参数不完整或无效，请修改后重试：${errors.slice(0, 8).join('；')}`,
+          info: { name: 'AutomationInputError', code: 'AUTOMATION_INPUT_INVALID' }
+        };
+    }
+    if (exec.name === 'automation.create' && exec.agent) {
+      const prior = automationOutcomeSinceUserInput(
+        exec.agent,
+        exec.name,
+        exec.callId,
+        args,
+        'succeeded'
+      );
+      if (prior) {
+        const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
+        if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost)
+          return { kind: 'cancel' };
+        if (!existing.some((record) => record.callId === String(exec.callId))) {
+          return prior === 'match'
+            ? {
+                kind: 'deny',
+                reason: '该自动化已创建；如需再次创建，请明确提出。',
+                info: { name: 'AutomationDuplicateError', code: 'AUTOMATION_DUPLICATE_CREATE' }
+              }
+            : {
+                kind: 'deny',
+                reason: '无法核验此前的创建记录，请检查任务列表后重新提出。',
+                info: {
+                  name: 'AutomationHistoryError',
+                  code: 'AUTOMATION_CREATE_HISTORY_UNREADABLE'
+                }
+              };
+        }
+      }
+    }
     return this.approvals.policy({
       runId: hold.ownership.runId,
       tenantId: hold.ownership.tenantId,
@@ -1522,6 +1575,28 @@ export class BridgeApprovalService implements ApprovalService {
     const hold = this.holds.get(String(input.agent.id));
     if (!hold || hold.lost) return 'unavailable';
     if (input.signal.aborted || hold.abort.signal.aborted) return 'cancelled';
+    if (
+      input.toolName.startsWith('automation.') &&
+      !automationApprovalIdentity(input.toolName, input.arguments)
+    )
+      return 'unavailable';
+    // A model can issue a new call ID after a person rejected the same
+    // automation request. Do not show the same approval again until a new
+    // user message arrives. Existing call IDs still replay their own durable
+    // decision, including the crash-recovery and stale-digest paths below.
+    if (
+      automationOutcomeSinceUserInput(
+        input.agent,
+        input.toolName,
+        input.callId,
+        input.arguments,
+        'rejected'
+      )
+    ) {
+      const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
+      if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
+      if (!existing.some((record) => record.callId === String(input.callId))) return 'rejected';
+    }
     // One (run, call) names one ask forever: the digest is over the lossless
     // arguments snapshot the tool registry already froze, so a re-execution
     // of the same dispatch derives the same digest and resumes/replays the
@@ -1587,6 +1662,70 @@ export class BridgeApprovalService implements ApprovalService {
   }
 }
 
+/** A stable comparison, scoped to automation and the defaults of its create contract. */
+function automationApprovalIdentity(tool: string, args: unknown): string | null {
+  if (!tool.startsWith('automation.') || !args || typeof args !== 'object' || Array.isArray(args))
+    return null;
+  let normalized = args as Record<string, unknown>;
+  const task = normalized['task'];
+  if (
+    tool === 'automation.create' &&
+    task &&
+    typeof task === 'object' &&
+    !Array.isArray(task) &&
+    (task as Record<string, unknown>)['unattendedResearch'] === false
+  ) {
+    const { unattendedResearch: _default, ...rest } = task as Record<string, unknown>;
+    normalized = { ...normalized, task: rest };
+  }
+  try {
+    return sealModelDispatchInput({ tool, arguments: normalized }).requestDigest;
+  } catch {
+    return null;
+  }
+}
+
+function automationOutcomeSinceUserInput(
+  agent: Agent,
+  tool: string,
+  currentCallId: string,
+  args: unknown,
+  outcome: 'rejected' | 'succeeded'
+): 'match' | 'unreadable' | null {
+  const identity = automationApprovalIdentity(tool, args);
+  if (!identity || !agent.session) return null;
+  const events = agent.session.workingEvents();
+  const lastUser = events.findLastIndex(
+    (event) => event.type === 'user/message' && event.data.source.kind === 'user'
+  );
+  const calls = new Map<string, string | null>();
+  for (const event of events.slice(lastUser + 1)) {
+    if (event.type === 'tool/call' && event.data.name === tool) {
+      try {
+        calls.set(
+          String(event.data.callId),
+          automationApprovalIdentity(tool, JSON.parse(event.data.arguments))
+        );
+      } catch {
+        // An unreadable declaration cannot establish whether the action differs.
+        calls.set(String(event.data.callId), null);
+      }
+    } else if (
+      event.type === 'tool/result' &&
+      (outcome === 'rejected'
+        ? event.data.error?.code === 'TOOL_APPROVAL_REJECTED'
+        : event.data.message.isError !== true) &&
+      String(event.data.message.toolCallId) !== String(currentCallId) &&
+      calls.has(String(event.data.message.toolCallId)) &&
+      (calls.get(String(event.data.message.toolCallId)) === null ||
+        calls.get(String(event.data.message.toolCallId)) === identity)
+    ) {
+      return calls.get(String(event.data.message.toolCallId)) === null ? 'unreadable' : 'match';
+    }
+  }
+  return null;
+}
+
 /**
  * Read stored session events back through a short-lived read handle (P06
  * adoption): the stored bytes — not a local rebuild — are what the live log
@@ -1636,20 +1775,20 @@ export function dispatchCallId(options: GenerateOptions): string {
     return `dsh:${source.sessionId}:boundary:${boundary.seq}`;
   }
   const header = sha256Hex(
-      JSON.stringify({
-        provider: options.provider,
-        model: options.model,
-        sessionId: options.sessionId ?? null,
-        purpose: options.purpose ?? null,
-        messages: options.messages.map((message) => {
-          const content = (message as { content?: unknown }).content;
-          if (typeof content === 'string') return content;
-          if (Array.isArray(content)) return JSON.stringify(content);
-          return null;
-        }),
-        tools: (options.tools ?? []).map((tool) => tool.name)
-      })
-    );
+    JSON.stringify({
+      provider: options.provider,
+      model: options.model,
+      sessionId: options.sessionId ?? null,
+      purpose: options.purpose ?? null,
+      messages: options.messages.map((message) => {
+        const content = (message as { content?: unknown }).content;
+        if (typeof content === 'string') return content;
+        if (Array.isArray(content)) return JSON.stringify(content);
+        return null;
+      }),
+      tools: (options.tools ?? []).map((tool) => tool.name)
+    })
+  );
   return `dsh:${options.sessionId ?? 'sessionless'}:${header.slice(0, 24)}`;
 }
 

@@ -7,19 +7,19 @@ receives database paths, host credentials or an entity-ID generator.
 
 ## Source owners
 
-| Path | Responsibility |
-| --- | --- |
-| `src/` | Browser-safe contracts and native facility interfaces |
-| `host/trusted-entries.ts` | Trusted lifecycle and shared owner composition |
-| `host/trusted-chat-entries.ts`, `host/harness-runtime.ts` | Shared session admission, Harness orchestration, durable run recovery and model execution |
-| `host/trusted-control-entries.ts`, `host/trusted-capability-entries.ts` | Shared run approval, capability settings and human decision owners |
-| `host/trusted-memory-entries.ts` | Shared memory documents, input selection and event trace access |
-| `host/trusted-meeting-entries.ts` | Shared meeting service, capture state, transcript and evidence binding |
-| `host/trusted-speech-entries.ts` | Shared ASR preferences, authorized model selection and bounded speech streams |
-| `host/trusted-attachment-entries.ts` | Shared artifact metadata, authorization and chunked attachment operations |
-| `android/` | Android WebView, QuickJS, SQLite, Android Keystore and native facilities |
-| `ios/` | WKWebView, JavaScriptCore, SQLite, Keychain and native facilities |
-| `../../src/client/shared/api/mobileNativeTransport.ts` | Existing shared UI API contracts mapped to the typed native bridge |
+| Path                                                                    | Responsibility                                                                            |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `src/`                                                                  | Browser-safe contracts and native facility interfaces                                     |
+| `host/trusted-entries.ts`                                               | Trusted lifecycle and shared owner composition                                            |
+| `host/trusted-chat-entries.ts`, `host/harness-runtime.ts`               | Shared session admission, Harness orchestration, durable run recovery and model execution |
+| `host/trusted-control-entries.ts`, `host/trusted-capability-entries.ts` | Shared run approval, capability settings and human decision owners                        |
+| `host/trusted-memory-entries.ts`                                        | Shared memory documents, input selection and event trace access                           |
+| `host/trusted-meeting-entries.ts`                                       | Shared meeting service, capture state, transcript and evidence binding                    |
+| `host/trusted-speech-entries.ts`                                        | Shared ASR preferences, authorized model selection and bounded speech streams             |
+| `host/trusted-attachment-entries.ts`                                    | Shared artifact metadata, authorization and chunked attachment operations                 |
+| `android/`                                                              | Android WebView, QuickJS, SQLite, Android Keystore and native facilities                  |
+| `ios/`                                                                  | WKWebView, JavaScriptCore, SQLite, Keychain and native facilities                         |
+| `../../src/client/shared/api/mobileNativeTransport.ts`                  | Existing shared UI API contracts mapped to the typed native bridge                        |
 
 The native hosts use the same session, meeting, artifact, model and Harness
 owners as the desktop host. Phone-specific code adapts facilities and lifecycle;
@@ -41,6 +41,13 @@ connected-resource authorization owner.
 ## Build
 
 Use the workspace's Node version and installed Android/iOS toolchains.
+
+Android launcher resources use the KeeCo artwork in `design/brand/app-square.svg`
+and `app-round.svg`. `mipmap-anydpi-v24` contains the Android 7 vector icons;
+`mipmap-anydpi-v26` uses the shared gradient background and transparent white
+mark, including the themed monochrome layer. Keep these vectors aligned with
+the brand sources when changing the artwork; do not restore Capacitor's template
+PNG resources. The adaptive mark fits within the central 66dp safe circle.
 
 ```sh
 node apps/mobile/scripts/build-trusted.mjs

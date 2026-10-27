@@ -92,12 +92,16 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       display: { provider: command.title, operation: '查看可用资源' },
       mutates: false,
       schema: z.strictObject({}),
-      description: `读取 /${commandName} 已授权的创建资源与操作指令。${command.description}。先从此处开始，全程留在当前会话。`,
+      description: `读取 /${commandName} 已授权的创建资源与操作指令。参数为 {}，不传 input。${command.description}。先从此处开始，全程留在当前会话。`,
       async run(actor) {
         available();
+        const { testModels, ...resources } = await options.catalog(actor);
         return {
           command: options.registry.commands().find((entry) => entry.name === commandName),
-          resources: await options.catalog(actor)
+          resources:
+            ['skill-creator', 'business-system'].includes(commandName) && Array.isArray(testModels)
+              ? { ...resources, models: testModels }
+              : resources
         };
       }
     },

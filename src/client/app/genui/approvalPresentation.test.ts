@@ -184,11 +184,135 @@ describe('describeApproval', () => {
       []
     );
     expect(request?.action).toBe('创建定时任务');
-    expect(request?.changes.join('\n')).toContain('每周一 09:00 · Asia/Shanghai');
+    expect(request?.changes).toEqual(
+      expect.arrayContaining(['频率：每周', '星期：周一', '时间：09:00', '时区：Asia/Shanghai'])
+    );
     expect(request?.changes.join('\n')).toContain('https://example.org/paper（仅此页面）');
     expect(request?.changes.join('\n')).toContain('范围变化须重新确认');
     expect(request?.more).toBe(0);
   });
+  it('shows every actual automation update, including the unexpected Saturday schedule and full long content', () => {
+    const longName = '新的任务名称'.repeat(30);
+    const longPrompt = '必须核对的任务内容。'.repeat(100);
+    const existing = item('get', {
+      tool: 'automation.get',
+      status: 'succeeded',
+      detail: JSON.stringify({
+        output: JSON.stringify({
+          isError: false,
+          value: { task: { id: 'task-1', name: '原任务', definitionDigest: digest } }
+        })
+      })
+    });
+    const catalog = item('catalog', {
+      tool: 'automation.catalog',
+      status: 'succeeded',
+      receipt: { output: { agents: [{ agentId: 'agent-1', name: '研究员' }] } }
+    });
+    const update = item('update', {
+      tool: 'automation.update',
+      status: 'intended',
+      runId: 'run',
+      callId: 'update',
+      approval: { status: 'pending', requestDigest: digest },
+      receipt: {
+        parameters: {
+          taskId: 'task-1',
+          expectedDefinitionDigest: digest,
+          changes: {
+            name: longName,
+            prompt: longPrompt,
+            agentId: 'agent-1',
+            schedule: { kind: 'weekly', weekdays: [6], time: '17:00', timezone: 'Asia/Shanghai' }
+          }
+        }
+      }
+    });
+    const request = describeApproval(update, [existing, catalog, update]);
+    expect(request).toMatchObject({ action: '修改定时任务', target: '原任务', more: 0 });
+    expect(request?.changes).toEqual([
+      `新名称：${longName}`,
+      `任务内容：${longPrompt}`,
+      '执行智能体：研究员',
+      '频率：每周',
+      '星期：周六',
+      '时间：17:00',
+      '时区：Asia/Shanghai'
+    ]);
+  });
+  it('never invents a target name from another session, failed receipt, or a stale task definition', () => {
+    const get = (name: string, status: string, definitionDigest = digest) =>
+      item(name, {
+        tool: 'automation.get',
+        status,
+        receipt: { output: { task: { id: 'task-1', name, definitionDigest } } }
+      });
+    const other = { ...get('其他会话', 'succeeded'), sessionId: 's2' };
+    const update = item('update', {
+      tool: 'automation.update',
+      status: 'intended',
+      runId: 'run',
+      callId: 'update',
+      approval: { status: 'pending', requestDigest: digest },
+      receipt: {
+        parameters: {
+          taskId: 'task-1',
+          expectedDefinitionDigest: digest,
+          changes: {
+            agentId: 'agent-unknown',
+            schedule: {
+              kind: 'once',
+              runAt: '2026-11-01T17:00:00+08:00',
+              timezone: 'Asia/Shanghai',
+              futureField: { detail: '完整值' }
+            }
+          }
+        }
+      }
+    });
+    const request = describeApproval(update, [
+      other,
+      get('失败', 'failed'),
+      get('过期', 'succeeded', 'old'),
+      update
+    ]);
+    expect(request?.target).toBeUndefined();
+    expect(request?.changes).toEqual([
+      '任务名称无法确认',
+      '任务 ID：task-1',
+      '执行智能体名称无法确认，智能体 ID：agent-unknown',
+      '频率：一次性',
+      '执行时间：2026-11-01T17:00:00+08:00',
+      '时区：Asia/Shanghai',
+      'futureField：{"detail":"完整值"}'
+    ]);
+  });
+  it.each([
+    ['automation.pause', '暂停定时任务', '请求取消正在执行的运行'],
+    ['automation.resume', '恢复定时任务', '已保存的内容和时间'],
+    ['automation.delete', '删除定时任务', '保留已有运行记录']
+  ])(
+    'identifies the target and accurately describes %s consequences',
+    (tool, action, consequence) => {
+      const prior = item('get', {
+        tool: 'automation.get',
+        status: 'succeeded',
+        receipt: { output: { task: { id: 'task-1', name: '研究周报', definitionDigest: digest } } }
+      });
+      const pending = item('manage', {
+        tool,
+        status: 'intended',
+        runId: 'run',
+        callId: 'manage',
+        approval: { status: 'pending', requestDigest: digest },
+        receipt: { parameters: { taskId: 'task-1', expectedDefinitionDigest: digest } }
+      });
+      const request = describeApproval(pending, [prior, pending]);
+      expect(request).toMatchObject({ action, target: '研究周报', more: 0 });
+      expect(request?.reason).toContain(consequence);
+      if (tool !== 'automation.resume') expect(request?.reason).toContain('不代表已经停止');
+    }
+  );
   it('describes an Office edit by file, concrete change and the on-demand reason', () => {
     const edit = officeEdit([{ type: 'replaceAllText', find: '旧标题', replacement: '新标题' }]);
     const request = describeApproval(edit, [uploaded, edit]);

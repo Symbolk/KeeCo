@@ -1,7 +1,10 @@
 import { agendaTools } from '@keeco/plugins/builtin/meeting-agenda';
 import { PeerSessionBindingSchema } from '@keeco/contracts';
 import { localPeerSessions } from './local-peer-sessions.js';
-import { LocalCompanionGoalMigration, registerLocalCompanionGoals } from './companion-local-goals.js';
+import {
+  LocalCompanionGoalMigration,
+  registerLocalCompanionGoals
+} from './companion-local-goals.js';
 import { CompanionResidencyError } from '@keeco/h2h';
 import { LocalSessionHandoff } from './local-session-handoff.js';
 import { SqliteSessionHandoff, readingPositionOf } from '@keeco/session';
@@ -9,7 +12,11 @@ import { sessionContentReferences } from './local-peer-sync-content.js';
 import { LocalMemoryHandoff } from './local-memory-handoff.js';
 import { LocalArtifactHandoff } from './local-artifact-handoff.js';
 import { LocalRunContinuation } from './local-run-continuation.js';
-import { readRemoteRunContinuationRef, remoteRunContinuationReference,readRemoteRunContinuation } from '@keeco/agent-runtime';
+import {
+  readRemoteRunContinuationRef,
+  remoteRunContinuationReference,
+  readRemoteRunContinuation
+} from '@keeco/agent-runtime';
 import { LocalDocumentHandoff } from './local-document-handoff.js';
 import { LocalPeerHandoff } from './local-peer-handoff.js';
 import { LocalNativeRunningAgents } from './native-running-agents.js';
@@ -22,7 +29,11 @@ import { createSessionMeetingTaskTools, prepareAttachmentInput } from '@keeco/ex
 import { createMeetingTaskPort } from './meeting-task.js';
 import { LocalPeerSync } from './local-peer-sync.js';
 import { SqliteSyncReplicas } from '@keeco/session';
-import { createPeerSyncPlugin, createPeerHandoffPlugin, type PeerFileAuthority } from '@keeco/plugins/builtin/project-files';
+import {
+  createPeerSyncPlugin,
+  createPeerHandoffPlugin,
+  type PeerFileAuthority
+} from '@keeco/plugins/builtin/project-files';
 import { LocalPeerRelay } from './local-peer-relay.js';
 import { verifyConnectionInstance } from '@keeco/execution-plane';
 import { runtimePluginEntries } from './runtime-plugin-entries.js';
@@ -48,13 +59,21 @@ import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
 import { CompanionSettingsService, H2hService, companionPolicyReader } from '@keeco/h2h';
 import { SqlitePersonalCompanion } from '@keeco/session';
 import { registerPersonalCompanionRoutes } from './personal-companion.js';
-import { PersistentCompanionSettings, registerCompanionSettingsRoutes, manualCompanionRuntime } from './companion-settings.js';
+import {
+  PersistentCompanionSettings,
+  registerCompanionSettingsRoutes,
+  manualCompanionRuntime
+} from './companion-settings.js';
 import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
 import { registerNotificationRoutes } from './notifications.js';
 import { CompanionNotifications } from './companion-notifications.js';
 import { SessionCommandPlugins } from './session-command-plugins.js';
 import { createRequestedSessionCompaction } from './session-context-compaction.js';
-import { ConnectedPeerSessions, RepositorySubmissions, repositorySubmissionsTable } from '@keeco/connections';
+import {
+  ConnectedPeerSessions,
+  RepositorySubmissions,
+  repositorySubmissionsTable
+} from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
 import {
@@ -84,6 +103,7 @@ import {
 import { openLocalAuthoring } from './local-authoring.js';
 import { projectContextContributor } from '@keeco/execution-plane';
 import { localProjectContextSource } from './local-project-context.js';
+import { connectedAuthoringModels } from './local-authoring-models.js';
 import { openLocalStandardPlugins } from './local-standard-plugins.js';
 import { localModelGovernance, localDataGateway } from './local-data-models.js';
 import {
@@ -112,10 +132,7 @@ import {
 import { openLocalAgents } from './local-agents.js';
 import { openLocalAutomation } from './local-automation.js';
 import { createLocalGraphPort } from './local-graph.js';
-import {
-  createAutomationCreatorPlugin,
-  automationCreatorNativeTools
-} from '@keeco/automation';
+import { createAutomationCreatorPlugin, automationCreatorNativeTools } from '@keeco/automation';
 import { openLocalMemory } from './local-memory.js';
 import {
   createMemoryContextPlugin,
@@ -663,10 +680,15 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   close(): Promise<void>;
   chooseProjectDirectory?(): Promise<string | null>;
-  openMeetingUrl?(url: string, meetingCode?: string): Promise<import('@keeco/contracts').MeetingLaunchReceipt | void>;
+  openMeetingUrl?(
+    url: string,
+    meetingCode?: string
+  ): Promise<import('@keeco/contracts').MeetingLaunchReceipt | void>;
   systemCalendar?: import('@keeco/contracts').SystemCalendarPort;
   companionNotificationsAvailable?(): Promise<boolean>;
-  syncCompanionNotifications?(batch: import('@keeco/contracts').CompanionNotificationBatch): Promise<import('@keeco/contracts').CompanionNotificationReceipt>;
+  syncCompanionNotifications?(
+    batch: import('@keeco/contracts').CompanionNotificationBatch
+  ): Promise<import('@keeco/contracts').CompanionNotificationReceipt>;
   syncAgendaReminders?(
     batch: import('@keeco/contracts').AgendaReminderBatch
   ): Promise<import('@keeco/contracts').AgendaReminderReceipt>;
@@ -1849,7 +1871,7 @@ export async function startPersonalLocal(
         plan.to.principal.id !== recoveryActor.userId
       )
         continue;
-      await companionClaim.apply(plan.from.accountId,plan.to.accountId);
+      await companionClaim.apply(plan.from.accountId, plan.to.accountId);
       const result = await claimExecutor.execute(plan);
       if (result.status !== 'completed') throw new Error('claim_reference_recovery_incomplete');
     }
@@ -2157,8 +2179,8 @@ export async function startPersonalLocal(
     accountId: (request) => request.localActor?.accountId
   });
   const companion = new H2hService(runtime.context, null, config.runtime.workspaceId, {
-    sessions:new SqlitePersonalCompanion(database,sessions.store,config.runtime.workspaceId),
-    policy:companionPolicyReader(async(sql,values)=>(await database.query(sql,values)).rows)
+    sessions: new SqlitePersonalCompanion(database, sessions.store, config.runtime.workspaceId),
+    policy: companionPolicyReader(async (sql, values) => (await database.query(sql, values)).rows)
   });
   runtime.agentContext.addContributor(companion.context);
   const notifications = new NotificationService(await SqliteNotificationStore.open(database));
@@ -2168,30 +2190,47 @@ export async function startPersonalLocal(
   });
   const companionNotifications = CompanionNotifications.sqlite(database, {
     notifications,
-    ...(options.hostKey?.syncCompanionNotifications ? { system: {
-      actor: async () => { const actor = await resolveActor(); return actor?.accountId ? { ...actor, accountId: actor.accountId } : null; },
-      available: () => options.hostKey!.companionNotificationsAvailable?.() ?? Promise.resolve(false),
-      sync: (batch: import('@keeco/contracts').CompanionNotificationBatch) => options.hostKey!.syncCompanionNotifications!(batch)
-    } } : {}),
+    ...(options.hostKey?.syncCompanionNotifications
+      ? {
+          system: {
+            actor: async () => {
+              const actor = await resolveActor();
+              return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+            },
+            available: () =>
+              options.hostKey!.companionNotificationsAvailable?.() ?? Promise.resolve(false),
+            sync: (batch: import('@keeco/contracts').CompanionNotificationBatch) =>
+              options.hostKey!.syncCompanionNotifications!(batch)
+          }
+        }
+      : {}),
     readable: (actor, sessionId) => companion.read(actor, sessionId),
     onError: (error) => app.log.warn({ err: error }, 'companion notification delivery failed')
   });
   let companionModels: import('@keeco/h2h').CompanionRuntimePorts['model'] | undefined;
   registerCompanionSettingsRoutes(app, {
-    service: new CompanionSettingsService(companionStore, manualCompanionRuntime({
-      inAppNotifications: true,
-      systemNotifications: () => options.hostKey?.companionNotificationsAvailable?.() ?? Promise.resolve(false),
-      notificationFailure: async (accountId) => {
-        const actor = await resolveActor();
-        if (actor?.accountId !== accountId) return false;
-        const result = await database.query(`SELECT d.status FROM notification_system_delivery d
+    service: new CompanionSettingsService(
+      companionStore,
+      manualCompanionRuntime({
+        inAppNotifications: true,
+        systemNotifications: () =>
+          options.hostKey?.companionNotificationsAvailable?.() ?? Promise.resolve(false),
+        notificationFailure: async (accountId) => {
+          const actor = await resolveActor();
+          if (actor?.accountId !== accountId) return false;
+          const result = await database.query(
+            `SELECT d.status FROM notification_system_delivery d
           JOIN app_notifications n ON n.id=d.notification_id WHERE n.tenant_id=? AND n.user_id=?
-          ORDER BY d.attempted_at DESC,n.id DESC LIMIT 1`, [actor.tenantId, actor.userId]);
-        return result.rows[0]?.status === 'failed';
-      },
-      available:async()=>Boolean(companionModels && localTools),
-      model:(account,selection)=>companionModels?.(account,selection) ?? Promise.resolve(null)
-    })),
+          ORDER BY d.attempted_at DESC,n.id DESC LIMIT 1`,
+            [actor.tenantId, actor.userId]
+          );
+          return result.rows[0]?.status === 'failed';
+        },
+        available: async () => Boolean(companionModels && localTools),
+        model: (account, selection) =>
+          companionModels?.(account, selection) ?? Promise.resolve(null)
+      })
+    ),
     accountId: (request) => request.localActor?.accountId
   });
   registerHighlightsRoutes(app, {
@@ -2474,11 +2513,13 @@ export async function startPersonalLocal(
   await runtime.composition.mount({
     name: '@keeco/plugins/builtin/meeting-agenda',
     plugin: createMeetingAgendaPlugin({
-      ...(credentialStore ? {
-        feishu: runtime.context.feishuConnection,
-        tencentCli: runtime.context.tencentMeetingConnection.cli,
-        tencentMeeting: runtime.context.tencentMeetingConnection.calendar
-      } : {}),
+      ...(credentialStore
+        ? {
+            feishu: runtime.context.feishuConnection,
+            tencentCli: runtime.context.tencentMeetingConnection.cli,
+            tencentMeeting: runtime.context.tencentMeetingConnection.calendar
+          }
+        : {}),
       calendarAccount: async () => (await resolveActor())?.accountId ?? null,
       ...(secrets
         ? {
@@ -2542,7 +2583,10 @@ export async function startPersonalLocal(
         actor: resolveActor,
         workspaceId: config.runtime.workspaceId,
         ...(options.hostKey?.openMeetingUrl
-          ? { openExternal: (url: string, meetingCode?: string) => options.hostKey!.openMeetingUrl!(url, meetingCode) }
+          ? {
+              openExternal: (url: string, meetingCode?: string) =>
+                options.hostKey!.openMeetingUrl!(url, meetingCode)
+            }
           : {})
       }),
       validateAccount: async (accountId) => {
@@ -2552,7 +2596,11 @@ export async function startPersonalLocal(
       }
     })
   });
-  mountTencentMeetingConnection(app, () => runtime.context.tencentMeetingConnection, (request) => request.localActor?.accountId);
+  mountTencentMeetingConnection(
+    app,
+    () => runtime.context.tencentMeetingConnection,
+    (request) => request.localActor?.accountId
+  );
   mountFeishuConnection(
     app,
     () => runtime.context.feishuConnection,
@@ -2691,7 +2739,8 @@ export async function startPersonalLocal(
     registerBusinessWorkflowRoutes(app, localBuiltins.businessWorkflows, async (actor, id) => {
       const session = await sessions.store.getSession(actor, id);
       const members = await sessions.store.listMemberships(actor, id);
-      if (!session || !readingPositionOf(session, members, 'human', actor.userId)) throw new Error('business_session_unavailable');
+      if (!session || !readingPositionOf(session, members, 'human', actor.userId))
+        throw new Error('business_session_unavailable');
     });
     if (runtime.context.peerConnections) {
       const transfers = new ResumableMaterialTransfer(
@@ -2769,10 +2818,15 @@ export async function startPersonalLocal(
           policy: materialPolicy,
           artifacts,
           documents: localBuiltins.documents,
-          runs:runs.store,
+          runs: runs.store,
           replicas,
-          memory:()=>localMemory?.core,
-          sessions:{store:sessions.store,context:()=>sessionContext,workspaceId:config.runtime.workspaceId,attachmentMetadata:(actor,id)=>sessionAttachments.metadata(actor,id)}
+          memory: () => localMemory?.core,
+          sessions: {
+            store: sessions.store,
+            context: () => sessionContext,
+            workspaceId: config.runtime.workspaceId,
+            attachmentMetadata: (actor, id) => sessionAttachments.metadata(actor, id)
+          }
         }),
         peer: runtime.context.peerConnections.service,
         replicas,
@@ -2780,11 +2834,15 @@ export async function startPersonalLocal(
           const actor = await resolveActor();
           return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
         },
-        prepareSelection: async(actor,selection)=>{
-          if(selection.resourceKind==='session' && selection.includeContent) for(const id of selection.resourceIds) {
-            await sessionMessages?.reconcile({tenantId:actor.tenantId},id);
-            await new SessionItemProjection({store:sessions.store}).advance({tenantId:actor.tenantId},id);
-          }
+        prepareSelection: async (actor, selection) => {
+          if (selection.resourceKind === 'session' && selection.includeContent)
+            for (const id of selection.resourceIds) {
+              await sessionMessages?.reconcile({ tenantId: actor.tenantId }, id);
+              await new SessionItemProjection({ store: sessions.store }).advance(
+                { tenantId: actor.tenantId },
+                id
+              );
+            }
         },
         catalog: () =>
           new SyncService({
@@ -2832,58 +2890,124 @@ export async function startPersonalLocal(
         }
       });
       const documentHandoff = new LocalDocumentHandoff({
-        store:handoffs,documents:localBuiltins.documents,
-        nodeId:()=>runtime.context.peerConnections.service.authorityNodeId(),governance:handoffGovernance
+        store: handoffs,
+        documents: localBuiltins.documents,
+        nodeId: () => runtime.context.peerConnections.service.authorityNodeId(),
+        governance: handoffGovernance
       });
       await runtime.context.personalLocalRuns?.store.installSessionAuthorityHandoffFence(database);
-      const sessionHandoffOwner = new SqliteSessionHandoff(database,sessions.store,{
-        workspaceId:config.runtime.workspaceId,nodeId:()=>runtime.context.peerConnections.service.authorityNodeId(),
-        assertRunsStopped:async(actor,id)=>{
-          const ledger=runtime.context.personalLocalRuns;
-          if(!ledger)throw new Error('session_handoff_execution_unavailable');
-          await ledger.store.assertSessionAuthorityHandoffReady(actor.tenantId,id);
+      const sessionHandoffOwner = new SqliteSessionHandoff(database, sessions.store, {
+        workspaceId: config.runtime.workspaceId,
+        nodeId: () => runtime.context.peerConnections.service.authorityNodeId(),
+        assertRunsStopped: async (actor, id) => {
+          const ledger = runtime.context.personalLocalRuns;
+          if (!ledger) throw new Error('session_handoff_execution_unavailable');
+          await ledger.store.assertSessionAuthorityHandoffReady(actor.tenantId, id);
         },
-        capture:async(actor,id)=>{
-          const session=await sessions.store.getSession(actor,id);
-          const members=await sessions.store.listMemberships(actor,id);
-          if(!session)throw new Error('session_handoff_not_owned');
-          const position=readingPositionOf(session,members,'human',actor.userId);
-          if(!position)throw new Error('session_handoff_not_owned');
-          const snapshot=await sessionContext.buildSnapshot(actor,id,{position});
-          const content=await sessionContentReferences(snapshot.sections,(attachment)=>sessionAttachments.metadata(actor,attachment));
-          return {version:1,resourceKind:'session',resourceId:id,revision:Math.max(1,session.nextEventSeq),title:session.title,
-            contentRefs:content.contentRefs,context:content.sections.map(section=>({role:section.role,text:section.text,inputId:null,
-              ...(section.attachmentVersionIds?.length?{attachmentVersionIds:[...section.attachmentVersionIds]}:{})}))};
+        capture: async (actor, id) => {
+          const session = await sessions.store.getSession(actor, id);
+          const members = await sessions.store.listMemberships(actor, id);
+          if (!session) throw new Error('session_handoff_not_owned');
+          const position = readingPositionOf(session, members, 'human', actor.userId);
+          if (!position) throw new Error('session_handoff_not_owned');
+          const snapshot = await sessionContext.buildSnapshot(actor, id, { position });
+          const content = await sessionContentReferences(snapshot.sections, (attachment) =>
+            sessionAttachments.metadata(actor, attachment)
+          );
+          return {
+            version: 1,
+            resourceKind: 'session',
+            resourceId: id,
+            revision: Math.max(1, session.nextEventSeq),
+            title: session.title,
+            contentRefs: content.contentRefs,
+            context: content.sections.map((section) => ({
+              role: section.role,
+              text: section.text,
+              inputId: null,
+              ...(section.attachmentVersionIds?.length
+                ? { attachmentVersionIds: [...section.attachmentVersionIds] }
+                : {})
+            }))
+          };
         },
-        assertMaterials:async(actor,refs)=>{
-          for(const ref of refs){
-            const artifact=await artifacts.get(actor.tenantId,ref.resourceId);
-            if(artifact.createdBy!==actor.userId || artifact.status!=='available' || artifact.digest!==ref.digest)
+        assertMaterials: async (actor, refs) => {
+          for (const ref of refs) {
+            const artifact = await artifacts.get(actor.tenantId, ref.resourceId);
+            if (
+              artifact.createdBy !== actor.userId ||
+              artifact.status !== 'available' ||
+              artifact.digest !== ref.digest
+            )
               throw new Error('session_handoff_material_unavailable');
           }
         }
       });
       await sessionHandoffOwner.initialize();
-      const sessionHandoff = new LocalSessionHandoff({store:handoffs,sessions:sessionHandoffOwner,
-        nodeId:()=>runtime.context.peerConnections.service.authorityNodeId(),governance:handoffGovernance});
+      const sessionHandoff = new LocalSessionHandoff({
+        store: handoffs,
+        sessions: sessionHandoffOwner,
+        nodeId: () => runtime.context.peerConnections.service.authorityNodeId(),
+        governance: handoffGovernance
+      });
       const memoryHandoff = new LocalMemoryHandoff({
-        store:handoffs,core:()=>localMemory!.core,bindAccess:check=>localMemory!.bindHandoffAccess(check),
-        actor:async()=>{const actor=await resolveActor();return actor?.accountId?{...actor,accountId:actor.accountId}:null;},
-        nodeId:()=>runtime.context.peerConnections.service.authorityNodeId(),governance:handoffGovernance
+        store: handoffs,
+        core: () => localMemory!.core,
+        bindAccess: (check) => localMemory!.bindHandoffAccess(check),
+        actor: async () => {
+          const actor = await resolveActor();
+          return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+        },
+        nodeId: () => runtime.context.peerConnections.service.authorityNodeId(),
+        governance: handoffGovernance
       });
       const artifactHandoff = new LocalArtifactHandoff({
-        store:handoffs,artifacts,nodeId:()=>runtime.context.peerConnections.service.authorityNodeId(),governance:handoffGovernance
+        store: handoffs,
+        artifacts,
+        nodeId: () => runtime.context.peerConnections.service.authorityNodeId(),
+        governance: handoffGovernance
       });
-      await runtime.context.plugin(createPeerHandoffPlugin(new LocalPeerHandoff({
-        peer:runtime.context.peerConnections.service,store:handoffs,handoff:documentHandoff,
-        documents:localBuiltins.documents,transfers,artifacts,policy:materialPolicy,
-        resourceHandoffs:{session:{handoff:sessionHandoff,read:(actor,id)=>sessionHandoffOwner.read(actor,id)},memory:{handoff:memoryHandoff,read:(actor,id)=>localMemory!.core.authorityHandoff.read({user:{id:actor.userId,tenantId:actor.tenantId}},id)},artifact:{handoff:artifactHandoff,read:async(actor,id)=>{
-          const record=await artifacts.get(actor.tenantId,id);
-          if(record.createdBy!==actor.userId || record.status!=='available') throw new Error('artifact_handoff_unavailable');
-          return record;
-        }}},
-        actor:async()=>{const actor=await resolveActor();return actor?.accountId?{...actor,accountId:actor.accountId}:null;}
-      }),peerAuthority));
+      await runtime.context.plugin(
+        createPeerHandoffPlugin(
+          new LocalPeerHandoff({
+            peer: runtime.context.peerConnections.service,
+            store: handoffs,
+            handoff: documentHandoff,
+            documents: localBuiltins.documents,
+            transfers,
+            artifacts,
+            policy: materialPolicy,
+            resourceHandoffs: {
+              session: {
+                handoff: sessionHandoff,
+                read: (actor, id) => sessionHandoffOwner.read(actor, id)
+              },
+              memory: {
+                handoff: memoryHandoff,
+                read: (actor, id) =>
+                  localMemory!.core.authorityHandoff.read(
+                    { user: { id: actor.userId, tenantId: actor.tenantId } },
+                    id
+                  )
+              },
+              artifact: {
+                handoff: artifactHandoff,
+                read: async (actor, id) => {
+                  const record = await artifacts.get(actor.tenantId, id);
+                  if (record.createdBy !== actor.userId || record.status !== 'available')
+                    throw new Error('artifact_handoff_unavailable');
+                  return record;
+                }
+              }
+            },
+            actor: async () => {
+              const actor = await resolveActor();
+              return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+            }
+          }),
+          peerAuthority
+        )
+      );
       const syncFiber = runtime.context.plugin(createPeerSyncPlugin(peerSync, peerAuthority));
       await syncFiber;
       const replicaSweep = setInterval(() => {
@@ -3048,8 +3172,21 @@ export async function startPersonalLocal(
         workspaceId: config.runtime.workspaceId,
         actor: resolveActor
       });
-    if (localAgents && secrets)
+    if (localAgents && secrets) {
+      const authoringGovernance = {
+        ...(await localModelGovernance(database)),
+        usageMeter: null,
+        goalBudget: createGoalModelBudgetResolver({
+          runs: {
+            getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null
+          },
+          admission: runtime.context.personalLocalSessions.admission,
+          goals: runtime.context.personalLocalSessions.store
+        })
+      };
+      const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
+        additionalTestModels: connectedAuthoring.models,
         sandbox,
         ...(runtime.context.personalLocalRuns
           ? {
@@ -3175,25 +3312,20 @@ export async function startPersonalLocal(
         skills: localSkills,
         agents: localAgents,
         actor: resolveActor,
-        modelCall: createGovernedAdHocModelCall({
-          goalBudget: createGoalModelBudgetResolver({
-            runs: {
-              getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null
-            },
-            admission: runtime.context.personalLocalSessions.admission,
-            goals: runtime.context.personalLocalSessions.store
-          }),
-          ...(await localModelGovernance(database)),
-          usageMeter: null,
-          store: runtime.context.personalLocalModelCatalog.catalog,
-          policy: new PersonalLocalModelAccessPolicy(
-            runtime.context.personalLocalModelCatalog.catalog,
-            async (principal) => [principal]
-          ),
-          credentials: new ProviderCredentialResolver(await secrets.box()),
-          ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
-        })
+        modelCall: connectedAuthoring.wrap(
+          createGovernedAdHocModelCall({
+            ...authoringGovernance,
+            store: runtime.context.personalLocalModelCatalog.catalog,
+            policy: new PersonalLocalModelAccessPolicy(
+              runtime.context.personalLocalModelCatalog.catalog,
+              async (principal) => [principal]
+            ),
+            credentials: new ProviderCredentialResolver(await secrets.box()),
+            ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
+          })
+        )
       });
+    }
     const automationCreatorFiber = runtime.context.plugin(
       createAutomationCreatorPlugin({ port: () => localAutomation?.tools ?? null })
     );
@@ -3583,12 +3715,30 @@ export async function startPersonalLocal(
         localSessionCapabilities
           ? {
               ...localSessionCapabilities,
-              h2h:companion,
+              h2h: companion,
               remoteDelegation: {
-                continuation: async(run,input)=>{
-                  if(!peerDelegation) throw new Error('run_continuation_unavailable');
-                  return new LocalRunContinuation({runs:runs.store,agent:()=>runs.agent(),peer:runtime.context.peerConnections.service,
-                    sessions:sessions.store,context:sessionContext,tasks:peerDelegation,actor:resolveActor,convergeStop:async(id)=>{await bridge?.orchestrator.cancelBridgedRun(id);},attachmentMetadata:(actor,id)=>sessionAttachments.metadata(actor,id),refresh:async(tenantId,sessionId)=>{await sessionMessages?.reconcile({tenantId},sessionId);await new SessionItemProjection({store:sessions.store}).advance({tenantId},sessionId);}}).prepare(run,input);
+                continuation: async (run, input) => {
+                  if (!peerDelegation) throw new Error('run_continuation_unavailable');
+                  return new LocalRunContinuation({
+                    runs: runs.store,
+                    agent: () => runs.agent(),
+                    peer: runtime.context.peerConnections.service,
+                    sessions: sessions.store,
+                    context: sessionContext,
+                    tasks: peerDelegation,
+                    actor: resolveActor,
+                    convergeStop: async (id) => {
+                      await bridge?.orchestrator.cancelBridgedRun(id);
+                    },
+                    attachmentMetadata: (actor, id) => sessionAttachments.metadata(actor, id),
+                    refresh: async (tenantId, sessionId) => {
+                      await sessionMessages?.reconcile({ tenantId }, sessionId);
+                      await new SessionItemProjection({ store: sessions.store }).advance(
+                        { tenantId },
+                        sessionId
+                      );
+                    }
+                  }).prepare(run, input);
                 },
                 identifier: async (run, key) => {
                   if (!delegationCommands || !run.input.sessionContext)
@@ -3741,11 +3891,16 @@ export async function startPersonalLocal(
             }
           : null,
       contributions: [
-        ...agendaTools(() => runtime.context.meetingAgenda, async (run, capability, input, callId) => {
-          if (!localPermissions || !run.input.principal) throw new Error('agenda_authority_required');
-          await localPermissions.assertCall(run, capability, input, callId);
-          return (await localPermissions.identity(permissionSource(run.input.principal))).accountId;
-        }),
+        ...agendaTools(
+          () => runtime.context.meetingAgenda,
+          async (run, capability, input, callId) => {
+            if (!localPermissions || !run.input.principal)
+              throw new Error('agenda_authority_required');
+            await localPermissions.assertCall(run, capability, input, callId);
+            return (await localPermissions.identity(permissionSource(run.input.principal)))
+              .accountId;
+          }
+        ),
         ...managementTools,
         ...(localAuthoring?.tools ?? []),
         ...automationCreatorNativeTools(() => runtime.context.automationCreator ?? null),
@@ -4361,11 +4516,19 @@ export async function startPersonalLocal(
     ]
   });
   let peerEventRoutes: import('./session-events.js').SessionEventRouteOptions | undefined;
-  const mountEventRoutes = (options: import('./session-events.js').SessionEventRouteOptions) => { peerEventRoutes = options; registerSessionEventRoutes(app, options); };
+  const mountEventRoutes = (options: import('./session-events.js').SessionEventRouteOptions) => {
+    peerEventRoutes = options;
+    registerSessionEventRoutes(app, options);
+  };
   let peerRunRoutes: import('./runs.js').RunRoutesOptions | undefined;
-  const mountRunRoutes = (options: import('./runs.js').RunRoutesOptions) => { peerRunRoutes = options; registerRunRoutes(app, options); };
+  const mountRunRoutes = (options: import('./runs.js').RunRoutesOptions) => {
+    peerRunRoutes = options;
+    registerRunRoutes(app, options);
+  };
   mountEventRoutes({
-    refreshActivity: async (scope, sessionId) => { await sessionLoop?.refreshActivity(scope, sessionId); },
+    refreshActivity: async (scope, sessionId) => {
+      await sessionLoop?.refreshActivity(scope, sessionId);
+    },
     memoryCalls: () => runtime.context.get('memoryCalls'),
     store: sessions.store,
     reader: new SessionEventReader({ store: sessions.store }),
@@ -4497,7 +4660,7 @@ export async function startPersonalLocal(
             // agent() needs to construct).
             if (agent === null) return null;
             real = createAgentRunSessionExecutionPort({
-              h2h:companion,
+              h2h: companion,
               ...(localModelRouting
                 ? {
                     modelSelection: {
@@ -4554,7 +4717,8 @@ export async function startPersonalLocal(
               workspaceId: config.runtime.workspaceId,
               // Seal exactly the tools provided by the mounted plugin owners.
               nativeTools: localTools?.capabilities ?? [],
-              defaultSessionPlugins: async (principal) => localData ? localData.defaultSessionPlugins(principal) : [],
+              defaultSessionPlugins: async (principal) =>
+                localData ? localData.defaultSessionPlugins(principal) : [],
               ...(externalDiscovery && localPermissions
                 ? {
                     externalAgents: {
@@ -4723,8 +4887,10 @@ export async function startPersonalLocal(
   });
   let peerSessionRoutes: import('./sessions.js').SessionRouteOptions | undefined;
   const sessionService = mountLocalSessionRoutes(app, {
-    onRoutesReady: routes => { peerSessionRoutes = routes; },
-    personalCompanion:companion.sessions,
+    onRoutesReady: (routes) => {
+      peerSessionRoutes = routes;
+    },
+    personalCompanion: companion.sessions,
     context: sessionContext,
     ...(localData ? { commandPlugins } : {}),
     ...(secrets
@@ -4763,41 +4929,71 @@ export async function startPersonalLocal(
         }
     }
   });
-  registerPersonalCompanionRoutes(app,null,config.runtime.workspaceId,sessionService,companion,{
-    actor:request=>request.localActor ?? null,
-    canStartGreeting: async (_actor, request) => {
-      const accountId = request.localActor?.accountId;
-      return !!(accountId && await companionModels?.(accountId, { mode: 'account-default' }));
-    },
-    failed:async inputId=>(await database.query(`SELECT 1 FROM session_inputs i
+  registerPersonalCompanionRoutes(
+    app,
+    null,
+    config.runtime.workspaceId,
+    sessionService,
+    companion,
+    {
+      actor: (request) => request.localActor ?? null,
+      canStartGreeting: async (_actor, request) => {
+        const accountId = request.localActor?.accountId;
+        return !!(accountId && (await companionModels?.(accountId, { mode: 'account-default' })));
+      },
+      failed: async (inputId) =>
+        (
+          await database.query(
+            `SELECT 1 FROM session_inputs i
       LEFT JOIN agent_runs r ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
-      WHERE i.id=? AND (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled'))`,[inputId])).rows.length>0
-  });
-  const nativeStatus = externalDiscovery && nativeCatalogLinks && externalStore
-    ? new NativeRunningAgents({
-      claudeExecutable: async () => (await externalDiscovery.configuration('claude-code'))?.executable,
-      ...(nativeLibrary ? { library: (provider) => nativeLibrary.read(provider) } : {})
-    }) : undefined;
+      WHERE i.id=? AND (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled'))`,
+            [inputId]
+          )
+        ).rows.length > 0
+    }
+  );
+  const nativeStatus =
+    externalDiscovery && nativeCatalogLinks && externalStore
+      ? new NativeRunningAgents({
+          claudeExecutable: async () =>
+            (await externalDiscovery.configuration('claude-code'))?.executable,
+          ...(nativeLibrary ? { library: (provider) => nativeLibrary.read(provider) } : {})
+        })
+      : undefined;
   if (nativeStatus) app.addHook('onClose', () => nativeStatus.close());
-  if (runsLedger) registerRunningAgentRoutes(app, {
-    service: RunningAgents.sqlite(database, async (actor, provider, runId, callId) => {
-      const call = await externalStore?.forProvider(provider).find(runId, callId);
-      return !!call && call.accountId === actor.accountId && call.state === 'dispatched';
-    }),
-    ...(nativeStatus && nativeCatalogLinks && externalDiscovery ? {
-      original: new LocalNativeRunningAgents({
-        db: database, observer: nativeStatus, links: nativeCatalogLinks,
-        installed: async () => (await externalDiscovery.scan()).filter(agent => agent.installed && agent.state !== 'disabled').map(agent => agent.provider)
-      })
-    } : {}),
-    workspaceId: config.runtime.workspaceId,
-    actor: request => request.localActor ? {
-      tenantId: request.localActor.tenantId, userId: request.localActor.userId,
-      ...(request.localActor.accountId ? { accountId: request.localActor.accountId } : {})
-    } : null,
-    installed: async () => (await externalDiscovery?.scan() ?? [])
-      .filter(agent => agent.installed && agent.state !== 'disabled').map(agent => agent.provider)
-  });
+  if (runsLedger)
+    registerRunningAgentRoutes(app, {
+      service: RunningAgents.sqlite(database, async (actor, provider, runId, callId) => {
+        const call = await externalStore?.forProvider(provider).find(runId, callId);
+        return !!call && call.accountId === actor.accountId && call.state === 'dispatched';
+      }),
+      ...(nativeStatus && nativeCatalogLinks && externalDiscovery
+        ? {
+            original: new LocalNativeRunningAgents({
+              db: database,
+              observer: nativeStatus,
+              links: nativeCatalogLinks,
+              installed: async () =>
+                (await externalDiscovery.scan())
+                  .filter((agent) => agent.installed && agent.state !== 'disabled')
+                  .map((agent) => agent.provider)
+            })
+          }
+        : {}),
+      workspaceId: config.runtime.workspaceId,
+      actor: (request) =>
+        request.localActor
+          ? {
+              tenantId: request.localActor.tenantId,
+              userId: request.localActor.userId,
+              ...(request.localActor.accountId ? { accountId: request.localActor.accountId } : {})
+            }
+          : null,
+      installed: async () =>
+        ((await externalDiscovery?.scan()) ?? [])
+          .filter((agent) => agent.installed && agent.state !== 'disabled')
+          .map((agent) => agent.provider)
+    });
   if (lazySessionExecution) {
     const budgetReservations = (await localModelGovernance(database)).quotaGuard.reservations;
     localSessionCapabilities = await openLocalSessionCapabilities({
@@ -4833,21 +5029,44 @@ export async function startPersonalLocal(
               : null;
             if (!destination || !('tools' in destination) || !destination.execution)
               throw new Error('peer_task_target_unavailable');
-            const predecessorValue=(input.context?.inputs as Record<string,unknown>|undefined)?.sealedRunContinuation;
-            const predecessor=predecessorValue?readRemoteRunContinuationRef(predecessorValue):null;
-            if(predecessor) {
-              const sealed=await runsLedger!.store.getCheckpoint(predecessor.checkpointId);
-              const source=await runsLedger!.store.getRun(predecessor.sourceRunId);
-              if(!sealed || sealed.reason!=='sealed-remote-continuation-v1' || JSON.stringify(remoteRunContinuationReference(readRemoteRunContinuation(sealed.state)))!==JSON.stringify(predecessor) ||
-                source?.tenantId!==scope.tenantId || source.input.principal?.subject.id!==parent.input.principal?.subject.id || !['canceled','failed','succeeded'].includes(source.status))
+            const predecessorValue = (input.context?.inputs as Record<string, unknown> | undefined)
+              ?.sealedRunContinuation;
+            const predecessor = predecessorValue
+              ? readRemoteRunContinuationRef(predecessorValue)
+              : null;
+            if (predecessor) {
+              const sealed = await runsLedger!.store.getCheckpoint(predecessor.checkpointId);
+              const source = await runsLedger!.store.getRun(predecessor.sourceRunId);
+              if (
+                !sealed ||
+                sealed.reason !== 'sealed-remote-continuation-v1' ||
+                JSON.stringify(
+                  remoteRunContinuationReference(readRemoteRunContinuation(sealed.state))
+                ) !== JSON.stringify(predecessor) ||
+                source?.tenantId !== scope.tenantId ||
+                source.input.principal?.subject.id !== parent.input.principal?.subject.id ||
+                !['canceled', 'failed', 'succeeded'].includes(source.status)
+              )
                 throw new Error('run_continuation_not_sealed');
             }
 
-            if(predecessor && (predecessor.targetScope!==target || predecessor.delegationId!==input.delegationId || extras.hardDeadline>predecessor.deadlineAt)) throw new Error('run_continuation_boundary_mismatch');
+            if (
+              predecessor &&
+              (predecessor.targetScope !== target ||
+                predecessor.delegationId !== input.delegationId ||
+                extras.hardDeadline > predecessor.deadlineAt)
+            )
+              throw new Error('run_continuation_boundary_mismatch');
             const allowed = new Set(parent.binding?.tools.map((t) => t.capability) ?? []);
             const capabilities = destination.tools.filter(
               (c) =>
-                allowed.has(c) && (!predecessor || predecessor.capabilities.includes(c)) && !['session.delegate', 'session.continue.remote', 'session.delegation.respond'].includes(c)
+                allowed.has(c) &&
+                (!predecessor || predecessor.capabilities.includes(c)) &&
+                ![
+                  'session.delegate',
+                  'session.continue.remote',
+                  'session.delegation.respond'
+                ].includes(c)
             );
             // Reserve from the SAME parent Run ledger used by local child runs.
             // The durable delegation identity makes lost replies/retries reuse this allowance.
@@ -4857,7 +5076,11 @@ export async function startPersonalLocal(
               input.delegationId,
               {
                 ...parent.budget,
-                maxCalls: Math.min(parent.budget.maxCalls ?? Infinity, destination.execution.maxCalls,predecessor?.maxCalls ?? Infinity),
+                maxCalls: Math.min(
+                  parent.budget.maxCalls ?? Infinity,
+                  destination.execution.maxCalls,
+                  predecessor?.maxCalls ?? Infinity
+                ),
                 runDeadlineMs: Math.max(
                   0,
                   Math.min(extras.hardDeadline - Date.now(), destination.execution.runDeadlineMs)
@@ -4888,17 +5111,40 @@ export async function startPersonalLocal(
   }
   if (runtime.context.peerConnections && peerSessionRoutes) {
     const cloudFetch = options.outboundEnrollment?.fetchImpl ?? fetch;
-    const closePeerSessions = await localPeerSessions({ peer: runtime.context.peerConnections.service,
-      clouds: new ConnectedPeerSessions({ links: new SqliteAccountConnections(database, outboundSealer), credentials: deviceTrust,
-        verifyInstance: connection => verifyConnectionInstance(connection, cloudFetch), fetchImpl: cloudFetch }),
-      db: database, routes: peerSessionRoutes, ...(localSessionCapabilities ? { questions: localSessionCapabilities.genui } : {}), ...(peerEventRoutes ? { events: peerEventRoutes } : {}), ...(peerRunRoutes ? { runs: peerRunRoutes } : {}), actor: resolveActor, authority: accountId => authorityCeilingSource.ceiling({ subject: { kind: 'account', accountId }, workspaceId: config.runtime.workspaceId }) });
+    const closePeerSessions = await localPeerSessions({
+      peer: runtime.context.peerConnections.service,
+      clouds: new ConnectedPeerSessions({
+        links: new SqliteAccountConnections(database, outboundSealer),
+        credentials: deviceTrust,
+        verifyInstance: (connection) => verifyConnectionInstance(connection, cloudFetch),
+        fetchImpl: cloudFetch
+      }),
+      db: database,
+      routes: peerSessionRoutes,
+      ...(localSessionCapabilities ? { questions: localSessionCapabilities.genui } : {}),
+      ...(peerEventRoutes ? { events: peerEventRoutes } : {}),
+      ...(peerRunRoutes ? { runs: peerRunRoutes } : {}),
+      actor: resolveActor,
+      authority: (accountId) =>
+        authorityCeilingSource.ceiling({
+          subject: { kind: 'account', accountId },
+          workspaceId: config.runtime.workspaceId
+        })
+    });
     app.addHook('onClose', closePeerSessions);
     if (runtime.context.personalLocalRuns) {
-      const unbind = runtime.context.personalLocalRuns.store.bindPeerSessionAuthorization(async evidence => {
-        const result = PeerSessionBindingSchema.safeParse(evidence);
-        return result.success && runtime.context.peerConnections.service.authorization.permitsSession(result.data);
+      const unbind = runtime.context.personalLocalRuns.store.bindPeerSessionAuthorization(
+        async (evidence) => {
+          const result = PeerSessionBindingSchema.safeParse(evidence);
+          return (
+            result.success &&
+            runtime.context.peerConnections.service.authorization.permitsSession(result.data)
+          );
+        }
+      );
+      app.addHook('onClose', async () => {
+        unbind();
       });
-      app.addHook('onClose', async () => { unbind(); });
     }
   }
   if (runsLedger !== undefined) {
@@ -4969,7 +5215,8 @@ export async function startPersonalLocal(
         await localSessionCapabilities?.recover();
         await companionNotifications.pump();
         const actor = await resolveActor();
-        if (actor?.accountId) await companionGoalMigration?.recover({...actor,accountId:actor.accountId});
+        if (actor?.accountId)
+          await companionGoalMigration?.recover({ ...actor, accountId: actor.accountId });
       },
       ...(localSessionCapabilities ? { artifacts: localSessionCapabilities.artifacts } : {}),
       ...(localSteer ? { steer: localSteer } : {}),
@@ -5064,14 +5311,24 @@ export async function startPersonalLocal(
       // A2 bridge — the catalog then serves reads/writes only, as before.
       () => catalogRouteRefresh.refresh?.()
     );
-    companionModels = async (accountId,selection) => {
-      const actor=await resolveActor();
-      if(!actor || actor.accountId!==accountId) return null;
-      const catalogActor={...actor,admin:false};
-      const id=selection.mode==='fixed' ? selection.modelId : (await connectedModels.defaultView(catalogActor,modelService,catalog)).effectiveModelId;
-      if(!id) return null;
-      const rows=[...await modelService.listModelsForUser(catalogActor,'execution','language'),...await connectedModels.views({tenantId:actor.tenantId,userId:actor.userId},'language')];
-      return rows.some(row=>row.id===id || row.modelId===id) ? id : null;
+    companionModels = async (accountId, selection) => {
+      const actor = await resolveActor();
+      if (!actor || actor.accountId !== accountId) return null;
+      const catalogActor = { ...actor, admin: false };
+      const id =
+        selection.mode === 'fixed'
+          ? selection.modelId
+          : (await connectedModels.defaultView(catalogActor, modelService, catalog))
+              .effectiveModelId;
+      if (!id) return null;
+      const rows = [
+        ...(await modelService.listModelsForUser(catalogActor, 'execution', 'language')),
+        ...(await connectedModels.views(
+          { tenantId: actor.tenantId, userId: actor.userId },
+          'language'
+        ))
+      ];
+      return rows.some((row) => row.id === id || row.modelId === id) ? id : null;
     };
     localModelRouting = await mountModelRouting({
       controls: runtimePluginControls,
@@ -5173,27 +5430,42 @@ export async function startPersonalLocal(
       : { timeoutMs: options.outboundEnrollment.timeoutMs })
   });
   companionGoalMigration = new LocalCompanionGoalMigration({
-    db: database, sessions: sessions.store, settings: companionStore,
-    links: new SqliteAccountConnections(database,outboundSealer), credentials: deviceTrust,
-    assertIdle: async (actor,id) => {
-      if (!runtime.context.personalLocalRuns) throw new CompanionResidencyError('companion_goal_unsettled');
-      try { await runtime.context.personalLocalRuns.store.assertSessionAuthorityHandoffReady(actor.tenantId,id); }
-      catch { throw new CompanionResidencyError('companion_goal_unsettled'); }
+    db: database,
+    sessions: sessions.store,
+    settings: companionStore,
+    links: new SqliteAccountConnections(database, outboundSealer),
+    credentials: deviceTrust,
+    assertIdle: async (actor, id) => {
+      if (!runtime.context.personalLocalRuns)
+        throw new CompanionResidencyError('companion_goal_unsettled');
+      try {
+        await runtime.context.personalLocalRuns.store.assertSessionAuthorityHandoffReady(
+          actor.tenantId,
+          id
+        );
+      } catch {
+        throw new CompanionResidencyError('companion_goal_unsettled');
+      }
     },
-    capture: async (actor,id) => {
-      const session=await sessions.store.getSession(actor,id);
-      const members=await sessions.store.listMemberships(actor,id);
-      const position=session && readingPositionOf(session,members,'human',actor.userId);
-      if(!position) throw new CompanionResidencyError('companion_goal_not_migratable');
-      const snapshot=await sessionContext.buildSnapshot(actor,id,{position});
-      const content=await sessionContentReferences(snapshot.sections,attachment=>sessionAttachments.metadata(actor,attachment));
-      if(content.contentRefs.length) throw new CompanionResidencyError('companion_goal_dependencies_unavailable');
-      return content.sections.map(section=>`[${section.role}]\n${section.text}`).join('\n\n');
+    capture: async (actor, id) => {
+      const session = await sessions.store.getSession(actor, id);
+      const members = await sessions.store.listMemberships(actor, id);
+      const position = session && readingPositionOf(session, members, 'human', actor.userId);
+      if (!position) throw new CompanionResidencyError('companion_goal_not_migratable');
+      const snapshot = await sessionContext.buildSnapshot(actor, id, { position });
+      const content = await sessionContentReferences(snapshot.sections, (attachment) =>
+        sessionAttachments.metadata(actor, attachment)
+      );
+      if (content.contentRefs.length)
+        throw new CompanionResidencyError('companion_goal_dependencies_unavailable');
+      return content.sections.map((section) => `[${section.role}]\n${section.text}`).join('\n\n');
     },
-    ...(options.outboundEnrollment?.fetchImpl ? {fetchImpl:options.outboundEnrollment.fetchImpl} : {})
+    ...(options.outboundEnrollment?.fetchImpl
+      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
+      : {})
   });
   await companionGoalMigration.initialize();
-  registerLocalCompanionGoals(app,companionGoalMigration);
+  registerLocalCompanionGoals(app, companionGoalMigration);
   registerLocalAccountConnection(app, {
     links: new SqliteAccountConnections(database, outboundSealer),
     credentials: deviceTrust,
@@ -5232,7 +5504,7 @@ export async function startPersonalLocal(
   });
   // C-batch transport surface (§9.2): the local-default session cookie names
   registerRemoteAccountClaimRoutes(app, {
-    companion:companionClaim,
+    companion: companionClaim,
     credentials: deviceTrust,
     accounts,
     authorizer: claimAuthorizer,
@@ -5328,10 +5600,10 @@ export async function startPersonalLocal(
         runs: ledger.store,
         approvals: new SqliteRunToolApprovalPort(database),
         files: () => runtime.context.peerFiles?.service,
-        continuation:async(actor,pairingId,reference,assert)=>{
-          const service=runtime.context.peerSync?.service;
-          if(!service?.continuation) throw new Error('peer_material_pending');
-          return service.continuation(actor.accountId,pairingId,reference,assert);
+        continuation: async (actor, pairingId, reference, assert) => {
+          const service = runtime.context.peerSync?.service;
+          if (!service?.continuation) throw new Error('peer_material_pending');
+          return service.continuation(actor.accountId, pairingId, reference, assert);
         },
         capabilityAvailable: (id) =>
           [localTools, localMcp?.target, localData?.target, sandbox.target].some((t) =>
@@ -5356,7 +5628,9 @@ export async function startPersonalLocal(
           return result;
         },
         agent: () => ledger.agent(),
-        convergeStop:async(id)=>{await bridge?.orchestrator.cancelBridgedRun(id);},
+        convergeStop: async (id) => {
+          await bridge?.orchestrator.cancelBridgedRun(id);
+        },
         actor: async () => {
           const actor = await resolveActor();
           return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;

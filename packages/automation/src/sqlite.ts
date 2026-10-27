@@ -261,7 +261,8 @@ export class SqliteAutomationStore implements AutomationStore {
           params: [actor.tenantId, actor.userId, command.idempotencyKey, requestDigest, task.id]
         });
       await this.db.transaction(statements);
-      return this.task(task);
+      // Return the committed representation, just as receipt replays do.
+      return this.get(actor, task.id);
     });
   }
   setEnabled(actor: AutomationActor, id: string, enabled: boolean) {

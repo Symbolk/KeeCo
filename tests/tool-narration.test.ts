@@ -5,6 +5,23 @@ import { NativeAgentTools } from '@keeco/execution-plane';
 import { defineNativeToolDefinitions } from '../packages/execution-plane/dist/harness/native-tool-bridge.js';
 import { projectFileNativeTools } from '@keeco/plugins/builtin/project-files';
 import { searchToolCatalog } from '@keeco/plugins/builtin/sessions';
+import { automationCreatorTools } from '@keeco/automation/creator';
+import { localizedAssetField } from '@keeco/contracts';
+
+it('discovers authorized task lookup tools together with automation deletion', () => {
+  const catalog = [...automationCreatorTools, ...projectFileNativeTools(() => null)].map(
+    (tool) => ({ id: tool.id, description: tool.description })
+  );
+  const result = searchToolCatalog(catalog, { query: 'automation delete remove', limit: 5 });
+  expect(result.loadedTools).toEqual(
+    expect.arrayContaining(['automation.delete', 'automation.get', 'automation.list'])
+  );
+  const restricted = searchToolCatalog(
+    catalog.filter((tool) => tool.id !== 'automation.get'),
+    { query: 'automation delete remove', limit: 5 }
+  );
+  expect(restricted.loadedTools).not.toContain('automation.get');
+});
 
 it('discovers project directory tools from Chinese purpose queries without expanding authority', () => {
   const native = new NativeAgentTools({ store: new InMemoryRunStore() });
@@ -120,9 +137,8 @@ it('lists host job IDs separately from resource IDs without exposing hidden case
 it('exposes bilingual tool facts to the execution authority and persisted call definitions', () => {
   const tools = new NativeAgentTools({ store: new InMemoryRunStore() });
   const capability = tools.describeCapability('agent.finish');
-  expect(capability?.display).toMatchObject({
-    name: { zh: '完成任务并交付结果', en: 'Deliver task results' }
-  });
+  expect(localizedAssetField(capability?.display, 'name', 'zh-CN')).toBe('完成任务并交付结果');
+  expect(localizedAssetField(capability?.display, 'name', 'en')).toBe('Deliver task results');
   const spec = tools.toolSpecs().find((tool) => tool.id === 'agent.finish')!;
   const [definition] = defineNativeToolDefinitions({
     specs: [spec],

@@ -3,6 +3,7 @@ import { externalAgentNames, type ExternalAgentProvider } from '@keeco/contracts
 /** Pending tool approvals described in the user's terms: what changes, where, and why it asks. */
 import type { SessionItemView } from '../session/types';
 import {
+  decodeCallValue,
   hasPendingApproval,
   officeCallReceipt,
   officeTargetName,
@@ -119,6 +120,133 @@ function toolChanges(input: unknown): string[] {
           `${FIELD_LABELS[key] ? interfaceCopy(FIELD_LABELS[key]) : key}：${clip(text, key in FIELD_LABELS ? 120 : 60)}`
         ]
       : [];
+  });
+}
+
+/** Only use a successful receipt from this session as evidence of a task or agent name. */
+function automationOutput(item: SessionItemView, current: SessionItemView, tool: string) {
+  const payload = record(item.payload);
+  if (
+    item.kind !== 'call' ||
+    item.sessionId !== current.sessionId ||
+    payload?.tool !== tool ||
+    !['succeeded', 'completed', 'ok'].includes(String(payload.status).toLowerCase())
+  )
+    return undefined;
+  const receipt = record(decodeCallValue(payload.receipt ?? payload.detail));
+  const output = record(decodeCallValue(receipt?.output));
+  if (output?.isError === true) return undefined;
+  return output && typeof output.isError === 'boolean' && Object.hasOwn(output, 'value')
+    ? record(decodeCallValue(output.value))
+    : output;
+}
+
+function automationTaskName(
+  item: SessionItemView,
+  items: readonly SessionItemView[],
+  input: Record<string, unknown>
+) {
+  if (typeof input.taskId !== 'string' || typeof input.expectedDefinitionDigest !== 'string')
+    return undefined;
+  for (const previous of [...items].reverse()) {
+    for (const tool of [
+      'automation.get',
+      'automation.list',
+      'automation.create',
+      'automation.update',
+      'automation.pause',
+      'automation.resume'
+    ]) {
+      const output = automationOutput(previous, item, tool);
+      const candidates = [output?.task, ...(Array.isArray(output?.tasks) ? output.tasks : [])];
+      for (const candidate of candidates) {
+        const task = record(candidate);
+        if (
+          task?.id === input.taskId &&
+          task.definitionDigest === input.expectedDefinitionDigest &&
+          typeof task.name === 'string' &&
+          task.name.trim()
+        )
+          return task.name;
+      }
+    }
+  }
+  return undefined;
+}
+
+function automationAgent(
+  item: SessionItemView,
+  items: readonly SessionItemView[],
+  agentId: unknown
+) {
+  if (typeof agentId !== 'string') return undefined;
+  for (const previous of [...items].reverse()) {
+    const output = automationOutput(previous, item, 'automation.catalog');
+    if (!Array.isArray(output?.agents)) continue;
+    const agent = output.agents.map(record).find((value) => value?.agentId === agentId);
+    if (typeof agent?.name === 'string' && agent.name.trim())
+      return interfaceCopy('执行智能体：{{v0}}', { v0: agent.name });
+  }
+  return interfaceCopy('执行智能体名称无法确认，智能体 ID：{{v0}}', { v0: agentId });
+}
+
+function exactValue(value: unknown): string {
+  return typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
+}
+
+/** Show every supplied schedule field, including future fields the client does not yet know. */
+function automationSchedule(value: unknown): string[] {
+  const schedule = record(value);
+  if (!schedule) return [interfaceCopy('计划：{{v0}}', { v0: exactValue(value) })];
+  const labels: Record<string, string> = {
+    kind: '频率',
+    weekdays: '星期',
+    time: '时间',
+    timezone: '时区',
+    dayOfMonth: '每月日期',
+    runAt: '执行时间',
+    source: '变更来源',
+    resource: '监测资源',
+    initialCursor: '起始位置'
+  };
+  const kinds: Record<string, string> = {
+    once: '一次性',
+    daily: '每天',
+    weekly: '每周',
+    monthly: '每月',
+    change: '变更触发'
+  };
+  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+  return Object.entries(schedule).map(([key, field]) => {
+    const display =
+      key === 'kind' && typeof field === 'string'
+        ? (kinds[field] ?? field)
+        : key === 'weekdays' && Array.isArray(field)
+          ? field
+              .map((day) =>
+                Number.isInteger(day) && weekdays[day as number]
+                  ? `周${weekdays[day as number]}`
+                  : exactValue(day)
+              )
+              .join('、')
+          : exactValue(field);
+    return `${labels[key] ? interfaceCopy(labels[key]) : key}：${display}`;
+  });
+}
+
+function automationChanges(
+  changes: unknown,
+  item: SessionItemView,
+  items: readonly SessionItemView[]
+): string[] {
+  const fields = record(changes);
+  if (!fields) return [interfaceCopy('修改内容无法读取：{{v0}}', { v0: exactValue(changes) })];
+  return Object.entries(fields).flatMap(([key, value]) => {
+    if (key === 'schedule') return automationSchedule(value);
+    if (key === 'agentId')
+      return [automationAgent(item, items, value) ?? `agentId：${exactValue(value)}`];
+    const labels: Record<string, string> = { name: '新名称', prompt: '任务内容' };
+    return [`${labels[key] ? interfaceCopy(labels[key]) : key}：${exactValue(value)}`];
   });
 }
 
@@ -244,33 +372,56 @@ export function describeApproval(
       more: 0
     };
   }
+  if (
+    ['automation.update', 'automation.pause', 'automation.resume', 'automation.delete'].includes(
+      String(payload.tool)
+    )
+  ) {
+    const input = record(view.input) ?? {};
+    const name = automationTaskName(item, items, input);
+    const action = {
+      'automation.update': '修改定时任务',
+      'automation.pause': '暂停定时任务',
+      'automation.resume': '恢复定时任务',
+      'automation.delete': '删除定时任务'
+    }[String(payload.tool)]!;
+    const reason = {
+      'automation.update': '批准后修改以下内容，其他设置保持不变。',
+      'automation.pause':
+        '暂停后不再安排新运行，并请求取消正在执行的运行；取消请求不代表已经停止。',
+      'automation.resume': '恢复后按已保存的内容和时间运行，执行时仍需校验智能体和权限。',
+      'automation.delete':
+        '删除后不再安排新运行，保留已有运行记录，并请求取消正在执行的运行；取消请求不代表已经停止。'
+    }[String(payload.tool)]!;
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
+      requestDigest: approval.requestDigest,
+      action: interfaceCopy(action),
+      ...(name ? { target: name } : {}),
+      category: 'tool',
+      ...(mode ? { mode } : {}),
+      reason: interfaceCopy(reason),
+      changes: [
+        ...(!name
+          ? [
+              interfaceCopy('任务名称无法确认'),
+              interfaceCopy('任务 ID：{{v0}}', {
+                v0: typeof input.taskId === 'string' ? input.taskId : interfaceCopy('无法读取')
+              })
+            ]
+          : []),
+        ...(payload.tool === 'automation.update'
+          ? automationChanges(input.changes, item, items)
+          : [])
+      ],
+      more: 0
+    };
+  }
   const task = payload.tool === 'automation.create' ? record(record(view.input)?.task) : null;
   if (task) {
-    const schedule = record(task.schedule);
-    const days = Array.isArray(schedule?.weekdays)
-      ? schedule.weekdays
-          .map(
-            (day) =>
-              [
-                interfaceCopy('日'),
-                interfaceCopy('一'),
-                interfaceCopy('二'),
-                interfaceCopy('三'),
-                interfaceCopy('四'),
-                interfaceCopy('五'),
-                interfaceCopy('六')
-              ][Number(day)] ?? '?'
-          )
-          .join('、')
-      : '';
-    const frequency =
-      schedule?.kind === 'weekly'
-        ? interfaceCopy('每周{{v0}}', { v0: days })
-        : schedule?.kind === 'daily'
-          ? interfaceCopy('每天')
-          : schedule?.kind === 'monthly'
-            ? interfaceCopy('每月 {{v0}} 日', { v0: textOf(schedule.dayOfMonth) })
-            : interfaceCopy('一次性');
+    const agent = automationAgent(item, items, task.agentId);
     const consent = record(task.researchConsent);
     const sources = Array.isArray(consent?.sources)
       ? consent.sources
@@ -292,12 +443,9 @@ export function describeApproval(
         '批准后将启用以下计划。结果保存在产品内，不开启外部发送；未来运行尚未发生。'
       ),
       changes: [
-        interfaceCopy('时间：{{v0}} {{v1}} · {{v2}}', {
-          v0: frequency,
-          v1: textOf(schedule?.time ?? schedule?.runAt),
-          v2: textOf(schedule?.timezone)
-        }),
+        ...automationSchedule(task.schedule),
         interfaceCopy('本期范围与要求：{{v0}}', { v0: textOf(task.prompt) }),
+        ...(agent ? [agent] : []),
         interfaceCopy('允许读取：{{v0}}', {
           v0: sources || interfaceCopy('按智能体配置，执行中按需请求批准')
         }),

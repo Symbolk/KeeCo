@@ -670,6 +670,17 @@ it.each(['skill-creator', 'business-system'] as const)(
         await new Promise((done) => setTimeout(done, 30));
       }
       expect(tested?.state, JSON.stringify({ tested, errors: errors.slice(-2) })).toBe('tested');
+      // The artifact receipt precedes the enclosing conversation's final turn.
+      // Wait before changing the protocol fixture phase or stopping its host.
+      await expect
+        .poll(
+          async () => {
+            const session = (await call('GET', `/api/v1/sessions/${turn.sessionId}`)).session;
+            return (await host!.runs!.store.getRun(session.mainRunId))?.status;
+          },
+          { timeout: 15000 }
+        )
+        .toBe('succeeded');
       const prepared = (
         await call('POST', `/api/v1/sessions/${turn.sessionId}/creations/${job.id}/prepare`, {
           expectedVersion: tested!.version
@@ -705,6 +716,15 @@ it.each(['skill-creator', 'business-system'] as const)(
         await new Promise((done) => setTimeout(done, 30));
       }
       expect(opt?.state).toBe('collecting');
+      await expect
+        .poll(
+          async () => {
+            const session = (await call('GET', `/api/v1/sessions/${optTurn.sessionId}`)).session;
+            return (await host!.runs!.store.getRun(session.mainRunId))?.status;
+          },
+          { timeout: 15000 }
+        )
+        .toBe('succeeded');
       const suite = await call(
         'POST',
         `/api/v1/sessions/${optTurn.sessionId}/optimizations/suites`,
@@ -798,7 +818,7 @@ it.each(['skill-creator', 'business-system'] as const)(
         ).suites.map((row: { id: string }) => row.id)
       ).toContain(suite.id);
       expect(requests).toBe(before);
-      expect((await call('GET', '/api/v1/session-commands')).commands).toHaveLength(4);
+      expect((await call('GET', '/api/v1/session-commands')).commands).toEqual(commands.commands);
     } finally {
       await host?.close();
       await new Promise<void>((done) => wire.close(() => done()));

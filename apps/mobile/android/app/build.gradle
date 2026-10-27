@@ -8,8 +8,8 @@ android {
         applicationId "ac.cn.tlaic.keeco"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 13
-        versionName "0.0.13-beta"
+        versionCode 15
+        versionName "0.0.15-beta"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -131,6 +131,7 @@ def syncTrustedBundle = tasks.register('syncTrustedBundle', Exec) {
     inputs.dir new File(repoRoot, 'packages/ids/src')
     inputs.dir new File(repoRoot, 'packages/agent-runtime/src')
     inputs.dir new File(repoRoot, 'packages/agent-protocol/src')
+    inputs.dir new File(repoRoot, 'packages/automation/src')
     inputs.dir new File(repoRoot, 'packages/model-gateway/src')
     inputs.dir new File(repoRoot, 'packages/model-adapters/src')
     inputs.dir new File(repoRoot, 'packages/execution-plane/src')

@@ -55,8 +55,11 @@ export function normalizeDefinition(input: unknown): TaskDefinition {
       422,
       'Choose an execution Agent before enabling.'
     );
+  const { budget, researchConsent, ...required } = value;
   return {
-    ...value,
+    ...required,
+    ...(budget === undefined ? {} : { budget }),
+    ...(researchConsent === undefined ? {} : { researchConsent }),
     modelId: value.modelId === 'auto' ? '' : value.modelId,
     schedule: normalizeSchedule(value.schedule)
   };

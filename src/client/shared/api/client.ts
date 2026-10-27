@@ -190,6 +190,9 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   // detail windows, list paging) — silently dropping it would quietly change
   // what the trusted host is asked for.
   const requestURL = apiURL(path, scopedQuery, tenantScope);
+  // Both transports consume the JSON wire value. In particular, optional
+  // undefined properties must not reach strict native schemas as extra keys.
+  const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
   // Mobile trusted-host transport: inside the verified native container a
   // bounded set of API paths is answered by real native operations and every
   // unbacked path answers a typed 503 instead of a localhost fetch that has
@@ -205,7 +208,11 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     // JSON request body (when the caller set one): a MAPPED native operation
     // may consume it with its own strict payload validation; unmapped paths
     // never see it cross the bridge.
-    options.rawBody ?? options.body
+    body !== undefined
+      ? serializedBody === undefined
+        ? undefined
+        : JSON.parse(serializedBody)
+      : rawBody
   );
   if (nativeResponse) {
     // Same 401 observation as the fetch path: an honest 401 from the trusted
@@ -235,7 +242,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   };
 
   if (body !== undefined) {
-    init.body = JSON.stringify(body);
+    if (serializedBody !== undefined) init.body = serializedBody;
   } else if (rawBody !== undefined) {
     init.body = rawBody;
   }

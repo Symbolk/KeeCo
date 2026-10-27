@@ -245,6 +245,29 @@ export class LocalConnectedModels {
     };
   }
 
+  private description(model: ConnectedModel) {
+    const identifier = model.identifier;
+    return {
+      identifier,
+      fingerprint: modelSemanticDigest({ identifier, ...this.semantics(model) }),
+      contextWindowTokens: model.resource.contextLength ?? 0,
+      modelOutputTokens: model.resource.maxOutputTokens ?? 0,
+      inferenceBudgetProtocol: model.resource.inferenceBudgetProtocol ?? null
+    };
+  }
+
+  /** Live authorized semantics for auxiliary inference; never a local catalog row. */
+  async describe(principal: ConnectedPrincipal, identifier: string) {
+    return this.description(await this.resolve(principal, identifier));
+  }
+
+  async describeAll(principal: ConnectedPrincipal) {
+    return (await this.list(principal)).map((model) => ({
+      name: model.resource.name,
+      ...this.description(model)
+    }));
+  }
+
   authority(local: ModelAuthority, store: ModelCatalogStore): ModelAuthority {
     return {
       defaultIdentifier: async (principal) => {

@@ -69,6 +69,9 @@ export async function openLocalAuthoring(options: {
   agents: Awaited<ReturnType<typeof openLocalAgents>>;
   actor(): Promise<{ tenantId: string; userId: string } | null>;
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
+  additionalTestModels?: Parameters<
+    typeof createPersonalCreatorServices
+  >[0]['additionalTestModels'];
 }) {
   const { app, db } = options;
   // Runtime code is a host cache, not a user's uploaded material or a second human account.
@@ -250,6 +253,7 @@ export async function openLocalAuthoring(options: {
     models: options.catalog,
     modelPolicy: new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
     modelCall: options.modelCall,
+    ...(options.additionalTestModels ? { additionalTestModels: options.additionalTestModels } : {}),
     skills: options.skills.service,
     code: {
       async load(pin: CreatorPin) {

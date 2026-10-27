@@ -424,7 +424,15 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
           !(record(last.item.payload)?.reasoning && !record(last.item.payload)?.text)))
         ? last
         : confirmedAnswer);
-    const allSteps = answer ? flow.filter((entry) => entry !== answer) : flow;
+    const isPlan = (entry: TimelineEntry) =>
+      entry.kind === 'item' && entry.item.kind === 'plan' && !record(entry.item.payload)?.goalId;
+    // Question answers and resumed runs can belong to the same task turn.
+    // Show its latest checklist, retaining older projections in the store.
+    // Goals share the item kind but are independent of the task checklist.
+    const latestPlan = flow.findLast(isPlan);
+    const allSteps = flow.filter(
+      (entry) => entry !== answer && (!isPlan(entry) || entry === latestPlan)
+    );
     const calls = allSteps.flatMap((e) =>
       e.kind === 'item' && e.item.kind === 'call' && callPresentationRole(e.item.payload) === 'call'
         ? [e.item]
@@ -471,9 +479,8 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         (!!state.session?.mainRunId &&
           runIds.includes(state.session.mainRunId) &&
           !!state.liveRun));
-    const isPlan = (entry: TimelineEntry) => entry.kind === 'item' && entry.item.kind === 'plan';
     // Continuation runs can share an input group. Only the active run owns the
-    // live plan; a previous run's checklist remains historical until adopted.
+    // live plan; without an update, the prior checklist remains historical.
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)
         ? state.session.mainRunId

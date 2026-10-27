@@ -56,6 +56,10 @@ Android 低层回归类在 `ac.cn.tlaic.keeco.trusted` 包内：`TrustedEngineIn
 
 保持工作区 Vite 5173 运行，使用 Node 24 执行 `node scripts/acceptance/companion-home-control.mjs`。使用独立 SQLite、附件、cookie 和浏览器上下文，验证打开首页无会话写入、真实待办事件及补拉更新、输入与焦点保留、分身解析失败后键盘重试进入唯一会话，以及 390px 布局。只验证真实 Session 接纳，不调用真实外部模型或声称首页已经由模型生成。退出清理临时数据；`.local/companion-home-control/report.json` 须同时 `passed=true`、`cleaned=true`。
 
+## 会话计划更新
+
+执行 `node scripts/acceptance/session-plan-ui.mjs`，使用独立 Vite、浏览器上下文和内存会话投影，拦截全部业务 API，不访问日常数据库、附件或 cookie。覆盖回答问题后的续行、计划替换、刷新恢复、结束后键盘展开处理过程及 1280/390/320px 布局。报告 `.local/session-plan-ui/report.json` 须同时 `passed=true`、`cleaned=true`、`errors=[]`；结束清理临时入口与服务。此入口验证共享会话展示，不代表真实模型或桌面安装包验收。
+
 ## 移动端会话详情
 
 保持当前工作区 Vite 5173 运行，用 Node 24 执行 `node scripts/acceptance/mobile-session-detail-ui.mjs`。此入口拦截全部业务 API，使用独立浏览器上下文，验证单顶部栏、320px／390px／横屏菜单与输入框、工作区往返及取消重命名保留草稿、深浅色与键盘菜单。退出关闭上下文，不连接数据库或模型。证据位于 `.local/mobile-session-detail-ui/`，报告须 `passed=true`、`cleaned=true`；有限 SSE 夹具保留真实连接恢复提示。不代表手机原生软键盘或后端验收，见 [适配记录](../../docs/reviews/2026-10-25-mobile-session-detail.md)。
@@ -67,6 +71,8 @@ Android 低层回归类在 `ac.cn.tlaic.keeco.trusted` 包内：`TrustedEngineIn
 可用 `PROJECT_OVERVIEW_EVIDENCE` 指定证据目录，`PROJECT_OVERVIEW_UI_ORIGIN` 指向当前工作区的独立前端预览。报告须 `passed=true`、`cleaned=true`、`pageErrors=[]`；本轮记录见 `docs/reviews/2026-10-25-project-home-cards.md`。不代表线上 Web、原生文件夹选择器或安装包验收。
 
 ## 移动端视口与设置导航
+
+手机单次授权：`node scripts/acceptance/mobile-approval-ui.mjs` 使用真实共享授权卡片与移动请求适配器、显式原生协议夹具，覆盖批准/拒绝、失败重试、草稿保留及 1280/390/320px 键盘路径。独立 Vite 与浏览器上下文不访问业务数据库、附件和日常 cookie，结束自动清理。报告 `.local/mobile-approval-debug/ui-report.json` 必须 `passed=true`、`cleaned=true`、`errors=[]`；此入口不代表物理手机或真实模型恢复验收，边界见 [手机授权调试记录](../../docs/reviews/2026-10-27-mobile-approval-debug.md)。
 
 当前工作区 Vite 5173 运行时，执行 `node scripts/acceptance/mobile-settings-ui.mjs`，并执行 `node scripts/acceptance/mobile-session-detail-ui.mjs`（Safari 内核检查加 `--webkit`）。设置脚本临时挂载共享组件，结束删除入口；两者均隔离浏览器、拦截业务 API，不访问日常数据库。覆盖 320px／390px／横屏布局、底部设置分类、设备错误状态、新建会话单头部、输入及操作可达性；报告须 `passed=true`、`cleaned=true`。WebKit 需已安装 Playwright 对应浏览器。真机和安装包边界见[修复记录](../../docs/reviews/2026-10-27-mobile-viewport-navigation.md)。
 
@@ -101,7 +107,6 @@ COMMUNITY_PREVIEW_INFO=/tmp/community-admin-experience-preview.json node scripts
 ```
 
 可用 `ADMIN_EXPERIENCE_EVIDENCE` 选择证据目录。runner 检查 fixture 信息和隔离 origin，关闭自有浏览器；两个 fixture 仍由启动者负责 SIGTERM 清理。结束必须核验临时 schema、临时 PostgreSQL/附件目录及本轮 API/UI 监听均已清除，并删除入口信息文件。不能只以浏览器 passed 宣称清理完成。避免在运行 Umi dev 时并行执行 `max setup`（会重建 dev 生成目录）；可用 `tsc -p admin/tsconfig.json --noEmit` 做类型检查。验收范围、最终证据及工作区阻塞见 `docs/reviews/2026-10-24-admin-experience-audit.md`。
-
 
 ## 核心产品体验
 
@@ -705,7 +710,6 @@ Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加�
 当前工作区后端和桌面宿主构建完成、5173 前端运行时，使用 Node 24 执行 `node scripts/acceptance/asset-localization.mjs`。独立 Electron 宿主、SQLite、附件、cookie、浏览器 profile 和钥匙串身份，验证语言菜单仅简体中文／English、资产列表切换、双语资料编辑、空白翻译逐级回退、已发布修订不变和完整重启恢复；另外覆盖原生智能体根级 i18n 创建、真实配置面板保留全部语种与会话字段、构建准入发布安装，以及共享会话的中英文欢迎语和推荐问题。检查 `.local/asset-localization-acceptance/report.json` 同时 `passed=true`、`cleaned=true`；不会写入日常 `.keeco` 或 `.keeco-dev`。不代表安装包、在线 Web 或 PostgreSQL 迁移验收。
 日程集中发现同样由 `node --import tsx scripts/acceptance/meeting-agenda.mjs` 覆盖：复用已授权供应商连接与显式系统日历夹具，统一界面批量接入两本新日历、重新发现已保存来源且无重复；截图 `calendar-discovery.png`。真实插件／API／SQLite 参与，系统和供应商协议仍为替身，不能据此宣称六平台首次免配置或真实授权已完成。后端追加 `tests/meeting-agenda-discovery.test.ts`、`tests/system-calendar.test.ts`；前端追加 `app/session/MeetingAgendaDiscovery.test.tsx`，授权后自动返回由 `MeetingFeishuCalendar.test.tsx`、`MeetingCaldavCalendar.test.tsx` 覆盖。
 
-
 工作区日历能力验证：macOS 执行 node scripts/acceptance/meeting-agenda-dev-calendar.mjs，先完成服务端构建并通过 scripts/dev.ts 准备原生辅助程序。检查真实开发 Electron、私有宿主通道及 EventKit 的未授权状态与发现接口的 authorize 状态；仅在 OS 状态为 not-determined 时运行，不触发许可或读取日历内容。独立数据、附件、cookie、浏览器 profile、钥匙串身份在结束时清理，报告在 .local/meeting-agenda-dev-calendar/report.json。检查 passed、cleaned 与 errors，不能将权限入口可用当作真实授权/同步验收。
 
 ## 双语链路补齐
@@ -725,7 +729,6 @@ Node 24 下构建当前后端与桌面宿主，保持本工作区 `scripts/dev.t
 报告在 `.local/application-acceptance/report.json`，须 `passed=true`、`cleaned=true`；结束清理临时宿主和专用钥匙串项。不具备的宿主功能只验收明确不可用边界，页面加载不代替业务操作。设置、文件、标准插件和真实 PTY 分别使用本文件对应专项入口；结果见[全应用修复验收](../../docs/reviews/2026-10-24-application-repair-acceptance.md)。
 
 - 移动端首页与推开导航：`node scripts/acceptance/mobile-navigation-ui.mjs` 使用当前 5173 Vite 和独立 Chromium 上下文，拦截全部业务 API，仅验证界面、草稿保持、主题持久化及窄屏/横屏布局；没有数据库或模型调用，不能计作后端或原生验收。真实后端入口 `node scripts/acceptance/mobile-navigation.mjs` 使用临时 SQLite、附件、cookie 和内存密钥，结束清理。证据分别在 `.local/mobile-navigation-ui/`、`.local/mobile-navigation/`，边界见 [验证记录](../../docs/reviews/2026-10-24-mobile-navigation.md)。
-
 
 ### 无云局域网配对与 TLS
 
@@ -803,7 +806,6 @@ Node 24 构建当前 `apps/api` 后，运行 `tests/peer-run-continuation-native
 
 Node 24 构建当前后端、保持工作区 Vite 5173 后，运行 `node scripts/acceptance/companion-settings.mjs`。使用独立 SQLite、附件、cookie 与本机无效模型端点，验收分身设置保存恢复、持续目标创建、后台失败暂停、关闭执行后停止目标，以及桌面/390px/键盘路径。报告 `.local/companion-phase2/report.json` 须同时 `passed=true`、`cleaned=true`。自动宿主执行、真实原生工具与完整重启验证见 `tests/companion-continuation.test.ts`，使用独立模型协议对端。结果边界见 [持续推进验收](../../docs/reviews/2026-10-25-companion-continuation.md)。 同一浏览器入口还验证后台失败只发一条应用内通知、标记已读和直接打开目标标签；通知存储、免打扰及问题来源见 `tests/companion-notifications.test.ts`、`tests/notifications.test.ts`，后者使用独立 PostgreSQL schema 并自动清理。通知验收记录见 [持续目标通知](../../docs/reviews/2026-10-25-companion-notifications.md)。
 
-
 ### 四类资源原 ID 权威移交
 
 `tests/peer-document-handoff.test.ts`、`tests/peer-artifact-handoff.test.ts`、`tests/peer-memory-handoff.test.ts`、`tests/peer-session-handoff.test.ts` 验证原领域的准备、激活、冻结与冲突。`tests/peer-handoff-native.test.ts` 在两个独立临时 SQLite 宿主上，经真实 TLS 和原生智能体工具调用完成四类移交，覆盖两端独立账号、原 ID、丢失封存回执、重启及准备冲突后的显式中止。测试使用独立附件目录和 cookie，退出清理；不是手机或物理局域网验收。
@@ -842,7 +844,6 @@ Node 24 构建 `node_modules/.bin/tsc -b apps/api apps/desktop` 并保持当前�
 
 考拉浮窗验收同时覆盖状态卡片默认隐藏、悬停跨到卡片、键盘访问和原生右键菜单。菜单对象由真实 Electron 创建，自动脚本替换 popup 为受控回调，检查固定条目并模拟选择/关闭，校验免打扰持久化、设置跳转及隐藏恢复；报告通过仅代表动作及 IPC 路径通过，不代表原生菜单渲染、系统关闭行为或逐项鼠标点击验收。网页中不得再出现右键菜单 DOM 或因菜单产生额外滚动区域。
 
-
 ## DataMind 真实会话（2026-10-26）
 
 先构建当前工作区 API，保持日常桌面宿主授权及 Vite 5173 运行，使用 Node 24：`node --import tsx scripts/acceptance/datamind-session-real.mjs .local/datamind-session-real`。可追加第三个位置参数指定现有授权模型标识；缺省取已连接资源的首选模型，不复制供应商凭据。
@@ -861,6 +862,7 @@ Node 24 构建 `node_modules/.bin/tsc -b apps/api apps/desktop` 并保持当前�
 DataMind 入口结束后保留服务最多 20 分钟供截图；完成后向该入口输出的 PID 发送 SIGTERM，核对 `cleaned=true`。第三方 OAuth 须另记真实平台同意及回调结果；`plugin-management.mjs` 的示例服务连接回归不能代替真实授权。完整证据和已知问题见 [四路径调试记录](../../docs/reviews/2026-10-27-real-model-four-paths.md)。
 
 腾讯会议真实授权：`node --import tsx scripts/acceptance/tencent-connection-real.mjs` 启动独立宿主，使用输出地址的日程来源入口发起官方授权。最终同意需获得用户对服务协议和权限范围的明确确认。回调成功后入口仅查询未来七天会议并保存计数，不输出令牌或会议正文。页面验证后断开连接，对输出 PID 发送 SIGTERM，确认 `.local/real-four-paths/connections/tencent-real/report.json` 的 `passed`、`cleaned`、`localDisconnected`。本地断开不会撤销腾讯平台侧授权。
+
 ### 真实 Agent 业务能力生成
 
 `node --import tsx scripts/acceptance/business-agentic.ts` 使用已有宿主授权模型、生产 KeeCo 页面及真实源码，在独立 SQLite、附件目录、cookie 和浏览器环境中运行。不会生成替代业务页面，不写入日常业务库。默认模型为 `sophnet/qwen3.7-max`；可用 `KEECO_BUSINESS_AGENTIC_MODEL` 指定已授权模型，`KEECO_BUSINESS_AGENTIC_OUTPUT` 指定独立证据目录，保留失败记录。
@@ -868,7 +870,6 @@ DataMind 入口结束后保留服务最多 20 分钟供截图；完成后向该�
 共享授权模型转发器不再设置额外的总调用次数上限，业务入口不设置固定 10 分钟退出；运行由任务终态或人工停止结束，既有明确配置的 Run 预算和授权继续生效。
 
 这是完整链路验收入口，**入口存在不代表验收已通过**。必须加载插件内置 Skill，保存动静态分析，编译并独立核验执行，再保存与已验证导出一致的真实 Skill 草稿。普通 Creator 草稿和确定性模型夹具不能代替此结果。原始调用、模型与业务失败分别保留；结束关闭自有进程并清理临时库，报告中的 `passed`、`cleaned` 是实际结果。当前结论见 [业务能力编译与会话联调](../../docs/reviews/2026-10-27-business-system-compiler-validation.md)。
-
 
 ## 系统扫一扫与连接（2026-10-27）
 

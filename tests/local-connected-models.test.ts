@@ -5,6 +5,7 @@ import { modelSemanticDigest, type ModelClient, type ModelAuthority } from '@kee
 import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 import type { AccountConnection } from '@keeco/identity';
+import { connectedAuthoringModels } from '../apps/api/src/local-authoring-models.js';
 
 function world(
   sourceKind: 'organization' | 'personal' = 'organization',
@@ -523,4 +524,88 @@ it('does not treat a local context count as a remote provider token bound', asyn
   });
   expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(0);
   expect(await reservations.pending()).toEqual([]);
+});
+
+it('charges Skill test inference to its retained Goal origin without bypassing the shared limit', async () => {
+  const w = world('organization', 'single-inference-v1');
+  const request = await requestOf(w);
+  const reservations = new MemoryBudgetReservations();
+  const goalId = newEntityId();
+  const adapter = connectedAuthoringModels(w.service, {
+    quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+    usageMeter: null,
+    traceSink: null,
+    goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 75 })
+  });
+  const local = vi.fn(async () => ({ modelFingerprint: 'local' }));
+  const call = adapter.wrap(local);
+  const input = {
+    ...w.principal,
+    modelOrigin: request.invocation,
+    modelIdentifier: request.invocation.modelIdentifier,
+    expectedModelFingerprint: request.invocation.modelSemanticDigest,
+    generate: { transcript: request.transcript, tools: [], stream: false }
+  };
+  expect((await call(input)).content).toBe('blue');
+  await call(input);
+  await expect(call(input)).rejects.toMatchObject({ code: 'goal_token_budget_exhausted' });
+  expect(w.calls.filter((row) => row.action === 'conversation')).toHaveLength(2);
+  expect(local).not.toHaveBeenCalled();
+  expect(await reservations.pending()).toEqual([]);
+});
+
+it('refuses missing or foreign Skill origins, changed fingerprints and mutated inference limits before dispatch', async () => {
+  const w = world('organization', 'single-inference-v1');
+  const request = await requestOf(w);
+  const call = connectedAuthoringModels(w.service, undefined).wrap(async () => ({
+    modelFingerprint: 'local'
+  }));
+  const input = {
+    ...w.principal,
+    modelIdentifier: request.invocation.modelIdentifier,
+    expectedModelFingerprint: request.invocation.modelSemanticDigest,
+    generate: { transcript: request.transcript, tools: [], stream: false }
+  };
+  await expect(call(input)).rejects.toThrow('creator_model_origin_required');
+  await expect(
+    call({
+      ...input,
+      modelOrigin: {
+        ...request.invocation,
+        principal: {
+          ...request.invocation.principal,
+          subjectId: 'someone-else'
+        }
+      }
+    })
+  ).rejects.toThrow('creator_model_origin_required');
+  await expect(
+    call({ ...input, modelOrigin: request.invocation, expectedModelFingerprint: 'changed' })
+  ).rejects.toThrow('creator_model_changed');
+  await expect(
+    call({
+      ...input,
+      modelOrigin: request.invocation,
+      generate: {
+        ...input.generate,
+        callBudget: {
+          maxInputTokens: 40,
+          maxOutputTokens: 20,
+          inputAccounting: 'capacity-reservation'
+        },
+        beforeDispatch: async (current) => {
+          delete current.callBudget;
+        }
+      }
+    })
+  ).rejects.toThrow('creator_model_budget_changed');
+  expect(w.calls.filter((row) => row.action === 'conversation')).toHaveLength(0);
+  const actor = { ...w.principal, sessionId: 'session' };
+  const adapter = connectedAuthoringModels(w.service, undefined);
+  w.calls.splice(0);
+  const listed = await adapter.models.list(actor);
+  expect(w.calls.filter((row) => row.action === 'catalog')).toHaveLength(1);
+  expect(listed[0]!.revisionDigest).toBe(
+    (await adapter.models.capture(actor, listed[0]!.id)).revisionDigest
+  );
 });

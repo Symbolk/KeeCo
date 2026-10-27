@@ -905,6 +905,64 @@ describe('SessionTimeline', () => {
     const steps = screen.getAllByRole('listitem').map((step) => step.textContent);
     expect(steps).toEqual(['已完成收集资料', '进行中撰写初稿', '待处理校对']);
   });
+  it('replaces an earlier run checklist with current progress and retains it after settlement', () => {
+    const items = [
+      item('plan:r1', 'plan', {
+        runId: 'r1',
+        answeringInputSeq: 1,
+        steps: [
+          { text: '读取目录', status: 'completed' },
+          { text: '澄清主题', status: 'in_progress' }
+        ]
+      }),
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        answeringInputSeq: 1,
+        lastEventType: 'run.settled',
+        status: 'succeeded'
+      }),
+      item('call:r2', 'call', {
+        runId: 'r2',
+        answeringInputSeq: 1,
+        tool: 'web.search',
+        status: 'running'
+      })
+    ];
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={stateWith(items)} />);
+    expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
+    expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('1/2');
+    items.push(
+      item('plan:r2', 'plan', {
+        runId: 'r2',
+        answeringInputSeq: 1,
+        steps: [
+          { text: '读取目录', status: 'completed' },
+          { text: '澄清主题', status: 'completed' },
+          { text: '执行测试', status: 'in_progress' }
+        ]
+      })
+    );
+    const updated = stateWith(items);
+    view.rerender(<SessionTimeline {...props} state={updated} />);
+    expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
+    expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('2/3');
+    expect(screen.getByRole('region', { name: '计划' }).getAttribute('data-live')).toBe('true');
+    expect(updated.items['plan:r1']).toBeDefined();
+    items.push(
+      item('run:r2', 'notice', {
+        runId: 'r2',
+        answeringInputSeq: 1,
+        lastEventType: 'run.settled',
+        status: 'failed'
+      })
+    );
+    view.rerender(<SessionTimeline {...props} state={stateWith(items)} />);
+    const toggle = screen.getByRole('button', { name: '执行遇到问题' });
+    if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
+    expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
+    expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('2/3');
+  });
   it('gives a sent message an author while the reply has not produced any step', () => {
     render(
       <SessionTimeline
@@ -1904,33 +1962,40 @@ it('folds only the designated background run and its plan while keeping replies 
     { liveRun: { id: 'bg-run' } }
   );
   const props = { state, draft: false, onSurfaceApplied: vi.fn() };
-  const view = render(
-    <SessionTimeline {...props} backgroundTask={{ runId: 'bg-run' }} />
-  );
+  const view = render(<SessionTimeline {...props} backgroundTask={{ runId: 'bg-run' }} />);
   expect(screen.queryByRole('region', { name: '计划' })).toBeNull();
   const process = screen.getByRole('region', { name: '处理过程' });
   expect(within(process).getByRole('button').getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(within(process).getByRole('button'));
   expect(within(process).getByRole('region', { name: '计划' })).toBeTruthy();
   // A different task is never subdued merely because the session has a meeting.
-  view.rerender(
-    <SessionTimeline {...props} backgroundTask={{ runId: 'other-run' }} />
-  );
+  view.rerender(<SessionTimeline {...props} backgroundTask={{ runId: 'other-run' }} />);
   expect(process.contains(screen.getByRole('region', { name: '计划' }))).toBe(false);
 });
 
 it('orders a service operation after the recording event without requiring a user message', () => {
   const state = stateWith([
     item('input:operation', 'notice', {
-      origin: 'meeting-organizer', text: '会议整理已开启',
+      origin: 'meeting-organizer',
+      text: '会议整理已开启',
       timelineAt: '2026-10-26T02:00:00Z'
     })
   ]);
-  render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()}
-    supplementalEntries={[{ key: 'recording', at: '2026-10-26T01:00:00Z', node: <span>录音开始事件</span> }]} />);
+  render(
+    <SessionTimeline
+      state={state}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      supplementalEntries={[
+        { key: 'recording', at: '2026-10-26T01:00:00Z', node: <span>录音开始事件</span> }
+      ]}
+    />
+  );
   const recording = screen.getByText('录音开始事件');
   const operation = screen.getByText('会议整理已开启');
-  expect(recording.compareDocumentPosition(operation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    recording.compareDocumentPosition(operation) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   expect(document.querySelector('.sess-message-bubble')).toBeNull();
 });
 
@@ -1947,9 +2012,7 @@ it('never suppresses a real user message or its pin because a meeting task is ru
     draft: false,
     onSurfaceApplied: vi.fn()
   };
-  const view = render(
-    <SessionTimeline {...props} backgroundTask={{ runId: 'r' }} />
-  );
+  const view = render(<SessionTimeline {...props} backgroundTask={{ runId: 'r' }} />);
   const root = screen.getByLabelText('会话时间线');
   vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
     top: 0,

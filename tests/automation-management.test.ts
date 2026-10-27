@@ -11,6 +11,7 @@ import {
   createAutomationPlugin,
   createAutomationCreatorPlugin,
   createSessionAutomationTools,
+  automationCreatorNativeTools,
   automationUpdateSchema,
   AutomationError,
   type AutomationPluginOptions,
@@ -18,6 +19,7 @@ import {
 } from '@keeco/automation';
 import { registerAutomationRoutes } from '@keeco/automation/server';
 import { createSessionApprovalPolicy } from '@keeco/execution-plane';
+import { isJsonValue } from '../packages/harness/src/runtime/values.js';
 
 async function fixture(authorize?: AutomationPluginOptions['authorize']) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-automation-management-'));
@@ -91,6 +93,52 @@ async function fixture(authorize?: AutomationPluginOptions['authorize']) {
 }
 
 describe('unified automation management', () => {
+  it('returns lossless JSON through native tools on the first committed write and replay', async () => {
+    const f = await fixture();
+    try {
+      const native = automationCreatorNativeTools(() => f.ctx.automationCreator);
+      const run = {
+        id: newEntityId(),
+        input: {
+          principal: { tenantId: f.actor.tenantId, subject: { kind: 'user', id: f.actor.userId } },
+          sessionContext: { sessionId: newEntityId() }
+        }
+      } as never;
+      const call = async (operation: string, input: Record<string, unknown>, callId: string) => {
+        const tool = native.find((entry) => entry.id === `automation.${operation}`)!;
+        const result = await tool.run(input, run, undefined, { callId });
+        expect(isJsonValue(result), operation).toBe(true);
+        return result;
+      };
+      const { enabled: _enabled, permission: _permission, ...input } = f.definition;
+      const first = await call('create', { task: input }, 'create');
+      const replay = await call('create', { task: input }, 'create');
+      expect(replay).toEqual(first);
+      expect(await f.store.list(f.actor)).toHaveLength(1);
+      let task = first.task as AutomationTask;
+      await call('guide', {}, 'guide');
+      await call('catalog', {}, 'catalog');
+      await call('list', {}, 'list');
+      await call('get', { taskId: task.id }, 'get');
+      const updated = await call(
+        'update',
+        {
+          taskId: task.id,
+          expectedDefinitionDigest: task.definitionDigest,
+          changes: { name: '已更新' }
+        },
+        'update'
+      );
+      task = updated.task as AutomationTask;
+      const target = { taskId: task.id, expectedDefinitionDigest: task.definitionDigest };
+      await call('pause', target, 'pause');
+      await call('resume', target, 'resume');
+      await call('runs', { taskId: task.id }, 'runs');
+      await call('delete', target, 'delete');
+    } finally {
+      await f.close();
+    }
+  });
   it('shares manual and conversation operations, keeps receipts and rejects stale confirmed changes', async () => {
     const f = await fixture();
     try {

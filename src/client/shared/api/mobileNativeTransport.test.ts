@@ -6,6 +6,8 @@ import {
 } from './mobileNativeTransport';
 import { getSessionItems, streamSessionEvents } from '../../app/session/sessionApi';
 import type { SessionEventView, SessionPreviewFrameView } from '../../app/session/types';
+import { decideRunApproval } from '../../app/genui/api';
+import { apiCommand } from './client';
 
 /**
  * Phase 5a account-vertical verification (client half). The transport is the
@@ -107,6 +109,49 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   resetMobileNativeTransportForTest();
+});
+
+describe('shared approval commands over the native transport', () => {
+  const runId = '019a0000-0000-7000-8000-000000000001';
+  const requestDigest = 'a'.repeat(64);
+
+  it.each(['approved', 'rejected'] as const)(
+    'delivers %s with the same JSON payload as HTTP, including an unset offer',
+    async (decision) => {
+      const { calls } = installCarrier((call, key) =>
+        call.operation === 'host.describe'
+          ? describeResult(key)
+          : resultEnvelope(key, { outcome: 'decided' })
+      );
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      await expect(
+        decideRunApproval(runId, 'provider-call', {
+          requestDigest,
+          decision,
+          offerDigest: undefined
+        })
+      ).resolves.toEqual({ outcome: 'decided' });
+      expect(calls.filter((call) => call.operation === 'run.approval.decide')).toEqual([
+        {
+          operation: 'run.approval.decide',
+          payload: { runId, callId: 'provider-call', requestDigest, decision }
+        }
+      ]);
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    { decision: 'approved' },
+    { requestDigest, decision: 'approved', offerDigest: 'not-a-single-call-field' }
+  ])('still refuses an invalid single-call decision: %j', async (body) => {
+    const { calls } = installCarrier((_call, key) => describeResult(key));
+    await expect(
+      apiCommand(`/api/v1/genui/runs/${runId}/permissions/provider-call`, body)
+    ).rejects.toMatchObject({ status: 400 });
+    expect(calls.some((call) => call.operation === 'run.approval.decide')).toBe(false);
+  });
 });
 
 async function errorBody(response: Response | null): Promise<{ error: { code: string } }> {

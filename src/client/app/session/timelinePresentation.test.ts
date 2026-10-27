@@ -101,8 +101,11 @@ describe('turn grouping', () => {
       const decision = item('decision:r1', 'notice', {
         runId: 'r1',
         decision: {
-          id: 'd1', point: 'agent.turn.complete', providerKind: 'human',
-          choice: status === 'pending' ? null : 'complete', status
+          id: 'd1',
+          point: 'agent.turn.complete',
+          providerKind: 'human',
+          choice: status === 'pending' ? null : 'complete',
+          status
         }
       });
       const turn = onlyTurn(presentationEntries(state([message('answer'), decision])));
@@ -132,7 +135,8 @@ describe('turn grouping', () => {
     });
     const externalTurn = onlyTurn(presentationEntries(state([external])));
     expect(turnAgentProfile(externalTurn, [external])).toEqual({
-      name: 'Codex', avatarUrl: externalAgentIcons.codex
+      name: 'Codex',
+      avatarUrl: externalAgentIcons.codex
     });
   });
   it.each([false, true])(
@@ -193,7 +197,53 @@ describe('turn grouping', () => {
     });
     const adopted = onlyTurn(presentationEntries(state([oldPlan, previous, current, newPlan])));
     expect(adopted.plan && idOf(adopted.plan)).toBe('new-plan');
-    expect(ids(adopted.process?.entries)).toContain('old-plan');
+    expect(ids(adopted.process?.entries)).not.toContain('old-plan');
+    expect(input.items['old-plan']).toBe(oldPlan);
+  });
+
+  it.each(['succeeded', 'failed', 'canceled'])(
+    'keeps only the latest checklist after %s',
+    (status) => {
+      const input = state([
+        item('old-plan', 'plan', { runId: 'r1', answeringInputSeq: 1, steps: [] }),
+        { ...end('r1'), payload: { ...(end('r1').payload as object), answeringInputSeq: 1 } },
+        item('new-plan', 'plan', { runId: 'r2', answeringInputSeq: 1, steps: [] }),
+        item('goal', 'plan', {
+          runId: 'r2',
+          answeringInputSeq: 1,
+          goalId: 'g1',
+          objective: '目标'
+        }),
+        {
+          ...end('r2', status),
+          payload: { ...(end('r2', status).payload as object), answeringInputSeq: 1 }
+        }
+      ]);
+      const turn = onlyTurn(presentationEntries(input));
+      expect(turn.running).toBe(false);
+      expect(turn.plan).toBeUndefined();
+      expect(ids(turn.inline)).toEqual(['new-plan', 'goal']);
+      expect(input.itemOrder).toContain('old-plan');
+    }
+  );
+
+  it('retains the plans of separate requests even when their text matches', () => {
+    const entries = turns(
+      presentationEntries(
+        state([
+          item('first-plan', 'plan', {
+            runId: 'r1',
+            steps: [{ text: '检查', status: 'completed' }]
+          }),
+          end('r1'),
+          item('input2', 'user_message', { text: '再检查一次', inputSeq: 2 }),
+          item('second-plan', 'plan', { runId: 'r2', steps: [{ text: '检查', status: 'pending' }] })
+        ])
+      )
+    );
+    expect(entries).toHaveLength(2);
+    expect(ids(entries[0]!.inline)).toEqual(['first-plan']);
+    expect(ids(entries[1]!.inline)).toEqual(['second-plan']);
   });
 
   it('keeps an unfinished old plan on its own turn when the new request has no plan', () => {
@@ -696,11 +746,12 @@ describe('turn grouping', () => {
   });
   it('reports a pending human decision instead of thinking after tool execution has finished', () => {
     const decision = item('decision:r1', 'notice', {
-      runId: 'r1', lastEventType: 'decision.requested',
+      runId: 'r1',
+      lastEventType: 'decision.requested',
       decision: { id: 'd1', providerKind: 'human', status: 'pending' }
     });
     const turn = onlyTurn(presentationEntries(state([call('read'), decision])));
-    expect(turn.live).toMatchObject({kind: 'decision', item: {itemId: 'decision:r1'}});
+    expect(turn.live).toMatchObject({ kind: 'decision', item: { itemId: 'decision:r1' } });
   });
   it('keeps a call still being written as a step, never as the answer', () => {
     const input = state([
@@ -978,6 +1029,30 @@ describe('durable question continuation turns', () => {
     expect(onlyTurn(presentationEntries(reloaded)).runIds).toHaveLength(2);
   });
 
+  it('replaces the checklist across an answered question before and after reload', () => {
+    const value = continuationState();
+    value.items['old-plan'] = item('old-plan', 'plan', {
+      runId: 'original',
+      answeringInputSeq: 1,
+      steps: []
+    });
+    value.itemOrder.splice(1, 0, 'old-plan');
+    value.items['new-plan'] = item('new-plan', 'plan', {
+      runId: 'continued',
+      answeringInputSeq: 2,
+      steps: []
+    });
+    value.itemOrder.push('new-plan');
+    for (const reloaded of [false, true]) {
+      const snapshot = reloaded ? (JSON.parse(JSON.stringify(value)) as SessionViewState) : value;
+      const turn = onlyTurn(presentationEntries(snapshot));
+      expect(turn.plan && idOf(turn.plan)).toBe('new-plan');
+      expect(ids(turn.process?.entries)).not.toContain('old-plan');
+      expect(ids(turn.surfaces)).toEqual(['question:q']);
+      expect(snapshot.items['old-plan']).toBeDefined();
+    }
+  });
+
   it('does not merge conversational responses, new requests, or cyclic lineage', () => {
     expect(turns(presentationEntries(continuationState('respond')))).toHaveLength(2);
     const value = continuationState();
@@ -993,67 +1068,95 @@ describe('durable question continuation turns', () => {
   });
 });
 
-it.each(Object.entries(externalAgentNames))('%s groups peer commentary, checklist and tools with one final answer', (provider, name) => {
-  const externalActivity = {
-    provider,
-    threadId: 't',
-    turnId: 'u',
-    evidence: 'external-agent-reported'
-  };
-  const entries = presentationEntries(
-    state([
-      item('commentary', 'agent_message', {
-        runId: 'r1',
-        externalActivity,
-        phase: 'commentary',
-        text: 'Working',
-        status: 'succeeded'
-      }),
-      item('plan', 'plan', {
-        runId: 'r1',
-        externalActivity,
-        steps: [{ text: 'Test', status: 'completed' }]
-      }),
-      item('answer', 'agent_message', {
-        runId: 'r1',
-        externalActivity,
-        phase: 'final_answer',
-        text: 'Done',
-        status: 'succeeded'
-      }),
-      item('command', 'call', {
-        runId: 'r1',
-        externalActivity,
-        tool: `external.${provider}.commandExecution`,
-        status: 'succeeded'
-      }),
-      item('dispatch', 'call', { runId: 'r1', tool: `external.${provider}.run`, status: 'succeeded' }),
-      item('run:r1', 'agent_message', {
-        runId: 'r1',
-        lastEventType: 'run.settled',
-        text: 'Done',
-        status: 'succeeded'
-      })
-    ])
-  );
-  const turn = onlyTurn(entries);
-  expect(turnAgentProfile(turn, [])?.name).toBe(name);
-  expect(turn.answer && idOf(turn.answer)).toBe('answer');
-  expect(ids(turn.process?.entries)).toEqual(['commentary', 'plan', 'command']);
-});
+it.each(Object.entries(externalAgentNames))(
+  '%s groups peer commentary, checklist and tools with one final answer',
+  (provider, name) => {
+    const externalActivity = {
+      provider,
+      threadId: 't',
+      turnId: 'u',
+      evidence: 'external-agent-reported'
+    };
+    const entries = presentationEntries(
+      state([
+        item('commentary', 'agent_message', {
+          runId: 'r1',
+          externalActivity,
+          phase: 'commentary',
+          text: 'Working',
+          status: 'succeeded'
+        }),
+        item('plan', 'plan', {
+          runId: 'r1',
+          externalActivity,
+          steps: [{ text: 'Test', status: 'completed' }]
+        }),
+        item('answer', 'agent_message', {
+          runId: 'r1',
+          externalActivity,
+          phase: 'final_answer',
+          text: 'Done',
+          status: 'succeeded'
+        }),
+        item('command', 'call', {
+          runId: 'r1',
+          externalActivity,
+          tool: `external.${provider}.commandExecution`,
+          status: 'succeeded'
+        }),
+        item('dispatch', 'call', {
+          runId: 'r1',
+          tool: `external.${provider}.run`,
+          status: 'succeeded'
+        }),
+        item('run:r1', 'agent_message', {
+          runId: 'r1',
+          lastEventType: 'run.settled',
+          text: 'Done',
+          status: 'succeeded'
+        })
+      ])
+    );
+    const turn = onlyTurn(entries);
+    expect(turnAgentProfile(turn, [])?.name).toBe(name);
+    expect(turn.answer && idOf(turn.answer)).toBe('answer');
+    expect(ids(turn.process?.entries)).toEqual(['commentary', 'plan', 'command']);
+  }
+);
 
-it.each(['succeeded', 'failed'])('keeps the native finalization reply visible after later controls (%s)', (status) => {
-  const entries = presentationEntries(state([
-    item('commentary', 'agent_message', { runId: 'r1', callId: 'model', text: 'Checking' }),
-    item('finish', 'call', { runId: 'r1', callId: 'tool:finish', tool: 'agent.finish', status: 'succeeded' }),
-    item('final', 'agent_message', { runId: 'r1', callId: 'tool:finish', phase: 'final_answer', text: 'Verified result', status: 'succeeded' }),
-    item('plan', 'plan', { runId: 'r1', steps: [{ text: 'Verify', status: 'completed' }] }),
-    item('run:r1', 'agent_message', { runId: 'r1', lastEventType: 'run.settled', text: status === 'succeeded' ? 'Verified result' : '', status })
-  ]));
-  const turn = onlyTurn(entries);
-  expect(turn.answer && idOf(turn.answer)).toBe('final');
-  expect(ids(turn.process?.entries)).not.toContain('final');
-});
+it.each(['succeeded', 'failed'])(
+  'keeps the native finalization reply visible after later controls (%s)',
+  (status) => {
+    const entries = presentationEntries(
+      state([
+        item('commentary', 'agent_message', { runId: 'r1', callId: 'model', text: 'Checking' }),
+        item('finish', 'call', {
+          runId: 'r1',
+          callId: 'tool:finish',
+          tool: 'agent.finish',
+          status: 'succeeded'
+        }),
+        item('final', 'agent_message', {
+          runId: 'r1',
+          callId: 'tool:finish',
+          phase: 'final_answer',
+          text: 'Verified result',
+          status: 'succeeded'
+        }),
+        item('plan', 'plan', { runId: 'r1', steps: [{ text: 'Verify', status: 'completed' }] }),
+        item('run:r1', 'agent_message', {
+          runId: 'r1',
+          lastEventType: 'run.settled',
+          text: status === 'succeeded' ? 'Verified result' : '',
+          status
+        })
+      ])
+    );
+    const turn = onlyTurn(entries);
+    expect(turn.answer && idOf(turn.answer)).toBe('final');
+    expect(ids(turn.process?.entries)).not.toContain('final');
+  }
+);
 
 it('retains imported peer turns and their plans on the shared timeline without a fake run', () => {
   const externalActivity = {

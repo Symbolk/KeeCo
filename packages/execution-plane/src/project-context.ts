@@ -49,6 +49,10 @@ function projectContextIdentity(snapshot: ProjectContextSnapshot) {
   return {
     projectId: snapshot.projectId,
     lifecycle: snapshot.lifecycle,
+    files: snapshot.files && {
+      storage: snapshot.files.storage,
+      folderRevision: snapshot.files.folderRevision
+    },
     materials: snapshot.materials.map(({ id, kind, pinnedVersion }) => ({
       id,
       kind,

@@ -10,6 +10,7 @@ import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifact
 import type { DocumentStore, DocumentAttachments } from '@keeco/document';
 import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
 import { localDataAttachments } from './local-data-attachments.js';
+import { localDataProjectFiles, type DataProjectFilesPort } from './local-data-project-files.js';
 import {
   executorSealFacts,
   type ExecutionTarget,
@@ -91,6 +92,7 @@ export async function mountLocalDataChat(options: {
   artifacts: ArtifactService;
   documents: DocumentStore;
   attachments: DocumentAttachments;
+  projectFiles?: DataProjectFilesPort;
   extractAttachmentText(
     actor: import('@keeco/document').DocumentActor,
     id: string
@@ -280,13 +282,37 @@ export async function mountLocalDataChat(options: {
       actor: resolveActor,
       extract: options.extractAttachmentText
     });
+    const sourceRun = await runFor(pin.actor, pin.runId);
+    const projectSessionId = sourceRun.input.sessionContext?.sessionId;
+    const projectFiles =
+      options.projectFiles && projectSessionId
+        ? localDataProjectFiles({
+            port: options.projectFiles,
+            actor,
+            sessionId: projectSessionId,
+            signal,
+            authorize: async (path) => {
+              await validate();
+              const run = await runFor(pin.actor, pin.runId);
+              await options.permissions.assertCall(run, 'project.files.read', { path });
+            }
+          })
+        : undefined;
     const data = await UnifiedDataStore.open(
       db,
       {
+        visible: async (_ctx, source) =>
+          source.resource.kind === 'keeco' && source.resource.owner === 'project-file'
+            ? ((await projectFiles?.visible(source)) ?? false)
+            : true,
         read: (ctx, source) =>
-          source.resource.kind === 'keeco' && source.resource.owner === 'artifact'
-            ? attachments.resources.read(ctx, source)
-            : documents.read(ctx, source)
+          source.resource.kind === 'keeco' && source.resource.owner === 'project-file'
+            ? projectFiles
+              ? projectFiles.resources.read(ctx, source)
+              : Promise.reject(new Error('data_project_files_unavailable'))
+            : source.resource.kind === 'keeco' && source.resource.owner === 'artifact'
+              ? attachments.resources.read(ctx, source)
+              : documents.read(ctx, source)
       },
       input.tool === 'data.status'
         ? {
@@ -305,17 +331,19 @@ export async function mountLocalDataChat(options: {
         await data.resources.read(inv, row.source);
         const resource = row.source.resource;
         const name =
-          resource.kind === 'keeco' && resource.owner === 'artifact'
-            ? (await options.attachments.read(await resolveActor(), resource.entityId)).name
-            : resource.kind === 'keeco' && resource.owner === 'document'
-              ? (
-                  await options.documents.readDocument(
-                    await resolveActor(),
-                    resource.entityId,
-                    Number(row.source.revision)
-                  )
-                ).sourceName
-              : undefined;
+          resource.kind === 'keeco' && resource.owner === 'project-file'
+            ? (await projectFiles!.fromSource(row.source)).name
+            : resource.kind === 'keeco' && resource.owner === 'artifact'
+              ? (await options.attachments.read(await resolveActor(), resource.entityId)).name
+              : resource.kind === 'keeco' && resource.owner === 'document'
+                ? (
+                    await options.documents.readDocument(
+                      await resolveActor(),
+                      resource.entityId,
+                      Number(row.source.revision)
+                    )
+                  ).sourceName
+                : undefined;
         sources.push({ name, surface: row.kind, generationId: row.id, source: row.source });
       }
       return {
@@ -326,6 +354,37 @@ export async function mountLocalDataChat(options: {
     }
     if (input.tool === 'data.ingest') {
       const value = dataChatSchemas['data.ingest'].parse(args);
+      if ([value.projectPath, value.filename, value.documentId].filter(Boolean).length > 1)
+        throw new Error('data_source_ambiguous');
+      if (value.projectPath) {
+        if (!projectFiles) throw new Error('data_project_files_unavailable');
+        const file = await projectFiles.read(value.projectPath);
+        const header = /\.csv$/i.test(file.name) ? parseTable(file.text).columns : [];
+        const surface =
+          value.surface ??
+          (/\.csv$/i.test(file.name)
+            ? ['subject', 'relation', 'object'].every((c) => header.includes(c))
+              ? 'graph'
+              : 'table'
+            : 'document');
+        const current = (await data.list(inv)).find((row) =>
+          isDeepStrictEqual(row.source.resource, file.source.resource)
+        );
+        const replayed =
+          !!current && current.kind === surface && isDeepStrictEqual(current.source, file.source);
+        const stored = replayed
+          ? { generationId: current.id, source: current.source }
+          : await data.store(
+              inv,
+              file.source,
+              surface,
+              value.expectedGeneration === undefined
+                ? (current?.id ?? null)
+                : value.expectedGeneration,
+              file.name
+            );
+        return { status: 'ready', files: [{ name: file.name, surface, ...stored, replayed }] };
+      }
       if (!value.documentId) {
         const run = await runFor(pin.actor, pin.runId);
         // Only host-prepared attachment source metadata conveys authority. Never parse IDs
@@ -344,7 +403,12 @@ export async function mountLocalDataChat(options: {
         const refs = value.filename
           ? new Map([...groups.values()].flatMap((g) => [...g]))
           : [...groups.values()].at(-1);
-        if (!refs?.size) return { status: 'needs_input', message: '请在聊天中上传要处理的文件。' };
+        if (!refs?.size)
+          return {
+            status: 'needs_input',
+            message:
+              '当前聊天没有上传附件。若文件属于当前项目，请先调用 project.files.list 查找，再用 projectPath 接入本地文件夹中的文件；这不表示项目没有文件。'
+          };
         const selected = [];
         for (const [id, digest] of refs) {
           const file = await options.attachments.read(await resolveActor(), id);

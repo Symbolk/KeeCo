@@ -111,6 +111,12 @@ export class UnifiedDataStore {
       )
     ).rows;
     if (rows.length > 100) throw new Error('data_query_catalog_limit');
-    return rows.map((r) => JSON.parse(String(r.representation)) as Representation);
+    const visible: Representation[] = [];
+    for (const row of rows) {
+      const item = JSON.parse(String(row.representation)) as Representation;
+      if (!this.resources.visible || (await this.resources.visible(inv, item.source)))
+        visible.push(item);
+    }
+    return visible;
   }
 }

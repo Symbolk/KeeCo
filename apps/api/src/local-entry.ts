@@ -82,6 +82,8 @@ import {
   createDebugRunQuota
 } from '@keeco/execution-plane';
 import { openLocalAuthoring } from './local-authoring.js';
+import { projectContextContributor } from '@keeco/execution-plane';
+import { localProjectContextSource } from './local-project-context.js';
 import { openLocalStandardPlugins } from './local-standard-plugins.js';
 import { localModelGovernance, localDataGateway } from './local-data-models.js';
 import {
@@ -2673,6 +2675,19 @@ export async function startPersonalLocal(
       root: layout.root
     });
     sandboxReadiness = localBuiltins.sandboxReadiness;
+    runtime.context.effect(
+      () =>
+        runtime.agentContext.addContributor(
+          projectContextContributor(
+            localProjectContextSource({
+              projects,
+              files: { target: localBuiltins.projectFileTarget },
+              materials: localBuiltins.materials
+            })
+          )
+        ),
+      'local-project-context'
+    );
     registerBusinessWorkflowRoutes(app, localBuiltins.businessWorkflows, async (actor, id) => {
       const session = await sessions.store.getSession(actor, id);
       const members = await sessions.store.listMemberships(actor, id);
@@ -2938,6 +2953,15 @@ export async function startPersonalLocal(
       documents: localBuiltins.documents,
       attachments: sessionAttachments,
       extractAttachmentText: localDocuments.extractAttachmentText,
+      ...(localBuiltins.localCoding
+        ? {
+            projectFiles: {
+              files: localBuiltins.localCoding.files,
+              target: localBuiltins.projectFileTarget,
+              extract: localDocuments.extractFileText
+            }
+          }
+        : {}),
       runs: runs.store,
       permissions: localPermissions,
       standardOwners: {

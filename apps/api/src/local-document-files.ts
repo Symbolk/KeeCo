@@ -83,6 +83,7 @@ export async function mountLocalDocumentFiles(input: {
     catalog,
     invoke,
     extractAttachmentText: context.office.extractAttachmentText.bind(context.office),
+    extractFileText: context.office.extractFileText.bind(context.office),
     understandAttachment: context.office.understandAttachment.bind(context.office),
     close: () => officeFiber.dispose()
   };

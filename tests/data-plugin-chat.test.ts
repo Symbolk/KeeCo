@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { pptxEngine } from '@keeco/plugins/builtin/office';
 
 let runtime: PersonalLocalRuntime, root: string, server: Server;
 let headers: Record<string, string>, tenantId: string, userId: string;
@@ -22,6 +23,7 @@ let statusOnly = false;
 let failDataModel = false;
 let ingestOnlyArgs: Record<string, unknown> | null = null;
 let uploadedSessionId: string;
+let projectFolder: string;
 const get = (url: string) => runtime.app.inject({ url, headers });
 const post = (url: string, payload: object) =>
   runtime.app.inject({ method: 'POST', url, headers, payload });
@@ -29,6 +31,7 @@ const catalog = async () => (await get('/api/v1/session-plugins')).json().items;
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-data-chat-'));
+  projectFolder = await realpath(await mkdtemp(join(tmpdir(), 'keeco-data-project-')));
   server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c) => chunks.push(c));
@@ -63,57 +66,81 @@ beforeAll(async () => {
       }
       if (!body.stream) {
         const input = JSON.parse(body.messages[1].content);
-        const rows = input.catalog as { id: string; kind: string; columns: string[] }[];
+        const rows = input.catalog as {
+          id: string;
+          kind: string;
+          columns: string[];
+          name?: string;
+        }[];
         const plan = input.plan
           ? { supported: true, issues: [] }
-          : {
-              findings: [],
-              rationale: 'Filter accepted projects, join invoices, then aggregate by currency.',
-              limitations: [],
-              ruleCitations: [
-                {
-                  source: rows.find((r) => r.kind === 'document')!.id,
-                  quote: 'Condition: status=accepted'
-                }
-              ],
-              steps: [
-                {
-                  operation: 'filter',
-                  id: 'accepted',
-                  input: rows.find((r) => r.kind === 'graph')!.id,
-                  conditions: [
-                    { column: 'relation', operator: 'eq', value: 'status' },
-                    { column: 'object', operator: 'eq', value: 'accepted' }
-                  ]
-                },
-                {
-                  operation: 'join',
-                  id: 'invoices',
-                  left: 'accepted',
-                  right: rows.find((r) => r.columns?.includes('project'))!.id,
-                  leftKey: 'subject',
-                  rightKey: 'project',
-                  rightPrefix: 'invoice.'
-                },
-                {
-                  operation: 'join',
-                  id: 'amounts',
-                  left: 'invoices',
-                  right: rows.find((r) => r.columns?.includes('amount'))!.id,
-                  leftKey: 'invoice.invoice',
-                  rightKey: 'invoice',
-                  rightPrefix: 'payment.'
-                },
-                {
-                  operation: 'aggregate',
-                  id: 'totals',
-                  input: 'amounts',
-                  groupBy: ['payment.currency'],
-                  metrics: [{ name: 'amount', operation: 'sum', column: 'payment.amount' }]
-                }
-              ],
-              outputs: ['totals']
-            };
+          : input.question.includes('首开')
+            ? {
+                findings: [
+                  {
+                    statement: '材料主题是首开项目主要内容。',
+                    citations: [
+                      {
+                        source: rows.find((r) => r.name === '首开.pptx')!.id,
+                        quote: '首开项目主要内容'
+                      }
+                    ]
+                  }
+                ],
+                steps: [],
+                outputs: [],
+                ruleCitations: [],
+                limitations: [],
+                rationale: 'Read the selected project presentation.'
+              }
+            : {
+                findings: [],
+                rationale: 'Filter accepted projects, join invoices, then aggregate by currency.',
+                limitations: [],
+                ruleCitations: [
+                  {
+                    source: rows.find((r) => r.kind === 'document')!.id,
+                    quote: 'Condition: status=accepted'
+                  }
+                ],
+                steps: [
+                  {
+                    operation: 'filter',
+                    id: 'accepted',
+                    input: rows.find((r) => r.kind === 'graph')!.id,
+                    conditions: [
+                      { column: 'relation', operator: 'eq', value: 'status' },
+                      { column: 'object', operator: 'eq', value: 'accepted' }
+                    ]
+                  },
+                  {
+                    operation: 'join',
+                    id: 'invoices',
+                    left: 'accepted',
+                    right: rows.find((r) => r.columns?.includes('project'))!.id,
+                    leftKey: 'subject',
+                    rightKey: 'project',
+                    rightPrefix: 'invoice.'
+                  },
+                  {
+                    operation: 'join',
+                    id: 'amounts',
+                    left: 'invoices',
+                    right: rows.find((r) => r.columns?.includes('amount'))!.id,
+                    leftKey: 'invoice.invoice',
+                    rightKey: 'invoice',
+                    rightPrefix: 'payment.'
+                  },
+                  {
+                    operation: 'aggregate',
+                    id: 'totals',
+                    input: 'amounts',
+                    groupBy: ['payment.currency'],
+                    metrics: [{ name: 'amount', operation: 'sum', column: 'payment.amount' }]
+                  }
+                ],
+                outputs: ['totals']
+              };
         res.setHeader('content-type', 'application/json');
         res.end(
           JSON.stringify({
@@ -125,7 +152,13 @@ beforeAll(async () => {
       }
       const step = outerCalls;
       const sequence = ingestOnlyArgs
-        ? [{ name: 'data.ingest', args: ingestOnlyArgs }]
+        ? [
+            ...(ingestOnlyArgs.projectPath ? [{ name: 'project.files.list', args: {} }] : []),
+            { name: 'data.ingest', args: ingestOnlyArgs },
+            ...(ingestOnlyArgs.projectPath
+              ? [{ name: 'data.query', args: { question: '首开的PPT主要内容有哪些？' } }]
+              : [])
+          ]
         : statusOnly
           ? [{ name: 'data.status', args: {} }]
           : [
@@ -207,7 +240,8 @@ beforeAll(async () => {
         state: async () => 'available',
         current: async () => ({ keyId: 'fixture', key }),
         historical: async () => null,
-        close: async () => {}
+        close: async () => {},
+        chooseProjectDirectory: async () => projectFolder
       }
     }
   );
@@ -313,6 +347,7 @@ afterAll(async () => {
   server?.closeAllConnections();
   if (server) await new Promise<void>((r) => server.close(() => r()));
   if (root) await rm(root, { recursive: true, force: true });
+  if (projectFolder) await rm(projectFolder, { recursive: true, force: true });
 });
 
 it('starts an ordinary chat with DataMind before ever opening the plugin catalog', async () => {
@@ -385,7 +420,12 @@ it('provisions the core plugin once without installation and seals through the e
   ).toBe(422);
 });
 
-async function turn(selected = true, existingSessionId?: string, timeoutMs = 15000) {
+async function turn(
+  selected = true,
+  existingSessionId?: string,
+  timeoutMs = 15000,
+  projectId?: string
+) {
   outerCalls = 0;
   discoveryAttempts.clear();
   const item = selected
@@ -398,6 +438,7 @@ async function turn(selected = true, existingSessionId?: string, timeoutMs = 150
   const response = await post('/api/v1/session-inputs', {
     submissionToken: draft.json().submissionToken,
     ...(existingSessionId ? { sessionId: existingSessionId } : {}),
+    ...(projectId ? { projectId } : {}),
     kind: 'advance',
     text: '接入指定资料并计算已验收项目的金额，返回原文依据。',
     ...(!statusOnly ? { attachmentVersionIds: uploaded } : {}),
@@ -528,6 +569,87 @@ it('does not discover uploaded files from another chat merely by guessing their 
     ingestOnlyArgs = null;
   }
 }, 25000);
+it('ingests a real project PPTX without attachments and includes project context on the model wire', async () => {
+  await writeFile(
+    join(projectFolder, '首开.pptx'),
+    pptxEngine.create('首开项目主要内容', '').document
+  );
+  const selection = (await post('/api/v1/projects/local-folder/choose', {})).json().selection;
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: '外部交流',
+    commandKey: 'project-ppt',
+    selectionToken: selection.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  // Grant the two independent file capabilities through the real authorization owner.
+  // DataMind authorization alone must never silently authorize filesystem access.
+  const capabilities = (await get('/api/v1/account/capability-authorizations')).json().capabilities;
+  for (const capability of ['project.files.list', 'project.files.read']) {
+    const definition = capabilities.find((item: { id: string }) => item.id === capability);
+    const granted = await post('/api/v1/account/capability-settings', {
+      capability,
+      revision: definition.settingsRevision,
+      enabled: true
+    });
+    expect(granted.statusCode, granted.body).toBe(200);
+  }
+  const priorStatusOnly = statusOnly;
+  statusOnly = true;
+  ingestOnlyArgs = { projectPath: '首开.pptx' };
+  try {
+    const run = await turn(true, undefined, 25000, created.json().project.id);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    const messages = wire.filter((r) => r.stream).at(-1)!.messages as {
+      role: string;
+      content: string;
+    }[];
+    expect(JSON.stringify(messages)).toContain('keeco.project-context.v1');
+    expect(JSON.stringify(messages)).toContain('project.files.list');
+    const result = messages
+      .filter((m) => m.role === 'tool')
+      .map((m) => JSON.parse(m.content))
+      .find((value) => value.status === 'ready');
+    expect(result).toMatchObject({
+      status: 'ready',
+      files: [
+        {
+          name: '首开.pptx',
+          source: {
+            resource: { owner: 'project-file' },
+            extraction: { parserVersion: 'office-inspect-v2' }
+          }
+        }
+      ]
+    });
+    const stored = (
+      await runtime.runtime.context.sqliteDatabase.query(
+        "SELECT representation FROM data_generations WHERE json_extract(representation,'$.source.resource.owner')='project-file'"
+      )
+    ).rows;
+    expect(stored).toHaveLength(1);
+    expect(JSON.parse(String(stored[0]!.representation)).text).toContain('首开项目主要内容');
+    const answer = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
+    expect(answer).toMatchObject({
+      status: 'supported',
+      sources: [expect.objectContaining({ quote: '首开项目主要内容' })]
+    });
+    expect(JSON.stringify(answer.findings)).toContain('首开项目主要内容');
+    ingestOnlyArgs = null;
+    const unrelated = await turn();
+    expect(unrelated.status, JSON.stringify(unrelated.failure)).toBe('succeeded');
+    const unrelatedMessages = wire.filter((r) => r.stream).at(-1)!.messages as {
+      role: string;
+      content: string;
+    }[];
+    const status = JSON.parse(unrelatedMessages.filter((m) => m.role === 'tool').at(-1)!.content);
+    expect(status.sources).toHaveLength(4);
+    expect(JSON.stringify(status)).not.toContain('首开.pptx');
+  } finally {
+    ingestOnlyArgs = null;
+    statusOnly = priorStatusOnly;
+  }
+}, 60000);
+
 it('stop/re-enable updates discovery without reselection and rejects stale lifecycle writes', async () => {
   const item = (await catalog()).find(
     (row: { packageKey: string }) => row.packageKey === 'keeco-data'

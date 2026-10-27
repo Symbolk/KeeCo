@@ -624,6 +624,7 @@ export async function mountLocalBuiltinTools(input: {
     maxLive: config.browserUse?.maxLiveResourcesPerNode ?? 3,
     documents,
     files: routedFiles,
+    projectFileTarget: files.target.bind(files),
     localCoding,
     sandboxReadiness: codeSandbox?.readiness,
     materials,

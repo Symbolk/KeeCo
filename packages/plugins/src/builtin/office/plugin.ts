@@ -231,23 +231,7 @@ export class OfficeHost extends Service {
       } catch (error) {
         if (!(error instanceof DocumentError) || error.code !== 'document_not_found') throw error;
       }
-      const extension = attachment.name.split('.').at(-1)?.toLowerCase();
-      const format =
-        extension && Object.hasOwn(FORMATS, extension) ? (extension as OfficeFormat) : null;
-      if (!format || !['pdf', 'docx', 'xlsx', 'pptx'].includes(format))
-        throw new Error('该附件格式暂不支持文本提取。');
-      const result = await this.compute.run<{ metadata: unknown }>({
-        operation: 'inspect',
-        format,
-        content: attachment.content
-      });
-      const parsed = attachmentTextFromInspection(format, result.metadata);
-      const extracted: AttachmentTextExtraction = {
-        ...parsed,
-        parserVersion: 'office-inspect-v2',
-        contentDigest,
-        parseDigest: `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
-      };
+      const extracted = await this.parseFileText(attachment.name, attachment.content);
       if (extracted.text.length <= 262_144) {
         if (this.extractionMemo.size >= 32)
           this.extractionMemo.delete(this.extractionMemo.keys().next().value!);
@@ -255,6 +239,38 @@ export class OfficeHost extends Service {
       }
       return extracted;
     });
+  }
+
+  /** Trusted resource owners supply authorized bytes; this never opens filesystem paths. */
+  extractFileText(name: string, content: Uint8Array, signal?: AbortSignal) {
+    return this.enter(() => this.parseFileText(name, content, signal));
+  }
+
+  private async parseFileText(
+    name: string,
+    content: Uint8Array,
+    signal?: AbortSignal
+  ): Promise<AttachmentTextExtraction> {
+    const extension = name.split('.').at(-1)?.toLowerCase();
+    const format =
+      extension && Object.hasOwn(FORMATS, extension) ? (extension as OfficeFormat) : null;
+    if (!format || !['pdf', 'docx', 'xlsx', 'pptx'].includes(format))
+      throw new Error('该文件格式暂不支持文本提取。');
+    const result = await this.compute.run<{ metadata: unknown }>(
+      {
+        operation: 'inspect',
+        format,
+        content
+      },
+      signal
+    );
+    const parsed = attachmentTextFromInspection(format, result.metadata);
+    return {
+      ...parsed,
+      parserVersion: 'office-inspect-v2',
+      contentDigest: `sha256:${createHash('sha256').update(content).digest('hex')}`,
+      parseDigest: `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
+    };
   }
 
   close(): Promise<void> {

@@ -352,8 +352,27 @@ export class LocalCodeFiles {
       const file = await this.observe(id, path, found.bytes);
       if (expectedVersion !== undefined && file.version !== expectedVersion) throw conflict();
       await access.validate();
-      return { file, bytes: found.bytes };
+      const row = (
+        await this.db.query('SELECT id FROM local_code_files WHERE project_id=? AND path=?', [
+          id,
+          path
+        ])
+      ).rows[0];
+      if (!row) throw new Error('project_file_observation_missing');
+      return { file, fileId: String(row.id), bytes: found.bytes };
     });
+  }
+  /** Resolve a recorded source only within the currently authorized project. */
+  async sourcePath(actor: ProjectActor, projectId: string, fileId: string) {
+    const row = (
+      await this.db.query(
+        "SELECT path FROM local_code_files WHERE id=? AND project_id=? AND lifecycle='alive'",
+        [fileId, projectId]
+      )
+    ).rows[0];
+    if (!row) throw new ProjectError('project_file_not_found', '项目来源文件不存在或不可访问。');
+    await this.validateAccess(actor, projectId);
+    return String(row.path);
   }
   async snapshot(actor: ProjectActor, id: string): Promise<CodeSnapshot> {
     return this.db.coordinate(`local-code:${id}`, async () => {

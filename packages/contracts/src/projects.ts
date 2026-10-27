@@ -72,6 +72,11 @@ export interface ProjectContextSnapshot {
   description: string;
   lifecycle: 'active' | 'archived';
   materials: ProjectContextMaterial[];
+  files?: {
+    storage: 'local-folder' | 'managed';
+    folderRevision: number;
+    instructions: string;
+  };
 }
 
 /**

@@ -1,6 +1,8 @@
 import type { DataInvocation, VersionRef } from './contracts.js';
 export class DataModelResponseError extends Error {}
 export interface DataResourceOwner {
+  /** Omit sources outside this invocation's resource scope before exposing the catalog. */
+  visible?(invocation: DataInvocation, source: VersionRef): Promise<boolean>;
   /** Reauthorize at the original owner, and return precisely this version or refuse. */
   read(invocation: DataInvocation, source: VersionRef): Promise<string>;
 }

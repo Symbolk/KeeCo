@@ -65,7 +65,9 @@ mac:
     NSMicrophoneUsageDescription: KeeCo 在你使用语音输入或会议录音时需要访问麦克风。
   # Signing identity comes from the release environment; unsigned local builds
   # are for development only and are reported as unverified by verify-package.
-  # identity: "$KEE_CO_MAC_IDENTITY" is resolved by electron-builder from env.
+  # electron-builder uses CSC_NAME (optional identity qualifier) or discovers
+  # the Developer ID Application identity in the macOS keychain.
+  # desktop-build --signed requires notarization credentials and verifies the ticket.
   notarize: false
 
 win:

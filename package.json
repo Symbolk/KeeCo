@@ -43,6 +43,7 @@
     "build": "npm run build:server && npm run build:client && npm run build:docs",
     "release:manifest": "node scripts/release-manifest.mjs",
     "desktop:package": "node scripts/release/desktop-build.mjs",
+    "desktop:signing:check": "node scripts/release/mac-signing.mjs",
     "start": "node apps/api/dist/index.js",
     "api:stage-publication": "node apps/api/dist/stage-publication-cli.js",
     "cli": "node apps/cli/dist/index.js",

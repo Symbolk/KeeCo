@@ -22,6 +22,7 @@ import semver from 'semver';
 import { buildPackageManifest } from './manifest.mjs';
 import { buildSystemCalendar } from './build-system-calendar.mjs';
 import { stageRelease } from './stage.mjs';
+import { assertMacSigning } from './mac-signing.mjs';
 import { isDesktopVersion } from '../../apps/desktop/src/version.ts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -256,6 +257,7 @@ async function main() {
   const signed = args.includes('--signed');
   const updateConfigPath = value('update-config', null);
   if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
+  if (signed && platform === 'darwin') assertMacSigning();
   const target = `${platform}-${arch}`;
   const work = resolve(value('work', join(repo, '.local/desktop-release', version, target)));
   if (existsSync(work))
@@ -316,6 +318,8 @@ async function main() {
   if (signed) {
     config.forceCodeSigning = true;
     config.mac.notarize = true;
+    if (platform === 'darwin')
+      config.afterSign = join(repo, 'scripts/release/desktop-after-sign.cjs');
   } else {
     config.mac.identity = '-'; // ad-hoc integrity only; NOT Developer ID or notarization
     config.win.signExecutable = false;

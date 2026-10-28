@@ -76,6 +76,75 @@ without these flags, with catalog notifications and manual installer downloads.
 Do not bundle a
 private signing key or create a development key for a public release.
 
+### Mac Developer ID signing and notarization
+
+Use the current Node 24 workspace and the pinned electron-builder 26.17.0.
+For the DMG download channel, use **Developer ID Application**, not Apple
+Development, Apple Distribution, or Developer ID Installer. The private key
+must remain in the macOS keychain (or the existing controlled CI credential
+store); never put certificate exports, app-specific passwords or API keys in
+source, release assets, logs or ordinary configuration exports.
+
+1. Confirm that the Apple Developer account shows an active paid membership
+   and Team ID. A receipt, “待处理”, or “你将很快收到相关邮件” is not activation.
+   After payment, the account page may state processing takes up to 48 hours;
+   do not purchase again while it is pending.
+2. Open Xcode and review/accept its license and complete first-launch setup.
+   Add the enrolled Apple account in Xcode Settings → Accounts, then use
+   Manage Certificates to create a **Developer ID Application** certificate.
+   Confirm the certificate has its matching private key in the keychain:
+   `security find-identity -v -p codesigning`.
+3. Once the team is active, create an app-specific password at
+   <https://account.apple.com/> and store it directly in the keychain using
+   the interactive command below. Enter the Apple account, Team ID and password
+   only at the local prompts, not in chat, shell history or a checked-in file:
+
+   ```sh
+   xcrun notarytool store-credentials keeco-notary
+   ```
+
+   This validates credentials with Apple before storing them. Use the same
+   team as the signing certificate. Configure only the non-secret profile name
+   for each release shell:
+
+   ```sh
+   export APPLE_KEYCHAIN_PROFILE=keeco-notary
+   npm run desktop:signing:check
+   ```
+
+   If several signing teams are present, set `CSC_NAME` to the certificate's
+   name/team qualifier. `APPLE_KEYCHAIN` optionally selects a specific keychain.
+   Do not combine keychain credentials with `APPLE_ID`/password or API-key env
+   variables: electron-builder gives those other methods precedence. Existing
+   CI may instead use the complete `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`,
+   `APPLE_TEAM_ID` set, or `APPLE_API_KEY` (private file outside the repository),
+   `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` set. The local check never prints secrets
+   and is only a prerequisite check, not proof of successful notarization.
+
+4. Build the current workspace into a fresh isolated output directory:
+
+   ```sh
+   npm run desktop:package -- --platform darwin --arch arm64 --signed
+   ```
+
+   Use `--arch x64` for Intel. If that version's output directory already exists,
+   provide a new `--work /absolute/fresh-directory`; do not overwrite a previous
+   release. Add the existing public `--update-config` only when preparing the
+   separately governed automatic update channel. Ordinary signed DMG delivery
+   does not require TestFlight or that channel.
+
+Signed Mac builds check prerequisites before compiling or creating staging.
+The `afterSign` hook requires strict code-signature verification, Developer ID
+Application authority, hardened runtime, a valid stapled notarization ticket,
+and Gatekeeper's `Notarized Developer ID` acceptance before producing DMG/ZIP.
+This is necessary because the pinned builder can otherwise skip notarization
+when credentials are absent, even with `mac.notarize: true`.
+
+A successful signing build does not prove installation, permissions, keychain,
+backend startup or update behavior. Run the existing isolated acceptance flow
+before publishing; do not run it against the daily personal data root. Keep
+the current EXE/DMG test-server publication and cleanup rules.
+
 Prepare local publication metadata with
 `node scripts/release/desktop-channel.mjs --plan /absolute/plan.json --output
 /absolute/new-output-directory [--private-key /private/ed25519.pem]`:

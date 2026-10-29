@@ -295,6 +295,15 @@ AES-256-GCM 加密，AAD 使用 `notificationPushKeyAad(publicKey)`。密文保�
 
 ### 当前公共测试云运行位置
 
+2026-10-29 已切换至提交 `49845cca4`，发布标识
+`independent-execution-e875d58769e3`，镜像 `keeco:test-20261029-49845cca`。
+当前源码目录为 `/mnt/user/zhoupeng/keeco-test/releases/test-20261029-49845cca`，
+环境文件为 `/mnt/user/zhoupeng/keeco-test/shared/deployments/test-20261029-49845cca/compose.env`。
+Compose 项目仍是 `keeco-companion-test`，继续同时使用三个 Compose 文件及既有
+`companion-cloud-20261025` 配置。9 项迁移、空库与旧库副本升级／恢复、产物哈希和公网检查通过；
+详细验收及边界见 [本轮部署记录](../../docs/releases/test-2026-10-29.md)。
+以下 2026-10-27 的路径作为上一版本恢复记录保留，不能当作当前部署目录。
+
 2026-10-27 的 `0.0.16-beta` 部署使用 Compose 项目 `keeco-companion-test`，运行源码提交为 `8d1f53ed`，不可变源码位于服务器
 `/mnt/user/zhoupeng/keeco-test/releases/test-0-0-16-beta-8d1f53ed`，镜像为 `keeco:test-0-0-16-beta-8d1f53ed`。
 本轮环境文件和切换备份位于私有目录

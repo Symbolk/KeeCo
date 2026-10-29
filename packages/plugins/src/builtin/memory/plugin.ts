@@ -35,6 +35,10 @@ export class CoreMemoryHost extends Service {
     return this.core.drain();
   }
 
+  get available(): boolean {
+    return !this.core.closed;
+  }
+
   get closed(): boolean {
     return this.core.closed;
   }

@@ -1,4 +1,5 @@
 import { localizedAssetField } from '@keeco/contracts';
+import { operationRisk, type OperationRisk } from './operation-risk.js';
 
 import type { AssetLocalization } from '@keeco/contracts';
 import {
@@ -25,8 +26,10 @@ export interface SystemCapability extends Omit<AssetLocalization, 'description'>
     scope: McpInstallationScope;
     schema: Record<string, unknown>;
     description: string;
+    sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   }[];
   sideEffect: 'none' | 'idempotent' | 'external-unknown';
+  risk?: OperationRisk;
   schema: Record<string, unknown>;
   registered: boolean;
   unavailableReason?: string;
@@ -56,7 +59,17 @@ function domainOf(id: string, provider?: string): string {
 
 /** Projection of registrations, never a second executable registry. Disposing a
  * registration immediately removes its catalogue entry. No process-global state. */
-export type CatalogToolDefinition = Pick<ToolDefinition, 'name' | 'description' | 'parameters' | 'display' | 'capabilityProvider' | 'executionPin' | 'catalogScope' | 'sideEffect'>;
+export type CatalogToolDefinition = Pick<
+  ToolDefinition,
+  | 'name'
+  | 'description'
+  | 'parameters'
+  | 'display'
+  | 'capabilityProvider'
+  | 'executionPin'
+  | 'catalogScope'
+  | 'sideEffect'
+>;
 
 export class SystemCapabilityCatalog {
   private readonly registrations = new Map<object, readonly SystemCapability[]>();
@@ -79,13 +92,15 @@ export class SystemCapabilityCatalog {
       ...(tool.executionPin?.operation ? { operation: tool.executionPin.operation } : {}),
       ...(tool.catalogScope ? { tenantId: tool.catalogScope.tenantId } : {}),
       sideEffect: tool.sideEffect ?? 'external-unknown',
+      risk: operationRisk({ id: tool.name, ...(tool.executionPin?.operation ? { operation: tool.executionPin.operation } : {}), sideEffect: tool.sideEffect ?? 'external-unknown' }),
       schema: structuredClone(tool.parameters),
       ...(mcpVariants(tool)
         ? {
             instances: mcpVariants(tool)!.map(({ scope, definition }) => ({
               scope: structuredClone(scope),
               schema: structuredClone(definition.parameters),
-              description: definition.description
+              description: definition.description,
+              sideEffect: definition.sideEffect ?? 'external-unknown'
             }))
           }
         : {})
@@ -202,7 +217,9 @@ export function capabilityForContexts<
       ? instances[0]!.scope.tenantId
       : undefined,
     schema: schemas.length === 1 ? schemas[0] : { anyOf: schemas },
-    description: instances[0]!.description
+    description: instances[0]!.description,
+    sideEffect: instances.every((i) => i.sideEffect === 'none') ? 'none' : 'external-unknown',
+    risk: instances.every((i) => i.sideEffect === 'none') ? 'read' : 'unknown'
   };
 }
 export function capabilityForBinding<
@@ -214,7 +231,11 @@ export function capabilityForBinding<
   );
   if (
     !instances.length ||
-    instances.some((i) => JSON.stringify(i.schema) !== JSON.stringify(instances[0]!.schema))
+    instances.some(
+      (i) =>
+        JSON.stringify(i.schema) !== JSON.stringify(instances[0]!.schema) ||
+        i.sideEffect !== instances[0]!.sideEffect
+    )
   )
     return undefined;
   return {
@@ -222,6 +243,8 @@ export function capabilityForBinding<
     instances,
     tenantId: instances[0]!.scope.tenantId,
     schema: instances[0]!.schema,
-    description: instances[0]!.description
+    description: instances[0]!.description,
+    sideEffect: instances[0]!.sideEffect ?? 'external-unknown',
+    risk: instances[0]!.sideEffect === 'none' ? 'read' : 'unknown'
   };
 }

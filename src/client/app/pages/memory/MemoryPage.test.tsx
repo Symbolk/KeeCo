@@ -1,6 +1,8 @@
+import { renderWithApplicationUI } from '../../../shared/test/applicationUI';
+const render = renderWithApplicationUI(['keeco.memory']);
 import { App } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MemoryPage from './MemoryPage';

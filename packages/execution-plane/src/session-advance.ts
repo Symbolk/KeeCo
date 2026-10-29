@@ -66,6 +66,7 @@ export interface RunFacts {
 }
 
 export interface NativeApprovalFacts {
+  readonly approvalReason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
   readonly callId: string;
   readonly toolName?: string;
   readonly argumentsJson?: string | null;
@@ -963,6 +964,7 @@ export class SessionAdvance {
               callId: approval.callId,
               status: approval.status,
               requestDigest: approval.argumentsDigest,
+              ...(approval.approvalReason ? { reason: approval.approvalReason } : {}),
               requestedAt: approval.requestedAt,
               decidedAt: approval.decidedAt,
               decidedBy: approval.decidedBy,
@@ -1046,6 +1048,7 @@ export class SessionAdvance {
                     callId: approval.callId,
                     status: approval.status,
                     requestDigest: approval.argumentsDigest,
+                    ...(approval.approvalReason ? { reason: approval.approvalReason } : {}),
                     requestedAt: approval.requestedAt,
                     decidedAt: approval.decidedAt,
                     decidedBy: approval.decidedBy,

@@ -26,7 +26,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeAll, afterAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
@@ -176,6 +176,74 @@ describe.skipIf(!existsSync(configPath))('F01 session persistence (PostgreSQL)',
        agent_session_mappings, agent_call_correlations, agent_run_inputs, agent_import_records,
        agent_working_checkpoints, agent_session_logs, agent_session_events CASCADE`
     );
+  });
+
+  it('replays an append whose commit acknowledgement was lost, but rejects altered events and an old fence', async () => {
+    const { runId, sessionId } = await submitDsh('lost-append-ack');
+    const owner = await claim(runId, sessionId);
+    if (!owner.claimed) throw new Error('writer claim failed');
+    const service = backend();
+    const handle = await service.create(headerOf(sessionId));
+    const append = service.appendUnderFence.bind(service);
+    vi.spyOn(service, 'appendUnderFence').mockImplementationOnce(async (...args) => {
+      await append(...args);
+      throw Object.assign(new Error('commit acknowledgement lost'), { code: 'ECONNRESET' });
+    });
+    await expect(handle.append([turnStart(0)])).rejects.toThrow('acknowledgement lost');
+    await handle.append([turnStart(0), turnEnd(1)]);
+    expect((await handle.read()).events).toEqual([turnStart(0), turnEnd(1)]);
+    await expect(handle.append([{ ...turnStart(0), time: TIME_BASE + 99 }])).rejects.toThrow(
+      'session_append_replay_conflict'
+    );
+    await ledger.releaseWriter({ runId, runtimeSessionId: sessionId, writerFence: owner.fence });
+    const next = await ledger.claimWriter({ ...OWN, runId, runtimeSessionId: sessionId });
+    expect(next.claimed).toBe(true);
+    expect(next.fence).not.toBe(owner.fence);
+    await expect(handle.append([turnStart(0)])).rejects.toBeInstanceOf(SessionOwnershipLostError);
+    expect((await handle.read()).events).toHaveLength(2);
+    await handle.close();
+  });
+
+  it('retains events arriving while a committed flush acknowledgement is pending', async () => {
+    const { runId, sessionId } = await submitDsh('flush-tail-ack');
+    await claim(runId, sessionId);
+    const ctx = new Context();
+    contexts.push(ctx);
+    const fiber = ctx.plugin(createPgSessionPersistencePlugin({ pool }));
+    await fiber;
+    const service = ctx.get('sessionPersistence') as PgSessionPersistence;
+    const handle = await service.create(headerOf(sessionId));
+    const session = { id: SessionId(sessionId) } as Session;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let notify!: () => void;
+    const committed = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+    const append = service.appendUnderFence.bind(service);
+    vi.spyOn(service, 'appendUnderFence').mockImplementationOnce(async (...args) => {
+      const result = await append(...args);
+      notify();
+      await gate;
+      return result;
+    });
+    ctx.emit('session/event', session, turnStart(0));
+    const flushing = ctx.parallel('session/flush', session);
+    await committed;
+    ctx.emit('session/event', session, turnEnd(1));
+    let secondFlushed = false;
+    const secondFlush = ctx.parallel('session/flush', session).then(() => {
+      secondFlushed = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(secondFlushed).toBe(false);
+    release();
+    await flushing;
+    await secondFlush;
+    expect((await handle.read()).events).toEqual([turnStart(0), turnEnd(1)]);
+    await handle.close();
   });
 
   it('F01.1: run-bound create/append roundtrip, and a SECOND process recovers the history', async () => {

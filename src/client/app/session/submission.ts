@@ -1,5 +1,6 @@
 /** One admission controller for desktop and Session. Only server credentials name sends. */
 import { ApiError } from '@keeco/shared/api';
+import { productMeasurements } from '@keeco/shared/telemetry/product';
 
 import { sessionGoalOptionsSchema } from '@keeco/contracts';
 
@@ -162,6 +163,11 @@ async function submissionStatus(token: string, attempt?: Attempt): Promise<Sessi
     if (!goals.some((goal) => goal.id === attempt.goal!.draftId))
       return { ...status, status: 'pending', reason: '任务内容已保存，目标配置待确认，请重试原提交。' };
   }
+  if (status.status === 'accepted' && attempt) {
+    try {
+      if ((JSON.parse(attempt.body) as Body).kind === 'advance') productMeasurements.firstMessageAccepted();
+    } catch { /* Invalid recovery metadata never becomes a telemetry sample. */ }
+  }
   return status;
 }
 
@@ -210,6 +216,7 @@ async function admitInput(key: string, body: Body, attempt: Attempt): Promise<Se
     saveAttempt(key, attempt);
     await completeGoalLaunch(key, body, attempt, result);
   }
+  if (body.kind === 'advance') productMeasurements.firstMessageAccepted();
   return result;
 }
 

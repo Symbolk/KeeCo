@@ -12,14 +12,17 @@ import {
 } from '@keeco/contracts';
 
 import './ReplyFeedback.css';
+import { productMeasurements } from '../../shared/telemetry/product';
 
 /** Mounted with the durable reply identity as its key; previews cannot be rated. */
 export default function ReplyFeedback({
   sessionId,
-  itemId
+  itemId,
+  completedRunId
 }: {
   sessionId: string;
   itemId: string;
+  completedRunId?: string;
 }) {
  const { getReplyFeedback, saveReplyFeedback } = useSessionApi();
 
@@ -76,6 +79,8 @@ export default function ReplyFeedback({
       });
       setSaved(feedback);
       setRating(undefined);
+      if (feedback.rating === 'down' && completedRunId)
+        productMeasurements.taskProblemReported(completedRunId);
       setNotice('反馈已提交，感谢你的反馈。');
     } catch {
       setError('提交未确认，请重试。你的反馈内容已保留。');

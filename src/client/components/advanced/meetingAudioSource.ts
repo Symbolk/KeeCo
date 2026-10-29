@@ -7,14 +7,19 @@ export interface SpeechAudioSource {
 }
 
 /** Call directly from the user's click, before awaiting server requests. */
-export async function acquireMeetingAudio(signal: AbortSignal): Promise<SpeechAudioSource> {
+export async function acquireMeetingAudio(
+  signal: AbortSignal,
+  source: 'microphone' | 'system-and-microphone' = 'system-and-microphone'
+): Promise<SpeechAudioSource> {
   const streams: MediaStream[] = [];
   const nodes: AudioNode[] = [];
   let context: AudioContext | undefined;
   let disposed = false;
+  let cancelPending: (() => void) | undefined;
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    cancelPending?.();
     signal.removeEventListener('abort', dispose);
     for (const stream of streams) stream.getTracks().forEach((track) => track.stop());
     for (const node of nodes) {
@@ -34,46 +39,74 @@ export async function acquireMeetingAudio(signal: AbortSignal): Promise<SpeechAu
     streams.push(stream);
     return stream;
   };
+  const waitFor = async <T>(
+    request: Promise<T>,
+    message = '等待音频授权超时，请完成系统授权后重试'
+  ) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const cancelled = new Promise<never>((_, reject) => {
+      cancelPending = () => reject(new Error('录音启动已取消'));
+      timeout = setTimeout(() => {
+        reject(new Error(message));
+        dispose();
+      }, 60_000);
+    });
+    try {
+      return await Promise.race([request, cancelled]);
+    } finally {
+      clearTimeout(timeout);
+      cancelPending = undefined;
+    }
+  };
   signal.addEventListener('abort', dispose, { once: true });
   try {
     if (signal.aborted) throw new Error('录音启动已取消');
-    let display: MediaStream;
-    try {
-      // Chromium requires video for display capture. The trusted host grants
-      // only its own window; video is discarded immediately and never recorded.
-      display = adopt(await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }));
-    } catch (cause) {
-      if (signal.aborted) throw new Error('录音启动已取消', { cause });
-      throw new Error('无法采集系统声音，请检查系统音频录制权限后重试', { cause });
+    let display: MediaStream | undefined;
+    if (source === 'system-and-microphone') {
+      try {
+        // Chromium requires video for display capture. The trusted host grants
+        // only its own window; video is discarded immediately and never recorded.
+        display = await waitFor(
+          navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }).then(adopt)
+        );
+      } catch (cause) {
+        if (signal.aborted) throw new Error('录音启动已取消', { cause });
+        if (cause instanceof Error && cause.message.includes('授权超时')) throw cause;
+        throw new Error('无法采集系统声音，请检查系统音频录制权限后重试', { cause });
+      }
+      if (!display) throw new Error('未取得系统音轨，请检查系统音频录制权限后重试');
+      for (const track of display.getVideoTracks()) {
+        track.stop();
+        display.removeTrack(track);
+      }
+      if (!display.getAudioTracks().some((track) => track.readyState === 'live'))
+        throw new Error('未取得系统音轨，请检查系统音频录制权限后重试');
     }
-    for (const track of display.getVideoTracks()) {
-      track.stop();
-      display.removeTrack(track);
-    }
-    if (!display.getAudioTracks().some((track) => track.readyState === 'live'))
-      throw new Error('未取得系统音轨，请检查系统音频录制权限后重试');
     let microphone: MediaStream;
     try {
-      microphone = adopt(await navigator.mediaDevices.getUserMedia({ audio: true }));
+      // Adopt even late grants so cancelled/timed-out requests release their tracks.
+      microphone = await waitFor(navigator.mediaDevices.getUserMedia({ audio: true }).then(adopt));
     } catch (cause) {
       if (signal.aborted) throw new Error('录音启动已取消', { cause });
+      if (cause instanceof Error && cause.message.includes('授权超时')) throw cause;
       throw new Error('无法采集麦克风，请检查系统麦克风权限后重试', { cause });
     }
-    const tracks = [...display.getAudioTracks(), ...microphone.getAudioTracks()];
+    const inputs = display ? [display, microphone] : [microphone];
+    const tracks = inputs.flatMap((input) => input.getAudioTracks());
     if (!microphone.getAudioTracks().length || tracks.some((track) => track.readyState !== 'live'))
       throw new Error('音频设备已断开，请检查后重试');
     context = new AudioContext();
     const destination = context.createMediaStreamDestination();
     streams.push(destination.stream);
     nodes.push(destination);
-    for (const stream of [display, microphone]) {
+    for (const stream of inputs) {
       const source = context.createMediaStreamSource(stream);
       const gain = context.createGain();
-      gain.gain.value = 0.5;
+      gain.gain.value = 1 / inputs.length;
       source.connect(gain).connect(destination);
       nodes.push(source, gain);
     }
-    await context.resume();
+    await waitFor(context.resume(), '音频设备启动超时，请检查设备后重试');
     if (disposed || signal.aborted) throw new Error('录音启动已取消');
     return { stream: destination.stream, tracks, context, dispose };
   } catch (cause) {

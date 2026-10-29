@@ -13,7 +13,6 @@ import type { LucideIcon } from 'lucide-react';
 import {
   ArrowUp,
   AtSign,
-  AudioLines,
   Blocks,
   Bot,
   Check,
@@ -108,6 +107,7 @@ import {
   insertComposerToken,
   removeComposerToken
 } from './composerTags';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useSpeechInput } from './useSpeechInput';
 import { useStreamingSpeechInput } from './useStreamingSpeechInput';
 
@@ -361,6 +361,14 @@ export interface AgentInputComposerCommand {
   placement?: 'leading';
 }
 
+export interface AgentInputComposerVoiceAction {
+  id: string;
+  label: string;
+  icon?: LucideIcon;
+  disabledReason?: string;
+  onExecute: () => void;
+}
+
 function composerHostCommandDescription(command: AgentInputComposerCommand): string {
   return `${command.command ?? composerCommandToken(command.id)} · ${command.description}`;
 }
@@ -434,7 +442,6 @@ export interface AgentInputComposerProps {
   attachedTop?: ReactNode;
   /** Lightweight context selectors above the input, separate from waiting panels. */
   contextControls?: ReactNode;
-  meetingPreparation?: { onDismiss: () => void };
   connection?: {
     status: CollaborationRuntimeStatus;
     label: string;
@@ -456,6 +463,7 @@ export interface AgentInputComposerProps {
   onSelectedParticipantsChange?: (participants: AgentInputComposerParticipant[]) => void;
   attachments?: AgentInputComposerAttachment[];
   onFilesSelected?: (files: File[]) => void | Promise<void>;
+  onSelectFiles?: (() => void) | undefined;
   onAttachmentPreview?: (attachment: AgentAttachmentView) => void;
   onAttachmentRemove?: (localId: string) => void;
   messageReferences?: AgentInputComposerMessageReference[];
@@ -477,8 +485,10 @@ export interface AgentInputComposerProps {
     reference: AgentInputComposerContentReference,
     itemId: string
   ) => void;
-  /** 上滑免提面板中的「会议模式」入口；未提供时隐藏该按钮 */
-  onMeetingMode?: () => void;
+  /** Trusted capture actions supplied by session plugins. */
+  voiceActions?: readonly AgentInputComposerVoiceAction[];
+  voiceMenuLabel?: string;
+  onVoiceSettings?: () => void;
   /** Another capture owns the microphone; keep the entry visible with a reason. */
   voiceDisabledReason?: string;
   collaborationMode?: AgentInputComposerCollaborationMode;
@@ -555,7 +565,6 @@ export function AgentInputComposer({
   inputDisabled = false,
   inputRef,
   interactionContent,
-  meetingPreparation,
   messageReferences = [],
   modelId = 'auto',
   defaultModelLabel = interfaceCopy('跟随默认模型'),
@@ -583,8 +592,11 @@ export function AgentInputComposer({
   onContentReferenceRemove,
   onContentReferenceSelect,
   onFilesSelected,
+  onSelectFiles,
   onMessageReferenceRemove,
-  onMeetingMode,
+  voiceActions = [],
+  voiceMenuLabel,
+  onVoiceSettings,
   voiceDisabledReason,
   onCollaborationModeChange = () => undefined,
   onModelChange = () => undefined,
@@ -711,12 +723,17 @@ export function AgentInputComposer({
 
   const foreground = useDesktopWindow()?.foreground;
   useEffect(() => {
-    if (foreground === false) {
+    const closeMenus = () => {
+      setPlusMenuOpen(false);
       setModelMenuOpen(false);
       setPluginMenuOpen(false);
       setPermissionOpen(false);
+      setVoiceMenuOpen(false);
       setMobileEditing(false);
-    }
+    };
+    if (foreground === false) closeMenus();
+    // React Activity retains the draft but disconnects effects while the page is hidden.
+    return closeMenus;
   }, [foreground]);
   const [modelMenuView, setModelMenuView] = useState<ModelMenuView>('root');
   const [activeParameterId, setActiveParameterId] = useState<string>();
@@ -742,7 +759,9 @@ export function AgentInputComposer({
   );
   const browserVoice = useSpeechInput({ onTranscriptChange: handleVoiceTranscript });
   const streamVoice = useStreamingSpeechInput({ onTranscriptChange: handleVoiceTranscript });
-  const [voiceMode, setVoiceMode] = useState<AsrPreferenceMode>('browser');
+  const [voiceMode, setVoiceMode] = useState<AsrPreferenceMode>(() =>
+    hasMobileNativeCarrier() ? 'stream' : 'browser'
+  );
   const asrAvailable = useHostFeature('asr');
   const desktopHost = Boolean(readHostBridge());
   const [voiceHoldActive, setVoiceHoldActive] = useState(false);
@@ -835,12 +854,13 @@ export function AgentInputComposer({
     setVoiceHoldLocked(false);
   }, [onValueChange, voice.stopListening]);
 
-  const enterMeetingMode = useCallback(() => {
+  const enterVoiceAction = useCallback((action: AgentInputComposerVoiceAction) => {
+    if (inputDisabled || action.disabledReason) return;
     voice.stopListening();
     setVoiceHoldActive(false);
     setVoiceHoldLocked(false);
-    onMeetingMode?.();
-  }, [onMeetingMode, voice.stopListening]);
+    action.onExecute();
+  }, [inputDisabled, voice.stopListening]);
 
   const handleVoicePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (inputDisabled || !event.isPrimary) return;
@@ -1372,7 +1392,8 @@ export function AgentInputComposer({
 
   function handleAttachmentSelect() {
     dismissComposerTrigger();
-    fileInputRef.current?.click();
+    if (onSelectFiles) onSelectFiles();
+    else fileInputRef.current?.click();
   }
 
   function acceptComposerFiles(files: File[]) {
@@ -1530,6 +1551,9 @@ export function AgentInputComposer({
       return;
     }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    // A phone keyboard's return key inserts a line break. Sending remains an
+    // explicit tap; a hardware keyboard can still use Ctrl/Cmd+Enter.
+    if (mobile && !event.ctrlKey && !event.metaKey) return;
     if (unavailableCommand) {
       event.preventDefault();
       return;
@@ -1747,7 +1771,6 @@ export function AgentInputComposer({
           placement="topLeft"
           arrow={false}
           classNames={{ root: 'agent-home-permission-popover' }}
-          getPopupContainer={() => document.body}
           content={
             <div
               className="agent-home-permission-panel"
@@ -1800,7 +1823,7 @@ export function AgentInputComposer({
                 </span>
                 <span className="agent-home-permission-option-copy">
                   <b>{interfaceCopy('帮我批准')}</b>
-                  <small>{interfaceCopy('修改已有数据或产生外部影响时询问')}</small>
+                  <small>{interfaceCopy('首次使用未授权的能力，或新建、修改数据、产生外部影响时询问')}</small>
                 </span>
                 {permission === 'on_demand' ? <Check size={17} aria-hidden /> : null}
               </button>
@@ -1817,7 +1840,7 @@ export function AgentInputComposer({
                 </span>
                 <span className="agent-home-permission-option-copy">
                   <b>{interfaceCopy('完全访问权限')}</b>
-                  <small>{interfaceCopy('免除工具调用的批准询问，仍受资源权限和沙箱限制')}</small>
+                  <small>{interfaceCopy('本任务可使用未停用的能力，免除普通确认；仍受企业策略、资源权限和沙箱限制')}</small>
                 </span>
                 {permission === 'full_access' ? <Check size={17} aria-hidden /> : null}
               </button>
@@ -1883,7 +1906,6 @@ export function AgentInputComposer({
           trigger="click"
           placement="topLeft"
           arrow={false}
-          getPopupContainer={() => document.body}
           content={
             pluginCapability ? (
               <div
@@ -1934,7 +1956,6 @@ export function AgentInputComposer({
           placement="topLeft"
           arrow={false}
           classNames={{ root: 'agent-home-model-popover-shell' }}
-          getPopupContainer={() => document.body}
           content={
             <div
               className="agent-home-model-menu"
@@ -2355,8 +2376,7 @@ export function AgentInputComposer({
     </>
   );
   const canChooseVoiceMode =
-    Boolean(onMeetingMode) &&
-    !voiceDisabledReason &&
+    Boolean(voiceActions.length || onVoiceSettings) &&
     voice.status !== 'listening' &&
     voice.status !== 'transcribing' &&
     !voiceHoldLocked;
@@ -2365,7 +2385,7 @@ export function AgentInputComposer({
       {enabled.voice ? (
         <Popover
           open={canChooseVoiceMode && voiceMenuOpen}
-          onOpenChange={(open) => setVoiceMenuOpen(!inputDisabled && canChooseVoiceMode && open)}
+          onOpenChange={(open) => setVoiceMenuOpen(canChooseVoiceMode && open)}
           trigger="click"
           placement="topRight"
           arrow={false}
@@ -2373,11 +2393,13 @@ export function AgentInputComposer({
             <div
               className="agent-home-voice-menu"
               role="menu"
-              aria-label={interfaceCopy('语音与会议')}
+              aria-label={voiceMenuLabel ?? interfaceCopy('语音输入')}
             >
               <Button
                 htmlType="button"
                 role="menuitem"
+                disabled={inputDisabled || Boolean(voiceDisabledReason)}
+                title={voiceDisabledReason}
                 onClick={() => {
                   setVoiceMenuOpen(false);
                   toggleVoiceInput();
@@ -2386,17 +2408,34 @@ export function AgentInputComposer({
                 <Mic size={18} aria-hidden />
                 {interfaceCopy('语音输入')}
               </Button>
-              <Button
+              {voiceActions.map((action) => <Button
+                key={action.id}
                 htmlType="button"
                 role="menuitem"
+                disabled={Boolean(action.disabledReason) || inputDisabled}
+                title={action.disabledReason}
                 onClick={() => {
                   setVoiceMenuOpen(false);
-                  enterMeetingMode();
+                  enterVoiceAction(action);
                 }}
               >
-                <AudioLines size={18} aria-hidden />
-                {interfaceCopy('会议模式')}
-              </Button>
+                {action.icon ? <action.icon size={18} aria-hidden /> : null}
+                {action.label}
+              </Button>)}
+              {[...new Set([voiceDisabledReason, ...voiceActions.map((action) => action.disabledReason)].filter(Boolean))]
+                .map((reason) => <p key={reason} role="status">{reason}</p>)}
+              {onVoiceSettings && (
+                <Button
+                  htmlType="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setVoiceMenuOpen(false);
+                    onVoiceSettings();
+                  }}
+                >
+                  {interfaceCopy('语音设置')}
+                </Button>
+              )}
             </div>
           }
         >
@@ -2407,7 +2446,7 @@ export function AgentInputComposer({
             type="button"
             aria-label={
               canChooseVoiceMode || voiceDisabledReason
-                ? interfaceCopy('语音与会议')
+                ? voiceMenuLabel ?? interfaceCopy('语音输入')
                 : voice.status === 'transcribing'
                   ? interfaceCopy('正在完成语音转写')
                   : voiceUnsupportedReason
@@ -2419,18 +2458,18 @@ export function AgentInputComposer({
             title={
               voiceDisabledReason ||
               (canChooseVoiceMode
-                ? interfaceCopy('语音输入或会议模式')
+                ? voiceMenuLabel ?? interfaceCopy('语音输入')
                 : (voice.error ??
                   (voiceUnsupportedReason
                     ? interfaceCopy('语音输入不可用，点击查看原因')
                     : voice.status === 'listening'
-                      ? onMeetingMode
+                      ? voiceActions.length
                         ? interfaceCopy('点击停止语音输入')
                         : interfaceCopy('松开结束，上滑录音')
                       : interfaceCopy('长按说话'))))
             }
             disabled={
-              inputDisabled || Boolean(voiceDisabledReason) || voice.status === 'transcribing'
+              !canChooseVoiceMode && (inputDisabled || Boolean(voiceDisabledReason) || voice.status === 'transcribing')
             }
             onContextMenu={(event) => event.preventDefault()}
             onPointerDown={
@@ -2841,32 +2880,6 @@ export function AgentInputComposer({
           interactionContent
         ) : (
           <>
-            {meetingPreparation && onMeetingMode ? (
-              <section
-                className="agent-home-meeting-preparation"
-                aria-label={interfaceCopy('会议录音准备')}
-              >
-                <AudioLines size={22} aria-hidden />
-                <div>
-                  <strong>{interfaceCopy('会议录音已准备')}</strong>
-                  <p>{interfaceCopy('开始后实时转写，并按当前配置整理纪要。')}</p>
-                </div>
-                <button
-                  type="button"
-                  className="agent-home-meeting-start"
-                  onClick={enterMeetingMode}
-                >
-                  {interfaceCopy('开始录音')}
-                </button>
-                <button
-                  type="button"
-                  aria-label={interfaceCopy('关闭录音准备')}
-                  onClick={meetingPreparation.onDismiss}
-                >
-                  <X size={16} />
-                </button>
-              </section>
-            ) : null}
             <AgentComposerInput
               ref={composerInputRef}
               onFocus={() => setMobileEditing(true)}
@@ -3472,16 +3485,19 @@ export function AgentInputComposer({
                   <strong>{interfaceCopy('正在聆听')}</strong>
                   <small>{interfaceCopy('识别文字会实时填入输入框')}</small>
                 </span>
-                {onMeetingMode ? (
+                {voiceActions.map((action) => (
                   <button
+                    key={action.id}
                     type="button"
-                    className="agent-home-voice-hold-meeting"
-                    onClick={enterMeetingMode}
+                    className="agent-home-voice-hold-action"
+                    disabled={inputDisabled || Boolean(action.disabledReason)}
+                    title={action.disabledReason}
+                    onClick={() => enterVoiceAction(action)}
                   >
-                    <AudioLines size={15} aria-hidden />
-                    {interfaceCopy('会议模式')}
+                    {action.icon ? <action.icon size={15} aria-hidden /> : null}
+                    {action.label}
                   </button>
-                ) : null}
+                ))}
                 <button
                   type="button"
                   className="agent-home-voice-hold-cancel"
@@ -3588,7 +3604,7 @@ export function AgentInputComposer({
           <div>
             <p>{voice.error}</p>
             <ul>
-              {desktopHost ? (
+              {desktopHost || hasMobileNativeCarrier() ? (
                 <>
                   <li>
                     {interfaceCopy('在系统设置的隐私权限中允许 KeeCo 使用麦克风，修改后重启应用')}
@@ -3607,6 +3623,18 @@ export function AgentInputComposer({
                 </>
               )}
             </ul>
+            {onVoiceSettings && (
+              <Button
+                type="text"
+                onClick={() => {
+                  setVoiceErrorOpen(false);
+                  voice.clearError();
+                  onVoiceSettings();
+                }}
+              >
+                {interfaceCopy('语音设置')}
+              </Button>
+            )}
           </div>
         </div>
       </Modal>

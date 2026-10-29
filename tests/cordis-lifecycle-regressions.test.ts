@@ -1,6 +1,47 @@
 import { deferred } from './helpers/resource-deferred.js';
 import { it, expect } from 'vitest';
 import { Context } from '@keeco/cordis';
+it('settles an empty plugin during unload', async () => {
+  const root = new Context();
+  const fiber = root.plugin(() => {});
+  await fiber.await();
+  await fiber.dispose();
+  await root.fiber.dispose();
+});
+it('awaits each disposer before releasing its dependency', async () => {
+  const root = new Context();
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const events: string[] = [];
+  root.effect(() => () => { events.push('connection closed'); });
+  root.effect(() => async () => {
+    events.push('flush started');
+    entered.resolve();
+    await release.promise;
+    events.push('flush finished');
+  });
+  const closing = root.fiber.dispose();
+  await entered.promise;
+  expect(events).toEqual(['flush started']);
+  release.resolve();
+  await closing;
+  expect(events).toEqual(['flush started', 'flush finished', 'connection closed']);
+});
+
+it('retries failed disposers in reverse registration order', async () => {
+  const root = new Context();
+  let failing = true;
+  const events: string[] = [];
+  for (const name of ['connection', 'writer']) root.effect(() => () => {
+    events.push(name);
+    if (failing) throw new Error(name);
+  });
+  await expect(root.fiber.dispose()).rejects.toThrow('cleanup failed');
+  failing = false;
+  await root.fiber.dispose();
+  expect(events).toEqual(['writer', 'connection', 'writer', 'connection']);
+});
+
 it('activates the latest config after updates during asynchronous loading', async () => {
   const root = new Context(),
     entered = deferred<void>(),

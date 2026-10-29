@@ -124,7 +124,13 @@
     padding: env(safe-area-inset-top) 12px 0;
     min-height: 52px;
   }
-  .mobile-page-header span {
+  .mobile-page-header h1 {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 17px;
     font-weight: 600;
   }
   .mobile-session-home {
@@ -449,6 +455,69 @@
   /* Session details supply their own back/title/actions in a single header. */
   .sess-main:has(> .unified-surface:not([hidden]) .sess-header[data-mobile-detail])
     > .mobile-page-header {
+    display: none;
+  }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .mobile-home-devices > :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    flex-shrink: 0;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: var(--sess-muted);
+    font: inherit;
+    white-space: nowrap;
+  }
+  .mobile-home-devices > button[aria-pressed='true'] {
+    color: var(--sess-accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 8px;
+    text-decoration-thickness: 2px;
+  }
+  .mobile-device-sessions ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .mobile-device-sessions li a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    color: inherit;
+  }
+  .mobile-device-sessions li a span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .mobile-device-sessions li small {
+    flex-shrink: 0;
+    color: var(--sess-muted);
+  }
+  .mobile-device-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+  .mobile-device-search button,
+  .workspace-mobile-sidebar .sess-history-entry,
+  .workspace-mobile-sidebar .sess-project-tree-name {
+    min-height: 44px;
+  }
+  .workspace-mobile-sidebar .sess-history-scroll {
+    overflow: visible;
+  }
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .mobile-home-list .remote-session-navigation {
     display: none;
   }
 }

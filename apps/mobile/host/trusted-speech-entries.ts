@@ -112,6 +112,7 @@ export async function openTrustedSpeech(options: {
         if (operation === 'speech.preference.get')
           return {
             ...(await service.getPreferenceView(current.tenantId, current.accountId)),
+            mode: 'stream',
             availableProviders: ['openai_compatible'],
             availableModes: ['stream']
           };

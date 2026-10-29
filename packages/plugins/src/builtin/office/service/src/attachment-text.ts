@@ -1,6 +1,11 @@
 import type { OfficeFormat } from './formats.js';
 
 export interface AttachmentTextExtraction {
+  sheets?: {
+    key: string;
+    name: string;
+    cells: { cell: string; value: string; type: string; formula: string; calculation: string }[];
+  }[];
   text: string;
   truncated: boolean;
   parserVersion: 'office-inspect-v2';
@@ -12,7 +17,7 @@ export interface AttachmentTextExtraction {
 export function attachmentTextFromInspection(
   format: OfficeFormat,
   metadata: unknown
-): { text: string; truncated: boolean } {
+): Pick<AttachmentTextExtraction, 'text' | 'truncated' | 'sheets'> {
   const object = (value: unknown): Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
       ? (value as Record<string, unknown>)
@@ -49,5 +54,23 @@ export function attachmentTextFromInspection(
   } else if (typeof view['text'] === 'string') lines.push(view['text']);
   const text = lines.filter(Boolean).join('\n');
   if (!text.trim()) throw new Error('文件没有可提取的文本，图片或扫描件需要先完成 OCR。');
-  return { text, truncated };
+  return {
+    text,
+    truncated,
+    ...(format === 'xlsx'
+      ? {
+          sheets: rows(view['sheets']).map((sheet) => ({
+            key: String(sheet['sheetId']),
+            name: String(sheet['name']),
+            cells: rows(sheet['cells']).map((cell) => ({
+              cell: String(cell['cell']),
+              value: String(cell['sourceValue'] ?? cell['value'] ?? ''),
+              type: String(cell['valueType'] ?? 'unknown'),
+              formula: String(cell['formula'] ?? ''),
+              calculation: String(cell['calculation'] ?? '')
+            }))
+          }))
+        }
+      : {})
+  };
 }

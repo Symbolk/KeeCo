@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import {
   AsrError,
+  AsrTransportError,
   type AsrEvent,
   type AsrService,
   type AsrSettingsView,
@@ -243,6 +244,7 @@ interface DownstreamFrame {
   type: string;
   text?: string;
   message?: string;
+  retryable?: boolean;
 }
 
 /**
@@ -391,7 +393,9 @@ export function registerAsrStreamRoute(app: FastifyInstance, options: AsrStreamR
             if (event.kind === 'ended' || event.kind === 'error') return;
           }
           await writeFrame(
-            stopping ? { type: 'ended' } : { type: 'error', message: ASR_UPSTREAM_ERROR_MESSAGE }
+            stopping
+              ? { type: 'ended' }
+              : { type: 'error', message: ASR_UPSTREAM_ERROR_MESSAGE, retryable: true }
           );
         })();
         void pump.then(
@@ -416,10 +420,12 @@ export function registerAsrStreamRoute(app: FastifyInstance, options: AsrStreamR
           }
           writes = writes
             .then(work)
-            .catch(async () => {
-              await writeFrame({ type: 'error', message: ASR_UPSTREAM_WRITE_FAILED_MESSAGE }).catch(
-                () => undefined
-              );
+            .catch(async (cause: unknown) => {
+              await writeFrame({
+                type: 'error',
+                message: ASR_UPSTREAM_WRITE_FAILED_MESSAGE,
+                ...(cause instanceof AsrTransportError ? { retryable: true } : {})
+              }).catch(() => undefined);
               await client.close();
               finish(1000, 'asr stream closed');
             })
@@ -464,7 +470,8 @@ function frameFor(event: AsrEvent): DownstreamFrame {
     case 'error':
       return {
         type: 'error',
-        message: event.cause instanceof AsrError ? event.cause.message : ASR_UPSTREAM_ERROR_MESSAGE
+        message: event.cause instanceof AsrError ? event.cause.message : ASR_UPSTREAM_ERROR_MESSAGE,
+        ...(event.cause instanceof AsrTransportError ? { retryable: true } : {})
       };
     case 'ended':
       return { type: 'ended' };

@@ -1,3 +1,20 @@
+import { mobileDevicePayloads, type MobileDeviceOperation } from './mobile-device.js';
+import { z } from 'zod';
+
+export const mobileSessionCreateSchema = z
+  .strictObject({
+    title: z.string().max(200).optional(),
+    commandKey: z.string().min(8).max(200).optional(),
+    projectId: z.string().uuid().optional()
+  })
+  .refine(
+    (value) => !value.commandKey || Boolean(value.title?.trim()),
+    'Managed sessions require a title'
+  )
+  .refine(
+    (value) => !value.projectId || Boolean(value.commandKey),
+    'Project sessions require an idempotency key'
+  );
 import {
   mobileResultTransferSchema,
   mobileTransferPayloads,
@@ -177,11 +194,14 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * REAL catalog service and connected-models registrar's verdicts inside the
  * trusted engine; the bridge mirrors no model policy, no row shape and no
  * availability inference of its own.
+ * v1.16 adds account-scoped, user-mediated phone device operations.
+ * v1.17 adds real model readiness checks, provider discovery and model retry
+ * updates preserving the selected upstream identifier and protocol.
  * v1.9 adds project navigation and authorized conversation-title search,
  * backed by the shared SQLite project and session owners.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 15;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 17;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -284,6 +304,10 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'decision.preferences.set',
   'decision.account.preferences.get',
   'decision.account.preferences.set',
+  'device.describe',
+  'device.start',
+  'device.poll',
+  'device.cancel',
   'attachment.begin',
   'attachment.append',
   'attachment.commit',
@@ -301,6 +325,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'speech.preference.get',
   'speech.preference.save',
   'meeting.get',
+  'meeting.list',
   'meeting.command',
   'peer.command',
   'host.describe',
@@ -312,6 +337,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'project.get',
   'project.create',
   'project.sessions',
+  'project.sessionPages',
   'session.search',
   'session.create',
   'session.history',
@@ -331,6 +357,8 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'model.provider.save',
   'model.model.save',
   'model.catalog',
+  'model.check',
+  'model.provider.discover',
   'model.default.get',
   'model.default.save',
   'agent.catalog',
@@ -786,7 +814,9 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
  * null, `{}`, or `{ userAgent }` (≤256 chars, the only audit metadata a
  * device host may honestly attach); `account.current` takes null.
  * v1.2: `session.list` / `model.settings.get` / `agent.catalog` take null;
- * `session.create` takes null or `{ title }` (string ≤200); `session.history`
+ * `session.create` takes null or `{ title?, commandKey?, projectId? }`;
+ * managed creation keeps the shared owner's retry and project authorization rules.
+ * `session.history`
  * takes `{ sessionId }` with an optional integer `limit` (1..200);
  * (v1.5 widened `session.list` to also accept `{ cursor?, limit? }` — the
  * shared paging lane crosses verbatim instead of freezing a first page);
@@ -868,6 +898,16 @@ export function validateMobileNativeOperationPayload(
       ? { ok: true, value: parsed.data }
       : invalidDetail(
           nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid control request')
+        );
+  }
+  if (Object.hasOwn(mobileDevicePayloads, operation)) {
+    const parsed = mobileDevicePayloads[operation as MobileDeviceOperation].safeParse(
+      payload ?? {}
+    );
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid device request')
         );
   }
   if (Object.hasOwn(mobileAttachmentPayloads, operation)) {
@@ -1069,25 +1109,13 @@ export function validateMobileNativeOperationPayload(
   }
   if (operation === 'session.create') {
     if (payload === null) return { ok: true, value: null };
-    const keys = Object.keys(payload);
-    if (keys.length > 1 || (keys.length === 1 && keys[0] !== 'title')) {
+    if (!mobileSessionCreateSchema.safeParse(payload).success) {
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'session.create payload accepts at most a title field'
+          'session.create requires a bounded title, commandKey and optional projectId'
         )
       );
-    }
-    if (keys.length === 1) {
-      const title = payload['title'];
-      if (typeof title !== 'string' || title.length > 200) {
-        return invalidDetail(
-          nativeBridgeFailure(
-            'mobile_bridge_malformed_envelope',
-            'session.create title must be a string of at most 200 characters'
-          )
-        );
-      }
     }
     return { ok: true, value: payload };
   }
@@ -1419,7 +1447,39 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: payload };
   }
+  if (operation === 'model.provider.discover') {
+    if (
+      payload === null ||
+      Object.keys(payload).some((key) => key !== 'providerId' && key !== 'protocol') ||
+      !isBoundedString(payload['providerId'], 1, 256) ||
+      (payload['protocol'] !== undefined &&
+        payload['protocol'] !== 'openai.chat' &&
+        payload['protocol'] !== 'anthropic.messages')
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid model discovery request')
+      );
+    }
+    return { ok: true, value: payload };
+  }
   if (operation === 'model.model.save') {
+    if (
+      payload &&
+      (['id', 'upstreamModelId'].some(
+        (key) => payload[key] != null && !isBoundedString(payload[key], 1, 255)
+      ) ||
+        (payload['protocol'] != null &&
+          payload['protocol'] !== 'openai.chat' &&
+          payload['protocol'] !== 'anthropic.messages'))
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'Invalid model identifier or protocol'
+        )
+      );
+    }
+
     if (payload === null) {
       return invalidDetail(
         nativeBridgeFailure(
@@ -1429,7 +1489,16 @@ export function validateMobileNativeOperationPayload(
       );
     }
     const keys = Object.keys(payload);
-    const allowed = ['providerId', 'modelId', 'displayName', 'contextLength', 'maxOutputTokens'];
+    const allowed = [
+      'id',
+      'providerId',
+      'modelId',
+      'upstreamModelId',
+      'protocol',
+      'displayName',
+      'contextLength',
+      'maxOutputTokens'
+    ];
     if (keys.some((key) => !allowed.includes(key))) {
       return invalidDetail(
         nativeBridgeFailure(
@@ -1525,6 +1594,22 @@ export function validateMobileNativeOperationPayload(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
           'model.settings.save defaultModelName must be a string when present'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'model.check') {
+    if (payload === null) return { ok: true, value: null };
+    if (
+      Object.keys(payload).some((key) => key !== 'modelId') ||
+      (payload['modelId'] !== undefined &&
+        (!isBoundedString(payload['modelId'], 1, 256) || !(payload['modelId'] as string).trim()))
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.check accepts only an optional modelId'
         )
       );
     }

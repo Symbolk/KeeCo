@@ -31,7 +31,7 @@ it('shows the concrete scope and call, and keeps separate bound allow/reject dec
   expect(screen.getByText('授权范围：仅本次操作')).toBeTruthy();
   expect(screen.getByText('年度工作汇报')).toBeTruthy();
   expect(screen.getByText('信息核验助手')).toBeTruthy();
-  fireEvent.click(screen.getByText('查看本次调用内容'));
+  expect(screen.getByText('调用内容')).toBeTruthy();
   expect(screen.getByText('{"format":"pptx"}')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '仅允许本次操作' }));
   expect(decide).toHaveBeenLastCalledWith(request.approve, true);
@@ -41,7 +41,10 @@ it('shows the concrete scope and call, and keeps separate bound allow/reject dec
     <AgentApprovalCard request={request} pending error="版本已变化，请重新核对" onDecide={decide} />
   );
   expect(
-    screen.getAllByRole('button').every((button) => (button as HTMLButtonElement).disabled)
+    screen
+      .getAllByRole('button')
+      .filter((button) => !button.getAttribute('aria-label')?.endsWith('，查看全文'))
+      .every((button) => (button as HTMLButtonElement).disabled)
   ).toBe(true);
   expect(screen.getByRole('alert').textContent).toContain('版本已变化');
 });

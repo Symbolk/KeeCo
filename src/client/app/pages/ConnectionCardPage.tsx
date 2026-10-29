@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -47,12 +48,12 @@ export default function ConnectionCardPage() {
               <span>{user?.email || interfaceCopy('未绑定邮箱')}</span>
             </div>
           </header>
-          <details className="profile-card-account">
-            <summary>
+          <Disclosure className="profile-card-account">
+            <Disclosure.Summary>
               <ShieldCheck size={20} aria-hidden />
               <span>{interfaceCopy('账号与安全')}</span>
               <ChevronRight className="profile-card-chevron" size={18} aria-hidden />
-            </summary>
+            </Disclosure.Summary>
             <div className="profile-card-account-content">
               <div className="profile-card-account-id">
                 <span>{interfaceCopy('账号 ID')}</span>
@@ -90,7 +91,7 @@ export default function ConnectionCardPage() {
               {notice && <p role="status">{interfaceCopy(notice)}</p>}
               <AccountLoginMethods />
             </div>
-          </details>
+          </Disclosure>
         </div>
         <div className="profile-overview-resources">
           <section className="profile-current-device">
@@ -369,10 +370,10 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
         <div className="connection-card-request" key={pair.id}>
           <strong>{pair.label}</strong>
           <p>{interfaceCopy('请求连接此设备，文件和会话需另行授权。')}</p>
-          <details>
-            <summary>{interfaceCopy('核对设备')}</summary>
+          <Disclosure>
+            <Disclosure.Summary>{interfaceCopy('核对设备')}</Disclosure.Summary>
             <code>{pair.fingerprint}</code>
-          </details>
+          </Disclosure>
           <div className="connection-card-tools">
             <Button
               type="text"

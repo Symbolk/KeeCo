@@ -5,9 +5,10 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Button as ControlButton } from '@keeco/components/basic';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal, Switch } from '@keeco/components/basic';
 import { Pencil } from 'lucide-react';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { MemoryDocumentView, SaveProjectMemory, MemoryScopeRef } from '@keeco/contracts';
@@ -22,6 +23,8 @@ export function MemoryDocument({
   onBrowse,
   standalone = false,
   emptyDescription,
+  labelVisible = true,
+  actions,
   scope,
   read,
   write
@@ -31,6 +34,8 @@ export function MemoryDocument({
   onBrowse?: () => void;
   standalone?: boolean;
   emptyDescription?: string;
+  labelVisible?: boolean;
+  actions?: ReactNode;
   scope?: MemoryScopeRef;
   read: () => Promise<MemoryDocumentView>;
   write: (input: SaveProjectMemory & { private: boolean }) => Promise<unknown>;
@@ -48,6 +53,7 @@ export function MemoryDocument({
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const command = useRef('');
+  const hasContent = Boolean(document?.memory.text.trim());
   useEffect(() => {
     let current = true;
     setError('');
@@ -116,47 +122,58 @@ export function MemoryDocument({
     >
       {!(emptyDescription && document && !error && !document.memory.text.trim()) ? (
         <div className="memory-heading">
-          <Heading>
-            {label}
-            {document?.updatedAt ? (
-              <span className="memory-muted">
-                {' '}
-                · {document.enabled ? interfaceCopy('已启用') : interfaceCopy('已停用')}
-              </span>
-            ) : null}
-          </Heading>
+          {labelVisible ? (
+            <Heading>
+              {label}
+              {document?.updatedAt ? (
+                <span className="memory-muted">
+                  {' '}
+                  · {document.enabled ? interfaceCopy('已启用') : interfaceCopy('已停用')}
+                </span>
+              ) : null}
+            </Heading>
+          ) : document?.updatedAt && !document.enabled ? (
+            <span className="memory-muted">{interfaceCopy('已停用')}</span>
+          ) : null}
           <div className="memory-actions">
-            {scope && document && !onBrowse ? (
-              <MemoryReview
-                scope={scope}
-                document={document}
-                active={active}
-                review={(base, text) => {
-                  command.current = createClientIdempotencyKey('memory');
-                  setSaveError('');
-                  setLatest(undefined);
-                  setEditor({ ...base, memory: { text } });
-                }}
-              />
-            ) : null}
+            {(hasContent || !standalone) && (
+              <ControlButton
+                type="text"
+                disabled={!active || !document || Boolean(error)}
+                onClick={edit}
+              >
+                <Pencil size={14} />
+                {interfaceCopy('编辑记忆')}
+              </ControlButton>
+            )}
             {onBrowse ? (
               <ControlButton type="text" onClick={onBrowse}>
                 {interfaceCopy('查看记忆')}
               </ControlButton>
-            ) : (
-              <ControlButton type="text" onClick={() => setRetry((v) => v + 1)}>
-                {interfaceCopy('刷新')}
-              </ControlButton>
-            )}
-            <ControlButton
-              type="text"
-
-              disabled={!active || !document || Boolean(error)}
-              onClick={edit}
-            >
-              <Pencil size={14} />
-              {interfaceCopy('编辑记忆')}
-            </ControlButton>
+            ) : document && !error ? (
+              <Disclosure className="memory-more">
+                <Disclosure.Summary>{interfaceCopy('更多操作')}</Disclosure.Summary>
+                <div className="memory-more-actions">
+                  {hasContent && actions}
+                  {scope && (hasContent || document.revision > 0) ? (
+                    <MemoryReview
+                      scope={scope}
+                      document={document}
+                      active={active}
+                      review={(base, text) => {
+                        command.current = createClientIdempotencyKey('memory');
+                        setSaveError('');
+                        setLatest(undefined);
+                        setEditor({ ...base, memory: { text } });
+                      }}
+                    />
+                  ) : null}
+                  <ControlButton type="text" onClick={() => setRetry((v) => v + 1)}>
+                    {interfaceCopy('刷新')}
+                  </ControlButton>
+                </div>
+              </Disclosure>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -189,7 +206,17 @@ export function MemoryDocument({
           }
         />
       ) : standalone ? (
-        <ContentState layout="fill" title={interfaceCopy('还没有{{v0}}。', { v0: label })} />
+        <ContentState
+          layout="fill"
+          title={interfaceCopy('还没有{{v0}}。', { v0: label })}
+          actions={
+            active ? (
+              <ControlButton type="text" onClick={edit}>
+                {interfaceCopy('添加记忆')}
+              </ControlButton>
+            ) : undefined
+          }
+        />
       ) : (
         <p className="memory-muted">
           {interfaceCopy('还没有')}
@@ -198,7 +225,6 @@ export function MemoryDocument({
       )}
       {!onBrowse && document?.memory.text.trim() && document.updatedAt ? (
         <p className="memory-muted memory-note">
-          {`#${document.revision} · `}
           {interfaceCopy('更新于 ')}
           {new Date(document.updatedAt).toLocaleString(interfaceLocale())}
         </p>

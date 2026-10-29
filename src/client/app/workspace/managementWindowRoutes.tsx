@@ -1,7 +1,7 @@
 import { SettingsProfileLayout } from '../settings/SettingsCenter';
 import { ManagementCredentialBoundary } from '../../shared/auth/ManagementCredentialBoundary';
 import { lazy } from 'react';
-import { Navigate, type RouteObject } from 'react-router-dom';
+import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { RequireAnyPermission, RequirePermission } from '@keeco/shared/auth/core';
 import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { centerPageRoutes, tenantPageRoutes } from '../../admin/routes';
@@ -47,6 +47,13 @@ function ManagementWindowContent({ scope }: { scope: ManagementScope }) {
 const ForbiddenPage = lazy(() => import('../../admin/pages/forbidden/ForbiddenPage'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
 
+function ModelAccessRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set('tab', 'connected');
+  return <Navigate to={`/market/models?${params}`} state={location.state} replace />;
+}
+
 /**
  * 桌面宿主窗口内的管理端路由（2026-09-30 设计方案 §8.3）：平台管理 /center、
  * 控制台 /tenant 与个人中心 /profile 作为桌面窗口打开，页面表与旧管理站
@@ -81,7 +88,7 @@ export const managementWindowRoutes: RouteObject[] = [
       { path: 'downloads', element: <ProfilePage /> },
       { path: 'token', element: <ProfilePage /> },
       { path: 'billing', element: <ProfilePage /> },
-      { path: 'model-access', element: <ProfilePage /> },
+      { path: 'model-access', element: <ModelAccessRedirect /> },
       { path: 'memory', element: <Navigate to="/memory/personal" replace /> },
       { path: 'materials', element: <Navigate to="/memory/personal" replace /> },
       { path: 'experiences', element: <Navigate to="/memory/personal" replace /> },

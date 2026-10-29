@@ -12,10 +12,8 @@ import type {
 } from './localizedProductProps';
 import { CatalogItem } from '@keeco/components/advanced/CatalogItem';
 import './plugin-ui.css';
-import { sessionAvailabilityLabel } from './sessionAvailability';
+import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 import { PluginProductDetail } from './PluginProductDetail';
-
-import { pluginStatusLabels as statusLabels } from './statusLabels';
 
 export function CommunityProductDetail({ viewport = 'desktop', ...props }: ProductDetailProps) {
   useInterfaceLanguage();
@@ -59,13 +57,7 @@ export function CommunityProductCard({
         description: product.summary,
         icon: <PluginIdentityIcon product={product} />,
         source: '',
-        status:
-          sessionAvailabilityLabel(document) ??
-          (product.distributionSource === 'bundled'
-            ? document.context.health === 'available'
-              ? interfaceCopy('已安装')
-              : interfaceCopy('暂不可用')
-            : statusLabels[document.context.installation ?? ''])
+        status: <PluginAvailabilityStatus document={document} />
       }}
       onOpen={open}
       actions={undefined}

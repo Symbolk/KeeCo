@@ -221,7 +221,7 @@ final class KeePeerTls {
     let address = try ip(host), path = try string(input, "path")
     guard matches(path, "^/v1/[a-z/]+$") else { throw Refusal(code: "peer_request_invalid", status: 400) }
     let body = try JSONSerialization.data(withJSONObject: input["body"] ?? NSNull(), options: [.fragmentsAllowed])
-    guard body.count <= 32768 else { throw Refusal(code: "peer_request_too_large", status: 413) }
+    guard body.count <= (path == "/v1/sessions/attachments" ? 393216 : 32768) else { throw Refusal(code: "peer_request_too_large", status: 413) }
     let pin = try certificate(string(input, "peerCertificate")).view["fingerprint"] as! String
     let params = try parameters(input, expected: pin)
     if let local = input["localAddress"] as? String { params.requiredLocalEndpoint = .hostPort(host: .ipv4(try ip(local)), port: .any) }
@@ -230,7 +230,7 @@ final class KeePeerTls {
     var header = "POST \(path) HTTP/1.1\r\nHost: \(host):\(port)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
     if !token.isEmpty { header += "Authorization: Bearer \(token)\r\n" }
     var wire = Data((header + "\r\n").utf8); wire.append(body)
-    let limit = min(integer(input, "responseLimit") > 0 ? integer(input, "responseLimit") : 65536, path == "/v1/sessions/request" ? 196608 : 65536)
+    let limit = min(integer(input, "responseLimit") > 0 ? integer(input, "responseLimit") : 65536, path.hasPrefix("/v1/sessions/") ? 196608 : 65536)
     let connection = NWConnection(host: .ipv4(address), port: NWEndpoint.Port(rawValue: UInt16(port))!, using: params)
     let id = next(); connections[id] = connection
     start(connection, id: id) { [weak self] in

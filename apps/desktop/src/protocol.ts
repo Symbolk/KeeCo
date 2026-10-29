@@ -16,6 +16,8 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 
 /** IPC channels the renderer is allowed to use. Nothing else is registered. */
 export const HOST_IPC = {
+  acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
+  releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
   getCompanion: 'keeco-host:get-companion',
   controlCompanion: 'keeco-host:control-companion',
   showCompanionMenu: 'keeco-host:show-companion-menu',
@@ -169,6 +171,8 @@ export interface DesktopHostBridge {
     processCount: number;
     sampledAt: string;
   }>;
+  acquireCaptureWakeLock?(): Promise<number>;
+  releaseCaptureWakeLock?(id: number): Promise<void>;
   getStatus(): Promise<DesktopHostStatus>;
   /** Returns an unsubscribe function. */
   onStatus(listener: (status: DesktopHostStatus) => void): () => void;

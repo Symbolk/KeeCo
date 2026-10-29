@@ -72,6 +72,7 @@ it('saves through the API and restores on reopening', async () => {
   fireEvent.click(await screen.findByRole('switch', { name: '任务执行' }));
   fireEvent.click(screen.getByRole('switch', { name: '持续推进' }));
   fireEvent.click(screen.getByRole('switch', { name: '应用内通知' }));
+  fireEvent.click(screen.getByRole('switch', { name: '暂停提醒' }));
   fireEvent.click(screen.getByRole('switch', { name: '免打扰' }));
   fireEvent.change(screen.getByLabelText('免打扰开始'), { target: { value: '21:30' } });
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '委托工具' }));
@@ -80,6 +81,7 @@ it('saves through the API and restores on reopening', async () => {
   await screen.findByText('已保存');
   expect(view.record.settings.enabled).toBe(true);
   expect(view.record.settings.continuous).toBe(true);
+  expect(view.record.settings.notifications.paused).toBe(true);
   expect(view.record.settings.notifications.channels).toEqual(['in-app']);
   expect(view.record.settings.notifications.quietHours?.start).toBe('21:30');
   expect(view.record.settings.delegatedTools).toEqual(['project.create']);

@@ -37,6 +37,10 @@ export function buildTrustedNavigationEntries(
           const input = mobileNavigationPayloads['project.sessions'].parse(raw);
           return { sessions: await projects.sessions(actor, input.projectId) };
         }
+        if (operation === 'project.sessionPages') {
+          const input = mobileNavigationPayloads['project.sessionPages'].parse(raw);
+          return { pages: await projects.sessionPages(actor, input.queries) };
+        }
         const input = mobileNavigationPayloads['session.search'].parse(raw);
         const needle = input.query.toLocaleLowerCase();
         const items: {

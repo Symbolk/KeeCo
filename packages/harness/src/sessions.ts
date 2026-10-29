@@ -297,6 +297,8 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
   completed: ReadonlyMap<string, number>;
   unresolved: ReadonlySet<string>;
 } {
+  if (events.some((event, index) => event.seq !== index))
+    throw new Error('input_processing_requires_complete_history');
   const queues: Record<string, { source?: { kind?: string; inputId?: string } }[]> = {
     'next-turn': [],
     'next-step': []
@@ -333,7 +335,6 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
       if (
         reason.kind !== 'interrupted' &&
         reason.kind !== 'forked' &&
-        reason.kind !== 'blocked' &&
         reason.kind !== 'waiting-decision' &&
         !(reason.kind === 'aborted' && reason.reason?.kind === 'disposed')
       ) {
@@ -495,6 +496,9 @@ export type QueuedRunClaim =
  * consumes the final result, and every write verifies the current fence.
  */
 export interface RunLedgerPort {
+  /** Fail a quiescent, unrecoverable run without replaying uncertain effects.
+   * Implementations retain call/input evidence and verify the current fence. */
+  failUnrecoverableRun?(ownership: SessionOwnershipRecord, reason: string): Promise<boolean>;
   /** Explicit capability: callers must not infer that optional input evidence is persisted. */
   readonly modelInputProtocol?: 'native-model-input-v1';
   readonly modelEntryProtocol?: 'native-model-entry-v1';
@@ -596,6 +600,11 @@ export interface RunLedgerPort {
       readonly writerFence: string;
     },
     leaseMs?: number
+  ): Promise<boolean>;
+  /** Observe a durable cancellation for this exact holder without revoking
+   * its right to record already-started calls' receipts while they drain. */
+  isRunCancellationRequested(
+    record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId' | 'writerFence'>
   ): Promise<boolean>;
   /** Voluntarily release the writer claim; a later claim may adopt (R04.6). */
   releaseWriter(
@@ -745,6 +754,8 @@ export interface RunToolApprovalPort {
 
 /** One durable bridged approval row (P11), as persisted. */
 export interface BridgedToolApprovalRecord {
+  /** Trusted classification persisted in the existing reason column; old free text has no classification. */
+  readonly approvalReason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
   readonly runId: string;
   readonly runtimeSessionId: string;
   readonly callId: string;

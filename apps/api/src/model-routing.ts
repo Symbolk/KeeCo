@@ -1,4 +1,5 @@
-import type { RuntimePluginControls } from '@keeco/plugins/composition';
+import { modelRoutingProjection } from '@keeco/plugins/builtin/model-routing';
+import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -81,6 +82,7 @@ export async function modelRoutingStore(
 
 export async function mountModelRouting(options: {
   controls?: RuntimePluginControls;
+  composition: Pick<Composition, 'mount'>;
   app: FastifyInstance;
   context: Context;
   store: ModelRoutingStore;
@@ -151,10 +153,11 @@ export async function mountModelRouting(options: {
       };
     }
   });
-  const fiber = options.context.plugin(
-    options.controls?.wrap('keeco.model-routing', plugin) ?? plugin
-  );
-  await fiber;
+  await options.composition.mount({
+    name: '@keeco/plugins/builtin/model-routing',
+    plugin: options.controls?.wrap('keeco.model-routing', plugin) ?? plugin,
+    projection: modelRoutingProjection
+  });
   const handle =
     (
       work: (
@@ -211,7 +214,6 @@ export async function mountModelRouting(options: {
       return view(actor);
     })
   );
-  app.addHook('onClose', () => fiber.dispose());
   return {
     select: (request: ModelSelectionRequest, signal: AbortSignal) =>
       options.context.get('modelRouting')?.select(request, signal) ?? Promise.resolve(null)

@@ -10,7 +10,9 @@ import { useNavigate } from 'react-router-dom';
 import type { ExternalAgentProvider } from '@keeco/contracts';
 import { loadNativeAgentCatalog } from './nativeAgentCatalog';
 
-export function ExternalAgentManager({ keyword = '' }: { keyword?: string }) {
+export function ExternalAgentManager({ keyword = '', installedOnly = false, grouped = false }: {
+  keyword?: string; installedOnly?: boolean; grouped?: boolean;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { status } = useAuth();
@@ -40,10 +42,12 @@ export function ExternalAgentManager({ keyword = '' }: { keyword?: string }) {
   }
   const catalog = useExternalAgents(status === 'authenticated', 'installation');
   const agents = catalog.data?.agents.filter((agent) =>
+    (!installedOnly || agent.installed) &&
     `${agent.name} ${agent.aliases.join(' ')}`.toLowerCase().includes(keyword.toLowerCase())
   );
   return (
     <section aria-label={interfaceCopy('本地智能体')}>
+      {grouped && <h2>{interfaceCopy('本机外部智能体')}</h2>}
       <div className="external-agent-toolbar">
         <Button type="text" loading={catalog.loading} onClick={() => void catalog.refresh()}>
           {interfaceCopy('重新扫描')}
@@ -55,7 +59,7 @@ export function ExternalAgentManager({ keyword = '' }: { keyword?: string }) {
       {!catalog.data && !catalog.loading && !catalog.error && (
         <p>{interfaceCopy('当前服务未提供桌面外部智能体运行能力。')}</p>
       )}
-      {agents?.length === 0 && <p>{interfaceCopy('没有找到匹配的本地智能体')}</p>}
+      {agents?.length === 0 && <p>{interfaceCopy(installedOnly && !keyword ? '未发现已安装的外部智能体' : '没有找到匹配的本地智能体')}</p>}
       <div className="external-agent-list">
         {agents?.map((agent) => {
           const content = (
@@ -64,6 +68,7 @@ export function ExternalAgentManager({ keyword = '' }: { keyword?: string }) {
               <span className="external-agent-identity">
                 <span className="external-agent-name">{agent.name}</span>
                 <AssetIdentifier value={agent.provider} />
+                {grouped && agent.installed && <small>{interfaceCopy(agent.state === 'unsupported' ? '当前连接方式不受支持' : '调用状态未检查')}</small>}
               </span>
               <span className="external-agent-installation">
                 {agent.installed ? interfaceCopy('已安装') : interfaceCopy('未安装')}

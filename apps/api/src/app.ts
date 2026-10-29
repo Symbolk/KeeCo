@@ -16,7 +16,7 @@ import { createMeetingTaskPort } from './meeting-task.js';
 import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
 import { isPeerRelayPath, registerPeerRelayRoutes } from './peer-relay.js';
 import { PEER_RELAY_PROTOCOL } from '@keeco/connections';
-import { runtimePluginEntries } from './runtime-plugin-entries.js';
+import { runtimeManagementEntries } from '@keeco/plugins/composition';
 import {
   openRuntimePluginControls,
   registerRuntimePluginManagement
@@ -75,7 +75,7 @@ import { registerLoginDevices, deviceError } from './login-devices.js';
 import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { enterpriseContextsOfAccount, readResourceIdentity } from '@keeco/identity';
-import { createMeetingPlugin, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { meetingProjection, createMeetingPlugin, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
 import { createSessionMeetingEvidenceReader } from '@keeco/execution-plane';
 import { mountSessionMeetings } from './session-meetings.js';
 import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
@@ -334,7 +334,6 @@ import {
 import {
   isDriverState,
   AnthropicMessagesModelAdapter,
-  EchoModelAdapter,
   invocationOf,
   ExecutionPublicationService,
   InMemoryRunStore,
@@ -739,6 +738,7 @@ import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence
 import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
 import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
 import { registerWorkflowRoutes } from './workflows.js';
+import { pgWorkflowHost } from './workflow-host-pg.js';
 import {
   createPluginTarget,
   trustedPluginExecutorRegistry,
@@ -1089,6 +1089,7 @@ async function buildAppCore(
     '/api/v1/personal-todos',
     '/api/v1/running-agents',
     '/api/v1/meeting-research',
+    '/api/v1/meetings',
     '/api/v1/meeting-agenda',
     '/api/v1/intent-suggestions',
     '/api/v1/team-spaces',
@@ -1970,9 +1971,9 @@ async function buildAppCore(
               });
               if (!verdict.settled) {
                 if (verdict.blocked === 'run-not-running') return;
-                throw new Error(
+                throw Object.assign(new Error(
                   `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-                );
+                ), { code: verdict.blocked });
               }
             }
           );
@@ -3414,8 +3415,7 @@ async function buildAppCore(
       { governed: databaseModelClient, configuredProvider: provider },
       {
         anthropic: AnthropicMessagesModelAdapter,
-        openai: OpenAIChatModelAdapter,
-        echo: EchoModelAdapter
+        openai: OpenAIChatModelAdapter
       }
     );
   // B04: map the database provider catalog onto the harness generation's
@@ -4485,7 +4485,7 @@ async function buildAppCore(
       workflowGraphResolver = workflowBindingAuthority(
         workflowBindingBase,
         new WorkflowAgentPinAuthority({
-          pool,
+          store: new PgAgentPlatformStore(pool),
           models: catalogStore,
           installedAgents: loopAgentPins,
           sandbox: sandboxLane
@@ -6307,10 +6307,12 @@ async function buildAppCore(
       await mountPgMeetingAgenda({ app, pool, context: runtime.context, mount: (entry) => composition.mount(entry), sessions: unifiedSessionStore, workspaceId: scope.workspaceId });
       await composition.mount({
         name: '@keeco/plugins/builtin/meeting',
+        projection: meetingProjection,
         plugin: createMeetingPlugin({
           ...(skills ? { skills } : {}),
           store: createPgMeetingStore(pool),
           sessions: unifiedSessionStore,
+          sessionProjects: (actor, ids) => new PgProjects(pool).sessionProjects(actor, ids),
           validateActor: async (actor) => {
             const identity = await readResourceIdentity(pool, {
               ...(actor.accountAuthentication ? { account: actor.accountAuthentication } : {}),
@@ -6362,7 +6364,7 @@ async function buildAppCore(
       workflowSessionProjectionRef.current = new SessionWorkflowProjection({
         store: unifiedSessionStore,
         admission: unifiedSessionAdmission,
-        pool
+        workflows: new PgAgentPlatformStore(pool)
       });
       // US11: ONE execution port shared by SessionService and (below)
       // SessionDelegation — the delegation lane submits child runs through
@@ -6509,6 +6511,7 @@ async function buildAppCore(
       const modelRouting =
         modelCatalog && pool
           ? await mountModelRouting({
+              composition,
               app,
               controls: runtimePluginControls!,
               context: runtime.context,
@@ -7926,6 +7929,7 @@ async function buildAppCore(
               });
               registerResidualRoutes(app, {
                 pool,
+                ...(workflowAuthoring && workflowLifecycle ? { workflowCatalog: { service: workflowAuthoring, lifecycle: workflowLifecycle } } : {}),
                 ...(secretsBox
                   ? { orgSync: new OrgSyncService(pool, orgSnapshotLoader(pool, secretsBox)) }
                   : {}),
@@ -8013,6 +8017,26 @@ async function buildAppCore(
     if (modelCatalog) {
       registerModelCatalogRoutes(app, {
         service: modelCatalog,
+        ...(sessionModelCall
+          ? {
+              checkModel: async (actor: CatalogActor, identifier: string, signal: AbortSignal) => {
+                await sessionModelCall({
+                  tenantId: actor.tenantId,
+                  userId: actor.userId!,
+                  ...(actor.accountAuthentication
+                    ? { accountAuthentication: actor.accountAuthentication }
+                    : {}),
+                  modelIdentifier: identifier,
+                  generate: {
+                    transcript: [{ role: 'user', content: 'Reply with OK only.' }],
+                    tools: [],
+                    stream: false,
+                    signal
+                  }
+                });
+              }
+            }
+          : {}),
         revisions: modelPublicationRevisions,
         validateGrantSubject: async (actor, scope, subjectId) => {
           if (scope === 'tenant') return subjectId === actor.tenantId;
@@ -8916,7 +8940,7 @@ async function buildAppCore(
     if (runtimePluginControls)
       registerRuntimePluginManagement(app, {
         controls: runtimePluginControls,
-        entries: runtimePluginEntries,
+        entries: () => runtimeManagementEntries(composition.snapshot()),
         scopeLabel: '当前服务器的所有用户',
         actor: (request) =>
           request.sessionPrincipal?.accountId
@@ -8954,29 +8978,7 @@ async function buildAppCore(
       });
     registerUIPluginState(app, {
       authenticated: (request) => !!request.sessionPrincipal,
-      bindings: [
-        {
-          pluginKey: 'keeco.memory',
-          version: '0.1.0',
-          current: () => runtime.context.get('memory')
-        },
-        {
-          pluginKey: 'keeco.model-routing',
-          version: '0.1.0',
-          current: () => {
-            const service = runtime.context.get('modelRouting');
-            return service?.available ? service : null;
-          }
-        },
-        {
-          pluginKey: 'keeco.automation',
-          version: '0.1.0',
-          current: () => {
-            const service = runtime.context.get('automation');
-            return service?.available ? service : null;
-          }
-        }
-      ]
+      snapshot: () => composition.snapshot()
     });
     registerAutomationRoutes(app, {
       resolveActors: (request) => request.resourceActors ?? [],
@@ -10367,12 +10369,10 @@ async function buildAppCore(
         service: workflowAuthoring,
         lifecycle: workflowLifecycle,
         debug: workflowDebug,
-        workflowRuntime,
-        wakeWorkflow: kickExecution,
+        ...pgWorkflowHost({ pool, runtime: workflowRuntime, wake: kickExecution }),
         authorizationMode: new WorkflowAuthorizationModeController(
           config.workflowRuntime.authorizationMode
         ),
-        pool,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('Workflow route reached without a session principal');
@@ -10447,7 +10447,7 @@ async function buildAppCore(
     });
     const peerRelay =
       pool && deviceTrust
-        ? registerPeerRelayRoutes(app, new PgDeviceAccess(pool, deviceTrust))
+        ? registerPeerRelayRoutes(app, new PgDeviceAccess(pool, deviceTrust), config.peerRelay?.stunServers)
         : undefined;
     app.get('/api/v1/account/devices/presence', { websocket: true }, (socket) => {
       let alive = true;
@@ -10831,9 +10831,9 @@ async function buildAppCore(
         layer: 'L3',
         level: 'warn',
         component: 'agent-runtime',
-        name: 'model.echo_local',
+        name: 'model.not_configured',
         message:
-          'No model provider configured: runs answer from the local echo adapter, which is not a model integration'
+          'No model provider configured: model execution is unavailable until a model is connected'
       });
     app.get('/api/v1/monitor/stream', (request, reply) => {
       if (streams.size >= 32 || monitor.subscriberCount >= 32)

@@ -35,6 +35,7 @@ export interface SkillRouteOptions {
 }
 
 const ERROR_STATUS: Record<string, number> = {
+  skill_forbidden: 403,
   invalid_skill: 400,
   invalid_revision: 400,
   invalid_manifest: 400,
@@ -154,6 +155,17 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     return service;
   };
 
+  const canManage = async (actor: { tenantId: string; userId: string }, skill: SkillRecord) =>
+    skill.tenantId === actor.tenantId &&
+    !skill.createdBy.startsWith('system:') &&
+    (await authorize(actor, WRITE));
+
+  const requireManage = async (actor: { tenantId: string; userId: string }, id: string) => {
+    const skill = await requireService().getSkill(actor.tenantId, { id });
+    if (!(await canManage(actor, skill)))
+      throw new SkillError('skill_forbidden', '此技能由系统维护，或你没有管理权限。');
+  };
+
   // ---- reads ----
   const onList = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
@@ -190,7 +202,15 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         })
       );
       const enterpriseProvided = (await options.enterpriseSource?.(actor.tenantId)) === true;
-      return reply.send({ data: data.map((item) => ({ ...item, enterpriseProvided })) });
+      return reply.send({
+        data: await Promise.all(
+          data.map(async (item, index) => ({
+            ...item,
+            enterpriseProvided,
+            canManage: await canManage(actor, skills[index]!)
+          }))
+        )
+      });
     } catch (error) {
       return sendError(error, reply);
     }
@@ -334,6 +354,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       if (!skill) return fail(reply, 'skill_not_found', 'Skill not found.', 404);
       return reply.send({
         ...skillWire(skill),
+        canManage: await canManage(actor, skill),
         enterpriseProvided: (await options.enterpriseSource?.(skill.tenantId)) === true
       });
     } catch (error) {
@@ -418,6 +439,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
       const id = ((request.query as { id?: string }).id ?? '').trim();
       if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      await requireManage(actor, id);
       await requireService().archiveSkill(actor.tenantId, id);
       return reply.code(204).send();
     } catch (error) {
@@ -436,6 +458,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         manifest?: unknown;
         sourceDigest?: string;
       };
+      await requireManage(actor, id);
       const { revision } = await requireService().publishRevision({
         tenantId: actor.tenantId,
         skillId: id,
@@ -457,6 +480,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const id = ((request.query as { id?: string }).id ?? '').trim();
       if (id === '') return fail(reply, 'invalid_revision', 'Revision id is required.', 400);
       const body = (request.body ?? {}) as { reasonCode?: string };
+      const revision = await requireService().getRevision(actor.tenantId, id);
+      await requireManage(actor, revision.skillId);
       const { revocation } = await requireService().revokeRevision({
         tenantId: actor.tenantId,
         revisionId: id,
@@ -562,13 +587,14 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
       const id = ((request.query as { id?: string }).id ?? '').trim();
       const body = (request.body ?? {}) as Record<string, unknown>;
+      await requireManage(actor, id);
       const localization = assetLocalizationSchema.parse(body);
       const skill = await requireService().updateProfile({
         tenantId: actor.tenantId,
         skillId: id,
         ...localization
       });
-      return reply.send(skillWire(skill));
+      return reply.send({ ...skillWire(skill), canManage: await canManage(actor, skill) });
     } catch (error) {
       return sendError(error, reply);
     }

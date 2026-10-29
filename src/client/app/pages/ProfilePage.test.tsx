@@ -1,3 +1,9 @@
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
+  useUserDefaultModel: () => ({
+    data: { available: false, defaultModelId: '', displayName: null },
+    refetch: vi.fn()
+  })
+}));
 import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -698,7 +704,7 @@ describe('ProfilePage', () => {
         .getAttribute('href')
     ).toBe('/profile/billing');
     expect(within(menu).queryByRole('link', { name: '模型偏好' })).toBeNull();
-    expect(within(menu).getByRole('link', { name: '模型接入' }).getAttribute('href')).toBe(
+    expect(within(menu).getByRole('link', { name: '模型服务' }).getAttribute('href')).toBe(
       '/profile/model-access'
     );
     expect(within(menu).getByRole('link', { name: 'API Keys' }).getAttribute('href')).toBe(
@@ -778,14 +784,14 @@ describe('ProfilePage', () => {
     }
   );
 
-  it('renders personal providers and models in the model-access profile route', async () => {
+  it('opens model services through one connection entry without inline setup forms', async () => {
     renderProfile('/profile/model-access');
-
-    expect(screen.getByRole('heading', { name: '模型接入' })).toBeTruthy();
-    expect(await screen.findByRole('region', { name: '个人供应商' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '个人模型' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '新建个人供应商' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '新建模型' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '模型服务' }).getAttribute('href')).toBe(
+      '/profile/model-access'
+    );
+    expect(await screen.findByRole('button', { name: '连接服务' })).toBeTruthy();
+    expect(screen.queryByLabelText('API 地址')).toBeNull();
+    expect(screen.queryByText('个人供应商')).toBeNull();
   });
 
   it('creates an API key with required purpose and allows repeated copy', async () => {

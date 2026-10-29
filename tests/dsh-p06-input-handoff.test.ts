@@ -313,10 +313,9 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
     await until(() => client.inFlight);
     const releaseAccept = ledger.armAcceptGate('in-s1', 'inject-foreign');
     const steered = orchestrator.deliver('run-p06c', 'in-s1', 'steer me');
-    // Turn 1 completes while the accept awaits: the loop appends its
-    // assistant/step/turn events (live log ahead of the stored log).
+    // The response may arrive while acceptance waits; the loop now holds
+    // its durable closers until the input's reserved sequence is adopted.
     client.release();
-    await run.whenIdle();
     // The gate opens: a concurrent fenced writer commits a foreign
     // user/message at the stored tail — the CAS refuses session-seq-stale
     // with the fresh count, and the bounded retry converges.
@@ -356,7 +355,7 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
     });
   });
 
-  it('steering 2: completed turn flush makes an old accept CAS retry without losing or duplicating input', async () => {
+  it('steering 2: response completion and a pending accept converge without losing or duplicating input', async () => {
     ledger.seedRun('run-p06d');
     const callsAtStart = client.calls.length;
     const selection = await orchestrator.selectOrCreate({
@@ -371,7 +370,6 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
     const releaseAccept = ledger.armAcceptGate('in-s2', 'plain');
     const steered = orchestrator.deliver('run-p06d', 'in-s2', 'second turn');
     client.release();
-    await run.whenIdle();
     releaseAccept();
     expect(await steered).toBe(true);
     expect(ledger.inputState('run-p06d', 'in-s2')).toEqual({

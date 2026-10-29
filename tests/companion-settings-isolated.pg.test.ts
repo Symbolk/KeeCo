@@ -7,6 +7,7 @@ import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { defaultCompanionSettings } from '@keeco/contracts';
+import { CompanionSettingsService } from '@keeco/h2h';
 import { PersistentCompanionSettings } from '../apps/api/src/companion-settings.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -42,6 +43,21 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await expect(store.save(account, { expectedRevision: 1, settings })).rejects.toMatchObject({
         code: 'companion_settings_conflict'
       });
+      const beforePause = await store.read(account);
+      const pauseService = new CompanionSettingsService(store, null);
+      const paused = await pauseService.save(account, {
+        expectedRevision: beforePause.revision,
+        settings: {
+          ...beforePause.settings,
+          notifications: { ...beforePause.settings.notifications, paused: true }
+        }
+      });
+      expect(paused.record.executionRevision).toBe(beforePause.executionRevision);
+      expect(
+        (await PersistentCompanionSettings.postgres(pool).read(account)).settings.notifications
+          .paused
+      ).toBe(true);
+      expect((await store.read(other)).settings.notifications.paused).toBe(false);
       api = await buildApp(
         configSchema.parse({
           database,

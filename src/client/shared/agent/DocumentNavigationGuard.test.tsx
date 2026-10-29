@@ -1,6 +1,7 @@
+import { Activity, useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter, Link, Navigate, RouterProvider } from 'react-router-dom';
 import { DocumentNavigationGuard } from './DocumentNavigationGuard';
 import { App } from '@keeco/components/basic';
 
@@ -93,4 +94,38 @@ it('waits for asynchronous confirmation before allowing navigation', async () =>
     expect([...router.state.blockers.values()].every((b) => b.state === 'unblocked')).toBe(true)
   );
   expect(router.state.location.pathname).toBe('/document');
+});
+
+it('does not retain an orphan blocker after a kept page hides, resumes, and redirects', async () => {
+  function KeptPage() {
+    const [visible, setVisible] = useState(true);
+    return (
+      <>
+        <button onClick={() => setVisible((value) => !value)}>切换前后台</button>
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <DocumentNavigationGuard active canLeave={() => true} />
+          <Link to="/redirect">打开考拉</Link>
+        </Activity>
+      </>
+    );
+  }
+  const router = createMemoryRouter(
+    [
+      { path: '/kept', element: <KeptPage /> },
+      { path: '/redirect', element: <Navigate to="/final" replace /> },
+      { path: '/final', element: <p>原会议</p> }
+    ],
+    { initialEntries: ['/kept'] }
+  );
+  render(
+    <App>
+      <RouterProvider router={router} />
+    </App>
+  );
+  fireEvent.click(screen.getByText('切换前后台'));
+  fireEvent.click(screen.getByText('切换前后台'));
+  fireEvent.click(screen.getByText('打开考拉'));
+  await screen.findByText('原会议');
+  expect(router.state.location.pathname).toBe('/final');
+  expect(router.state.blockers.size).toBe(0);
 });

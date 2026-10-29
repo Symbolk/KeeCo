@@ -15,6 +15,9 @@ export type AsrErrorCode =
   | 'asr_upstream_unavailable'
   | 'asr_unavailable';
 
+/** Transient transport loss, distinct from provider rejection or revoked access. */
+export class AsrTransportError extends Error {}
+
 export class AsrError extends Error {
   constructor(
     readonly code: AsrErrorCode,

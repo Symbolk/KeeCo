@@ -6,17 +6,27 @@ import { nativeCodeScanner, scannerError } from './codeScanner';
 import { resolveScanContent, type ScanAction } from './scanContent';
 import { ConnectionConfirmation } from '../connections/ConnectionConfirmation';
 import '../connections/ConnectionScanDialog.css';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PeerConnectionsStatus } from '@keeco/contracts';
+import { apiRequest } from '../api/client';
+import { PeerConnectDialog } from '../../app/pages/PeerConnectDialog';
 
 export function SystemScanDialog({
   open,
   onClose,
-  startCamera = true
+  startCamera = true,
+  title
 }: {
   open: boolean;
   onClose(): void;
   startCamera?: boolean;
+  title?: string;
 }) {
   const [action, setAction] = useState<ScanAction | null>(null);
+  const client = useQueryClient();
+  const remoteCode = action?.kind === 'connection' && action.connection.kind === 'device' && action.connection.remote ? action.connection.code : undefined;
+  const host = useQuery({ queryKey: ['local-peer-connections'], enabled: Boolean(remoteCode), retry: false,
+    queryFn: () => apiRequest<PeerConnectionsStatus>('/api/v1/connectors/devices/lan/status', { method: 'POST', body: {} }) });
   const [value, setValue] = useState('');
   const [manual, setManual] = useState(!startCamera || !nativeCodeScanner());
   const [error, setError] = useState('');
@@ -68,6 +78,9 @@ export function SystemScanDialog({
     };
     // A system scan owns one native request until closed or dispatched.
   }, [open]);
+  if (remoteCode) return <PeerConnectDialog initialCode={remoteCode} remoteAvailable={Boolean(host.data?.remoteAvailable)}
+    name={host.data?.device?.label ?? '我的电脑'} onClose={onClose}
+    onChanged={() => { void client.invalidateQueries({ queryKey: ['local-peer-connections'] }); }} />;
   if (action?.kind === 'connection')
     return (
       <ConnectionConfirmation
@@ -83,7 +96,7 @@ export function SystemScanDialog({
   return (
     <Modal
       open={open}
-      title={interfaceCopy('扫一扫')}
+      title={title ?? interfaceCopy('扫一扫')}
       overlaySize="standard"
       footer={null}
       onCancel={onClose}

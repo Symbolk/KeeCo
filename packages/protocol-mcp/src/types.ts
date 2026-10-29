@@ -93,6 +93,7 @@ export interface McpTool {
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   readonly outputSchema?: Record<string, unknown>;
+  readonly annotations?: { readonly readOnlyHint?: boolean };
 }
 export interface McpLimits {
   readonly timeoutMs: number;

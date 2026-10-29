@@ -6,4 +6,5 @@ export * from './selection.js';
 
 export * from './recall-preview.js';
 
-export { memoryManagement } from './management.js';
+export { CoreMemoryHost } from './plugin.js';
+export { memoryManagement, memoryProjection } from './management.js';

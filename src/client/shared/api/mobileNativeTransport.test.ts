@@ -101,6 +101,27 @@ const resultEnvelope = (key: string, result: unknown) => ({
   result
 });
 
+it('maps meeting creation to the native owner with project and retry identity intact', async () => {
+  const input = {
+    title: '会议记录',
+    commandKey: 'meeting-retry-command',
+    projectId: accountView.accountId
+  };
+  const { calls } = installCarrier((call, key) =>
+    call.operation === 'host.describe'
+      ? describeResult(key)
+      : resultEnvelope(key, { sessionId: accountView.ownerUser.userId })
+  );
+  const response = await handleMobileNativeApiRequest('POST', '/api/v1/sessions', undefined, input);
+  expect(response?.status).toBe(201);
+  expect(await response?.json()).toEqual({ sessionId: accountView.ownerUser.userId });
+  expect(calls.find((call) => call.operation === 'session.create')?.payload).toEqual(input);
+  const invalid = await handleMobileNativeApiRequest('POST', '/api/v1/sessions', undefined, {
+    title: '会议'
+  });
+  expect(invalid?.status).toBe(400);
+});
+
 beforeEach(() => {
   resetMobileNativeTransportForTest();
 });
@@ -398,6 +419,34 @@ describe('unbacked paths and carrier misbehavior', () => {
 });
 
 describe('mobile project and title search mappings', () => {
+  it('preserves incremental meeting cursors and explicit history reads', async () => {
+    const id = '0192abba-0000-7000-8000-000000000010';
+    const { calls } = installCarrier((call, key) => call.operation === 'host.describe'
+      ? describeResult(key) : resultEnvelope(key, { meeting: null }));
+    expect((await handleMobileNativeApiRequest('GET', `/api/v1/sessions/${id}/meeting?history=1&afterSource=12&meetingId=${id}`))?.status).toBe(200);
+    expect((await handleMobileNativeApiRequest('POST', `/api/v1/sessions/${id}/meeting?afterSource=12&meetingId=${id}`, undefined, { action: 'heartbeat', captureId: id }))?.status).toBe(200);
+    await apiCommand(`/api/v1/sessions/${id}/meeting`, { action: 'heartbeat', captureId: id }, { query: { afterSource: 13, meetingId: id } });
+    expect(calls.filter((call) => call.operation.startsWith('meeting.'))).toEqual([
+      { operation: 'meeting.get', payload: { sessionId: id, history: true, afterSource: 12, meetingId: id } },
+      { operation: 'meeting.command', payload: { sessionId: id, command: { action: 'heartbeat', captureId: id }, afterSource: 12, meetingId: id } },
+      { operation: 'meeting.command', payload: { sessionId: id, command: { action: 'heartbeat', captureId: id }, afterSource: 13, meetingId: id } }
+    ]);
+  });
+  it('preserves meeting filters and pagination through the native bridge', async () => {
+    const id = '0192abba-0000-7000-8000-000000000010';
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, { items: [] })
+    );
+    const response = await handleMobileNativeApiRequest('GET',
+      `/api/v1/meetings?projectId=${id}&after=${id}&from=2024-01-01T00:00:00.000Z&until=2024-02-01T00:00:00.000Z`);
+    expect(response?.status).toBe(200);
+    expect(calls.filter((call) => call.operation === 'meeting.list')).toEqual([{
+      operation: 'meeting.list',
+      payload: { projectId: id, after: id, from: '2024-01-01T00:00:00.000Z', until: '2024-02-01T00:00:00.000Z' }
+    }]);
+  });
   it('routes project reads, creation and search to the native owner', async () => {
     const id = '0192abba-0000-7000-8000-000000000010';
     const { calls } = installCarrier((call, key) =>
@@ -412,6 +461,7 @@ describe('mobile project and title search mappings', () => {
     ]) {
       expect((await handleMobileNativeApiRequest('GET', path))?.status).toBe(200);
     }
+    expect((await handleMobileNativeApiRequest('POST', '/api/v1/projects/session-pages', undefined, { queries: [{ projectIds: [id] }] }))?.status).toBe(200);
     expect(
       (
         await handleMobileNativeApiRequest('POST', '/api/v1/projects', undefined, {
@@ -433,6 +483,7 @@ describe('mobile project and title search mappings', () => {
       { operation: 'project.list', payload: null },
       { operation: 'project.get', payload: { projectId: id } },
       { operation: 'project.sessions', payload: { projectId: id } },
+      { operation: 'project.sessionPages', payload: { queries: [{ projectIds: [id] }] } },
       {
         operation: 'project.create',
         payload: { name: '项目', description: '', commandKey: 'create-project' }

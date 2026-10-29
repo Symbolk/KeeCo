@@ -30,7 +30,7 @@ it('keeps pause and resume available while no run exists and preserves queue edi
   fireEvent.click(screen.getByRole('button', { name: '停止并暂停队列' }));
   await waitFor(() => expect(pause).toHaveBeenCalledTimes(1));
   view.rerender(<InputQueue {...props} paused />);
-  expect(screen.getByText('继续后依次处理')).toBeTruthy();
+  expect(screen.getByText('发送消息或继续后依次处理')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
   await waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole('button', { name: '编辑排队消息 2' }));
@@ -70,4 +70,18 @@ it('retains an edit when the server rejects it because execution already claimed
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await screen.findByRole('alert');
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('保留修改');
+});
+
+it('shows unclaimed accepted input and lets only its remote submitter withdraw it', () => {
+  render(<InputQueue queued={[{ ...input, status: 'accepted', remoteWithdrawAllowed: true }]} readOnly onEdit={vi.fn()} onWithdraw={vi.fn()} />);
+  expect(screen.queryByRole('button', { name: '编辑排队消息 2' })).toBeNull();
+  expect(screen.getByRole('button', { name: '删除排队消息 2' })).toBeTruthy();
+});
+it('restores a rejected input including attachments for explicit retry', () => {
+  const retry = vi.fn();
+  const failed = { ...input, status: 'rejected' as const, blockedReason: 'delivery_attempt_5:delivery_unavailable' };
+  render(<InputQueue queued={[]} rejected={[failed]} onRetry={retry} onEdit={vi.fn()} onWithdraw={vi.fn()} />);
+  expect(screen.getByText('多次投递未完成，请重试。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '编辑后重试' }));
+  expect(retry).toHaveBeenCalledWith(failed);
 });

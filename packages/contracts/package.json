@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./mobile-device": { "types": "./dist/mobile-device.d.ts", "import": "./dist/mobile-device.js" },
     "./mobile-attachments": {
       "types": "./dist/mobile-attachments.d.ts",
       "import": "./dist/mobile-attachments.js"

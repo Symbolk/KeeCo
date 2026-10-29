@@ -1,3 +1,6 @@
+import { registerWorkflowCatalogRoutes } from './workflow-catalog.js';
+import { registerLocalWorkflowRoutes } from './local-workflows.js';
+import type { WorkflowRouteOptions } from './workflows.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
@@ -8,6 +11,8 @@ import {
 } from '@keeco/model-gateway';
 import {
   AgentAuthoringService,
+  WorkflowAuthoringService,
+  WorkflowLifecycleService,
   AgentLifecycleService,
   SqliteAgentPlatformStore,
   NativeAgentBuildService,
@@ -43,12 +48,15 @@ export async function openLocalAgents(options: {
   catalog: ModelCatalogStore;
   sessions: SessionStore;
   workspaceId: string;
+  workflowExecutions?: WorkflowRouteOptions['executions'];
   skills: Awaited<ReturnType<typeof openLocalSkills>>;
   actor(): Promise<{ tenantId: string; userId: string } | null>;
 }) {
   const checkGraph = (plan: import("@keeco/agent-runtime/graph").GraphPlan) => assertLocalGraphPlan(plan, options.sandbox);
   const store = await SqliteAgentPlatformStore.open(options.db);
   const authoring = new AgentAuthoringService(store);
+  const workflows = new WorkflowAuthoringService(store);
+  const workflowLifecycle = new WorkflowLifecycleService(store);
   const lifecycle = new AgentLifecycleService(store);
   const modelStore = new SqliteModelPublicationRevisionStore(options.db);
   await modelStore.initialize();
@@ -117,6 +125,21 @@ export async function openLocalAgents(options: {
       return { tenantId: actor.tenantId, id: actor.userId };
     }
   );
+  registerWorkflowCatalogRoutes(options.app, {
+    service: workflows,
+    lifecycle: workflowLifecycle,
+    resolveActor,
+    canManage: async () => false
+  });
+  registerLocalWorkflowRoutes(options.app, {
+    db: options.db,
+    store,
+    service: workflows,
+    lifecycle: workflowLifecycle,
+    resolveActor,
+    currentActor: options.actor,
+    ...(options.workflowExecutions ? { executions: options.workflowExecutions } : {})
+  });
   registerAgentPlatformRoutes(options.app, { service: authoring, resolveActor });
   registerAgentLifecycleRoutes(options.app, { lifecycle, admission, resolveActor });
   registerAgentNativeBuildRoutes(options.app, builder, resolveActor);
@@ -138,6 +161,7 @@ export async function openLocalAgents(options: {
   });
   return {
     store,
+    workflows,
     authoring,
     lifecycle,
     builder,

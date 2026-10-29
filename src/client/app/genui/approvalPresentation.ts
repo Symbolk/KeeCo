@@ -32,6 +32,7 @@ export interface ApprovalRequest {
   changes: string[];
   fileChange?: { before: string | null; after: string };
   fileContent?: string;
+  contentLabel?: string;
   /** Changes beyond the ones listed. */
   more: number;
 }
@@ -275,10 +276,24 @@ function reasonOf(
     return interfaceCopy('{{v0}}。你选择了「请求批准」，此类操作会先征得你的同意。', {
       v0: effect
     });
-  return interfaceCopy('{{v0}}。仅授权本次调用，不会开启持续授权。', { v0: effect });
+  return interfaceCopy('{{v0}}。', { v0: effect });
 }
 
 export function describeApproval(
+  item: SessionItemView,
+  items: readonly SessionItemView[]
+): ApprovalRequest | null {
+  const request = describeApprovalDetails(item, items);
+  const approval = record(record(item.payload)?.approval);
+  if (request && approval?.reason === 'mandatory-confirmation')
+    return {
+      ...request,
+      reason: `${interfaceCopy('此操作要求逐次确认，长期授权和完全访问均不能免除。')}${request.reason}`
+    };
+  return request;
+}
+
+function describeApprovalDetails(
   item: SessionItemView,
   items: readonly SessionItemView[]
 ): ApprovalRequest | null {
@@ -297,6 +312,35 @@ export function describeApproval(
     typeof approval.mode === 'string' && approval.mode in approvalModeLabels
       ? (approval.mode as ApprovalMode)
       : undefined;
+  const memory = /^external\.(codex|claude-code)\.memory\.(read|write)$/.exec(String(payload.tool));
+  if (
+    memory &&
+    typeof file?.scope === 'string' &&
+    (memory[2] === 'read'
+      ? typeof file.content === 'string'
+      : typeof file.before === 'string' && typeof file.after === 'string')
+  ) {
+    const reading = memory[2] === 'read';
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
+      requestDigest: approval.requestDigest,
+      action: `${externalAgentNames[memory[1] as ExternalAgentProvider]} · ${interfaceCopy(reading ? '读取记忆' : '更新记忆')}`,
+      target: file.scope,
+      category: reading ? 'read' : 'edit',
+      reason: interfaceCopy(
+        reading
+          ? '将所示记忆提供给当前智能体任务，内容可能发送到它使用的模型服务。仅供当前任务使用该版本。'
+          : '仅保存下面这一次改动，后续获准的智能体可读取。记忆发生变化时，本次写入将被拒绝。'
+      ),
+      changes: [],
+      more: 0,
+      ...(reading
+        ? { fileContent: file.content as string, contentLabel: interfaceCopy('共享记忆') }
+        : { fileChange: { before: file.before as string, after: file.after as string } })
+    };
+  }
   const external =
     /^external\.(codex|zcode|workbuddy|deepseek-harness|hermes-agent|openclaw)\.file\.(write|edit)$/.exec(
       String(payload.tool)

@@ -98,6 +98,12 @@ export interface Agent {
    */
   whenIdle(): Promise<void>;
 
+  /** Serialize a host input's durable log append with loop log commits. Live
+   * handoffs run while inference waits, or after the driver becomes idle.
+   * atBoundary is reserved for recovery or a tool hook that already suspends
+   * the loop; it must not be used to bypass the live admission window. */
+  handoffInput<T>(task: () => Promise<T>, options?: { atBoundary: boolean; signal?: AbortSignal; timeoutMs?: number }): Promise<T>;
+
   /**
    * Run one non-turn maintenance task from the true idle phase. The task starts
    * synchronously after claiming that phase; later waking input remains in the
@@ -135,7 +141,11 @@ export interface Agent {
   /** Wake persisted pending work without replacing/canceling its messages.
    * recoveringInputs preserves restored claims if first-step preparation fails;
    * it grants no dispatch or replay authority. */
-  resumePending(options?: { recoveringInputs?: boolean }): void;
+  resumePending(options?: {
+    recoveringInputs?: boolean;
+    /** Restore an exact prepared/replayed step before consuming queued followups. */
+    nextStepOnly?: boolean;
+  }): void;
 
   /**
    * Submit steering for the nearest step. An idle driver starts a turn;

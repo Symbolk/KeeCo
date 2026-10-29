@@ -88,6 +88,7 @@ const conversationInput = resourceInput.extend({
     .max(128),
   instructions: z.array(z.string().max(128_000)).max(32).default([]),
   responseFormat: z.literal('json_object').optional(),
+  outputContinuationProtocol: z.literal('durable-output-v1').optional(),
   inferenceBudget: z
     .strictObject({
       protocol: z.literal('single-inference-v1'),
@@ -187,6 +188,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           maxOutputTokens: model.maxOutputTokens,
           inferenceBudgetProtocol: 'single-inference-v1',
           reasoningReplayProtocol: 'assistant-reasoning-v1',
+          outputContinuationProtocol: 'durable-output-v1',
           modelTypes: model.modelTypes,
           modelFeatures: model.modelFeatures,
           protocolCapabilities: model.protocolCapabilities,
@@ -397,6 +399,9 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
             transcript: body.transcript,
             tools: body.tools,
             instructions: body.instructions,
+            ...(body.outputContinuationProtocol === 'durable-output-v1'
+              ? { acceptTruncatedOutput: true }
+              : {}),
             ...(body.responseFormat ? { responseFormat: body.responseFormat } : {}),
             stream: streaming,
             ...(streaming
@@ -434,6 +439,8 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           requestId,
           response: {
             content: response.content ?? null,
+            ...(response.reasoning !== undefined ? { reasoning: response.reasoning } : {}),
+            ...(response.termination ? { termination: response.termination } : {}),
             toolCalls: response.toolCalls ?? [],
             ...(response.usage ? { usage: response.usage } : {})
           },

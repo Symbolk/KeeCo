@@ -5,7 +5,7 @@
   min-width: 0;
   box-sizing: border-box;
   margin-inline: auto;
-  padding: 12px 12px 40px;
+  padding: 0;
   color: var(--app-text, #243244);
 }
 .connection-sources-heading {

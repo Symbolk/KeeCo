@@ -11,13 +11,9 @@
  * module load dereferences `SharedArrayBuffer.prototype` (lib/utils.js:125,
  * and again in webidl-conversions), which QuickJS does not provide. core-js's
  * spec implementation is pure ECMAScript and installs `URL`/`URLSearchParams`
- * on the realm global as a module side effect — so this installer evaluates
- * the module LAZILY, at the realm-standard install point (initialize), never
- * at bundle load: a realm whose host omits the standard facilities is still
- * born without the web platform. Platform parity is proven in
- * tests/trusted-engine-vm.test.ts over exactly the consumed surface.
+ * on the realm global before shared JSON Schema modules evaluate. URL parsing
+ * is a pure standard operation; fetch, sockets and timers still require native
+ * facilities at initialize. Loading schemas must not require network authority.
+ * Platform parity is verified in tests/trusted-engine-vm.test.ts.
  */
-
-export async function installRealmUrlStandard(): Promise<void> {
-  await import('core-js/modules/web.url.js');
-}
+import 'core-js/modules/web.url.js';

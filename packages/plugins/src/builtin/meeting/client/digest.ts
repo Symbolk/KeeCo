@@ -11,10 +11,15 @@ export const digestSections = [
   ['questions', '待确认']
 ] as const;
 
-export function meetingTopicGroups(digest?: MeetingDigest) {
+export const meetingDetailSections = ['notes', 'requirements', 'issues', 'risks'] as const;
+
+export function meetingTopicGroups(
+  digest?: MeetingDigest,
+  sections: readonly (typeof digestSections)[number][0][] = digestSections.map(([key]) => key)
+) {
   const topics = new Map<string, { point: MeetingPoint; label: string }[]>();
   for (const [key, label] of digestSections) {
-    if (key === 'overview') continue;
+    if (key === 'overview' || !sections.includes(key)) continue;
     for (const point of digest?.[key] ?? []) {
       if (!point.topic) continue;
       const items = topics.get(point.topic) ?? [];

@@ -153,7 +153,7 @@ function emitPluginDisposed(context: Context, fiber: Fiber) {
  * config threw; `UNLOADING` — disposers are running; `DISPOSED` — the fiber
  * was removed and cannot restart.
  */
-export const enum FiberState {
+export enum FiberState {
   PENDING,
   LOADING,
   ACTIVE,
@@ -762,9 +762,14 @@ export class Fiber {
   }
 
   private async _unload() {
+    // The caller installs this promise as inertia before completion can clear it,
+    // including the empty-disposable case.
+    await Promise.resolve();
     const failures: unknown[] = [];
-    await Promise.all(
-      this._disposables.clear().map(async (dispose) => {
+    const retry: Disposable[] = [];
+    // clear() already returns reverse registration order. Await each cleanup
+    // before releasing the resources it may still depend on.
+    for (const dispose of this._disposables.clear()) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           const cleanup = composeError(async (info) => {
@@ -783,13 +788,14 @@ export class Fiber {
           ]);
         } catch (reason) {
           failures.push(reason);
-          this._disposables.push(dispose);
+          retry.push(dispose);
           this.ctx.logger.error(reason);
         } finally {
           if (timer) clearTimeout(timer);
         }
-      })
-    );
+    }
+    // Preserve that same order on a later retry.
+    for (const dispose of retry.reverse()) this._disposables.push(dispose);
     this._cleanupError = failures.length
       ? new AggregateError(failures, 'Fiber cleanup failed')
       : undefined;

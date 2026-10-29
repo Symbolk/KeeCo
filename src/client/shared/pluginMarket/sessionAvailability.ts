@@ -1,25 +1,25 @@
-import { isLingjiPlugin } from './pluginCapabilities';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { PluginDisplayDocument } from './display';
 
 /** Admission is computed by the same server catalog as the session chooser. */
-export function sessionAvailabilityLabel(document: PluginDisplayDocument): string | undefined {
-  if (document.context.installation === 'not-installed') return interfaceCopy('未安装');
-  if (document.lifecycle?.action === 'enable') return interfaceCopy('已停用');
-  if (isLingjiPlugin(document) && document.context.health === 'available')
-    return interfaceCopy('已内置');
-  switch (document.context.admission) {
-    case 'session_available':
-      return interfaceCopy('会话可用');
-    case 'session_unavailable':
-      return document.context.configuration === 'required'
-        ? interfaceCopy('需要配置')
-        : interfaceCopy('会话暂不可用');
-    case 'platform_service':
-      return document.context.health === 'available'
-        ? interfaceCopy('已安装')
-        : interfaceCopy('暂不可用');
-    default:
-      return undefined;
-  }
+export function pluginAvailability(document: PluginDisplayDocument): {
+  value: 'available' | 'unavailable';
+  reason?: string;
+} {
+  const { context } = document;
+  if (context.installation === 'not-installed')
+    return { value: 'unavailable', reason: interfaceCopy('尚未安装') };
+  if (
+    context.installation === 'installed_disabled' ||
+    document.lifecycle?.action === 'enable' ||
+    ['disabled', 'inactive'].includes(context.health ?? '')
+  )
+    return { value: 'unavailable', reason: interfaceCopy('已停用') };
+  if (context.configuration === 'required')
+    return { value: 'unavailable', reason: interfaceCopy('需要配置') };
+  if (context.admission === 'session_unavailable')
+    return { value: 'unavailable', reason: interfaceCopy('当前会话无法使用此插件') };
+  if (context.health === 'available') return { value: 'available' };
+  // Installation and an executable install/manage action are not a health check.
+  return { value: 'unavailable', reason: interfaceCopy('尚未确认插件可用，请检查连接与配置。') };
 }

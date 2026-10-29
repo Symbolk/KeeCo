@@ -1,3 +1,4 @@
+import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -105,7 +106,7 @@ import {
   type ComponentProps,
   type ReactNode
 } from 'react';
-import { Navigate, useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { PluginCompositionSelector } from '../../pluginMarket';
 import {
@@ -917,6 +918,7 @@ function AuthoringWorkbench({
   void interfaceLanguage;
   const { i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
@@ -1096,7 +1098,9 @@ function AuthoringWorkbench({
   const [authoringSurface, setAuthoringSurface] = useState<AuthoringSurface>();
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string>();
-  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(
+    () => target.kind === 'workflow' && Boolean(searchParams.get('execution'))
+  );
   const [debugRuntimeSnapshot, setDebugRuntimeSnapshot] = useState<WorkflowRuntimeSnapshot>();
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [pluginComposerOpen, setPluginComposerOpen] = useState(false);
@@ -1288,8 +1292,9 @@ function AuthoringWorkbench({
   const identityDirty = pendingWorkflowChoice !== undefined || avatarChoice.pending !== undefined;
   const desktopWindow = useDesktopWindow();
   const navigationBlocker = useBlocker(
-    ({ nextLocation }) =>
+    ({ currentLocation, nextLocation }) =>
       hasUnsavedChanges &&
+      !isDebugExecutionLocationUpdate(currentLocation, nextLocation) &&
       !desktopWindow?.preservesDestination(nextLocation.pathname, nextLocation.search)
   );
   useEffect(() => {
@@ -1580,8 +1585,8 @@ function AuthoringWorkbench({
     requestRuntimeActionRef.current('release');
     const next = new URLSearchParams(searchParams);
     next.delete('publish');
-    setSearchParams(next, { replace: true });
-  }, [publishDeepLinkDependenciesLoading, searchParams, setSearchParams, spec]);
+    setSearchParams(next, { replace: true, state: location.state });
+  }, [publishDeepLinkDependenciesLoading, searchParams, setSearchParams, spec, location.state]);
 
   useEffect(() => {
     if (
@@ -3226,7 +3231,7 @@ function AuthoringWorkbench({
     setAuthoringSurface('conversation');
     const next = new URLSearchParams(searchParams);
     next.delete('surface');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
   }
 
   function applySpecUpdate(next: AgentSpec) {
@@ -3835,6 +3840,18 @@ function AuthoringWorkbench({
                   presentation="panel"
                   open={debugOpen}
                   workflowId={target.workflowId}
+                  resumeExecutionId={searchParams.get('execution') || undefined}
+                  onExecutionChange={(executionId) => {
+                    setSearchParams(
+                      (previous) => {
+                        const next = new URLSearchParams(previous);
+                        if (executionId) next.set('execution', executionId);
+                        else next.delete('execution');
+                        return next;
+                      },
+                      { replace: true, state: location.state }
+                    );
+                  }}
                   authoringRevision={draftChangeSequence.current}
                   nodes={requireWorkflowSpec(activeSpec).graph.nodes}
                   entryNodeId={requireWorkflowSpec(activeSpec).graph.entryNodeId}

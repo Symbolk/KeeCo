@@ -412,8 +412,44 @@
   display: grid;
   gap: 8px;
 }
+.sess-project-field-label {
+  font-size: 13px;
+}
+.sess-project-folder-selection p {
+  margin: 0;
+}
+.sess-project-folder-source,
+.sess-project-selected-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sess-project-folder-source > svg,
+.sess-project-selected-folder > button {
+  flex-shrink: 0;
+}
+.sess-project-folder-source > span,
+.sess-project-selected-folder > p {
+  flex: 1;
+  min-width: 0;
+}
+.sess-project-description-disclosure > summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding-block: 8px;
+  min-height: 36px;
+}
+.sess-project-description-disclosure > summary:focus-visible {
+  outline: 2px solid var(--sess-accent, #7c3aed);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .sess-project-context > .sess-text-button {
   margin-left: auto;
+}
+.sess-project-context[hidden] {
+  display: none;
 }
 .sess-project-trigger {
   max-width: 100%;

@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -67,7 +68,7 @@ import {
   Select,
   Typography
 } from '@keeco/components/basic';
-import { ChevronDown, ChevronRight, Maximize2, Plus, Settings2, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Maximize2, Plus, Trash2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   createMemoryAppendRequestExpression,
@@ -3646,20 +3647,16 @@ function MoreSettings({
     if (revealForValidation) setOpen(true);
   }, [revealForValidation]);
   return (
-    <div className="agent-flow-node-more-settings">
-      <Button
-        type="text"
-        size="small"
-        className="agent-flow-node-more-trigger"
-        icon={<Settings2 size={14} />}
-        aria-expanded={open}
-        aria-label={`${open ? '收起' : '展开'}${label}`}
-        onClick={() => setOpen((current) => !current)}
-      >
-        {open ? interfaceCopy('收起{{v0}}', { v0: label }) : label}
-      </Button>
+    <Disclosure
+      className="agent-flow-node-more-settings"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <Disclosure.Summary aria-label={`${open ? '收起' : '展开'}${label}`}>
+        {interfaceCopy(label)}
+      </Disclosure.Summary>
       {open ? <div className="agent-flow-node-more-content">{children}</div> : null}
-    </div>
+    </Disclosure>
   );
 }
 

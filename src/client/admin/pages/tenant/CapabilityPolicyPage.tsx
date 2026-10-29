@@ -16,6 +16,7 @@ interface Policy {
   allowUse: boolean;
   allowDelegation: boolean;
   allowPersistent: boolean;
+  requireConfirmation?: boolean;
   revision: number;
 }
 interface Catalog {
@@ -257,6 +258,7 @@ export default function CapabilityPolicyPage() {
                 </div>
               </section>
               <div className="cap-detail-actions">
+                <Checkbox checked={draft.requireConfirmation === true} disabled={busy} onChange={(e) => setDraft({ ...draft, requireConfirmation: e.target.checked })}>每次使用都需确认</Checkbox>
                 <Button type="text" disabled={busy} onClick={() => setDraft(undefined)}>
                   取消
                 </Button>

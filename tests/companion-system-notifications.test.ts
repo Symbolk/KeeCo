@@ -11,6 +11,7 @@ class Native extends EventEmitter {
 }
 const batch = () => ({
   accountId: newEntityId(),
+  policy: { quiet: false, paused: false },
   notifications: [{ id: newEntityId(), sessionId: newEntityId(), questionId: null, announce: true }]
 });
 function world() {
@@ -44,46 +45,47 @@ it('accepts only bounded account and entity references, never native paths, rout
   for (const value of [
     { ...input, accountId: null },
     { ...input, route: 'file:///tmp/private' },
+    { ...input, policy: { quiet: false, paused: true } },
     { ...input, notifications: [{ ...input.notifications[0], body: 'sensitive' }] },
     { ...input, notifications: [input.notifications[0], input.notifications[0]] },
     { ...input, notifications: Array.from({ length: 33 }, () => batch().notifications[0]) }
   ])
     expect(companionNotificationBatchSchema.safeParse(value).success).toBe(false);
 });
-it('waits for native show, deduplicates and navigates only to the exact session', () => {
+it('waits for native show, deduplicates and navigates only to the exact session', async () => {
   const w = world(),
     input = batch();
-  expect(w.native.sync(input).shown).toEqual([]);
-  w.native.sync(input);
+  expect((await w.native.sync(input)).shown).toEqual([]);
+  await w.native.sync(input);
   expect(w.create).toHaveBeenCalledOnce();
   expect(w.create).toHaveBeenCalledWith({ title: '考拉', body: '有新的结果或待处理事项' });
   w.notifications[0]!.emit('show');
-  expect(w.native.sync(input).shown).toEqual([input.notifications[0]!.id]);
+  expect((await w.native.sync(input)).shown).toEqual([input.notifications[0]!.id]);
   w.notifications[0]!.emit('click');
   expect(w.open).toHaveBeenCalledWith(`/session/${input.notifications[0]!.sessionId}?panel=goals`);
-  w.native.sync({ accountId: newEntityId(), notifications: [] });
+  await w.native.sync({ accountId: newEntityId(), notifications: [] });
   w.open.mockClear();
   w.notifications[0]!.emit('click');
   expect(w.open).not.toHaveBeenCalled();
 });
-it('clears stale delivery, respects durable acknowledgements, and bounds failure retries', () => {
+it('clears stale delivery, respects durable acknowledgements, and bounds failure retries', async () => {
   const w = world(),
     input = batch();
-  w.native.sync(input);
+  await w.native.sync(input);
   w.notifications[0]!.emit('failed');
-  expect(w.native.sync(input).failed).toHaveLength(1);
+  expect((await w.native.sync(input)).failed).toHaveLength(1);
   for (let n = 1; n < 20; n++) {
     w.time(1000 + n * 15000);
-    w.native.sync(input);
+    await w.native.sync(input);
   }
   expect(w.create).toHaveBeenCalledOnce();
   w.time(301000);
-  w.native.sync(input);
+  await w.native.sync(input);
   expect(w.create).toHaveBeenCalledTimes(2);
   w.time(362000);
   w.notifications[1]!.emit('click');
   expect(w.open).not.toHaveBeenCalled();
-  w.native.sync({
+  await w.native.sync({
     ...input,
     notifications: input.notifications.map((item) => ({ ...item, announce: false }))
   });
@@ -111,18 +113,46 @@ it('requires explicit delegation for device discovery and sealed continuation', 
   }
 });
 
-it('quiet mode suppresses presentation without claiming delivery and resumes afterward', () => {
-  let quiet = true;
+it('uses account quiet policy and imports a legacy host pause before clearing it', async () => {
+  let legacyQuiet = true;
   const create = vi.fn(() => new Native());
-  const host = new CompanionSystemNotifications({ supported: () => true, quiet: () => quiet, create, open: vi.fn() });
+  const consumeLegacyQuiet = vi.fn(async () => {
+    legacyQuiet = false;
+  });
+  const host = new CompanionSystemNotifications({
+    supported: () => true,
+    legacyQuiet: () => legacyQuiet,
+    consumeLegacyQuiet,
+    create,
+    open: vi.fn()
+  });
   const input = batch();
-  expect(host.sync(input)).toEqual({ supported: true, shown: [], failed: [] });
+  expect(await host.sync(input)).toEqual({
+    supported: true,
+    legacyQuiet: true,
+    shown: [],
+    failed: []
+  });
   expect(create).not.toHaveBeenCalled();
-  quiet = false;
-  host.sync(input);
+  expect(consumeLegacyQuiet).not.toHaveBeenCalled();
+  consumeLegacyQuiet.mockRejectedValueOnce(new Error('disk_full'));
+  await expect(host.sync({ ...input, policy: { quiet: true, paused: true } })).rejects.toThrow(
+    'disk_full'
+  );
+  expect(legacyQuiet).toBe(true);
+  expect(await host.sync({ ...input, policy: { quiet: true, paused: true } })).toEqual({
+    supported: true,
+    shown: [],
+    failed: []
+  });
+  expect(legacyQuiet).toBe(false);
+  expect(create).not.toHaveBeenCalled();
+  await host.sync(input);
   expect(create).toHaveBeenCalledOnce();
-  quiet = true;
-  expect(host.sync(input).shown).toEqual([]);
+  await host.sync({ ...input, policy: { quiet: true, paused: false } });
   expect(create.mock.results[0]!.value.close).toHaveBeenCalledOnce();
+  // A missing policy cannot accidentally resume old cached notifications.
+  await host.sync({ accountId: input.accountId, notifications: input.notifications });
+  expect(create).toHaveBeenCalledOnce();
   host.dispose();
 });

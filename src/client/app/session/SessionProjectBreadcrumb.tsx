@@ -3,7 +3,9 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
-import { ChevronDown, Folder } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import type { ProjectView } from '@keeco/contracts';
+import { ProjectMark } from './ProjectAppearance';
 import { getProject, listProjectSessions, projectHref } from './projectApi';
 import { projectMessage } from './ProjectControls';
 
@@ -17,7 +19,9 @@ export function SessionProjectBreadcrumb({
   children: ReactNode;
 }) {
   useInterfaceLanguage();
-  const [name, setName] = useState(interfaceCopy('项目'));
+  const [project, setProject] = useState<ProjectView>();
+  const [revision, setRevision] = useState(0);
+  const name = project?.name ?? interfaceCopy('项目');
   const [open, setOpen] = useState(false);
   const [sessions, setSessions] = useState<
     Awaited<ReturnType<typeof listProjectSessions>>['sessions']
@@ -25,16 +29,22 @@ export function SessionProjectBreadcrumb({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
+    const refresh = () => setRevision((value) => value + 1);
+    window.addEventListener('keeco-projects-changed', refresh);
+    return () => window.removeEventListener('keeco-projects-changed', refresh);
+  }, []);
+  useEffect(() => {
     let active = true;
+    setProject(undefined);
     void getProject(projectId)
       .then(({ project }) => {
-        if (active) setName(project.name);
+        if (active) setProject(project);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [projectId]);
+  }, [projectId, revision]);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -57,7 +67,7 @@ export function SessionProjectBreadcrumb({
   return (
     <nav className="sess-project-breadcrumb" aria-label={interfaceCopy('项目与会话')}>
       <Link className="sess-project-breadcrumb-link" to={projectHref(projectId)} title={name}>
-        <Folder size={14} />
+        <ProjectMark appearance={project?.appearance} size={14} />
         <span>{name}</span>
       </Link>
       <span className="sess-project-breadcrumb-separator" aria-hidden="true">

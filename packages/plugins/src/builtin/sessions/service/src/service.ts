@@ -653,7 +653,13 @@ export class SessionService {
       kind: input.kind,
       stopEpoch: current.stopEpoch,
       runRole: current.mainRunId ? 'continuation' : 'root'
+    }).catch(async () => {
+      // An ambiguous transport failure may already have committed the run.
+      // The admission owner checks that binding before changing input state.
+      await this.recordDeliveryFailure(scope, actor, input, 'delivery_unavailable');
+      return null;
     });
+    if (!submitted) return;
     if (submitted.outcome === 'refused' || submitted.outcome === 'deferred') {
       if (
         submitted.outcome === 'deferred' &&
@@ -661,7 +667,9 @@ export class SessionService {
           submitted.reason
         )
       ) {
-        await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
+        if (['missing_service', 'unknown_capability'].includes(submitted.reason))
+          await this.recordDeliveryFailure(scope, actor, input, submitted.reason);
+        else await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
         return;
       }
       // A refusal is terminal evidence. A deferral changes NO status: the
@@ -692,7 +700,8 @@ export class SessionService {
           occurredAt: this.now()
         }
       ]);
-      if (submitted.outcome === 'deferred') this.kick();
+      if (submitted.outcome === 'deferred')
+        await this.recordDeliveryFailure(scope, actor, input, submitted.reason);
       return;
     }
     // G1: a multi-agent input fans its selection out to per-agent delegation
@@ -783,6 +792,24 @@ export class SessionService {
       // Lost the mainline race: re-queue honestly.
     }
     await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
+  }
+
+  private async recordDeliveryFailure(
+    scope: { tenantId: string }, actor: SessionActorRef,
+    input: { sessionId: string; inputId: string }, reason: string
+  ): Promise<void> {
+    const changed = await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now(), reason);
+    if (!changed) return;
+    const current = await this.admission.getInput(scope, input.sessionId, input.inputId);
+    if (current?.status === 'rejected') {
+      await this.store.appendEvents(scope, input.sessionId, [{
+        eventId: `input:${input.inputId}:rejected`, type: 'input.rejected',
+        source: { kind: 'session', id: input.sessionId, eventId: `input:${input.inputId}:rejected` },
+        actor: { type: actor.type, id: actor.id }, itemId: `input:${input.inputId}`,
+        payload: { inputId: input.inputId, reason: current.blockedReason }, occurredAt: this.now()
+      }]);
+    }
+    this.kick();
   }
 
   /**
@@ -878,6 +905,8 @@ export class SessionService {
     if (body.action === 'edit_queued' && (!body.text?.trim() || body.text.length > 100_000))
       return { ok: false, code: 'invalid_request', status: 400, message: '请输入有效的消息内容。' };
     const intent: import('./admission.js').SessionControlIntent = {
+      ...((actor.authorityCeiling as { peerAccess?: import('./peer-access-sqlite.js').SessionPeerBinding } | null)?.peerAccess
+        ? { peerAccess: (actor.authorityCeiling as { peerAccess: import('./peer-access-sqlite.js').SessionPeerBinding }).peerAccess } : {}),
       controlToken: body.controlToken,
       sessionId,
       tenantId: scope.tenantId,

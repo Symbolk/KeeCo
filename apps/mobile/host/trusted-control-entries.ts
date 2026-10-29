@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SqliteSessionPeerAccess, type SessionPeerBinding } from '@keeco/session/portable';
 import { mobileControlPayloads } from '@keeco/contracts/mobile-control';
 import { effectiveApprovalMode, toolUserArguments, approvalDigest } from '@keeco/agent-runtime/portable';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
@@ -18,6 +19,7 @@ export function buildTrustedControlEntries(input: {
   refresh(tenantId: string, sessionId: string): Promise<void>;
   kick(): void;
   now(): number;
+  peerAccess?: SessionPeerBinding;
 }): Map<string, TrustedEntryHandler> {
   const actor = async () => {
     const account = await input.resolveAccount();
@@ -79,12 +81,12 @@ export function buildTrustedControlEntries(input: {
         throw new ControlRefusal(409, 'APPROVAL_REFUSED', '授权请求已失效。');
       const owner = await runtime();
       if (run.executionKind === 'harness') {
-        const result = await owner.approvals.decideApproval({ runId, callId, ...decision, decidedBy: identity.userId, now: new Date(input.now()) });
+        const result = await owner.approvals.decideApproval({ runId, callId, ...decision, decidedBy: identity.userId, now: new Date(input.now()) }, input.peerAccess ? [SqliteSessionPeerAccess.commitGuard(input.peerAccess, 'approval.respond')] : []);
         if (result.outcome === 'refused') throw new ControlRefusal(result.reason === 'not-found' ? 404 : 409, 'APPROVAL_REFUSED', '授权请求或策略已变化。');
         await refresh(run);
         return { outcome: result.outcome, approval: { requestDigest: result.record.argumentsDigest, status: result.record.status, requestedAt: result.record.requestedAt, decidedAt: result.record.decidedAt, decidedBy: result.record.decidedBy } };
       }
-      const result = await input.stores().runs.decideApproval({ runId, callId, ...decision, principal: run.input.principal!, now: new Date(input.now()) });
+      const result = await input.stores().runs.decideApproval({ runId, callId, ...decision, principal: { ...run.input.principal!, ...(input.peerAccess ? { source: 'peer-device' as const, peerAccess: input.peerAccess } : {}) }, now: new Date(input.now()) }, input.peerAccess ? async () => [SqliteSessionPeerAccess.commitGuard(input.peerAccess!, 'approval.respond')] : undefined);
       if (result.outcome === 'rejected') throw new ControlRefusal(409, 'APPROVAL_REFUSED', '授权请求已失效。');
       await refresh(run);
       return result;

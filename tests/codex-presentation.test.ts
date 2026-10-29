@@ -6,6 +6,29 @@ const event = (fold: CodexPresentation, method: string, data: Record<string, unk
   fold.consume(method, { ...params, ...data });
 const fold = () => new CodexPresentation(params.threadId, params.turnId);
 
+it('keeps command outcome, refusal, cancellation and turn completion independent', () => {
+  const p = fold();
+  for (const [id, status, exitCode] of [
+    ['search', 'failed', 1],
+    ['refused', 'declined', 1],
+    ['cancel', 'interrupted', 130]
+  ] as const)
+    p.item({ id, type: 'commandExecution', status, exitCode });
+  expect(p.items.get('search')?.result).toEqual({
+    nativeStatus: 'failed',
+    outcome: 'nonzero_exit',
+    exitCode: 1
+  });
+  expect(p.items.get('refused')?.result?.outcome).toBe('declined');
+  expect(p.items.get('cancel')).toMatchObject({
+    status: 'canceled',
+    result: { outcome: 'canceled' }
+  });
+  p.finish('completed');
+  expect(p.items.get('turn-state')).toMatchObject({ kind: 'turn', status: 'succeeded' });
+  expect(p.items.get('search')?.status).toBe('failed');
+});
+
 it('folds text by item, replaces delta text with its receipt, and ignores duplicates and late deltas', () => {
   const p = fold();
   event(p, 'item/started', {

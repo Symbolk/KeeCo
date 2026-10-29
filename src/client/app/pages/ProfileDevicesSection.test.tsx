@@ -5,7 +5,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProfileDevicesSection from './ProfileDevicesSection';
 const request = vi.hoisted(() => vi.fn());
-const host = vi.hoisted(() => ({ presenceAvailable: true }));
+const host = vi.hoisted(() => ({ presenceAvailable: true, native: false }));
+vi.mock('../../shared/api/mobileNativeTransport', () => ({
+  hasMobileNativeCarrier: () => host.native
+}));
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
 vi.mock('@keeco/shared/host/useHostFeature', () => ({
   useHostFeature: () => host.presenceAvailable
@@ -44,6 +47,7 @@ const devices = [
 ];
 beforeEach(() => {
   host.presenceAvailable = true;
+  host.native = false;
   request.mockReset();
   request.mockResolvedValue({ data: devices });
 });
@@ -62,6 +66,12 @@ function mount() {
   );
 }
 describe('login device management', () => {
+  it('does not request Web login sessions from the native phone host', () => {
+    host.native = true;
+    mount();
+    expect(request).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: '登录设备管理' })).toBeNull();
+  });
   it('does not infer offline devices when this host has no presence transport', async () => {
     host.presenceAvailable = false;
     mount();

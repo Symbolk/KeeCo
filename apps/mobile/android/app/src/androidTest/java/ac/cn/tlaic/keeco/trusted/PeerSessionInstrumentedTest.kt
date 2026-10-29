@@ -19,18 +19,21 @@ import java.util.concurrent.atomic.AtomicReference
 class PeerSessionInstrumentedTest {
     @Test fun continuesTheGrantedDesktopSessionWithoutCopyingIt() {
         val origin = InstrumentationRegistry.getArguments().getString("peerFixtureOrigin")
-        assumeTrue("isolated desktop fixture required", origin != null && Regex("http://10\\.0\\.2\\.2:[0-9]+").matches(origin))
+        val controlToken = InstrumentationRegistry.getArguments().getString("peerControlToken")
+        assumeTrue("isolated real-model desktop host required", origin != null && controlToken != null && controlToken.length >= 32)
+        val controlUrl = URL(origin)
+        check(controlUrl.protocol == "http" && (controlUrl.host.startsWith("192.168.") || controlUrl.host.startsWith("10.")))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.codeCacheDir, "peer-session-isolated")
         val aliasSuffix = "peer-session-test"
         root.deleteRecursively(); root.mkdirs()
         fun fixture(path: String): JSONObject {
-            // Test-only control channel to this run's isolated loopback fixture.
+            // Test-only authenticated control channel to this run's isolated host.
             // Production peer traffic below always uses the native mutual-TLS facility.
             val url = URL(origin + path)
             return Socket(url.host, url.port).use { socket ->
                 socket.soTimeout = 5000
-                socket.getOutputStream().write(("GET ${url.file} HTTP/1.0\r\nHost: ${url.host}\r\nConnection: close\r\n\r\n").toByteArray())
+                socket.getOutputStream().write(("GET ${url.file} HTTP/1.0\r\nHost: ${url.host}\r\nAuthorization: Bearer $controlToken\r\nConnection: close\r\n\r\n").toByteArray())
                 val response = socket.getInputStream().bufferedReader().readText()
                 check(response.startsWith("HTTP/1.1 200") || response.startsWith("HTTP/1.0 200"))
                 JSONObject(response.substringAfter("\r\n\r\n"))
@@ -72,21 +75,55 @@ class PeerSessionInstrumentedTest {
             val target = granted.getString("deviceId")
             val groups = command("sessions-list")["groups"] as List<*>
             assertTrue(groups.toString().contains(sessionId))
-            fun request(path: String, method: String = "GET", body: Any? = null): Map<*, *> {
-                val input = mutableMapOf<String, Any?>("version" to 1, "pairingId" to pairingId, "grantId" to grantId, "targetDeviceId" to target, "sessionId" to sessionId, "path" to path, "method" to method, "query" to emptyMap<String, String>())
+            fun request(path: String, method: String = "GET", body: Any? = null, query: Map<String, String> = emptyMap()): Map<*, *> {
+                val input = mutableMapOf<String, Any?>("version" to 1, "pairingId" to pairingId, "grantId" to grantId, "targetDeviceId" to target, "sessionId" to sessionId, "path" to path, "method" to method, "query" to query)
                 if (body != null) input["body"] = body
                 return command("sessions-request", input)
             }
+            val initialEvents = request("/api/v1/sessions/$sessionId/events", query = mapOf("from" to "head", "previewSeq" to "0"))
+            assertEquals(200L, initialEvents["status"])
+            val initialCursor = (initialEvents["body"] as Map<*, *>)["cursor"] as String
             val draft = request("/api/v1/session-drafts", "POST", emptyMap<String, String>())["body"] as Map<*, *>
-            val sent = request("/api/v1/session-inputs", "POST", mapOf("submissionToken" to draft["submissionToken"], "sessionId" to sessionId, "kind" to "advance", "text" to "Native phone continues the original session", "attachmentVersionIds" to emptyList<String>()))
+            val sent = request("/api/v1/session-inputs", "POST", mapOf("submissionToken" to draft["submissionToken"], "sessionId" to sessionId, "kind" to "advance", "text" to "用中文写约四百字介绍海洋潮汐，最后一行写出 17 + 28 的结果。不要调用工具。", "attachmentVersionIds" to emptyList<String>()))
             assertEquals(sent.toString(), 202L, sent["status"])
-            val deadline = System.currentTimeMillis() + 30000
+            val deadline = System.currentTimeMillis() + 120000
             var answer = false
+            var previewSeq = 0L
+            var eventCursor = initialCursor
+            var textPreviews = 0
+            var previewBeforeFinal = false
             while (!answer && System.currentTimeMillis() < deadline) {
-                answer = request("/api/v1/sessions/$sessionId/items").toString().contains("Native remote answer")
-                if (!answer) Thread.sleep(1000)
+                val streaming = request("/api/v1/sessions/$sessionId/events", query = mapOf("cursor" to eventCursor, "previewSeq" to previewSeq.toString()))
+                assertEquals(200L, streaming["status"])
+                val streamBody = streaming["body"] as Map<*, *>
+                eventCursor = streamBody["cursor"] as? String ?: eventCursor
+                previewSeq = (streamBody["nextPreviewSeq"] as? Number)?.toLong() ?: previewSeq
+                for (preview in streamBody["previews"] as? List<*> ?: emptyList<Any>()) {
+                    val frame = (preview as Map<*, *>)["frame"] as Map<*, *>
+                    assertEquals(sessionId, frame["sessionId"])
+                    if ((frame["contentKind"] ?: "text") == "text" && (frame["delta"] as? String)?.isNotEmpty() == true) textPreviews++
+                }
+                val body = request("/api/v1/sessions/$sessionId/items")["body"] as? Map<*, *>
+                val items = body?.get("items") as? List<*> ?: emptyList<Any>()
+                answer = items.any { raw ->
+                    val item = raw as? Map<*, *>
+                    item?.get("kind") == "agent_message" && item["payload"].toString().contains("45")
+                }
+                if (!answer) {
+                    if (textPreviews > 0) previewBeforeFinal = true
+                    Thread.sleep(750)
+                }
             }
             assertTrue("original Run did not answer", answer)
+            assertTrue("Phone must receive text previews", textPreviews > 0)
+            assertTrue("Buffered previews delivered with the final answer are not live streaming", previewBeforeFinal)
+            val eventResponse = request("/api/v1/sessions/$sessionId/events", query = mapOf("cursor" to initialCursor))
+            assertEquals(200L, eventResponse["status"])
+            val eventBody = eventResponse["body"] as Map<*, *>
+            val events = eventBody["events"] as List<*>
+            assertTrue("Phone must receive actual desktop session events", events.isNotEmpty())
+            assertTrue(events.all { (it as Map<*, *>)["sessionId"] == sessionId })
+            assertNotEquals(initialCursor, eventBody["cursor"])
             assertTrue((invoke("session.list")["sessions"] as List<*>).isEmpty())
             host.suspendHost().get(45, TimeUnit.SECONDS)
             host.resumeHost().get(45, TimeUnit.SECONDS)

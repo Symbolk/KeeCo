@@ -76,6 +76,8 @@ it('imports structured history once into shared items and keeps the source fence
     request: vi.fn(async (method: string) => {
       if (method === 'thread/list') return { data: [{ id: 'native-thread', name: '历史会话' }] };
       if (method === 'project/list') return { data: [] };
+      if (method === 'thread/turns/list')
+        return { data: [{ id: 'native-turn', status: 'completed' }] };
       if (method === 'thread/items/list')
         return {
           data: [
@@ -128,6 +130,7 @@ it('imports structured history once into shared items and keeps the source fence
     await sessions.initialize();
     const projects = await SqliteProjects.open(db);
     const owner = await openExternalAgentStore(db);
+    let available = true;
     const makeLinks = () =>
       new NativeAgentCatalogLinks(
         db,
@@ -136,7 +139,10 @@ it('imports structured history once into shared items and keeps the source fence
         'test',
         {
           read: () => native.read(),
-          history: (_provider, ref, omitted) => native.history(ref, omitted)
+          history: async (_provider, ref, omitted) =>
+            available
+              ? native.history(ref, omitted)
+              : { state: 'unavailable', messages: [], truncated: false }
         },
         async () => [],
         async (scope, sessionId, history) => {
@@ -156,27 +162,82 @@ it('imports structured history once into shared items and keeps the source fence
       (await db.query('SELECT entity_id FROM native_agent_catalog_links WHERE kind=?', ['session']))
         .rows[0]?.entity_id
     );
-    expect(await links.linkObservedSession(actor, 'codex', { externalRef: 'native-thread', title: '更新标题', projectPath: null })).toBe(sessionId);
+    expect(
+      await links.linkObservedSession(actor, 'codex', {
+        externalRef: 'native-thread',
+        title: '更新标题',
+        projectPath: null
+      })
+    ).toBe(sessionId);
     const [opened, retried] = await Promise.all([
-      links.linkObservedSession(actor, 'codex', { externalRef: 'live-new', title: '原应用任务', projectPath: null }),
-      links.linkObservedSession(actor, 'codex', { externalRef: 'live-new', title: '原应用任务', projectPath: null })
+      links.linkObservedSession(actor, 'codex', {
+        externalRef: 'live-new',
+        title: '原应用任务',
+        projectPath: null
+      }),
+      links.linkObservedSession(actor, 'codex', {
+        externalRef: 'live-new',
+        title: '原应用任务',
+        projectPath: null
+      })
     ]);
     expect(opened).toBe(retried);
     expect(opened).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect((await links.sources(actor, 'session', [opened]))[opened]?.sessionRef).toBe('live-new');
-    expect(await links.sources({ ...actor, userId: newEntityId() }, 'session', [opened])).toEqual({});
+    expect(await links.sources({ ...actor, userId: newEntityId() }, 'session', [opened])).toEqual(
+      {}
+    );
     expect((await links.history(actor, sessionId))?.projected).toBe(true);
+    const readsBefore = rpc.request.mock.calls.filter((x) => x[0] === 'thread/items/list').length;
+    await Promise.all([
+      links.history(actor, sessionId, true),
+      links.history(actor, sessionId, true)
+    ]);
+    expect(rpc.request.mock.calls.filter((x) => x[0] === 'thread/items/list')).toHaveLength(
+      readsBefore + 1
+    );
     const projection = new SessionItemProjection({ store: sessions });
     await projection.advance(actor, sessionId);
     const first = await sessions.listItems(actor, sessionId);
-    expect(first.map((x) => x.kind)).toEqual(['user_message', 'call', 'agent_message']);
+    expect(first.map((x) => x.kind)).toEqual(['user_message', 'call', 'agent_message', 'notice']);
     expect(await links.history({ ...actor, userId: newEntityId() }, sessionId)).toBeUndefined();
     expect((await makeLinks().history(actor, sessionId))?.projected).toBe(true);
     await projection.rebuild(actor, sessionId);
     expect((await sessions.listItems(actor, sessionId)).map((x) => x.itemId)).toEqual(
       first.map((x) => x.itemId)
     );
+    available = false;
+    const unavailable = await links.history(actor, sessionId, true);
+    expect(unavailable?.messages.some((item) => item.text === '历史结果')).toBe(true);
+    expect(unavailable?.observation).toMatchObject({ state: 'unavailable', refreshAfterMs: 10000 });
+    expect(unavailable?.activities?.find((item) => item.kind === 'turn')).toMatchObject({
+      status: 'succeeded',
+      observation: 'unavailable'
+    });
+    const restarted = makeLinks();
+    await restarted.initialize();
+    const restoredWhileOffline = await restarted.history(actor, sessionId);
+    expect(restoredWhileOffline?.messages.some((item) => item.text === '历史结果')).toBe(true);
+    expect(restoredWhileOffline?.activities?.find((item) => item.kind === 'turn')).toMatchObject({
+      status: 'succeeded',
+      observation: 'unavailable'
+    });
+    available = true;
+    expect((await links.history(actor, sessionId, true))?.observation?.state).toBe('current');
     expect(rpc.request.mock.calls.map((x) => x[0])).not.toContain('thread/resume');
+    const terminal = await owner.saveActivity(sessionId, null, {
+      threadId: 'native-thread',
+      turnId: 'contract-turn',
+      itemRef: 'contract-item',
+      kind: 'tool',
+      status: 'succeeded'
+    });
+    const late = await owner.saveActivity(sessionId, null, {
+      ...terminal.value,
+      status: 'running'
+    });
+    expect(late.revision).toBe(terminal.revision);
+    expect(late.value.status).toBe('succeeded');
   } finally {
     await native.close();
     await db.close();
@@ -190,12 +251,32 @@ it('freezes the native prefix before continuation and keeps it stable after rest
   const sessions = new SqliteSessionStore(db, {
     bindSessionRun: async () => ({ outcome: 'run_not_found' })
   });
-  const nativeHistory = { state: 'ready' as const, truncated: false, messages: [
-    {role:'input' as const,text:'original question',index:0},
-    {role:'agent' as const,text:'original answer',index:1}
-  ] };
+  const nativeHistory = {
+    state: 'ready' as const,
+    truncated: false,
+    messages: [
+      { role: 'input' as const, text: 'original question', index: 0 },
+      { role: 'agent' as const, text: 'original answer', index: 1 }
+    ]
+  };
   const native = {
-    read: async () => ({provider:'hermes-agent' as const,state:'ready' as const,source:'native-protocol' as const,readOnly:true as const,canResume:false as const,truncated:false,projects:[{path:'/native',name:'Native'}],sessions:[{externalRef:'native-session',title:'Original',projectPath:'/native',updatedAt:null}]}),
+    read: async () => ({
+      provider: 'hermes-agent' as const,
+      state: 'ready' as const,
+      source: 'native-protocol' as const,
+      readOnly: true as const,
+      canResume: false as const,
+      truncated: false,
+      projects: [{ path: '/native', name: 'Native' }],
+      sessions: [
+        {
+          externalRef: 'native-session',
+          title: 'Original',
+          projectPath: '/native',
+          updatedAt: null
+        }
+      ]
+    }),
     history: vi.fn(async () => structuredClone(nativeHistory)),
     close: async () => {}
   };
@@ -217,9 +298,11 @@ it('freezes the native prefix before continuation and keeps it stable after rest
     const actor = { tenantId: boot.tenantId, userId: String(user?.user_id) };
     await sessions.initialize();
     const projects = await SqliteProjects.open(db);
-    const makeLinks = () => new NativeAgentCatalogLinks(db,projects,sessions,'test',{
-      read: () => native.read(), history: () => native.history()
-    });
+    const makeLinks = () =>
+      new NativeAgentCatalogLinks(db, projects, sessions, 'test', {
+        read: () => native.read(),
+        history: () => native.history()
+      });
     const links = makeLinks();
     await links.initialize();
     await links.sync(actor, 'hermes-agent');
@@ -227,16 +310,16 @@ it('freezes the native prefix before continuation and keeps it stable after rest
       (await db.query('SELECT entity_id FROM native_agent_catalog_links WHERE kind=?', ['session']))
         .rows[0]?.entity_id
     );
-    const initial = await links.history(actor,sessionId);
+    const initial = await links.history(actor, sessionId);
     expect(initial?.messages).toHaveLength(2);
-    nativeHistory.messages.push({role:'input',text:'external addition',index:2});
-    await links.freezeHistory(actor,sessionId);
-    expect((await links.history(actor,sessionId))?.messages).toHaveLength(3);
-    nativeHistory.messages.push({role:'agent',text:'KeeCo continuation',index:3});
-    const restored=makeLinks();
+    nativeHistory.messages.push({ role: 'input', text: 'external addition', index: 2 });
+    await links.freezeHistory(actor, sessionId);
+    expect((await links.history(actor, sessionId))?.messages).toHaveLength(3);
+    nativeHistory.messages.push({ role: 'agent', text: 'KeeCo continuation', index: 3 });
+    const restored = makeLinks();
     await restored.initialize();
-    expect((await restored.history(actor,sessionId))?.messages).toHaveLength(3);
-    expect(await restored.history({...actor,userId:newEntityId()},sessionId)).toBeUndefined();
+    expect((await restored.history(actor, sessionId))?.messages).toHaveLength(3);
+    expect(await restored.history({ ...actor, userId: newEntityId() }, sessionId)).toBeUndefined();
     expect(native.history).toHaveBeenCalledTimes(2);
   } finally {
     await native.close();

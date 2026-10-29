@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import {
   createMeetingUIPlugin,
   MeetingUIRegistry,
-  createBundledMeetingUI
+  bundledMeetingUIPlugin
 } from '@keeco/plugins/builtin/meeting/client';
 import type { MeetingUIContribution } from '@keeco/plugins/builtin/meeting/client';
 
@@ -72,8 +72,9 @@ it('rejects invalid contracts and competing owners and mounts the bundled releas
     'owner'
   );
   await remove();
-  const runtime = await createBundledMeetingUI();
-  expect(runtime.registry.resolve().pluginKey).toBe('keeco.meeting');
-  await runtime.dispose();
-  expect(() => runtime.registry.resolve()).toThrow();
+  const bundled = root.plugin(bundledMeetingUIPlugin());
+  await bundled;
+  expect(registry.resolve().pluginKey).toBe('keeco.meeting');
+  await bundled.dispose();
+  expect(() => registry.resolve()).toThrow();
 });

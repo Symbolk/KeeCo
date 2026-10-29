@@ -1,6 +1,8 @@
+import { useRemoteSession } from './SessionAccess';
+import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import type { AgentAttachmentView } from '../../shared/api/types';
 import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
@@ -14,7 +16,8 @@ const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
 function useAttachmentContent(
   attachmentId: string | undefined,
   as: 'url' | 'text',
-  mediaType?: string
+  mediaType?: string,
+  readBlob: typeof readAgentAttachmentBlob = readAgentAttachmentBlob
 ): { url?: string; text?: string; error?: string } {
   const [state, setState] = useState<{ url?: string; text?: string; error?: string }>({});
   useEffect(() => {
@@ -22,7 +25,7 @@ function useAttachmentContent(
     const controller = new AbortController();
     let url: string | undefined;
     setState({});
-    void readAgentAttachmentBlob(attachmentId, controller.signal)
+    void readBlob(attachmentId, controller.signal)
       .then(async (blob) => {
         if (controller.signal.aborted) return;
         if (as === 'text') {
@@ -40,7 +43,7 @@ function useAttachmentContent(
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [attachmentId, as, mediaType]);
+  }, [attachmentId, as, mediaType, readBlob]);
   return state;
 }
 
@@ -63,7 +66,24 @@ export function SessionAttachmentPreview({
   attachment: AgentAttachmentView;
   onClose: () => void;
 }) {
-  const openFile = useFileOpen();
+  const remote = useRemoteSession();
+  const transport = useMemo(
+    () => (remote ? createRemoteSessionAttachments(remote) : undefined),
+    [remote]
+  );
+  const localOpen = useFileOpen();
+  const openFile = remote ? null : localOpen;
+  const source = useMemo(
+    () =>
+      transport
+        ? {
+            read: (signal: AbortSignal) => transport.readBlob(attachment.id, signal),
+            download: (signal?: AbortSignal) =>
+              transport.download(attachment.id, attachment.name, signal)
+          }
+        : undefined,
+    [transport, attachment.id, attachment.name]
+  );
   const request = useRef('');
   const guard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
   useEffect(() => {
@@ -76,6 +96,7 @@ export function SessionAttachmentPreview({
   return (
     <FilePreviewDialog
       entry={attachmentEntry(attachment)}
+      source={source}
       onClose={async () => {
         if ((await guard.current?.()) !== false) onClose();
       }}
@@ -88,7 +109,13 @@ export function SessionAttachmentPreview({
 
 /** Attachment names and bytes come from the authorized attachment endpoint. */
 export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
-  const openFile = useFileOpen();
+  const remote = useRemoteSession();
+  const transport = useMemo(
+    () => (remote ? createRemoteSessionAttachments(remote) : undefined),
+    [remote]
+  );
+  const localOpen = useFileOpen();
+  const openFile = remote ? null : localOpen;
   const [attachment, setAttachment] = useState<AgentAttachmentView>();
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -96,7 +123,7 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
     let active = true;
     setAttachment(undefined);
     setFailed(false);
-    void getAgentAttachment(attachmentId)
+    void (transport ? transport.get(attachmentId) : getAgentAttachment(attachmentId))
       .then((value) => {
         if (active) setAttachment(value);
       })
@@ -106,14 +133,15 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
     return () => {
       active = false;
     };
-  }, [attachmentId]);
+  }, [attachmentId, transport]);
   const kind = attachment ? artifactKind(attachment.name, attachment.mediaType) : 'other';
   const thumbnail =
     !!attachment && (kind === 'image' || kind === 'svg') && attachment.sizeBytes <= THUMBNAIL_LIMIT;
   const { url } = useAttachmentContent(
     thumbnail ? attachment.id : undefined,
     'url',
-    thumbnail ? artifactImageType(attachment.name, attachment.mediaType) : undefined
+    thumbnail ? artifactImageType(attachment.name, attachment.mediaType) : undefined,
+    transport?.readBlob
   );
   return (
     <>

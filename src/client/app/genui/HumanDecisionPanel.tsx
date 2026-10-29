@@ -1,3 +1,5 @@
+import { ReviewContent } from '@keeco/components/basic/ReviewContent';
+import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -103,6 +105,11 @@ export default function HumanDecisionPanel({
   useEffect(() => {
     onWaiting?.(pending.length > 0);
   }, [pending.length, onWaiting]);
+  useEffect(() => {
+    for (const item of pending)
+      if (item.status === 'pending')
+        productMeasurements.begin('decision', `${sessionId}:${item.id}:${item.digest}`, item.runId);
+  }, [snapshot, decisionId, sessionId]);
   const act = async (id: string, job: () => Promise<unknown>) => {
     if (inflight.current) return;
     inflight.current = true;
@@ -154,10 +161,10 @@ export default function HumanDecisionPanel({
             <p role="status">{interfaceCopy('你的选择已保存，正在恢复任务。')}</p>
           ) : null}
           {item.context && (
-            <details>
-              <summary>{interfaceCopy('查看本次结果与失败信息')}</summary>
-              <pre>{item.context}</pre>
-            </details>
+            <ReviewContent
+              label={interfaceCopy('结果与失败信息')}
+              sections={[{ content: item.context }]}
+            />
           )}
           <small>
             {interfaceCopy('有效期至 ')}
@@ -171,12 +178,16 @@ export default function HumanDecisionPanel({
                   htmlType="button"
                   disabled={busy !== null}
                   onClick={() => {
-                    void act(item.id, () =>
-                      apiCommand(`${base}/${encodeURIComponent(item.id)}/answer`, {
+                    void act(item.id, async () => {
+                      await apiCommand(`${base}/${encodeURIComponent(item.id)}/answer`, {
                         digest: item.digest,
                         choice
-                      })
-                    );
+                      });
+                      productMeasurements.handled(
+                        'decision',
+                        `${sessionId}:${item.id}:${item.digest}`
+                      );
+                    });
                   }}
                 >
                   {busy === item.id

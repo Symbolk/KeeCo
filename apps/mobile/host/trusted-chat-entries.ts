@@ -1,3 +1,4 @@
+import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 import type { ContextPolicyService } from '@keeco/harness';
 import { boundedNativeEventPage, boundedNativeSnapshot } from './native-event-page.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
@@ -120,6 +121,7 @@ export interface TrustedEnterpriseConnections {
 export interface TrustedChatServices {
   readonly authorizeResultTransfer: (entry: string, payload: unknown) => Promise<null | (() => Promise<void>)>;
   readonly controlEntries: Map<string, TrustedEntryHandler>;
+  readonly peerControlEntries: (binding: import('@keeco/session/portable').SessionPeerBinding) => Map<string, TrustedEntryHandler>;
   readonly permissions: CapabilityPermissions;
   readonly memoryCalls: MemoryCallReader | undefined;
   readonly memorySelection: Pick<ContextPolicyService, 'select'>;
@@ -166,6 +168,8 @@ export interface TrustedChatServices {
    * released here; the caller owns that ordering.
    */
   readonly quiesce: () => Promise<void>;
+  readonly suspend: () => Promise<void>;
+  readonly resume: () => void;
   /**
    * The cross-ABI event lane: ONE poll merges the DURABLE event page (cursor
    * paging, owner access, same reader the desktop serves) with the BOUNDED
@@ -274,11 +278,11 @@ export async function openTrustedChatServices(
     url: URL,
     deviceKey: string
   ) => Promise<import('@keeco/asr/portable').AsrStreamClient>,
-  runtimeOptions: { onUnhandledRejection?: () => void; memory?: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource } = {}
+  runtimeOptions: { deviceTools?: readonly BuiltinToolContribution[]; onUnhandledRejection?: () => void; memory?: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource } = {}
 ): Promise<TrustedChatServices> {
   const projects = stores.projects;
   const admission = stores.admission;
-  const ledger = new SqliteRunLedgerPort(driver);
+  const ledger = new SqliteRunLedgerPort(driver, { now: () => new Date(now()) });
   const messages = new SessionModelMessages(
     new SqliteSessionMessageEvidenceSource(driver, stores.runs),
     ledger,
@@ -338,7 +342,7 @@ export async function openTrustedChatServices(
       }
     }
   }));
-  const tools = [...meetingTools, ...(runtimeOptions.memory ? memoryTools({ memory: () => runtimeOptions.memory!, memoryCommands: () => runtimeOptions.memory! }) : [])];
+  const tools = [...meetingTools, ...(runtimeOptions.deviceTools ?? []), ...(runtimeOptions.memory ? memoryTools({ memory: () => runtimeOptions.memory!, memoryCommands: () => runtimeOptions.memory! }) : [])];
   const toolTarget = new PortableSessionTools(stores.runs, tools, async (run, tool, args, callId) => {
     await permissions.assertCall(run, tool, args, callId);
     if (tool.startsWith('session.meeting.')) await meetingContext(run);
@@ -445,8 +449,10 @@ export async function openTrustedChatServices(
   let agent: AgentRunService | null = null;
   let agentInit: Promise<AgentRunService | null> | null = null;
   let closing = false;
+  let suspended = false;
   let fencedAgent: Promise<void> | null = null;
   const resolveAgent = (): Promise<AgentRunService | null> => {
+    if (suspended) return Promise.resolve(null);
     if (agent !== null || closing) return Promise.resolve(agent);
     if (agentInit === null) {
       agentInit = (async (): Promise<AgentRunService | null> => {
@@ -555,7 +561,7 @@ export async function openTrustedChatServices(
           // Construction raced the closing fence: publish the instance but
           // hand it the shutdown authority immediately, so a fence that ran
           // during construction still owns this service's claims.
-          if (closing) void service.quiesce({ abort: true });
+          if (closing || suspended) void service.quiesce({ abort: true });
           return service;
         } finally {
           agentInit = null;
@@ -711,7 +717,7 @@ export async function openTrustedChatServices(
   // background ticks.
   let laneBegun = false;
   const begin = (): void => {
-    if (laneBegun) return;
+    if (laneBegun || suspended || closing) return;
     laneBegun = true;
     if (typeof (globalThis as { setInterval?: unknown }).setInterval === 'function') {
       pump.start();
@@ -719,6 +725,19 @@ export async function openTrustedChatServices(
     pump.kick();
   };
   beginLane = begin;
+  const suspend = async (): Promise<void> => {
+    suspended = true;
+    await pump.stop();
+    const composed = agent ?? await agentInit;
+    await Promise.all([composed?.quiesce({ abort: true }), harness?.close()]);
+    agent = null;
+    harness = null;
+    laneBegun = false;
+  };
+  const resume = (): void => {
+    suspended = false;
+    begin();
+  };
 
   // The poll the bridge lane drives: durable page + preview tail in ONE
   // settlement. Ownership is checked against the session row with the SAME
@@ -746,14 +765,15 @@ export async function openTrustedChatServices(
             { tenantId: owner.tenantId },
             input.sessionId,
             access,
-            await stores.sessions.eventHead({ tenantId: owner.tenantId }, input.sessionId)
+            // The first event has seq 0; an empty log starts at -1.
+            owned.record.nextEventSeq - 1
           )
         : input.cursor;
     const page = await eventReader.page({ tenantId: owner.tenantId }, input.sessionId, access, {
       ...(cursor !== undefined ? { cursor } : {}),
       limit: Math.min(Math.max(input.limit ?? 50, 1), 100)
     });
-    const after = input.previewSeq ?? 0;
+    const after = input.from === 'head' ? previewSeq : input.previewSeq ?? 0;
     const mine = previewTail.filter(
       (entry) => entry.seq > after && entry.frame.sessionId === input.sessionId
     );
@@ -982,6 +1002,12 @@ export async function openTrustedChatServices(
         return harness.memorySelection.select(...args);
       }
     },
+    peerControlEntries: peerAccess => buildTrustedControlEntries({
+      resolveAccount, stores: () => stores, now, peerAccess,
+      runtime: async () => { await resolveAgent(); return harness; },
+      refresh: (tenantId, sessionId) => pump.refreshActivity({ tenantId }, sessionId),
+      kick: () => pump.kick()
+    }),
     controlEntries: new Map([...buildTrustedCapabilityEntries(permissions, resolveAccountLive), ...buildTrustedControlEntries({
       resolveAccount, stores: () => stores, now,
       runtime: async () => { await resolveAgent(); return harness; },
@@ -996,6 +1022,8 @@ export async function openTrustedChatServices(
     connectedModels,
     fence,
     quiesce,
+    suspend,
+    resume,
     begin,
     pollEvents,
     readDetail,

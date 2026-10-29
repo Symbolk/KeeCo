@@ -32,6 +32,11 @@
 .scoped-memory .memory-heading {
   margin-bottom: 24px;
 }
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .scoped-memory .memory-heading {
+    margin-bottom: 8px;
+  }
+}
 .scoped-memory h1 .memory-muted {
   font-size: 12px;
   font-weight: 400;

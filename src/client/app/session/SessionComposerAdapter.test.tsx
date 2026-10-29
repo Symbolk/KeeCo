@@ -165,6 +165,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext,
     attachedTop,
     contextControls,
+    voiceActions,
     extensionActions,
     commands,
     compact,
@@ -201,6 +202,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
+    voiceActions?: readonly import('../../components/advanced/AgentInputComposer').AgentInputComposerVoiceAction[];
     commands?: readonly import('../../components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
@@ -226,6 +228,7 @@ vi.mock('@keeco/components/advanced', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
+      {voiceActions?.map((action) => <button key={action.id} disabled={Boolean(action.disabledReason)} onClick={action.onExecute}>{action.label}</button>)}
       {compact ? (
         <button
           disabled={Boolean(compact.disabledReason || compact.pending)}
@@ -519,6 +522,7 @@ it('sends an external provider separately from published agent IDs and keeps una
 function renderWithProps(
   session: UseSessionViewResult,
   props: {
+    contributions?: readonly import('../../shared/pluginUI/composer').SessionComposerContribution[];
     freshStartKey?: string;
     renderSurface?: import('react').ComponentProps<typeof SessionComposerAdapter>['renderSurface'];
     attachedTop?: import('react').ReactNode;
@@ -549,6 +553,7 @@ function renderWithProps(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
           <SessionComposerAdapter
+            contributions={props.contributions}
             freshStartKey={props.freshStartKey}
             renderSurface={props.renderSurface}
             attachedTop={props.attachedTop}
@@ -574,6 +579,7 @@ function renderWithProps(
           <ConfigProvider theme={{ token: { motion: false } }}>
             <MemoryRouter>
               <SessionComposerAdapter
+                contributions={next.contributions}
                 freshStartKey={next.freshStartKey}
                 renderSurface={next.renderSurface}
                 attachedTop={next.attachedTop}
@@ -2721,4 +2727,51 @@ it('handles each new-conversation intent once and keeps ordinary restoration edi
   fireEvent.change(input, { target: { value: '第二条新草稿' } });
   view.rerenderWith({ freshStartKey: 'second-navigation' });
   expect(input.value).toBe('第二条新草稿');
+});
+
+it('composer contribution carries the latest complete draft and goal without submitting a message', async () => {
+  const goal = { quota: { maxTokens: 250000, maxWakes: 10 } };
+  localStorage.setItem('keeco.session.capabilities.user.new', JSON.stringify({
+    modelId: 'auto', goal, knowledgeBaseIds: [], plugins: [], executionOptions: {}
+  }));
+  let finish!: (value: { sessionId: string }) => void;
+  const receipt = new Promise<{ sessionId: string }>((resolve) => { finish = resolve; });
+  command.mockImplementation((path: string) => path === '/api/v1/sessions' ? receipt : Promise.resolve({}));
+  const submit = vi.fn();
+  const contributions = [{ key: 'notes', voiceAction: {
+    label: '打开笔记', newSession: { title: '笔记', query: { notes: '1' } }
+  } }];
+  renderWithProps(hookWith(submit), { contributions });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '开始时的草稿' } });
+  fireEvent.click(screen.getByRole('button', { name: '打开笔记' }));
+  expect(command.mock.calls.filter(([path]) => path === '/api/v1/sessions')).toHaveLength(1);
+  expect((screen.getByRole('button', { name: '打开笔记' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '等待时继续编辑' } });
+  fireEvent.click(screen.getByRole('button', { name: 'full-access' }));
+  const sessionId = '0199a8ee-1111-7000-8000-000000000011';
+  await act(async () => { finish({ sessionId }); await receipt; });
+  await waitFor(() => expect(loadSessionCapabilities('user', `session:${sessionId}`).goal).toEqual(goal));
+  expect(loadSessionCapabilities('user', `session:${sessionId}`).executionOptions.approvalMode).toBe('full_access');
+  const target = JSON.parse(localStorage.getItem(`keeco.session.bundle.user.session:${sessionId}`)!);
+  expect(target.values['keeco.session.draft']).toBe('等待时继续编辑');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('composer contribution ignores a late creation after leaving and returning to the same draft scope', async () => {
+  let finish!: (value: { sessionId: string }) => void;
+  const receipt = new Promise<{ sessionId: string }>((resolve) => { finish = resolve; });
+  command.mockImplementation((path: string) => path === '/api/v1/sessions' ? receipt : Promise.resolve({}));
+  const contributions = [{ key: 'notes', voiceAction: {
+    label: '打开笔记', newSession: { title: '笔记', query: { notes: '1' } }
+  } }];
+  const view = renderWithProps(hookWith(vi.fn()), { contributions });
+  fireEvent.click(screen.getByRole('button', { name: '打开笔记' }));
+  view.rerenderWith({ scope: 'project:another', contributions });
+  view.rerenderWith({ scope: 'new', contributions });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '返回后的草稿' } });
+  const sessionId = '0199a8ee-1111-7000-8000-000000000012';
+  await act(async () => { finish({ sessionId }); await receipt; });
+  expect(localStorage.getItem(`keeco.session.bundle.user.session:${sessionId}`)).toBeNull();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('返回后的草稿');
+  expect((screen.getByRole('button', { name: '打开笔记' }) as HTMLButtonElement).disabled).toBe(false);
 });

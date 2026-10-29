@@ -152,6 +152,9 @@ export class CodexPresentation {
     const previous = this.items.get(id);
     const type = String(item.type);
     const base = { threadId: this.threadId, turnId: this.turnId, itemRef: id };
+    const nativeStatus = String(item.status ?? '');
+    const canceled = ['cancelled', 'canceled', 'interrupted'].includes(nativeStatus);
+    const exitCode = Number.isSafeInteger(item.exitCode) ? Number(item.exitCode) : undefined;
     const failed =
       ['failed', 'declined'].includes(String(item.status)) ||
       item.error != null ||
@@ -160,11 +163,13 @@ export class CodexPresentation {
       (typeof item.exitCode === 'number' && item.exitCode !== 0);
     const status: ExternalAgentActivity['status'] = !complete
       ? 'running'
-      : failed
-        ? 'failed'
-        : ['cancelled', 'canceled', 'interrupted'].includes(String(item.status))
-          ? 'canceled'
-          : 'succeeded';
+      : canceled
+        ? 'canceled'
+        : failed
+          ? 'failed'
+          : nativeStatus && !['completed', 'succeeded', 'success'].includes(nativeStatus)
+            ? 'unknown'
+            : 'succeeded';
     let next: ExternalAgentActivity;
     if (['agentMessage', 'reasoning', 'userMessage', 'plan'].includes(type)) {
       const raw =
@@ -220,6 +225,26 @@ export class CodexPresentation {
         kind: 'tool',
         status,
         toolType: type,
+        ...(complete
+          ? {
+              result: {
+                ...(nativeStatus ? { nativeStatus } : {}),
+                ...(exitCode !== undefined ? { exitCode } : {}),
+                outcome: canceled
+                  ? 'canceled'
+                  : nativeStatus === 'declined'
+                    ? 'declined'
+                    : type === 'commandExecution' &&
+                        exitCode !== undefined &&
+                        exitCode !== 0 &&
+                        item.error == null
+                      ? 'nonzero_exit'
+                      : failed
+                        ? 'error'
+                      : status === 'unknown' ? 'unknown' : 'success'
+              }
+            }
+          : {}),
         title:
           type === 'mcpToolCall' && typeof item.tool === 'string'
             ? bounded(item.tool, 120)
@@ -246,7 +271,31 @@ export class CodexPresentation {
         status === 'interrupted' ? 'canceled' : status === 'failed' ? 'failed' : 'unknown';
       changed.push(...this.put({ ...item, status: terminal }));
     }
+    changed.push(...this.turn(status, status === 'unknown' ? 'unavailable' : 'current'));
     return changed;
+  }
+
+  turn(
+    status: string,
+    observation: ExternalAgentActivity['observation'] = 'current'
+  ): ExternalAgentActivity[] {
+    return this.put({
+      threadId: this.threadId,
+      turnId: this.turnId,
+      itemRef: 'turn-state',
+      kind: 'turn',
+      status:
+        status === 'completed'
+          ? 'succeeded'
+          : status === 'failed'
+            ? 'failed'
+            : status === 'interrupted'
+              ? 'canceled'
+              : status === 'inProgress'
+                ? 'running'
+                : 'unknown',
+      observation
+    });
   }
 
   output(): string {

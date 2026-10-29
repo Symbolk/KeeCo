@@ -361,7 +361,7 @@ suite('runtime independence: one ledger, partitioned services (P15)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ pool, models: catalog })
+      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
     );
     const store = new PgRunStore(pool);
     // The loop service, composed exactly like worker.ts's agentRunPlugin

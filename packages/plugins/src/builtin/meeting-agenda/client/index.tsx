@@ -186,7 +186,9 @@ export function MeetingAgendaSurface() {
   const { user } = useAuth();
   const unavailable = useAgendaUnavailable();
   const navigate = useNavigate();
-  const eventId = new URLSearchParams(useLocation().search).get('event');
+  const search = new URLSearchParams(useLocation().search);
+  const eventId = search.get('event');
+  const sourceTab = search.get('tab') === 'sources';
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -202,7 +204,7 @@ export function MeetingAgendaSurface() {
       owner.registry.assertActive();
       window.dispatchEvent(new Event('keeco-projects-changed'));
       void navigate(
-        `/session?project=${encodeURIComponent(result.projectId)}${eventId ? `&agendaEvent=${encodeURIComponent(eventId)}` : ''}`,
+        `/session?project=${encodeURIComponent(result.projectId)}${eventId ? `&agendaEvent=${encodeURIComponent(eventId)}` : ''}${sourceTab ? '&tab=sources' : ''}`,
         { replace: true }
       );
     })().catch((cause) => {
@@ -211,7 +213,7 @@ export function MeetingAgendaSurface() {
     return () => {
       current = false;
     };
-  }, [user?.accountId, navigate, attempt, eventId, unavailable]);
+  }, [user?.accountId, navigate, attempt, eventId, sourceTab, unavailable]);
   if (unavailable) return <p role="status">当前设备不支持日程。</p>;
   return error ? (
     <div role="alert">
@@ -323,3 +325,34 @@ if (import.meta.hot)
     void runtime?.then((owner) => owner.dispose()).catch(() => {});
     runtime = undefined;
   });
+
+const HomeCalendarConnection = lazy(async () => {
+  const owner = await (runtime ??= createMeetingAgendaUI());
+  const { CalendarConnectionDialog } = await import('./calendar-connection');
+  return {
+    default: function BoundCalendarConnection(props: {
+      open: boolean;
+      onClose: () => void;
+      onConnected: () => Promise<void>;
+    }) {
+      return (
+        <CalendarConnectionDialog {...props} assertActive={() => owner.registry.assertActive()} />
+      );
+    }
+  };
+});
+export function MeetingAgendaConnection(props: {
+  open: boolean;
+  onClose: () => void;
+  onConnected: () => Promise<void>;
+}) {
+  const unavailable = useAgendaUnavailable();
+  if (unavailable) return <p role="alert">日程插件已停用。</p>;
+  return (
+    <AgendaBoundary>
+      <Suspense fallback={<p role="status">正在读取日历连接…</p>}>
+        <HomeCalendarConnection {...props} />
+      </Suspense>
+    </AgendaBoundary>
+  );
+}

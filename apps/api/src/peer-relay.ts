@@ -3,21 +3,21 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { PgDeviceAccess } from '@keeco/identity';
-import { PeerRelayHub, PEER_RELAY_PATH, PEER_RELAY_PROTOCOL } from '@keeco/connections';
+import { PeerRelayHub, PEER_RELAY_PATH, PEER_RELAY_PROTOCOL, PEER_RELAY_BOOTSTRAP_PROTOCOL, PEER_RELAY_CONNECTIVITY_PROTOCOL } from '@keeco/connections';
 
 export function isPeerRelayPath(path: string): boolean {
   return path === PEER_RELAY_PATH || /^\/api\/v1\/device-relay\/channel\/[a-f0-9-]{36}$/.test(path);
 }
 
 /** Isolated bounded WS receiver; original cloud device credentials authorize every connection. */
-export function registerPeerRelayRoutes(app: FastifyInstance, access: PgDeviceAccess) {
-  const hub = new PeerRelayHub();
+export function registerPeerRelayRoutes(app: FastifyInstance, access: PgDeviceAccess, stunServers: string[] = []) {
+  const hub = new PeerRelayHub(stunServers);
   const server = new WebSocketServer({
     noServer: true,
     maxPayload: 65536,
     perMessageDeflate: false,
     handleProtocols: (protocols) =>
-      protocols.has(PEER_RELAY_PROTOCOL) ? PEER_RELAY_PROTOCOL : false
+      protocols.has(PEER_RELAY_CONNECTIVITY_PROTOCOL) ? PEER_RELAY_CONNECTIVITY_PROTOCOL : protocols.has(PEER_RELAY_BOOTSTRAP_PROTOCOL) ? PEER_RELAY_BOOTSTRAP_PROTOCOL : protocols.has(PEER_RELAY_PROTOCOL) ? PEER_RELAY_PROTOCOL : false
   });
   let closed = false;
   app.addHook('preClose', async () => {

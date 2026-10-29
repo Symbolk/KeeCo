@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TurnLiveStatus, elapsedLabel, liveLabel, turnRuntimeInfo } from './LiveActivity';
+import { TurnLiveStatus, elapsedLabel, liveTaskStatus, turnRuntimeInfo } from './LiveActivity';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import type { SessionItemView } from './types';
 
@@ -21,6 +21,23 @@ const call = (payload: unknown): SessionItemView => ({
 });
 
 describe('live status', () => {
+  it('waits for a real decision and resumes only after its answered receipt', () => {
+    const pending = { kind: 'decision' as const, item: call({ decision: { status: 'pending' } }) };
+    const view = render(
+      <TurnLiveStatus live={pending} state={initialSessionViewState} items={[]} />
+    );
+    expect(screen.getByRole('status').textContent).toBe('等你确认');
+    expect(document.querySelector('.sess-live-elapsed')).toBeNull();
+    view.rerender(
+      <TurnLiveStatus
+        live={{ ...pending, item: call({ decision: { status: 'answered' } }) }}
+        state={initialSessionViewState}
+        items={[]}
+      />
+    );
+    expect(screen.getByRole('status').textContent).toBe('进行中');
+    expect(document.querySelector('.sess-live-elapsed')).not.toBeNull();
+  });
   it('keeps enterprise marks attached to the actual model instead of an earlier model', () => {
     const items = [
       call({
@@ -55,16 +72,16 @@ describe('live status', () => {
     expect(elapsedLabel(3_725_000)).toBe('1 小时 02 分');
   });
   it('shows only the process state without call details', () => {
-    expect(liveLabel({ kind: 'thinking' })).toEqual({ label: '正在思考' });
-    expect(liveLabel({ kind: 'reply', itemId: 'm' })).toEqual({ label: '正在回复' });
+    expect(liveTaskStatus({ kind: 'thinking' })).toBe('running');
+    expect(liveTaskStatus({ kind: 'reply', itemId: 'm' })).toBe('running');
     const running = call({
       tool: 'web.search',
       status: 'running',
       receipt: { parameters: { query: '上海' } }
     });
-    expect(liveLabel({ kind: 'call', item: running })).toEqual({ label: '正在执行' });
-    expect(liveLabel({ kind: 'approval', item: call({ tool: 'files.write' }) }).label).toBe(
-      '等待确认'
+    expect(liveTaskStatus({ kind: 'call', item: running })).toBe('running');
+    expect(liveTaskStatus({ kind: 'approval', item: call({ tool: 'files.write' }) })).toBe(
+      'waiting'
     );
   });
   it('keeps draft filenames and content out of the status line', () => {
@@ -82,7 +99,7 @@ describe('live status', () => {
       }
     };
     render(<TurnLiveStatus live={{ kind: 'draft', itemId: 'd' }} state={state} items={[]} />);
-    expect(screen.getByRole('status').textContent).toBe('正在准备');
+    expect(screen.getByRole('status').textContent).toBe('进行中');
     expect(document.body.textContent).not.toContain('行程.html');
     expect(document.querySelector('.sess-live-tokens')).toBeNull();
     expect(document.querySelector('.sess-live-model')).toBeNull();
@@ -154,14 +171,14 @@ describe('live status', () => {
         items={[]}
       />
     );
-    expect(screen.getByRole('status').textContent).toBe('正在思考');
+    expect(screen.getByRole('status').textContent).toBe('进行中');
     expect(document.querySelector('.sess-live-elapsed')?.textContent).toBe('10 秒');
     act(() => {
       vi.advanceTimersByTime(2000);
     });
     expect(document.querySelector('.sess-live-elapsed')?.textContent).toBe('12 秒');
   });
-  it('stops claiming to reply once the reply text has stopped growing', () => {
+  it('does not invent a new execution phase from elapsed silence', () => {
     vi.useFakeTimers();
     const withText = (text: string): SessionViewState => ({
       ...initialSessionViewState,
@@ -171,7 +188,7 @@ describe('live status', () => {
     const { rerender } = render(
       <TurnLiveStatus live={live} state={withText('好的，')} items={[]} />
     );
-    expect(screen.getByRole('status').textContent).toBe('正在回复');
+    expect(screen.getByRole('status').textContent).toBe('进行中');
     act(() => {
       vi.advanceTimersByTime(3000);
     });
@@ -179,10 +196,10 @@ describe('live status', () => {
     act(() => {
       vi.advanceTimersByTime(3000);
     });
-    expect(screen.getByRole('status').textContent).toBe('正在回复');
+    expect(screen.getByRole('status').textContent).toBe('进行中');
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    expect(screen.getByRole('status').textContent).toBe('正在准备下一步');
+    expect(screen.getByRole('status').textContent).toBe('进行中');
   });
 });

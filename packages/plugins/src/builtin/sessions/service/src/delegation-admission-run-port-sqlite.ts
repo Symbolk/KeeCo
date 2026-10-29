@@ -183,6 +183,9 @@ export class SqliteAdmissionRunPort implements SessionAdmissionRunPort {
     ).rows[0];
     return Boolean(row);
   }
+  async scanLiveSessionIds(afterSessionId: string, limit: number): Promise<string[]> {
+    return (await this.database.query(`SELECT DISTINCT session_id FROM agent_runs WHERE session_id>? AND ${LIVE_STATUS_SQL} ORDER BY session_id LIMIT ?`, [afterSessionId, limit])).rows.map((row) => text(row['session_id']));
+  }
 
   async hasOpenDelegations(tenantId: string, sessionId: string): Promise<boolean> {
     // pg.ts:2043's d-side: an open delegation blocks the local scheduler only

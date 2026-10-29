@@ -84,6 +84,32 @@ it('persists account configuration across restart; never allocates identity on r
   expect((await f.store.read(f.other)).revision).toBe(0);
   expect(await (await f.reopen()).read(f.accountId)).toEqual(saved);
 });
+it('keeps execution authorization across notification edits and fences a changed or restored execution policy', async () => {
+  const f = await fixture();
+  const settings = defaultCompanionSettings();
+  settings.enabled = true;
+  const first = await f.store.save(f.accountId, { expectedRevision: 0, settings });
+  const notification = await f.store.save(f.accountId, {
+    expectedRevision: first.revision,
+    settings: {
+      ...settings,
+      notifications: {
+        channels: ['in-app'],
+        quietHours: { start: '22:00', end: '08:00', timeZone: 'Asia/Shanghai' }
+      }
+    }
+  });
+  expect(notification.revision).toBe(first.revision + 1);
+  expect(notification.executionRevision).toBe(first.executionRevision);
+  const paused = await f.store.save(f.accountId, {
+    expectedRevision: notification.revision,
+    settings: { ...notification.settings, enabled: false }
+  });
+  expect(paused.executionRevision).toBe(first.executionRevision! + 1);
+  const restored = await f.store.save(f.accountId, { expectedRevision: paused.revision, settings });
+  expect(restored.executionRevision).toBe(first.executionRevision! + 2);
+  expect(await (await f.reopen()).read(f.accountId)).toEqual(restored);
+});
 
 it('accepts only one concurrent initial write and refuses stale overwrites', async () => {
   const f = await fixture();
@@ -314,4 +340,26 @@ it('consumes detection cadence and notification time zone without creating polli
   );
   policy.observation.mode = 'manual';
   expect(companionBackfillDue(policy, null, 300000)).toBe(false);
+});
+
+it('can pause reminders with an unavailable model without changing the execution epoch', async () => {
+  const f = await fixture();
+  const settings = defaultCompanionSettings();
+  settings.enabled = true;
+  settings.notifications.channels = ['in-app', 'system'];
+  await f.store.save(f.accountId, { expectedRevision: 0, settings });
+  const service = new CompanionSettingsService(f.store, null);
+  settings.notifications.paused = true;
+  const paused = await service.save(f.accountId, { expectedRevision: 1, settings });
+  expect(paused.record.executionRevision).toBe(1);
+  for (const channel of ['in-app', 'system'] as const)
+    expect(companionNotificationAllowed(settings, channel, new Date())).toBe(false);
+  const reopened = await f.reopen();
+  expect((await reopened.read(f.accountId)).settings.notifications.paused).toBe(true);
+  await expect(
+    new CompanionSettingsService(reopened, null).save(f.accountId, {
+      expectedRevision: 2,
+      settings: { ...settings, continuous: true }
+    })
+  ).rejects.toMatchObject({ code: 'companion_runtime_not_connected' });
 });

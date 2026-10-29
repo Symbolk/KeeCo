@@ -21,6 +21,8 @@ import type {
 import {
   debugAgentOf,
   answerContinuationOf,
+  inputQuotaOwner,
+  deliveryFailureEvidence,
   inputExcerptOf,
   sameControlIntent
 } from './admission.js';
@@ -206,8 +208,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           grant.history_grant ||
           Number(row?.input_seq ?? 0) >=
             Number(grant.history_from_input_seq ?? Number.MAX_SAFE_INTEGER);
-        receipt.outcome =
-          !row || !readable ? 'not_found' : row.status !== 'queued' ? 'not_queued' : 'withdrawn';
+        const unclaimed = row && input.action === 'cancel_queued' && ['accepted','attached'].includes(row.status) && !(await client.query(
+          "SELECT 1 FROM agent_runs WHERE session_id=$1 AND tenant_id=$2 AND idempotency_key=$3 LIMIT 1",
+          [input.sessionId, input.tenantId, 'session-input:' + input.inputId])).rowCount;
+        receipt.outcome = !row || !readable ? 'not_found' : row.status !== 'queued' && !unclaimed ? 'not_queued' : 'withdrawn';
         if (receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
           if (row!.actor_type !== input.actorType || row!.actor_id !== input.actorId)
             receipt.outcome = 'permission_denied';
@@ -438,10 +442,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       }>(
         `SELECT count(*)::text AS count,
         COALESCE(sum(octet_length(content::text)),0)::text AS bytes,
-        count(*) FILTER (WHERE actor_type=$1 AND actor_id=$2)::text AS owner_count,
-        COALESCE(sum(octet_length(content::text)) FILTER (WHERE actor_type=$1 AND actor_id=$2),0)::text AS owner_bytes
-        FROM session_inputs WHERE status IN ('queued','accepted','attached','runtime_received','applied','blocked')`,
-        [input.actor.type, input.actor.id]
+        count(*) FILTER (WHERE actor_type=$1 AND (CASE WHEN actor_type='service' THEN COALESCE(authority_ceiling->'onBehalfOf'->>'userId',tenant_id) ELSE actor_id END)=$2)::text AS owner_count,
+        COALESCE(sum(octet_length(content::text)) FILTER (WHERE actor_type=$1 AND (CASE WHEN actor_type='service' THEN COALESCE(authority_ceiling->'onBehalfOf'->>'userId',tenant_id) ELSE actor_id END)=$2),0)::text AS owner_bytes
+        FROM session_inputs WHERE tenant_id=$3 AND status IN ('queued','accepted','attached','blocked')`,
+        [input.actor.type, inputQuotaOwner(input.actor, input.tenantId), input.tenantId]
       );
       const queued = pending.rows[0]!;
       const incoming = Buffer.byteLength(JSON.stringify(input.content));
@@ -518,6 +522,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       let nextInputSeq = 1;
       let nextEventSeq = 0;
       let dispatchPaused = false;
+    let resumeOnInput = false;
       let revision = 0, policyRevision = 0;
       if (input.sessionId) {
         const locked = (
@@ -677,7 +682,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         return { outcome: 'permission_denied' };
       }
       // 4. Steer validation against the exact target run.
-      if (input.kind === 'steer' && dispatchPaused) {
+      resumeOnInput = dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
+    if (resumeOnInput) dispatchPaused = false;
+
+    if (input.kind === 'steer' && dispatchPaused) {
         await client.query('ROLLBACK');
         return { outcome: 'target_settled' };
       }
@@ -810,6 +818,14 @@ export class PgSessionAdmission implements SessionAdmissionStore {
 
       // 6. Allocate seqs and write the input + durable event together.
       const inputId = newEntityId();
+      if (resumeOnInput) {
+        controlRevision += 1;
+        await client.query('UPDATE sessions SET dispatch_paused=false,stop_epoch=stop_epoch+1,control_revision=$3 WHERE id=$1 AND tenant_id=$2', [sessionId, input.tenantId, controlRevision]);
+        await client.query(`INSERT INTO session_events (session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+          VALUES ($1,$2,$3,'session',$1,$3,$4,$5,'control.acknowledged',$6::jsonb,$7)`,
+          [sessionId, nextEventSeq++, 'resume:' + inputId, input.actor.type, input.actor.id,
+            JSON.stringify({ action: 'continue', outcome: 'continued', controlRevision, dispatchPaused: false, sourceInputId: inputId }), input.now]);
+      }
       const inputSeq = nextInputSeq;
       const eventSeq = nextEventSeq;
       await client.query(
@@ -1137,16 +1153,20 @@ export class PgSessionAdmission implements SessionAdmissionStore {
     scope: { tenantId: string },
     sessionId: string,
     inputId: string,
-    now: Date
+    now: Date,
+    failureReason?: string
   ): Promise<boolean> {
+    const previous = await this.getInput(scope, sessionId, inputId);
+    const failure = failureReason ? deliveryFailureEvidence(previous?.blockedReason ?? null, failureReason) : undefined;
     const result = await this.pool.query(
-      `UPDATE session_inputs SET status = 'queued', claim = NULL, updated_at = $4
+      `UPDATE session_inputs SET status = $5, blocked_reason = COALESCE($6,blocked_reason), claim = NULL, updated_at = $4
        WHERE id = $1 AND session_id = $2 AND tenant_id = $3
+         AND blocked_reason IS NOT DISTINCT FROM $7
          AND kind IN ('advance','queue') AND status IN ('accepted','attached')
          AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id=$3
            AND r.session_id=$2 AND r.idempotency_key='session-input:' || $1)
        RETURNING id`,
-      [inputId, sessionId, scope.tenantId, now]
+      [inputId, sessionId, scope.tenantId, now, failure?.status ?? 'queued', failure?.blockedReason ?? null, previous?.blockedReason ?? null]
     );
     return (result.rowCount ?? 0) === 1;
   }
@@ -1160,6 +1180,9 @@ export class PgSessionAdmission implements SessionAdmissionStore {
        FROM sessions s
        LEFT JOIN session_inputs i ON i.session_id = s.id AND i.tenant_id = s.tenant_id
        WHERE keeco_owns_execution(s.execution_scope) AND s.id > $2 AND (
+           (s.lifecycle='open' AND s.main_run_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=s.id
+               AND e.event_id='run:'||s.main_run_id||':settled' AND e.type='run.settled')) OR
            EXISTS (SELECT 1 FROM session_controls c WHERE c.session_id=s.id AND c.tenant_id=s.tenant_id
              AND c.intent IS NOT NULL AND c.result IS NOT NULL AND c.settled_at IS NULL)
            OR EXISTS (SELECT 1 FROM session_delegations d WHERE d.session_id=s.id AND d.tenant_id=s.tenant_id

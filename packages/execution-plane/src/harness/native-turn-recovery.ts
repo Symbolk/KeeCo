@@ -24,20 +24,6 @@ export interface NativeTurnRecoveryPlan {
 }
 const digest = (value: unknown) => sealModelDispatchInput({ value: value ?? null }).requestDigest;
 
-/** Like the live loop, a later completed step cannot erase an earlier limit. */
-function recoveredTurnEndReason(
-  events: readonly SessionEvent[],
-  turn: number
-): NativeTurnRecoveryPlan['reason'] {
-  const limited = events.some(
-    (event) =>
-      event.type === 'assistant/message' &&
-      event.data.turn === turn &&
-      lastAssistantStreamChunk(event.data.stream, 'finish')?.reason.kind === 'max-tokens'
-  );
-  return { kind: limited ? 'max-tokens' : 'completed' };
-}
-
 /** Prove an already-consumed terminal model response. It grants no model or
  * tool dispatch: close bookkeeping, or restore work appended after the response. */
 export function nativeTurnRecoveryPlan(
@@ -189,6 +175,7 @@ export function nativeTurnRecoveryPlan(
     (message) => !canceled.has(message.id) && !surfaced.has(message.id) && !queued.has(message.id)
   );
   const hasContinuation =
+    finish.kind === 'max-tokens' ||
     queues['next-step']!.length > 0 ||
     [...continuations.keys()].some((id) => !canceled.has(id)) ||
     claimed.some((row) => row.sessionEventSeq !== undefined && row.sessionEventSeq > boundary.seq);
@@ -203,7 +190,7 @@ export function nativeTurnRecoveryPlan(
   return {
     turn,
     step,
-    reason: recoveredTurnEndReason(events, turn),
+    reason: { kind: finish.kind === 'max-tokens' ? 'max-tokens' : 'completed' },
     finish: !ended && !hasContinuation,
     restored: new Set(claimed.map((row) => row.inputId)),
     contexts
@@ -221,8 +208,7 @@ export async function finishRecoveredTurn(
 ): Promise<void> {
   signal.throwIfAborted();
   if (agent.inbox.nextStep.length) return;
-  const completionReason =
-    reason ?? recoveredTurnEndReason(agent.session.workingEvents(), position.turn);
+  const completionReason = reason ?? { kind: 'completed' as const };
   if (
     !agent.session
       .workingEvents()

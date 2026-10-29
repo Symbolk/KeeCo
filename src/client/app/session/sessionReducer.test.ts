@@ -664,7 +664,8 @@ describe('unified session view store', () => {
         items: []
       }
     ]);
-    expect(queuedInputs(state).map((input) => input.id)).toEqual(['q1']);
+    // Accepted inputs remain visible and withdrawable before claim, including steers.
+    expect(queuedInputs(state).map((input) => input.id)).toEqual(['q1', 'st1']);
     expect(pendingSteers(state).map((input) => input.id)).toEqual(['st1']);
     expect(openQuestions(state)).toEqual([]);
   });
@@ -731,6 +732,22 @@ it('follows a live rename without a detail reload and ignores an older one', () 
   expect(state.session?.revision).toBe(4);
   expect(state.needsResync).toBe(false);
   expect(state.eventHead).toBe(6);
+  const stale = sessionViewReducer(state, { type: 'detailLoaded', detail: detail([]), items: [] });
+  expect(stale.session?.title).toBe('季度复盘');
+  expect(stale.session?.revision).toBe(4);
+  const changedPolicy = detail([]);
+  changedPolicy.session.policyRevision += 1;
+  changedPolicy.session.title = '新授权下的标题';
+  const narrowed = sessionViewReducer(state, {
+    type: 'detailLoaded', detail: changedPolicy, items: []
+  });
+  expect(narrowed.session?.title).toBe('新授权下的标题');
+  const otherSession = detail([]);
+  otherSession.session.id = 's2';
+  otherSession.session.title = '另一会话';
+  expect(sessionViewReducer(state, {
+    type: 'detailLoaded', detail: otherSession, items: []
+  }).session?.title).toBe('另一会话');
 });
 
 // Host-generated greeting triggers stay in the ledger, never as fabricated user messages.

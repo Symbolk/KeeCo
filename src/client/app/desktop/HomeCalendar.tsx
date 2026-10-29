@@ -23,6 +23,11 @@ export function weekDates(start: string) {
     return day;
   });
 }
+export function weekStart(day: string) {
+  const date = new Date(`${day}T12:00:00`);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return dateKey(date);
+}
 export function HomeCalendar({
   events,
   start,
@@ -52,75 +57,76 @@ export function HomeCalendar({
   return (
     <section className="home-week" aria-label={interfaceCopy('日历')}>
       <header className="home-week-header">
-        <strong>{interfaceCopy(start === today ? '接下来7天' : '7天日程')}</strong>
         <span className="home-week-range">
           {label(days[0]!)} — {label(days[6]!)}
         </span>
         <div className="home-week-actions">
           <Button
             onClick={() => {
-              onStart(today);
+              onStart(weekStart(today));
             }}
           >
             {interfaceCopy('今天')}
           </Button>
-          <Button
-            aria-label={interfaceCopy('前7天')}
-            icon={<ChevronLeft size={17} aria-hidden />}
-            onClick={() => move(-1)}
-          />
-          <Button
-            aria-label={interfaceCopy('后7天')}
-            icon={<ChevronRight size={17} aria-hidden />}
-            onClick={() => move(1)}
-          />
           {actions}
         </div>
       </header>
-      <div className="home-week-days">
-        {days.map((day, index) => {
-          const key = dateKey(day),
-            count = events.filter((event) => eventOnDate(event, key)).length;
-          return (
-            <button
-              key={key}
-              type="button"
-              className={key === today ? 'is-today' : undefined}
-              aria-pressed={selected === key}
-              aria-current={key === today ? 'date' : undefined}
-              aria-label={`${label(day)}${count ? interfaceCopy('，{{count}} 项日程', { count }) : ''}`}
-              onClick={() => onSelect(selected === key ? undefined : key)}
-              onKeyDown={(event) => {
-                const target =
-                  event.key === 'ArrowRight'
-                    ? index + 1
-                    : event.key === 'ArrowLeft'
-                      ? index - 1
-                      : event.key === 'Home'
-                        ? 0
-                        : event.key === 'End'
-                          ? 6
-                          : -1;
-                if (target >= 0 && target < 7) {
-                  event.preventDefault();
-                  (
-                    event.currentTarget.parentElement?.children[target] as HTMLButtonElement
-                  )?.focus();
-                }
-              }}
-            >
-              <span className="home-week-weekday">
-                {key === today
-                  ? interfaceCopy('今天')
-                  : day.toLocaleDateString(interfaceLocale(), { weekday: 'short' })}
-              </span>
-              <span className="home-week-number">{day.getDate()}</span>
-              <span className="home-week-count">
-                {count ? interfaceCopy('{{count}}项', { count }) : '\u00a0'}
-              </span>
-            </button>
-          );
-        })}
+      <div className="home-week-strip">
+        <Button
+          aria-label={interfaceCopy('前7天')}
+          icon={<ChevronLeft size={17} aria-hidden />}
+          onClick={() => move(-1)}
+        />
+        <div className="home-week-days">
+          {days.map((day, index) => {
+            const key = dateKey(day),
+              count = events.filter((event) => eventOnDate(event, key)).length;
+            return (
+              <button
+                key={key}
+                type="button"
+                className={key === today ? 'is-today' : undefined}
+                aria-pressed={selected === key}
+                aria-current={key === today ? 'date' : undefined}
+                aria-label={`${label(day)}${count ? interfaceCopy('，{{count}} 项日程', { count }) : ''}`}
+                onClick={() => onSelect(selected === key ? undefined : key)}
+                onKeyDown={(event) => {
+                  const target =
+                    event.key === 'ArrowRight'
+                      ? index + 1
+                      : event.key === 'ArrowLeft'
+                        ? index - 1
+                        : event.key === 'Home'
+                          ? 0
+                          : event.key === 'End'
+                            ? 6
+                            : -1;
+                  if (target >= 0 && target < 7) {
+                    event.preventDefault();
+                    (
+                      event.currentTarget.parentElement?.children[target] as HTMLButtonElement
+                    )?.focus();
+                  }
+                }}
+              >
+                <span className="home-week-weekday">
+                  {day.toLocaleDateString(interfaceLocale(), { weekday: 'short' })}
+                </span>
+                <span className="home-week-number">
+                  {day.getMonth() + 1}/{day.getDate()}
+                </span>
+                <span className="home-week-count">
+                  {count ? interfaceCopy('{{count}}项', { count }) : '\u00a0'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <Button
+          aria-label={interfaceCopy('后7天')}
+          icon={<ChevronRight size={17} aria-hidden />}
+          onClick={() => move(1)}
+        />
       </div>
     </section>
   );

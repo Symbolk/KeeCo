@@ -56,15 +56,17 @@ export function installSessionGuards(
       return;
     }
     if (permission === 'media') {
-      // Only the trusted top-level UI may capture microphone audio. Camera,
-      // mixed/unspecified media and embedded documents remain denied. macOS
-      // still asks the user for OS-level consent when getUserMedia starts.
+      // Chromium requests display capture as `media` with an empty mediaTypes
+      // list before invoking the display handler. Admit that first stage only
+      // for the trusted system-audio owner; the display handler still checks
+      // audio+video, user activation and the exact main frame. Camera/mixed
+      // getUserMedia and embedded documents remain denied.
       callback(
         details.isMainFrame === true &&
           sameOrigin(contents.getURL(), origin) &&
           'mediaTypes' in details &&
-          details.mediaTypes?.length === 1 &&
-          details.mediaTypes[0] === 'audio'
+          ((details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio') ||
+            (details.mediaTypes?.length === 0 && allowSystemAudio(contents)))
       );
       return;
     }

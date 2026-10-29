@@ -103,7 +103,7 @@ it('keeps the code and error after a failed preview and permits retry', async ()
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByText('新账号');
 });
-it('automatically prepares the matching network before preview and still requires pairing confirmation', async () => {
+it('previews without network mutation and prepares the matching network only on confirmation', async () => {
   let enabled = false;
   request.mockImplementation(async (path: string) => {
     if (path.endsWith('/status'))
@@ -123,17 +123,16 @@ it('automatically prepares the matching network before preview and still require
   });
   mount();
   paste(peerCode);
-  await screen.findByText('verified-fingerprint');
-  expect(enabled).toBe(true);
+  await screen.findByText('Work PC');
+  expect(screen.queryByText('verified-fingerprint')).toBeNull();
+  expect(enabled).toBe(false);
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.queryByRole('button', { name: '开启并继续' })).toBeNull();
-  expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/prepare', {
-    method: 'POST',
-    body: { code: peerCode }
-  });
   expect(request.mock.calls.some(([path]) => String(path).endsWith('/join'))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: '确认连接' }));
   await screen.findByText('配对申请已发送，请在对方设备确认。');
+  expect(enabled).toBe(true);
+  expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/prepare', { method: 'POST', body: { code: peerCode } });
 });
 it('routes enterprise invitations through login and existing host authorization instead of binding the issuer account', async () => {
   request.mockImplementation(async (path: string) =>
@@ -345,15 +344,18 @@ it('keeps a failed automatic network preparation recoverable without requiring n
       return readyPeer;
     }
     if (path.endsWith('/preview')) return devicePreview;
+    if (path.endsWith('/join')) return { pairingId: 'retry-pair' };
     return {};
   });
   mount();
   paste(peerCode);
+  await screen.findByText('Work PC');
+  fireEvent.click(screen.getByRole('button', { name: '确认连接' }));
   await screen.findByText('请让两台设备连接同一个 Wi-Fi 后重试。');
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(request.mock.calls.some(([path]) => path.endsWith('/join'))).toBe(false);
   offline = false;
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await screen.findByText('Work PC');
-  expect(screen.getByRole('button', { name: '确认连接' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '确认连接' }));
+  await screen.findByText('配对申请已发送，请在对方设备确认。');
+  expect(request.mock.calls.filter(([path]) => path.endsWith('/join')).length).toBe(1);
 });

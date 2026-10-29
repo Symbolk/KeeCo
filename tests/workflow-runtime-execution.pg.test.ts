@@ -303,7 +303,7 @@ suite('workflow runtime execution (P14/F06)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ pool, models: catalog })
+      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
     );
     const store = new PgRunStore(pool);
     // Same composition order as WorkflowRunHost: the runtime (and its graph
@@ -718,7 +718,7 @@ suite('workflow runtime execution (P14/F06)', () => {
       actor: ACTOR
     });
     const authority = new WorkflowAgentPinAuthority({
-      pool: f.pool,
+      store: new PgAgentPlatformStore(f.pool),
       models: new PgModelCatalogStore(f.pool)
     });
     const view = await authority.resolveInstalledRelease({

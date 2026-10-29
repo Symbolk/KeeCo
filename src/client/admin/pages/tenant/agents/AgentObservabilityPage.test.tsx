@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 const uploaded = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment: uploaded }));
 const refetch = vi.fn();
+const fetchNextPage = vi.fn();
+let nextPageError = false;
 
 const resolveUnknownEffect = vi.fn();
 let queryError: Error | null = null;
@@ -30,8 +32,12 @@ let executions = [
 ];
 
 vi.mock('@keeco/shared/hooks', () => ({
-  useRuntimeExecutions: () => ({
-    data: executions,
+  useRuntimeExecutionPages: () => ({
+    items: executions,
+    hasNextPage: true,
+    isFetchNextPageError: nextPageError,
+    isFetchingNextPage: false,
+    fetchNextPage,
     isLoading: false,
     error: queryError,
     refetch
@@ -88,6 +94,8 @@ describe('AgentObservabilityPage', () => {
     });
     queryError = null;
     refetch.mockReset();
+    fetchNextPage.mockReset();
+    nextPageError = false;
     resolveUnknownEffect.mockReset();
     resolveUnknownEffect.mockResolvedValue({ created: true });
     executions = [
@@ -152,7 +160,7 @@ describe('AgentObservabilityPage', () => {
     expect(screen.getAllByText('运行版本').length).toBeGreaterThan(0);
     expect(screen.getByText('exec-failed-1').tagName).toBe('CODE');
     expect(screen.queryByRole('link', { name: 'exec-failed-1' })).toBeNull();
-    expect(screen.getByText(/仅统计独立工作流执行/)).toBeTruthy();
+    expect(screen.getByText(/当前账号已加载的工作流执行/)).toBeTruthy();
     expect(
       screen.queryByText(/Execution|RuntimeRevision|dead_letter|model_provider_timeout|Trace/)
     ).toBeNull();
@@ -171,6 +179,24 @@ describe('AgentObservabilityPage', () => {
     expect(screen.getByText('运行概览加载失败')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
     expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('keeps loaded records when a later page fails and retries that page', () => {
+    queryError = new Error('offline');
+    nextPageError = true;
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('exec-failed-1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
+    expect(fetchNextPage).toHaveBeenCalledOnce();
+    expect(refetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+    expect(fetchNextPage).toHaveBeenCalledTimes(2);
   });
 
   it('records a final unknown-effect attestation without offering retry or requeue', async () => {

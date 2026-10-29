@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { SessionItemView } from './types';
 import { record } from './callPresentation';
@@ -75,15 +76,15 @@ export default function CollaborationActivity({
       r.resultValid === false
   ).length;
   return (
-    <details className="sess-activity" aria-label={interfaceCopy('协作活动')}>
-      <summary>
+    <Disclosure className="sess-activity" aria-label={interfaceCopy('协作活动')}>
+      <Disclosure.Summary>
         {interfaceCopy('协作活动 · 已载入 ')}
         {rows.length}
         {interfaceCopy(' 项 · 完成 ')}
         {done}
         {interfaceCopy(' 项')}
         {attention ? interfaceCopy(' · 待关注 {{v0}} 项', { v0: attention }) : ''}
-      </summary>
+      </Disclosure.Summary>
       {hasOlder ? (
         <p className="sess-muted">
           {interfaceCopy('仅统计已载入的记录，较早活动可通过加载历史查看。')}
@@ -92,13 +93,13 @@ export default function CollaborationActivity({
       <ol>
         {rows.slice(-100).map((row) => (
           <li key={row.id}>
-            <details>
-              <summary>
+            <Disclosure>
+              <Disclosure.Summary>
                 {row.title} ·{' '}
                 {row.resultValid === false
                   ? interfaceCopy('结果校验未通过')
                   : (labels[row.state] ?? interfaceCopy('状态未知'))}
-              </summary>
+              </Disclosure.Summary>
               {row.failure ? <p role="status">{row.failure}</p> : null}
               {row.waits.length ? (
                 <p>
@@ -122,7 +123,7 @@ export default function CollaborationActivity({
                   {row.parentRunId}
                 </p>
               ) : null}
-            </details>
+            </Disclosure>
           </li>
         ))}
       </ol>
@@ -131,6 +132,6 @@ export default function CollaborationActivity({
           {interfaceCopy('此处展示最近 100 项，完整记录保留在下方执行过程。')}
         </p>
       ) : null}
-    </details>
+    </Disclosure>
   );
 }

@@ -1,3 +1,4 @@
+import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/shared/pluginUI';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -42,7 +43,7 @@ import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
-import { ToolDraftCard, TurnLiveStatus, TurnTokenUsage, turnRuntimeInfo } from './LiveActivity';
+import { ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
   turnAgentProfile,
@@ -56,6 +57,7 @@ import { decisionSummary } from '../genui/decisionPresentation';
 import HumanDecisionPanel from '../genui/HumanDecisionPanel';
 import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
+import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
@@ -82,8 +84,8 @@ interface SessionTimelineProps {
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
   presentation?: 'full' | 'assistant';
   /** An existing task that continues alongside the conversation; presentation only. */
-  backgroundTask?: { runId?: string };
-  supplementalEntries?: { key: string; at: string; node: ReactNode }[];
+  backgroundRunIds?: readonly string[];
+  supplementalEntries?: readonly SessionTimelineEntry[];
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
   state: SessionViewState;
@@ -701,6 +703,8 @@ function AgentMessageItem({
     );
   const text = savedText ?? preview ?? payload.text ?? payload.summary;
   const reasoning = previewReasoning ?? payload.reasoning;
+  if (payload.externalActivity && !String(text ?? '').trim() && !String(reasoning ?? '').trim())
+    return <></>;
   const streaming =
     (preview !== undefined && phase === 'streaming') ||
     (!!payload.externalActivity && payload.status === 'running');
@@ -926,13 +930,19 @@ function AgentTurn({
       data-latest={latest || undefined}
     >
       {!compact && <AgentHeading profile={profile} />}
+      {answer}
+      {turn.surfaces.map(renderEntry)}
+      {turn.files.length ? (
+        <div className="sess-turn-files" aria-label={interfaceCopy('本轮文件')}>
+          {turn.files.map(renderEntry)}
+        </div>
+      ) : null}
       {compact && !turn.process?.attention ? (
         turn.process?.outcome === 'failed' || needsRecovery ? (
           <p role="status">{interfaceCopy('调用未完成，请查看完整记录处理')}</p>
         ) : null
       ) : turn.process ? (
-        <ProcessDisclosure process={turn.process} defaultCollapsed={background}>
-          {turn.process.entries.map(renderEntry)}
+        <ProcessDisclosure process={turn.process} items={items} renderEntry={renderEntry}>
           {background && turn.plan?.kind === 'item' ? (
             <PlanItem item={turn.plan.item} live={turn.running} />
           ) : null}
@@ -942,13 +952,6 @@ function AgentTurn({
       )}
       {!compact && (!background || !turn.process) && turn.plan?.kind === 'item' ? (
         <PlanItem item={turn.plan.item} live />
-      ) : null}
-      {answer}
-      {turn.surfaces.map(renderEntry)}
-      {turn.files.length ? (
-        <div className="sess-turn-files" aria-label={interfaceCopy('本轮文件')}>
-          {turn.files.map(renderEntry)}
-        </div>
       ) : null}
       {turn.running && !(compact && needsRecovery) ? (
         <TurnLiveStatus
@@ -968,7 +971,7 @@ function AgentTurn({
 
 export default function SessionTimeline({
   presentation = 'full',
-  backgroundTask,
+  backgroundRunIds = [],
   state,
   agentProfile,
   supplementalEntries = [],
@@ -1389,10 +1392,11 @@ export default function SessionTimeline({
     if (presentation === 'assistant') return null;
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } =
-      turnRuntimeInfo(items, turn.runIds ?? []);
-    const hasUsage =
-      modelName !== undefined || inputTokens !== undefined || outputTokens !== undefined;
+    const { modelName, modelOrigin, enterpriseProvided } = turnRuntimeInfo(
+      items,
+      turn.runIds ?? []
+    );
+    const hasUsage = modelName !== undefined;
     if (!text && !hasUsage) return null;
     const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
     return (
@@ -1403,6 +1407,7 @@ export default function SessionTimeline({
             key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
             sessionId={turn.answer.item.sessionId}
             itemId={turn.answer.item.itemId}
+            completedRunId={completedReplyRun(state, turn.answer.item)}
           />
         ) : null}
         {canBranch
@@ -1413,10 +1418,9 @@ export default function SessionTimeline({
             )
           : null}
         {hasUsage ? (
-          <span className="sess-turn-usage" aria-label={interfaceCopy('模型与 token 用量')}>
+          <span className="sess-turn-usage" aria-label={interfaceCopy('所用模型')}>
             <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />
             <span className="sess-live-model">{modelName ?? '—'}</span>
-            <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
           </span>
         ) : null}
       </div>
@@ -1429,7 +1433,9 @@ export default function SessionTimeline({
         <AgentTurn
           key={entry.key}
           compact={presentation === 'assistant'}
-          background={!!backgroundTask?.runId && !!entry.runIds?.includes(backgroundTask.runId)}
+          background={
+            entry.background || backgroundRunIds.some((runId) => entry.runIds?.includes(runId))
+          }
           profile={turnAgentProfile(entry, items) ?? agentProfile}
           turn={entry}
           renderEntry={renderEntry}
@@ -1786,12 +1792,7 @@ export default function SessionTimeline({
           items.length === 0 &&
           !streamingItemIds.length ? (
             <div className="sess-empty">
-              <h2>{draft ? interfaceCopy('从这里开始') : interfaceCopy('暂无可展示的记录')}</h2>
-              <p>
-                {draft
-                  ? interfaceCopy('输入消息或任务。')
-                  : interfaceCopy('当前没有可见消息，可以继续发送。')}
-              </p>
+              <p>{interfaceCopy('还没有消息')}</p>
             </div>
           ) : null}
           {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
@@ -1844,7 +1845,9 @@ export default function SessionTimeline({
                 (round.head?.payload as { timelineAt?: string } | undefined)?.timelineAt ??
                   (round.entries[0]?.kind === 'item'
                     ? (round.entries[0].item.payload as { timelineAt?: string })?.timelineAt
-                    : undefined) ??
+                    : round.entries[0]?.kind === 'turn' && round.entries[0].startedAt !== undefined
+                      ? new Date(round.entries[0].startedAt).toISOString()
+                      : undefined) ??
                   state.session?.createdAt ??
                   ''
               ),

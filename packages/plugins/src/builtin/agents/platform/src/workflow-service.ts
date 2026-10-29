@@ -28,7 +28,7 @@ import {
 import { fingerprintSpec, type ValidationIssue } from './spec.js';
 import { isGraphAgentSpec } from './graph-definition/index.js';
 import { applyWorkflowPatch } from './workflow-editing.js';
-import type { AgentPlatformStore } from './store.js';
+import type { AgentPlatformStore, WorkflowListOptions } from './store.js';
 import {
   parseWorkflowImportSource,
   validateExternalWorkflowDerivedSpec,
@@ -110,10 +110,10 @@ export class WorkflowAuthoringService {
     if (key !== null) {
       const existing = await this.store.findWorkflowByIdempotencyKey(input.tenantId, key);
       if (existing) {
-        if (existing.createFingerprint !== fingerprint)
+        if (existing.createdBy !== input.actor || existing.createFingerprint !== fingerprint)
           throw new AgentPlatformError(
             'agent_idempotency_conflict',
-            'idempotency key was used with a different specification'
+            'idempotency key is already in use for another request'
           );
         return { workflow: existing, replayed: true };
       }
@@ -217,7 +217,7 @@ export class WorkflowAuthoringService {
     };
   }
 
-  listWorkflows(tenantId: string, options: { limit?: number } = {}): Promise<WorkflowRecord[]> {
+  listWorkflows(tenantId: string, options: WorkflowListOptions = {}): Promise<WorkflowRecord[]> {
     return this.store.listWorkflows(tenantId, options);
   }
 

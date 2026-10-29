@@ -1,3 +1,4 @@
+import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
@@ -122,8 +123,7 @@ export function StandardPluginImportModal({
       </p>
       <label>
         {interfaceCopy('插件目录')}
-        <input
-          type="file"
+        <FilePicker
           multiple
           aria-label={interfaceCopy('插件目录')}
           disabled={busy || !ready}

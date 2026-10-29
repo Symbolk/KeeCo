@@ -8,6 +8,7 @@ export interface MeetingUIContribution {
   load: () => Promise<MeetingUIModule>;
 }
 export interface MeetingUIBinding extends MeetingUIContribution {
+  generation: number;
   assertActive(): void;
   acquire(close: () => Promise<void>): () => void;
 }
@@ -20,6 +21,19 @@ declare module '@keeco/cordis' {
 /** Trusted browser contributions only. A release owns UI and recording leases. */
 export class MeetingUIRegistry extends Service {
   private entry?: MeetingUIBinding;
+  private generation = 0;
+  private listeners = new Set<() => void>();
+  snapshot = () => this.entry;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  private publish(entry: MeetingUIBinding | undefined) {
+    this.entry = entry;
+    for (const listener of this.listeners) listener();
+  }
   constructor(ctx: Context) {
     super(ctx, 'meetingSurfaces');
   }
@@ -41,6 +55,7 @@ export class MeetingUIRegistry extends Service {
     };
     const binding: MeetingUIBinding = Object.freeze({
       ...contribution,
+      generation: ++this.generation,
       assertActive,
       acquire(close: () => Promise<void>) {
         assertActive();
@@ -51,12 +66,14 @@ export class MeetingUIRegistry extends Service {
       }
     });
     return ctx.effect(() => {
-      this.entry = binding;
+      this.publish(binding);
       return async () => {
         active = false;
-        if (this.entry === binding) this.entry = undefined;
+        // Capture leases before publishing: React may release subscriptions immediately.
+        const pending = [...leases];
+        if (this.entry === binding) this.publish(undefined);
         const results = await Promise.allSettled(
-          [...leases].map(async (close) => {
+          pending.map(async (close) => {
             await close();
             leases.delete(close);
           })

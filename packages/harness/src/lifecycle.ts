@@ -11,7 +11,8 @@
  * re-checks the control version first (C05.4, fault window table).
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   HarnessErrorCode,
   HarnessOperationError,
@@ -290,7 +291,7 @@ export class LifecycleCoordinator {
     request: ManagementRequest,
     body: (context: OperationContext) => Promise<ManagementOutcome>
   ): Promise<ManagementOutcome> {
-    const operationId = request.operationId ?? randomUUID();
+    const operationId = request.operationId ?? newEntityId();
     const previous = this.queues.get(request.installationId) ?? Promise.resolve();
     const turn = previous.then(
       () => this.execute(operationId, request, body),
@@ -366,6 +367,7 @@ export class LifecycleCoordinator {
       await context.enter('acquire');
       const outcome = await body(context);
       if (committed) return committed;
+      if (outcome.kind === 'failed') throw new HarnessOperationError(outcome.fact);
       // R05: an outcome that claims the desired state took effect is committed
       // only after a durable re-read confirms the control version never
       // moved — the in-process reservation alone is not evidence.

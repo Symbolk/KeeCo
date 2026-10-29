@@ -30,7 +30,7 @@ it('opens a host-generated authorization flow and directs the person to KeeCo We
     throw Error(path);
   });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: '连接统一账号' }));
+  fireEvent.click(await screen.findByRole('button', { name: '连接服务' }));
   fireEvent.change(screen.getByLabelText('KeeCo Web 地址'), {
     target: { value: 'https://enterprise.example.test' }
   });

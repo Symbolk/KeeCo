@@ -10,6 +10,7 @@ import {
   type SessionOwnershipRecord
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
+import type { UserMessage } from '@keeco/harness/runtime/types';
 import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 import { reducedContextRecoveryInput } from './context-overflow.js';
 
@@ -18,6 +19,7 @@ import { reducedContextRecoveryInput } from './context-overflow.js';
  * authorization and remaining attempt budget before any external request. */
 export interface NativeInputRecoveryPlan {
   readonly restored: ReadonlySet<string>;
+  readonly deferredInputIds?: ReadonlySet<string>;
   readonly continuedFrom?: NativeInputContinuation;
   readonly receiptReplay?: { readonly callId: string; readonly requestDigest: string };
 }
@@ -78,7 +80,7 @@ export function nativeInputRecoveryPlan(
 ): NativeInputRecoveryPlan {
   const none: NativeInputRecoveryPlan = { restored: new Set<string>() };
   const processing = foldInputProcessing(events);
-  const pending = inputs.filter(
+  let pending = inputs.filter(
     (row) =>
       !isRunInputProcessed(row) &&
       !processing.completed.has(row.inputId) &&
@@ -96,10 +98,21 @@ export function nativeInputRecoveryPlan(
   if (!fresh.length && nativeRecoveryCallsSettled(ownership.runId, calls)) {
     const reduced = reducedContextRecoveryInput(events, calls, ownership.runId);
     if (reduced && Array.isArray(reduced.request.messages)) {
-      const messages = new Set(reduced.request.messages.map((message) => sealModelDispatchInput({ message }).requestDigest));
-      if (claimed.every((row) => events.some((event) => event.seq === row.sessionEventSeq &&
-        event.type === 'user/message' && event.data.source.kind === 'user' && event.data.source.inputId === row.inputId &&
-        messages.has(sealModelDispatchInput({ message: event.data }).requestDigest))))
+      const messages = new Set(
+        reduced.request.messages.map((message) => sealModelDispatchInput({ message }).requestDigest)
+      );
+      if (
+        claimed.every((row) =>
+          events.some(
+            (event) =>
+              event.seq === row.sessionEventSeq &&
+              event.type === 'user/message' &&
+              event.data.source.kind === 'user' &&
+              event.data.source.inputId === row.inputId &&
+              messages.has(sealModelDispatchInput({ message: event.data }).requestDigest)
+          )
+        )
+      )
         return { restored: new Set(claimed.map((row) => row.inputId)) };
     }
   }
@@ -113,13 +126,30 @@ export function nativeInputRecoveryPlan(
     const firstInputSeq = Math.min(...claimed.map((row) => row.sessionEventSeq ?? Infinity));
     if (
       (!end || (end.type === 'turn/end' && end.data.reason.kind === 'blocked')) &&
-      !tail.some((event) => ['step/start', 'assistant/message', 'tool/call', 'tool/result'].includes(event.type)) &&
-      claimed.every((row) => row.sessionEventSeq !== undefined && row.sessionEventSeq < start.seq &&
-        events.some((event) => event.seq === row.sessionEventSeq && event.type === 'user/message' &&
-          event.data.source.kind === 'user' && event.data.source.inputId === row.inputId)) &&
-      calls.every((call) => call.kind !== 'model' || (validNativeModelEntry(call.modelInput) &&
-        Number((call.modelInput.request.boundary as { seq?: number } | undefined)?.seq) < firstInputSeq))
-    ) return { restored: new Set(claimed.map((row) => row.inputId)) };
+      !tail.some((event) =>
+        ['step/start', 'assistant/message', 'tool/call', 'tool/result'].includes(event.type)
+      ) &&
+      claimed.every(
+        (row) =>
+          row.sessionEventSeq !== undefined &&
+          row.sessionEventSeq < start.seq &&
+          events.some(
+            (event) =>
+              event.seq === row.sessionEventSeq &&
+              event.type === 'user/message' &&
+              event.data.source.kind === 'user' &&
+              event.data.source.inputId === row.inputId
+          )
+      ) &&
+      calls.every(
+        (call) =>
+          call.kind !== 'model' ||
+          (validNativeModelEntry(call.modelInput) &&
+            Number((call.modelInput.request.boundary as { seq?: number } | undefined)?.seq) <
+              firstInputSeq)
+      )
+    )
+      return { restored: new Set(claimed.map((row) => row.inputId)) };
   }
   const byId = new Map(calls.map((call) => [call.callId, call]));
   const superseded = (call: CallCorrelationRecord): boolean => {
@@ -175,9 +205,45 @@ export function nativeInputRecoveryPlan(
     !Array.isArray(saved.request.messages)
   )
     return none;
+  const deferredInputIds = new Set<string>();
   if (allowNewInputs) {
     const seq = (saved.request.boundary as { seq?: number } | undefined)?.seq;
     if (seq === undefined || !Number.isSafeInteger(seq)) return none;
+    // A followup can be accepted before a later assistant/continuation boundary
+    // without being consumed by that request. Keep proven queued omissions in
+    // next-turn; neither replay nor supersede a completed call to process them.
+    const queues: Record<string, UserMessage[]> = { 'next-turn': [], 'next-step': [] };
+    for (const event of events) {
+      if (event.type !== 'agent/inbox/spliced') continue;
+      const { target, start, removedCount, inserted } = event.data;
+      queues[target]!.splice(start, removedCount ?? 0, ...inserted);
+    }
+    const queued = new Set(
+      queues['next-turn']!.flatMap((message) =>
+        message.source.kind === 'user' && message.source.inputId ? [message.source.inputId] : []
+      )
+    );
+    const represented = new Set(
+      saved.request.messages.map((message) => sealModelDispatchInput({ message }).requestDigest)
+    );
+    pending = pending.filter((row) => {
+      if (
+        processing.unresolved.has(row.inputId) ||
+        !queued.has(row.inputId) ||
+        row.sessionEventSeq === undefined ||
+        row.sessionEventSeq > seq
+      )
+        return true;
+      const event = events.find((event) => event.seq === row.sessionEventSeq);
+      const included =
+        !event ||
+        event.type !== 'user/message' ||
+        event.data.source.kind !== 'user' ||
+        event.data.source.inputId !== row.inputId ||
+        represented.has(sealModelDispatchInput({ message: event.data }).requestDigest);
+      if (!included) deferredInputIds.add(row.inputId);
+      return included;
+    });
     claimed = pending.filter(
       (row) => row.sessionEventSeq !== undefined && row.sessionEventSeq <= seq
     );
@@ -240,6 +306,7 @@ export function nativeInputRecoveryPlan(
   if (fresh.some((row) => row.sessionEventSeq !== undefined && row.sessionEventSeq <= boundary.seq))
     return none;
   return {
+    ...(deferredInputIds.size ? { deferredInputIds } : {}),
     ...(replay
       ? { receiptReplay: { callId: call.callId, requestDigest: saved.requestDigest } }
       : {}),

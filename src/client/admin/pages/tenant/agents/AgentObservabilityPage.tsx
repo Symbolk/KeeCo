@@ -28,7 +28,7 @@ import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useResolveUnknownEffect,
   useRuntimeExecutionObservation,
-  useRuntimeExecutions,
+  useRuntimeExecutionPages,
   useUnknownEffectResolutionCandidate
 } from '@keeco/shared/hooks';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -276,9 +276,9 @@ function UnknownEffectResolutionModal({
 }
 
 export default function AgentObservabilityPage() {
-  const executionsQuery = useRuntimeExecutions({ limit: 100 });
+  const executionsQuery = useRuntimeExecutionPages({ limit: 100 });
   const [resolutionExecutionId, setResolutionExecutionId] = useState<string>();
-  const items = executionsQuery.data ?? [];
+  const items = executionsQuery.items;
   const summary = useMemo(() => {
     const counts = {
       total: items.length,
@@ -303,9 +303,7 @@ export default function AgentObservabilityPage() {
 
   return (
     <ProPageContainer surface="admin">
-      <Typography.Paragraph type="secondary">
-        仅统计独立工作流执行。节点详情见对应工作流的调试面板。
-      </Typography.Paragraph>
+      <Typography.Paragraph type="secondary">当前账号已加载的工作流执行。</Typography.Paragraph>
       {executionsQuery.error ? (
         <Alert
           type="error"
@@ -314,7 +312,14 @@ export default function AgentObservabilityPage() {
           title="运行概览加载失败"
           description="暂时无法获取最新执行情况，请稍后重试。"
           action={
-            <Button size="small" onClick={() => executionsQuery.refetch()}>
+            <Button
+              size="small"
+              onClick={() =>
+                executionsQuery.isFetchNextPageError
+                  ? executionsQuery.fetchNextPage()
+                  : executionsQuery.refetch()
+              }
+            >
               重试
             </Button>
           }
@@ -324,7 +329,7 @@ export default function AgentObservabilityPage() {
         <Col xs={24} sm={12} lg={6}>
           <Card>
             <Statistic
-              title="最近执行"
+              title="已加载执行"
               value={summary.total}
               suffix="次"
               loading={executionsQuery.isLoading}
@@ -433,6 +438,24 @@ export default function AgentObservabilityPage() {
           ]}
         />
       </Card>
+
+      <Button
+        type="text"
+        disabled={executionsQuery.isFetching}
+        onClick={() => void executionsQuery.refetch()}
+      >
+        刷新
+      </Button>
+      {executionsQuery.hasNextPage ? (
+        <Button
+          type="text"
+          loading={executionsQuery.isFetchingNextPage}
+          disabled={executionsQuery.isFetching}
+          onClick={() => void executionsQuery.fetchNextPage()}
+        >
+          加载更多
+        </Button>
+      ) : null}
 
       <UnknownEffectResolutionModal
         executionId={resolutionExecutionId}

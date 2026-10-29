@@ -1,20 +1,11 @@
-import {
-  Brain,
-  ChevronRight,
-  CircleHelp,
-  Mail,
-  MessageSquare,
-  Mic,
-  Palette,
-  Settings2,
-  UserRound
-} from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { useLayoutEffect, useRef } from 'react';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { NameAvatar } from '@keeco/components/basic';
-import { AppearanceSettings } from '@keeco/components/advanced/AppearanceSettings';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useAppSitePreferences } from '../sitePreferences';
+import { translatedSettingsGroups } from '../settings/settingsNavigation';
+import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import './MobileSettingsIndex.css';
 
@@ -22,52 +13,37 @@ export function MobileSettingsIndex() {
   useInterfaceLanguage();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
-  const preferences = useAppSitePreferences();
+  const connection = useAccountConnection({ enabled: status === 'authenticated' });
   const native = hasMobileNativeCarrier();
-  const groups = [
-    {
-      title: interfaceCopy('个性化'),
-      rows: [
-        {
-          label: interfaceCopy('会话偏好'),
-          href: '/settings?section=preferences',
-          Icon: MessageSquare
-        },
-        ...(!native
-          ? [{ label: interfaceCopy('记忆'), href: '/memory/personal', Icon: Brain }]
-          : [])
-      ]
-    },
-    {
-      title: interfaceCopy('账号'),
-      rows: [
-        {
-          label: interfaceCopy('账号与企业资源'),
-          href: '/profile',
-          Icon: UserRound
-        }
-      ]
-    },
-    {
-      title: interfaceCopy('应用设置'),
-      rows: [
-        { label: interfaceCopy('语言与字体'), href: '/settings?section=appearance', Icon: Palette },
-        ...(!native
-          ? [
-              { label: interfaceCopy('语音输入'), href: '/settings?section=voice', Icon: Mic },
-              {
-                label: interfaceCopy('性能与存储'),
-                href: '/settings?section=performance',
-                Icon: Settings2
-              }
-            ]
-          : []),
-        { label: interfaceCopy('关于 KeeCo'), href: '/settings?section=about', Icon: CircleHelp }
-      ]
+  const scroll = useRef<HTMLDivElement>(null);
+  const scrollKey = `keeco.mobile.settings-scroll:${user?.accountId ?? user?.id ?? 'guest'}`;
+  useLayoutEffect(() => {
+    const node = scroll.current;
+    if (!node) return;
+    try {
+      node.scrollTop = Number(sessionStorage.getItem(scrollKey)) || 0;
+    } catch {
+      /* Optional UI state. */
     }
-  ];
+    return () => {
+      try {
+        sessionStorage.setItem(scrollKey, String(node.scrollTop));
+      } catch {
+        /* Optional UI state. */
+      }
+    };
+  }, [scrollKey]);
+  const groups = translatedSettingsGroups({ native, local: connection.data?.mode === 'local' }).map((group) => ({
+    title: group.label,
+    rows: group.items.map((item) => ({
+      label: item.label,
+      href: item.href === '/settings' ? '/settings?section=general' : item.href,
+      Icon: item.Icon
+    }))
+  }));
+  const location = useLocation();
   return (
-    <div className="mobile-settings-index">
+    <div ref={scroll} className="mobile-settings-index">
       <header className="mobile-settings-identity">
         {status === 'authenticated' && native ? (
           <div>
@@ -75,7 +51,7 @@ export function MobileSettingsIndex() {
             <strong>{user?.name || interfaceCopy('我的账号')}</strong>
           </div>
         ) : status === 'authenticated' ? (
-          <Link to="/profile" aria-label={interfaceCopy('个人中心')}>
+          <Link to="/profile" state={location.state} aria-label={interfaceCopy('个人中心')}>
             <NameAvatar fullText={user?.name} size={72} />
             <strong>{user?.name || interfaceCopy('我的账号')}</strong>
           </Link>
@@ -86,32 +62,7 @@ export function MobileSettingsIndex() {
           </button>
         )}
       </header>
-      {groups.slice(0, 2).map((group) => (
-        <SettingsGroup key={group.title} {...group} />
-      ))}
-      <section className="mobile-settings-group" aria-label={interfaceCopy('主题')}>
-        <h2>{interfaceCopy('主题')}</h2>
-        <div className="mobile-settings-card">
-          <AppearanceSettings
-            themeModeDisplay="select"
-            sections={['themeMode', 'themePackage']}
-            currentLanguage="zh-CN"
-            onLanguageChange={() => {}}
-            themeMode={preferences.themeMode}
-            resolvedThemeMode={preferences.resolvedThemeMode}
-            themePackageId={preferences.themePackageId}
-            customThemeColor={preferences.customThemeColor}
-            onThemeModeChange={preferences.setThemeMode}
-            onThemePackageChange={preferences.setThemePackageId}
-            onCustomThemeColorChange={preferences.setCustomThemeColor}
-            fontId={preferences.fontId}
-            onFontIdChange={preferences.setFontId}
-            fontSize={preferences.fontSize}
-            onFontSizeChange={preferences.setFontSize}
-          />
-        </div>
-      </section>
-      <SettingsGroup {...groups[2]!} />
+      {groups.map((group) => <SettingsGroup key={group.title} {...group} />)}
     </div>
   );
 }
@@ -121,14 +72,15 @@ function SettingsGroup({
   rows
 }: {
   title: string;
-  rows: { label: string; href: string; Icon: typeof Mail }[];
+  rows: { label: string; href: string; Icon: LucideIcon }[];
 }) {
+  const location = useLocation();
   return (
     <section className="mobile-settings-group" aria-label={title}>
       <h2>{title}</h2>
       <div className="mobile-settings-card">
         {rows.map(({ href, label, Icon }) => (
-          <Link key={href} to={href}>
+          <Link key={href} to={href} state={location.state}>
             <Icon size={21} aria-hidden />
             <span>{label}</span>
             <ChevronRight size={17} aria-hidden />

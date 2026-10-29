@@ -7,7 +7,7 @@ a proposal under review. Normative single definition site of the vocabulary:
 `apps/mobile/src/trusted-abi.ts`. Artifact:
 `apps/mobile/dist-trusted/trusted-identity.js`, produced by
 `npm run build:trusted -w @keeco/mobile` (graph-verified in the same step: no
-Node builtins, no `pg`, no Cordis, pinned `uuid` with its browser-condition
+Node builtins, no `pg`, no dynamic module loader; shared portable Cordis/Loader and pinned `uuid` with its browser-condition
 secure-random path). The global's shape is proven at RUNTIME by the bare-VM
 test evaluating this exact artifact — the build itself makes no source-shape
 claims.
@@ -159,10 +159,23 @@ its shape: `fetch` is https-ONLY and NEVER follows redirects (`redirect:
 'follow'` is refused outright — no option relaxes the fail-closed boundary);
 backpressure is structural (native reads ahead of the realm by nothing); the
 stream surface is the pull/cancel subset the model transport consumes;
-`structuredClone` accepts the JSON domain and THROWS outside it. A host that
+`structuredClone` preserves the supported value domain (including cycles, shared references, dates, maps, sets and typed arrays), with node/depth bounds; unsupported values throw. This pure value operation is installed independently of network facilities. A host that
 omits these facilities gets a realm with no fetch and no timers — model
 execution is then reported UNAVAILABLE (`agent.catalog` names
 `model_transport`), never polyfilled.
+
+**Business composition (2026-10-29).** Memory and meetings are created inside the same
+trusted Loader composition used by Node hosts, selected by the native profile.
+`runtime.ui.snapshot` revalidates the current account and projects only the actual
+registered service owners; no renderer-supplied identity, plugin list or generation
+is accepted. One service instance keeps its generation; reopening the trusted
+engine changes the process incarnation. The entry grants no execution authority.
+A host without standard lifecycle timers retains account/session access but does
+not mount these business owners or report their UI as available. There is no
+unmanaged fallback. Production native adapters supply the bounded facilities.
+Shutdown fences and drains chat work, closes peer activity, then drains the
+business composition before releasing speech, files, realm facilities and SQLite.
+A failed release keeps the owner reachable for the existing close retry.
 
 Encoding boundary: SQL text, parameters and digest inputs are ECMAScript
 strings inside the bundle; `Uint8Array` values cross the execute seam as

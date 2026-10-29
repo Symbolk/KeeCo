@@ -1,5 +1,10 @@
-import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader';
-import { Inject, type Context, type Fiber, type Plugin } from '@keeco/cordis';
+import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
+import { FiberState, Inject, symbols, type Context, type Fiber, type Plugin } from '@keeco/cordis';
+import {
+  readRuntimeProjection,
+  type RuntimePluginProjection,
+  type RuntimePluginSnapshot
+} from './projection.js';
 import { composeProfile } from './compose.js';
 import { controlledPluginIsActive } from './control.js';
 import type { CompositionEntry } from './profiles/index.js';
@@ -17,6 +22,7 @@ export interface PluginRegistration {
   readonly id?: string;
   readonly plugin: Plugin;
   readonly config?: unknown;
+  readonly projection?: RuntimePluginProjection;
 }
 
 /** Serializable description of a real scoped Cordis module. */
@@ -40,6 +46,7 @@ export interface Composition {
     id: string;
     name: string;
     active: boolean;
+    runtime?: RuntimePluginSnapshot;
     session?: SessionPluginDescription;
   }[];
   /** The original registered entrypoint, never reconstructed from tool pins. */
@@ -58,6 +65,9 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
   const modules = new Map<string, Plugin>();
   const mounted = new Set<string>();
   const fibers = new Map<string, Fiber>();
+  const projections = new Map<string, RuntimePluginProjection>();
+  const generations = new WeakMap<object, number>();
+  let generation = 0;
   const scope = ctx.isolate('loader');
   let loaderFiber: Fiber | null = null;
   let loader: Loader;
@@ -102,8 +112,18 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
   const mountBatch = async (registrations: readonly PluginRegistration[]) => {
     const selected = registrations.map((registration) => ({
       registration,
-      entry: select(registration)
+      entry: select(registration),
+      projection: registration.projection
+        ? readRuntimeProjection(registration.projection)
+        : undefined
     }));
+    const projectionKeys = new Set([...projections.values()].map((entry) => entry.key));
+    for (const { projection } of selected) {
+      if (!projection) continue;
+      if (projectionKeys.has(projection.key))
+        throw new Error(`Duplicate runtime plugin key ${projection.key}`);
+      projectionKeys.add(projection.key);
+    }
     const ids = new Set<string>();
     const additions = new Map<string, Plugin>();
     // Validate the whole batch before registering modules or activating any plugin.
@@ -119,7 +139,15 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     }
     const enabled = selected.filter(({ entry }) => !entry.disabled);
     const result = new Map<string, Fiber>();
-    if (!enabled.length) return result;
+    const retainProjections = () => {
+      for (const { entry, projection } of selected) {
+        if (projection) projections.set(entry.id, projection);
+      }
+    };
+    if (!enabled.length) {
+      retainProjections();
+      return result;
+    }
     const addedNames = [...additions.keys()].filter((name) => !modules.has(name));
     for (const [name, plugin] of additions) modules.set(name, plugin);
     const created: string[] = [];
@@ -141,7 +169,7 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
         if (!fiber) throw new Error(`Plugin ${entry.name} did not activate`);
         await fiber;
         // Cordis may settle a Fiber while its required services are still absent.
-        if (fiber.state !== 2 /* Cordis FiberState.ACTIVE; ambient const enum */)
+        if (fiber.state !== FiberState.ACTIVE)
           throw new Error(`Plugin ${entry.name} is not active (check required services)`);
         result.set(entry.id, fiber);
       }
@@ -149,6 +177,7 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
         mounted.add(id);
         fibers.set(id, fiber);
       }
+      retainProjections();
       return result;
     } catch (cause) {
       const cleanupErrors: unknown[] = [];
@@ -175,12 +204,27 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
       throw cause;
     }
   };
+  const liveEntry = (entry: CompositionEntry) => {
+    const projection = projections.get(entry.id);
+    let active =
+      !closed &&
+      !entry.disabled &&
+      fibers.get(entry.id)?.state === FiberState.ACTIVE &&
+      controlledPluginIsActive(modules.get(entry.name)) !== false;
+    const service =
+      active && projection?.uiService
+        ? (fibers.get(entry.id)?.ctx.get(projection.uiService as never) as
+            { available?: boolean; [symbols.original]?: object } | undefined)
+        : undefined;
+    const owner = service?.available ? (service[symbols.original] ?? service) : undefined;
+    if (projection?.uiService) active = active && !!owner;
+    return { active, owner };
+  };
   return {
     sessionRegistration(id) {
-      if (closed || fibers.get(id)?.state !== 2) return undefined;
       const entry = profile.find((row) => row.id === id);
-      const module = entry && modules.get(entry.name);
-      const session = controlledPluginIsActive(module) === false ? undefined : module?.session;
+      if (!entry || !liveEntry(entry).active) return undefined;
+      const session = modules.get(entry.name)?.session;
       return entry && session
         ? {
             id: entry.id,
@@ -193,13 +237,30 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     snapshot() {
       return profile.map((entry) => {
         const session = modules.get(entry.name)?.session;
+        const projection = projections.get(entry.id);
+        const { active, owner } = liveEntry(entry);
+        if (owner && !generations.has(owner)) generations.set(owner, ++generation);
         return {
           id: entry.id,
           name: entry.name,
-          active:
-            !entry.disabled &&
-            fibers.get(entry.id)?.state === 2 &&
-            controlledPluginIsActive(modules.get(entry.name)) !== false,
+          active,
+          ...(projection
+            ? {
+                runtime: {
+                  key: projection.key,
+                  version: projection.version,
+                  ...(projection.management ? { management: { ...projection.management } } : {}),
+                  ...(projection.uiService
+                    ? {
+                        ui: {
+                          active,
+                          generation: active && owner ? generations.get(owner)! : null
+                        }
+                      }
+                    : {})
+                }
+              }
+            : {}),
           ...(session
             ? {
                 session: {

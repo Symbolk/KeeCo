@@ -460,7 +460,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
     expect([401, 403]).toContain(anonymous.statusCode);
   });
 
-  it('admits a workflow debug execution as a real tracked row with runtime authority debug', async () => {
+  it('refuses debug execution without a composed runtime and creates no pending row', async () => {
     const { server, cookie, pool: check } = await appWithWorkflows();
     const session = await cookie();
     const workflowId = await createWorkflow(server, session);
@@ -493,46 +493,13 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
       headers: { cookie: session },
       payload: { payload: { message: 'hello' } }
     });
-    expect(admitted.statusCode).toBe(201);
-    const body = admitted.json() as {
-      executionId: string;
-      workflowDebugRuntimeRevisionId: string;
-      runtimeRevisionDigest: string;
-      created: boolean;
-    };
-    expect(body.executionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(body.workflowDebugRuntimeRevisionId).toBe(revision.id);
-    expect(body.runtimeRevisionDigest).toBe(revision.revisionDigest);
-    expect(body.created).toBe(true);
-
-    try {
-      const row = (
-        await check.query(
-          `SELECT runtime_authority, runtime_revision_id, runtime_revision_digest,
-                  workflow_plan_digest, trigger_id, status
-             FROM workflow_executions WHERE id = $1`,
-          [body.executionId]
-        )
-      ).rows[0] as
-        | {
-            runtime_authority: string;
-            runtime_revision_id: string;
-            runtime_revision_digest: string;
-            workflow_plan_digest: string;
-            trigger_id: string;
-            status: string;
-          }
-        | undefined;
-      expect(row).toBeDefined();
-      expect(row!.runtime_authority).toBe('debug');
-      expect(row!.runtime_revision_id).toBe(revision.id);
-      expect(row!.runtime_revision_digest).toBe(revision.revisionDigest);
-      expect(row!.workflow_plan_digest).toBe(revision.workflowPlanDigest);
-      expect(row!.trigger_id).toBe(revision.triggers[0]!.triggerId);
-      expect(row!.status).toBe('pending');
-    } finally {
-      // The fixture closes this pool after the app.
-    }
+    expect(admitted.statusCode).toBe(501);
+    expect(admitted.json().error.code).toBe('host_capability_unavailable');
+    expect(admitted.json().executionId).toBeUndefined();
+    const rows = await check.query('SELECT id FROM workflow_executions WHERE workflow_id=$1', [
+      workflowId
+    ]);
+    expect(rows.rows).toEqual([]);
 
     const missingPayload = await server.inject({
       method: 'POST',

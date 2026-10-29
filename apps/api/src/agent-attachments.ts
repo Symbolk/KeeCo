@@ -60,7 +60,7 @@ function isTextual(mediaType: string): boolean {
   return TEXT_MEDIA_PREFIXES.some((p) => base.startsWith(p)) || TEXT_MEDIA_TYPES.has(base);
 }
 
-function attachmentView(
+export function agentAttachmentView(
   attachment: DocumentAttachment,
   extracted?: import('@keeco/plugins/builtin/office').AttachmentTextExtraction | { error: string }
 ): Record<string, unknown> {
@@ -138,11 +138,11 @@ export function registerAgentAttachmentRoutes(
       /^(image|audio|video)\//.test(attachment.mediaType) ||
       !options.extractAttachmentText
     )
-      return attachmentView(attachment);
+      return agentAttachmentView(attachment);
     try {
-      return attachmentView(attachment, await options.extractAttachmentText(actor, attachment.id));
+      return agentAttachmentView(attachment, await options.extractAttachmentText(actor, attachment.id));
     } catch {
-      return attachmentView(attachment, { error: '附件解析失败或格式不受支持。' });
+      return agentAttachmentView(attachment, { error: '附件解析失败或格式不受支持。' });
     }
   };
 

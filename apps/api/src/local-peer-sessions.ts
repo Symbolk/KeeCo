@@ -1,8 +1,11 @@
+import { PeerSessionAttachments } from './peer-session-attachments.js';
+import type { DocumentHostAttachments } from './document-attachments.js';
+import type { PeerSessionAttachmentOperation } from '@keeco/contracts';
 import { registerSessionQuestionRoutes } from './session-members.js';
 import { registerRunRoutes, type RunRoutesOptions } from './runs.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import Fastify from 'fastify';
-import { PeerSessions, type ConnectedPeerSessions, type PeerConnectionsCore, type PeerSessionBinding } from '@keeco/connections';
+import { PeerSessions, peerSessionOperation, type ConnectedPeerSessions, type PeerConnectionsCore, type PeerSessionBinding } from '@keeco/connections';
 import { PeerTrustError } from '@keeco/identity';
 import { effectiveRole, roleAllows, SqliteSessionPeerAccess, SessionEventReader, SessionItemProjection, SessionPreviewHub, type SessionSqliteDatabase, type SessionProjectionStore } from '@keeco/session';
 import { registerSessionRoutes, type SessionRouteOptions } from './sessions.js';
@@ -11,6 +14,7 @@ import { registerSessionEventRoutes, type SessionEventRouteOptions } from './ses
 /** Private invocation of the original route handlers. No socket, cookies or arbitrary routing. */
 export async function localPeerSessions(deps: {
   peer: PeerConnectionsCore;
+  attachments?: DocumentHostAttachments;
   clouds?: ConnectedPeerSessions;
   db: SessionSqliteDatabase;
   routes: SessionRouteOptions;
@@ -25,6 +29,8 @@ export async function localPeerSessions(deps: {
   const app = Fastify({ logger: false, bodyLimit: 32768 });
   const drafts = new SqliteSessionPeerAccess(deps.db);
   await drafts.initialize();
+  const attachments = deps.attachments ? new PeerSessionAttachments(deps.db, deps.attachments) : undefined;
+  await attachments?.initialize();
   const { authorityCeiling: _authorityCeiling, ...routes } = deps.routes;
   registerSessionRoutes(app, {
     ...routes,
@@ -42,7 +48,7 @@ export async function localPeerSessions(deps: {
   });
   if (deps.runs) registerRunRoutes(app, { ...deps.runs, bindInteractions: !deps.runs.genui, principalOf: () => {
     const owner = current.getStore()?.actor;
-    return owner ? { tenantId: owner.tenantId, workspaceId: routes.workspaceId, subject: { kind: 'user', id: owner.userId }, source: 'automation', delegatedBy: null } : null;
+    return owner ? { tenantId: owner.tenantId, workspaceId: routes.workspaceId, subject: { kind: 'user', id: owner.userId }, source: 'peer-device', peerAccess: current.getStore()!.binding, delegatedBy: null } : null;
   } });
   if (deps.questions) registerSessionQuestionRoutes(app, { genui: deps.questions, workspaceId: routes.workspaceId, resolveActor: () => current.getStore()?.actor ?? null });
   await app.ready();
@@ -54,6 +60,7 @@ export async function localPeerSessions(deps: {
     return value;
   };
   const peer = new PeerSessions(deps.peer, {
+    attachmentsAvailable: Boolean(attachments),
     async validate(ids, actions) {
       const owner = await actor();
       if (actions?.includes('input.submit') && routes.nativeSources) {
@@ -64,11 +71,37 @@ export async function localPeerSessions(deps: {
         const session = await routes.store.getSession(owner, id);
         const members = await routes.store.listMemberships(owner, id);
         const role = effectiveRole(members, 'human', owner.userId);
-        if (!session || session.lifecycle === 'tombstoned' || !role || !roleAllows(role, 'session.read') || actions?.some(action => !roleAllows(role, action === 'read' ? 'session.read' : action === 'approval.respond' ? 'interaction.respond' : action))) throw new PeerTrustError('peer_resource_denied');
+        if (!session || session.lifecycle === 'tombstoned' || !role || !roleAllows(role, 'session.read') || actions?.some(action => !roleAllows(role, action === 'read' ? 'session.read' : action === 'approval.respond' ? 'interaction.respond' : action === 'attachment.submit' ? 'input.submit' : action))) throw new PeerTrustError('peer_resource_denied');
       }
     },
     async request(request, binding) {
+      return drafts.guard(binding, peerSessionOperation(request), async () => {
       const owner = await actor();
+      if (request.method === 'POST') await deps.db.query(`INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+        VALUES(?,?,'host',?,'peer.session.request','session',?,?,?)`,
+        [owner.tenantId,owner.userId,binding.deviceId,binding.sessionId,JSON.stringify({ source: 'peer-device', binding, path: request.path, phase: 'authorized' }),new Date().toISOString()]);
+      if (request.path === `/api/v1/sessions/${request.sessionId}/controls` &&
+        (request.body as { action?: string })?.action === 'cancel_queued') {
+        const inputId = (request.body as { inputId: string }).inputId;
+        const row = (await deps.db.query(`SELECT 1 FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?
+          AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
+          AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
+          AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
+          [inputId, request.sessionId, owner.tenantId, binding.deviceId, binding.pairingId, binding.grantId])).rows[0];
+        if (!row) throw new PeerTrustError('peer_resource_denied');
+      }
+      const attachmentBase = `/api/v1/sessions/${request.sessionId}/attachments/`;
+      if (request.path.startsWith(attachmentBase)) {
+        if (!attachments) throw new PeerTrustError('peer_operation_unavailable', 501);
+        return { status: 200, body: await attachments.request(owner, binding, request.path.slice(attachmentBase.length) as PeerSessionAttachmentOperation, request.body) };
+      }
+      if (request.method === 'POST' && request.path === '/api/v1/session-inputs') {
+        const ids = (request.body as { attachmentVersionIds?: string[] })?.attachmentVersionIds ?? [];
+        if (ids.length) {
+          if (!attachments) throw new PeerTrustError('peer_operation_unavailable', 501);
+          await attachments.permits(owner, binding, ids);
+        }
+      }
       if (request.path.startsWith('/api/v1/genui/runs/')) {
         const runId = request.path.split('/')[5]!;
         const run = await deps.runs?.store.getRun(runId);
@@ -79,7 +112,7 @@ export async function localPeerSessions(deps: {
       if (token && !(await drafts.permitsDraft(owner.tenantId, owner.userId, token, binding))) throw new PeerTrustError('peer_resource_denied');
       if (request.method === 'POST' && request.path === '/api/v1/session-inputs' && routes.nativeSources && (await routes.nativeSources.sources(owner, 'session', [request.sessionId]))[request.sessionId]) throw new PeerTrustError('peer_resource_denied');
       const query = { ...request.query };
-      if (request.method === 'GET' && !request.path.includes('session-submissions')) query.limit = String(Math.min(20, Math.max(1, Number(query.limit) || 20)));
+      if (request.method === 'GET' && !request.path.includes('session-submissions')) query.limit = String(Math.min(200, Math.max(1, Number(query.limit) || 100)));
       const authority = await deps.authority(owner.accountId!);
       if (!authority.ok) throw new PeerTrustError('peer_not_authorized');
       const response = await current.run({ actor: owner, binding, authority }, async () => await app.inject({
@@ -88,11 +121,20 @@ export async function localPeerSessions(deps: {
         ...(request.method === 'POST' ? { payload: request.body ?? {} } : {})
       }));
       const result = response.json();
+      if (request.method === 'GET' && request.path === `/api/v1/sessions/${request.sessionId}` && Array.isArray(result.inputs)) {
+        const ownInputs = new Set((await deps.db.query(`SELECT id FROM session_inputs WHERE session_id=? AND tenant_id=?
+          AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
+          AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
+          AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
+          [request.sessionId, owner.tenantId, binding.deviceId, binding.pairingId, binding.grantId])).rows.map(row => String(row.id)));
+        result.inputs = result.inputs.map((input: { id: string }) => ({ ...input, remoteWithdrawAllowed: ownInputs.has(input.id) }));
+      }
       if (request.path === '/api/v1/session-drafts' && response.statusCode === 201)
         await drafts.bindDraft(owner.tenantId, owner.userId, result.submissionToken, binding);
       return { status: response.statusCode, body: result };
+      });
     }
   }, deps.clouds);
   const detach = deps.peer.attachSessions(peer);
-  return async () => { detach(); await app.close(); };
+  return async () => { detach(); await attachments?.close(); await app.close(); };
 }

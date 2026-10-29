@@ -61,8 +61,12 @@ import type { FileEntry } from '../workspace/FileEntries';
 export const listProjects = () => apiGet<ProjectCatalogView>('/api/v1/projects');
 export const getProject = (id: string) =>
   apiGet<{ project: ProjectView }>('/api/v1/projects/' + encodeURIComponent(id));
-export const createProject = (body: { name: string; description: string; commandKey: string }) =>
-  apiCommand<{ project: ProjectView }>('/api/v1/projects', body);
+export const createProject = (body: {
+  name: string;
+  description: string;
+  commandKey: string;
+  appearance?: ProjectView['appearance'];
+}) => apiCommand<{ project: ProjectView }>('/api/v1/projects', body);
 export interface LocalFolderSelection {
   token: string;
   path: string;
@@ -78,6 +82,7 @@ export const createFolderProject = (body: {
   description: string;
   commandKey: string;
   selectionToken: string;
+  appearance?: ProjectView['appearance'];
 }) => apiCommand<{ project: ProjectView }>('/api/v1/projects/local-folder/create', body);
 export const updateProjectFolder = (project: ProjectView, selectionToken: string | null) =>
   apiCommand<{ project: ProjectView }>(
@@ -86,7 +91,7 @@ export const updateProjectFolder = (project: ProjectView, selectionToken: string
   );
 export const updateProject = (
   project: ProjectView,
-  changes: Partial<Pick<ProjectView, 'name' | 'description' | 'lifecycle'>>
+  changes: Partial<Pick<ProjectView, 'name' | 'description' | 'lifecycle' | 'appearance'>>
 ) =>
   apiCommand<{ project: ProjectView }>(
     '/api/v1/projects/' + encodeURIComponent(project.id) + '/update',

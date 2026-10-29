@@ -110,7 +110,7 @@ function foldItems(
 }
 
 export function isSessionFactEvent(type: string): boolean {
-  return /^(control\.|run\.|input\.|member\.)/.test(type);
+  return type === 'session.renamed' || /^(control\.|run\.|input\.|member\.)/.test(type);
 }
 
 /**
@@ -160,10 +160,19 @@ export function sessionViewReducer(
       return { ...state, status: 'error', error: action.message, connection: 'offline' };
     case 'detailLoaded': {
       const { detail, items } = action;
+      // A title event may arrive after the detail read and before its item
+      // hydration finishes. The session revision, not the item watermark,
+      // decides whether that title is newer. Never carry it across a policy change.
+      const session =
+        state.session?.id === detail.session.id &&
+        state.session.policyRevision === detail.session.policyRevision &&
+        state.session.revision > detail.session.revision
+          ? { ...detail.session, title: state.session.title, revision: state.session.revision }
+          : detail.session;
       return {
         ...initialSessionViewState,
         status: 'ready',
-        session: detail.session,
+        session,
         role: detail.role,
         inputs: detail.inputs,
         liveRun: detail.liveRun,
@@ -242,6 +251,8 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
   switch (envelope.kind) {
     case 'heartbeat':
       return state.connection === 'revoked' ? state : { ...state, connection: 'live' };
+    case 'preview_reset':
+      return { ...state, previews: {} };
     case 'resync_required':
       return {
         ...state,
@@ -540,7 +551,7 @@ export function openQuestions(state: SessionViewState): SessionItemView[] {
       payload.stopEpoch < state.session.stopEpoch
     )
       return false;
-    return !payload?.answered && payload?.status !== 'resolved';
+    return !payload?.answered && !['resolved', 'answered'].includes(payload?.status ?? '');
   });
 }
 
@@ -555,7 +566,7 @@ export function hasPendingSessionInput(state: SessionViewState): boolean {
 
 /** Queue rows still waiting to be claimed (撤回 stays possible until claimed). */
 export function queuedInputs(state: SessionViewState): SessionInputView[] {
-  return state.inputs.filter((input) => input.status === 'queued');
+  return state.inputs.filter((input) => ['queued', 'accepted', 'attached'].includes(input.status));
 }
 
 /** Steer inputs durably stored but not yet adopted by their run. */

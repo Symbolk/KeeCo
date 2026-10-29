@@ -5,7 +5,8 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView } from '@keeco/contracts';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Dropdown, Modal } from '@keeco/components/basic';
-import { Folder, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { MoreHorizontal, Plus, Search } from 'lucide-react';
+import { ProjectMark } from './ProjectAppearance';
 import { useRef, useState, type ReactNode } from 'react';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import { getSessionDetail, renameSession } from './sessionApi';
@@ -250,7 +251,7 @@ export function SessionProjectDialog({
                   disabled={busy || catalog.loading || !catalog.available}
                   onClick={() => void assign(project)}
                 >
-                  <Folder size={16} />
+                  <ProjectMark appearance={project.appearance} />
                   <span>{project.name}</span>
                 </ControlButton>
               ))}

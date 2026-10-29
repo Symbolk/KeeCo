@@ -45,6 +45,7 @@ function skill(): TenantSkillView {
   return {
     id: 'skill-1',
     tenantId: 'tenant-1',
+    canManage: true,
     name: '费用报销材料初审',
     description: '审核报销材料是否齐全。',
     status: 'active',
@@ -175,6 +176,17 @@ describe('MarketSkillDetailPage', () => {
     ).toBe(file);
   });
 
+  it('withholds management unless the server grants it', () => {
+    sharedMock.useSelfSkill.mockReturnValue({
+      data: { ...skill(), canManage: false },
+      isLoading: false,
+      error: null
+    });
+    renderDetail('/market/skill?id=skill-1');
+    expect(screen.queryByRole('button', { name: '管理' })).toBeNull();
+    expect(screen.getByRole('button', { name: '在会话中使用' })).toBeTruthy();
+  });
+
   it('renders a skill as a product page with compact actions', async () => {
     renderDetail('/market/skill?id=skill-1');
 
@@ -185,12 +197,12 @@ describe('MarketSkillDetailPage', () => {
     expect(screen.getByText('平台版本')).toBeTruthy();
     expect(screen.queryByText('可复用的专业能力')).toBeNull();
     expect(screen.queryByText('这个技能如何帮助你')).toBeNull();
-    expect(screen.getByText('报销审核')).toBeTruthy();
-    expect(screen.getByText('检查发票是否齐全。')).toBeTruthy();
+    expect(screen.queryByText('报销审核')).toBeNull();
+    expect(screen.queryByText('检查发票是否齐全。')).toBeNull();
     expect(screen.getByRole('button', { name: '复制 prompt' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '复制标识' })).toBeNull();
     expect(screen.queryByLabelText('技能快速开始')).toBeNull();
-    fireEvent.click(screen.getByText('文件', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('指令内容', { selector: 'summary' }));
     expect(screen.queryByText('资源管理器')).toBeNull();
     expect(await screen.findByRole('article', { name: 'SKILL.md 文件内容' })).toBeTruthy();
     expect(screen.getAllByText('SKILL.md').length).toBeGreaterThan(0);
@@ -394,14 +406,12 @@ describe('MarketSkillDetailPage', () => {
 
     expect(screen.getByRole('heading', { name: 'speech-to-text' })).toBeTruthy();
     expect(screen.getByText(/Turn audio and video into readable text\./)).toBeTruthy();
-    const overview = document.querySelector('.market-skill-overview') as HTMLElement;
-    expect(within(overview).queryByRole('heading', { name: /speech.to.text/i })).toBeNull();
-    expect(within(overview).queryByText(/Turn audio and video into readable text\./)).toBeNull();
+    expect(document.querySelector('.market-skill-overview')).toBeNull();
     expect(document.body.textContent).not.toContain('name: "speech-to-text"');
     expect(document.body.textContent).not.toContain('"design-media"');
     expect(document.body.textContent).not.toContain('\\n\\n来源');
 
-    fireEvent.click(screen.getByText('文件', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('指令内容', { selector: 'summary' }));
 
     const fileContent = await screen.findByRole('article', { name: 'SKILL.md 文件内容' });
     expect(within(fileContent).getByRole('heading', { name: 'Speech to Text' })).toBeTruthy();

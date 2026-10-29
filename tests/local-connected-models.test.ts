@@ -203,6 +203,7 @@ it.each(['organization', 'personal'] as const)(
     expect((await w.service.views(w.principal))[0]).toMatchObject({
       enterpriseProvided: kind === 'organization',
       modelOrigin: kind === 'organization' ? 'cloud-enterprise' : 'cloud-personal',
+      modelAccessSource: kind === 'organization' ? 'enterprise' : 'account-authorized',
       providerId: 'actual-provider',
       name: 'Enterprise model',
       i18n: { defaultLocale: 'en', translations: { 'zh-CN': { name: '企业模型' } } },

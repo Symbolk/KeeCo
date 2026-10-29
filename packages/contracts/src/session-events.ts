@@ -144,6 +144,7 @@ export type SessionEventsPage = z.infer<typeof sessionEventsPageSchema>;
  */
 export const sessionStreamEnvelopeSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('events'), page: sessionEventsPageSchema }),
+  z.strictObject({ kind: z.literal('preview_reset') }),
   z.strictObject({
     kind: z.literal('preview'),
     frame: sessionPreviewFrameSchema

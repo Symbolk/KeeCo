@@ -14,7 +14,7 @@ import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal, Button as TextButton } from '@keeco/components/basic';
 import { Archive, ArrowLeft, FileText, Folder, GitBranch, History, Pencil } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useProjectOpen } from '../workspace/FileOpenContext';
 import { useSharedSessionLayout } from './SessionLayout';
@@ -35,6 +35,8 @@ import {
 } from './projectApi';
 import { useProjectsCatalog } from './ProjectControls';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
+import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
 import { ProjectHomeCards } from './ProjectHomeCards';
 import { ProjectMemory } from './ProjectMemory';
 import './projects.css';
@@ -137,6 +139,8 @@ export function ProjectOverview({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
+  const nameFieldId = useId();
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -179,7 +183,9 @@ export function ProjectOverview({
       active = false;
     };
   }, [projectId, reload]);
-  async function save(changes: Partial<Pick<ProjectView, 'name' | 'description' | 'lifecycle'>>) {
+  async function save(
+    changes: Partial<Pick<ProjectView, 'name' | 'description' | 'lifecycle' | 'appearance'>>
+  ) {
     if (!project || busy) return;
     setBusy(true);
     setError('');
@@ -200,6 +206,7 @@ export function ProjectOverview({
     if (!project) return;
     setName(project.name);
     setDescription(project.description);
+    setAppearance(project.appearance ?? defaultProjectAppearance);
     setEditing(true);
   }
   const shownSessions = sessions.filter((item) =>
@@ -247,7 +254,10 @@ export function ProjectOverview({
         <>
           <header>
             <div>
-              <h1>{project.name}</h1>
+              <h1 className="sess-project-title">
+                <ProjectMark appearance={project.appearance} size={24} />
+                {project.name}
+              </h1>
               <NativeAgentBadge source={project.externalAgent} />
             </div>
             <div className="sess-project-actions">
@@ -437,17 +447,30 @@ export function ProjectOverview({
             onCancel={() => {
               if (!busy) setEditing(false);
             }}
-            onOk={() => void save({ name: name.trim(), description })}
+            onOk={() => void save({ name: name.trim(), description, appearance })}
             okText={interfaceCopy('保存')}
             cancelText={interfaceCopy('取消')}
             confirmLoading={busy}
             okButtonProps={{ disabled: !name.trim() }}
           >
             <div className="sess-project-form">
-              <label>
-                {interfaceCopy('项目名称')}
-                <TextInput maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-              </label>
+              <div className="sess-project-name-field">
+                <label htmlFor={nameFieldId}>{interfaceCopy('项目名称')}</label>
+                <TextInput
+                  id={nameFieldId}
+                  maxLength={120}
+                  value={name}
+                  disabled={busy}
+                  prefix={
+                    <ProjectAppearancePicker
+                      value={appearance}
+                      onChange={setAppearance}
+                      disabled={busy}
+                    />
+                  }
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
               <label>
                 {interfaceCopy('项目说明')}
                 <MultilineInput

@@ -4,7 +4,7 @@ import { SessionSeq, type SessionEvent } from '@keeco/harness/runtime/session';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunBudget } from '@keeco/contracts';
 import {
   LateWriteError,
@@ -682,6 +682,110 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       sessionEventSeq: 0,
       processedAt: expect.any(String) as string
     });
+  });
+
+  it('settlement refuses a live writer fence belonging to another run', async () => {
+    const run = await seed();
+    const { ownership } = await claimRun(run.id);
+    const otherRunId = newEntityId();
+    const other = await seed({
+      runId: otherRunId,
+      taskId: newEntityId(),
+      idempotencyKey: otherRunId,
+      idempotencyDigest: otherRunId
+    });
+    const { ownership: otherOwner } = await claimRun(other.id, newEntityId());
+    expect(
+      await ledger.settleBridgedRun(run.id, { output: null, writerFence: otherOwner.writerFence })
+    ).toMatchObject({ settled: false, blocked: 'writer-lost' });
+    expect((await store.getRun(run.id))?.status).toBe('running');
+    expect(await ledger.loadCorrelations(run.id)).toHaveLength(0);
+    await ledger.releaseWriter(ownership);
+    await ledger.releaseWriter(otherOwner);
+  });
+
+  it.each(['max-tokens', 'stop'] as const)(
+    'settles %s receipts honestly and preserves the complete continued answer',
+    async (kind) => {
+      const run = await seed();
+      const { ownership } = await claimRun(run.id);
+      const dispatch = {
+        ownership,
+        callId: newEntityId(),
+        attemptId: newEntityId(),
+        kind: 'model' as const,
+        providerOrTool: 'model'
+      };
+      expect((await ledger.beginDispatch(dispatch)).state).toBe('new');
+      const receipt = {
+        outcome: 'succeeded' as const,
+        result: { text: 'tail', outputText: 'prefix tail', finish: { kind } }
+      };
+      await ledger.recordReceipt(
+        { ...dispatch, runId: run.id, writerFence: ownership.writerFence },
+        receipt
+      );
+      for (let replay = 0; replay < 3; replay++) {
+        expect(await ledger.beginDispatch({ ...dispatch, attemptId: newEntityId() })).toMatchObject(
+          { state: 'completed', receipt }
+        );
+      }
+      await ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence });
+      expect(await store.getRun(run.id)).toMatchObject(
+        kind === 'stop' ? { status: 'succeeded', output: 'prefix tail' } : { status: 'failed' }
+      );
+      expect(await ledger.loadCorrelations(run.id)).toHaveLength(2); // One model call and one settlement receipt.
+    }
+  );
+
+  it('writer release cannot overtake a settlement that already verified its fence', async () => {
+    const run = await seed();
+    const { ownership } = await claimRun(run.id);
+    let open!: () => void;
+    let reached!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const entered = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const query = database.query.bind(database);
+    const spy = vi.spyOn(database, 'query').mockImplementation(async (sql, params) => {
+      const result = await query(sql, params);
+      if (sql.startsWith('SELECT released_at, lease_expires_at FROM agent_session_mappings')) {
+        reached();
+        await gate;
+      }
+      return result;
+    });
+    const settlement = ledger.settleBridgedRun(run.id, {
+      output: null,
+      writerFence: ownership.writerFence
+    });
+    let release: Promise<void> | undefined;
+    try {
+      await entered;
+      let released = false;
+      release = ledger.releaseWriter(ownership).then(() => {
+        released = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(released).toBe(false);
+      open();
+      expect(await settlement).toMatchObject({ settled: true });
+      await release;
+      expect(await ledger.renewWriter(ownership)).toBe(false);
+      expect(
+        (await ledger.loadCorrelations(run.id)).filter(
+          (row) => row.providerOrTool === 'bridge-settlement'
+        )
+      ).toHaveLength(1);
+    } finally {
+      open();
+      await settlement;
+      await release;
+      spy.mockRestore();
+    }
   });
 
   it('settleBridgedRun blocks on unknown intents, pending inputs and lost holds (L14)', async () => {

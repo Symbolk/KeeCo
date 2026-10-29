@@ -14,6 +14,13 @@ const layoutStyles = readStyles(resolve(__dirname, 'AdminProLayout.css'));
 const adminAppSource = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
 
 describe('createAdminProLayoutToken', () => {
+  it.each(['light', 'dark'] as const)('uses the saved custom accent for navigation in %s mode', (mode) => {
+    const token = createAdminProLayoutToken('custom', mode, '#7c3aed');
+    expect(token.colorPrimary).toBe('#7c3aed');
+    expect(token.header?.colorTextMenuActive).toBe('#7c3aed');
+    expect(token.sider?.colorTextCollapsedButtonHover).toBe('#7c3aed');
+  });
+
   it('maps the default theme package into ProLayout header/sider tokens', () => {
     const token = createAdminProLayoutToken('default', 'light');
 

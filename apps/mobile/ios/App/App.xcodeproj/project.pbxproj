@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5A30000000000000000000F2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F2 /* PrivacyInfo.xcprivacy */; };
+		5A30000000000000000000F1 /* KeeDeviceFacilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F1 /* KeeDeviceFacilities.swift */; };
 		5A30000000000000000000F0 /* KeeCodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F0 /* KeeCodeScanner.swift */; };
 		5A3000000000000000000001 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000001 /* App.swift */; };
 		5A3000000000000000000002 /* KeeCoHostError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000002 /* KeeCoHostError.swift */; };
@@ -81,6 +83,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		5A10000000000000000000F2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		5A10000000000000000000F1 /* KeeDeviceFacilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceFacilities.swift; sourceTree = "<group>"; };
 		5A10000000000000000000F0 /* KeeCodeScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCodeScanner.swift; sourceTree = "<group>"; };
 		5A1000000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		5A1000000000000000000002 /* KeeCoHostError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCoHostError.swift; sourceTree = "<group>"; };
@@ -170,6 +174,7 @@
 				5A100000000000000000000D /* SceneDelegate.swift */,
 				5A2000000000000000000002 /* KeeCo */,
 				5A1000000000000000000023 /* Assets.xcassets */,
+				5A10000000000000000000F2 /* PrivacyInfo.xcprivacy */,
 				5A1000000000000000000021 /* Base.lproj/LaunchScreen.storyboard */,
 				5A1000000000000000000022 /* config.xml */,
 				5A1000000000000000000024 /* Generated/keeco-trusted-carrier.js */,
@@ -191,6 +196,7 @@
 				5A100000000000000000000F /* KeeBridgeMessageGuard.swift */,
 				5A1000000000000000000006 /* KeeCoBridgeViewController.swift */,
 				5A1000000000000000000007 /* KeeCoHostPlugin.swift */,
+				5A10000000000000000000F1 /* KeeDeviceFacilities.swift */,
 				5A10000000000000000000F0 /* KeeCodeScanner.swift */,
 				5A1000000000000000000008 /* KeeKeychainStore.swift */,
 				5A1000000000000000000043 /* KeeCredentialVault.swift */,
@@ -339,6 +345,7 @@
 			files = (
 				5A3000000000000000000020 /* Base.lproj/LaunchScreen.storyboard in Resources */,
 				5A3000000000000000000021 /* Assets.xcassets in Resources */,
+				5A30000000000000000000F2 /* PrivacyInfo.xcprivacy in Resources */,
 				5A3000000000000000000022 /* config.xml in Resources */,
 				5A3000000000000000000025 /* Generated/keeco-trusted-carrier.js in Resources */,
 				5A3000000000000000000026 /* Generated/public in Resources */,
@@ -371,6 +378,7 @@
 				5A300000000000000000000F /* KeeBridgeMessageGuard.swift in Sources */,
 				5A3000000000000000000006 /* KeeCoBridgeViewController.swift in Sources */,
 				5A3000000000000000000007 /* KeeCoHostPlugin.swift in Sources */,
+				5A30000000000000000000F1 /* KeeDeviceFacilities.swift in Sources */,
 				5A30000000000000000000F0 /* KeeCodeScanner.swift in Sources */,
 				5A3000000000000000000008 /* KeeKeychainStore.swift in Sources */,
 				5A3000000000000000000031 /* KeeCredentialVault.swift in Sources */,
@@ -607,6 +615,7 @@
 				DEVELOPMENT_TEAM = TW5Z6F3T53;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/AppInfo.plist;
+				KEECO_APP_DISPLAY_NAME = KeeCo;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -632,6 +641,7 @@
 				DEVELOPMENT_TEAM = TW5Z6F3T53;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/AppInfo.plist;
+				KEECO_APP_DISPLAY_NAME = KeeCo;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -657,6 +667,7 @@
 				DEVELOPMENT_TEAM = TW5Z6F3T53;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/AppInfo.plist;
+				KEECO_APP_DISPLAY_NAME = "KeeCo 验收";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

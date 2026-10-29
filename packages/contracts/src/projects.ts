@@ -1,15 +1,55 @@
 import { z } from 'zod';
+import { projectAppearanceSchema, type ProjectAppearance } from './project-appearance.js';
+export * from './project-appearance.js';
 
 export const projectIdSchema = z.uuidv7().refine((id) => id === id.toLowerCase());
+export const projectSessionCursorSchema = z.strictObject({
+  updatedAt: z.iso.datetime({ offset: true }),
+  id: projectIdSchema
+});
+export const projectSessionQuerySchema = z.strictObject({
+  projectIds: z
+    .array(projectIdSchema)
+    .min(1)
+    .max(200)
+    .refine((ids) => new Set(ids).size === ids.length),
+  before: projectSessionCursorSchema.optional()
+});
+export const projectSessionBatchSchema = z
+  .strictObject({
+    queries: z.array(projectSessionQuerySchema).min(1).max(32)
+  })
+  .refine(
+    (value) => value.queries.reduce((count, query) => count + query.projectIds.length, 0) <= 200
+  );
+export type ProjectSessionQuery = z.infer<typeof projectSessionQuerySchema>;
+export interface ProjectSessionEntry {
+  id: string;
+  projectId: string;
+  title: string;
+  lifecycle: string;
+  revision: number;
+  updatedAt: string;
+  externalAgent?: import('./external-agents.js').NativeAgentSource;
+}
+export type ProjectSessionPage =
+  | {
+      ok: true;
+      sessions: ProjectSessionEntry[];
+      nextCursor?: z.infer<typeof projectSessionCursorSchema>;
+    }
+  | { ok: false; error: { code: 'project_denied'; message: string } };
 export const projectCreateSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(12000).default(''),
+  appearance: projectAppearanceSchema.optional(),
   commandKey: z.string().min(1).max(200)
 });
 export const projectUpdateSchema = z.strictObject({
   expectedRevision: z.number().int().positive(),
   name: z.string().trim().min(1).max(120),
   description: z.string().max(12000),
+  appearance: projectAppearanceSchema.optional(),
   lifecycle: z.enum(['active', 'archived'])
 });
 export const projectFolderUpdateSchema = z.strictObject({
@@ -23,6 +63,7 @@ export interface ProjectView {
   id: string;
   name: string;
   description: string;
+  appearance?: ProjectAppearance;
   lifecycle: 'active' | 'archived';
   revision: number;
   sessionCount: number;

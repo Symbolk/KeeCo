@@ -65,7 +65,6 @@ export function ExternalAgentAccessDialog({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [permission, setPermission] = useState<ExecutionPermission>();
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [failure, setFailure] = useState('');
@@ -100,7 +99,7 @@ export function ExternalAgentAccessDialog({
     setPermission(undefined);
     setPermissionLoading(true);
     void apiGet<{ capabilities: ExecutionPermission[] }>(
-      '/api/v1/account/capability-authorizations'
+      '/api/v1/account/capability-authorizations', {query:{executorKey:`external:${provider}`}}
     )
       .then((result) => {
         if (!active) return;
@@ -210,6 +209,7 @@ export function ExternalAgentAccessDialog({
       } else if (project && grant?.state === 'active') project.onChange(grant);
       if (requiresAuthorization && permission) {
         await apiCommand('/api/v1/account/capability-settings/batch', {
+          executorKey: `external:${provider}`,
           enabled: true,
           items: [
             {
@@ -378,15 +378,9 @@ export function ExternalAgentAccessDialog({
       {(provider === 'deepseek-harness' ||
         provider === 'openclaw' ||
         provider === 'hermes-agent') && (
-        <details
-          className="agent-consent-section"
-          onToggle={(event) => setModelSettingsOpen(event.currentTarget.open)}
-        >
-          <summary>{interfaceCopy('模型设置')}</summary>
-          {modelSettingsOpen && (
-            <ExternalAgentModelSource provider={provider} models={models} disabled={checking} />
-          )}
-        </details>
+        <section className="agent-consent-section" aria-label={interfaceCopy('模型设置')}>
+          <ExternalAgentModelSource provider={provider} models={models} disabled={checking} />
+        </section>
       )}
       {permissionLoading && <p role="status">{interfaceCopy('正在读取授权范围…')}</p>}
       {failure && <p role="alert">{failure}</p>}

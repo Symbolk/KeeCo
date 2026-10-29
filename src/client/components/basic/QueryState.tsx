@@ -3,7 +3,7 @@ import { Skeleton } from 'antd';
 import { Button } from './Controls';
 import type { ReactNode } from 'react';
 import type { ApiError } from '../../shared/api';
-import { ContentState } from './ContentState';
+import { ProductStatus } from './ProductStatus';
 
 /**
  * Standard loading / error / empty wrapper for query-backed content. Renders
@@ -18,8 +18,8 @@ export function QueryState<T>({
   isEmpty,
   onRetry,
   empty,
-  emptyDescription = interfaceCopy('暂无数据'),
-  errorMessage = interfaceCopy('加载失败'),
+  emptyDescription = interfaceCopy('没有内容'),
+  errorMessage,
   errorDescription,
   skeleton,
   layout = 'section',
@@ -46,9 +46,11 @@ export function QueryState<T>({
       <>
         {skeleton ??
           (layout === 'fill' ? (
-            <ContentState layout="fill" busy title={interfaceCopy('正在加载…')} />
+            <ProductStatus domain="load" value="loading" layout="fill" />
           ) : (
-            <Skeleton active />
+            <div role="status" aria-label={interfaceCopy('读取中')} aria-busy="true">
+              <Skeleton active />
+            </div>
           ))}
       </>
     );
@@ -58,10 +60,11 @@ export function QueryState<T>({
     const detail =
       typeof errorDescription === 'function' ? errorDescription(error) : errorDescription;
     return (
-      <ContentState
+      <ProductStatus
+        domain="load"
+        value="failed"
         layout={layout}
-        tone="error"
-        title={errorMessage === interfaceCopy('加载失败') ? presentation.message : errorMessage}
+        title={errorMessage}
         description={detail ?? presentation.description}
         actions={
           onRetry && (
@@ -76,7 +79,15 @@ export function QueryState<T>({
   if (data == null || isEmpty(data)) {
     return (
       <>
-        {empty ?? <ContentState layout={layout} title={emptyDescription} actions={emptyActions} />}
+        {empty ?? (
+          <ProductStatus
+            domain="load"
+            value="empty"
+            layout={layout}
+            title={emptyDescription}
+            actions={emptyActions}
+          />
+        )}
       </>
     );
   }
@@ -96,7 +107,7 @@ export function queryErrorPresentation(error: ApiError): {
   if (error.status === 503) {
     return {
       message: interfaceCopy('依赖服务暂不可用'),
-      description: interfaceCopy('部分数据暂时无法获取，请稍后重试；其他功能不受影响。')
+      description: interfaceCopy('服务暂不可用，请稍后重试。')
     };
   }
   if (error.status >= 500) {

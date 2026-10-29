@@ -55,6 +55,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
       const input = {
         name: '个人产品发布',
         description: '研究、方案和演示',
+        appearance: { kind: 'icon', value: 'rocket', color: 'purple' },
         commandKey: 'create-once'
       };
       const create = () =>
@@ -69,6 +70,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
       for (const response of concurrent) expect(response.statusCode, response.body).toBe(200);
       const project = concurrent[0]!.json().project;
       expect(isEntityId(project.id)).toBe(true);
+      expect(project.appearance).toEqual(input.appearance);
       expect(concurrent[1]!.json().project.id).toBe(project.id);
       expect((await pool.query('SELECT id FROM projects')).rowCount).toBe(1);
       const changedCreate = await app.inject({
@@ -78,6 +80,16 @@ describePg('personal Projects in the actual API and admission transaction', () =
         payload: { ...input, name: 'changed' }
       });
       expect(changedCreate.statusCode).toBe(409);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/api/v1/projects',
+            headers: owner.headers,
+            payload: { ...input, appearance: { ...input.appearance, color: 'red' } }
+          })
+        ).statusCode
+      ).toBe(409);
       expect(
         (
           await app.inject({
@@ -97,6 +109,28 @@ describePg('personal Projects in the actual API and admission transaction', () =
       ).toEqual([]);
 
       const projects = new PgProjects(pool);
+      const appearanceUpdate = {
+        expectedRevision: project.revision,
+        name: project.name,
+        description: project.description,
+        lifecycle: 'active' as const,
+        appearance: { kind: 'emoji' as const, value: '🚀' as const, color: 'blue' as const }
+      };
+      await expect(
+        projects.update(other.actor, project.id, appearanceUpdate)
+      ).rejects.toMatchObject({ code: 'project_denied' });
+      const marked = await projects.update(owner.actor, project.id, appearanceUpdate);
+      expect((await new PgProjects(pool).get(owner.actor, project.id)).appearance).toEqual(
+        appearanceUpdate.appearance
+      );
+      const renamed = await projects.update(owner.actor, project.id, {
+        expectedRevision: marked.revision,
+        name: project.name,
+        description: project.description,
+        lifecycle: 'active'
+      });
+      expect(renamed.appearance).toEqual(appearanceUpdate.appearance);
+      project.revision = renamed.revision;
       const link = {
         provider: 'github' as const,
         connectionId: project.id,

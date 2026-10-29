@@ -86,7 +86,46 @@ describe('explicit host-owned model call budgets', () => {
       await client.generate(input);
       const ordinary = f.requests.at(-1)!.body;
       if (protocol === 'anthropic.messages') expect(ordinary.max_tokens).toBe(8192);
-      else expect(ordinary).not.toHaveProperty(field);
+      else expect(ordinary).toHaveProperty(field, 256000);
+      await client.generate(input);
+      expect(f.requests.at(-1)!.body).toHaveProperty(
+        field,
+        protocol === 'anthropic.messages' ? 8192 : 256000
+      );
+    }
+  );
+  it.each([
+    'openai.chat',
+    'ark.chat',
+    'openai.responses',
+    'anthropic.messages',
+    'gemini.generate_content'
+  ])(
+    'uses the trusted model capacity on every %s call, with explicit budgets capped by it',
+    async (protocol) => {
+      const f = await fixture();
+      const client = createProviderModelClient({
+        protocol,
+        baseUrl: f.baseUrl,
+        model: 'fixture',
+        apiKey: 'key',
+        modelOutputCapacity: 512000
+      });
+      const input = { transcript: [{ role: 'user' as const, content: 'long output' }], tools: [] };
+      await client.generate(input);
+      await client.generate(input);
+      await client.generate({
+        ...input,
+        callBudget: { maxInputTokens: 100, maxOutputTokens: 600000 }
+      });
+      const field =
+        protocol === 'openai.responses'
+          ? 'max_output_tokens'
+          : protocol === 'gemini.generate_content'
+            ? 'generationConfig.maxOutputTokens'
+            : 'max_tokens';
+      expect(f.requests).toHaveLength(3);
+      for (const request of f.requests) expect(request.body).toHaveProperty(field, 512000);
     }
   );
   it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(

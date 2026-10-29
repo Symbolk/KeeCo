@@ -181,7 +181,7 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
         val path = input.getString("path")
         if (!Regex("/v1/[a-z/]+").matches(path)) throw Refusal("peer_request_invalid", 400)
         val payload = input.get("body").toString().toByteArray(Charsets.UTF_8)
-        if (payload.size > 32768) throw Refusal("peer_request_too_large", 413)
+        if (payload.size > (if (path == "/v1/sessions/attachments") 393216 else 32768)) throw Refusal("peer_request_too_large", 413)
         val expected = fingerprint(readCertificate(input.getString("peerCertificate")))
         val socket = context(input, expected).socketFactory.createSocket() as SSLSocket
         val id = ids.incrementAndGet(); sockets[id] = socket
@@ -200,7 +200,7 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
                     val status = line(stream).split(' ').getOrNull(1)?.toIntOrNull() ?: throw Refusal("peer_response_invalid", 502)
                     val responseHeaders = headers(stream)
                     if (responseHeaders["content-type"]?.startsWith("application/json") != true) throw Refusal("peer_response_invalid", 502)
-                    val limit = minOf(input.optInt("responseLimit", 65536), if (path == "/v1/sessions/request") 196608 else 65536)
+                    val limit = minOf(input.optInt("responseLimit", 65536), if (path.startsWith("/v1/sessions/")) 196608 else 65536)
                     val bytes = body(stream, responseHeaders, limit)
                     val value = org.json.JSONTokener(bytes.toString(Charsets.UTF_8)).nextValue()
                     if (status != 200) {

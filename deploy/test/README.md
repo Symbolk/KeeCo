@@ -15,10 +15,13 @@ The edge serves `/downloads/` directly from the read-only
 reviewed public installers, installation notes and SHA-256 checksums there;
 never use the private config, business attachments, or credentials directory.
 Versioned releases live under `desktop/v<version>/`. Desktop releases use one
-canonical SemVer everywhere, currently `0.0.16-beta` (major/minor/patch each
-0–999). Use `desktop/v0.0.16-beta/` and
-`KeeCo-0.0.16-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
-update metadata use the same version. Historical `0.1.0-beta.N` versions are
+canonical SemVer everywhere (major/minor/patch each 0–999). As of 2026-10-29,
+Apple silicon Mac uses the Developer ID signed and notarized `0.0.18-beta` DMG
+at `desktop/v0.0.18-beta/KeeCo-0.0.18-beta-mac-arm64.dmg`. Actual DMG installation,
+isolated launch/restart, Gatekeeper, full HTTPS checksum and Range acceptance
+passed. Intel Mac remains at `0.0.17-beta`, and Windows at `0.0.16-beta`; retain
+their version directories while the catalog still references them. Channel plans,
+download catalogs and signed update metadata use the artifact's exact version. Historical `0.1.0-beta.N` versions are
 higher under SemVer, so moving them to this reset series requires a complete
 installer and separate upgrade acceptance, without automatic downgrades.
 Upload into a separate
@@ -32,6 +35,11 @@ copy of the previous edge configuration and image reference. Validate Caddy
 before replacing only the edge container (`compose up -d --no-deps edge`);
 keep the API, databases and local development processes running. Verify HTTPS
 downloads, byte-range responses, missing-file 404, and existing API health.
+
+The 2026-10-29 distribution decision uses **DMG for full Mac desktop testing**
+and TestFlight for iPhone/iPad. Do not distribute the iOS-on-Mac compatibility
+app as the Mac desktop product. MAS build artifacts are experimental and must
+not enter the public desktop catalog.
 
 The desktop release sequence, updated by the user on 2026-10-20, is:
 
@@ -309,3 +317,5 @@ Worker `runtime.leaseTtlMs` 为 10000，当前 CLI 按其一半（五秒）扫�
 完整部署、业务验收与剩余边界见
 [`2026-10-25-companion-cloud-handover.md`](../../docs/reviews/2026-10-25-companion-cloud-handover.md)。
 本轮云端部署验收见 [`test-0.0.16-beta.md`](../../docs/releases/test-0.0.16-beta.md)，安装包验收见 [`installers-0.0.16-beta.md`](../../docs/releases/installers-0.0.16-beta.md)。
+
+2026-10-27 的 macOS 会议修复安装包单独更新至 `0.0.17-beta`；本页所列云端 API 部署与 Windows 下载仍为 `0.0.16-beta`。Mac 版本的安装、后台录音和另机验收边界见 [安装包说明](../../docs/releases/installers-0.0.17-beta.md)。旧版目录继续承载有效 Windows 下载，在替代包完成验收前不得清理。

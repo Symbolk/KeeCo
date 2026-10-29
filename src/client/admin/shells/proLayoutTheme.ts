@@ -2,8 +2,10 @@ import type { ProLayoutProps } from '@keeco/components/advanced/ProControls';
 import {
   deriveSemanticScale,
   getThemeHalf,
+  getCustomThemeHalf,
+  defaultCustomThemeColor,
   type ResolvedThemeMode,
-  type ThemePackageId
+  type ThemeSelectionId
 } from '@keeco/shared/theme';
 
 export const PRO_LAYOUT_HEADER_HEIGHT = 64;
@@ -16,10 +18,13 @@ type ProLayoutToken = NonNullable<ProLayoutProps['token']>;
  * Uses concrete colors (not CSS vars) so Pro's cssinjs layout styles resolve reliably.
  */
 export function createAdminProLayoutToken(
-  packageId: ThemePackageId,
-  resolvedMode: ResolvedThemeMode
+  packageId: ThemeSelectionId,
+  resolvedMode: ResolvedThemeMode,
+  customColor = defaultCustomThemeColor
 ): ProLayoutToken {
-  const { surfaces, semanticBases } = getThemeHalf(packageId, resolvedMode);
+  const { surfaces, semanticBases } = packageId === 'custom'
+    ? getCustomThemeHalf(customColor, resolvedMode)
+    : getThemeHalf(packageId, resolvedMode);
   const primary = deriveSemanticScale(semanticBases.primary, resolvedMode, surfaces);
 
   return {

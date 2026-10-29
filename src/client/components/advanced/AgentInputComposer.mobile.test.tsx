@@ -40,6 +40,16 @@ const view = (props: Partial<AgentInputComposerProps> = {}) => (
   </App>
 );
 
+it('opens the native file selection from the shared menu without changing the draft', () => {
+  const selectFiles = vi.fn();
+  render(view({ value: '保留草稿', onFilesSelected: vi.fn(), onSelectFiles: selectFiles }));
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('option', { name: /附件/ }));
+  expect(selectFiles).toHaveBeenCalledOnce();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe('保留草稿');
+  expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+});
+
 it('expands on input focus and collapses only after leaving an empty composer', () => {
   const { container } = render(view());
   const input = screen.getByRole('textbox', { name: '消息输入' });
@@ -202,4 +212,14 @@ it('opens the actual permission chooser from the mobile Add menu', async () => {
   expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
     '保留草稿'
   );
+});
+
+it('uses Return for a mobile line break and requires send or a hardware modifier to submit', () => {
+  const send = vi.fn();
+  render(view({ value: '第一行', onSubmit: send }));
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  expect(send).toHaveBeenCalledOnce();
 });

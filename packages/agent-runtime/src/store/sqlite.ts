@@ -47,6 +47,7 @@ import {
   decideCallApproval,
   checkApprovalModeChange,
   reconcileCallApproval,
+  reconcilePendingCallApproval,
   MODE_CHANGE_APPROVER,
   type ApprovalModeChange,
   type ApprovalModeChangeResult,
@@ -1741,7 +1742,14 @@ export class SqliteRunStore implements RunStore {
     });
   }
 
-  async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {
+  async decideApprovalWithAuthorization(input: ApprovalDecisionInput, persist: (run: RunRecord, call: CallRecord, outcome: 'decided' | 'duplicate') => Promise<import('@keeco/storage/driver').SqliteDriverStatement[]>) {
+    return this.decideApproval(input, persist);
+  }
+
+  async decideApproval(
+    input: ApprovalDecisionInput,
+    persistAuthorization?: (run: RunRecord, call: CallRecord, outcome: 'decided' | 'duplicate') => Promise<import('@keeco/storage/driver').SqliteDriverStatement[]>
+  ): Promise<ApprovalDecisionResult> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const outcome = await this.runLock(
         input.runId,
@@ -1757,11 +1765,17 @@ export class SqliteRunStore implements RunStore {
             callRow ? toCall(callRow) : null,
             input
           );
-          if (result.outcome !== 'decided') return result;
+          const authorization = (result.outcome === 'decided' || result.outcome === 'duplicate') && persistAuthorization
+            ? await persistAuthorization(toRun(row!), toCall(callRow!), result.outcome) : [];
+          if (result.outcome !== 'decided') {
+            if (authorization.length) await this.database.transaction(authorization);
+            return result;
+          }
           const calls = await this.listCalls(input.runId);
           try {
             await this.database.transaction([
               ...this.ownerGuardStatements(false),
+              ...authorization,
               {
                 sql: `UPDATE agent_calls SET approval = ?, updated_at = ?, deadline_at = ?
               WHERE id = ? AND json_extract(approval, '$.status') = 'pending'`,
@@ -1809,6 +1823,7 @@ export class SqliteRunStore implements RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
+    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -1881,6 +1896,13 @@ export class SqliteRunStore implements RunStore {
             return { advanced: false };
           const runRecord = toRun(runRow);
           const callRecord = toCall(callRow);
+          if (callRecord.approval?.status === 'pending' && input.recheckApproval &&
+            reconcilePendingCallApproval(runRecord,callRecord,await input.recheckApproval(runRecord,callRecord),input.now)) {
+            await this.database.transaction([{
+              sql: "UPDATE agent_calls SET approval=?,updated_at=? WHERE id=? AND json_extract(approval,'$.status')='pending'",
+              params: [json(callRecord.approval),iso(input.now),callRecord.id],expectRows: 1
+            },this.emitStatements(runRecord.id,'call.approval_decided',{callId: callRecord.id,...callRecord.approval},input.now)]);
+          }
           if (
             callRecord.approval?.status === 'pending' ||
             (callRecord.approval && runDeadlineExceeded(runRecord, input.now))
@@ -2159,8 +2181,9 @@ export class SqliteRunStore implements RunStore {
     const record = toRun(row);
     const results = await this.database.transaction(this.sessions.revalidateStatements(record));
     const peerEvidence = results[0]?.rows[0]?.['peer_access'];
-    if (peerEvidence != null && (!this.sessionPeerAuthorization ||
-        !(await this.sessionPeerAuthorization(JSON.parse(String(peerEvidence))))))
+    if (peerEvidence != null && !this.sessionPeerAuthorization)
+      return { ok: false, reason: 'peer_session_authorization_unavailable', message: '暂时无法核验远端会话授权，请恢复连接后重试。' };
+    if (peerEvidence != null && !(await this.sessionPeerAuthorization!(JSON.parse(String(peerEvidence)))))
       return { ok: false, reason: 'peer_session_authorization_revoked', message: '远端会话授权已失效，已停止继续派发。' };
     if(results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements) results.push(...await this.database.transaction(this.sessions.companionStatements(record)));
     const verdict = this.sessions.interpretRevalidate(record, results);
@@ -2611,6 +2634,7 @@ export class SqliteRunStore implements RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
+    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     const composition = this.compositionWhere('r.');
     const candidates = await this.database.query(

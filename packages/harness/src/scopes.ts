@@ -119,6 +119,7 @@ export class ExecutionLease {
     if (this.releaseState === 'released') return Promise.resolve();
     this.releaseState = 'releasing';
     this.releasePromise = (async () => {
+      this.releaseState = 'released';
       try {
         await this.onRelease?.();
       } finally {

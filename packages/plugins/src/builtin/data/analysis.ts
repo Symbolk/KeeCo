@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { queryInputSchema, type DataInvocation, type VersionRef } from './contracts.js';
 import {
   analysisPlanSchema,
@@ -276,7 +277,11 @@ export function locateQuote(text: string, quote: string) {
 }
 
 /** Natural query path used by chat. Every field reference and quote is checked before publication. */
-export async function analyzeData(store: UnifiedDataStore, inv: DataInvocation, raw: unknown) {
+export async function analyzeData(
+  store: Pick<UnifiedDataStore, 'list' | 'resources' | 'authority' | 'models'>,
+  inv: DataInvocation,
+  raw: unknown
+) {
   const { question } = queryInputSchema.parse(raw);
   const sources = new Map<string, Representation>();
   const evidence: Evidence[] = [];
@@ -308,13 +313,23 @@ export async function analyzeData(store: UnifiedDataStore, inv: DataInvocation, 
             columns: r.columns,
             rowCount: r.rows.length,
             preview: r.rows.slice(0, 12),
-            citationText: r.text.slice(0, 12000),
+            ...(r.table
+              ? {
+                  rowCitations: r.rows.slice(0, 12).map((row, recordIndex) => ({
+                    recordIndex,
+                    quote: JSON.stringify(row),
+                    locator: r.table!.rowLocators[recordIndex]
+                  }))
+                }
+              : {}),
+            citationText: r.table ? undefined : r.text.slice(0, 12000),
             citationTextComplete: r.text.length <= 12000
           })
     };
     const size = JSON.stringify(item).length;
     if (size > remaining) {
-      issues.push('catalog_limit: some sources were not read by the planner');
+      coverage.push({ source: r.id, name: r.name ?? r.id, complete: false });
+      issues.push(`catalog_limit: ${r.name ?? r.id} was not read by the planner`);
       continue;
     }
     remaining -= size;
@@ -323,7 +338,7 @@ export async function analyzeData(store: UnifiedDataStore, inv: DataInvocation, 
     coverage.push({
       source: id,
       name: r.name ?? id,
-      complete: r.kind !== 'document' || window.complete
+      complete: r.kind === 'document' ? window.complete : !r.graphTruncated
     });
   }
   if (!sources.size) return empty('no_sources: upload files and ingest them first');
@@ -355,16 +370,30 @@ export async function analyzeData(store: UnifiedDataStore, inv: DataInvocation, 
         if (!r) return fail('unknown_citation_source');
         used.add(source);
         const existing = evidence.find(
-          (e) => e.version.digest === r.source.digest && e.locator === locator && e.quote === quote
+          (e) =>
+            isDeepStrictEqual(e.version, r.source) && e.locator === locator && e.quote === quote
         );
         if (existing) return existing.id;
         const id = `E${evidence.length + 1}`;
         evidence.push({ id, name: r.name ?? source, version: r.source, locator, quote });
         return id;
       };
-      const cite = (c: { source: string; quote: string }) => {
+      const cite = (c: { source: string; quote: string; recordIndex?: number | undefined }) => {
         const r = sources.get(c.source);
         if (!r) return fail('unknown_citation_source');
+        if (c.recordIndex !== undefined) {
+          const row = r.rows[c.recordIndex];
+          if (r.kind === 'document' || !row || c.quote !== JSON.stringify(row))
+            return fail(
+              `unverified_row_quote:${c.source}:recordIndex=${c.recordIndex}; recordIndex is zero-based and must identify an existing table/graph row. Copy that row's rowCitations quote when provided, otherwise JSON-serialize the catalog preview row without changing keys, order or values. Do not use CSV text as a JSON row quote. Output rows already receive source evidence; omit unnecessary row findings.`
+            );
+          if (r.graphEvidence) return fail('derived_graph_requires_original_quote');
+          return addEvidence(
+            c.source,
+            c.quote,
+            r.table?.rowLocators[c.recordIndex] ?? `csv:record:${c.recordIndex + 2}`
+          );
+        }
         const match = locateQuote(r.text, c.quote);
         if (!match)
           return fail(
@@ -397,10 +426,13 @@ export async function analyzeData(store: UnifiedDataStore, inv: DataInvocation, 
                     evidenceTruncated = true;
                     return null;
                   }
+                  const assertion = r.graphEvidence?.[o.row];
                   return addEvidence(
                     o.source,
-                    JSON.stringify(r.rows[o.row]),
-                    `csv:record:${o.row + 2}`
+                    assertion?.quote ?? JSON.stringify(r.rows[o.row]),
+                    assertion
+                      ? `text:${assertion.offset}`
+                      : (r.table?.rowLocators[o.row] ?? `csv:record:${o.row + 2}`)
                   );
                 })
                 .filter((v): v is string => v !== null)
@@ -450,7 +482,7 @@ export async function analyzeData(store: UnifiedDataStore, inv: DataInvocation, 
         calculation: executed.counts,
         answerPolicy: {
           delivery:
-            'Reply directly with a self-contained final answer including requested details, totals and source evidence. Do not call agent.finish or progress tools; never replace the answer with a reference to earlier progress messages.',
+            'Reply directly with a self-contained final answer including requested details, totals and source evidence. If finalizing with agent.finish, summary must contain the complete answer and exact source reference strings; never replace the answer with a completion claim or reference to earlier progress messages.',
           units:
             'Only use units explicitly supported by the returned source evidence. If missing, label values as 原表数值，单位未注明. Never infer currency or scale from conventions or magnitude, even with a disclaimer.',
           locations:

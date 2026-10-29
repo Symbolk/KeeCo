@@ -1,5 +1,9 @@
 import {
   meetingResearchCurrent,
+  meetingStatusLabel,
+  meetingCatalogQuerySchema,
+  type MeetingCatalogQuery,
+  type MeetingCatalog,
   type MeetingResearchTask,
   type MeetingResearchOverview
 } from '@keeco/contracts';
@@ -9,11 +13,13 @@ import { effectiveRole, type SessionStore } from '@keeco/session/portable';
 import { newEntityId } from '@keeco/ids';
 import {
   emptyMeetingDraft,
+  meetingActionChangeSchema,
   meetingDigestSchema,
   parseMeetingDigest,
   type SessionMeeting
 } from '@keeco/contracts';
 import { z } from 'zod';
+import { validateMeetingActionChanges } from './action-changes.js';
 
 function waitForTranscript(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
@@ -38,6 +44,7 @@ export type MeetingActor = {
   accountAuthentication?: ResourceAuthentication;
 };
 const mutation = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('heartbeat'), captureId: z.uuidv7() }),
   z.object({ action: z.literal('start') }),
   z.strictObject({
     action: z.literal('research'),
@@ -90,6 +97,11 @@ const fail = (statusCode: number, message: string) =>
 export interface MeetingServiceOptions {
   store: MeetingStore;
   sessions: SessionStore;
+  /** Current authorized project membership; never inferred from meeting titles. */
+  sessionProjects?: (
+    actor: MeetingActor,
+    sessionIds: readonly string[]
+  ) => Promise<Record<string, string>>;
   validateActor?: (actor: MeetingActor) => Promise<void>;
   verifyAudio: (actor: MeetingActor, id: string) => Promise<unknown>;
   tasks?: {
@@ -134,6 +146,13 @@ export const meetingUpdateSchema = z.strictObject({
   expectedRevision: z.number().int().nonnegative(),
   through: z.number().int().positive(),
   final: z.boolean().optional(),
+  actionChanges: z
+    .array(meetingActionChangeSchema)
+    .max(30)
+    .optional()
+    .describe(
+      'For each existing action whose text, owner, due, topic or citations change, map its zero-based previousIndex in expectedRevision to its nextIndex in the submitted digest.actions. Include a reason and actual source positions supporting the change. Unchanged actions can be copied exactly without an entry. Use nextIndex=null only for an explicit evidence-backed withdrawal or correction of an unsupported action; missing from the newest transcript is NOT withdrawal. A date change still maps to a retained action. Each previousIndex appears at most once; merged actions may map to the same nextIndex. Re-read on revision conflict. These are list positions, not IDs.'
+    ),
   digest: meetingDigestSchema.extend({
     actions: meetingDigestSchema.shape.actions.describe(
       'Record each next step explicitly committed to or assigned in the cited transcript, including its stated owner and due date. A later schedule correction for the same deliverable updates this action due and sources, not only a separate decision. Keep valid assignments across updates; currentDiscussion is not their durable replacement. An unassigned responsibility, missing owner, suggestion or unresolved question does not create an action to resolve it. Put those gaps in questions and use [] here when no commitment exists. 待确认 is for attributes actually absent from all relevant evidence, never for a date already given or corrected, and never a way to invent a task.'
@@ -195,7 +214,7 @@ export function createMeetingEvidenceReader(
       revision
     } = meetingEvidenceQuery.parse(query);
     await authorizeMeeting(options, actor, sessionId, false);
-    const row = await options.store.read(sessionId);
+    const row = await options.store.read(sessionId, { history: false });
     if (row && row.accountId !== actor.accountId) throw fail(403, '这份会议记录属于另一账号。');
     const meeting = row?.meeting;
     const totalSources = meeting?.sources.length ?? 0;
@@ -258,7 +277,7 @@ export function createMeetingContextReader(
 ) {
   return async (actor: MeetingActor, sessionId: string): Promise<readonly string[]> => {
     await authorizeMeeting(options, actor, sessionId, false);
-    const row = await options.store.read(sessionId);
+    const row = await options.store.read(sessionId, { history: false });
     const meeting = row?.accountId === actor.accountId ? row.meeting : null;
     if (!meeting?.sources.length) return [];
     const recentTranscript: SessionMeeting['sources'] = [];
@@ -297,8 +316,8 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     if (closing) throw fail(503, '会议服务暂不可用。');
   };
   const lifetime = new AbortController();
-  const read = async (sessionId: string, accountId: string, source = store) => {
-    const row = await source.read(sessionId);
+  const read = async (sessionId: string, accountId: string, source = store, history = false) => {
+    const row = await source.read(sessionId, { history });
     if (row && row.accountId !== accountId) throw fail(403, '这份会议记录属于另一账号。');
     return row?.meeting ?? null;
   };
@@ -313,6 +332,21 @@ export async function createMeetingService(options: MeetingServiceOptions) {
   };
   const authorize = (actor: MeetingActor, sessionId: string, write: boolean) =>
     authorizeMeeting(options, actor, sessionId, write);
+  const expireCapture = async (
+    actor: MeetingActor,
+    record: SessionMeeting | null,
+    target: MeetingStore
+  ) => {
+    if (
+      record &&
+      ['recording', 'paused'].includes(record.status) &&
+      Date.now() - Date.parse(record.captureHeartbeatAt ?? record.updatedAt) > 120_000
+    ) {
+      record.status = 'interrupted';
+      await save(actor, record, target);
+    }
+    return record;
+  };
   const context = createMeetingContextReader(options);
   const evidence = createMeetingEvidenceReader(options);
   const research = async (
@@ -480,13 +514,21 @@ export async function createMeetingService(options: MeetingServiceOptions) {
         try {
           await research(delivery.actor, sessionId);
           count++;
-        } catch {
+        } catch (cause) {
           // Authorization failures remain visible, never bypassed with a worker identity.
           await store.coordinate(sessionId, async (tx) => {
             const record = await read(sessionId, delivery.actor.accountId, tx);
             if (!record?.research?.enabled) return;
             record.research.error = '自动跟进未能恢复，请打开会议后重试并核对授权。';
-            await save(delivery.actor, record, tx);
+            const permanent = [400, 401, 403, 404, 409].includes(
+              Number((cause as { statusCode?: number })?.statusCode)
+            );
+            await save(
+              delivery.actor,
+              record,
+              tx,
+              permanent || delivery.attempts >= 7 ? null : undefined
+            );
           });
         }
       }
@@ -496,11 +538,12 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     });
     return recovery;
   };
-  const get = async (actor: MeetingActor, sessionId: string) => {
+  const get = async (actor: MeetingActor, sessionId: string, history = false) => {
     assertActive();
     await authorize(actor, sessionId, false);
     return store.coordinate(sessionId, async (tx) => {
-      const meeting = await read(sessionId, actor.accountId, tx);
+      const meeting = await read(sessionId, actor.accountId, tx, history);
+      await expireCapture(actor, meeting, tx);
       if (meeting?.task && options.tasks) {
         const status = await options.tasks.status(actor, sessionId, meeting.task);
         if (status.inputId && !meeting.task.inputId) {
@@ -512,7 +555,10 @@ export async function createMeetingService(options: MeetingServiceOptions) {
         meeting.analysis =
           status.state === 'active'
             ? 'running'
-            : status.state === 'finished' && meeting.finalized
+            : status.state === 'finished' &&
+                (meeting.finalized ||
+                  (['recording', 'paused'].includes(meeting.status) &&
+                    meeting.processedThrough === meeting.sources.length))
               ? 'idle'
               : 'failed';
         meeting.error =
@@ -532,9 +578,11 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     const input = parsed.data;
     if (input.action === 'audio') await options.verifyAudio(owner, input.id);
     let taskToSubmit: SessionMeeting['task'];
+    let automaticContinuation = false;
     await store.coordinate(sessionId, async (tx) => {
       assertActive();
       let record = await read(sessionId, owner.accountId, tx);
+      let continuationBoundary = false;
       if (!record) {
         if (input.action !== 'start') throw fail(404, '会议记录不存在。');
         record = {
@@ -581,9 +629,17 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           record.error = '';
         }
         record.status = 'recording';
+        record.captureHeartbeatAt = new Date().toISOString();
         record.finalized = false;
         record.captureId = newEntityId();
         (record.captureIds ??= []).push(record.captureId);
+      } else if (input.action === 'heartbeat') {
+        if (
+          record.captureId !== input.captureId ||
+          !['recording', 'paused'].includes(record.status)
+        )
+          throw fail(409, '录音状态已变化。');
+        record.captureHeartbeatAt = new Date().toISOString();
       } else if (input.action === 'append') {
         const prior = record.sources[input.position - 1];
         if (prior) {
@@ -606,6 +662,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           });
           record.durationMs = Math.max(record.durationMs, input.elapsedMs);
           record.finalized = false;
+          continuationBoundary = true;
         }
       } else if (input.action === 'state') {
         if (input.captureId !== undefined && input.captureId !== record.captureId)
@@ -622,7 +679,9 @@ export async function createMeetingService(options: MeetingServiceOptions) {
             record.finalized = false;
           }
         }
+        continuationBoundary = input.status === 'ended' && record.status !== 'ended';
         record.status = input.status;
+        record.captureHeartbeatAt = new Date().toISOString();
         record.durationMs = Math.max(record.durationMs, input.durationMs);
       } else if (input.action === 'audio') {
         if (input.segment) {
@@ -675,6 +734,37 @@ export async function createMeetingService(options: MeetingServiceOptions) {
         record.error = '';
         taskToSubmit = record.task;
       }
+      // A model can finish its turn before the meeting ends. New evidence (or
+      // the explicit end boundary) resumes ordinary Session work with the same
+      // model. Never retry canceled/failed runs, or spin on GET/audio/replayed
+      // transcript requests. Admission still revalidates all authorization.
+      if (continuationBoundary && !record.finalized && record.task && options.tasks) {
+        try {
+          if ((await options.tasks.status(owner, sessionId, record.task)).state === 'finished') {
+            record.task = {
+              submissionToken: await options.tasks.prepare(owner),
+              modelId: record.task.modelId,
+              request: {
+                kind: 'meeting.organize',
+                source: 'meeting-control',
+                meetingId: record.id,
+                sessionId,
+                operation: 'retry',
+                requestedBy: { accountId: owner.accountId, userId: owner.userId },
+                requestedAt: new Date().toISOString()
+              }
+            };
+            record.analysis = 'running';
+            record.error = '';
+            taskToSubmit = record.task;
+            automaticContinuation = true;
+          }
+        } catch {
+          // Preparing another task must never roll back newly captured speech.
+          record.analysis = 'failed';
+          record.error = '会议整理未能继续，原始转写已保存。可以重试整理。';
+        }
+      }
       await save(
         owner,
         record,
@@ -709,7 +799,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
             await save(owner, latest, tx);
           }
         });
-        throw error;
+        if (!automaticContinuation) throw error;
       }
     }
     if (input.action === 'research' && input.enabled) {
@@ -737,9 +827,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       const latest = await read(sessionId, actor.accountId, tx);
       if (!latest) throw fail(404, '会议记录不存在。');
       // A replay of a committed tool call is idempotent, including after restart.
-      const prior = latest.revisions?.find(
-        (revision) => revision.runId === execution.runId && revision.callId === execution.callId
-      );
+      const prior = await tx.revisionForCall(sessionId, execution.runId, execution.callId);
       if (prior) return { revision: prior.revision, through: prior.through, final: prior.final };
       if (
         input.expectedRevision !== latest.revision ||
@@ -748,6 +836,16 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       )
         throw fail(409, '会议记录已更新，请重新读取后整理。');
       const digest = parseMeetingDigest(JSON.stringify(input.digest), input.through);
+      try {
+        validateMeetingActionChanges(
+          latest.digest?.actions ?? [],
+          digest.actions,
+          input.actionChanges ?? [],
+          input.through
+        );
+      } catch (error) {
+        throw fail(400, error instanceof Error ? error.message : '待办变更无效，请核对后重试。');
+      }
       const final =
         input.final === true &&
         latest.status === 'ended' &&
@@ -766,6 +864,14 @@ export async function createMeetingService(options: MeetingServiceOptions) {
         through: input.through,
         final,
         digest,
+        ...(input.actionChanges?.length
+          ? {
+              actionChanges: {
+                previousRevision: input.expectedRevision,
+                items: input.actionChanges
+              }
+            }
+          : {}),
         captureIssues: [...(latest.captureIssues ?? [])]
       });
       await save(actor, latest, tx);
@@ -783,22 +889,31 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     runId?: string
   ) => {
     const combined = AbortSignal.any([signal, lifetime.signal]);
+    const waitUntil = Date.now() + 55 * 60_000;
     const modelBoundary = runId ? await options.tasks?.modelBoundary?.(runId) : undefined;
     for (;;) {
       combined.throwIfAborted();
       await revalidate();
       await authorize(actor, sessionId, false);
-      const meeting = await read(sessionId, actor.accountId);
+      const meeting = await store.coordinate(sessionId, async (tx) =>
+        expireCapture(actor, await read(sessionId, actor.accountId, tx), tx)
+      );
       if (!meeting) throw fail(404, '会议记录不存在。');
       if (after > meeting.sources.length) throw fail(400, '转写位置无效。');
+      // Reading evidence does not commit a digest. Never park the organizer beyond
+      // the durable checkpoint while unprocessed evidence is already available.
+      const pendingUpdate = after > meeting.processedThrough;
+      const effectiveAfter = Math.min(after, meeting.processedThrough);
       if (
-        meeting.sources.length > after ||
+        meeting.sources.length > effectiveAfter ||
         meeting.status === 'ended' ||
+        meeting.status === 'paused' ||
         meeting.status === 'interrupted'
       ) {
-        const page = await evidence(actor, sessionId, { after });
+        const page = await evidence(actor, sessionId, { after: effectiveAfter });
         return {
           ...page,
+          ...(pendingUpdate ? { pendingUpdate: true } : {}),
           status: meeting.status,
           processedThrough: meeting.processedThrough,
           digest: meeting.digest ?? null,
@@ -807,6 +922,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       }
       if (runId && (await options.tasks?.pendingInput?.(actor, sessionId, runId, modelBoundary)))
         return { status: 'input_pending', readThrough: after, items: [] };
+      if (Date.now() >= waitUntil) return { status: 'waiting', readThrough: after, items: [] };
       // Waiting consumes no model tokens. Normal task cancellation aborts this tool.
       await waitForTranscript(combined);
     }
@@ -815,6 +931,65 @@ export async function createMeetingService(options: MeetingServiceOptions) {
   return {
     get,
     recoverResearch,
+    async catalog(actor: MeetingActor, query: MeetingCatalogQuery = {}): Promise<MeetingCatalog> {
+      assertActive();
+      await options.validateActor?.(actor);
+      const parsed = meetingCatalogQuerySchema.safeParse(query);
+      if (!parsed.success) throw fail(400, '会议筛选条件无效。');
+      const filter = parsed.data;
+      if (filter.projectId && !options.sessionProjects) throw fail(503, '项目筛选暂不可用。');
+      const items: MeetingCatalog['items'] = [];
+      let after = filter.after;
+      // Bound each request while filling past inaccessible or non-matching records.
+      // A continuation points to the last inspected record, never the last match.
+      for (let scanned = 0; scanned < 200;) {
+        const records = await store.list(actor.accountId, after, 21, true, {
+          ...(filter.from ? { from: filter.from } : {}),
+          ...(filter.until ? { until: filter.until } : {})
+        });
+        const projectIds =
+          (await options.sessionProjects?.(
+            actor,
+            records.slice(0, 20).map((record) => record.sessionId)
+          )) ?? {};
+        for (const record of records.slice(0, 20)) {
+          after = record.sessionId;
+          scanned++;
+          const projectId = projectIds[record.sessionId];
+          if (
+            filter.projectId &&
+            (filter.projectId === 'none' ? !!projectId : projectId !== filter.projectId)
+          )
+            continue;
+          try {
+            const { meeting } = await get(actor, record.sessionId);
+            if (!meeting) continue;
+            const session = await options.sessions.getSession(
+              { tenantId: actor.tenantId },
+              record.sessionId
+            );
+            await authorize(actor, record.sessionId, false);
+            items.push({
+              sessionId: record.sessionId,
+              ...(projectId ? { projectId } : {}),
+              title: session?.title || '会议',
+              status: meetingStatusLabel(meeting),
+              ...(meeting.error ? { error: meeting.error } : {}),
+              updatedAt: meeting.updatedAt,
+              createdAt: meeting.createdAt
+            });
+          } catch (error) {
+            if (![403, 404].includes((error as { statusCode?: number }).statusCode ?? 0))
+              throw error;
+          }
+          if (items.length === 20) {
+            return { items, ...(record !== records.at(-1) ? { nextCursor: after } : {}) };
+          }
+        }
+        if (records.length <= 20) return { items };
+      }
+      return { items, ...(after ? { nextCursor: after } : {}) };
+    },
     async overview(actor: MeetingActor, after?: string): Promise<MeetingResearchOverview> {
       assertActive();
       await options.validateActor?.(actor);
@@ -851,6 +1026,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       assertActive();
       return result;
     },
+    get available() { return !closing; },
     command,
     dispose,
     async context(actor: MeetingActor, sessionId: string): Promise<readonly string[]> {

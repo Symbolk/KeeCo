@@ -106,7 +106,7 @@ it('executes structured print mode, strips ambient credentials and deduplicates 
     provider: 'claude-code',
     state: 'completed',
     output: 'result: Explicit task context',
-    memoryWrite: 'not-performed',
+    memoryWrite: 'not-inferred-from-agent-output',
     duplicate: false
   });
   const task = w.launches[2]!;
@@ -343,13 +343,52 @@ it('accepts a newer application major when the required structured interface rem
 
 it('publishes live text/tool snapshots and persists one terminal answer for recovery', async () => {
   const w = await world('presentation');
-  const snapshots: Array<{ provider?: string; value: { kind: string; status: string; text?: string } }> = [];
-  await w.connection.run({ ...w.input, present: async x => { snapshots.push(x); } });
-  expect(snapshots.some(x => x.value.kind === 'tool' && x.value.status === 'running')).toBe(true);
+  const snapshots: Array<{
+    provider?: string;
+    value: { kind: string; status: string; text?: string };
+  }> = [];
+  await w.connection.run({
+    ...w.input,
+    present: async (x) => {
+      snapshots.push(x);
+    }
+  });
+  expect(snapshots.some((x) => x.value.kind === 'tool' && x.value.status === 'running')).toBe(true);
   const saved = await w.store.activities(w.input.sessionId);
-  expect(saved.filter(x => x.value.kind === 'message')).toHaveLength(2);
-  expect(saved.filter(x => x.value.phase === 'final_answer')).toHaveLength(1);
-  expect(saved.find(x => x.value.kind === 'tool')?.value).toMatchObject({ status: 'succeeded', output: '文件内容' });
-  expect(saved.every(x => x.provider === 'claude-code')).toBe(true);
+  expect(saved.filter((x) => x.value.kind === 'message')).toHaveLength(2);
+  expect(saved.filter((x) => x.value.phase === 'final_answer')).toHaveLength(1);
+  expect(saved.find((x) => x.value.kind === 'tool')?.value).toMatchObject({
+    status: 'succeeded',
+    output: '文件内容'
+  });
+  expect(saved.every((x) => x.provider === 'claude-code')).toBe(true);
   expect(await w.all.forProvider('codex').activities(w.input.sessionId)).toEqual([]);
+});
+
+it('uses explicit-only bare MCP with API credentials and keeps the invocation token out of arguments', async () => {
+  const w = await world();
+  const connection = new ClaudeConnection(
+    { ...w.config, apiCredentials: { apiKey: 'test-only', baseUrl: 'http://127.0.0.1:1' } },
+    w.all,
+    w.runner
+  );
+  cleanup.push(() => connection.close());
+  const memory = vi.fn(() => ({ read: async () => ({}), write: async () => ({}) }));
+  expect(await connection.run({ ...w.input, memory })).toMatchObject({ state: 'completed' });
+  const launch = w.launches.at(-1)!;
+  expect(launch.args).toContain('--bare');
+  expect(launch.args).toContain('--restricted');
+  expect(launch.args).not.toContain('--safe-mode');
+  expect(memory).toHaveBeenCalledOnce();
+  expect(launch.env.KEECO_MEMORY_TOKEN).toBeTruthy();
+  expect(JSON.stringify(launch.args)).not.toContain(launch.env.KEECO_MEMORY_TOKEN!);
+});
+
+it('keeps OAuth in safe mode without claiming MCP memory support', async () => {
+  const w = await world();
+  const memory = vi.fn(() => ({ read: async () => ({}), write: async () => ({}) }));
+  expect(await w.connection.run({ ...w.input, memory })).toMatchObject({ state: 'completed' });
+  expect(memory).not.toHaveBeenCalled();
+  expect(w.launches.at(-1)!.args).toContain('--safe-mode');
+  expect(await w.connection.status()).toMatchObject({ memory: 'explicit-task-context-only' });
 });

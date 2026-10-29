@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { emptyMeetingDraft } from '@keeco/contracts';
-import { MeetingRecordPane, MeetingControls } from './UnifiedMeeting';
+import { MeetingRecordPane, MeetingControls } from '../../../../packages/plugins/src/builtin/meeting/client/surfaces';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
 import { meetingMarkdown } from '../../../../packages/plugins/src/builtin/meeting/client/markdown';
 import { nearbyMeetingAudio } from '../../../../packages/plugins/src/builtin/meeting/client/audioEvidence';
@@ -15,6 +15,8 @@ function meeting(): UnifiedMeeting {
   return {
     elapsed: 5000,
     speechModels: [],
+    unsavedTranscript: [],
+    unsavedAudio: [],
     interim: '',
     model: { current: 'model' },
     analyze: vi.fn(),
@@ -55,7 +57,7 @@ it('separates meeting elements and keeps citation navigation usable', async () =
   render(<MeetingRecordPane meeting={meeting()} embedded />);
   expect(await screen.findByRole('heading', { name: /^需求/ })).toBeTruthy();
   expect(screen.getByRole('heading', { name: /^问题/ })).toBeTruthy();
-  const actions = screen.getByRole('heading', { name: /^待办/ }).closest('section')!;
+  const actions = screen.getByRole('heading', { name: /^下一步/ }).closest('section')!;
   expect(within(actions).getByText('调查配置失败')).toBeTruthy();
   expect(within(actions).queryByText('离线支持哪些格式？')).toBeNull();
   expect(screen.queryByRole('heading', { name: /风险/ })).toBeNull();
@@ -83,7 +85,7 @@ it('keeps capture limitations visible and in exports even after all saved transc
   m.record!.finalized = true;
   m.record!.captureIssues = [{ captureId: 'capture', atMs: 5000, reason: 'timeout' }];
   render(<MeetingRecordPane meeting={m} embedded />);
-  expect(await screen.findByText('1 次采集中断 · 请核对缺失内容')).toBeTruthy();
+  expect(await screen.findByText('1 次采集中断 · 请核对中断处')).toBeTruthy();
   expect(screen.getByText(/语音收尾超时，末尾转写可能缺失/)).toBeTruthy();
   const markdown = meetingMarkdown(m.record!);
   expect(markdown).toContain('已整理全部保存的转写不代表会议信息完整');
@@ -387,11 +389,15 @@ it('groups cited points by topic and shows only live recent discussion', async (
   const { rerender } = render(<MeetingRecordPane meeting={m} embedded />);
   const topic = (await screen.findByRole('heading', { name: '离线回放' })).closest('section')!;
   expect(within(topic).getByText('支持离线回放')).toBeTruthy();
-  expect(within(topic).getByText('调查配置失败')).toBeTruthy();
-  expect(within(topic).getByText('待办')).toBeTruthy();
+  expect(within(topic).queryByText('调查配置失败')).toBeNull();
+  const actions = screen.getByRole('heading', { name: '下一步' }).closest('section')!;
+  expect(within(actions).getByText('调查配置失败')).toBeTruthy();
+  expect(within(actions).getByText('离线回放')).toBeTruthy();
   expect(screen.getByRole('heading', { name: '当前正在聊' })).toBeTruthy();
-  fireEvent.click(within(topic).getByText('调查配置失败').closest('li')!.querySelector('summary')!);
-  fireEvent.click(within(topic).getByRole('button', { name: '定位转写 2' }));
+  fireEvent.click(
+    within(actions).getByText('调查配置失败').closest('li')!.querySelector('summary')!
+  );
+  fireEvent.click(within(actions).getByRole('button', { name: '定位转写 2' }));
   expect(
     screen.getByText('小林先调查配置失败，下次会前给结论。').closest('li')?.dataset.selected
   ).toBe('true');
@@ -401,15 +407,21 @@ it('groups cited points by topic and shows only live recent discussion', async (
   expect(screen.queryByRole('heading', { name: '当前正在聊' })).toBeNull();
   const markdown = meetingMarkdown(m.record!);
   expect(markdown).toContain('## 离线回放');
-  expect(markdown).toContain('待办：调查配置失败');
+  expect(markdown).toContain('离线回放：调查配置失败');
+  expect(markdown.split('## 原始转写')[0]!.split('调查配置失败')).toHaveLength(2);
   expect(markdown).not.toContain('正在核对配置失败');
 });
 
 it('keeps full transcript opt-in while the recording strip updates its short caption', async () => {
-  const { MeetingTranscript } = await import('./UnifiedMeeting');
+  const { MeetingTranscript } = await import('../../../../packages/plugins/src/builtin/meeting/client/surfaces');
   const m = meeting();
   m.recording = true;
   m.interim = '新的发言正在识别';
+  m.record!.sources.push(
+    { position: 3, elapsedMs: 6000, text: '随后讨论三' },
+    { position: 4, elapsedMs: 7000, text: '随后讨论四' },
+    { position: 5, elapsedMs: 8000, text: '随后讨论五' }
+  );
   const view = render(
     <>
       <MeetingTranscript meeting={m} />
@@ -418,6 +430,7 @@ it('keeps full transcript opt-in while the recording strip updates its short cap
   );
   const transcript = await screen.findByRole('region', { name: '会议实时转写' });
   expect(within(transcript).queryByText(m.record!.sources[0].text)).toBeNull();
+  expect(within(transcript).getByText(m.record!.sources.at(-1)!.text)).toBeTruthy();
   expect(screen.getByLabelText('当前转写').textContent).toContain(m.interim);
   fireEvent.click(within(transcript).getByRole('button', { name: '展开原文' }));
   expect(within(transcript).getByText(m.record!.sources[0].text)).toBeTruthy();
@@ -430,4 +443,86 @@ it('keeps full transcript opt-in while the recording strip updates its short cap
   );
   expect(screen.getByLabelText('当前转写').textContent).toContain(m.record!.sources.at(-1)!.text);
   expect(within(transcript).getByText(m.record!.sources[0].text)).toBeTruthy();
+});
+
+it('puts cross-topic conclusions and assignments before detail without duplicating cited facts', async () => {
+  const m = meeting();
+  const digest = m.record!.digest!;
+  digest.overview = [{ text: '离线回放仍受配置问题阻碍，先调查原因。', sources: [1, 2] }];
+  digest.decisions = [{ text: '先调查配置问题', topic: '离线回放', sources: [2] }];
+  digest.actions[0].topic = '离线回放';
+  digest.requirements![0].topic = '离线回放';
+  render(<MeetingRecordPane meeting={m} embedded />);
+  await screen.findByRole('heading', { name: '核心内容' });
+  expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual([
+    '核心内容',
+    '已定事项',
+    '下一步',
+    '待确认',
+    '离线回放',
+    '问题'
+  ]);
+  expect(screen.getAllByText('先调查配置问题')).toHaveLength(1);
+  expect(screen.getAllByText('调查配置失败')).toHaveLength(1);
+  expect(screen.getByText('负责人：小林')).toBeTruthy();
+  expect(screen.getByText('期限：下次会前')).toBeTruthy();
+  const markdown = meetingMarkdown(m.record!);
+  expect(markdown.indexOf('## 核心内容')).toBeLessThan(markdown.indexOf('## 已定事项'));
+  expect(markdown.indexOf('## 下一步')).toBeLessThan(markdown.indexOf('## 离线回放'));
+});
+
+it('keeps all long-list actions accessible, filters by stated owner, and recovers when assignments change', async () => {
+  const m = meeting();
+  m.record!.digest!.overview = [{ text: '概览与待办共用来源', sources: [2] }];
+  m.record!.digest!.actions = Array.from({ length: 5 }, (_, i) => ({
+    text: `行动 ${i + 1}`,
+    owner: i === 4 ? '小周' : '小林',
+    due: '待确认',
+    sources: [2]
+  }));
+  const { rerender } = render(<MeetingRecordPane meeting={m} embedded />);
+  await screen.findByText('行动 1');
+  expect(screen.queryByText('行动 5')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '展开全部下一步' }));
+  expect(screen.getByText('行动 5')).toBeTruthy();
+  expect(meetingMarkdown(m.record!)).toContain('行动 5');
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '按负责人筛选待办' }));
+  fireEvent.click(await screen.findByText('小周', { selector: '.ant-select-item-option-content' }));
+  expect(screen.queryByText('行动 1')).toBeNull();
+  expect(screen.getByText('行动 5')).toBeTruthy();
+  const point = screen.getByText('行动 5').closest('li')!;
+  fireEvent.click(point.querySelector('summary')!);
+  fireEvent.click(within(point).getByRole('button', { name: '定位转写 2' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回要点' }));
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('data-meeting-reference')).toBe('2')
+  );
+  expect(document.activeElement?.closest('li')?.textContent).toContain('行动 5');
+  expect(screen.queryByText('行动 1')).toBeNull();
+  m.record = {
+    ...m.record!,
+    digest: { ...m.record!.digest!, actions: m.record!.digest!.actions.slice(0, 4) }
+  };
+  rerender(<MeetingRecordPane meeting={m} embedded />);
+  expect(screen.getByText('行动 1')).toBeTruthy();
+  expect(screen.queryByText('行动 5')).toBeNull();
+});
+
+it('keeps keyboard tab focus after returning from a cited transcript', async () => {
+  render(<MeetingRecordPane meeting={meeting()} embedded />);
+  const point = (await screen.findByText('调查配置失败')).closest('li')!;
+  fireEvent.click(point.querySelector('summary')!);
+  fireEvent.click(within(point).getByRole('button', { name: '定位转写 2' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回要点' }));
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('data-meeting-reference')).toBe('2')
+  );
+  const notes = screen.getByRole('tab', { name: 'AI 整理' });
+  notes.focus();
+  fireEvent.keyDown(notes, { key: 'ArrowRight' });
+  const transcript = screen.getByRole('tab', { name: '原始转写' });
+  expect(document.activeElement).toBe(transcript);
+  fireEvent.keyDown(transcript, { key: 'Home' });
+  expect(notes.getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(notes);
 });

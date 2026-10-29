@@ -86,7 +86,7 @@ it('uses the official handshake, persists references, and deduplicates a complet
     state: 'completed',
     output: 'isolated result',
     duplicate: false,
-    memoryWrite: 'not-performed'
+    memoryWrite: 'not-inferred-from-agent-output'
   });
   expect((await w.store.find(w.input.runId, w.input.callId))?.threadId).toBe('external-thread-1');
   expect((await w.connection.run(w.input)).duplicate).toBe(true);

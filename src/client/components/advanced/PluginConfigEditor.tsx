@@ -112,9 +112,6 @@ export function PluginConfigEditor({
   );
   return (
     <div className="keeco-plugin-config-editor">
-      <p className="keeco-plugin-config-editor__hint">
-        {interfaceCopy('仅配置当前会话的后续任务。保存组合时会再次检查插件配置与依赖。')}
-      </p>
       {typeof schema?.description === 'string' ? <p>{schema.description}</p> : null}
       {simple ? (
         fields.map(([key, field]) => {
@@ -130,7 +127,7 @@ export function PluginConfigEditor({
           const placeholder =
             field.default === undefined ? undefined : `默认值：${String(field.default)}`;
           return (
-            <div key={key} className="keeco-plugin-config-editor__field">
+            <div key={key} className="keeco-plugin-config-editor__field" data-kind={field.type}>
               <label htmlFor={fieldId}>
                 {field.title ?? key}
                 {required ? interfaceCopy('（必填）') : ''}
@@ -140,6 +137,8 @@ export function PluginConfigEditor({
               ) : field.enum ? (
                 <Select
                   id={fieldId}
+                  aria-required={required}
+                  aria-describedby={field.description ? `${fieldId}-description` : undefined}
                   aria-label={field.title ?? key}
                   allowClear
                   placeholder={placeholder}
@@ -153,6 +152,8 @@ export function PluginConfigEditor({
               ) : field.type === 'boolean' ? (
                 <Switch
                   id={fieldId}
+                  aria-required={required}
+                  aria-describedby={field.description ? `${fieldId}-description` : undefined}
                   aria-label={field.title ?? key}
                   checked={Boolean(current ?? field.default ?? false)}
                   onChange={set}
@@ -160,6 +161,8 @@ export function PluginConfigEditor({
               ) : field.type === 'number' || field.type === 'integer' ? (
                 <InputNumber
                   id={fieldId}
+                  aria-required={required}
+                  aria-describedby={field.description ? `${fieldId}-description` : undefined}
                   aria-label={field.title ?? key}
                   value={typeof current === 'number' ? current : null}
                   placeholder={placeholder}
@@ -170,34 +173,44 @@ export function PluginConfigEditor({
               ) : (
                 <Input
                   id={fieldId}
+                  aria-required={required}
+                  aria-describedby={field.description ? `${fieldId}-description` : undefined}
                   aria-label={field.title ?? key}
                   value={typeof current === 'string' ? current : ''}
                   placeholder={placeholder}
                   onChange={(event) => set(event.target.value)}
                 />
               )}
-              {field.description ? <p>{field.description}</p> : null}
-              <small>
-                {key}
-                {field.default !== undefined
-                  ? interfaceCopy(' · 默认 {{v0}}', { v0: String(field.default) })
-                  : ''}
-                {field.minimum !== undefined
-                  ? interfaceCopy(' · 最小 {{v0}}', { v0: field.minimum })
-                  : ''}
-                {field.maximum !== undefined
-                  ? interfaceCopy(' · 最大 {{v0}}', { v0: field.maximum })
-                  : ''}
-              </small>
+              {field.description ? <p id={`${fieldId}-description`}>{field.description}</p> : null}
+              {field.default !== undefined ||
+              field.minimum !== undefined ||
+              field.maximum !== undefined ? (
+                <small>
+                  {[
+                    field.default !== undefined
+                      ? interfaceCopy('默认 {{v0}}', {
+                          v0:
+                            typeof field.default === 'boolean'
+                              ? interfaceCopy(field.default ? '开启' : '关闭')
+                              : String(field.default)
+                        })
+                      : '',
+                    field.minimum !== undefined
+                      ? interfaceCopy('最小 {{v0}}', { v0: field.minimum })
+                      : '',
+                    field.maximum !== undefined
+                      ? interfaceCopy('最大 {{v0}}', { v0: field.maximum })
+                      : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              ) : null}
             </div>
           );
         })
       ) : (
-        <p>
-          {interfaceCopy(
-            '该插件未提供可直接呈现的字段表单，请按插件配置说明填写 JSON；后端仍会验证实际配置。'
-          )}
-        </p>
+        <p>{interfaceCopy('请按字段说明填写 JSON。')}</p>
       )}
       {unavailable ? (
         <p role="alert">{interfaceCopy('插件配置声明暂时无法解析，请检查插件版本与说明。')}</p>

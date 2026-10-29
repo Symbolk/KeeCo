@@ -9,7 +9,7 @@ import {
   buildForkSeed,
   SessionSeq
 } from '@keeco/harness/runtime/session';
-import { ToolCallId } from '@keeco/harness/runtime/types';
+import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
 
 describe('complete runtime checkpoint restore', () => {
   for (const count of [1_000, 10_000, 100_000])
@@ -159,4 +159,52 @@ it('forks an archived boundary through the persistence reader without rehydratin
   } finally {
     await ctx.fiber.dispose();
   }
+});
+
+it('preserves claimed surface order and discarded continuation identities across checkpoint recovery', () => {
+  const session = Session.create(SessionId(newEntityId()));
+  const a = createUserMessage({ source: { kind: 'user', inputId: newEntityId() }, content: [{ type: 'text', text: 'first input' }] });
+  const b = createUserMessage({ source: { kind: 'user', inputId: newEntityId() }, content: [{ type: 'text', text: 'second input' }] });
+  session.append('user/message', a, { surfaceOp: 'append' });
+  session.append('user/message', b, { surfaceOp: 'append' });
+  session.append('surface/claimed', { messageIds: [a.id] });
+  expect(session.deriveMessages().map(message => message.id)).toEqual([b.id, a.id]);
+  const restored = Session.fromCheckpoint(session.id, session.checkpoint(), session.header, session.inheritedEventCount);
+  expect(restored.deriveMessages().map(message => message.id)).toEqual([b.id, a.id]);
+  restored.append('surface/discarded', { messageIds: [a.id] });
+  expect(restored.deriveMessages().map(message => message.id)).toEqual([b.id]);
+});
+
+it('restores projected messages and requires their registered interpreter', () => {
+  const message = createUserMessage({ source: { kind: 'user', inputId: newEntityId() }, content: [{ type: 'text', text: 'original' }] });
+  const projection: import('@keeco/harness/runtime/session').SessionMessageProjection<'turn/end'> = {
+    type: 'turn/end',
+    project: (_event, context) => new Map([[context.nodes[0]!, { ...message, content: [{ type: 'text' as const, text: 'projected' }] }]])
+  };
+  const session = Session.create(SessionId(newEntityId()), undefined, undefined, undefined, [projection]);
+  session.append('user/message', message, { surfaceOp: 'append' });
+  session.append('turn/start', { turn: 1 });
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+  const bytes = session.checkpoint();
+  const restored = Session.fromCheckpoint(session.id, bytes, session.header, session.inheritedEventCount, undefined, [], [projection]);
+  expect(restored.deriveMessages()).toEqual(session.deriveMessages());
+  expect(() => Session.fromCheckpoint(session.id, bytes, session.header, session.inheritedEventCount)).toThrow('session_checkpoint_projection_missing');
+});
+
+it('reads sparse checkpoint anchors, archived gaps and an unflushed live tail in one canonical history', async () => {
+  const session = Session.create(SessionId(newEntityId()));
+  const input = createUserMessage({ source: { kind: 'user', inputId: newEntityId() }, content: [{ type: 'text', text: 'input' }] });
+  session.append('user/message', input, { surfaceOp: 'append' });
+  for (let turn = 1; turn <= 10; turn++) {
+    session.append('turn/start', { turn });
+    session.append('turn/end', { turn, reason: { kind: 'completed' } });
+  }
+  const archive = session.snapshotEvents();
+  session.setArchiveReader(async (offset, limit) => archive.slice(offset, offset + limit));
+  session.releaseCheckpointHistory(session.checkpoint());
+  expect(session.workingEvents().length).toBeLessThan(archive.length);
+  session.append('session/end-seed', {});
+  const history = await session.readHistory();
+  expect(history.slice(0, -1)).toEqual(archive);
+  expect(history.at(-1)?.type).toBe('session/end-seed');
 });

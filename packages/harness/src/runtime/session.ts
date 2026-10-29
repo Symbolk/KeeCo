@@ -203,6 +203,8 @@ export const SESSION_FORMAT_VERSION = 4;
 const KNOWN_SESSION_EVENT_TYPES = new Set([
   'agent-preset/selected',
   'agent/inbox/spliced',
+  'surface/claimed',
+  'surface/discarded',
   'approval/asked',
   'approval/decided',
   'approval/policy',
@@ -287,7 +289,7 @@ export interface TurnEndReasonMap {
   completed: { kind: 'completed' };
   /** A cancellation request interrupted the live turn. */
   aborted: { kind: 'aborted'; reason: TurnEndCancelCause };
-  blocked: { kind: 'blocked' };
+  blocked: { kind: 'blocked'; reason?: string };
   'waiting-decision': { kind: 'waiting-decision'; decisionId: string };
   /**
    * The turn failed. `error` is always a structured failure: the `LlmError`
@@ -366,6 +368,9 @@ export type RequestHeaderReason = 'initial' | 'resume' | 'change' | 'series';
  * {@link KNOWN_SESSION_EVENT_TYPES}.
  */
 export interface SessionEventMap {
+  /** Durable inputs join execution order when claimed, after prior replies. */
+  'surface/claimed': { messageIds: string[] };
+  'surface/discarded': { messageIds: string[] };
   /**
    * Opens turn `turn` before the loop claims queued input or runs pre-step.
    * Rejection, empty input, cancellation, or failure may close it with no
@@ -842,9 +847,21 @@ type EventDataLike = { readonly type: string; readonly data?: unknown };
 function validateSessionEventData(event: EventDataLike, subject: string): void {
   if (event.type === 'context-policy/bound') {
     const data = event.data;
-    const pin = (value: unknown) => isRecord(value) && Object.keys(value).length === 2 &&
-      ['id', 'version'].every((key) => typeof value[key] === 'string' && (value[key] as string).trim().length > 0 && (value[key] as string).length <= 256);
-    if (!isRecord(data) || Object.keys(data).length !== 2 || !pin(data['selection']) || !pin(data['reduction']))
+    const pin = (value: unknown) =>
+      isRecord(value) &&
+      Object.keys(value).length === 2 &&
+      ['id', 'version'].every(
+        (key) =>
+          typeof value[key] === 'string' &&
+          (value[key] as string).trim().length > 0 &&
+          (value[key] as string).length <= 256
+      );
+    if (
+      !isRecord(data) ||
+      Object.keys(data).length !== 2 ||
+      !pin(data['selection']) ||
+      !pin(data['reduction'])
+    )
       throw new Error(`${subject}: invalid context policy binding`);
   }
   const data = event.data;
@@ -1189,6 +1206,7 @@ function assertSystemHeadRewrite(
 
 /** One validated surface transition, prepared before any state mutates. */
 type SurfacePlan =
+  | { kind: 'move'; nodes: SessionSeq[] }
   | {
       kind: 'project';
       projection: SessionMessageProjection;
@@ -1232,6 +1250,17 @@ function planSurfaceEvent(
     );
   const surfaceOp = validateSurfaceMetadata(event);
   assertDeveloperHeader(event, events, baseSeq);
+  if (event.type === 'surface/claimed' || event.type === 'surface/discarded') {
+    if (!Array.isArray(event.data.messageIds) || event.data.messageIds.some((id) => typeof id !== 'string'))
+      throw new Error('surface_claim_invalid');
+    const ids = new Set(event.data.messageIds);
+    const moved = state.nodes.filter((seq) => {
+      const source = events[seq - baseSeq];
+      return source?.type === 'user/message' && ids.has(source.data.id);
+    });
+    const selected = new Set(moved);
+    return { kind: 'move', nodes: [...state.nodes.filter((seq) => !selected.has(seq)), ...(event.type === 'surface/claimed' ? moved : [])] };
+  }
   const projection = projections.find((item) => item.type === event.type);
   if (projection !== undefined)
     return {
@@ -1288,6 +1317,10 @@ function applySurfacePlan(
   plan: SurfacePlan | undefined
 ): SurfaceFoldReplacement | undefined {
   if (plan?.kind === 'append') state.nodes.push(plan.seq);
+  else if (plan?.kind === 'move') {
+    state.nodes = plan.nodes;
+    state.contentGeneration += 1;
+  }
   else if (plan?.kind === 'replace') {
     state.nodes.splice(plan.startIdx, plan.endIdx - plan.startIdx + 1, plan.seq);
     state.replaceGeneration += 1;
@@ -1416,16 +1449,21 @@ export class SurfaceManager implements SessionSurface {
 
   checkpointState() {
     this.processDelta();
-    if (this._state.projections.size)
-      throw new Error('checkpoint_message_projection_requires_replay');
     return {
       ...this._state,
       projections: new Set<SessionMessageProjection>(),
+      projectionTypes: [...this._state.projections].map((projection) => projection.type),
       lastProcessedSeq: this._lastProcessedSeq
     };
   }
   restoreState(state: ReturnType<SurfaceManager['checkpointState']>): void {
-    this._state = state;
+    const required = state.projectionTypes ?? [];
+    const restored = required.map((type) => {
+      const projection = this.projections.find((candidate) => candidate.type === type);
+      if (!projection) throw new Error(`session_checkpoint_projection_missing:${type}`);
+      return projection;
+    });
+    this._state = { ...state, projections: new Set(restored) };
     this._lastProcessedSeq = state.lastProcessedSeq;
     this._pendingPlan = undefined;
   }
@@ -2605,6 +2643,17 @@ interface FullSessionCheckpoint {
 }
 
 export class Session {
+  private writeFailure: Error | undefined;
+
+  /** Quarantine this live log after an external commit cannot be confirmed.
+   * A fresh owner must reload durable truth; this instance cannot be unblocked. */
+  blockWrites(cause: Error): void {
+    this.writeFailure ??= cause;
+  }
+
+  get writesBlocked(): boolean {
+    return this.writeFailure !== undefined;
+  }
   private eventBytes = 0;
   private countEvent(event: SessionEvent): void {
     const next = this.eventBytes + utf8ByteLength(JSON.stringify(event));
@@ -2729,10 +2778,7 @@ export class Session {
     const state: FullSessionCheckpoint = {
       version: 'keeco-session-state-v2',
       eventCount: this.seq,
-      eventBytes: events.reduce(
-        (total, event) => total + utf8ByteLength(JSON.stringify(event)),
-        0
-      ),
+      eventBytes: events.reduce((total, event) => total + utf8ByteLength(JSON.stringify(event)), 0),
       header: this.header,
       inherited: this.inheritedEventCount,
       events,
@@ -2756,7 +2802,8 @@ export class Session {
     header: SessionHeader,
     inherited: SessionLogOffset,
     registry?: SessionProjectionRegistry,
-    suffix: readonly SessionEvent[] = []
+    suffix: readonly SessionEvent[] = [],
+    messageProjections: readonly SessionMessageProjection[] = []
   ): Session {
     if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('session_checkpoint_budget_exceeded');
     const state = runtimePlatform().checkpoint.deserialize(bytes) as FullSessionCheckpoint;
@@ -2786,7 +2833,7 @@ export class Session {
       state.surface.nodes.some((seq) => !state.events.some((event) => event.seq === seq))
     )
       throw new Error('session_checkpoint_invalid');
-    const session = new Session(id, state.events, header, 'detached', inherited, [], state, suffix);
+    const session = new Session(id, state.events, header, 'detached', inherited, messageProjections, state, suffix);
     if (registry) {
       const floor = registry.restoreFloor(state.projections);
       if (floor !== undefined)
@@ -2830,7 +2877,14 @@ export class Session {
     let bytes = 0;
     while (from + events.length < to) {
       const offset = from + events.length;
-      const page = await this.archiveReader(offset, Math.min(256, to - offset));
+      // The archive may lag behind the live tail. Read resident events when
+      // available and bound archive pages at the next resident sequence.
+      const resident = this.log.resident().filter((event) => event.seq >= offset && event.seq < to);
+      // Checkpoints retain sparse anchors as well as a contiguous live tail.
+      const gap = resident.findIndex((event, index) => event.seq !== offset + index);
+      const page = resident[0]?.seq === offset
+        ? resident.slice(0, Math.min(256, gap < 0 ? resident.length : gap))
+        : await this.archiveReader(offset, Math.min(256, (resident[0]?.seq ?? to) - offset));
       if (!page.length) throw new Error('session_history_missing');
       for (const event of page) {
         if (event.seq !== from + events.length || event.seq >= to)
@@ -3112,6 +3166,7 @@ export class Session {
     data: SessionEventMap[T],
     ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
   ): SessionEvent<T> {
+    if (this.writeFailure) throw this.writeFailure;
     const surfaceOpts = opts[0] as
       { surfaceOp?: SurfaceOp; sourceEventSeqs?: SessionSeq[] } | undefined;
     const surfaceMetadata = {
@@ -3213,6 +3268,7 @@ export class Session {
    *   surface or trace invariants, or its `seq` is not this log's next seq.
    */
   adoptPersistedEvent(event: SessionEvent): SessionEvent {
+    if (this.writeFailure) throw this.writeFailure;
     const snapshot = snapshotJsonValue(event);
     if (snapshot === undefined)
       throw new Error('adopted session event is not losslessly JSON-serializable');

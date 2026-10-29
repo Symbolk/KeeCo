@@ -810,10 +810,10 @@ suite('unified capability authorization, isolated database', () => {
         revision: setting.settingsRevision,
         definitionDigest: permissionDigest(permissions.definition(resetCapability))
       };
-      const reset = await permissions.setMode(auth, resetItem, 'ask');
+      const reset = await permissions.setMode(auth, resetItem, 'unset');
       expect(reset.changes[0]).toMatchObject({
         enabled: false,
-        mode: 'ask',
+        mode: 'unset',
         revision: resetItem.revision + 1
       });
       const offerAfterReset = await permissions.offer(run, resetCapability, {});
@@ -829,7 +829,7 @@ suite('unified capability authorization, isolated database', () => {
             [owner.account_id, resetCapability]
           )
         ).rows[0]
-      ).toMatchObject({ mode: 'ask', revision: resetItem.revision + 1, authorization_scope: null });
+      ).toMatchObject({ mode: 'unset', revision: resetItem.revision + 1, authorization_scope: null });
     } finally {
       await api?.app.close();
       await dropTestSchema(pool, schema);

@@ -72,7 +72,8 @@ function EnterpriseCatalog({
     search: '',
     source: 'all',
     sort: 'default',
-    layout: 'list'
+    layout: 'list',
+    view: mode === 'browse' ? 'installed' : 'catalog'
   });
   const activeBrowse = browse ?? localBrowse;
   const {
@@ -114,7 +115,7 @@ function EnterpriseCatalog({
   const offersQuery = useQuery({
     queryKey: queryKeys.pluginMarket.offers(tenantId, { pageSize: 200 }, ''),
     queryFn: ({ signal }) => pluginMarketApi.listOffers({ pageSize: 200 }, signal),
-    enabled: showCatalog && Boolean(tenantId) && catalogQuery.isError
+    enabled: showGovernance && showCatalog && Boolean(tenantId) && catalogQuery.isError
   });
   const communitySearch = useInfiniteQuery({
     queryKey: [...queryKeys.pluginMarket.community(tenantId, communityQuery), 'pages', sourceId],
@@ -243,9 +244,41 @@ function EnterpriseCatalog({
     localEntry.product.packageKey === selected.product.packageKey &&
     localEntry.release?.releaseDigest === selected.release.releaseDigest
   );
-  const loading = catalogQuery.isLoading || (catalogQuery.isError && offersQuery.isLoading);
+  const scanCatalog =
+    mode === 'browse' &&
+    (activeBrowse.view === 'installed' ||
+      Boolean(catalogSearch.trim()) ||
+      catalogSource !== 'all' ||
+      catalogSort !== 'default');
+  useEffect(() => {
+    if (
+      scanCatalog &&
+      catalogQuery.hasNextPage &&
+      !catalogQuery.isFetching &&
+      !catalogQuery.isError
+    ) {
+      void catalogQuery.fetchNextPage();
+    }
+  }, [
+    scanCatalog,
+    catalogQuery.hasNextPage,
+    catalogQuery.isFetching,
+    catalogQuery.isError,
+    catalogQuery.fetchNextPage
+  ]);
+  const loading =
+    catalogQuery.isLoading ||
+    (showGovernance && catalogQuery.isError && offersQuery.isLoading) ||
+    (scanCatalog &&
+      visibleDocuments.length === 0 &&
+      Boolean(catalogQuery.hasNextPage) &&
+      !catalogQuery.isFetchNextPageError);
   const error =
-    catalogQuery.isError && offersQuery.isError ? interfaceCopy('企业目录暂时不可用') : null;
+    catalogQuery.isError &&
+    !catalogQuery.isFetchNextPageError &&
+    (!showGovernance || offersQuery.isError)
+      ? interfaceCopy(mode === 'browse' ? '插件目录暂时不可用' : '企业目录暂时不可用')
+      : null;
 
   async function resolveHandoff() {
     if (importRelease.isPending) return;
@@ -287,8 +320,8 @@ function EnterpriseCatalog({
                 updateBrowse({ view: view === 'installed' ? 'installed' : 'catalog' })
               }
               items={[
-                { key: 'catalog', label: interfaceCopy('浏览插件') },
-                { key: 'installed', label: interfaceCopy('已安装') }
+                { key: 'installed', label: interfaceCopy('已安装') },
+                { key: 'catalog', label: interfaceCopy('浏览') }
               ]}
             />
           )}
@@ -325,41 +358,55 @@ function EnterpriseCatalog({
               />
             }
           />
-          <CommunityProductList
-            groupByCapability={
-              mode === 'browse' &&
-              catalogSort === 'default' &&
-              catalogSource === 'all' &&
-              !catalogSearch.trim() &&
-              activeBrowse.view !== 'installed'
-            }
-            documents={visibleDocuments}
-            loading={loading}
-            error={error}
-            emptyTitle={
-              activeBrowse.view === 'installed'
-                ? interfaceCopy('暂无匹配的已安装插件')
-                : interfaceCopy('暂无匹配的插件')
-            }
-            emptyDetail={
-              catalogSearch || catalogSource !== 'all'
-                ? interfaceCopy('试试调整搜索或来源。')
-                : undefined
-            }
-            layout={catalogLayout}
-            onRetry={() => {
-              void catalogQuery.refetch();
-              void offersQuery.refetch();
-            }}
-            onOpen={
-              onOpen ??
-              ((document) => {
-                setSelectedFromCatalog(true);
-                setSelected(document);
-              })
-            }
-          />
-          {catalogQuery.hasNextPage && (
+          {!(catalogQuery.isFetchNextPageError && visibleDocuments.length === 0) && (
+            <CommunityProductList
+              groupByCapability={
+                mode === 'browse' &&
+                catalogSort === 'default' &&
+                catalogSource === 'all' &&
+                !catalogSearch.trim() &&
+                activeBrowse.view !== 'installed'
+              }
+              documents={visibleDocuments}
+              loading={loading}
+              error={error}
+              emptyTitle={
+                activeBrowse.view === 'installed'
+                  ? interfaceCopy('暂无匹配的已安装插件')
+                  : interfaceCopy('暂无匹配的插件')
+              }
+              emptyDetail={
+                catalogSearch || catalogSource !== 'all'
+                  ? interfaceCopy('试试调整搜索或来源。')
+                  : ''
+              }
+              layout={catalogLayout}
+              onRetry={() => {
+                void catalogQuery.refetch();
+                if (showGovernance) void offersQuery.refetch();
+              }}
+              onOpen={
+                onOpen ??
+                ((document) => {
+                  setSelectedFromCatalog(true);
+                  setSelected(document);
+                })
+              }
+            />
+          )}
+          {catalogQuery.isFetchNextPageError && (
+            <div role="alert" className="lk-status">
+              <p>{interfaceCopy('部分插件尚未读取')}</p>
+              <ControlButton
+                htmlType="button"
+                disabled={catalogQuery.isFetchingNextPage}
+                onClick={() => void catalogQuery.fetchNextPage()}
+              >
+                {interfaceCopy('重试')}
+              </ControlButton>
+            </div>
+          )}
+          {catalogQuery.hasNextPage && !catalogQuery.isFetchNextPageError && (
             <ControlButton
               htmlType="button"
               disabled={catalogQuery.isFetchingNextPage}

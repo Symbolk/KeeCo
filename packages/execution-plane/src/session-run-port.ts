@@ -213,6 +213,7 @@ export function createAgentRunSessionExecutionPort(options: {
       tenantId?: string;
       accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
       onBehalfOf?: LaneOnBehalfOf;
+      peerAccess?: ExecutionPrincipal['peerAccess'];
     };
     if (actor.type === 'agent') {
       // A delegation child: the delegating principal acting through the
@@ -258,7 +259,8 @@ export function createAgentRunSessionExecutionPort(options: {
       tenantId: ceiling.tenantId ?? '',
       workspaceId,
       subject: { kind: 'user', id: actor.id },
-      source: ceiling.accountAuthentication?.kind === 'device-resource' ? 'http-device' : 'http-session',
+      source: ceiling.peerAccess ? 'peer-device' : ceiling.accountAuthentication?.kind === 'device-resource' ? 'http-device' : 'http-session',
+      ...(ceiling.peerAccess ? { peerAccess: ceiling.peerAccess } : {}),
       ...(ceiling.accountAuthentication
         ? { accountAuthentication: ceiling.accountAuthentication }
         : {}),

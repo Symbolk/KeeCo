@@ -23,6 +23,7 @@ import { buildPackageManifest } from './manifest.mjs';
 import { buildSystemCalendar } from './build-system-calendar.mjs';
 import { stageRelease } from './stage.mjs';
 import { assertMacSigning } from './mac-signing.mjs';
+import { configureMacStore, requireMacStoreSigning } from './mac-store.mjs';
 import { isDesktopVersion } from '../../apps/desktop/src/version.ts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -254,12 +255,26 @@ async function main() {
     throw new Error(
       'Expected darwin/win32, arm64/x64 and canonical SemVer (major/minor/patch each 0–999), e.g. 0.0.8-beta'
     );
-  const signed = args.includes('--signed');
+  const distribution = value('distribution', 'direct');
+  if (!['direct', 'mas', 'mas-dev'].includes(distribution))
+    throw new Error('Expected --distribution direct, mas or mas-dev.');
+  const store = distribution !== 'direct';
+  const buildNumber = value('build-number', null);
+  if (store && (platform !== 'darwin' || !/^\d+\.\d+\.\d+$/.test(version) || !/^[1-9]\d{0,8}$/.test(buildNumber ?? '')))
+    throw new Error('Mac store builds require darwin, a numeric version and --build-number.');
+  const signed = store || args.includes('--signed');
   const updateConfigPath = value('update-config', null);
+  if (store && updateConfigPath) throw new Error('Mac store apps update through Apple, not a DMG update feed.');
   if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
-  if (signed && platform === 'darwin') assertMacSigning();
+  const desktopConfig = yaml.load(await readFile(join(repo, 'apps/desktop/electron-builder.yml'), 'utf8'));
+  const storeSigning = store ? await requireMacStoreSigning({
+    appId: desktopConfig.appId,
+    profilePath: value('provisioning-profile', null),
+    development: distribution === 'mas-dev'
+  }) : null;
+  if (signed && platform === 'darwin' && !store) assertMacSigning();
   const target = `${platform}-${arch}`;
-  const work = resolve(value('work', join(repo, '.local/desktop-release', version, target)));
+  const work = resolve(value('work', join(repo, '.local/desktop-release', version, store ? `${target}-${distribution}-${buildNumber}` : target)));
   if (existsSync(work))
     throw new Error(`Build directory already exists; choose a new --work: ${work}`);
   await mkdir(work, { recursive: true });
@@ -292,7 +307,7 @@ async function main() {
   await json(join(work, 'stage-plan.json'), plan);
   const staging = join(work, 'staging');
   await stageRelease({ plan, output: staging });
-  const config = yaml.load(await readFile(join(repo, 'apps/desktop/electron-builder.yml'), 'utf8'));
+  const config = desktopConfig;
   config.extraResources = config.extraResources.map((entry) => ({
     ...entry,
     from: entry.from.startsWith('staging/')
@@ -318,8 +333,10 @@ async function main() {
   if (signed) {
     config.forceCodeSigning = true;
     config.mac.notarize = true;
-    if (platform === 'darwin')
+    if (platform === 'darwin') {
+      config.mac.sign = join(repo, 'scripts/release/mac-code-sign.cjs');
       config.afterSign = join(repo, 'scripts/release/desktop-after-sign.cjs');
+    }
   } else {
     config.mac.identity = '-'; // ad-hoc integrity only; NOT Developer ID or notarization
     config.win.signExecutable = false;
@@ -331,6 +348,7 @@ async function main() {
     ...(updateConfigPath ? [{ target: 'zip', arch: [arch] }] : [])
   ];
   config.win.target = [{ target: 'nsis', arch: [arch] }];
+  if (storeSigning) configureMacStore(config, { channel: distribution, buildNumber, signing: storeSigning, repo });
   let updateChannel = null;
   if (updateConfigPath) {
     const { parseUpdateConfig } = await import('../../apps/desktop/dist/update-feed.js');
@@ -372,6 +390,8 @@ async function main() {
     version,
     platform,
     arch,
+    distribution,
+    buildNumber,
     runtime,
     lockSha256: hash(await readFile(join(repo, 'package-lock.json'))),
     sourceCommit: spawnSync('git', ['rev-parse', 'HEAD'], {
@@ -396,7 +416,9 @@ async function main() {
         { cwd: repo, maxBuffer: 32 * 1024 * 1024 }
       ).stdout
     ),
-    signing: signed
+    signing: store
+      ? 'Mac store signing required; full desktop parity and TestFlight installation remain separate acceptance gates'
+      : signed
       ? 'publisher signing required; validate installation separately'
       : 'test-only; macOS ad-hoc, Windows unsigned; no notarization',
     updateChannel

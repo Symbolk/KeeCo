@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, open, rm, statfs } from 'node:fs/promises';
 import {
@@ -64,6 +65,14 @@ export interface SqliteBackupManifest {
 /** Desktop-lite authority: one OS-locked owner, bounded IPC, real transactions.
  * Mobile implementations implement domain ports, not this Node transport. */
 export class SqliteDatabase {
+  private readonly commitGuards = new AsyncLocalStorage<readonly { active: boolean; guards: readonly SqliteStatement[] }[]>();
+
+  /** Trusted owner predicates run inside the same worker transaction as writes. */
+  async withCommitGuard<T>(guards: readonly SqliteStatement[], task: () => Promise<T>): Promise<T> {
+    const scope = { active: true, guards };
+    try { return await this.commitGuards.run([...(this.commitGuards.getStore() ?? []), scope], task); }
+    finally { scope.active = false; }
+  }
   private sequence = 0;
   // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
   private readonly observationEpoch = randomBytes(16).toString('hex');
@@ -176,6 +185,11 @@ export class SqliteDatabase {
     backupPath?: string,
     hostFacts?: SqliteBackupHostFacts
   ): Promise<{ results: SqliteResult[]; manifest?: SqliteBackupManifest }> {
+    const guards = !close && !backupPath ? (this.commitGuards.getStore() ?? []).filter((scope) => scope.active).flatMap((scope) => scope.guards) : [];
+    if (guards.length) {
+      statements = [...guards, ...statements];
+      transaction = true;
+    }
     if (this.closed || (this.closing && !close))
       return Promise.reject(new SqliteOwnerError('sqlite_owner_closed'));
     if (this.pending.size >= 128) return Promise.reject(new SqliteOwnerError('sqlite_queue_full'));
@@ -193,7 +207,7 @@ export class SqliteDatabase {
         this.fail(new SqliteOwnerError('sqlite_request_deadline'));
         void this.worker.terminate();
       }, 15_000);
-      this.pending.set(id, { resolve: resolveRequest, reject, timer });
+      this.pending.set(id, { resolve: (answer) => resolveRequest(guards.length ? { ...answer, results: answer.results.slice(guards.length) } : answer), reject, timer });
       this.worker.postMessage({ id, statements, transaction, close, backupPath, hostFacts });
     });
   }

@@ -309,6 +309,7 @@ export interface TrustedSecretsFacility {
 }
 
 export interface TrustedFacilities {
+  device?: import('./trusted-device.js').TrustedDeviceFacility;
   peer?: import('./trusted-peer.js').TrustedPeerFacility;
   socket?: import('./trusted-socket.js').TrustedSocketFacility;
   files?: import('./trusted-files.js').TrustedFileFacility;

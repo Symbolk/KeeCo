@@ -60,6 +60,7 @@ export const GRAPH_BINDING_SCHEMA_VERSION = 'execution-binding/v2';
 export const GRAPH_BINDING_COMPILER_VERSION = 'execution-binding-compiler/v2';
 
 export const PRINCIPAL_SOURCES: readonly PrincipalSource[] = [
+  'peer-device',
   'http-device',
   'http-session',
   'ws-session',
@@ -557,6 +558,13 @@ export function buildExecutionBinding(
     throw new Error(
       `execution binding: principal.source ${String(principal.source)} is not in the frozen provenance vocabulary`
     );
+  if (principal.source === 'peer-device') {
+    const peer = principal.peerAccess;
+    if (principal.subject.kind !== 'user' || principal.machine || !peer ||
+        ![peer.pairingId, peer.grantId, peer.deviceId, peer.sessionId].every(isEntityId) ||
+        !Number.isSafeInteger(peer.revision) || peer.revision < 1)
+      throw new Error('execution binding: peer device authorization evidence required');
+  }
   if (principal.delegatedBy !== null) {
     if (!PRINCIPAL_SOURCES.includes(principal.delegatedBy.source))
       throw new Error(
@@ -576,8 +584,8 @@ export function buildExecutionBinding(
       principal.machine ||
       principal.delegatedBy ||
       (proof.kind === 'account-session'
-        ? !['http-session', 'ws-session', 'automation'].includes(principal.source)
-        : proof.kind !== 'device-resource' || principal.source !== 'http-device')
+        ? !['http-session', 'ws-session', 'automation', 'peer-device'].includes(principal.source)
+        : proof.kind !== 'device-resource' || !['http-device', 'peer-device'].includes(principal.source))
     )
       throw new Error('execution binding: invalid account authentication provenance');
     assertOpaqueString(proof.accountId, 'account.accountId', 1, 200);

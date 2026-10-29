@@ -10,6 +10,9 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('./personalCompanionApi', () => ({ personalCompanionApi: api }));
 vi.mock('./sessionApi', () => ({ createSessionDraft: api.draft }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { accountId: 'account', tenantId: 'tenant', id: 'member' } })
+}));
 const companion = {
   sessionId: 'source'
 };
@@ -36,7 +39,7 @@ it('automatically starts the agent without a greeting card or configuration', as
   expect(api.visit).toHaveBeenCalledWith(expect.any(String), false);
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByText('自动更新个人记忆')).toBeNull();
-  expect(screen.getByRole('link', { name: '分身设置' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: '考拉设置' }).getAttribute('href')).toBe(
     '/settings/companion'
   );
   expect(screen.queryByRole('button')).toBeNull();

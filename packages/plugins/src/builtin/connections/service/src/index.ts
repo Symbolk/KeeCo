@@ -49,3 +49,5 @@ export * from './peer-sessions.js';
 export * from './connected-peer-sessions.js';
 
 export { selectPeerNetwork } from './peer-network-selection.js';
+
+export * from './peer-ice-policy.js';

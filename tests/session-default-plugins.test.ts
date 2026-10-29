@@ -23,7 +23,8 @@ function harness(h2h = false) {
   });
   const prepare = vi.spyOn(runs, 'prepareSessionExecution').mockResolvedValue({
     outcome: 'refused',
-    reason: 'test_observed_submission'
+    reason: 'test_observed_submission',
+    message: 'Submission observed before execution'
   });
   const defaults = vi.fn(async () => [core]);
   const port = createAgentRunSessionExecutionPort({

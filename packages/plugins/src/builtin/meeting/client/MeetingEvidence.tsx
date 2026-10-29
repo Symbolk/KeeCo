@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import type { MeetingPoint, MeetingSource, SessionMeeting } from '@keeco/contracts';
 import { AudioLines, Play } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
@@ -21,11 +22,11 @@ export function MeetingEvidence({
     .filter((source): source is MeetingSource => !!source);
   if (!sources.length) return <small>原文引用不可用</small>;
   return (
-    <details className="sess-meeting-evidence">
-      <summary>
+    <Disclosure className="sess-meeting-evidence" data-meeting-point={JSON.stringify(point)}>
+      <Disclosure.Summary>
         <AudioLines size={14} aria-hidden />
         原文与录音
-      </summary>
+      </Disclosure.Summary>
       <div className="sess-meeting-evidence-list">
         {sources.map((source) => (
           <div className="sess-meeting-evidence-source" key={source.position}>
@@ -56,6 +57,6 @@ export function MeetingEvidence({
           </div>
         ))}
       </div>
-    </details>
+    </Disclosure>
   );
 }

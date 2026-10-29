@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { BellOff, CalendarClock, ListTodo } from 'lucide-react';
+import { BellOff, ListTodo } from 'lucide-react';
 import { useAuth } from '@keeco/shared/auth';
 import { useCompanionWindow } from './useCompanionWindow';
 import { useCompanionSignals } from './useCompanionSignals';
+import { useCompanionMeetings, companionMeetingLabel } from './meetingActivity';
 import { CompanionAvatar } from './CompanionAvatar';
 import { useCompanionDrag } from './useCompanionDrag';
 import { personalCompanionApi } from '../session/personalCompanionApi';
@@ -24,18 +25,26 @@ export default function CompanionWidget() {
     actor,
     host.available && !!host.state?.enabled && status === 'authenticated' && !!user?.accountId
   );
+  const meetings = useCompanionMeetings(actor, signals.visible).filter((meeting) =>
+    signals.sessionIds?.includes(meeting.sessionId)
+  );
+  const meeting =
+    meetings.find((value) => value.stale || ['pending', 'interrupted'].includes(value.state)) ??
+    meetings[0];
   const runningIds = signals.runningIds;
-  const working = runningIds.length > 0;
+  const working =
+    runningIds.length > 0 ||
+    meetings.some(
+      (value) => !value.stale && ['recording', 'reconnecting', 'saving'].includes(value.state)
+    );
   const characterActivity =
-    !user || !signals.runningReady
+    !user || (!signals.runningReady && !meetings.length)
       ? 'offline'
       : working
         ? 'working'
         : signals.newTodo
           ? 'new-todo'
-          : signals.next
-            ? 'agenda'
-            : 'idle';
+          : 'idle';
   const open = (route: string) => void host.command({ action: 'open', route });
   const openConversation = async () => {
     if (opening.current) return;
@@ -63,8 +72,6 @@ export default function CompanionWidget() {
     setHovered(false);
     setKeyboardFocus(false);
     if (action === 'open') void openConversation();
-    else if (action === 'quiet-on' || action === 'quiet-off')
-      void host.command({ action: 'quiet', value: action === 'quiet-on' });
     else if (action === 'settings') open('/settings/companion');
     else if (action === 'hide') void host.command({ action: 'hide' });
   };
@@ -105,7 +112,9 @@ export default function CompanionWidget() {
           {...dragHandlers}
           data-activity={characterActivity}
           data-working={working}
-          data-agenda={!!signals.next}
+          data-meeting-attention={
+            !!meeting && (meeting.stale || ['pending', 'interrupted'].includes(meeting.state))
+          }
           data-new-todo={signals.todoPulse}
           aria-label="打开考拉会话"
           title="打开考拉会话"
@@ -159,43 +168,36 @@ export default function CompanionWidget() {
           <button
             className="companion-signal companion-signal-running"
             data-active={working}
-            aria-label={runningIds.length ? `${runningIds.length} 个会话正在执行` : undefined}
-            onClick={() => open(runningIds.length === 1 ? `/session/${runningIds[0]}` : '/')}
+            aria-label={
+              meeting
+                ? companionMeetingLabel(meeting)
+                : runningIds.length
+                  ? `${runningIds.length} 个会话正在执行`
+                  : undefined
+            }
+            onClick={() =>
+              open(
+                meeting
+                  ? `/session/${encodeURIComponent(meeting.sessionId)}?meeting=1`
+                  : runningIds.length === 1
+                    ? `/session/${runningIds[0]}`
+                    : '/'
+              )
+            }
           >
             <span className="companion-status-light" aria-hidden />
             <span>
-              {runningIds.length
-                ? `${runningIds.length} 个会话执行中`
-                : !user?.accountId
-                  ? '账号未连接'
-                  : signals.runningReady
-                    ? '暂无执行会话'
-                    : signals.loading
-                      ? '读取执行状态…'
-                      : '执行状态读取失败'}
-            </span>
-          </button>
-          <button
-            className="companion-signal companion-signal-agenda"
-            data-active={!!signals.next}
-            aria-label={signals.next ? '查看邻近日程' : undefined}
-            title={signals.next?.title}
-            onClick={() =>
-              open(signals.next ? `/session/agenda?event=${signals.next.id}` : '/session/agenda')
-            }
-          >
-            <CalendarClock size={15} aria-hidden />
-            <span className="companion-signal-copy">
-              <span>
-                {signals.next
-                  ? `${signals.minutesUntil || '不到 1'} 分钟后`
-                  : signals.agendaReady
-                    ? '暂无邻近日程'
-                    : signals.loading
-                      ? '读取日程…'
-                      : '日程未连接'}
-              </span>
-              {signals.next && <strong>{signals.next.title}</strong>}
+              {meeting
+                ? companionMeetingLabel(meeting)
+                : runningIds.length
+                  ? `${runningIds.length} 个会话执行中`
+                  : !user?.accountId
+                    ? '账号未连接'
+                    : signals.runningReady
+                      ? '暂无执行会话'
+                      : signals.loading
+                        ? '读取执行状态…'
+                        : '执行状态读取失败'}
             </span>
           </button>
           <button
@@ -203,7 +205,7 @@ export default function CompanionWidget() {
             data-active={signals.todoCount > 0}
             data-new={signals.newTodo}
             data-pulse={signals.todoPulse}
-            aria-label={`查看待办，已读取 ${signals.todoCount} 项${signals.partialTodos ? '，还有未读取事项' : ''}`}
+            aria-label={`查看待办，已读取 ${signals.todoCount} 项${signals.partialTodos ? '，部分读取失败' : ''}`}
             onClick={async () => {
               const result = await host.command({ action: 'open', route: '/?homeTab=todos' });
               if (result) signals.acknowledgeTodos();
@@ -212,11 +214,11 @@ export default function CompanionWidget() {
             <ListTodo size={15} aria-hidden />
             <span>
               {signals.newTodo
-                ? `新增 ${signals.newTodoCount} 项 · 待办 ${signals.todoCount}${signals.partialTodos ? '+' : ''}`
+                ? `新增 ${signals.newTodoCount} 项 · 待办 ${signals.todoCount}`
                 : signals.todoCount
-                  ? `${signals.todoCount}${signals.partialTodos ? '+' : ''} 项待办`
+                  ? `${signals.todoCount} 项待办`
                   : signals.partialTodos
-                    ? '待办未读取完整'
+                    ? '部分待办读取失败'
                     : signals.todosReady
                       ? '暂无待办'
                       : signals.loading
@@ -224,7 +226,7 @@ export default function CompanionWidget() {
                         : '待办未连接'}
             </span>
           </button>
-          {host.state?.quiet && <span className="companion-quiet-label">免打扰</span>}
+          {host.state?.quiet && <span className="companion-quiet-label">提醒已暂停</span>}
           {signals.unavailable && (
             <button className="companion-signal-retry" onClick={() => void signals.retry()}>
               状态读取失败 · 重试

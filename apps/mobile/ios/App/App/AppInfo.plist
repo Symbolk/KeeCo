@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>KeeCo</string>
+	<string>$(KEECO_APP_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -22,6 +22,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCalendarsUsageDescription</key>
+	<string>在你查询或新建日程时访问手机日历。</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>在你确认查询时读取指定时段的日程。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>在你确认保存时，将图片添加到手机相册。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>扫描 KeeCo 企业和设备连接二维码。</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -51,8 +57,6 @@
 	</dict>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
-	<key>UIRequiresFullScreen</key>
-	<true/>
 	<key>UIStatusBarStyle</key>
 	<string></string>
 	<key>UISupportedInterfaceOrientations</key>

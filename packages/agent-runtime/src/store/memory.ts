@@ -54,6 +54,7 @@ import {
   decideCallApproval,
   checkApprovalModeChange,
   reconcileCallApproval,
+  reconcilePendingCallApproval,
   type ApprovalModeChange,
   type ApprovalModeChangeResult,
   type ApprovalDecisionInput,
@@ -672,12 +673,13 @@ export class InMemoryRunStore implements RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
+    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
     } | null;
   }): Promise<DispatchClaim | null> {
-    return this.transaction(() => {
+    return this.transaction(async () => {
       // Voided entries (rewound/canceled branch) are consumed and skipped so
       // they never strand later dispatchable work behind them.
       const skipped = new Set<number>();
@@ -707,6 +709,10 @@ export class InMemoryRunStore implements RunStore {
           call.generation !== run.leaseGeneration
         )
           continue;
+        if (call.approval?.status === 'pending' && input.recheckApproval &&
+          reconcilePendingCallApproval(run,call,await input.recheckApproval(run,call),input.now)) {
+          this.emit(run.id,'call.approval_decided',{callId: call.id,...call.approval},input.now);
+        }
         if (
           call.approval?.status === 'pending' ||
           (call.approval && runDeadlineExceeded(run, input.now))
@@ -1137,6 +1143,7 @@ export class InMemoryRunStore implements RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
+    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     const actions: RecoveryAction[] = [];
     const expired = [...this.attempts.values()]

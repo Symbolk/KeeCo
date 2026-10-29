@@ -1,6 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { RepositoryComparisonReference } from '@keeco/contracts';
 import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
+import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewFile } from '../../shared/agent/OfficePreview';
@@ -17,6 +18,7 @@ export interface PersonalFilesView {
 }
 export type SessionTab =
   | WorkspaceResourceTab
+  | PluginWorkspaceTab
   | {
       key: string;
       kind: 'repository-comparison';
@@ -25,7 +27,7 @@ export type SessionTab =
     }
   | { key: string; kind: 'repository-review'; title: string; reference: RepositoryReviewReference }
   | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
-  | { key: string; kind: SessionTool | 'start' | 'meeting'; title: string }
+  | { key: string; kind: SessionTool | 'start'; title: string }
   | {
       key: string;
       kind: 'interaction-resource';

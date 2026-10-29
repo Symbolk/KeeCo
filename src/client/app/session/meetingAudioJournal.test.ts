@@ -137,3 +137,17 @@ it('recovers queued audio in numeric segment order without loading the next payl
   ]);
   expect(list).not.toHaveBeenCalled();
 });
+
+it('quarantines a permanent binding refusal and continues with the next audio segment', async () => {
+  const { owner, ports } = setup();
+  await owner.checkpoint('backend-capture', 0, checkpoint(true));
+  await owner.checkpoint('backend-capture', 1000, checkpoint(true, 1));
+  ports.bind.mockRejectedValueOnce(Object.assign(new Error('closed capture'), { status: 409 }));
+  await owner.drain();
+  expect(ports.bind).toHaveBeenCalledTimes(2);
+  const pending = await owner.pending();
+  expect(pending).toHaveLength(1);
+  expect(pending[0]?.blockedReason).toBeTruthy();
+  await owner.drain();
+  expect(ports.bind).toHaveBeenCalledTimes(2);
+});

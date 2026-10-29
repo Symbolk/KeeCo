@@ -353,6 +353,180 @@ describe.skipIf(!existsSync(configPath))(
     );
 
     it.each([
+      'input-recorded',
+      'input-accepted',
+      'input-processed',
+      'settled',
+      'input-unconfirmed',
+      'model-unconfirmed',
+      'tool-unconfirmed',
+      'model-prepared-unconfirmed',
+      'model-entered-unconfirmed',
+      'tool-intent-unconfirmed'
+    ] as const)(
+      'recovers a committed write with no acknowledgement after SIGKILL and lease takeover at %s',
+      async (boundary) => {
+        const service = new AgentRunService({
+          store,
+          targets: [
+            new LocalTrustedTarget(
+              new ScriptedModelAdapter([{ content: 'unused', toolCalls: [] }]),
+              builtinTestCapabilities()
+            )
+          ],
+          authority: 'native-process-test',
+          scope: { tenantId: 'native-process-tenant', workspaceId: 'native-process-workspace' },
+          workerId: 'parent-test',
+          leaseTtlMs: 60000,
+          defaultExecutionKind: () => 'harness'
+        });
+        const submitted = await service.submit({
+          prompt: 'Original goal',
+          idempotencyKey: `commit-ack-${boundary}`,
+          budget: { maxCalls: 8, maxAttemptsPerCall: 4, runDeadlineMs: 120000 }
+        });
+        if (submitted.outcome !== 'created') throw Error('Submission failed');
+        const runId = submitted.run.id;
+        const base = { runId, hasTool: true, references: false };
+        const first = launch({ ...base, resume: false, boundary });
+        expect(await first.next()).toMatchObject({ kind: 'paused', boundary });
+        const before = await ledger.loadCorrelations(runId);
+        const old = (await ledger.resolveRunForSession(`session:${runId}`))!;
+        expect(await ledger.loadRunInputs(runId)).toHaveLength(1);
+        await killAndExpire(first, runId);
+        const resumed = launch({ ...base, resume: true, boundary: 'none' });
+        const result = await resumed.next();
+        expect(await resumed.exit).toEqual({ code: 0, signal: null });
+        if (boundary === 'model-entered-unconfirmed' || boundary === 'tool-intent-unconfirmed') {
+          expect(result.kind).toBe('refused');
+          const unknown = await ledger.loadCorrelations(runId);
+          expect(unknown).toHaveLength(boundary === 'model-entered-unconfirmed' ? 1 : 2);
+          expect(unknown.filter((call) => !call.receipt)).toHaveLength(1);
+          expect((await ledger.loadRunInputs(runId))[0]?.processedAt).toBeUndefined();
+          const effects = (
+            await pool.query<{ kind: string }>(
+              'SELECT kind FROM native_crash_effects WHERE run_id=$1',
+              [runId]
+            )
+          ).rows;
+          expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(0);
+          expect(effects.filter((row) => row.kind === 'model')).toHaveLength(
+            boundary === 'model-entered-unconfirmed' ? 0 : 1
+          );
+          return;
+        }
+        if (boundary === 'settled') expect(result.kind).toBe('refused');
+        else {
+          expect(result, JSON.stringify(result)).toMatchObject({
+            kind: 'done',
+            settlement: { settled: true, outcome: 'succeeded' }
+          });
+          expect((await ledger.resolveRunForSession(`session:${runId}`))?.writerFence).not.toBe(
+            old.writerFence
+          );
+        }
+        const effects = (
+          await pool.query<{ kind: string }>(
+            'SELECT kind FROM native_crash_effects WHERE run_id=$1',
+            [runId]
+          )
+        ).rows;
+        expect(effects.filter((row) => row.kind === 'model')).toHaveLength(2);
+        expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
+        const after = await ledger.loadCorrelations(runId);
+        for (const call of before.filter((call) => call.receipt))
+          expect(after.find((row) => row.callId === call.callId)?.receipt).toEqual(call.receipt);
+        const inputs = await ledger.loadRunInputs(runId);
+        expect(inputs).toHaveLength(1);
+        expect(inputs[0]?.processedAt).toBeTruthy();
+        const events = (
+          await pool.query<{ event: SessionEvent }>(
+            'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+            [`session:${runId}`]
+          )
+        ).rows.map((row) => row.event);
+        expect(
+          events.filter(
+            (event) =>
+              event.type === 'user/message' &&
+              event.data.source.kind === 'user' &&
+              event.data.source.inputId === 'original'
+          )
+        ).toHaveLength(1);
+        expect(foldInputProcessing(events).unresolved.size).toBe(0);
+        expect((await store.getRun(runId))?.status).toBe('succeeded');
+      },
+      45000
+    );
+
+    it.each(['model-consumed', 'prepared', 'model-receipt'] as const)(
+      'preserves queued followup consumption after SIGKILL at truncated continuation %s',
+      async (boundary) => {
+        const service = new AgentRunService({
+          store,
+          targets: [
+            new LocalTrustedTarget(
+              new ScriptedModelAdapter([{ content: 'unused', toolCalls: [] }]),
+              builtinTestCapabilities()
+            )
+          ],
+          authority: 'native-process-test',
+          scope: { tenantId: 'native-process-tenant', workspaceId: 'native-process-workspace' },
+          workerId: 'parent-test',
+          leaseTtlMs: 60000,
+          defaultExecutionKind: () => 'harness'
+        });
+        const submitted = await service.submit({
+          prompt: 'Original goal',
+          idempotencyKey: `queued-continuation-${boundary}`,
+          budget: { maxCalls: 8, maxAttemptsPerCall: 4, runDeadlineMs: 120000 }
+        });
+        if (submitted.outcome !== 'created') throw new Error('Submission failed');
+        const runId = submitted.run.id;
+        const base = {
+          runId,
+          hasTool: true,
+          references: false,
+          queuedFollowup: true,
+          modelBehavior: 'max-tokens' as const
+        };
+        const first = launch({ ...base, resume: false, boundary });
+        expect(await first.next()).toMatchObject({ kind: 'paused', boundary });
+        const before = await ledger.loadCorrelations(runId);
+        await killAndExpire(first, runId);
+        const resumed = launch({ ...base, resume: true, boundary: 'none' });
+        const result = await resumed.next();
+        expect(await resumed.exit).toEqual({ code: 0, signal: null });
+        expect(result, JSON.stringify(result)).toMatchObject({
+          kind: 'done',
+          settlement: { settled: true, outcome: 'succeeded' }
+        });
+        const effects = (
+          await pool.query<{ kind: string; body: unknown }>(
+            'SELECT kind,body FROM native_crash_effects WHERE run_id=$1 ORDER BY id',
+            [runId]
+          )
+        ).rows;
+        const models = effects.filter((row) => row.kind === 'model');
+        expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
+        expect(models).toHaveLength(boundary === 'model-consumed' ? 3 : 4);
+        expect(JSON.stringify(models[0])).not.toContain('Use only the corrected answer');
+        expect(JSON.stringify(models.at(-1))).toContain('Use only the corrected answer');
+        if (boundary !== 'model-consumed')
+          expect(JSON.stringify(models.slice(0, 3))).not.toContain('Use only the corrected answer');
+        const calls = await ledger.loadCorrelations(runId);
+        for (const call of before.filter((call) => call.receiptRecordedAt))
+          expect(calls.find((after) => after.callId === call.callId)?.receipt).toEqual(
+            call.receipt
+          );
+        expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(1);
+        expect((await ledger.loadRunInputs(runId)).every((row) => row.processedAt)).toBe(true);
+        expect((await store.getRun(runId))?.output).toBe('Fixture completed');
+      },
+      45000
+    );
+
+    it.each([
       'model-consumed',
       'model-consumed-empty',
       'model-consumed-split',
@@ -437,6 +611,7 @@ describe.skipIf(!existsSync(configPath))(
           'original authorized material'
         ]);
         const stoppedTools = mode.startsWith('model-consumed-max-tokens-tools');
+        const continuedOutput = mode.startsWith('model-consumed-max-tokens');
         const earlierMaxTokens = mode.endsWith('-after-max-tokens');
         const modelConsumed = mode.startsWith('model-consumed');
         const stopSteer = mode.includes('steer');
@@ -787,9 +962,7 @@ describe.skipIf(!existsSync(configPath))(
             settlement: { settled: true }
           });
         const unsafe = mode === 'entered' || mode === 'provider';
-        expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(
-          base.hasTool && !stoppedTools ? 1 : 0
-        );
+        expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(base.hasTool ? 1 : 0);
         expect(
           effects.filter((row) => row.kind === 'model'),
           JSON.stringify(result)
@@ -798,11 +971,16 @@ describe.skipIf(!existsSync(configPath))(
             ? mode === 'provider'
               ? 1
               : 0
-            : responseCorrection
+            : stoppedTools
               ? 3
-              : earlierMaxTokens || modelAdditional || (base.hasTool && !concludes && !stoppedTools)
-                ? 2
-                : 1
+              : responseCorrection
+                ? 3
+                : continuedOutput ||
+                    earlierMaxTokens ||
+                    modelAdditional ||
+                    (base.hasTool && !concludes && !stoppedTools)
+                  ? 2
+                  : 1
         );
         if (unsafe) {
           expect(result.kind).toBe('refused');
@@ -827,7 +1005,9 @@ describe.skipIf(!existsSync(configPath))(
         expect(lastEffect.pid).toBe(
           mode === 'tool-receipt-next-model'
             ? second.child.pid
-            : (modelConsumed && !modelAdditional) || (receiptReplay && !base.hasTool) || concludes
+            : (modelConsumed && !modelAdditional && !continuedOutput) ||
+                (receiptReplay && !base.hasTool) ||
+                concludes
               ? first.child.pid
               : final.child.pid
         );
@@ -851,16 +1031,16 @@ describe.skipIf(!existsSync(configPath))(
         expect(foldInputProcessing(events).unresolved.size).toBe(0);
         if (modelConsumed) {
           expect(events.filter((event) => event.type === 'assistant/message')).toHaveLength(
-            modelAdditional ? 2 : 1
+            stoppedTools ? 3 : continuedOutput || modelAdditional ? 2 : 1
           );
           if (mode.startsWith('model-consumed-max-tokens'))
             expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
-              reason: { kind: 'max-tokens' }
+              reason: { kind: 'completed' }
             });
         }
         if (earlierMaxTokens)
           expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
-            reason: { kind: 'max-tokens' }
+            reason: { kind: 'completed' }
           });
         if (stoppedTools) {
           expect(originalCall.receipt?.result).toMatchObject({
@@ -872,8 +1052,8 @@ describe.skipIf(!existsSync(configPath))(
               }
             ]
           });
-          expect(events.filter((event) => event.type === 'tool/call')).toHaveLength(0);
-          expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(0);
+          expect(events.filter((event) => event.type === 'tool/call')).toHaveLength(1);
+          expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(1);
         }
         if (toolReceipt) {
           const results = events.filter((event) => event.type === 'tool/result');
@@ -926,8 +1106,8 @@ describe.skipIf(!existsSync(configPath))(
             : earlierMaxTokens
               ? 3
               : stoppedTools
-                ? 1
-                : concludes || modelAdditional
+                ? 4
+                : continuedOutput || concludes || modelAdditional
                   ? 2
                   : base.hasTool
                     ? 3

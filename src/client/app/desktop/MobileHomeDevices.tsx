@@ -1,43 +1,46 @@
-import { Monitor, Smartphone } from 'lucide-react';
+import { Monitor, Plus, Smartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useConnections } from '../../shared/host/connectionsStatus';
+import { useRemoteSessionGroups } from '../session/useRemoteSessionGroups';
 
-export function MobileHomeDevices() {
+export function MobileHomeDevices({
+  selected = '',
+  onSelect
+}: {
+  selected?: string;
+  onSelect?: (deviceId: string) => void;
+}) {
   useInterfaceLanguage();
-  const { status } = useAuth();
-  const available = status === 'authenticated' && !hasMobileNativeCarrier();
-  const connections = useConnections(available);
-  const devices = available
-    ? (connections.data?.rows.filter(
-        (row) =>
-          ['desktop', 'mobile', 'device'].includes(row.view.peerKind) &&
-          !['revoked', 'expired'].includes(row.status)
-      ) ?? [])
-    : [];
-  if (!devices.length) return null;
+  const query = useRemoteSessionGroups();
+  if (!query.enabled) return null;
   return (
     <nav className="mobile-home-devices" aria-label={interfaceCopy('设备')}>
-      {devices.map((device) => {
-        const Icon = device.view.peerKind === 'mobile' ? Smartphone : Monitor;
-        return (
-          <Link key={device.id} to="/profile/devices" title={device.summary.label}>
-            <Icon size={18} aria-hidden />
-            <span>{device.view.peerLabel}</span>
-            <small>
-              {interfaceCopy(
-                device.status === 'active'
-                  ? '已连接'
-                  : device.status === 'pending'
-                    ? '待确认'
-                    : '不稳定'
-              )}
-            </small>
-          </Link>
-        );
-      })}
+      <button type="button" aria-pressed={!selected} onClick={() => onSelect?.('')}>
+        <Smartphone size={18} aria-hidden />
+        {interfaceCopy('本机')}
+      </button>
+      {query.data?.groups.map((device) => (
+        <button
+          type="button"
+          key={device.deviceId}
+          aria-pressed={selected === device.deviceId}
+          onClick={() => onSelect?.(device.deviceId)}
+        >
+          <Monitor size={18} aria-hidden />
+          <span>{device.label}</span>
+          {device.state !== 'available' && <small>{interfaceCopy('不可达')}</small>}
+        </button>
+      ))}
+      {query.isLoading && <span role="status">{interfaceCopy('读取设备…')}</span>}
+      {query.isError && (
+        <button type="button" onClick={() => void query.refetch()}>
+          {interfaceCopy('设备读取失败，重试')}
+        </button>
+      )}
+      <Link to="/profile/devices">
+        <Plus size={18} aria-hidden />
+        {interfaceCopy('连接设备')}
+      </Link>
     </nav>
   );
 }

@@ -1,3 +1,4 @@
+import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
@@ -29,6 +30,7 @@ it('uses the shared SQLite document owner, current identity and private-session 
     new NodeSqliteBinding(':memory:', new DatabaseSync(':memory:'))
   );
   const context = new Context();
+  let composition = openComposition(context, mobileProfile);
   const policyFiber = context.plugin(contextPolicyPlugin);
   await policyFiber;
   let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
@@ -69,6 +71,7 @@ it('uses the shared SQLite document owner, current identity and private-session 
       await SqliteCapabilityPermissionStorage.open(driver, stores.runs)
     );
     const options = {
+      composition,
       driver,
       stores,
       resolveCurrent,
@@ -77,6 +80,9 @@ it('uses the shared SQLite document owner, current identity and private-session 
       selection: () => context.contextPolicy
     };
     memory = await openTrustedMemory(options);
+    expect(composition.snapshot().find((row) => row.runtime?.key === 'keeco.memory')?.active).toBe(
+      true
+    );
     const call = (name: string, payload: unknown) => memory!.entries.get(name)!(payload);
     const scope = { kind: 'personal' as const, id: account.accountId };
     expect(await call('memory.scopes', {})).toMatchObject({
@@ -112,7 +118,14 @@ it('uses the shared SQLite document owner, current identity and private-session 
         ])
       ).rows[0]?.digest
     ).toBe(priorDigest);
-    await memory.dispose();
+    await options.composition.dispose();
+    expect(memory.core.closed).toBe(true);
+    expect(composition.snapshot().find((row) => row.runtime?.key === 'keeco.memory')?.active).toBe(
+      false
+    );
+    expect(await call('memory.document.get', scope)).toMatchObject({ ok: false, status: 503 });
+    composition = openComposition(context, mobileProfile);
+    options.composition = composition;
     memory = await openTrustedMemory(options);
     expect(await call('memory.document.save', write)).toMatchObject({
       revision: 1,
@@ -292,6 +305,7 @@ it('uses the shared SQLite document owner, current identity and private-session 
       await call('memory.document.history', { ...scope, view: 'version', revision: 3 })
     ).toMatchObject({ version: { revision: 3, erased: true, memory: { text: '' } } });
   } finally {
+    await composition.dispose();
     await memory?.dispose();
     await policyFiber.dispose();
     await driver.close();

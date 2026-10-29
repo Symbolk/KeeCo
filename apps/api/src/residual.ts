@@ -1,3 +1,4 @@
+import { registerWorkflowCatalogRoutes, type WorkflowCatalogOptions } from './workflow-catalog.js';
 import { OrgSyncError, type OrgSyncService, type OrgSyncInput } from '@keeco/identity';
 import {
   SkillError,
@@ -27,6 +28,7 @@ import {
 export interface ResidualRouteOptions {
   pool: Pool;
   skillImports?: SkillImportService;
+  workflowCatalog?: Pick<WorkflowCatalogOptions, 'service' | 'lifecycle'>;
   orgSync?: OrgSyncService;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
@@ -411,10 +413,10 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     }
   });
 
-  app.get('/api/self/v1/workflows', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return empty(reply);
+  registerWorkflowCatalogRoutes(app, {
+    ...options.workflowCatalog,
+    resolveActor,
+    canManage: (actor) => options.authorize(actor, 'agent.manage')
   });
 
   app.get('/api/self/v1/workspace/sandbox', async (request, reply) => {

@@ -537,7 +537,7 @@ export function createGovernedAdHocModelCall(
   };
 }
 
-/** B01 convergence: the shared model-client cascade tail (provider → echo). */
+/** Shared model-client selection for the API and worker. */
 export interface ModelClientCascadeInput {
   /** The governed dispatch client when the catalog authority exists; null otherwise. */
   readonly governed: ModelClient | null;
@@ -554,9 +554,8 @@ export interface ModelClientCascadeInput {
 
 /**
  * B01: the ONE model-client cascade shared by the API and Worker — governed
- * dispatch first, the explicit dev/provider override second, echo (the
- * labeled development stand-in) last. Both process roles previously built
- * this cascade independently; they now call the same construction.
+ * dispatch first, the explicit provider override second. Missing configuration
+ * refuses execution while keeping configuration and recovery routes available.
  */
 export function assembleModelClient(
   input: ModelClientCascadeInput,
@@ -577,7 +576,6 @@ export function assembleModelClient(
       maxTokens?: number | undefined;
       id: string;
     }) => ModelClient;
-    readonly echo: new () => ModelClient;
   }
 ): ModelClient {
   if (input.governed) return input.governed;
@@ -600,5 +598,13 @@ export function assembleModelClient(
           ...(provider.maxTokens === undefined ? {} : { maxTokens: provider.maxTokens }),
           id: `provider:${provider.protocol}`
         });
-  return new adapters.echo();
+  return {
+    id: 'model-unavailable',
+    async generate() {
+      throw Object.assign(new Error('尚未连接可用模型，请连接模型后重试。'), {
+        code: 'model_not_configured',
+        retryable: false
+      });
+    }
+  };
 }

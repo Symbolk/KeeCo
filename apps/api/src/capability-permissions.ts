@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import {
   CapabilityPermissions,
-  ACCOUNT_CAPABILITY_EXECUTOR,
   permissionScopeSchema,
   permissionDigest
 } from '@keeco/execution-plane';
@@ -27,21 +26,30 @@ export function registerCapabilityPermissionRoutes(
   };
   app.get('/api/v1/account/capability-authorizations', async (request) => {
     const actor = source(request);
-    return permissions.snapshot(actor);
+    const query = z
+      .object({ executorKey: z.string().min(1).max(500).default('builtin:assistant') })
+      .parse(request.query);
+    return permissions.snapshot(actor, query.executorKey);
   });
   app.post('/api/v1/account/capability-settings/mode', async (request, reply) => {
     const input = z
       .strictObject({
+        executorKey: z.string().min(1).max(500).default('builtin:assistant'),
         capability: z.string().min(1),
         revision: z.number().int().nonnegative(),
         definitionDigest: z.string().regex(/^[a-f0-9]{64}$/),
-        mode: z.enum(['ask', 'allow', 'deny'])
+        mode: z.enum(['unset', 'allow', 'deny'])
       })
       .safeParse(request.body);
     if (!input.success)
       return reply.code(400).send({ error: { code: 'invalid_capability_setting' } });
     try {
-      return await permissions.setMode(source(request), input.data, input.data.mode);
+      return await permissions.setMode(
+        source(request),
+        input.data,
+        input.data.mode,
+        input.data.executorKey
+      );
     } catch {
       return reply.code(409).send({ error: { code: 'capability_setting_conflict' } });
     }
@@ -49,6 +57,7 @@ export function registerCapabilityPermissionRoutes(
   app.post('/api/v1/account/capability-settings', async (request, reply) => {
     const input = z
       .strictObject({
+        executorKey: z.string().min(1).max(500).default('builtin:assistant'),
         capability: z.string().min(1),
         enabled: z.boolean(),
         revision: z.number().int().nonnegative()
@@ -61,7 +70,8 @@ export function registerCapabilityPermissionRoutes(
         source(request),
         input.data.capability,
         input.data.enabled,
-        input.data.revision
+        input.data.revision,
+        input.data.executorKey
       );
     } catch {
       return reply.code(409).send({ error: { code: 'capability_setting_conflict' } });
@@ -70,6 +80,7 @@ export function registerCapabilityPermissionRoutes(
   app.post('/api/v1/account/capability-settings/batch', async (request, reply) => {
     const input = z
       .strictObject({
+        executorKey: z.string().min(1).max(500).default('builtin:assistant'),
         enabled: z.boolean(),
         items: z
           .array(
@@ -90,7 +101,8 @@ export function registerCapabilityPermissionRoutes(
       return await permissions.setEnabledBatch(
         source(request),
         input.data.items,
-        input.data.enabled
+        input.data.enabled,
+        input.data.executorKey
       );
     } catch {
       return reply.code(409).send({
@@ -102,7 +114,7 @@ export function registerCapabilityPermissionRoutes(
     }
   });
   const grantSchema = z.strictObject({
-    executorKey: z.string().min(1).max(500).default(ACCOUNT_CAPABILITY_EXECUTOR),
+    executorKey: z.string().min(1).max(500).default('builtin:assistant'),
     capability: z.string(),
     scope: permissionScopeSchema
   });
@@ -168,7 +180,7 @@ export function registerCapabilityPermissionRoutes(
         .map((d) => ({ ...d, enterpriseProvided: true })),
       policies: (
         await permissions.pool.query(
-          'SELECT capability,allow_use AS "allowUse",allow_delegation AS "allowDelegation",allow_persistent AS "allowPersistent",revision FROM capability_enterprise_policies WHERE tenant_id=$1',
+          'SELECT capability,allow_use AS "allowUse",allow_delegation AS "allowDelegation",allow_persistent AS "allowPersistent",require_confirmation AS "requireConfirmation",revision FROM capability_enterprise_policies WHERE tenant_id=$1',
           [user.tenantId]
         )
       ).rows
@@ -183,6 +195,7 @@ export function registerCapabilityPermissionRoutes(
         allowUse: z.boolean(),
         allowDelegation: z.boolean(),
         allowPersistent: z.boolean(),
+        requireConfirmation: z.boolean().optional(),
         revision: z.number().int().nonnegative()
       })
       .safeParse(request.body);
@@ -195,8 +208,8 @@ export function registerCapabilityPermissionRoutes(
     try {
       await client.query('BEGIN');
       const result = await client.query(
-        `INSERT INTO capability_enterprise_policies(tenant_id,capability,allow_use,allow_delegation,allow_persistent,updated_by)
-        SELECT $1,$2,$3,$4,$5,$6 WHERE $7=0
+        `INSERT INTO capability_enterprise_policies(tenant_id,capability,allow_use,allow_delegation,allow_persistent,updated_by,require_confirmation)
+        SELECT $1,$2,$3,$4,$5,$6,COALESCE($8,false) WHERE $7=0
         ON CONFLICT(tenant_id,capability) DO NOTHING RETURNING revision`,
         [
           user.tenantId,
@@ -205,13 +218,13 @@ export function registerCapabilityPermissionRoutes(
           p.allowDelegation,
           p.allowPersistent,
           user.id,
-          p.revision
+          p.revision, p.requireConfirmation ?? null
         ]
       );
       const updated = result.rowCount
         ? result
         : await client.query(
-            `UPDATE capability_enterprise_policies SET allow_use=$3,allow_delegation=$4,allow_persistent=$5,updated_by=$6,revision=revision+1,updated_at=now()
+            `UPDATE capability_enterprise_policies SET allow_use=$3,allow_delegation=$4,allow_persistent=$5,updated_by=$6,require_confirmation=COALESCE($8,require_confirmation),revision=revision+1,updated_at=now()
         WHERE tenant_id=$1 AND capability=$2 AND revision=$7 RETURNING revision`,
             [
               user.tenantId,
@@ -220,7 +233,7 @@ export function registerCapabilityPermissionRoutes(
               p.allowDelegation,
               p.allowPersistent,
               user.id,
-              p.revision
+              p.revision, p.requireConfirmation ?? null
             ]
           );
       if (!updated.rowCount) {

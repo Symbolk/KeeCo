@@ -101,6 +101,24 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
     });
     const request = { ...actor, sessionId, runId };
     expect((await memory.provider.readMaterials(request)).materials[0]?.text).toBe('OWNER-PRIVATE');
+    expect(await memory.provider.readDocument(request, 'personal')).toMatchObject({
+      text: 'OWNER-PRIVATE',
+      revision: 1
+    });
+    await expect(
+      memory.provider.readDocument({ ...request, delegated: true }, 'personal')
+    ).rejects.toMatchObject({ code: 'memory_denied' });
+    await expect(memory.provider.readDocument(request, 'project')).rejects.toMatchObject({
+      code: 'memory_denied'
+    });
+    await expect(
+      memory.provider.command(
+        request,
+        { scope: 'personal', text: 'STALE', expectedRevision: 0, forget: false },
+        'stale-revision'
+      )
+    ).rejects.toMatchObject({ code: 'memory_conflict' });
+
     expect(
       (await memory.provider.readMaterials({ ...request, delegated: true })).materials
     ).toEqual([]);
@@ -114,6 +132,10 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
       now: new Date()
     });
     shared = true;
+    await expect(memory.provider.readDocument(request, 'personal')).rejects.toMatchObject({
+      code: 'memory_denied'
+    });
+
     expect((await memory.provider.readMaterials(request)).materials).toEqual([]);
     expect((await memory.provider.writePolicy(request)).scopes).toEqual([]);
     await expect(

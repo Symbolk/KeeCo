@@ -44,7 +44,7 @@ export const applicationCatalog = {
   },
   files: {
     get name() {
-      return interfaceCopy('文件与资料');
+      return interfaceCopy('资料');
     },
     get description() {
       return interfaceCopy('浏览、整理和使用工作资料');
@@ -104,7 +104,7 @@ export const applicationCatalog = {
   },
   market: {
     get name() {
-      return interfaceCopy('应用商店');
+      return interfaceCopy('能力');
     },
     get description() {
       return interfaceCopy('发现智能体、模型、插件、技能与工作流');
@@ -154,7 +154,7 @@ export const applicationCatalog = {
   },
   authorizations: {
     get name() {
-      return interfaceCopy('能力与授权');
+      return interfaceCopy('授权');
     },
     get description() {
       return interfaceCopy('管理授予智能体的系统能力、文件与命令权限');

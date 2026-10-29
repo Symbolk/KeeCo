@@ -12,8 +12,9 @@ import { Dropdown } from '@keeco/components/basic';
 import {
   ChevronDown,
   ChevronRight,
-  Folder,
   MoreHorizontal,
+  MessageSquare,
+  Search,
   Pin,
   Plus,
   SquarePen
@@ -21,10 +22,13 @@ import {
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
-import { listProjectSessions, projectHref } from './projectApi';
+import { projectHref } from './projectApi';
+import { readProjectSessionPage, ProjectSessionReadError } from './projectSessionQueries';
+import type { ProjectSessionEntry, ProjectSessionQuery } from '@keeco/contracts';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import type { SessionSummary } from './types';
 import { ProjectActionsMenu } from './ProjectActionsMenu';
+import { ProjectMark } from './ProjectAppearance';
 import { projectNavigationGroups, type NavigationProject } from './projectNavigationGroups';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import type { SidebarDrag } from './sidebarDrag';
@@ -77,6 +81,7 @@ export function ProjectNavigation({
   activeId,
   activeProjectId,
   onModeChange,
+  onSearch,
   reload = 0,
   compactEmpty = false,
   knownSessions = []
@@ -87,6 +92,7 @@ export function ProjectNavigation({
   activeId?: string | null;
   activeProjectId?: string | null;
   onModeChange?: (mode: ProjectDisplayMode) => void;
+  onSearch?: () => void;
   reload?: number;
   compactEmpty?: boolean;
   knownSessions?: SessionSummary[];
@@ -222,6 +228,7 @@ export function ProjectNavigation({
   const visible = search ? projects : projects.slice(0, limit);
   const emptyCatalog =
     compactEmpty &&
+    !onSearch &&
     !catalog.loading &&
     catalog.available &&
     !catalog.error &&
@@ -263,6 +270,7 @@ export function ProjectNavigation({
                       onClick={onOpen}
                     >
                       <Pin size={14} />
+                      <ProjectMark appearance={project.appearance} size={15} />
                       <ProjectSourceBadges project={project} />
                       <span>{project.name}</span>
                     </SidebarLink>
@@ -289,7 +297,7 @@ export function ProjectNavigation({
                 aria-controls="session-project-list"
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                {interfaceCopy('项目')}
+                {interfaceCopy(onSearch ? '项目与会话' : '项目')}
                 {preferences.sectionCollapsed && !search ? (
                   <ChevronRight size={13} />
                 ) : (
@@ -298,6 +306,16 @@ export function ProjectNavigation({
               </SidebarSectionButton>
             </h2>
             <div className="sess-project-row-actions">
+              {onSearch && (
+                <SidebarIconButton
+                  htmlType="button"
+                  aria-label={interfaceCopy('搜索会话')}
+                  aria-haspopup="dialog"
+                  onClick={onSearch}
+                >
+                  <Search size={16} aria-hidden />
+                </SidebarIconButton>
+              )}
               <Dropdown
                 trigger={['click']}
                 menu={{
@@ -462,14 +480,7 @@ export function ProjectNavigation({
           !projects.length &&
           !catalog.error ? (
             <p className="sess-muted sess-project-empty">
-              {search
-                ? interfaceCopy('没有匹配的项目')
-                : interfaceCopy('将相关会话与资料整理到项目中。')}
-              {!search ? (
-                <ControlButton className="sess-text-button" onClick={() => setCreating(true)}>
-                  {interfaceCopy('创建第一个项目')}
-                </ControlButton>
-              ) : null}
+              {interfaceCopy(search ? '没有匹配的项目' : '暂无项目')}
             </p>
           ) : null}
           {!search && projects.length > limit ? (
@@ -536,9 +547,10 @@ function ProjectTreeRow({
 }) {
   useInterfaceLanguage();
   const mobile = useCompactViewport();
-  const [sessions, setSessions] = useState<
-    (Awaited<ReturnType<typeof listProjectSessions>>['sessions'][number] & { projectId: string })[]
-  >([]);
+  const [sessions, setSessions] = useState<ProjectSessionEntry[]>([]);
+  const [nextCursor, setNextCursor] = useState<ProjectSessionQuery['before']>();
+  const [pageFailure, setPageFailure] = useState(false);
+  const readGeneration = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -577,30 +589,53 @@ function ProjectTreeRow({
   }, [identity, project.id, project.lifecycle, movingSession, onDropSession, onReorder]);
   const projectIds = JSON.stringify(project.members.map((member) => member.id).sort());
   useEffect(() => {
+    const generation = ++readGeneration.current;
+    setPageFailure(false);
     if (!expanded) return;
     let active = true;
     setLoading(true);
     setError('');
-    void Promise.all(
-      (JSON.parse(projectIds) as string[]).map(async (projectId) => {
-        const result = await listProjectSessions(projectId);
-        return result.sessions.map((session) => ({ ...session, projectId }));
-      })
-    )
-      .then((results) => {
-        if (active)
-          setSessions(results.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    void readProjectSessionPage({ projectIds: JSON.parse(projectIds) as string[] })
+      .then((result) => {
+        if (active) {
+          setSessions(result.sessions);
+          setNextCursor(result.nextCursor);
+        }
       })
       .catch((error) => {
-        if (active) setError(projectMessage(error));
+        if (active) {
+          if (error instanceof ProjectSessionReadError && error.code === 'project_denied') {
+            setSessions([]); setNextCursor(undefined);
+          }
+          setError(projectMessage(error));
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      if (readGeneration.current === generation) readGeneration.current++;
     };
   }, [projectIds, expanded, reload, retry]);
+  async function loadNextPage() {
+    if (!nextCursor || loading) return;
+    const generation = readGeneration.current;
+    setLoading(true); setError(''); setPageFailure(false);
+    try {
+      const result = await readProjectSessionPage({ projectIds: JSON.parse(projectIds) as string[], before: nextCursor });
+      if (generation !== readGeneration.current) return;
+      setSessions(current => [...current, ...result.sessions.filter(row => !current.some(existing => existing.id === row.id))]);
+      setNextCursor(result.nextCursor);
+      setLimit(value => value + 10);
+    } catch (error) {
+      if (generation !== readGeneration.current) return;
+      if (error instanceof ProjectSessionReadError && error.code === 'project_denied') {
+        setSessions([]); setNextCursor(undefined);
+      } else setPageFailure(true);
+      setError(projectMessage(error));
+    } finally { if (generation === readGeneration.current) setLoading(false); }
+  }
   const matching = sessions
     .filter((session) => project.members.some((member) => member.id === session.projectId))
     .filter((session) => session.lifecycle !== 'archived' || session.id === activeId)
@@ -705,7 +740,7 @@ function ProjectTreeRow({
                 project.localFolder?.path ?? project.externalAgent?.projectPath ?? project.name
               }
             >
-              <Folder size={15} />
+              <ProjectMark appearance={project.appearance} size={15} />
               <ProjectSourceBadges project={project} />
               <span>{project.name}</span>
               {project.lifecycle === 'archived' ? <small>{interfaceCopy('已归档')}</small> : null}
@@ -732,7 +767,8 @@ function ProjectTreeRow({
           {error}
           <ControlButton
             className="sess-text-button"
-            onClick={() => setRetry((value) => value + 1)}
+            disabled={loading}
+            onClick={() => pageFailure ? void loadNextPage() : setRetry((value) => value + 1)}
           >
             {interfaceCopy('重试')}
           </ControlButton>
@@ -755,20 +791,25 @@ function ProjectTreeRow({
                 aria-current={session.id === activeId ? 'page' : undefined}
                 title={session.title || interfaceCopy('未命名会话')}
               >
-                <NativeAgentBadge iconOnly source={session.externalAgent} />
+                {session.externalAgent ? (
+                  <NativeAgentBadge iconOnly source={session.externalAgent} />
+                ) : (
+                  <MessageSquare size={16} aria-hidden />
+                )}
                 <span>{session.title || interfaceCopy('未命名会话')}</span>
               </SidebarLink>
             </SessionProjectMenu>
           ))}
-          {!loading && !error && !visible.length ? (
+          {!loading && !error && !visible.length && !nextCursor ? (
             <span className="sess-muted sess-project-empty">{interfaceCopy('暂无会话')}</span>
           ) : null}
-          {!search && matching.length > limit ? (
+          {(!search && matching.length > limit) || nextCursor ? (
             <ControlButton
               className="sess-text-button"
-              onClick={() => setLimit((value) => value + 10)}
+              disabled={loading}
+              onClick={() => !search && matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()}
             >
-              {interfaceCopy('显示更多会话')}
+              {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
             </ControlButton>
           ) : null}
         </div>

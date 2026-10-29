@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
-import { Button } from '@keeco/components/basic';
+import { Button, Select } from '@keeco/components/basic';
 import type { ExternalAgentSetup } from '@keeco/contracts';
 import type { AuthorizedModel } from '../../shared/api/types';
 import { apiGet } from '../../shared/api';
@@ -71,40 +71,39 @@ export function ExternalAgentModelSource({
     <section className="external-model-source" aria-label={interfaceCopy('智能体模型来源')}>
       <div className="external-model-source-controls">
         <span className="external-model-source-label">{interfaceCopy('模型来源')}</span>
-        <select
+        <Select
           aria-label={interfaceCopy('模型来源')}
           value={mode}
           disabled={disabled || busy}
-          onChange={(event) => setMode(event.target.value as 'local' | 'keeco')}
-        >
-          <option value="local">{interfaceCopy('沿用本机配置')}</option>
-          <option value="keeco">{interfaceCopy('使用 KeeCo 模型')}</option>
-        </select>
+          onChange={setMode}
+          options={[
+            { value: 'local', label: interfaceCopy('沿用本机配置') },
+            { value: 'keeco', label: interfaceCopy('使用 KeeCo 模型') }
+          ]}
+        />
         {mode === 'keeco' && (
-          <select
+          <Select
             aria-label={interfaceCopy('智能体使用的 KeeCo 模型')}
-            value={model}
+            placeholder={interfaceCopy('选择已授权模型')}
+            value={model || undefined}
             disabled={disabled || busy}
-            onChange={(event) => setModel(event.target.value)}
-          >
-            <option value="">{interfaceCopy('选择已授权模型')}</option>
-            {model &&
+            onChange={setModel}
+            options={[
+              ...(model &&
               !options.some(
                 (item) => item.modelId === model || (item.modelCatalogId ?? item.id) === model
-              ) && <option value={model}>{interfaceCopy('当前模型暂不可用')}</option>}
-            {options.map((item) => (
-              <option
-                key={item.modelCatalogId ?? item.id ?? item.modelId}
-                value={
+              )
+                ? [{ value: model, label: interfaceCopy('当前模型暂不可用'), disabled: true }]
+                : []),
+              ...options.map((item) => ({
+                value:
                   model === item.modelId
                     ? item.modelId
-                    : (item.modelCatalogId ?? item.id ?? item.modelId)
-                }
-              >
-                {item.displayName}
-              </option>
-            ))}
-          </select>
+                    : (item.modelCatalogId ?? item.id ?? item.modelId),
+                label: item.displayName
+              }))
+            ]}
+          />
         )}
         {saved !== `${mode}:${model}` && (
           <Button

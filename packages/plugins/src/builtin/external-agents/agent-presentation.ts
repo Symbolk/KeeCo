@@ -125,6 +125,21 @@ export class AgentPresentation {
     this.put(key, {
       kind: 'tool',
       status: nextStatus ?? previous?.status ?? 'running',
+      ...(nextStatus && nextStatus !== 'running'
+        ? {
+            result: {
+              nativeStatus: str(data.status),
+              outcome:
+                nextStatus === 'succeeded'
+                  ? ('success' as const)
+                  : nextStatus === 'canceled'
+                    ? ('canceled' as const)
+                    : nextStatus === 'failed'
+                      ? ('error' as const)
+                      : ('unknown' as const)
+            }
+          }
+        : {}),
       title: bounded(data.title ?? previous?.title ?? '工具活动', 200),
       toolType: data.type ? toolType(data.type) : (previous?.toolType ?? 'tool'),
       input: bounded(input),
@@ -317,6 +332,18 @@ export class AgentPresentation {
           kind: item.kind,
           status: state === 'interrupted' ? 'canceled' : state === 'failed' ? 'failed' : 'unknown'
         });
+    this.put('turn-state', {
+      kind: 'turn',
+      observation: state === 'unknown' ? 'unavailable' : 'current',
+      status:
+        state === 'completed'
+          ? 'succeeded'
+          : state === 'failed'
+            ? 'failed'
+            : state === 'interrupted'
+              ? 'canceled'
+              : 'unknown'
+    });
     this.ended = true;
     return { changes: this.take(), output: finalText };
   }

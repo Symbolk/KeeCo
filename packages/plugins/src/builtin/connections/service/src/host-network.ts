@@ -1,11 +1,8 @@
 import { networkInterfaces } from 'node:os';
 import { isIP } from 'node:net';
 import { Service, type Plugin, type Context } from '@keeco/cordis';
-import type { HostNetworkAddress } from '@keeco/contracts';
-
-export interface HostNetworkPort {
-  addresses(): HostNetworkAddress[];
-}
+import type { HostNetworkPort } from './network-facilities.js';
+export type { HostNetworkPort } from './network-facilities.js';
 
 export function createNodeHostNetwork(): HostNetworkPort {
   return {

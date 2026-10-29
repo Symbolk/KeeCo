@@ -8,12 +8,14 @@ import { newEntityId } from '@keeco/ids';
 import { nativeDesktopProfile, workspaceFilesFromGrant } from '@keeco/agent-runtime';
 import { approvedWorkspaceFileIO } from './approved-files.js';
 import { workspaceMcp } from './workspace-mcp.js';
+import { externalMemoryInstructions, type ExternalAgentMemoryFactory } from './memory-port.js';
 import type { ExternalFileApprover } from './file-permission.js';
 import type { ProjectAccess } from './project-grants.js';
 import { AgentRpc, object, textField, type RpcObject } from './rpc.js';
 import type { ExternalAgentStore, ExternalCall } from './store.js';
 import type { StoredExternalActivity } from './store.js';
 import { CodexPresentation } from './codex-presentation.js';
+import { ActivityPublisher } from './activity-publisher.js';
 
 export const CODEX_PLUGIN_VERSION = '0.1.0';
 export const CODEX_RUN_CAPABILITY = 'external.codex.run';
@@ -31,6 +33,7 @@ export interface CodexConnectionConfig {
   timeoutMs: number;
 }
 export interface CodexInvocation {
+  memory?: ExternalAgentMemoryFactory;
   present?(activity: StoredExternalActivity): Promise<void>;
   nativeSessionRef?: string;
   project?: ProjectAccess;
@@ -181,7 +184,8 @@ export class CodexConnection {
   constructor(
     config: CodexConnectionConfig,
     private readonly store: ExternalAgentStore,
-    private readonly factory: CodexRpcFactory = (input) => new AgentRpc(input),
+    // Cold MCP discovery can exceed the transport default before the first turn.
+    private readonly factory: CodexRpcFactory = (input) => new AgentRpc(input, 30_000),
     environment: NodeJS.ProcessEnv = {}
   ) {
     for (const path of [config.executable, config.home, config.workspaceRoot])
@@ -227,7 +231,7 @@ export class CodexConnection {
       control: 'protocol-and-configured-workspace',
       readBoundary: 'runtime-native-not-full-filesystem-isolation',
       approvals: 'privilege-escalation-denied',
-      memory: 'explicit-task-context-only'
+      memory: 'host-approved-memory-tools-when-connected'
     };
   }
 
@@ -506,9 +510,12 @@ export class CodexConnection {
               signal,
               files
             ),
-            signal
+            signal,
+            input.memory?.(call.id, signal)
           );
         }
+        if (!mcp && input.memory)
+          mcp = await workspaceMcp(undefined, signal, input.memory(call.id, signal));
         // Minimal environment: host provider keys and KeeCo secrets never pass.
         stage = 'launch';
         rpc = this.factory({
@@ -564,17 +571,20 @@ export class CodexConnection {
             'features.apps': false,
             'features.hooks': false,
             'features.shell_snapshot': false,
-            'features.shell_tool': false,
-            'features.unified_exec': false,
+            ...(input.project
+              ? { 'features.shell_tool': false, 'features.unified_exec': false }
+              : {}),
             'mcp_servers.keeco_workspace.url': mcp.url,
             'mcp_servers.keeco_workspace.bearer_token_env_var': 'KEECO_WORKSPACE_TOKEN',
             'mcp_servers.keeco_workspace.enabled': true,
-            'mcp_servers.keeco_workspace.enabled_tools': ['read_file', 'write_file'],
+            'mcp_servers.keeco_workspace.enabled_tools': mcp.toolNames,
             // Route only these host-owned tools to KeeCo. This admits the MCP
             // request, not the write: approvedWorkspaceFileIO still waits for
             // the exact durable KeeCo decision and revalidates its directory grant.
             'mcp_servers.keeco_workspace.tools.read_file.approval_mode': 'approve',
             'mcp_servers.keeco_workspace.tools.write_file.approval_mode': 'approve',
+            'mcp_servers.keeco_workspace.tools.read_memory.approval_mode': 'approve',
+            'mcp_servers.keeco_workspace.tools.write_memory.approval_mode': 'approve',
             'mcp_servers.keeco_workspace.tool_timeout_sec': 180
           }).flatMap(([name, value]) => ['-c', `${name}=${JSON.stringify(value)}`]);
           const appIndex = launch.args.indexOf('app-server');
@@ -605,8 +615,14 @@ export class CodexConnection {
           config: { 'sandbox_workspace_write.network_access': false },
           ...(mcp
             ? {
-                developerInstructions:
-                  'Project files must be read and modified through keeco_workspace MCP tools. KeeCo obtains user approval for each exact write. Do not use shell, apply_patch, other MCP tools, or retry denied writes. Continue the original conversation using its existing model.'
+                developerInstructions: [
+                  input.project
+                    ? 'Project files must be read and modified through keeco_workspace MCP tools. KeeCo obtains user approval for each exact write. Do not use shell, apply_patch, other MCP tools, or retry denied writes. Continue the original conversation using its existing model.'
+                    : '',
+                  input.memory ? externalMemoryInstructions : ''
+                ]
+                  .filter(Boolean)
+                  .join('\n')
               }
             : {}),
           ...(this.config.model ? { model: this.config.model } : {})
@@ -683,7 +699,7 @@ export class CodexConnection {
               ...Object.values(tools).map((tool) => String(object(tool).name))
             ]);
             if (
-              ['read_file', 'write_file'].every(
+              mcp.toolNames.every(
                 (name) => names.has(name) || names.has(`mcp__keeco_workspace__${name}`)
               )
             )
@@ -779,27 +795,20 @@ export class CodexConnection {
     let finished = false;
     const early: [string, RpcObject][] = [];
     let presentation: CodexPresentation | undefined;
-    const pending = new Map<string, import('@keeco/contracts').ExternalAgentActivity>();
-    let writes = Promise.resolve();
+    const publisher = new ActivityPublisher(
+      this.store,
+      input.sessionId,
+      call.id,
+      input.present,
+      () => reject(new Error('external_agent_presentation_failed'))
+    );
     const collect = (values: import('@keeco/contracts').ExternalAgentActivity[]) => {
       // KeeCo already owns this turn's submitted input; peer echoes are not new messages.
-      for (const value of values) if (value.kind !== 'input') pending.set(value.itemRef, value);
+      publisher.push(values);
     };
     const flush = () => {
-      const values = [...pending.values()];
-      pending.clear();
-      writes = writes.then(async () => {
-        for (const value of values) {
-          const saved = await this.store.saveActivity(input.sessionId, call.id, value);
-          await input.present?.(saved);
-        }
-      });
-      void writes.catch(() => reject(new Error('external_agent_presentation_failed')));
-      return writes;
+      return publisher.flush();
     };
-    const publishTimer = setInterval(() => {
-      if (pending.size) void flush();
-    }, 80);
     const consume = (method: string, params: RpcObject) => {
       if (params.threadId !== call.threadId || finished) return;
       if (!call.turnId) {
@@ -893,14 +902,13 @@ export class CodexConnection {
       await flush();
       return result;
     } finally {
-      clearInterval(publishTimer);
       clearInterval(check);
       clearTimeout(cancelTimer);
       signal.removeEventListener('abort', cancel);
       off();
       offFailure();
       if (!finished && presentation) collect(presentation.finish('unknown'));
-      await flush();
+      await publisher.close();
     }
   }
 
@@ -919,7 +927,7 @@ export class CodexConnection {
         workspaceDirectory ?? join(this.config.workspaceRoot, call.accountId, call.sessionId),
       duplicate,
       provenance: 'external-agent-reported',
-      memoryWrite: 'not-performed'
+      memoryWrite: 'not-inferred-from-agent-output'
     };
   }
   async close(): Promise<void> {

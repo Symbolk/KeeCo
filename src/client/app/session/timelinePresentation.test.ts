@@ -59,6 +59,161 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   return turn;
 };
 
+it('shows only an unresolved blocking question as waiting activity for its own run', () => {
+  const question = item('question:q', 'question', {
+    askedByRun: 'r1',
+    blocking: 'run',
+    status: 'open'
+  });
+  const value = state([call('current'), end(), question]);
+  value.liveRun = { id: 'r1' };
+  value.session = { id: 's', mainRunId: 'r1', stopEpoch: 0 } as NonNullable<
+    SessionViewState['session']
+  >;
+  expect(onlyTurn(presentationEntries(value)).live?.kind).toBe('question');
+  question.payload = { askedByRun: 'r1', blocking: 'run', status: 'answered' };
+  expect(onlyTurn(presentationEntries(value)).live?.kind).not.toBe('question');
+  question.payload = { askedByRun: 'r1', blocking: 'none', status: 'open' };
+  expect(onlyTurn(presentationEntries(value)).live?.kind).not.toBe('question');
+  question.payload = { askedByRun: 'r1', blocking: 'run', status: 'open', stopEpoch: 0 };
+  value.session.stopEpoch = 1;
+  expect(onlyTurn(presentationEntries(value)).live?.kind).not.toBe('question');
+});
+
+it('does not settle a partial native history or render empty reasoning as an answer', () => {
+  const base = {
+    historical: true,
+    externalActivity: { provider: 'codex', threadId: 't', turnId: 'r' }
+  };
+  const steps = [
+    item('tool', 'call', {
+      ...base,
+      status: 'failed',
+      tool: 'external.codex.commandExecution',
+      externalResult: { outcome: 'nonzero_exit', exitCode: 1 }
+    }),
+    item('empty', 'agent_message', {
+      ...base,
+      externalKind: 'reasoning',
+      text: '',
+      reasoning: '',
+      status: 'succeeded'
+    })
+  ];
+  const build = (status: string, observation: string) =>
+    onlyTurn(
+      presentationEntries(
+        state([
+          ...steps,
+          item('turn', 'notice', { ...base, externalTurn: true, status, observation })
+        ])
+      )
+    );
+  expect(build('running', 'current')).toMatchObject({ running: true, process: { settled: false } });
+  expect(build('succeeded', 'partial')).toMatchObject({
+    running: false,
+    process: { settled: true, observation: 'partial' }
+  });
+  const ended = build('succeeded', 'current');
+  expect(ended.process?.settled).toBe(true);
+  expect(ended.answer).toBeUndefined();
+  expect(ids(ended.process?.entries)).not.toContain('empty');
+});
+
+describe('meeting background presentation', () => {
+  const operation = (seq: number) =>
+    item(`input:meeting-${seq}`, 'notice', {
+      origin: 'meeting-organizer',
+      inputSeq: seq,
+      text: '会议整理已开启'
+    });
+  const step = (seq: number, status = 'succeeded') =>
+    item(`call:meeting-${seq}`, 'call', {
+      runId: `meeting-${seq}`,
+      answeringInputSeq: seq,
+      tool: 'session.meeting.next',
+      status
+    });
+  it('keeps retry and continuation in one process, retaining historical errors and prose inside it', () => {
+    const s = state([
+      operation(1),
+      step(1),
+      end('meeting-1', 'failed'),
+      operation(2),
+      step(2),
+      message('本轮整理已保存', 'meeting-2'),
+      end('meeting-2'),
+      operation(3),
+      step(3, 'running')
+    ]);
+    const turn = onlyTurn(presentationEntries(s));
+    expect(turn.background).toBe(true);
+    expect(turn.runIds).toEqual(['meeting-1', 'meeting-2', 'meeting-3']);
+    expect(turn.running).toBe(true);
+    expect(turn.answer).toBeUndefined();
+    expect(turn.notices).toEqual([]);
+    expect(ids(turn.process?.entries)).toContain('run:meeting-1');
+    expect(ids(turn.process?.entries)).toContain('本轮整理已保存');
+    expect(Object.keys(s.items)).toHaveLength(9);
+  });
+  it('keeps the current failure and rejected admission visible', () => {
+    const s = state([operation(1), step(1), end('meeting-1', 'failed')]);
+    expect(ids(onlyTurn(presentationEntries(s)).notices)).toEqual(['run:meeting-1']);
+    const rejected = item('input:rejected', 'notice', {
+      origin: 'meeting-organizer',
+      rejected: true,
+      text: '会议整理未启动'
+    });
+    expect(presentationEntries(state([rejected]))).toEqual([{ kind: 'item', item: rejected }]);
+  });
+  it('folds an automatic model response even when it did not call a meeting tool', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          operation(1),
+          item('automatic', 'agent_message', {
+            runId: 'meeting-1',
+            answeringInputSeq: 1,
+            text: '本轮已保存'
+          }),
+          end('meeting-1')
+        ])
+      )
+    );
+    expect(turn.answer).toBeUndefined();
+    expect(ids(turn.process?.entries)).toContain('automatic');
+  });
+  it('preserves a real question and its answer within the same organizing run', () => {
+    const s = state([
+      operation(1),
+      step(1),
+      message('自动整理说明', 'meeting-1'),
+      item('human', 'user_message', { inputSeq: 2, text: '负责人是谁？' }),
+      message('负责人是小林。', 'meeting-1')
+    ]);
+    const entries = presentationEntries(s);
+    expect(entries.map((entry) => entry.kind)).toEqual(['turn', 'item', 'turn']);
+    expect(turns(entries)[0]?.answer).toBeUndefined();
+    expect(turns(entries)[1]?.answer && idOf(turns(entries)[1]!.answer!)).toBe('负责人是小林。');
+  });
+  it('does not fold ordinary user requests based on wording or meeting tool use', () => {
+    const entries = presentationEntries(
+      state([
+        item('human', 'user_message', {
+          inputSeq: 1,
+          origin: 'meeting-organizer',
+          text: '会议整理已开启'
+        }),
+        step(1),
+        message('正常回复', 'meeting-1')
+      ])
+    );
+    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'turn']);
+    expect(turns(entries)[0]?.background).toBeUndefined();
+    expect(turns(entries)[0]?.answer && idOf(turns(entries)[0]!.answer!)).toBe('正常回复');
+  });
+});
+
 describe('turn grouping', () => {
   it('keeps each recorded human decision after its own final answer', () => {
     const decision = (runId: string) =>
@@ -1193,5 +1348,6 @@ it('retains imported peer turns and their plans on the shared timeline without a
   const turn = onlyTurn(presentationEntries(s));
   expect(turn.answer && idOf(turn.answer)).toBe('f');
   expect(ids(turn.process?.entries)).toEqual(['a', 'p']);
-  expect(turn.process?.settled).toBe(true);
+  expect(turn.process?.settled).toBe(false);
+  expect(turn.process?.observation).toBe('unavailable');
 });

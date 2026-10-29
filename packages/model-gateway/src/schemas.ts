@@ -27,7 +27,10 @@ export const providerUpdateSchema = providerCreateSchema
   .omit({ providerKey: true })
   .extend({ id: z.string().min(1) });
 
-export const discoverModelsSchema = z.object({ providerId: z.string().min(1) });
+export const discoverModelsSchema = z.object({
+  providerId: z.string().min(1),
+  protocol: z.enum(['openai.chat', 'anthropic.messages']).optional()
+});
 
 export const protocolCheckSchema = z.object({
   providerId: z.string().min(1),

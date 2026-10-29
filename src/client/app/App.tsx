@@ -1,3 +1,4 @@
+import { MeetingRuntimeProvider } from './session/MeetingRuntime';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
 import { AuthChallengeProvider } from '@keeco/shared/auth/core';
@@ -308,9 +309,11 @@ export default function AppRoot() {
             <div className={shellClassName} style={rootStyle}>
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <Suspense fallback={<BrandLoading />}>
-                  <SessionCommandCatalog>
-                    <Outlet />
-                  </SessionCommandCatalog>
+                  <MeetingRuntimeProvider>
+                    <SessionCommandCatalog>
+                      <Outlet />
+                    </SessionCommandCatalog>
+                  </MeetingRuntimeProvider>
                   {!companionWidget && <ModelSetupGuide />}
                 </Suspense>
               </AuthChallengeProvider>

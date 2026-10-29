@@ -108,6 +108,10 @@
       "types": "./src/builtin/connections/client/authorization-window.ts",
       "browser": "./src/builtin/connections/client/authorization-window.ts",
       "import": "./src/builtin/connections/client/authorization-window.ts"
+    },
+    "./composition/portable": {
+      "types": "./dist/composition/portable.d.ts",
+      "import": "./dist/composition/portable.js"
     }
   },
   "files": [

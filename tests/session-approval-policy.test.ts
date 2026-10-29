@@ -120,7 +120,7 @@ describe('session approval policy', () => {
       await subject.waiver(
         ask('session.office', { operation: 'confirm', arguments: { documentId: 'ai-doc' } })
       )
-    ).toBeNull();
+    ).toBe('confirmation-required');
     expect(
       await subject.waiver(ask('session.office', { operation: 'transact', arguments: {} }))
     ).toBeNull();

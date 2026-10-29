@@ -2288,6 +2288,8 @@ export class XlsxFormatEngine {
               date1904
             ),
             rawValue: cell.rawValue,
+            sourceValue: cell.formula ? (calculated.get(cell.cell)?.value ?? cell.value) : cell.value,
+            valueType: calculated.get(cell.cell)?.type ?? cell.type,
             formula: cell.formula,
             calculation: cell.formula
               ? calculated.has(cell.cell)

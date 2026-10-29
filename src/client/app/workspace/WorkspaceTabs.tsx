@@ -279,7 +279,9 @@ export function WorkspaceTabs({
                 ? (workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow)
                 : tab.kind in toolIcons
                   ? toolIcons[tab.kind as SessionTool]
-                  : tab.kind === 'meeting' || tab.kind === 'whiteboard'
+                  : tab.kind === 'plugin'
+                    ? AppWindow
+                    : tab.kind === 'whiteboard'
                     ? NotebookPen
                     : tab.kind === 'interaction-resource'
                       ? tab.resourceKind === 'browser'

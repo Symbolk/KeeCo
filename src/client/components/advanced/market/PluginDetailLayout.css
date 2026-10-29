@@ -39,6 +39,12 @@
   font-size: 14px;
   color: var(--app-muted, #64748b);
 }
+.plugin-detail-status {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .plugin-detail-actions {
   display: flex;
   align-items: center;

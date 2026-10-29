@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { MeetingControls } from './UnifiedMeeting';
+import { MeetingControls } from '../../../../packages/plugins/src/builtin/meeting/client/surfaces';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
+import { emptyMeetingDraft } from '@keeco/contracts';
 
 function meeting(overrides: Partial<UnifiedMeeting> = {}): UnifiedMeeting {
   return {
@@ -16,6 +17,8 @@ function meeting(overrides: Partial<UnifiedMeeting> = {}): UnifiedMeeting {
       { modelId: 'speech-two', name: '快速转写', source: '个人模型' }
     ],
     speechModelsError: '',
+    unsavedTranscript: [],
+    unsavedAudio: [],
     error: '',
     setTranscriptionModel: vi.fn(),
     refreshSpeechModels: vi.fn(),
@@ -81,9 +84,9 @@ it('does not offer a misleading save retry after a speech failure when all captu
   render(<MeetingControls meeting={m} />);
   expect((await screen.findByRole('alert')).textContent).toContain('语音识别上游错误。');
   expect(screen.queryByRole('button', { name: '重试保存' })).toBeNull();
-  expect((screen.getByRole('button', { name: '开始录音并整理' }) as HTMLButtonElement).disabled).toBe(
-    false
-  );
+  expect(
+    (screen.getByRole('button', { name: '开始录音并整理' }) as HTMLButtonElement).disabled
+  ).toBe(false);
 });
 
 it('offers an in-session repair for missing speech configuration and a distinct start retry', async () => {
@@ -115,6 +118,7 @@ it('keeps the configuration action disabled during capture and does not require 
 it('keeps follow-up opt-in tied to saved state and exposes an actionable submission retry', async () => {
   const setResearch = vi.fn();
   const record = {
+    ...emptyMeetingDraft(),
     id: 'meeting',
     status: 'ended',
     research: { enabled: false, epoch: 0 }
@@ -142,4 +146,31 @@ it('keeps follow-up opt-in tied to saved state and exposes an actionable submiss
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('button', { name: '重试跟进' }));
   expect(setResearch).toHaveBeenCalledTimes(2);
+});
+
+it('allows an explicit resume of a stale recording and microphone-only retry after system audio denial', async () => {
+  const m = meeting({
+    record: { status: 'recording' } as UnifiedMeeting['record'],
+    startError: '无法采集系统声音，请检查系统音频录制权限后重试',
+    audioSource: 'system-and-microphone'
+  });
+  render(<MeetingControls meeting={m} />);
+  fireEvent.click(await screen.findByRole('button', { name: '重试录音' }));
+  expect(m.start).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: '仅录麦克风' }));
+  expect(m.start).toHaveBeenLastCalledWith({ audioSource: 'microphone' });
+});
+
+it('lets the user cancel unanswered audio permission without starting or ending a meeting', async () => {
+  const m = meeting({
+    busy: true,
+    starting: true,
+    awaitingAudioPermission: true,
+    cancelAudioRequest: vi.fn()
+  });
+  render(<MeetingControls meeting={m} />);
+  fireEvent.click(await screen.findByRole('button', { name: '取消启动' }));
+  expect(m.cancelAudioRequest).toHaveBeenCalledOnce();
+  expect(m.start).not.toHaveBeenCalled();
+  expect(m.stop).not.toHaveBeenCalled();
 });

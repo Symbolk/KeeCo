@@ -1,0 +1,172 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { App } from 'antd';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { PersonalModelSettings } from './PersonalModelSettings';
+const state = vi.hoisted(() => ({
+  providers: {} as Record<string, unknown>,
+  available: {} as Record<string, unknown>,
+  models: {} as Record<string, unknown>,
+  defaults: {} as Record<string, unknown>,
+  update: vi.fn(),
+  retry: vi.fn()
+}));
+// Only catalog and settings reads/writes are substituted. Model inference is verified by
+// scripts/acceptance/device-model-settings-real.mjs through the actual authorized gateway.
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { accountId: 'account-owner' } })
+}));
+vi.mock('@keeco/shared/hooks', () => ({
+  useSelfExecutionModels: () => state.available,
+  useSelfMaasProviders: () => state.providers,
+  useSelfMaasModels: () => state.models,
+  useUpdateSelfMaasProvider: () => ({ mutateAsync: state.update }),
+  useDeleteSelfMaasProvider: () => ({ mutateAsync: vi.fn() }),
+  useDeleteSelfMaasModel: () => ({ mutateAsync: vi.fn() })
+}));
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
+  useUserDefaultModel: () => state.defaults
+}));
+const service = {
+  id: 'private-provider-id',
+  name: '我的服务',
+  baseUrl: 'https://models.example/v1',
+  status: 'active',
+  credentialStatus: 'ok'
+};
+const mount = () =>
+  render(
+    <App>
+      <PersonalModelSettings />
+    </App>
+  );
+beforeEach(() => {
+  state.available = { data: [], providers: [], isPending: false, refetch: state.retry };
+  state.providers = { data: [], isPending: false, refetch: state.retry };
+  state.models = { data: [], isPending: false, refetch: state.retry };
+  state.defaults = {
+    data: { defaultModelId: 'unresolved-platform-default', available: false, displayName: null },
+    refetch: state.retry
+  };
+  state.update.mockReset();
+  state.update.mockResolvedValue(service);
+  state.retry.mockReset();
+});
+it('offers one connection entry without disabled selectors, duplicate empty cards or a setup form', () => {
+  const { container } = mount();
+  for (const name of ['账号授权', '企业提供', '自行连接'])
+    expect(screen.getByRole('heading', { name })).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: '连接服务' })).toHaveLength(1);
+  expect(container.querySelectorAll('input,select,textarea').length).toBe(0);
+  expect(screen.queryByText('已连接的服务')).toBeNull();
+  expect(container.textContent).not.toContain('unresolved-platform-default');
+});
+it('keeps provider details scoped to the chosen service and saves a name without replacing its secret', async () => {
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'private-model-id',
+      providerId: service.id,
+      displayName: 'Qwen',
+      upstreamModelId: 'private-call-alias',
+      status: 'enabled'
+    }
+  ];
+  const { container } = mount();
+  expect(screen.queryByText('Qwen')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  expect(screen.getByText('Qwen')).toBeTruthy();
+  expect(container.textContent).not.toContain('private-model-id');
+  expect(container.textContent).not.toContain('private-provider-id');
+  expect(container.textContent).not.toContain('private-call-alias');
+  fireEvent.click(screen.getByRole('button', { name: '编辑连接' }));
+  fireEvent.change(screen.getByLabelText('服务名称'), { target: { value: '旅行使用' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(state.update).toHaveBeenCalledWith({
+      id: service.id,
+      body: { name: '旅行使用', baseUrl: service.baseUrl, status: 'active' }
+    })
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑连接' })).toBeNull());
+  expect(screen.getByRole('heading', { name: '我的服务' })).toBeTruthy();
+});
+it('keeps edits and the error visible after a failed save', async () => {
+  state.providers.data = [service];
+  state.update.mockRejectedValue(new Error('offline'));
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  fireEvent.click(screen.getByRole('button', { name: '编辑连接' }));
+  fireEvent.change(screen.getByLabelText('服务名称'), { target: { value: '尚未保存的名称' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await screen.findByText('保存失败，请检查连接信息后重试');
+  expect((screen.getByLabelText('服务名称') as HTMLInputElement).value).toBe('尚未保存的名称');
+  expect(screen.getByRole('dialog', { name: '编辑连接' })).toBeTruthy();
+});
+it('distinguishes a failed service read from an empty account and offers retry', () => {
+  state.providers = { isError: true, refetch: state.retry };
+  mount();
+  expect(screen.getByText('模型服务读取失败')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '连接你的模型服务' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(state.retry).toHaveBeenCalledTimes(1);
+});
+
+it('shows granted and enterprise models independently of personally connected services', () => {
+  state.available.data = [
+    {
+      id: 'granted-id',
+      modelId: 'granted',
+      displayName: '授权模型',
+      providerName: '账号服务',
+      modelAccessSource: 'account-authorized'
+    },
+    {
+      id: 'company-id',
+      modelId: 'connected/company/model',
+      displayName: '企业模型',
+      providerName: '企业服务',
+      modelAccessSource: 'enterprise'
+    }
+  ];
+  state.defaults.data = {
+    available: true,
+    displayName: '授权模型',
+    modelAccessSource: 'account-authorized'
+  };
+  mount();
+  expect(
+    within(screen.getByRole('region', { name: '账号授权' })).getByRole('button', {
+      name: /授权模型/
+    })
+  ).toBeTruthy();
+  expect(
+    within(screen.getByRole('region', { name: '企业提供' })).getByRole('button', {
+      name: /企业模型/
+    })
+  ).toBeTruthy();
+  expect(screen.getByText('尚未连接服务')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型或服务' }), {
+    target: { value: '企业服务' }
+  });
+  expect(screen.queryByRole('button', { name: /授权模型/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /企业模型/ })).toBeTruthy();
+});
+it('retains known default and granted models when personal services fail to load', () => {
+  state.providers = { isError: true, refetch: state.retry };
+  state.available.data = [
+    { modelId: 'legacy', displayName: '已有模型', providerName: '已授权来源' }
+  ];
+  state.defaults.data = {
+    available: true,
+    displayName: '当前默认',
+    modelAccessSource: 'enterprise'
+  };
+  mount();
+  expect(screen.getByText('当前默认')).toBeTruthy();
+  expect(screen.getByText('模型服务读取失败')).toBeTruthy();
+  expect(
+    within(screen.getByRole('region', { name: '来源未确认' })).getByRole('button', {
+      name: /已有模型/
+    })
+  ).toBeTruthy();
+});

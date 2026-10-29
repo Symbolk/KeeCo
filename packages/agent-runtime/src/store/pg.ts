@@ -59,6 +59,7 @@ import {
   decideCallApproval,
   checkApprovalModeChange,
   reconcileCallApproval,
+  reconcilePendingCallApproval,
   MODE_CHANGE_APPROVER,
   type ApprovalModeChange,
   type ApprovalModeChangeResult,
@@ -1494,6 +1495,7 @@ export class PgRunStore implements RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
+    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -1549,6 +1551,14 @@ export class PgRunStore implements RunStore {
           num(callRow.generation) !== num(runRow.lease_generation)
         )
           continue;
+        if (callRow.approval?.status === 'pending' && input.recheckApproval) {
+          const currentRun = toRun(runRow), currentCall = toCall(callRow);
+          if (reconcilePendingCallApproval(currentRun,currentCall,await input.recheckApproval(currentRun,currentCall),input.now)) {
+            callRow.approval = currentCall.approval;
+            await client.query('UPDATE agent_calls SET approval=$2::jsonb,updated_at=$3 WHERE id=$1',[currentCall.id,JSON.stringify(currentCall.approval),input.now]);
+            await this.emit(client,currentRun.id,'call.approval_decided',{callId: currentCall.id,...currentCall.approval},input.now);
+          }
+        }
         if (
           callRow.approval?.status === 'pending' ||
           (callRow.approval && runDeadlineExceeded(toRun(runRow), input.now))
@@ -2098,6 +2108,7 @@ export class PgRunStore implements RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
+    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     await this.assertReadyCompositionOwner(this.pool, false, true);
     const candidates = await this.pool.query<{ id: string; run_id: string }>(

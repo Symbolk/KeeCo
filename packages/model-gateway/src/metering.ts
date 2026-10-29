@@ -93,8 +93,10 @@ export function createMeteredModelClient(
       try {
         const response = await inner.generate(request);
         await record(
-          'succeeded',
-          response.usage ? null : 'usage_unavailable',
+          response.termination === 'max-tokens' ? 'truncated' : 'succeeded',
+          response.termination === 'max-tokens'
+            ? 'provider_truncated'
+            : response.usage ? null : 'usage_unavailable',
           response.usage ?? ZERO_USAGE
         );
         return response;

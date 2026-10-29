@@ -1,3 +1,10 @@
+import {
+  CapabilityPermissions,
+  SqliteCapabilityPermissionStorage,
+  createRunToolApprovalPolicy,
+  createSessionApprovalPolicy,
+  permissionDigest
+} from '@keeco/execution-plane';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -74,7 +81,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
           revision
         }
       });
-    for (const [revision, mode] of ['allow', 'deny', 'ask'].entries()) {
+    for (const [revision, mode] of ['allow', 'deny', 'unset'].entries()) {
       const changed = await setMode(mode, revision);
       expect(changed.statusCode, changed.body).toBe(200);
       expect(changed.json().changes[0]).toMatchObject({ mode, revision: revision + 1 });
@@ -89,7 +96,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       updated.json().capabilities.find((entry: { id: string }) => entry.id === 'files.read')
     ).toMatchObject({
       configured: true,
-      mode: 'ask',
+      mode: 'unset',
       enabled: false,
       settingsRevision: 3,
       authorizationContextIds: []
@@ -103,7 +110,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     ).toEqual([
       { mode: 'allow', revision: 1 },
       { mode: 'deny', revision: 2 },
-      { mode: 'ask', revision: 3 }
+      { mode: 'unset', revision: 3 }
     ]);
     const sessions = host.runtime.context.personalLocalSessions.store;
     const sessionId = newEntityId(),
@@ -152,10 +159,122 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       toolName: 'files.read',
       argumentsDigest: 'a'.repeat(64),
       argumentsJson: '{"id":"selected-file"}',
-      reason: 'Allow this read',
+      reason: 'delegation-required',
       writerFence: 'isolated-projection',
       expiresAt: new Date(Date.now() + 60000)
     });
+    const permissions = new CapabilityPermissions(
+      await SqliteCapabilityPermissionStorage.open(db, host.runs!.store),
+      () => [fileCapability]
+    );
+    const policy = createRunToolApprovalPolicy(
+      host.runs!.store,
+      createSessionApprovalPolicy({ createdInSession: async () => false }),
+      permissions
+    );
+    const input = {
+      runId,
+      tenantId: me.tenantId,
+      capabilityId: 'files.read',
+      toolName: 'files.read',
+      arguments: { id: 'selected-file' },
+      sideEffect: 'none' as const,
+      signal: new AbortController().signal
+    };
+    expect(await policy(input)).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'delegation-required'
+    });
+    await db.query('UPDATE agent_runs SET approval_policy=? WHERE id=?', [
+      JSON.stringify({
+        mode: 'full_access',
+        revision: 1,
+        updatedBy: me.id,
+        updatedAt: new Date().toISOString()
+      }),
+      runId
+    ]);
+    expect(await policy(input)).toMatchObject({ kind: 'allow' });
+    expect((await setMode('deny', 3)).statusCode).toBe(200);
+    expect(await policy(input)).toMatchObject({ kind: 'deny' });
+    expect((await setMode('unset', 4)).statusCode).toBe(200);
+    await db.query('UPDATE agent_runs SET approval_policy=? WHERE id=?', [
+      JSON.stringify({
+        mode: 'on_demand',
+        revision: 2,
+        updatedBy: me.id,
+        updatedAt: new Date().toISOString()
+      }),
+      runId
+    ]);
+    expect(await policy(input)).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'delegation-required'
+    });
+    const liveRun = (await host.runs!.store.getRun(runId))!;
+    const offer = (await permissions.offer(liveRun, 'files.read', input.arguments))!;
+    expect(offer.canRemember).toBe(true);
+    await expect(
+      permissions.remember(
+        liveRun,
+        callId,
+        'wrong',
+        liveRun.input.principal!,
+        permissionDigest(offer),
+        true
+      )
+    ).rejects.toThrow();
+    expect(await policy(input)).toMatchObject({ kind: 'ask' });
+    const remembered = await permissions.remember(
+      liveRun,
+      callId,
+      'a'.repeat(64),
+      liveRun.input.principal!,
+      permissionDigest(offer),
+      true
+    );
+    expect(
+      await permissions.remember(
+        liveRun,
+        callId,
+        'a'.repeat(64),
+        liveRun.input.principal!,
+        permissionDigest(offer),
+        true
+      )
+    ).toEqual(remembered);
+    await expect(
+      permissions.remember(
+        liveRun,
+        callId,
+        'a'.repeat(64),
+        liveRun.input.principal!,
+        permissionDigest(offer),
+        false
+      )
+    ).rejects.toThrow();
+    expect(await policy({ ...input, arguments: { id: 'another-file' } })).toMatchObject({
+      kind: 'allow'
+    });
+    // Mode revision invalidates task consent; the next call must ask again.
+    await db.query('UPDATE agent_runs SET approval_policy=? WHERE id=?', [
+      JSON.stringify({
+        mode: 'always_ask',
+        revision: 3,
+        updatedBy: me.id,
+        updatedAt: new Date().toISOString()
+      }),
+      runId
+    ]);
+    expect(await policy(input)).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'delegation-required'
+    });
+    // Restore a pending row to verify the real session projection below.
+    await db.query(
+      "UPDATE agent_run_tool_approvals SET status='pending',decided_at=NULL,decided_by=NULL WHERE run_id=? AND call_id=?",
+      [runId, callId]
+    );
     const response = await host.app.inject({ url: `/api/v1/sessions/${sessionId}/items`, headers });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().items).toEqual(
@@ -166,12 +285,154 @@ it('the real local composition exposes pre-dispatch authorization in session ite
             approval: expect.objectContaining({
               callId,
               status: 'pending',
-              requestDigest: 'a'.repeat(64)
+              requestDigest: 'a'.repeat(64),
+              reason: 'delegation-required'
             })
           })
         })
       ])
     );
+    const port = new SqliteRunToolApprovalPort(db);
+    await port.recordPendingApproval({
+      runId,
+      runtimeSessionId: sessionId,
+      callId: 'long-permission',
+      toolName: 'files.read',
+      argumentsDigest: 'b'.repeat(64),
+      argumentsJson: '{}',
+      reason: 'delegation',
+      writerFence: 'isolated',
+      expiresAt: new Date(Date.now() + 60000)
+    });
+    const current = (await host.runs!.store.getRun(runId))!;
+    const longOffer = (await permissions.offer(current, 'files.read', {}))!;
+    await db.query(
+      "CREATE TRIGGER reject_permission_event BEFORE INSERT ON account_capability_setting_events BEGIN SELECT RAISE(ABORT,'isolated event failure'); END"
+    );
+    await expect(
+      permissions.remember(
+        current,
+        'long-permission',
+        'b'.repeat(64),
+        current.input.principal!,
+        permissionDigest(longOffer)
+      )
+    ).rejects.toThrow();
+    expect(
+      (await port.listApprovals(runId)).find((row) => row.callId === 'long-permission')?.status
+    ).toBe('pending');
+    expect((await permissions.contexts(me.id, 'files.read')).mode).toBe('unset');
+    await db.query('DROP TRIGGER reject_permission_event');
+    const saved = await permissions.remember(
+      current,
+      'long-permission',
+      'b'.repeat(64),
+      current.input.principal!,
+      permissionDigest(longOffer)
+    );
+    expect(
+      await permissions.remember(
+        current,
+        'long-permission',
+        'b'.repeat(64),
+        current.input.principal!,
+        permissionDigest(longOffer)
+      )
+    ).toEqual(saved);
+    const reopened = new CapabilityPermissions(
+      await SqliteCapabilityPermissionStorage.open(db, host.runs!.store),
+      () => [fileCapability]
+    );
+    expect(
+      await reopened.allows(
+        me.id,
+        (await reopened.offer(current, 'files.read', {}))!,
+        { ...current, id: newEntityId() },
+        {}
+      )
+    ).toBe(true);
+    expect((await setMode('unset', 6)).statusCode).toBe(200);
+    await port.recordPendingApproval({
+      runId,
+      runtimeSessionId: sessionId,
+      callId: 'refused-call',
+      toolName: 'files.read',
+      argumentsDigest: 'c'.repeat(64),
+      argumentsJson: '{}',
+      reason: 'delegation-required',
+      writerFence: 'isolated',
+      expiresAt: new Date(Date.now() + 60000)
+    });
+    await permissions.reject(current, 'refused-call', 'c'.repeat(64), current.input.principal!);
+    expect(
+      (await port.listApprovals(runId)).find((row) => row.callId === 'refused-call')?.status
+    ).toBe('rejected');
+    expect(await reopened.offer(current, 'files.read', {})).toBeNull();
+    expect((await setMode('unset', 7)).statusCode).toBe(200);
+    expect(await reopened.offer(current, 'files.read', {})).not.toBeNull();
+    const child = {
+      ...current,
+      id: newEntityId(),
+      parentRunId: runId,
+      approvalPolicy: { ...current.approvalPolicy!, mode: 'full_access' as const, revision: 1 }
+    };
+    const childOffer = (await reopened.offer(child, 'files.read', {}))!;
+    expect(await reopened.allowsTaskDelegation(child, childOffer)).toBe(false);
+    await db.query('UPDATE agent_runs SET approval_policy=? WHERE id=?', [
+      JSON.stringify({ ...current.approvalPolicy, mode: 'full_access', revision: 4 }),
+      runId
+    ]);
+    expect(await reopened.allowsTaskDelegation(child, childOffer)).toBe(true);
+    await db.query('UPDATE agent_runs SET approval_policy=? WHERE id=?', [
+      JSON.stringify({ ...current.approvalPolicy, mode: 'on_demand', revision: 5 }),
+      runId
+    ]);
+    expect(await reopened.allowsTaskDelegation(child, childOffer)).toBe(false);
+    const automation = {
+      ...child,
+      parentRunId: null,
+      input: {
+        ...child.input,
+        principal: { ...child.input.principal!, source: 'automation' as const }
+      }
+    };
+    expect(await reopened.allowsTaskDelegation(automation, childOffer)).toBe(false);
+    await db.query("UPDATE agent_runs SET status='cancelled',approval_policy=? WHERE id=?", [
+      JSON.stringify({ ...current.approvalPolicy, mode: 'full_access', revision: 6 }),
+      runId
+    ]);
+    expect(await reopened.allowsTaskDelegation(child, childOffer)).toBe(false);
+    // Replay an upgrade in this disposable database, including installation inventory.
+    const accountId = (
+      await db.query('SELECT id FROM identity_accounts WHERE owner_user_id=?', [me.id])
+    ).rows[0]!.id;
+    if (typeof accountId !== 'string') throw new Error('Fixture account was not persisted');
+    await db.query(
+      "DELETE FROM keeco_schema_versions WHERE domain='capability-native-executor-snapshot'"
+    );
+    await db.query(
+      `INSERT INTO legacy_account_capability_settings(account_id,capability,enabled,revision,mode,updated_at)
+      VALUES(?,'files.read',1,1,'allow',?)`,
+      [accountId, new Date().toISOString()]
+    );
+    const installed = [{ key: `agent:${newEntityId()}`, name: 'Existing installation' }];
+    const upgrade = await SqliteCapabilityPermissionStorage.open(
+      db,
+      host.runs!.store,
+      async () => installed
+    );
+    await upgrade.migrateNativeExecutors();
+    const authority = new CapabilityPermissions(upgrade, () => [fileCapability]);
+    expect((await authority.contexts(me.id, 'files.read', installed[0]!.key)).mode).toBe('allow');
+    expect(
+      (await authority.snapshot(me.id, installed[0]!.key)).capabilities.find(
+        (c) => c.id === 'files.read'
+      )?.migratedFrom
+    ).toBe('account:agents');
+    installed.push({ key: `agent:${newEntityId()}`, name: 'New installation' });
+    await upgrade.migrateNativeExecutors();
+    expect((await authority.contexts(me.id, 'files.read', installed[1]!.key)).mode).toBe('unset');
+    expect((await authority.contexts(me.id, 'files.read', 'external:codex')).mode).toBe('unset');
   } finally {
     await host?.close();
     await rm(root, { recursive: true, force: true });

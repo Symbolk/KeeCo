@@ -248,3 +248,9 @@ html.companion-widget-document,
     animation: none !important;
   }
 }
+
+.companion-character[data-meeting-attention='true'] .companion-ear-light-right {
+  background: #d78b20;
+  opacity: 0.75;
+  animation: none;
+}

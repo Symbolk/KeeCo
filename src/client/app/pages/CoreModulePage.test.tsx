@@ -1,7 +1,10 @@
+vi.mock('./PersonalModelSettings', () => ({
+  PersonalModelSettings: () => <p>统一模型服务设置</p>
+}));
 import { selectOption, selectedOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CoreModulePage from './CoreModulePage';
@@ -75,13 +78,6 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useUpdateSelfMaasProvider: sharedMock.useUpdateSelfMaasProvider
   };
 });
-
-async function findModalDialog(title: string): Promise<HTMLElement> {
-  const titleNode = await screen.findByText(title, { selector: '.ant-modal-title' });
-  const dialog = titleNode.closest<HTMLElement>('[role="dialog"]');
-  if (!dialog) throw new Error(`dialog not found for title: ${title}`);
-  return dialog;
-}
 
 describe('CoreModulePage feedback cards', () => {
   const createGatewayAPIKey = vi.fn();
@@ -308,42 +304,7 @@ describe('CoreModulePage feedback cards', () => {
 
     cleanup();
     renderMaasPage('/profile/model-access', undefined, 'personal');
-    fireEvent.click(screen.getByRole('button', { name: '新建模型' }));
-    expect(await findModalDialog('新建个人模型')).toBeTruthy();
-
-    cleanup();
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-    fireEvent.click(screen.getAllByRole('button', { name: /新建个人供应商/ })[0]);
-    expect(await findModalDialog('新建个人供应商')).toBeTruthy();
-
-    expect(screen.queryByLabelText('BaseAgent 测试')).toBeNull();
-    expect(screen.queryByLabelText('BaseAgent 对话测试')).toBeNull();
-  }, 15_000);
-
-  it('filters discover models by search and author tags', () => {
-    sharedMock.useSelfModels.mockReturnValue({
-      data: [authorizedModelFixture()],
-      isLoading: false
-    });
-    const { container } = renderMaasPage('/maas');
-
-    expect(screen.queryByRole('heading', { name: '发现更多' })).toBeNull();
-    expect(screen.getByLabelText('模型作者')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: '接入资源' })).toBeNull();
-    expect(screen.queryByRole('region', { name: '我创建的' })).toBeNull();
-
-    const search = screen.getByPlaceholderText('搜索模型') as HTMLInputElement;
-    fireEvent.change(search, { target: { value: 'not-found' } });
-    expect(container.querySelectorAll('.maas-model-card')).toHaveLength(0);
-
-    fireEvent.change(search, { target: { value: '' } });
-    expect(container.querySelectorAll('.maas-model-card').length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole('option', { name: 'OpenAI' }));
-    expect(container.querySelectorAll('.maas-model-card')).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole('option', { name: '全部' }));
-    expect(container.querySelectorAll('.maas-model-card').length).toBeGreaterThan(0);
+    expect(screen.getByText('统一模型服务设置')).toBeTruthy();
   });
 
   it('embeds the MaaS catalog with the shared search and author filters', async () => {
@@ -493,12 +454,8 @@ describe('CoreModulePage feedback cards', () => {
       data: [authorizedModelFixture()],
       isLoading: false
     });
-    const { container } = renderMaasPage(
-      '/market/models/detail?id=tenant%3Adashscope%3Aqwen-plus',
-      undefined,
-      'detail'
-    );
-    expect(container.querySelector('.ant-typography-copy')).toBeTruthy();
+    renderMaasPage('/market/models/detail?id=tenant%3Adashscope%3Aqwen-plus', undefined, 'detail');
+    expect(screen.getByRole('button', { name: '复制标识' })).toBeTruthy();
     expect(screen.getByText('qwen-plus')).toBeTruthy();
     expect(screen.getByRole('link', { name: '模型文档' })).toBeTruthy();
     expect(modelDocumentationHref(authorizedModelFixture())).toBe(
@@ -517,196 +474,6 @@ describe('CoreModulePage feedback cards', () => {
     expect(screen.queryByText('API Keys')).toBeNull();
   });
 
-  it('creates and deletes app MaaS providers', async () => {
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    fireEvent.click(screen.getAllByRole('button', { name: /新建个人供应商/ })[0]);
-    const dialog = await findModalDialog('新建个人供应商');
-    fireEvent.change(screen.getByPlaceholderText('例如 我的 DeepSeek 代理'), {
-      target: { value: '我的 DeepSeek 代理' }
-    });
-    fireEvent.change(screen.getByPlaceholderText('https://example.com/v1'), {
-      target: { value: 'https://api.deepseek.com' }
-    });
-    fireEvent.change(screen.getByPlaceholderText('sk-...'), {
-      target: { value: 'sk-deepseek' }
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
-
-    await waitFor(() =>
-      expect(createSelfMaasProvider).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: '我的 DeepSeek 代理',
-          baseUrl: 'https://api.deepseek.com',
-          apiKey: 'sk-deepseek',
-          rpmLimit: null,
-          tpmLimit: null
-        })
-      )
-    );
-
-    sharedMock.useSelfMaasProviders.mockReturnValue({
-      data: [selfProviderFixture()],
-      isLoading: false,
-      error: null
-    });
-    cleanup();
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-    fireEvent.click(screen.getByLabelText('删除个人供应商'));
-    expect(await screen.findByText('该供应商删除后不可恢复。')).toBeTruthy();
-    const confirmDialog = await findModalDialog('删除个人供应商');
-    fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
-
-    await waitFor(() => expect(deleteSelfMaasProvider).toHaveBeenCalledWith('self-provider-1'));
-  });
-
-  it('prefills provider fields from common provider templates', async () => {
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    fireEvent.click(screen.getAllByRole('button', { name: /新建个人供应商/ })[0]);
-    const dialog = await findModalDialog('新建个人供应商');
-
-    await selectAntdOption('OpenAI / 百炼 / DeepSeek / 智谱', 'DeepSeek');
-
-    expect(screen.getByDisplayValue('DeepSeek')).toBeTruthy();
-    expect(screen.getByDisplayValue('https://api.deepseek.com')).toBeTruthy();
-    fireEvent.change(screen.getByPlaceholderText('sk-...'), {
-      target: { value: 'sk-template' }
-    });
-
-    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
-
-    await waitFor(() =>
-      expect(createSelfMaasProvider).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'DeepSeek',
-          baseUrl: 'https://api.deepseek.com',
-          apiKey: 'sk-template'
-        })
-      )
-    );
-  });
-
-  it('prefills provider connection fields from tenant providers', async () => {
-    sharedMock.useSelfModels.mockReturnValue({
-      data: [authorizedModelFixture()],
-      isLoading: false
-    });
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    fireEvent.click(screen.getAllByRole('button', { name: /新建个人供应商/ })[0]);
-    const dialog = await findModalDialog('新建个人供应商');
-
-    await selectAntdOption('可选，选择后继承连接与限流参考', '阿里云百炼');
-    expect(
-      screen.getByDisplayValue('https://dashscope.aliyuncs.com/compatible-mode/v1')
-    ).toBeTruthy();
-
-    fireEvent.change(screen.getByPlaceholderText('例如 我的 DeepSeek 代理'), {
-      target: { value: '我的百炼代理' }
-    });
-    fireEvent.change(screen.getByPlaceholderText('sk-...'), {
-      target: { value: 'sk-bailian' }
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
-
-    await waitFor(() =>
-      expect(createSelfMaasProvider).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: '我的百炼代理',
-          apiKey: 'sk-bailian'
-        })
-      )
-    );
-  });
-
-  it('updates app MaaS providers through self-service APIs', async () => {
-    sharedMock.useSelfMaasProviders.mockReturnValue({
-      data: [selfProviderFixture()],
-      isLoading: false,
-      error: null
-    });
-    sharedMock.useSelfMaasModels.mockReturnValue({
-      data: [selfModelFixture()],
-      isLoading: false,
-      error: null
-    });
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    fireEvent.click(screen.getByLabelText('编辑个人供应商'));
-    const providerDialog = await findModalDialog('编辑个人供应商');
-    fireEvent.change(screen.getByDisplayValue('我的 DeepSeek 代理'), {
-      target: { value: '我的 DeepSeek 代理 V2' }
-    });
-    fireEvent.change(within(providerDialog).getByRole('spinbutton', { name: 'RPM' }), {
-      target: { value: '0' }
-    });
-    fireEvent.change(within(providerDialog).getByRole('spinbutton', { name: 'TPM' }), {
-      target: { value: '0' }
-    });
-    fireEvent.click(within(providerDialog).getByRole('button', { name: /保\s*存/ }));
-
-    await waitFor(() =>
-      expect(updateSelfMaasProvider).toHaveBeenCalledWith({
-        id: 'self-provider-1',
-        body: expect.objectContaining({
-          name: '我的 DeepSeek 代理 V2',
-          rpmLimit: null,
-          tpmLimit: null
-        })
-      })
-    );
-  });
-
-  it('updates app MaaS models through self-service APIs', async () => {
-    sharedMock.useSelfMaasProviders.mockReturnValue({
-      data: [selfProviderFixture({ id: 'dashscope', name: '阿里云百炼' })],
-      isLoading: false,
-      error: null
-    });
-    sharedMock.useSelfMaasModels.mockReturnValue({
-      data: [
-        selfModelFixture({
-          modelSpecId: 'aliyun-bailian/qwen3.7-plus',
-          upstreamModelId: 'qwen3.7-plus',
-          upstreamModelName: 'Qwen3.7 Plus 渠道模型',
-          baseModelName: 'Qwen3.7 Plus',
-          displayName: 'Qwen3.7 Plus'
-        })
-      ],
-      isLoading: false,
-      error: null
-    });
-    sharedMock.useSelfMaasModelSpecs.mockReturnValue({
-      data: [modelSpecFixture()],
-      isLoading: false,
-      error: null
-    });
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    fireEvent.click(screen.getByLabelText('编辑个人模型'));
-    const modelDialog = await screen.findByRole('dialog', { name: '编辑个人模型' });
-    expect(
-      within(modelDialog).getByText('aliyun-bailian/qwen3.7-plus', {
-        selector: '.ant-descriptions-item-content'
-      })
-    ).toBeTruthy();
-    expect(within(modelDialog).queryByLabelText('平台模型名称')).toBeNull();
-    fireEvent.click(within(modelDialog).getByRole('button', { name: /保\s*存/ }));
-
-    await waitFor(() =>
-      expect(updateSelfMaasModel).toHaveBeenCalledWith({
-        id: 'self-model-1',
-        body: expect.objectContaining({
-          modelSpecId: 'aliyun-bailian/qwen3.7-plus',
-          upstreamModelId: 'qwen3.7-plus',
-          baseModelName: 'Qwen3.7 Plus',
-          displayName: 'Qwen3.7 Plus'
-        })
-      })
-    );
-  });
-
   it('uses model names on catalog rows without the ChatCompletion service block', () => {
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
@@ -718,123 +485,6 @@ describe('CoreModulePage feedback cards', () => {
     const row = container.querySelector('.maas-model-card');
     expect(row?.textContent).toContain('Qwen Plus');
     expect(row?.querySelector('.maas-model-id')).toBeNull();
-  });
-
-  it('keeps app model management actions in the personal center table', async () => {
-    sharedMock.useSelfModels.mockReturnValue({
-      data: [authorizedModelFixture()],
-      isLoading: false
-    });
-    sharedMock.useSelfMaasModels.mockReturnValue({
-      data: [selfModelFixture()],
-      isLoading: false,
-      error: null
-    });
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    expect(screen.queryByLabelText('复制为个人模型')).toBeNull();
-    expect(document.querySelector('.maas-model-card')).toBeNull();
-    fireEvent.click(screen.getByLabelText('删除个人模型'));
-    expect(await screen.findByText(/确认删除 Qwen Plus/)).toBeTruthy();
-    const confirmDialog = await findModalDialog('删除个人模型');
-    fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
-
-    await waitFor(() => expect(deleteSelfMaasModel).toHaveBeenCalledWith('self-model-1'));
-  });
-
-  it('prefills asset metadata without inventing channel model fields', async () => {
-    sharedMock.useSelfModels.mockReturnValue({
-      data: [authorizedModelFixture()],
-      isLoading: false
-    });
-    sharedMock.useSelfMaasModelSpecs.mockReturnValue({
-      data: [modelSpecFixture()],
-      isLoading: false,
-      error: null
-    });
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    fireEvent.click(screen.getByRole('button', { name: '新建模型' }));
-    const dialog = await findModalDialog('新建个人模型');
-
-    await selectAntdOption('搜索并选择标准模型资产', 'Qwen3.7 Plus');
-
-    expect(screen.getAllByDisplayValue('Qwen3.7 Plus').length).toBeGreaterThan(0);
-    expect(screen.getByDisplayValue('1M')).toBeTruthy();
-    expect(screen.getByText('标准模型资产', { selector: '.ant-divider-inner-text' })).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        within(dialog).getByText('aliyun-bailian/qwen3.7-plus', {
-          selector: '.ant-descriptions-item-content'
-        })
-      ).toBeTruthy()
-    );
-    const upstreamModelIdInput = within(dialog).getByPlaceholderText(
-      'GLM-5.2 / qwen-plus-latest'
-    ) as HTMLInputElement;
-    expect(upstreamModelIdInput.value).toBe('');
-    expect((within(dialog).getByLabelText('上游模型名称') as HTMLInputElement).value).toBe('');
-
-    fireEvent.change(upstreamModelIdInput, {
-      target: { value: 'qwen3.7-plus' }
-    });
-    fireEvent.change(within(dialog).getByLabelText('上游模型名称'), {
-      target: { value: 'Qwen3.7 Plus 渠道模型' }
-    });
-
-    fireEvent.click(within(dialog).getByRole('button', { name: /验\s*证/ }));
-    expect(await screen.findByText(/模型 ID 已匹配 Qwen3.7 Plus 公开参考/)).toBeTruthy();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
-    await waitFor(() =>
-      expect(createSelfMaasModel).toHaveBeenCalledWith(
-        expect.objectContaining({
-          modelSpecId: 'aliyun-bailian/qwen3.7-plus',
-          upstreamModelId: 'qwen3.7-plus',
-          displayName: 'Qwen3.7 Plus'
-        })
-      )
-    );
-  });
-
-  it('prefills app model form from tenant or existing models', async () => {
-    sharedMock.useSelfModels.mockReturnValue({
-      data: [authorizedModelFixture()],
-      isLoading: false
-    });
-    sharedMock.useSelfMaasModelSpecs.mockReturnValue({
-      data: [modelSpecFixture()],
-      isLoading: false,
-      error: null
-    });
-    renderMaasPage('/profile/model-access', undefined, 'personal');
-
-    fireEvent.click(screen.getByRole('button', { name: '新建模型' }));
-    const dialog = await findModalDialog('新建个人模型');
-
-    await selectAntdOption('搜索并选择标准模型资产', 'Qwen3.7 Plus');
-    await selectAntdOption('可选，选择后复制字段作为个人模型', 'Qwen Plus');
-
-    expect(
-      within(dialog).getByText('aliyun-bailian/qwen3.7-plus', {
-        selector: '.ant-descriptions-item-content'
-      })
-    ).toBeTruthy();
-    expect(within(dialog).queryByLabelText('平台模型名称')).toBeNull();
-    expect(screen.getByDisplayValue('my-qwen-plus')).toBeTruthy();
-    expect(screen.getByDisplayValue('1M')).toBeTruthy();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
-    await waitFor(() =>
-      expect(createSelfMaasModel).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          modelSpecId: 'aliyun-bailian/qwen3.7-plus',
-          upstreamModelId: 'my-qwen-plus',
-          baseModelName: 'Qwen3.7 Plus',
-          displayName: 'Qwen3.7 Plus'
-        })
-      )
-    );
   });
 
   it('does not render the full platform feedback card inside module rails', () => {
@@ -890,26 +540,6 @@ function LocationProbe({ locations }: { locations: string[] }) {
   const location = useLocation();
   locations.push(`${location.pathname}${location.search}${location.hash}`);
   return null;
-}
-
-async function selectAntdOption(placeholder: string, optionText: string) {
-  const placeholderNode = screen.getByText(placeholder);
-  const select = placeholderNode.closest('.ant-select');
-  const trigger = select?.querySelector('[role="combobox"]');
-  if (!trigger) throw new Error(`Select not found for placeholder: ${placeholder}`);
-  fireEvent.mouseDown(trigger);
-  fireEvent.click(await findAntdOption(optionText));
-}
-
-async function findAntdOption(text: string) {
-  const nodes = await screen.findAllByText(text);
-  const option = nodes.find((node) => {
-    const optionNode = node.closest('.ant-select-item-option');
-    const dropdown = node.closest('.ant-select-dropdown');
-    return optionNode && !dropdown?.classList.contains('ant-select-dropdown-hidden');
-  });
-  if (!option) throw new Error(`AntD option not found: ${text}`);
-  return option;
 }
 
 function gatewayAPIKeyFixture(

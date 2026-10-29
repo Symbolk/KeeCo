@@ -36,9 +36,10 @@ it('keeps references compact, locates the exact source, and changes intent only 
   expect(onFocus).toHaveBeenCalledWith(entry.selection);
   expect(onIntentChange).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '引用设置 段落1' }));
-  fireEvent.change(await screen.findByRole('combobox', { name: '处理方式 段落1' }), {
-    target: { value: 'analyze' }
-  });
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: '处理方式 段落1' }));
+  fireEvent.click(
+    await screen.findByText('仅分析', { selector: '.ant-select-item-option-content' })
+  );
   expect(onIntentChange).toHaveBeenCalledWith(entry, 'analyze');
   fireEvent.click(screen.getByRole('button', { name: '移除文档引用 段落1' }));
   expect(onRemove).toHaveBeenCalledWith(entry);

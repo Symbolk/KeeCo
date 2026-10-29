@@ -163,6 +163,31 @@ const baseAgent = agentView({
 });
 
 describe('MarketPage', () => {
+  it('shows native and installed external agents together and keeps one search across views', () => {
+    nativeHost.enabled = true;
+    renderPage('/market/agents');
+    expect(screen.getByRole('tab', { name: '已安装' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getAllByText('BaseAgent').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Codex，已安装')).toBeTruthy();
+    expect(screen.queryByText('OpenCode')).toBeNull();
+    expect(screen.getAllByRole('searchbox')).toHaveLength(1);
+    expect(screen.getByText('调用状态未检查')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
+    expect(screen.getByText('OpenCode')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索智能体' }), { target: { value: 'Codex' } });
+    fireEvent.click(screen.getByRole('tab', { name: '已安装' }));
+    expect((screen.getByRole('searchbox', { name: '搜索智能体' }) as HTMLInputElement).value).toBe('Codex');
+    expect(screen.getByLabelText('Codex，已安装')).toBeTruthy();
+    expect(screen.queryByText('OpenCode')).toBeNull();
+    expect(screen.getByTestId('location').textContent).toContain('keyword=Codex');
+  });
+  it('does not show desktop inventory when the authenticated host does not offer external agents', () => {
+    nativeHost.enabled = true;
+    hostFeatures.unavailable = ['externalAgents'];
+    renderPage('/market/agents');
+    expect(screen.queryByRole('region', { name: '本地智能体' })).toBeNull();
+    expect(screen.getAllByText('BaseAgent').length).toBeGreaterThan(0);
+  });
   it('shows only native agent icons, names and installation state in the local category', () => {
     nativeHost.enabled = true;
     renderPage('/market/agents?tab=local');
@@ -357,7 +382,7 @@ describe('MarketPage', () => {
     const { container } = renderPage('/market/skills');
 
     expect(screen.getByRole('button', { name: '技能' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('tab', { name: '浏览技能' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '已安装' })).toBeTruthy();
     expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(container.querySelector('.core-module-catalog')).toBeNull();
     expect(container.querySelector('.panel')).toBeNull();
@@ -370,7 +395,7 @@ describe('MarketPage', () => {
     expect(screen.queryByRole('navigation', { name: '应用商店分类' })).toBeNull();
     expect(container.querySelector('.resource-sidebar')).toBeNull();
     expect(container.querySelector('.resource-explorer.without-sidebar')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '浏览技能' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '已安装' })).toBeTruthy();
     expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(screen.getByRole('button', { name: '导入开源技能' })).toBeTruthy();
   });
@@ -380,7 +405,7 @@ describe('MarketPage', () => {
 
     expect(screen.getByRole('button', { name: '插件' }).getAttribute('aria-current')).toBe('page');
     expect(
-      within(screen.getByRole('navigation', { name: '应用商店分类' }))
+      within(screen.getByRole('navigation', { name: '能力分类' }))
         .getAllByRole('button')
         .map((tab) => tab.textContent)
     ).toEqual(['插件', '技能', '智能体', '模型', '工作流']);
@@ -408,6 +433,13 @@ describe('MarketPage', () => {
     expect(sharedMock.useSelfWorkflows).toHaveBeenCalledWith({ enabled: true });
   });
 
+  it('shows revoked publication as revoked rather than an unpublished draft', () => {
+    sharedMock.useSelfWorkflows.mockReturnValue({ data: [workflowView({ releaseStatus: 'revoked' })], isLoading: false, error: null, refetch: vi.fn() });
+    renderPage('/market/workflows');
+    expect(screen.getByText('已撤销')).toBeTruthy();
+    expect(screen.queryByText('未发布')).toBeNull();
+  });
+
   it('shows authored workflow tags in the catalog filter and card', () => {
     sharedMock.useSelfWorkflows.mockReturnValue({
       data: [workflowView({ name: '报销审批流', tags: ['finance', 'approval'] })],
@@ -426,7 +458,7 @@ describe('MarketPage', () => {
     renderPage('/market/plugins');
 
     fireEvent.click(screen.getByRole('button', { name: '技能' }));
-    expect(await screen.findByRole('tab', { name: '浏览技能' })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: '已安装' })).toBeTruthy();
     expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(screen.queryByText('我的')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe('/market/skills');
@@ -568,7 +600,7 @@ describe('MarketPage', () => {
   it('keeps model creation available when no skill import permission exists', () => {
     authMock.permissions = [];
     authMock.roles = ['member'];
-    renderPage('/market/models');
+    renderPage('/market/models?tab=browse');
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
     expect(screen.queryByRole('menuitem', { name: '导入开源技能' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: '新建模型' })).toBeTruthy();

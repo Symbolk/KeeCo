@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   adminThemePackages,
+  getThemeHalf,
+  themePackagePalette,
   customThemePalette,
   createThemePackageCssVars,
   getCustomThemeHalf,
@@ -20,6 +22,17 @@ const semanticRoles: ThemeSemanticRole[] = [
 ];
 
 describe('admin theme packages', () => {
+  it('resolves swatches, palettes and CSS to the same accent, including unavailable modes', () => {
+    for (const id of themePackageIds) {
+      for (const mode of ['light', 'dark'] as const) {
+        const accent = getThemeHalf(id, mode).semanticBases.primary;
+        expect(themePackagePalette(id, mode).primary).toBe(accent);
+        expect(createThemePackageCssVars(id, mode)['--tlaic-color-primary']).toBe(accent);
+        expect(createThemePackageCssVars(id, mode)['--admin-color-primary']).toBe(accent);
+      }
+    }
+  });
+
   it('keeps the default accent colored and its foreground readable in both modes', () => {
     for (const mode of ['light', 'dark'] as const) {
       const vars = createThemePackageCssVars('default', mode);

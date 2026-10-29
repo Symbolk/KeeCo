@@ -11,7 +11,7 @@ import { createServer as createViteServer } from 'vite';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-management-'));
-const evidence = resolve('.local/plugin-management');
+const evidence = resolve(process.argv[2] ?? '.local/plugin-management');
 const report = { passed: false, cleaned: false, isolated: true, checks: [], pageErrors: [] };
 let host, browser, page, vite;
 await mkdir(evidence, { recursive: true });
@@ -122,7 +122,7 @@ try {
   await page.reload();
   await page.getByRole('button', { name: '管理', exact: true }).click();
   await page.getByText('连接已授权', { exact: true }).waitFor();
-  await page.getByText('配置连接授权', { exact: true }).click();
+  await page.getByRole('region', { name: '配置连接授权', exact: true }).waitFor();
   await page.getByLabel('calendar 允许的工具名').fill('read, search');
   await page.getByRole('button', { name: '插件详情', exact: true }).click();
   await page.getByRole('button', { name: '管理', exact: true }).click();
@@ -159,6 +159,7 @@ try {
   await page.screenshot({ path: join(evidence, 'management-mobile.png') });
   const detailUrl = page.url();
   await page.goto(origin + '/settings');
+  await page.getByRole('link', { name: '常规', exact: true }).click();
   await page.getByRole('button', { name: '暗色', exact: true }).click();
   await page.goto(detailUrl);
   await page.getByRole('button', { name: '管理', exact: true }).click();
@@ -189,15 +190,25 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.catalog-item').length === 1);
   assert.equal(await page.locator('.catalog-item').count(), 1);
   await page.getByRole('button', { name: 'DataMind 官方', exact: true }).click();
+  await page
+    .locator('.plugin-detail-identity [data-product-status="capability:available"]')
+    .waitFor();
   assert.equal(await page.getByRole('button', { name: '安装', exact: true }).count(), 0);
   await page.getByRole('button', { name: '停用', exact: true }).waitFor();
   await page.reload();
   await page.getByRole('button', { name: '停用', exact: true }).click();
   await page.getByRole('button', { name: '确认', exact: true }).click();
   await page.getByRole('button', { name: '启用', exact: true }).waitFor();
+  await page
+    .locator('.plugin-detail-identity [data-product-status="capability:unavailable"]')
+    .waitFor();
+  await page.locator('.plugin-detail-identity').getByText('已停用', { exact: true }).waitFor();
   await page.reload();
   await page.getByRole('button', { name: '启用', exact: true }).click();
   await page.getByRole('button', { name: '停用', exact: true }).waitFor();
+  await page
+    .locator('.plugin-detail-identity [data-product-status="capability:available"]')
+    .waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.screenshot({ path: join(evidence, 'datamind-detail-mobile.png') });
@@ -294,7 +305,10 @@ try {
   await page.getByRole('button', { name: /^插件，当前/ }).click();
   await page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('DataMind');
   await page.getByText('会话内置', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '加入组合 DataMind', exact: true }).count(), 0);
+  assert.equal(
+    await page.getByRole('button', { name: '加入组合 DataMind', exact: true }).count(),
+    0
+  );
   await page.screenshot({ path: join(evidence, 'datamind-conversation-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));

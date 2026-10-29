@@ -1,3 +1,5 @@
+import { audioRecordingMimeType } from './audioRecordingFormat';
+
 /** Positions and times describe capture transport, never data entity identities. */
 export interface AudioCheckpoint {
   sequence: number;
@@ -12,7 +14,7 @@ export class SegmentedAudioRecorder {
   private current: MediaRecorder | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private pending: Promise<void> = Promise.resolve();
-  private pendingCount = 0;
+  private queued = new Map<number, { value: AudioCheckpoint }>();
   private closes: Promise<void>[] = [];
   private halts = new Map<MediaRecorder, () => void>();
   private origin = 0;
@@ -36,9 +38,7 @@ export class SegmentedAudioRecorder {
   private begin() {
     const sequence = this.sequence++;
     const startMs = Math.round(performance.now() - this.origin);
-    const mimeType = ['audio/webm;codecs=opus', 'audio/webm'].find((type) =>
-      MediaRecorder.isTypeSupported(type)
-    );
+    const mimeType = audioRecordingMimeType();
     if (!mimeType) throw new Error('当前浏览器不支持保存会议录音。');
     const recorder = new MediaRecorder(this.stream, { mimeType, audioBitsPerSecond: 96_000 });
     const chunks: Blob[] = [];
@@ -64,19 +64,29 @@ export class SegmentedAudioRecorder {
         complete,
         blob: new Blob(chunks, { type: mimeType })
       };
-      this.pendingCount += 1;
+      // Each checkpoint contains every byte received for this segment so far.
+      // A newer queued snapshot supersedes the older one; replaying all growing
+      // snapshots after a background stall can otherwise trip the backlog limit
+      // even when only one segment needs saving. In-flight writes stay ordered.
+      const queued = this.queued.get(sequence);
+      if (queued) {
+        queued.value = value;
+        return;
+      }
+      const entry = { value };
+      this.queued.set(sequence, entry);
       this.pending = this.pending
-        .then(() => this.checkpoint(value))
+        .then(() => {
+          this.queued.delete(sequence);
+          return this.checkpoint(entry.value);
+        })
         .catch(() => {
           if (!this.failed) {
             this.failed = true;
             this.onError('录音本机保存失败，已停止采集；请重试保存后再关闭页面。');
           }
-        })
-        .finally(() => {
-          this.pendingCount -= 1;
         });
-      if (this.pendingCount > 8 && !this.failed) {
+      if (this.queued.size > 8 && !this.failed) {
         this.failed = true;
         this.onError('本机录音保存过慢，已停止采集以保留待保存音频。');
       }

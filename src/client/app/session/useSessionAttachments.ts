@@ -17,9 +17,15 @@ import {
   type SessionDraftScope
 } from './sessionDraft';
 
+const localTransport = { upload: uploadAgentAttachment, get: getAgentAttachment };
 let localSequence = 0;
 
 export interface UseSessionAttachmentsInput {
+  transport?: {
+    upload: typeof uploadAgentAttachment;
+    get: typeof getAgentAttachment;
+    importLocal?: typeof getAgentAttachment;
+  };
   scope: SessionDraftScope;
   userId?: string;
   /** Restore restarts whenever this key changes (the caller's operation scope). */
@@ -31,6 +37,7 @@ export interface UseSessionAttachmentsInput {
 export interface UseSessionAttachmentsResult {
   attachments: AgentInputComposerAttachment[];
   handleFiles: (files: File[]) => Promise<void>;
+  importAttachment: (id: string, fromCurrentOwner?: boolean) => Promise<void>;
   removeAttachment: (localId: string) => void;
   /** Ready-only refs — the submit payload. */
   submitRefs: SessionAttachmentRef[];
@@ -48,12 +55,16 @@ export function useSessionAttachments(
   input: UseSessionAttachmentsInput
 ): UseSessionAttachmentsResult {
   const { scope, userId, scopeKey } = input;
+  const transport: NonNullable<UseSessionAttachmentsInput['transport']> =
+    input.transport ?? localTransport;
   const [attachments, setAttachments] = useState<AgentInputComposerAttachment[]>([]);
   const [restoreSettled, setRestoreSettled] = useState(false);
   const [settledScope, setSettledScope] = useState<string | number>();
   const [restoreRevision, setRestoreRevision] = useState(0);
   const restoredRefs = useRef(new Map<string, SessionAttachmentRef>());
-  const restoreWork = useRef<{ scope: string | number; pending: Set<string> } | undefined>(undefined);
+  const restoreWork = useRef<{ scope: string | number; pending: Set<string> } | undefined>(
+    undefined
+  );
   const removed = useRef(new Set<string>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -103,7 +114,7 @@ export function useSessionAttachments(
           continue;
         const visible = () => mounted.current && activeScope.current === uploadScope;
         try {
-          const uploaded = await uploadAgentAttachment(file);
+          const uploaded = await transport.upload(file);
           if (removed.current.has(localId) || sessionDraftGeneration(userId) !== ownerGeneration)
             continue;
           const ref = {
@@ -136,7 +147,7 @@ export function useSessionAttachments(
             attempt += 1
           ) {
             await new Promise((resolve) => window.setTimeout(resolve, 1500));
-            view = await getAgentAttachment(uploaded.id);
+            view = await transport.get(uploaded.id);
           }
           if (!visible()) continue;
           setAttachments((current) =>
@@ -156,17 +167,63 @@ export function useSessionAttachments(
                 : item
             )
           );
-        } catch {
+        } catch (error) {
           if (visible())
             setAttachments((current) =>
               current.map((item) =>
-                item.localId === localId ? { ...item, state: 'error', error: '上传失败' } : item
+                item.localId === localId
+                  ? {
+                      ...item,
+                      state: 'error',
+                      error: error instanceof Error ? error.message : '上传失败'
+                    }
+                  : item
               )
             );
         }
       }
     },
-    [userId, scope]
+    [userId, scope, transport]
+  );
+
+  const importGeneration = sessionDraftGeneration(userId);
+  const importAttachment = useCallback(
+    async (id: string, fromCurrentOwner = false) => {
+      const originScope = scopeKey;
+      if (sessionDraftGeneration(userId) !== importGeneration) return;
+      const view = await (transport.importLocal && !fromCurrentOwner ? transport.importLocal(id) : transport.get(id));
+      if (sessionDraftGeneration(userId) !== importGeneration) return;
+      const ref = {
+        fileId: view.id,
+        name: view.name,
+        mimeType: view.mediaType,
+        sizeBytes: view.sizeBytes
+      };
+      const prior = loadSessionAttachmentRefs(userId, scope);
+      saveSessionAttachmentRefs(userId, scope, [
+        ...prior.filter((item) => item.fileId !== id),
+        ref
+      ]);
+      if (!mounted.current || activeScope.current !== originScope) {
+        window.dispatchEvent(
+          new CustomEvent('keeco-session-attachments-changed', { detail: { userId, scope } })
+        );
+        return;
+      }
+      setAttachments((current) => [
+        ...current.filter((item) => item.attachment?.id !== id),
+        {
+          localId: 'sess-attachment-' + ++localSequence,
+          name: view.name,
+          mediaType: view.mediaType,
+          sizeBytes: view.sizeBytes,
+          state: view.status === 'ready' ? 'ready' : 'error',
+          attachment: view,
+          ...(view.status === 'ready' ? {} : { error: '附件尚未准备好' })
+        }
+      ]);
+    },
+    [scope, scopeKey, userId, importGeneration, transport]
   );
 
   const removeAttachment = useCallback((localId: string) => {
@@ -262,7 +319,7 @@ export function useSessionAttachments(
         if (!current()) return;
         if (!work.pending.has(placeholder.localId)) continue;
         try {
-          let view = await getAgentAttachment(ref.fileId);
+          let view = await transport.get(ref.fileId);
           for (
             let attempt = 0;
             current() &&
@@ -273,7 +330,7 @@ export function useSessionAttachments(
           ) {
             await new Promise((resolve) => window.setTimeout(resolve, 1500));
             if (!current() || !work.pending.has(placeholder.localId)) break;
-            view = await getAgentAttachment(ref.fileId);
+            view = await transport.get(ref.fileId);
           }
           if (!current()) return;
           setAttachments((current) =>
@@ -311,11 +368,12 @@ export function useSessionAttachments(
         setRestoreSettled(true);
       }
     })();
-  }, [scope, userId, scopeKey, restoreRevision]);
+  }, [scope, userId, scopeKey, restoreRevision, transport]);
 
   return {
     attachments,
     handleFiles,
+    importAttachment,
     removeAttachment,
     removeMany,
     submitRefs,

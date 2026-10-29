@@ -952,7 +952,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         message: '控制请求不合法。'
       });
     }
-    const result = await service.control({ tenantId: tenantOf(actor) }, actor, sessionId, {
+    const result = await service.control({ tenantId: tenantOf(actor) }, { ...actor, authorityCeiling: { ...actor.authorityCeiling as object, ...options.requestEvidence?.(request) } }, sessionId, {
       controlToken: parsed.data.controlToken,
       action: parsed.data.action,
       expectedControlRevision: parsed.data.expectedControlRevision,

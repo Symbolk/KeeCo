@@ -1,43 +1,66 @@
 import Fastify from 'fastify';
-import { symbols } from '@keeco/cordis';
+import { Context, Service, type Plugin } from '@keeco/cordis';
+import { openComposition } from '@keeco/plugins/composition';
 import { expect, it } from 'vitest';
 import { registerUIPluginState } from '../apps/api/src/ui-plugin-state.js';
 import { registerAutomationRoutes } from '../apps/api/src/automations.js';
 import type { AutomationHost } from '@keeco/automation';
-it('reports only authenticated live generations and changes generation on reactivation', async () => {
+declare module '@keeco/cordis' {
+  interface Context {
+    uiProjectionProbe: ProjectionProbe;
+  }
+}
+class ProjectionProbe extends Service {
+  available = true;
+  constructor(ctx: Context) {
+    super(ctx, 'uiProjectionProbe');
+  }
+}
+it('projects authenticated Loader services, stable identities, closed admission and owner disposal', async () => {
   const app = Fastify();
-  let current: object | null = {};
+  const context = new Context();
+  const composition = openComposition(context, [{ id: 'ui-probe', name: '@test/ui-probe' }]);
+  let owner!: ProjectionProbe;
+  const plugin: Plugin.Object = {
+    session: { capabilities: ['probe.read'], plugin: { apply() {} } },
+    apply(ctx) {
+      owner = new ProjectionProbe(ctx);
+    }
+  };
   let reads = 0;
   registerUIPluginState(app, {
     authenticated: (r) => r.headers['x-test-auth'] === 'yes',
-    bindings: [
-      {
-        pluginKey: 'test.plugin',
-        version: '0.1.0',
-        current: () => {
-          reads++;
-          return current
-            ? new Proxy(current, {
-                get: (target, key) => (key === symbols.original ? target : Reflect.get(target, key))
-              })
-            : null;
-        }
-      }
-    ]
+    snapshot: () => {
+      reads++;
+      return composition.snapshot();
+    }
   });
   try {
     expect((await app.inject('/api/v1/ui-plugins')).statusCode).toBe(401);
     expect(reads).toBe(0);
     const read = () => app.inject({ url: '/api/v1/ui-plugins', headers: { 'x-test-auth': 'yes' } });
+    expect((await read()).json().bindings).toEqual([]);
+    const fiber = await composition.mount({
+      name: '@test/ui-probe',
+      plugin,
+      projection: { key: 'test.plugin', version: '0.1.0', uiService: 'uiProjectionProbe' }
+    });
     const first = await read();
     expect(first.headers['cache-control']).toContain('no-store');
     const generation = first.json().bindings[0].generation;
+    expect(generation).toEqual(expect.any(String));
     expect((await read()).json().bindings[0].generation).toBe(generation);
-    current = null;
+    expect(composition.sessionRegistration('ui-probe')).toBeDefined();
+    owner.available = false;
+    expect(composition.sessionRegistration('ui-probe')).toBeUndefined();
     expect((await read()).json().bindings[0]).toMatchObject({ active: false, generation: null });
-    current = {};
-    expect((await read()).json().bindings[0].generation).not.toBe(generation);
+    owner.available = true;
+    expect(composition.sessionRegistration('ui-probe')).toBeDefined();
+    expect((await read()).json().bindings[0].generation).toBe(generation);
+    await fiber.dispose();
+    expect((await read()).json().bindings[0]).toMatchObject({ active: false, generation: null });
   } finally {
+    await composition.dispose();
     await app.close();
   }
 });

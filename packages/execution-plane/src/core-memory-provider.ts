@@ -20,14 +20,15 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
   constructor(private readonly pool: Pool) {
     this.core = this.createCore();
   }
-  private handoffAccess: Parameters<CoreMemory<ScopedMemoryActor>['authorityHandoff']['bindAccess']>[0] | undefined;
+  private handoffAccess:
+    Parameters<CoreMemory<ScopedMemoryActor>['authorityHandoff']['bindAccess']>[0] | undefined;
   bindHandoffAccess(check: NonNullable<PgCoreMemoryProvider['handoffAccess']>) {
     if (this.handoffAccess) throw new Error('memory_authority_already_bound');
     this.handoffAccess = check;
     this.core.authorityHandoff.bindAccess(check);
   }
   private createCore() {
-    const core = new CoreMemory(this.pool,new PgMemoryScopeAuthority());
+    const core = new CoreMemory(this.pool, new PgMemoryScopeAuthority());
     if (this.handoffAccess) core.authorityHandoff.bindAccess(this.handoffAccess);
     return core;
   }
@@ -75,6 +76,9 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
       {
         scope: target,
         commandId,
+        ...(input.expectedRevision !== undefined
+          ? { expectedRevision: input.expectedRevision }
+          : {}),
         memory: { text: input.text },
         enabled: existing.enabled,
         private: existing.private

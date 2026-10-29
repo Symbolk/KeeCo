@@ -19,6 +19,7 @@
  * loop, no monkey-patched private state.
  */
 
+import { confirmCommit } from './commit-confirmation.js';
 import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
@@ -86,9 +87,15 @@ import {
   adapterFailureCause
 } from '@keeco/harness/runtime/models';
 import type { HarnessGeneration, RunToolApprovalPort } from '@keeco/harness';
-import { resumeHumanLoopDecision } from '@keeco/harness';
+import {
+  resumeHumanLoopDecision,
+  ensureOutputContinuation,
+  outputContinuationPrefix,
+  OutputContinuationStalledError
+} from '@keeco/harness';
 import type {
   AcceptRunInputResult,
+  CallCorrelationRecord,
   DispatchReceipt,
   QueuedRunClaimRefusal,
   ReceiptBlock,
@@ -169,8 +176,9 @@ export interface AgentRunStartInput {
   readonly parentAgent?: Agent;
   /**
    * Writer-lease lifetime for this hold (F03.2). Default 30s; tests tighten it
-   * to observe lease-loss convergence in bounded time. Renewal fires at
-   * leaseMs/3; a refused or failing renewal loses the hold immediately.
+   * to observe lease-loss convergence in bounded time. Renewal fires
+   * at most every second (or leaseMs/3 for shorter leases); a refused or
+   * failing renewal loses the hold immediately.
    */
   readonly leaseMs?: number;
   /**
@@ -201,6 +209,7 @@ export interface AgentRunStartInput {
 
 /** Lease-lost and late-write facts of one live hold, for diagnostics (F03). */
 export interface HoldState {
+  readonly cancellationReadError?: string;
   readonly lost: { readonly reason: string; readonly at: string } | null;
   readonly lateWrites: readonly {
     readonly callId: string;
@@ -222,6 +231,8 @@ export interface BridgedAgentRun {
   readonly policyDiagnostics?: () => ReturnType<
     typeof import('./runtime-diagnostics.js').runtimePolicyDiagnostics
   >;
+  /** Revoke this holder's execution/input admission immediately; retain its fence to drain receipts. */
+  cancel(): void;
   /** Stop the loop, drain it, unregister, release the writer (C10.13). */
   dispose(): Promise<void>;
   /** Resolves when the whole agent reaches quiescence. */
@@ -234,7 +245,7 @@ export type DeliverStatus =
   | 'delivered'
   /** A previously delivered input — replay, nothing re-triggered (R01.3). */
   | 'already-delivered'
-  /** The holder lost its writer lease; the new holder's claim reconciles it. */
+  /** Cancelled or lost writer admission; never wake work on this holder. */
   | 'blocked-lost';
 
 /**
@@ -323,6 +334,8 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  stopRenewal?: () => void;
+  cancellationReadError?: string;
   readonly ownership: SessionOwnershipRecord;
   readonly leaseMs: number;
   readonly compact?: import('./run-compaction.js').NativeRunCompaction;
@@ -331,13 +344,26 @@ interface LiveHold {
   toolRecovery?: { allowed: ReadonlySet<string>; consumed: Set<string> } | undefined;
   inputSuccessor?: import('@keeco/harness').NativeInputContinuation | undefined;
   receiptReplay?: { callId: string; requestDigest: string } | undefined;
-  lost: { readonly reason: 'renew-refused' | 'renew-error'; readonly at: Date } | null;
+  lost: {
+    readonly reason: 'renew-refused' | 'renew-error' | 'commit-unconfirmed';
+    readonly at: Date;
+  } | null;
+  cancelled: boolean;
   readonly abort: AbortController;
   /** Late/fenced-out durable writes, oldest first, bounded (F03.2). */
   readonly lateWrites: { readonly callId: string; readonly cause: string; readonly at: Date }[];
 }
 
 const MAX_LATE_WRITES = 50;
+class InputReconciliationError extends Error {}
+
+function quarantineUnconfirmedCommit(hold: LiveHold, agent: Agent, cause: unknown): void {
+  const failure = new Error('durable_commit_unconfirmed', { cause });
+  agent.session.blockWrites(failure);
+  hold.lost ??= { reason: 'commit-unconfirmed', at: new Date() };
+  hold.abort.abort(failure);
+  agent.cancel({ kind: 'disposed' }, { keepInbox: true });
+}
 
 /** Bounded `session-seq-stale` retries for one input acceptance (P06). */
 const MAX_ACCEPT_ATTEMPTS = 3;
@@ -368,6 +394,10 @@ const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
  * or API entry that owns the run holds the resulting agents.
  */
 export class AgentRunBridge {
+  private closing = false;
+  private disposal: Promise<void> | undefined;
+  private readonly starting = new Set<Promise<BridgedAgentRun>>();
+  private readonly runDisposers = new Map<AgentHandle, () => Promise<void>>();
   /** Accept/adopt/splice is one local critical section per durable Session. */
   private readonly inputHandoffs = new Map<string, Promise<void>>();
   private readonly detachDispatch: () => void;
@@ -428,7 +458,18 @@ export class AgentRunBridge {
    * that survived a crash or release means the persisted session log must be
    * resumed, never re-created.
    */
-  async start(input: AgentRunStartInput): Promise<BridgedAgentRun> {
+  start(input: AgentRunStartInput): Promise<BridgedAgentRun> {
+    if (this.closing) return Promise.reject(new Error('run_bridge_closed'));
+    const pending = this.startRun(input);
+    this.starting.add(pending);
+    void pending.then(
+      () => this.starting.delete(pending),
+      () => this.starting.delete(pending)
+    );
+    return pending;
+  }
+
+  private async startRun(input: AgentRunStartInput): Promise<BridgedAgentRun> {
     const leaseMs = input.leaseMs ?? 30_000;
     // The durable mapping as last persisted (C10.14): database mapping rows
     // survive releaseWriter, so a prior row is the honest fact that this
@@ -481,10 +522,13 @@ export class AgentRunBridge {
         : {}),
       recoveringInput: false,
       lost: null,
+      cancelled: false,
       abort: new AbortController(),
       lateWrites: []
     };
     this.holds.set(ownership.runtimeSessionId, hold);
+    let handle: AgentHandle | undefined;
+    let renewing = false;
     // F07/P06: the lease renewal starts the moment the CLAIM commits — it
     // covers the whole preparing phase (registry lookup, setup, create or
     // resume, input reconcile) and never waits for setup or input delivery
@@ -494,24 +538,40 @@ export class AgentRunBridge {
     // would have refused never happens.
     const renewTimer = setInterval(
       () => {
-        void this.ledger
-          .renewWriter(
-            {
-              runId: ownership.runId,
-              runtimeSessionId: ownership.runtimeSessionId,
-              writerFence: ownership.writerFence
-            },
-            leaseMs
-          )
-          .then((renewed) => {
-            if (!renewed) this.markHoldLost(hold, 'renew-refused');
-          })
+        if (renewing || hold.lost || this.holds.get(ownership.runtimeSessionId) !== hold) return;
+        renewing = true;
+        void (async () => {
+          let cancelled = false;
+          try {
+            cancelled = await this.ledger.isRunCancellationRequested(ownership);
+            delete hold.cancellationReadError;
+          } catch (error) {
+            hold.cancellationReadError = error instanceof Error ? error.message : String(error);
+          }
+          if (this.holds.get(ownership.runtimeSessionId) !== hold) return;
+          if (cancelled && !hold.cancelled) {
+            hold.cancelled = true;
+            // Cancel the loop first so its durable turn ending records a user
+            // cancellation, not a recoverable host shutdown. Keep the fence live
+            // until started work has drained and recorded its actual outcome.
+            handle?.agent.cancel({ kind: 'user' });
+            hold.abort.abort(new Error('run_cancelled'));
+          }
+          const renewed = await this.ledger.renewWriter(ownership, leaseMs);
+          if (this.holds.get(ownership.runtimeSessionId) !== hold) return;
+          if (!renewed) this.markHoldLost(hold, 'renew-refused');
+        })()
           .catch(() => {
-            this.markHoldLost(hold, 'renew-error');
+            if (this.holds.get(ownership.runtimeSessionId) === hold)
+              this.markHoldLost(hold, 'renew-error');
+          })
+          .finally(() => {
+            renewing = false;
           });
       },
-      Math.floor(leaseMs / 3)
+      Math.max(1, Math.floor(leaseMs / 3))
     );
+    hold.stopRenewal = () => clearInterval(renewTimer);
     renewTimer.unref?.();
     // P06 resource ledger: from the claim onward every acquisition (hold
     // entry, renewal timer, agent handle) registers a concrete owner. A
@@ -519,10 +579,10 @@ export class AgentRunBridge {
     // retained alongside the cause, and the hold stays reachable until its
     // cleanup has actually completed — nothing is dropped from a registry
     // first and its cleanup error swallowed after.
-    let handle: AgentHandle | undefined;
     let hostRecovery: ReadonlySet<string> | undefined;
     let humanRecovery: { restored: ReadonlySet<string>; waiting: boolean } | undefined;
     try {
+      if (this.closing) throw new Error('run_bridge_closed');
       const registry = this.generation.internalContext().get('agents') as AgentRegistry | undefined;
       if (!registry) throw new Error('generation has no live agent registry');
       // R01.2: run-scoped composition (skills) installs through the
@@ -555,7 +615,13 @@ export class AgentRunBridge {
         const visibility =
           input.sessionContext &&
           input.executionBinding?.tools.some((tool) => tool.capability === 'agent.capabilities')
-            ? new NativeToolVisibility(input.sessionContext.executionOptions?.initialTools)
+            ? new NativeToolVisibility([
+                ...(input.sessionContext.executionOptions?.initialTools ?? []),
+                ...agentCtx.tools
+                  .definitions(agent)
+                  .filter((tool) => tool.initiallyVisible === true)
+                  .map((tool) => tool.name)
+              ])
             : undefined;
         if (visibility) {
           if (input.resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));
@@ -791,7 +857,7 @@ export class AgentRunBridge {
             this.generation.hasService('decision')
               ? {
                   recover: async (agent: Agent, signal: AbortSignal) => {
-                    let events = agent.session.workingEvents();
+                    let events = await agent.session.readHistory();
                     if (!foldInputProcessing(events).unresolved.size) return;
                     const human = await resumeHumanLoopDecision(
                       agent,
@@ -811,7 +877,13 @@ export class AgentRunBridge {
                       return;
                     const inputs = await this.ledger.loadRunInputs(ownership.runId);
                     const calls = await this.ledger.loadCorrelations(ownership.runId);
-                    hostRecovery = resumeHostInterruptedModel(agent, ownership, inputs, calls);
+                    hostRecovery = resumeHostInterruptedModel(
+                      agent,
+                      ownership,
+                      inputs,
+                      calls,
+                      events
+                    );
                     if (hostRecovery) return;
                     if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
                       const response = nativeResponseRecoveryPlan(ownership, events, inputs, calls);
@@ -821,7 +893,7 @@ export class AgentRunBridge {
                           response,
                           AbortSignal.any([signal, hold.abort.signal])
                         );
-                        events = agent.session.workingEvents();
+                        events = await agent.session.readHistory();
                       }
                     }
                     const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
@@ -832,6 +904,37 @@ export class AgentRunBridge {
                           agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [
                             context
                           ]);
+                        if (turnPlan.reason.kind === 'max-tokens') {
+                          try {
+                            ensureOutputContinuation(
+                              agent,
+                              AbortSignal.any([signal, hold.abort.signal])
+                            );
+                          } catch (error) {
+                            if (!(error instanceof OutputContinuationStalledError)) throw error;
+                            if (
+                              !agent.session
+                                .workingEvents()
+                                .some(
+                                  (event) =>
+                                    event.type === 'step/end' &&
+                                    event.data.turn === turnPlan.turn &&
+                                    event.data.step === turnPlan.step
+                                )
+                            )
+                              agent.session.append('step/end', {
+                                turn: turnPlan.turn,
+                                step: turnPlan.step
+                              });
+                            agent.session.append('turn/end', {
+                              turn: turnPlan.turn,
+                              reason: {
+                                kind: 'error',
+                                error: { code: 'UNKNOWN', message: error.message }
+                              }
+                            });
+                          }
+                        }
                         if (turnPlan.finish)
                           await finishRecoveredTurn(
                             agent,
@@ -886,6 +989,11 @@ export class AgentRunBridge {
           });
       const ownedHandle = handle;
       this.handles.add(ownedHandle);
+      if (this.closing) throw new Error('run_bridge_closed');
+      if (hold.cancelled) {
+        ownedHandle.agent.cancel({ kind: 'user' });
+        throw new Error('run_cancelled_during_preparation');
+      }
       // F02.3/F02.4 claim-time reconcile (P05 three-state, P06 loop path):
       // every persisted input the driver has not processed is delivered NOW,
       // oldest first, before the loop can reach any quiescence that
@@ -898,7 +1006,7 @@ export class AgentRunBridge {
       // (skipping one already queued by a surviving splice), so the same
       // inputId can never queue twice.
       const persisted = await this.ledger.loadRunInputs(ownership.runId);
-      const recoveryEvents = ownedHandle.agent.session.workingEvents();
+      const recoveryEvents = await ownedHandle.agent.session.readHistory();
       const proof = foldInputProcessing(recoveryEvents);
       const recoveryCalls = proof.unresolved.size
         ? await this.ledger.loadCorrelations(ownership.runId)
@@ -912,7 +1020,12 @@ export class AgentRunBridge {
               recoveryCalls,
               this.ledger.modelInputContinuationProtocol === 'native-input-continuation-v1'
             )
-          : { restored: new Set<string>(), continuedFrom: undefined, receiptReplay: undefined };
+          : {
+              restored: new Set<string>(),
+              continuedFrom: undefined,
+              receiptReplay: undefined,
+              deferredInputIds: undefined
+            };
       const toolRecovery =
         !recovery.restored.size &&
         this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
@@ -946,7 +1059,7 @@ export class AgentRunBridge {
           (pending.recoveryRequired || proof.unresolved.has(pending.inputId)) &&
           !recoverable.has(pending.inputId)
         )
-          throw new Error(
+          throw new InputReconciliationError(
             `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion or native continuation; inspect durable calls before retry`
           );
       }
@@ -974,15 +1087,27 @@ export class AgentRunBridge {
             { deferWake: true, restoreClaim: recoverable.has(pending.inputId) }
           );
       }
+      if (this.closing) throw new Error('run_bridge_closed');
       if (!humanRecovery?.waiting)
         ownedHandle.agent.resumePending({
-          recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row))
+          recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row)),
+          nextStepOnly: Boolean(recovery.deferredInputIds?.size)
         });
-      return {
+      let disposal: Promise<void> | undefined;
+      let fullyDisposed = false;
+      const run: BridgedAgentRun = {
         agent: ownedHandle.agent,
         ownership,
+        cancel: () => {
+          hold.cancelled = true;
+          ownedHandle.agent.cancel({ kind: 'user' });
+          hold.abort.abort(new Error('run_cancelled'));
+        },
         policyDiagnostics: () => runtimePolicyDiagnostics(ownedHandle.agent.session),
         holdState: () => ({
+          ...(hold.cancellationReadError
+            ? { cancellationReadError: hold.cancellationReadError }
+            : {}),
           lost: hold.lost ? { reason: hold.lost.reason, at: hold.lost.at.toISOString() } : null,
           lateWrites: hold.lateWrites.map((write) => ({
             callId: write.callId,
@@ -990,46 +1115,54 @@ export class AgentRunBridge {
             at: write.at.toISOString()
           }))
         }),
-        dispose: async () => {
-          // Reverse acquisition order: the agent (its drain first, while the
-          // writer lease still covers the checkpoint write), then the renewal
-          // timer, then the registry entries, then the writer release. A
-          // failure retains the run's records — the handles/hold entries stay
-          // reachable for a retried dispose or diagnostics instead of being
-          // deleted before the error surfaces.
-          const failures: unknown[] = [];
-          let disposed = false;
-          try {
-            await this.drainSession(ownedHandle);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await ownedHandle.dispose();
-            disposed = true;
-          } catch (error) {
-            failures.push(error);
-          }
-          if (disposed) {
-            clearInterval(renewTimer);
-            this.holds.delete(ownership.runtimeSessionId);
-            this.handles.delete(ownedHandle);
-          }
-          try {
-            await this.ledger.releaseWriter({
-              runId: ownership.runId,
-              runtimeSessionId: ownership.runtimeSessionId,
-              writerFence: ownership.writerFence
-            });
-          } catch (error) {
-            // The lease deadline still bounds a failed release (an expired
-            // lease is adoptable anyway), but the failure is RETAINED here —
-            // never silently dropped.
-            failures.push(error);
-          }
-          if (failures.length === 1) throw failures[0];
-          if (failures.length > 1)
-            throw new AggregateError(failures, `bridged run ${ownership.runId} disposal failed`);
+        dispose: () => {
+          if (fullyDisposed) return Promise.resolve();
+          return (disposal ??= (async () => {
+            // Reverse acquisition order: the agent (its drain first, while the
+            // writer lease still covers the checkpoint write), then the renewal
+            // timer, then the registry entries, then the writer release. A
+            // failure retains the run's records — the handles/hold entries stay
+            // reachable for a retried dispose or diagnostics instead of being
+            // deleted before the error surfaces.
+            const failures: unknown[] = [];
+            let disposed = false;
+            try {
+              await this.drainSession(ownedHandle);
+            } catch (error) {
+              failures.push(error);
+            }
+            try {
+              await ownedHandle.dispose();
+              disposed = true;
+            } catch (error) {
+              failures.push(error);
+            }
+            if (disposed) {
+              clearInterval(renewTimer);
+              if (this.holds.get(ownership.runtimeSessionId) === hold)
+                this.holds.delete(ownership.runtimeSessionId);
+              this.handles.delete(ownedHandle);
+            }
+            try {
+              await this.ledger.releaseWriter({
+                runId: ownership.runId,
+                runtimeSessionId: ownership.runtimeSessionId,
+                writerFence: ownership.writerFence
+              });
+            } catch (error) {
+              // The lease deadline still bounds a failed release (an expired
+              // lease is adoptable anyway), but the failure is RETAINED here —
+              // never silently dropped.
+              failures.push(error);
+            }
+            if (failures.length === 1) throw failures[0];
+            if (failures.length > 1)
+              throw new AggregateError(failures, `bridged run ${ownership.runId} disposal failed`);
+            fullyDisposed = true;
+            this.runDisposers.delete(ownedHandle);
+          })().finally(() => {
+            disposal = undefined;
+          }));
         },
         whenIdle: async () => {
           await ownedHandle.agent.whenIdle();
@@ -1037,7 +1170,7 @@ export class AgentRunBridge {
           await (this.generation.internalContext().get('sessions') as SessionStore).flush(
             ownedHandle.agent.session
           );
-          const proof = foldInputProcessing(ownedHandle.agent.session.workingEvents());
+          const proof = foldInputProcessing(await ownedHandle.agent.session.readHistory());
           for (const inputId of proof.completed.keys())
             await this.ledger.acknowledgeInputProcessed({
               runId: ownership.runId,
@@ -1047,6 +1180,8 @@ export class AgentRunBridge {
             });
         }
       };
+      this.runDisposers.set(ownedHandle, run.dispose);
+      return run;
     } catch (cause) {
       const cleanupFailures: unknown[] = [];
       if (handle !== undefined) {
@@ -1057,10 +1192,18 @@ export class AgentRunBridge {
         }
       }
       clearInterval(renewTimer);
+      if (cause instanceof InputReconciliationError) {
+        try {
+          await this.ledger.failUnrecoverableRun?.(ownership, cause.message);
+        } catch (error) {
+          cleanupFailures.push(error);
+        }
+      }
       // The hold stays registered until its cleanup has run; only then does
       // the entry leave the map (a cleanup error keeps it observable above
       // through the thrown report rather than vanishing first).
-      this.holds.delete(ownership.runtimeSessionId);
+      if (this.holds.get(ownership.runtimeSessionId) === hold)
+        this.holds.delete(ownership.runtimeSessionId);
       if (handle !== undefined) this.handles.delete(handle);
       try {
         await this.ledger.releaseWriter({
@@ -1084,6 +1227,7 @@ export class AgentRunBridge {
   private markHoldLost(hold: LiveHold, reason: 'renew-refused' | 'renew-error'): void {
     if (hold.lost) return;
     hold.lost = { reason, at: new Date() };
+    hold.stopRenewal?.();
     hold.abort.abort();
   }
 
@@ -1110,11 +1254,10 @@ export class AgentRunBridge {
    * inputId-carrying messages, so exactly one durable user event exists per
    * inputId (S01); confirm processing only after a completed turn is durable. A
    * `session-seq-stale` CAS refusal retries a bounded number of times with
-   * the ledger's actual count. A live log that outgrew the stored log during
-   * the accept await fails the adoption contiguity assertion LOUDLY — that
-   * divergence degrades to the write-behind seal-and-recover contract (a
-   * suffix that never materialized never existed; the next claim replays the
-   * stored truth). The post-commit/pre-adoption crash window needs no
+   * the ledger's actual count. The loop's handoff window holds assistant and
+   * cancellation log commits until adoption finishes. An unexpected external
+   * log writer still fails the contiguity assertion; it never silently replaces
+   * the accepted event. The post-commit/pre-adoption crash window needs no
    * compensation here by design: recovery re-runs this handoff from the
    * durable side (replay verdict + stored event) at the next claim.
    */
@@ -1132,17 +1275,32 @@ export class AgentRunBridge {
       restoreClaim: false
     }
   ): Promise<void> {
-    const key = hold.ownership.runtimeSessionId;
-    const previous = this.inputHandoffs.get(key) ?? Promise.resolve();
-    const next = previous
-      .catch(() => {})
-      .then(() => this.adoptPersistedInput(hold, agent, input, mode, recovery));
-    this.inputHandoffs.set(key, next);
-    try {
-      await next;
-    } finally {
-      if (this.inputHandoffs.get(key) === next) this.inputHandoffs.delete(key);
-    }
+    const adopt = async () => {
+      const key = hold.ownership.runtimeSessionId;
+      const previous = this.inputHandoffs.get(key) ?? Promise.resolve();
+      const next = previous
+        .catch(() => {})
+        .then(() => this.adoptPersistedInput(hold, agent, input, mode, recovery))
+        .catch((cause: unknown) => {
+          // Acceptance may already occupy the live log's next seq. Never let
+          // cancellation or model closers write a competing suffix. Recovery
+          // must reload the committed input under a freshly claimed fence.
+          quarantineUnconfirmedCommit(hold, agent, cause);
+          throw cause;
+        });
+      this.inputHandoffs.set(key, next);
+      try {
+        await next;
+      } finally {
+        if (this.inputHandoffs.get(key) === next) this.inputHandoffs.delete(key);
+      }
+    };
+    // Waiting for a live admission window must not occupy the queue needed by
+    // a tool-boundary handoff; that hook already owns a suspended loop.
+    await agent.handoffInput(adopt, {
+      atBoundary: recovery.deferWake || mode === 'steer',
+      signal: hold.abort.signal
+    });
   }
   private async adoptPersistedInput(
     hold: LiveHold,
@@ -1158,6 +1316,8 @@ export class AgentRunBridge {
       restoreClaim: false
     }
   ): Promise<void> {
+    if (hold.cancelled) return;
+    if (this.closing) throw new Error('run_bridge_closed');
     if (hold.lost)
       throw new Error(
         `session ${hold.ownership.runtimeSessionId} lost its writer lease (${hold.lost.reason}); refusing to hand input ${input.inputId} to the loop`
@@ -1179,7 +1339,7 @@ export class AgentRunBridge {
     // Close the write-behind gap first: the CAS below must land on a stored
     // tail this process already agrees with (flush re-verifies the fence — a
     // lost hold fails closed here instead of accepting onto a dead lease).
-    await sessions.flush(session);
+    await confirmCommit(() => sessions.flush(session));
     const stat = await persistence.stat(sessionId);
     if (stat === undefined)
       throw new Error(
@@ -1198,7 +1358,7 @@ export class AgentRunBridge {
         // a durably-interrupted turn is exactly what resume's synthetic
         // closers repair. A loop that outruns every retry fails the adoption
         // below, loudly.
-        await sessions.flush(session);
+        await confirmCommit(() => sessions.flush(session));
         const refreshed = await persistence.stat(sessionId);
         if (refreshed === undefined)
           throw new Error(
@@ -1222,15 +1382,17 @@ export class AgentRunBridge {
         surfaceOp: 'append'
       };
       try {
-        accepted = await this.ledger.acceptRunInput({
-          runId: hold.ownership.runId,
-          runtimeSessionId: hold.ownership.runtimeSessionId,
-          inputId: input.inputId,
-          tenantId: hold.ownership.tenantId,
-          writerFence: hold.ownership.writerFence,
-          expectedSessionEventCount: expected,
-          event
-        });
+        accepted = await confirmCommit(() =>
+          this.ledger.acceptRunInput({
+            runId: hold.ownership.runId,
+            runtimeSessionId: hold.ownership.runtimeSessionId,
+            inputId: input.inputId,
+            tenantId: hold.ownership.tenantId,
+            writerFence: hold.ownership.writerFence,
+            expectedSessionEventCount: expected,
+            event
+          })
+        );
         break;
       } catch (error) {
         if (
@@ -1308,9 +1470,10 @@ export class AgentRunBridge {
         );
       message = present.data as UserMessage;
     }
+    if (hold.abort.signal.aborted) return;
     // Completed turns confirm processing. Claimed turns cannot be queued
     // twice; persisted pending splices only need their driver woken again.
-    const processing = foldInputProcessing(session.workingEvents());
+    const processing = foldInputProcessing(await session.readHistory());
     if (processing.completed.has(input.inputId)) {
       await sessions.flush(session);
       await this.ledger.acknowledgeInputProcessed({
@@ -1326,6 +1489,7 @@ export class AgentRunBridge {
     const alreadyQueued = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].some(
       (pending) => pending.source.kind === 'user' && pending.source.inputId === input.inputId
     );
+    if (this.closing) throw new Error('run_bridge_closed');
     if (!alreadyQueued) {
       if (recovery.deferWake)
         agent.send(message, mode === 'steer' ? 'next-step' : 'next-turn', false);
@@ -1365,13 +1529,24 @@ export class AgentRunBridge {
     mode: 'followup' | 'steer' = 'followup'
   ): Promise<DeliverStatus> {
     const hold = this.holds.get(run.ownership.runtimeSessionId);
-    if (!hold || hold.lost) return 'blocked-lost';
-    const recorded = await this.ledger.recordRunInput({
-      runId: run.ownership.runId,
-      inputId,
-      content: text,
-      ...(mode === 'steer' ? { deliveryBoundary: 'tool' as const } : {})
-    });
+    if (
+      this.closing ||
+      !hold ||
+      hold.lost ||
+      hold.abort.signal.aborted ||
+      hold.ownership.runId !== run.ownership.runId ||
+      hold.ownership.writerFence !== run.ownership.writerFence
+    )
+      return 'blocked-lost';
+    const recorded = await confirmCommit(() =>
+      this.ledger.recordRunInput({
+        runId: run.ownership.runId,
+        inputId,
+        content: text,
+        ...(mode === 'steer' ? { deliveryBoundary: 'tool' as const } : {})
+      })
+    );
+    if (hold.abort.signal.aborted) return 'blocked-lost';
     if (!recorded.created && recorded.processedAt !== undefined) return 'already-delivered';
     if (recorded.recoveryRequired)
       throw new Error(
@@ -1392,40 +1567,30 @@ export class AgentRunBridge {
       },
       mode
     );
-    return 'delivered';
+    return hold.abort.signal.aborted ? 'blocked-lost' : 'delivered';
   }
 
-  /** Dispose every agent this bridge created, then detach dispatch. */
-  async dispose(): Promise<void> {
+  /** Dispose every agent this bridge created, including preparing runs. */
+  dispose(): Promise<void> {
+    this.closing = true;
+    for (const handle of this.handles) handle.agent.cancel({ kind: 'disposed' });
+    for (const hold of this.holds.values()) hold.abort.abort(new Error('run_bridge_closed'));
+    return (this.disposal ??= this.disposePass().finally(() => {
+      this.disposal = undefined;
+    }));
+  }
+
+  private async disposePass(): Promise<void> {
+    await Promise.allSettled([...this.starting]);
     const failures: unknown[] = [];
-    const failed = new Set<AgentHandle>();
-    for (const handle of [...this.handles]) {
-      let clean = true;
+    // Share the run-level cleanup: it drains receipts, stops the heartbeat,
+    // releases the exact fence, and retains failures for a later retry.
+    for (const dispose of [...this.runDisposers.values()]) {
       try {
-        await this.drainSession(handle);
+        await dispose();
       } catch (error) {
         failures.push(error);
-        clean = false;
       }
-      // Cleanup proceeds maximally: a failed drain never skips the handle's
-      // own teardown (the loop must still stop).
-      try {
-        await handle.dispose();
-      } catch (error) {
-        failures.push(error);
-        clean = false;
-      }
-      if (!clean) failed.add(handle);
-    }
-    // Retention discipline (P06): only a handle whose full cleanup succeeded
-    // leaves the registries — a failed one stays reachable (with its hold,
-    // whose lease deadline still bounds it) for a retried dispose or
-    // diagnostics, instead of being dropped first and its error swallowed
-    // after.
-    for (const handle of [...this.handles]) {
-      if (failed.has(handle)) continue;
-      this.handles.delete(handle);
-      this.holds.delete(String(handle.agent.id));
     }
     if (this.detachApproval) {
       try {
@@ -1452,7 +1617,7 @@ export class AgentRunBridge {
   private async drainSession(handle: AgentHandle): Promise<void> {
     const sessions = this.generation.internalContext().get('sessions') as SessionStore | undefined;
     const session = sessions?.get(handle.agent.id);
-    if (session) await sessions!.flush(session);
+    if (session === handle.agent.session && !session.writesBlocked) await sessions!.flush(session);
   }
 }
 
@@ -1469,6 +1634,8 @@ export class AgentRunBridge {
  * the new holder, not this process, owns the ask from that moment.
  */
 export class BridgeApprovalService implements ApprovalService {
+  private readonly pendingDelegations = new Map<string, Promise<ApprovalOutcome>>();
+
   constructor(
     private readonly holds: ReadonlyMap<string, LiveHold>,
     private readonly approvals: BridgeApprovals
@@ -1541,6 +1708,7 @@ export class BridgeApprovalService implements ApprovalService {
     return this.approvals.policy({
       runId: hold.ownership.runId,
       tenantId: hold.ownership.tenantId,
+      callId: String(exec.callId),
       toolName: exec.name,
       toolArguments: args as Record<string, unknown>,
       toolSchema: facts.parameters,
@@ -1559,13 +1727,51 @@ export class BridgeApprovalService implements ApprovalService {
     });
   }
 
-  async request(input: {
+  async request(input: Parameters<ApprovalService['request']>[0]): Promise<ApprovalOutcome> {
+    const hold = this.holds.get(String(input.agent.id));
+    if (input.approvalReason !== 'delegation-required' || !hold || !input.recheck)
+      return this.requestOne(input);
+    const key = hold.ownership.runId + ':' + input.toolName;
+    const previous = this.pendingDelegations.get(key);
+    if (previous) {
+      const signal = AbortSignal.any([input.signal, hold.abort.signal]);
+      if (signal.aborted) return 'cancelled';
+      let abort!: () => void;
+      const cancelled = new Promise<ApprovalOutcome>((resolve) => {
+        abort = () => resolve('cancelled');
+        signal.addEventListener('abort', abort, { once: true });
+      });
+      let outcome: ApprovalOutcome;
+      try {
+        outcome = await Promise.race([previous, cancelled]);
+      } finally {
+        signal.removeEventListener('abort', abort);
+      }
+      if (outcome !== 'allowed-once') return outcome;
+      const current = await input.recheck();
+      if (current?.kind === 'allow') return 'allowed-once';
+      if (current?.kind === 'deny' || current?.kind === 'cancel') return 'unavailable';
+      return this.request(input);
+    }
+    const work = this.requestOne(input).finally(() => {
+      if (this.pendingDelegations.get(key) === work) this.pendingDelegations.delete(key);
+    });
+    this.pendingDelegations.set(key, work);
+    return work;
+  }
+
+  private async requestOne(input: {
     readonly agent: Agent;
     readonly toolName: string;
     readonly callId: Parameters<ApprovalService['request']>[0]['callId'];
     readonly reason?: string;
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
+    readonly recheck?: () => Promise<
+      import('@keeco/harness/runtime/tools').PreToolDecision | undefined
+    >;
+    readonly approvalReason?:
+      'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
     readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     readonly arguments?: unknown;
     readonly signal: AbortSignal;
@@ -1575,6 +1781,27 @@ export class BridgeApprovalService implements ApprovalService {
     const hold = this.holds.get(String(input.agent.id));
     if (!hold || hold.lost) return 'unavailable';
     if (input.signal.aborted || hold.abort.signal.aborted) return 'cancelled';
+    if (input.approvalReason === 'delegation-required' && input.recheck) {
+      const pending = (await this.approvals.port.listApprovals(hold.ownership.runId)).find(
+        (row) =>
+          row.toolName === input.toolName &&
+          row.callId !== String(input.callId) &&
+          row.status === 'pending'
+      );
+      if (pending) {
+        const verdict = await this.approvals.port.awaitApproval(
+          hold.ownership.runId,
+          pending.callId,
+          AbortSignal.any([input.signal, hold.abort.signal])
+        );
+        if (verdict === 'rejected') return 'rejected';
+        if (verdict !== 'approved') return 'cancelled';
+        const current = await input.recheck();
+        if (current?.kind === 'allow') return 'allowed-once';
+        if (current?.kind === 'deny' || current?.kind === 'cancel') return 'unavailable';
+        // The grant may now exist while this call still needs its own confirmation.
+      }
+    }
     if (
       input.toolName.startsWith('automation.') &&
       !automationApprovalIdentity(input.toolName, input.arguments)
@@ -1610,7 +1837,7 @@ export class BridgeApprovalService implements ApprovalService {
       toolName: input.toolName,
       argumentsDigest,
       argumentsJson,
-      reason: input.reason ?? null,
+      reason: input.approvalReason ?? input.reason ?? null,
       ...(input.policyRevision !== undefined
         ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect }
         : {}),
@@ -1628,7 +1855,8 @@ export class BridgeApprovalService implements ApprovalService {
       // re-execution — the human verdict survives the holder that asked.
       const status = recorded.record.status;
       if (status === 'approved') return 'allowed-once';
-      if (status === 'rejected') return 'rejected';
+      if (status === 'rejected')
+        return recorded.record.decidedBy?.startsWith('policy:denied:') ? 'unavailable' : 'rejected';
       return 'cancelled';
     }
     // recorded | resumed: the pending ask stands — wait for the decision.
@@ -1643,6 +1871,47 @@ export class BridgeApprovalService implements ApprovalService {
     hold.abort.signal.addEventListener('abort', abortFromHold, { once: true });
     if (input.signal.aborted || hold.abort.signal.aborted) waiter.abort();
     let decision: Awaited<ReturnType<RunToolApprovalPort['awaitApproval']>>;
+    // Re-evaluate the host authority, including delegation gaps, while waiting.
+    // This also observes grants saved from another window/process. Mandatory
+    // confirmations keep returning ask and can never be approved by this path.
+    let refreshing = false;
+    let policyRejected = false;
+    const refresh = async () => {
+      if (!input.recheck || refreshing || waiter.signal.aborted) return;
+      refreshing = true;
+      try {
+        const current = await input.recheck();
+        if (current?.kind === 'deny' && !waiter.signal.aborted) {
+          const rejected = await this.approvals.port.decideApproval({
+            runId: hold.ownership.runId,
+            callId: input.callId,
+            decision: 'rejected',
+            requestDigest: argumentsDigest,
+            decidedBy: 'policy:denied:' + (current.info?.code ?? 'authorization'),
+            now: new Date()
+          });
+          policyRejected = rejected.outcome === 'decided';
+        }
+        if (current?.kind === 'allow' && !waiter.signal.aborted)
+          await this.approvals.port.decideApproval({
+            runId: hold.ownership.runId,
+            callId: input.callId,
+            decision: 'approved',
+            requestDigest: argumentsDigest,
+            decidedBy: `policy:recheck:${current.approvalRevision ?? 0}`,
+            now: new Date()
+          });
+      } catch {
+        /* A failed check never grants execution; the pending decision remains. */
+      } finally {
+        refreshing = false;
+      }
+    };
+    const refreshTimer = input.recheck
+      ? setInterval(() => {
+          void refresh();
+        }, 500)
+      : undefined;
     try {
       decision = await this.approvals.port.awaitApproval(
         hold.ownership.runId,
@@ -1650,12 +1919,13 @@ export class BridgeApprovalService implements ApprovalService {
         waiter.signal
       );
     } finally {
+      if (refreshTimer) clearInterval(refreshTimer);
       input.signal.removeEventListener('abort', abortFromCaller);
       hold.abort.signal.removeEventListener('abort', abortFromHold);
     }
     if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
     if (decision === 'approved') return 'allowed-once';
-    if (decision === 'rejected') return 'rejected';
+    if (decision === 'rejected') return policyRejected ? 'unavailable' : 'rejected';
     // cancelled (turn/hold) and expired (the durable deadline) both deny
     // without attributing a human rejection the user never made.
     return 'cancelled';
@@ -1840,18 +2110,27 @@ function attachDurableToolDispatch(
     };
     const sessions = ctx.get('sessions') as SessionStore | undefined;
     const session = sessions?.get(SessionId(sessionId));
-    if (session && sessions) await sessions.flush(session);
+    if (session && sessions)
+      await confirmCommit(() => sessions.flush(session)).catch((cause: unknown) => {
+        if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, cause);
+        throw new Error('native_tool_log_unconfirmed', { cause });
+      });
     if (hold.toolRecovery && !hold.toolRecovery.allowed.has(callId))
       throw new Error('native_tool_recovery_dispatch_forbidden');
-    const begin = await ledger.beginDispatch({
-      ...(hold.toolRecovery ? { replayOnly: true } : {}),
-      ownership,
-      callId,
-      attemptId,
-      providerOrTool: exec.name,
-      kind: 'tool',
-      intent
-    });
+    const begin = await ledger
+      .beginDispatch({
+        ...(hold.toolRecovery ? { replayOnly: true } : {}),
+        ownership,
+        callId,
+        attemptId,
+        providerOrTool: exec.name,
+        kind: 'tool',
+        intent
+      })
+      .catch((cause: unknown) => {
+        if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, cause);
+        throw new Error('native_tool_intent_unconfirmed', { cause });
+      });
     if (hold.toolRecovery && begin.state !== 'completed')
       throw new Error('native_tool_recovery_receipt_required');
     if (begin.state === 'completed') {
@@ -1904,7 +2183,7 @@ function attachDurableToolDispatch(
           content: [{ type: 'text', text: finalizationRefusal }]
         };
         receiptAttempted = true;
-        await ledger.recordReceipt(record, {
+        await commitDispatchReceipt(ledger, record, {
           outcome: 'failed',
           toolResultVersion: 'native-tool-result-v1',
           result,
@@ -1927,7 +2206,7 @@ function attachDurableToolDispatch(
             ? 'cancelled'
             : 'failed';
       receiptAttempted = true;
-      await ledger.recordReceipt(record, {
+      await commitDispatchReceipt(ledger, record, {
         outcome,
         toolResultVersion: 'native-tool-result-v1',
         result,
@@ -1941,6 +2220,7 @@ function attachDurableToolDispatch(
         : result;
     } catch (error) {
       if (receiptAttempted) {
+        if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, error);
         hold.lateWrites.push({ callId, cause: String(error), at: new Date() });
         if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
       } else {
@@ -1954,12 +2234,14 @@ function attachDurableToolDispatch(
           },
           content: [{ type: 'text', text: 'Tool outcome requires reconciliation.' }]
         };
-        await ledger
-          .recordReceipt(record, { outcome: 'external-unknown', result, reason: String(error) })
-          .catch((writeError: unknown) => {
-            hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
-            if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
-          });
+        await commitDispatchReceipt(ledger, record, {
+          outcome: 'external-unknown',
+          result,
+          reason: String(error)
+        }).catch((writeError: unknown) => {
+          hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
+          if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+        });
       }
       throw error;
     } finally {
@@ -2004,7 +2286,8 @@ function attachDurableToolDispatch(
     }
     if (begin.state !== 'new')
       throw new Error(begin.state === 'refused' ? begin.reason : `native_tool_${begin.state}`);
-    await ledger.recordReceipt(
+    await commitDispatchReceipt(
+      ledger,
       {
         runId: ownership.runId,
         callId,
@@ -2065,8 +2348,10 @@ function attachDurableDispatch(
       const sessions = ctx.get('sessions') as SessionStore | undefined;
       const session = sessions?.get(SessionId(ownership.runtimeSessionId));
       if (session && sessions) {
-        await sessions.flush(session);
-        for (const inputId of foldInputProcessing(session.workingEvents()).completed.keys())
+        await confirmCommit(() => sessions.flush(session)).catch((cause: unknown) => {
+          throw new LlmDispatchBlockedError('native_model_log_unconfirmed', { cause });
+        });
+        for (const inputId of foldInputProcessing(await session.readHistory()).completed.keys())
           await ledger.acknowledgeInputProcessed({
             runId: ownership.runId,
             runtimeSessionId: ownership.runtimeSessionId,
@@ -2074,6 +2359,12 @@ function attachDurableDispatch(
             writerFence: ownership.writerFence
           });
       }
+      // Capture the chain before any in-flight steering arrives. Use durable
+      // history so request compaction cannot drop already-produced answer text.
+      const continuationPrefix =
+        session && isAgentLoopRequest(options)
+          ? outputContinuationPrefix(session.workingEvents())
+          : '';
       const callId = dispatchCallId(options);
       const modelInput =
         ledger.modelInputProtocol === 'native-model-input-v1' ? modelInputOf(options) : undefined;
@@ -2231,16 +2522,20 @@ function attachDurableDispatch(
       // does not claim another attempt or relax the mandatory entry transaction.
       const begin = continuation
         ? { state: 'new' as const, fence: ownership.writerFence }
-        : await ledger.beginDispatch({
-            ownership,
-            callId,
-            attemptId,
-            providerOrTool: options.provider,
-            kind: 'model',
-            ...(deferModelEntry ? { deferModelEntry: true } : {}),
-            ...(inputSuccessor ? { continuedFrom: inputSuccessor } : {}),
-            ...(modelInput ? { modelInput } : {})
-          });
+        : await ledger
+            .beginDispatch({
+              ownership,
+              callId,
+              attemptId,
+              providerOrTool: options.provider,
+              kind: 'model',
+              ...(deferModelEntry ? { deferModelEntry: true } : {}),
+              ...(inputSuccessor ? { continuedFrom: inputSuccessor } : {}),
+              ...(modelInput ? { modelInput } : {})
+            })
+            .catch((cause: unknown) => {
+              throw new LlmDispatchBlockedError('native_model_intent_unconfirmed', { cause });
+            });
       if (begin.state === 'new' || begin.state === 'completed') {
         hold.recoveringInput = false;
         hold.inputSuccessor = undefined;
@@ -2321,6 +2616,8 @@ function attachDurableDispatch(
               callId,
               attemptId,
               requestDigest: modelInput!.requestDigest
+            }).catch((cause: unknown) => {
+              throw new LlmDispatchBlockedError('native_model_entry_unconfirmed', { cause });
             }))
           )
             throw new LlmDispatchBlockedError('native_model_entry_refused');
@@ -2384,6 +2681,8 @@ function attachDurableDispatch(
       // terminal events never re-bill or overwrite the settled result.
       let finishArrived = false;
       let receiptRecorded = false;
+      let receiptAttempted = false;
+      let streamThrew = false;
       try {
         const stream = await next();
         for await (const chunk of stream) {
@@ -2460,7 +2759,9 @@ function attachDurableDispatch(
                 finish: chunk.reason,
                 ...(contextOverflow ? { contextOverflow } : {})
               };
-              await ledger.recordReceipt(
+              receiptAttempted = true;
+              await commitDispatchReceipt(
+                ledger,
                 record,
                 receiptOf(
                   chunk.reason.kind === 'aborted' ? 'cancelled' : 'failed',
@@ -2482,9 +2783,22 @@ function attachDurableDispatch(
             const settled: StreamResult = { ...assembler.result() };
             if (usage !== undefined) settled.usage = usageChunkToUsage(usage);
             settled.finish = chunk.reason;
-            await ledger.recordReceipt(
+            receiptAttempted = true;
+            await commitDispatchReceipt(
+              ledger,
               record,
-              receiptOf('succeeded', settled, undefined, settled.usage, assembler.receiptBlocks())
+              receiptOf(
+                'succeeded',
+                {
+                  ...settled,
+                  ...(chunk.reason.kind === 'stop' && continuationPrefix
+                    ? { outputText: continuationPrefix + settled.text }
+                    : {})
+                },
+                undefined,
+                settled.usage,
+                assembler.receiptBlocks()
+              )
             );
             receiptRecorded = true;
             yield chunk;
@@ -2547,7 +2861,9 @@ function attachDurableDispatch(
         // F04.2: a stream that ENDS without a terminal finish is an abnormal
         // end with an explicit failed receipt — never a silently open intent.
         if (!finishArrived) {
-          await ledger.recordReceipt(
+          receiptAttempted = true;
+          await commitDispatchReceipt(
+            ledger,
             record,
             receiptOf(
               'failed',
@@ -2561,6 +2877,7 @@ function attachDurableDispatch(
           throw new Error(`dispatch ${callId} ended without a finish chunk`);
         }
       } catch (error) {
+        streamThrew = true;
         if (
           error instanceof LlmDispatchBlockedError &&
           deferModelEntry &&
@@ -2620,6 +2937,11 @@ function attachDurableDispatch(
         // already accumulated stays replayable. F04.2: when a terminal
         // receipt already stands, a later adapter error must not overwrite
         // or re-bill it — the settled result is final.
+        if (receiptAttempted && !receiptRecorded) {
+          hold.lateWrites.push({ callId, cause: String(error), at: new Date() });
+          if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+          throw new LlmDispatchBlockedError('native_model_receipt_unconfirmed', { cause: error });
+        }
         if (!receiptRecorded) {
           const burned = (
             error as {
@@ -2628,28 +2950,46 @@ function attachDurableDispatch(
           ).usage;
           const outcome: DispatchReceipt['outcome'] =
             options.signal?.aborted === true ? 'cancelled' : 'failed';
-          await ledger
-            .recordReceipt(
-              record,
-              receiptOf(
-                outcome,
-                assembler.result(),
-                String(error),
-                burned ?? undefined,
-                assembler.receiptBlocks()
-              )
+          await commitDispatchReceipt(
+            ledger,
+            record,
+            receiptOf(
+              outcome,
+              assembler.result(),
+              String(error),
+              burned ?? undefined,
+              assembler.receiptBlocks()
             )
-            .catch((writeError: unknown) => {
-              // F03.2: a fence-lost write is EXPECTED here — the new holder's
-              // recovery settles the run — but it is never silently dropped:
-              // it lands in the hold's bounded late-write record, visible
-              // through holdState() diagnostics.
-              hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
-              if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
-            });
+          ).catch((writeError: unknown) => {
+            // F03.2: a fence-lost write is EXPECTED here — the new holder's
+            // recovery settles the run — but it is never silently dropped:
+            // it lands in the hold's bounded late-write record, visible
+            // through holdState() diagnostics.
+            hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
+            if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+          });
         }
         throw error;
       } finally {
+        // A canceled consumer closes an async generator with return(), which
+        // bypasses catch. Preserve that interrupted dispatch's receipt before
+        // releasing the writer, including usage already observed in-stream.
+        if (!streamThrew && !receiptRecorded) {
+          await commitDispatchReceipt(
+            ledger,
+            record,
+            receiptOf(
+              options.signal?.aborted ? 'cancelled' : 'failed',
+              assembler.result(),
+              'stream consumer closed before a finish chunk',
+              usage !== undefined ? usageChunkToUsage(usage) : undefined,
+              assembler.receiptBlocks()
+            )
+          ).catch((writeError: unknown) => {
+            hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
+            if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+          });
+        }
         sealedModelInputs.delete(options);
         modelEntryGates.delete(options);
       }
@@ -2791,7 +3131,7 @@ function usageChunkToUsage(chunk: StreamChunk): NonNullable<DispatchReceipt['usa
 
 function receiptOf(
   outcome: DispatchReceipt['outcome'],
-  assembled: Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'>,
+  assembled: Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'> & { outputText?: string },
   reason?: string,
   usage?: DispatchReceipt['usage'],
   blocks?: readonly ReceiptBlock[]
@@ -2842,4 +3182,13 @@ export function planSessionRecovery(
   if (record === null) return { kind: 'create', reason: 'no durable session mapping' };
   if (!available.has(record.publicationId)) return { kind: 'publication-missing', record };
   return { kind: 'resumable', record };
+}
+
+/** A lost acknowledgement retries the same durable receipt, never its effect. */
+function commitDispatchReceipt(
+  ledger: RunLedgerPort,
+  record: CallCorrelationRecord & { readonly writerFence: string },
+  receipt: DispatchReceipt
+): Promise<void> {
+  return confirmCommit(() => ledger.recordReceipt(record, receipt));
 }

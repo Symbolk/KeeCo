@@ -10,6 +10,8 @@ import { runClaudeProcess, type ClaudeProcessRunner } from './claude-process.js'
 import type { ExternalAgentStore, ExternalCall } from './store.js';
 import { AgentPresentation } from './agent-presentation.js';
 import { ActivityPublisher } from './activity-publisher.js';
+import { workspaceMcp } from './workspace-mcp.js';
+import { externalMemoryInstructions, type ExternalAgentMemoryFactory } from './memory-port.js';
 
 export const CLAUDE_PLUGIN_VERSION = '0.1.0';
 export const CLAUDE_RUN_CAPABILITY = 'external.claude-code.run';
@@ -26,6 +28,7 @@ export interface ClaudeConnectionConfig {
   timeoutMs: number;
 }
 export interface ClaudeInvocation {
+  memory?: ExternalAgentMemoryFactory;
   present?(activity: import('./store.js').StoredExternalActivity): Promise<void>;
   accountId: string;
   sessionId: string;
@@ -131,7 +134,9 @@ export class ClaudeConnection {
       control: 'runtime-restricted-file-tools',
       approvals: 'unattended-escalation-denied',
       commandExecution: false,
-      memory: 'explicit-task-context-only'
+      memory: this.config.apiCredentials
+        ? 'host-approved-memory-tools-when-connected'
+        : 'explicit-task-context-only'
     };
   }
 
@@ -228,7 +233,7 @@ export class ClaudeConnection {
       await mkdir(cwd, { recursive: true, mode: 0o700 });
       if ((await realpath(cwd)) !== cwd)
         throw new Error('external_agent_workspace_symlink_refused');
-      const env = {
+      const env: NodeJS.ProcessEnv = {
         ...this.environment,
         HOME: this.config.nativeConfiguration ? userInfo().homedir : home,
         CLAUDE_CONFIG_DIR: home,
@@ -269,16 +274,23 @@ export class ClaudeConnection {
       let dispatched = false;
       const publisher = new ActivityPublisher(this.store, input.sessionId, call.id, input.present);
       let presentation: AgentPresentation | undefined;
+      let mcp: Awaited<ReturnType<typeof workspaceMcp>> | undefined;
       try {
+        // Bare mode accepts explicit MCP configuration without loading customizations;
+        // its documented authentication contract requires an API key. OAuth keeps
+        // the existing safe-mode path, which cannot expose MCP memory tools.
+        const memory = this.config.apiCredentials ? input.memory : undefined;
         const launch = { command: executable, cwd, env, signal: activeSignal };
         const version = await this.runner({ ...launch, args: ['--version'] });
         // Version gate covers the restricted + safe-mode behavior verified by this adapter.
         const match = /^(\d+\.\d+\.\d+) \(Claude Code\)\s*$/.exec(version.stdout.trim());
         if (version.code !== 0 || !match || !meetsMinimumVersion(match[1], '2.1.302'))
           throw new Error('external_agent_claude_version_unsupported');
-        const base = this.config.nativeConfiguration
-          ? ['--safe-mode', '--setting-sources', 'user']
-          : ['--safe-mode', '--restricted', '--setting-sources', ''];
+        const base = memory
+          ? ['--bare', '--restricted', '--setting-sources', '']
+          : this.config.nativeConfiguration
+            ? ['--safe-mode', '--setting-sources', 'user']
+            : ['--safe-mode', '--restricted', '--setting-sources', ''];
         const auth = await this.runner({ ...launch, args: [...base, 'auth', 'status'] });
         let account;
         try {
@@ -292,7 +304,17 @@ export class ClaudeConnection {
           throw new Error('external_agent_login_required');
         const thread = await this.store.thread(input.accountId, input.sessionId, binding);
         if (thread && !protocolId(thread)) throw new Error('external_agent_session_invalid');
-        const tools = ['Read', 'Glob', 'Grep', 'TodoWrite', ...(this.config.writable ? ['Write', 'Edit'] : [])];
+        const tools = [
+          'Read',
+          'Glob',
+          'Grep',
+          'TodoWrite',
+          ...(this.config.writable ? ['Write', 'Edit'] : [])
+        ];
+        if (memory)
+          mcp = await workspaceMcp(undefined, activeSignal, memory(call.id, activeSignal));
+        if (mcp) env.KEECO_MEMORY_TOKEN = mcp.secret;
+        const memoryTools = mcp?.toolNames.map((name) => `mcp__keeco_memory__${name}`) ?? [];
         const args = [
           ...base,
           '--print',
@@ -309,10 +331,21 @@ export class ClaudeConnection {
           '--tools',
           tools.join(','),
           '--allowedTools',
-          tools.join(','),
+          [...tools, ...memoryTools].join(','),
           '--strict-mcp-config',
           '--mcp-config',
-          '{"mcpServers":{}}',
+          mcp
+            ? JSON.stringify({
+                mcpServers: {
+                  keeco_memory: {
+                    type: 'http',
+                    url: mcp.url,
+                    headers: { Authorization: 'Bearer ${KEECO_MEMORY_TOKEN}' }
+                  }
+                }
+              })
+            : '{"mcpServers":{}}',
+          ...(mcp ? ['--append-system-prompt', externalMemoryInstructions] : []),
           '--no-chrome',
           '--disable-slash-commands',
           '--settings',
@@ -342,10 +375,16 @@ export class ClaudeConnection {
                 message.permissionMode !== 'dontAsk' ||
                 !Array.isArray(message.tools) ||
                 message.tools.some(
-                  (tool: unknown) => typeof tool !== 'string' || !tools.includes(tool)
+                  (tool: unknown) =>
+                    typeof tool !== 'string' || ![...tools, ...memoryTools].includes(tool)
                 ) ||
                 !Array.isArray(message.mcp_servers) ||
-                message.mcp_servers.length ||
+                (mcp
+                  ? message.mcp_servers.length !== 1 ||
+                    object(message.mcp_servers[0]).name !== 'keeco_memory' ||
+                    object(message.mcp_servers[0]).status !== 'connected' ||
+                    memoryTools.some((tool) => !(message.tools as unknown[]).includes(tool))
+                  : message.mcp_servers.length !== 0) ||
                 !Array.isArray(message.additional_directories) ||
                 message.additional_directories.length ||
                 !meetsMinimumVersion(message.claude_code_version, '2.1.302')
@@ -398,7 +437,10 @@ export class ClaudeConnection {
         if (!terminal || (call.state === 'completed' && execution.code !== 0))
           throw unknownOutcome();
         if (presentation) {
-          const final = presentation.finish(call.state === 'completed' ? 'completed' : 'failed', call.output ?? '');
+          const final = presentation.finish(
+            call.state === 'completed' ? 'completed' : 'failed',
+            call.output ?? ''
+          );
           publisher.push(final.changes);
           call.output = final.output;
         }
@@ -418,6 +460,7 @@ export class ClaudeConnection {
         throw error;
       } finally {
         clearInterval(timer);
+        await mcp?.close();
         if (presentation) publisher.push(presentation.finish('unknown').changes);
         await publisher.close();
       }
@@ -434,7 +477,7 @@ export class ClaudeConnection {
       duplicate,
       workspaceDirectory: join(this.config.workspaceRoot, call.accountId, call.sessionId),
       provenance: 'external-agent-reported',
-      memoryWrite: 'not-performed'
+      memoryWrite: 'not-inferred-from-agent-output'
     };
   }
 

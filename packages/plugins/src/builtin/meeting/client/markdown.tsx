@@ -1,20 +1,30 @@
 import type { MeetingLiveDraft, MeetingPoint, SessionMeeting } from '@keeco/contracts';
 import { meetingCaptureIssueLabel } from '@keeco/contracts';
-import { meetingTopicGroups } from './digest';
+import { meetingDetailSections, meetingTopicGroups } from './digest';
 
 export function meetingMarkdown(
   draft: MeetingLiveDraft & Partial<Pick<SessionMeeting, 'revisions' | 'audioSegments'>>
 ): string {
-  const sections: [string, MeetingPoint[]][] = [
-    ['AI 笔记', draft.digest?.notes ?? []],
-    ['会议概览', draft.digest?.overview ?? []],
-    ['已确认决定', draft.digest?.decisions ?? []],
+  const core: [string, MeetingPoint[]][] = [
+    ['核心内容', draft.digest?.overview ?? []],
+    ['已定事项', draft.digest?.decisions ?? []],
+    ['下一步', draft.digest?.actions ?? []],
+    ['待确认', draft.digest?.questions ?? []]
+  ];
+  const details: [string, MeetingPoint[]][] = [
+    [
+      '讨论重点',
+      (draft.digest?.notes ?? []).filter(
+        (point) => !draft.digest?.overview.some((item) => item.text === point.text)
+      )
+    ],
     ['需求', draft.digest?.requirements ?? []],
     ['问题', draft.digest?.issues ?? []],
-    ['风险', draft.digest?.risks ?? []],
-    ['行动项', draft.digest?.actions ?? []],
-    ['待确认问题', draft.digest?.questions ?? []]
+    ['风险', draft.digest?.risks ?? []]
   ];
+  function line(point: MeetingPoint, label = '') {
+    return `- ${label ? `${label}：` : ''}${point.text}${'owner' in point ? `（负责人：${point.owner}；期限：${'due' in point ? point.due : '待确认'}）` : ''} [转写 ${point.sources.join(', ')}]`;
+  }
   return [
     '# 会议笔记与纪要',
     `AI ${draft.finalized ? '最终草案' : '阶段草案'} · 第 ${draft.revision} 版 · 已整理 ${draft.processedThrough}/${draft.sources.length} 段。请核对原始转写。`,
@@ -28,26 +38,23 @@ export function meetingMarkdown(
           )
         ]
       : []),
-    ...meetingTopicGroups(draft.digest).flatMap(({ title, items }) => [
-      `\n## ${title}`,
-      ...items.map(
-        ({ point, label }) =>
-          `- ${label ? `${label}：` : ''}${point.text}${'owner' in point ? `（负责人：${point.owner}；期限：${'due' in point ? point.due : '待确认'}）` : ''} [转写 ${point.sources.join(', ')}]`
-      )
-    ]),
-    ...sections
-      .map(([title, points]): [string, MeetingPoint[]] => [
-        title,
-        points.filter((point) => title === '会议概览' || !point.topic)
-      ])
+    ...core
       .filter(([, points]) => points.length)
       .flatMap(([title, points]) => [
         `\n## ${title}`,
-        ...points.map(
-          (point) =>
-            `- ${point.text}${'owner' in point ? `（负责人：${point.owner}；期限：${'due' in point ? point.due : '待确认'}）` : ''} [转写 ${point.sources.join(', ')}]`
-        )
+        ...points.map((point) => line(point, point.topic))
       ]),
+    ...meetingTopicGroups(draft.digest, meetingDetailSections).flatMap(({ title, items }) => [
+      `\n## ${title}`,
+      ...items.map(({ point, label }) => line(point, label))
+    ]),
+    ...details
+      .map(([title, points]): [string, MeetingPoint[]] => [
+        title,
+        points.filter((point) => !point.topic)
+      ])
+      .filter(([, points]) => points.length)
+      .flatMap(([title, points]) => [`\n## ${title}`, ...points.map((point) => line(point))]),
     '\n## 原始转写',
     '时间为转写接收时间，不代表精确发言时间；转写内容请结合原始录音核对。',
     ...draft.sources.map(

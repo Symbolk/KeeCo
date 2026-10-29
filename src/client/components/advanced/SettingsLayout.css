@@ -115,6 +115,9 @@
 .settings-layout-toolbar:empty {
   display: none;
 }
+.settings-layout-heading:not(:has(h1)):has(> .settings-layout-toolbar:empty) {
+  display: none;
+}
 .settings-layout-toolbar {
   min-width: 0;
 }
@@ -170,7 +173,7 @@
   display: block;
   min-height: 0;
 }
-.settings-resource-explorer .resource-content {
+.settings-layout-content .resource-explorer.settings-resource-explorer .resource-content {
   padding: 0;
   overflow: visible;
 }
@@ -179,6 +182,11 @@
 }
 .settings-resource-sections {
   margin-bottom: 24px;
+}
+.settings-resource-picker {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 16px;
 }
 .settings-layout-toolbar :is(.resource-toolbar, .window-toolbar, .app-notifications-header) {
   height: auto;
@@ -336,5 +344,22 @@
   }
   .settings-layout-heading {
     margin-bottom: 20px;
+  }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .settings-layout[data-mobile-directory] {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .settings-layout[data-mobile-directory]
+    > :is(.settings-layout-sidebar, .settings-layout-mobile-picker) {
+    display: none;
+  }
+  .settings-layout[data-mobile-directory] > .settings-layout-panel {
+    grid-row: 1;
+    overscroll-behavior: contain;
+  }
+  .settings-layout[data-mobile-directory] .settings-layout-panel-inner {
+    padding-top: 12px;
   }
 }

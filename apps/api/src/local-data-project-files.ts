@@ -1,9 +1,14 @@
 import type { LocalCodeFiles } from '@keeco/plugins/builtin/project-files';
 import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
-import { textDigest, type DataResourceOwner, type VersionRef } from '@keeco/plugins/builtin/data';
+import {
+  dataSheetSnapshot,
+  textDigest,
+  type DataResourceOwner,
+  type VersionRef
+} from '@keeco/plugins/builtin/data';
 
 export interface DataProjectFilesPort {
-  files: Pick<LocalCodeFiles, 'readBytes' | 'sourcePath'>;
+  files: Pick<LocalCodeFiles, 'readBytes' | 'sourcePath' | 'list'>;
   target(
     actor: { tenantId: string; userId: string },
     sessionId: string
@@ -21,7 +26,7 @@ export function localDataProjectFiles(options: {
   actor: { tenantId: string; userId: string };
   sessionId: string;
   signal: AbortSignal;
-  authorize(path: string): Promise<void>;
+  authorize(path: string, operation?: 'read' | 'list'): Promise<void>;
 }) {
   const target = () => options.port.target(options.actor, options.sessionId);
   const read = async (path: string) => {
@@ -42,7 +47,12 @@ export function localDataProjectFiles(options: {
         throw new Error('data_source_changed');
       if (parsed.truncated) throw new Error('data_project_file_partial_extraction');
       source.extraction = { digest: parsed.parseDigest, parserVersion: parsed.parserVersion };
-      text = parsed.text;
+      text =
+        /\.xlsx$/i.test(path) && parsed.sheets ? dataSheetSnapshot(parsed.sheets) : parsed.text;
+      if (/\.xlsx$/i.test(path)) {
+        if (!parsed.sheets) throw new Error('data_sheet_structure_unavailable');
+        source.extraction = { digest: textDigest(text), parserVersion: 'office-sheets-v1' };
+      }
     } else {
       if (file.bytes.includes(0)) throw new Error('data_source_format_unsupported');
       text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
@@ -84,6 +94,18 @@ export function localDataProjectFiles(options: {
     return current;
   };
   const resources: DataResourceOwner = {
+    async authorizeRead(_inv, source) {
+      if (source.resource.kind !== 'keeco' || source.resource.owner !== 'project-file')
+        throw new Error('data_source_unsupported');
+      const { projectId } = await target();
+      const path = await options.port.files.sourcePath(
+        options.actor,
+        projectId,
+        source.resource.entityId
+      );
+      await options.authorize(path);
+      if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
+    },
     read: async (_inv, source) => (await fromSource(source)).text
   };
   const visible = async (source: VersionRef) => {
@@ -102,5 +124,19 @@ export function localDataProjectFiles(options: {
       throw error;
     }
   };
-  return { read, fromSource, resources, visible };
+  return {
+    read,
+    fromSource,
+    resources,
+    visible,
+    target,
+    list: async (path: string) => {
+      await options.authorize(path, 'list');
+      const { projectId } = await target();
+      const listing = await options.port.files.list(options.actor, projectId, path);
+      await options.authorize(path, 'list');
+      if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
+      return listing;
+    }
+  };
 }

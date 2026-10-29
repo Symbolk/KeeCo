@@ -1,3 +1,4 @@
+import { Select } from '@keeco/components/basic';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
@@ -137,7 +138,7 @@ export function SessionCreationCards({
                     {artifact.kind === 'agent' && (
                       <label>
                         {interfaceCopy('运行方式')}{' '}
-                        <select
+                        <Select
                           aria-label={interfaceCopy('智能体运行方式')}
                           value={artifact.sandbox ? 'sandbox' : 'host'}
                           disabled={
@@ -149,13 +150,12 @@ export function SessionCreationCards({
                               creation.state
                             )
                           }
-                          onChange={(event) =>
-                            onExecution?.(creation, event.target.value === 'sandbox')
-                          }
-                        >
-                          <option value="host">{interfaceCopy('受控本机运行')}</option>
-                          <option value="sandbox">{interfaceCopy('沙箱运行')}</option>
-                        </select>
+                          onChange={(value) => onExecution?.(creation, value === 'sandbox')}
+                          options={[
+                            { value: 'host', label: interfaceCopy('受控本机运行') },
+                            { value: 'sandbox', label: interfaceCopy('沙箱运行') }
+                          ]}
+                        />
                         <p>{interfaceCopy('更改后需重新测试；两种方式均遵守工具授权和审计。')}</p>
                       </label>
                     )}

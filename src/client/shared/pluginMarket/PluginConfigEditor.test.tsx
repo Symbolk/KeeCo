@@ -60,7 +60,7 @@ describe('plugin-owned configuration form', () => {
         onValidityChange={valid}
       />
     );
-    expect(screen.getByText(/未提供可直接呈现/)).toBeTruthy();
+    expect(screen.getByText('请按字段说明填写 JSON。')).toBeTruthy();
     const input = screen.getByRole('textbox', { name: '嵌套插件 会话配置' });
     fireEvent.change(input, { target: { value: '[]' } });
     expect(valid).toHaveBeenLastCalledWith(false);

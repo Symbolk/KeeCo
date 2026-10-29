@@ -58,11 +58,19 @@ export function TaskModeMenu({
   useInterfaceLanguage();
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (autoFocus)
+    if (!autoFocus) return;
+    const focus = () => {
       (
         menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]:not(:disabled)') ??
         menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
       )?.focus();
+    };
+    // The managed portal container can be attached after the content's first effect.
+    if (menu.current?.isConnected) focus();
+    else {
+      const frame = requestAnimationFrame(focus);
+      return () => cancelAnimationFrame(frame);
+    }
   }, [autoFocus]);
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
@@ -140,6 +148,7 @@ export function TaskModeMenu({
 export function TaskModeControl({ control }: { control: TaskModeSelection }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
+  useEffect(() => () => setOpen(false), []);
   const trigger = useRef<HTMLButtonElement>(null);
   const selected = modes.find((mode) => mode.id === control.value) ?? modes[2];
   const label = control.goal?.active ? interfaceCopy('目标') : selected.name;
@@ -155,7 +164,6 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
       trigger="click"
       placement="topLeft"
       arrow={false}
-      getPopupContainer={() => document.body}
       content={<TaskModeMenu control={control} onClose={close} autoFocus={open} />}
     >
       <button

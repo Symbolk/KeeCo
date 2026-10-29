@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SkillProfileEditor } from '@keeco/components/advanced/SkillProfileEditor';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -55,20 +56,10 @@ export default function MarketSkillDetailPage() {
       ),
     [skillRevisionQuery.data]
   );
-  const instructionFile =
-    files.find((file) => file.kind === 'instruction') ??
-    files.find((file) => file.path.endsWith('SKILL.md')) ??
-    null;
   const activeFile = files.find((file) => file.path === selectedPath) ?? files[0] ?? null;
-  const overviewQuery = useSelfSkillAsset(instructionFile?.contentDigest, {
-    enabled: signedIn && !instructionFile?.inlineBody
-  });
   const assetQuery = useSelfSkillAsset(activeFile?.contentDigest, {
     enabled: signedIn && filesOpen && !activeFile?.inlineBody
   });
-  const overviewBody =
-    instructionFile?.inlineBody ??
-    (typeof overviewQuery.data === 'string' ? overviewQuery.data : undefined);
   const preview = activeFile?.inlineBody ?? textAssetBody(assetQuery.data);
   const catalogFile = files.find((file) => file.path === 'references/catalog.json');
   const catalogQuery = useSelfSkillAsset(catalogFile?.contentDigest, {
@@ -122,10 +113,12 @@ export default function MarketSkillDetailPage() {
                 backLabel={interfaceCopy('返回技能集市')}
                 actions={<SkillAcquire skill={item} />}
                 management={
-                  <div className="skill-management-actions">
-                    <SkillProfileEditor skill={item} />
-                    <SkillCommunityContribution skillId={item.id} />
-                  </div>
+                  item.canManage ? (
+                    <div className="skill-management-actions">
+                      <SkillProfileEditor skill={item} />
+                      <SkillCommunityContribution skillId={item.id} />
+                    </div>
+                  ) : undefined
                 }
                 facts={[
                   { label: interfaceCopy('状态'), value: marketProductStatus(item).label },
@@ -168,25 +161,15 @@ export default function MarketSkillDetailPage() {
                           productDescription={item.description}
                           loading={
                             skillRevisionQuery.isLoading ||
-                            (catalogFile
-                              ? catalogQuery.isLoading
-                              : Boolean(instructionFile) &&
-                                !instructionFile?.inlineBody &&
-                                overviewQuery.isLoading)
+                            (Boolean(catalogFile) && catalogQuery.isLoading)
                           }
                           error={
-                            skillRevisionQuery.error ??
-                            (catalogFile
-                              ? catalogQuery.error
-                              : instructionFile?.inlineBody
-                                ? null
-                                : overviewQuery.error)
+                            skillRevisionQuery.error ?? (catalogFile ? catalogQuery.error : null)
                           }
-                          body={catalog?.description ?? overviewBody}
+                          body={catalog?.description}
                           onRetry={() => {
                             void skillRevisionQuery.refetch();
                             if (catalogFile) void catalogQuery.refetch();
-                            void overviewQuery.refetch();
                           }}
                         />
                         {catalog ? <SkillUsage catalog={catalog} /> : null}
@@ -196,12 +179,12 @@ export default function MarketSkillDetailPage() {
                   {
                     key: 'files',
                     children: (
-                      <details
+                      <Disclosure
                         className="skill-file-disclosure"
                         open={filesOpen}
                         onToggle={(event) => setFilesOpen(event.currentTarget.open)}
                       >
-                        <summary>{interfaceCopy('文件')}</summary>
+                        <Disclosure.Summary>{interfaceCopy('指令内容')}</Disclosure.Summary>
                         {filesOpen && (
                           <QueryState
                             isLoading={skillRevisionQuery.isLoading}
@@ -225,7 +208,7 @@ export default function MarketSkillDetailPage() {
                             )}
                           </QueryState>
                         )}
-                      </details>
+                      </Disclosure>
                     )
                   }
                 ]}
@@ -383,6 +366,7 @@ function OverviewPane({
 }) {
   useInterfaceLanguage();
   const documentBody = productOverviewMarkdown(body, productName, productDescription);
+  if (!loading && !error && !documentBody) return null;
 
   return (
     <article className="market-skill-overview">

@@ -21,7 +21,7 @@ const directorySchema = z.strictObject({
         updatedAt: z.string(),
         pairingId: z.uuidv7(),
         grantId: z.uuidv7(),
-        actions: z.array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond']))
+        actions: z.array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit']))
       })
     )
     .max(3200)
@@ -30,6 +30,7 @@ const directorySchema = z.strictObject({
 /** Uses the original account links and sealed device credentials. No cookie,
  * account merge, new node, or fallback to a different cloud. */
 export class ConnectedPeerSessions {
+  private readonly directories = new Map<string, { expiresAt: number; sessions: z.infer<typeof directorySchema>['sessions'] }>();
   constructor(
     private readonly deps: {
       links: Pick<SqliteAccountConnections, 'list'>;
@@ -126,6 +127,7 @@ export class ConnectedPeerSessions {
         )
           throw new PeerTrustError('peer_resource_denied');
         group.sessions = result.sessions;
+        this.directories.set(connection.id, { expiresAt: Date.now() + 30000, sessions: result.sessions });
       } catch {
         group.state = 'unavailable';
       }
@@ -140,7 +142,18 @@ export class ConnectedPeerSessions {
       (link) => link.instanceId === request.targetDeviceId
     );
     if (!connection) return null;
-    if (connection.state !== 'connected') throw new PeerTrustError('peer_not_authorized');
+    if (connection.state !== 'connected') return null;
+    let directory = this.directories.get(connection.id);
+    if (!directory || directory.expiresAt <= Date.now()) {
+      let result: z.infer<typeof directorySchema>;
+      try { result = directorySchema.parse(await this.call(connection, '/api/v1/device-resources/sessions', { targetDeviceId: connection.instanceId })); }
+      catch { return null; } // Discovery has no business effect; a separately authorized LAN pair may serve it.
+      if (result.deviceId !== connection.instanceId || result.accountId !== connection.accountId || result.sourceDeviceId !== connection.deviceId)
+        throw new PeerTrustError('peer_resource_denied');
+      directory = { expiresAt: Date.now() + 30000, sessions: result.sessions };
+      this.directories.set(connection.id, directory);
+    }
+    if (!directory.sessions.some((session) => session.id === request.sessionId && session.pairingId === request.pairingId && session.grantId === request.grantId)) return null;
     return PeerSessionResponseSchema.parse(
       await this.call(connection, '/api/v1/device-resources/session-request', request)
     );

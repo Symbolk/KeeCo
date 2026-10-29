@@ -14,7 +14,14 @@ import { resourceVersionLabel } from './artifactPayload';
 import type { SessionItemView } from './types';
 /** Derive a user-facing call view from durable facts without changing their identities. */
 export type CallStatus =
-  'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown' | 'waiting' | 'superseded';
+  | 'running'
+  | 'succeeded'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'unknown'
+  | 'waiting'
+  | 'superseded';
 
 export function hasPendingApproval(payload: unknown): boolean {
   const value = record(payload);
@@ -341,6 +348,8 @@ const names: Record<string, string> = {
   'project.files.remove_node': '删除项目文件与目录',
   'project.process.run': '运行项目命令',
   'project.process.review': '查看项目执行记录',
+  'agenda.events.read': '读取日程',
+  'agenda.events.create': '创建日程',
   'session.current': '查看当前会话',
   'session.search': '查找会话',
   'session.messages.read': '读取会话消息',
@@ -378,6 +387,10 @@ function readableToolName(name: string | undefined, language: string): string | 
   return name;
 }
 function fallbackToolLabel(tool: string | undefined, language: string): string {
+  const memory = /^external\.(codex|claude-code)\.memory\.(read|write)$/.exec(tool ?? '');
+  if (memory)
+    return `${externalAgentNames[memory[1] as ExternalAgentProvider]} · ${interfaceCopy(memory[2] === 'read' ? '读取记忆' : '更新记忆', {}, language)}`;
+
   const external = /^external\.([\w-]+)\.(run|status)$/.exec(tool ?? '');
   if (external && Object.hasOwn(externalAgentNames, external[1]!)) {
     const name = externalAgentNames[external[1] as ExternalAgentProvider];
@@ -455,8 +468,13 @@ function toolDisplayLabel(
     return `${display.provider} · ${display.operation}`;
   const provider = toolProviderName(source, language);
   if (
-    ['Agent Creator', 'Skill Creator', 'Agent Optimizer', 'Skill Optimizer', 'Automation Creator']
-      .includes(display.provider)
+    [
+      'Agent Creator',
+      'Skill Creator',
+      'Agent Optimizer',
+      'Skill Optimizer',
+      'Automation Creator'
+    ].includes(display.provider)
   ) {
     const operations: Record<string, string> = {
       catalog: interfaceCopy('查看可用资源', {}, language),
@@ -567,8 +585,12 @@ export function presentCall(value: unknown, language = i18n.language) {
                                 : 'tool';
   const raw = typeof payload.status === 'string' ? payload.status.toLowerCase() : '';
   const approval = record(payload.approval);
-  const status: CallStatus =
-    raw === 'superseded'
+  const externalResult = payload.externalActivity ? record(payload.externalResult) : undefined;
+  const exited =
+    externalResult?.outcome === 'nonzero_exit' && Number.isSafeInteger(externalResult.exitCode);
+  const status: CallStatus = exited
+    ? 'completed'
+    : raw === 'superseded'
       ? 'superseded'
       : ['succeeded', 'completed', 'ok'].includes(raw)
         ? 'succeeded'
@@ -834,7 +856,9 @@ export function presentCall(value: unknown, language = i18n.language) {
               label,
               toolDisplay ? localizedAsset(toolDisplay, language).name : '',
               toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
-            ].includes(readableToolName(localizedAssetField(activity, 'name', language), language) ?? '')
+            ].includes(
+              readableToolName(localizedAssetField(activity, 'name', language), language) ?? ''
+            )
               ? undefined
               : readableToolName(localizedAssetField(activity, 'name', language), language),
             resourceCall ||
@@ -857,15 +881,24 @@ export function presentCall(value: unknown, language = i18n.language) {
     summary,
     identity,
     status,
-    statusLabel: {
-      running: interfaceCopy('执行中', {}, language),
-      succeeded: interfaceCopy('已完成', {}, language),
-      failed: interfaceCopy('执行失败', {}, language),
-      cancelled: interfaceCopy('已取消', {}, language),
-      unknown: interfaceCopy('结果待核对', {}, language),
-      waiting: interfaceCopy('等待回应', {}, language),
-      superseded: interfaceCopy('已由新输入接续', {}, language)
-    }[status],
+    statusLabel: exited
+      ? interfaceCopy(
+          '命令结束 · 退出码 {{code}}',
+          { code: String(externalResult?.exitCode) },
+          language
+        )
+      : externalResult?.outcome === 'declined'
+        ? interfaceCopy('未获准执行', {}, language)
+        : {
+            running: interfaceCopy('执行中', {}, language),
+            completed: interfaceCopy('已结束', {}, language),
+            succeeded: interfaceCopy('已完成', {}, language),
+            failed: interfaceCopy('执行失败', {}, language),
+            cancelled: interfaceCopy('已取消', {}, language),
+            unknown: interfaceCopy('结果待核对', {}, language),
+            waiting: interfaceCopy('等待回应', {}, language),
+            superseded: interfaceCopy('已由新输入接续', {}, language)
+          }[status],
     input,
     inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,

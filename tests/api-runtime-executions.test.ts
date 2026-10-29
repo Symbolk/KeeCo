@@ -176,7 +176,7 @@ describePg('workflow executions surface (PostgreSQL)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ pool, models: catalog })
+      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
     );
     const runtime = new PgWorkflowRuntime({
       pool,

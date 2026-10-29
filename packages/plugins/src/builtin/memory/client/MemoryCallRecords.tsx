@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import { memoryCallRecordSchema, type MemoryCallRecord } from '@keeco/contracts';
@@ -48,13 +49,13 @@ export default function MemoryCallRecords({
     };
   }, [open, sessionId, itemId, key, retry, signal]);
   return (
-    <details
+    <Disclosure
       className="sess-memory-event"
       data-kind="memory"
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>{interfaceCopy('已载入记忆')}</summary>
+      <Disclosure.Summary>{interfaceCopy('已载入记忆')}</Disclosure.Summary>
       {open ? (
         error ? (
           <p role="alert">
@@ -87,6 +88,6 @@ export default function MemoryCallRecords({
           </>
         )
       ) : null}
-    </details>
+    </Disclosure>
   );
 }

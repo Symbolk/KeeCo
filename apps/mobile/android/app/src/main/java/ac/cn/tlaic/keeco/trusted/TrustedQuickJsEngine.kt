@@ -70,6 +70,7 @@ class TrustedQuickJsEngine private constructor(
     /** Pending-value slot read (once) by the fixed dispatch script. */
     private val pendingJson = AtomicReference<String?>(null)
     private var peerTls: TrustedPeerTls? = null
+    private val device = ac.cn.tlaic.keeco.KeecoDeviceFacilities()
     private var sockets: TrustedSocket? = null
     private var socketSslFactory: javax.net.ssl.SSLSocketFactory? = null
     @VisibleForTesting
@@ -599,6 +600,9 @@ class TrustedQuickJsEngine private constructor(
         }
         // Bounded native HTTP (phase 5d). JSON-in/JSON-out like sqlite: the
         // result envelope is {"jobId": n} / {"id": n} or {"__error__": code}.
+        quickJs.function("__keecoDevice") { args: Array<Any?> ->
+            device.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
+        }
         quickJs.function("__keecoFiles") { args: Array<Any?> ->
             val files = privateFiles ?: TrustedFiles(rawBinding.path).also { privateFiles = it }
             files.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
@@ -1694,6 +1698,7 @@ class TrustedQuickJsEngine private constructor(
      * close/shutdown double call.
      */
     private fun cancelAsyncFacilities(): Boolean {
+        device.call("close", "{}")
         peerTls?.close(); peerTls = null
         sockets?.close(); sockets = null
         privateFiles?.close(); privateFiles = null

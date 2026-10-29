@@ -12,6 +12,8 @@ export interface MemoryWriteTarget {
   readonly scopeId?: string;
   /** Complete current Markdown for this scope, including unchanged content. */
   readonly text?: string;
+  /** Optional optimistic lock; external writers must supply the revision they read. */
+  readonly expectedRevision?: number;
   readonly forget: boolean;
 }
 

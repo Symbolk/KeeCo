@@ -5,7 +5,8 @@ const console = require('node:console');
 module.exports = async function afterPack(context) {
   const { join } = require('node:path');
   const { buildPackageManifest } = await import('./manifest.mjs');
-  const platform = context.electronPlatformName;
+  const platform = ['mas', 'mas-dev'].includes(context.electronPlatformName)
+    ? 'darwin' : context.electronPlatformName;
   const resources =
     platform === 'darwin'
       ? join(

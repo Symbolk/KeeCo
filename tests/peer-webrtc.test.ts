@@ -62,3 +62,28 @@ it('carries the existing TLS request over real ordered WebRTC data channels with
 }, 20000);
 
 it('does not enumerate other interfaces without an approved address',async()=>{const rtc=new PeerWebRtc(()=>null);try{await expect(rtc.connect(async()=> '')).rejects.toThrow('peer_webrtc_interface_unavailable');}finally{await rtc.close();}});
+
+it('terminates a real open data channel after its consent is withdrawn', async () => {
+  let allowed = true;
+  const source = new PeerWebRtc(() => '127.0.0.1'), target = new PeerWebRtc(() => '127.0.0.1');
+  let incoming: import('node:stream').Duplex | undefined;
+  try {
+    const socket = await source.connect(offer => target.answer(offer, async stream => { incoming = stream; }),
+      { address: '127.0.0.1', publicOnly: false, valid: async () => allowed });
+    allowed = false;
+    await expect.poll(() => socket.destroyed, { timeout: 1800, interval: 30 }).toBe(true);
+  } finally { incoming?.destroy(); await source.close(); await target.close(); }
+}, 15000);
+
+it('bounds ICE failure when the remote endpoint disappears before connectivity checks complete', async () => {
+  const source = new PeerWebRtc(() => '127.0.0.1'), target = new PeerWebRtc(() => '127.0.0.1');
+  const started = Date.now();
+  try {
+    await expect(source.connect(async offer => {
+      const answer = await target.answer(offer, async stream => { stream.destroy(); });
+      await target.close();
+      return answer;
+    })).rejects.toThrow('peer_webrtc_unavailable');
+    expect(Date.now() - started).toBeLessThan(7000);
+  } finally { await source.close(); await target.close(); }
+}, 10000);

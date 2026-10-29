@@ -50,6 +50,19 @@ export async function generatePeerCertificate(deviceId: string) {
   return { ...readPeerCertificate(pair.cert), privateKey: pair.private };
 }
 
+/** Inspect the locally stored certificate without treating an expired pin as usable. */
+export function peerCertificateLifecycle(pem: string, now = Date.now()) {
+  const cert = new X509Certificate(pem);
+  const from = Date.parse(cert.validFrom);
+  const until = Date.parse(cert.validTo);
+  // Verify identity, signature and key constraints at an instant inside its validity.
+  readPeerCertificate(pem, from + Math.floor((until - from) / 2));
+  return {
+    expiresAt: new Date(until).toISOString(),
+    state: now < from || now >= until ? 'expired' as const : until - now <= 30 * 86400_000 ? 'expiring' as const : 'valid' as const
+  };
+}
+
 export function peerEndpoint(endpoint: string): URL {
   try {
     const url = new URL(endpoint);
@@ -87,13 +100,14 @@ export async function peerTlsRequest(input: {
   const url = peerEndpoint(input.endpoint);
   const expected = readPeerCertificate(input.peerCertificate);
   const payload = Buffer.from(JSON.stringify(input.body));
-  if (payload.length > 32768 || !/^\/v1\/[a-z/]+$/.test(input.path))
+  if (payload.length > (input.path === '/v1/sessions/attachments' ? 393216 : 32768) || !/^\/v1\/[a-z/]+$/.test(input.path))
     throw new PeerTrustError('peer_request_invalid', 400);
   const agent = input.socket ? new Agent({ keepAlive: false }) : undefined;
   if (agent)
     agent.createConnection = (options: ConnectionOptions) =>
       connect({ ...options, socket: input.socket! });
   return new Promise((resolve, reject) => {
+    let submitted = false;
     const req = request(
       {
         hostname: url.hostname,
@@ -136,14 +150,14 @@ export async function peerTlsRequest(input: {
             size >
             Math.min(
               input.responseLimit ?? (input.binaryResponse ? 262144 : 65536),
-              input.binaryResponse ? 262144 : input.path === '/v1/sessions/request' ? 1048576 : 65536
+              input.binaryResponse ? 262144 : input.path.startsWith('/v1/sessions/') ? 1048576 : 65536
             )
           ) {
             response.destroy();
             req.destroy(new Error('peer_response_too_large'));
           } else parts.push(chunk);
         });
-        response.on('error', () => reject(new PeerTrustError('peer_transport_unavailable', 503)));
+        response.on('error', () => reject(new PeerTrustError('peer_result_unknown', 502)));
         response.on('end', () => {
           try {
             if (response.statusCode === 200 && input.binaryResponse) {
@@ -179,7 +193,16 @@ export async function peerTlsRequest(input: {
         });
       }
     );
-    req.on('error', () => reject(new PeerTrustError('peer_tls_connection_failed', 503)));
+    req.once('finish', () => { submitted = true; });
+    req.on('error', (error: Error & { code?: string }) => {
+      if (error.name === 'AbortError' || error.code === 'ABORT_ERR') {
+        reject(new PeerTrustError(input.signal?.aborted ? 'peer_request_aborted' : submitted ? 'peer_result_unknown' : 'peer_tls_connection_failed', 504));
+        return;
+      }
+      const identityFailure = error.message.includes('peer_certificate') ||
+        /CERT|SELF_SIGNED|ISSUER|SIGNATURE|ALTNAME|UNKNOWN_CA/.test(error.code ?? '');
+      reject(new PeerTrustError(identityFailure ? 'peer_tls_identity_failed' : submitted ? 'peer_result_unknown' : 'peer_tls_connection_failed', 503));
+    });
     req.end(payload);
   });
 }
@@ -194,6 +217,7 @@ export async function openPeerTlsListener(input: {
   privateKey: string;
   address: string;
   port: number;
+  isPaired?(peer: PeerCertificate): Promise<boolean>;
   handle(
     path: string,
     body: unknown,
@@ -207,6 +231,7 @@ export async function openPeerTlsListener(input: {
   const active = new Set<Promise<void>>();
   let dataRequests = 0;
   const rates = new Map<string, { since: number; count: number }>();
+  const unknownRates = new Map<string, { since: number; count: number }>();
   const server: Server = createServer(
     {
       cert: input.device.certificate,
@@ -234,13 +259,8 @@ export async function openPeerTlsListener(input: {
             '/v1/handoff/chunk',
             '/v1/handoff/status'
           ].includes(req.url ?? '');
-          if (dataRequest) {
-            if (dataRequests >= 2) {
-              dataRequest = false;
-              throw new PeerTrustError('peer_rate_limited', 429);
-            }
-            dataRequests++;
-          }
+          const wantsData = dataRequest;
+          dataRequest = false;
           if (
             closing ||
             req.method !== 'POST' ||
@@ -255,19 +275,34 @@ export async function openPeerTlsListener(input: {
             throw new PeerTrustError('peer_certificate_required', 401);
           const peer = readPeerCertificate(certificate.toString());
           const remote = socket.remoteAddress ?? '';
+          const paired = await input.isPaired?.(peer) ?? false;
           const sessionRequest = req.url === '/v1/sessions/request';
-          const rateKey = peer.fingerprint + (dataRequest ? ':data' : sessionRequest ? ':session' : ':control');
+          const directoryRequest = req.url === '/v1/sessions/directory';
+          const attachmentRequest = req.url === '/v1/sessions/attachments';
+          // Unpaired certificate rotation must not evade the per-source limit
+          // or consume the map/call slots reserved for paired devices.
+          const buckets = paired ? rates : unknownRates;
+          const rateKey = paired
+            ? peer.fingerprint + (wantsData || attachmentRequest ? ':data' : sessionRequest ? ':session' : directoryRequest ? ':directory' : ':control')
+            : remote;
           const now = Date.now();
-          for (const [key, rate] of rates) if (rate.since + 60_000 <= now) rates.delete(key);
-          const rate = rates.get(rateKey) ?? { since: now, count: 0 };
-          if (++rate.count > (dataRequest ? 512 : sessionRequest ? 180 : 60) || (!rates.has(rateKey) && rates.size >= 128))
+          for (const [key, rate] of buckets) if (rate.since + 60_000 <= now) buckets.delete(key);
+          const rate = buckets.get(rateKey) ?? { since: now, count: 0 };
+          if (++rate.count > (paired ? wantsData || attachmentRequest ? 512 : sessionRequest ? 180 : 60 : 30) || (!buckets.has(rateKey) && buckets.size >= 128))
             throw new PeerTrustError('peer_rate_limited', 429);
-          rates.set(rateKey, rate);
+          buckets.set(rateKey, rate);
+          if (!paired && (wantsData || attachmentRequest || sessionRequest || directoryRequest))
+            throw new PeerTrustError('peer_not_authorized');
+          if (wantsData) {
+            if (dataRequests >= 2) throw new PeerTrustError('peer_rate_limited', 429);
+            dataRequests++;
+            dataRequest = true;
+          }
           const parts: Buffer[] = [];
           let size = 0;
           for await (const chunk of req) {
             size += chunk.length;
-            if (size > 32768) throw new PeerTrustError('peer_request_too_large', 413);
+            if (size > (attachmentRequest ? 393216 : 32768)) throw new PeerTrustError('peer_request_too_large', 413);
             parts.push(Buffer.from(chunk));
           }
           let body: unknown;

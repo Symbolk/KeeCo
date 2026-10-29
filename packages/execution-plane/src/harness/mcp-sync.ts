@@ -101,6 +101,7 @@ export function mcpToolIdentity(tool: {
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   readonly outputSchema?: Record<string, unknown>;
+  readonly annotations?: { readonly readOnlyHint?: boolean };
 }): string {
   return createHash('sha256')
     .update(
@@ -108,6 +109,7 @@ export function mcpToolIdentity(tool: {
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
+        readOnly: tool.annotations?.readOnlyHint === true,
         ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {})
       })
     )
@@ -122,6 +124,7 @@ function definitionFor(
     readonly name: string;
     readonly description: string;
     readonly inputSchema: Record<string, unknown>;
+    readonly annotations?: { readonly readOnlyHint?: boolean };
   }
 ): ToolDefinition {
   return {
@@ -136,7 +139,7 @@ function definitionFor(
       capability: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
       operation: tool.name
     },
-    sideEffect: 'external-unknown',
+    sideEffect: tool.annotations?.readOnlyHint === true ? 'none' : 'external-unknown',
     description: tool.description,
     parameters: {
       ...tool.inputSchema,

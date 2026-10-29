@@ -6,3 +6,10 @@ export const modelRoutingManagement = {
   consequence: '停用后新调用沿用默认或显式选择的模型；路由设置和记录保留。',
   href: '/settings?section=preferences'
 } satisfies RuntimePluginManagementEntry;
+
+export const modelRoutingProjection = {
+  key: modelRoutingManagement.key,
+  version: modelRoutingManagement.version,
+  uiService: 'modelRouting',
+  management: modelRoutingManagement
+} as const;

@@ -272,7 +272,10 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
       }
       let generation = self.documentGeneration
       var cleanup: KeeTrustedRuntime.ResultTransferRelease?
-      owner.submitNativeBridgeEnvelope(envelope, resultTransferCleanup: { cleanup = $0 }) { result in
+      let operation = envelopeObject["operation"] as? String
+      let deadline = operation == "model.check" || operation == "model.provider.discover"
+        ? 35_000 : KeeTrustedRuntime.invokeDeadlineMs
+      owner.submitNativeBridgeEnvelope(envelope, deadlineMs: deadline, resultTransferCleanup: { cleanup = $0 }) { result in
         // Delivered on the main queue (runtime contract) — resolve here.
         switch result {
         case .success(let responseJSON):

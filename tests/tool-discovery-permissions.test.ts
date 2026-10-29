@@ -13,6 +13,8 @@ import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture() {
   const { run } = await evidenceFixture();
+  run.status = 'running';
+  run.barrier = {active:false} as typeof run.barrier;
   const definitions: SystemCapability[] = ['project.files.read', 'files.read'].map((id) => ({
     id,
     capability: id,
@@ -136,10 +138,15 @@ it.each(['policy', 'contract', 'tenant'] as const)(
       if (change === 'contract')
         f.definitions[0]!.schema = { type: 'object', required: ['newContract'] };
       if (change === 'tenant') f.definitions[0]!.tenantId = 'other-tenant';
-      expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(new Set());
-      expect(
-        await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' })
-      ).toBeNull();
+      const offer = await f.permissions.offer(f.run,'project.files.read',{path:'README.md'});
+      if (change === 'contract') {
+        expect(await f.permissions.discoverable(f.run,['project.files.read'])).toEqual(new Set(['project.files.read']));
+        expect(offer?.accountAuthorized).toBe(false);
+        expect(await f.permissions.allows('owner',offer!,f.run)).toBe(false);
+      } else {
+        expect(await f.permissions.discoverable(f.run,['project.files.read'])).toEqual(new Set());
+        expect(offer).toBeNull();
+      }
     } finally {
       await f.native.close();
     }
@@ -167,7 +174,7 @@ it('discovers unconfigured capabilities but requires an exact single-call approv
       loadedTools: expect.arrayContaining(['files.read', 'project.files.read'])
     });
     const offer = await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' });
-    expect(offer).toMatchObject({ accountAuthorized: false, canRemember: false });
+    expect(offer).toMatchObject({ accountAuthorized: false, canRemember: true });
     expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
     await expect(
       f.permissions.assertCall(f.run, 'project.files.read', { path: 'README.md' }, 'not-approved')
@@ -190,7 +197,7 @@ it('discovers unconfigured capabilities but requires an exact single-call approv
   }
 });
 
-it('keeps trusted conversation discovery available without a global grant and respects explicit disable', async () => {
+it('keeps trusted conversation discovery available without a global grant despite a historical disable of session foundations', async () => {
   const f = await fixture();
   try {
     f.definitions.push({
@@ -207,8 +214,8 @@ it('keeps trusted conversation discovery available without a global grant and re
     vi.mocked(f.storage.settings).mockResolvedValue([
       { capability: 'agent.capabilities', enabled: false, revision: 1, authorization_scope: null }
     ]);
-    expect(await f.permissions.offer(f.run, 'agent.capabilities', {})).toBeNull();
-    expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
+    expect(await f.permissions.offer(f.run, 'agent.capabilities', {})).not.toBeNull();
+    expect(await f.permissions.allows('owner', offer!, f.run)).toBe(true);
   } finally {
     await f.native.close();
   }
@@ -251,20 +258,20 @@ it('revalidates approved arguments with schema defaults without allowing supplie
   }
 });
 
-it('restores discovery in ask mode without a standing grant or bypassing enterprise denial', async () => {
+it('restores discovery in unset mode without a standing grant or bypassing enterprise denial', async () => {
   const f = await fixture();
   try {
     vi.mocked(f.storage.settings).mockResolvedValue([
       {
         capability: 'project.files.read',
         enabled: false,
-        mode: 'ask',
+        mode: 'unset',
         revision: 3,
         authorization_scope: null
       }
     ]);
     const offer = await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' });
-    expect(offer).toMatchObject({ accountAuthorized: false, canRemember: false });
+    expect(offer).toMatchObject({ accountAuthorized: false, canRemember: true });
     expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
     f.block();
     expect(
@@ -276,7 +283,7 @@ it('restores discovery in ask mode without a standing grant or bypassing enterpr
 });
 
 it.each(['office.capabilities', 'session.office'])(
-  'permits only Office metadata for %s and preserves explicit ask and deny',
+  'permits only Office metadata for %s and keeps metadata separate from user-resource operations',
   async (capability) => {
     const f = await fixture();
     try {
@@ -298,14 +305,15 @@ it.each(['office.capabilities', 'session.office'])(
         expect(await f.permissions.allows('owner', offer!, f.run, {})).toBe(false);
       }
       vi.mocked(f.storage.settings).mockResolvedValue([
-        { capability, enabled: false, mode: 'ask', revision: 1, authorization_scope: null }
+        { capability, enabled: false, mode: 'unset', revision: 1, authorization_scope: null }
       ]);
       expect(await f.permissions.offer(f.run, capability, args)).not.toBeNull();
-      expect(await f.permissions.allows('owner', offer!, f.run, args)).toBe(false);
+      expect(await f.permissions.allows('owner', offer!, f.run, args)).toBe(true);
       vi.mocked(f.storage.settings).mockResolvedValue([
         { capability, enabled: false, mode: 'deny', revision: 2, authorization_scope: null }
       ]);
-      expect(await f.permissions.offer(f.run, capability, args)).toBeNull();
+      expect(await f.permissions.offer(f.run, capability, args)).not.toBeNull();
+      expect(await f.permissions.allows('owner',offer!,f.run,args)).toBe(true);
       vi.mocked(f.storage.settings).mockResolvedValue([]);
       f.block();
       expect(await f.permissions.offer(f.run, capability, args)).toBeNull();

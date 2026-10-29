@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest';
-// @ts-expect-error plain-JS release tooling
 import {
   checkMacSigning,
   notarizationCredentials,

@@ -3,9 +3,25 @@
 }
 
 .app-authorizations-page .app-settings-page-body {
+  display: flex;
+  flex-direction: column;
   width: min(100%, 1440px);
   height: 100%;
   padding: 0;
+}
+
+.authorization-page-header { padding: 20px 40px 8px; }
+.authorization-page-header h1 { margin: 0; font-size: 22px; }
+.app-authorizations-page .ant-tabs { margin-inline: 40px; flex-shrink: 0; }
+.authorization-view { flex: 1; min-height: 0; overflow: hidden; }
+.authorization-view[hidden] { display: none; }
+.authorization-pending { height: 100%; overflow-y: auto; padding: 0 40px 24px; }
+.authorization-pending-actions { display: flex; justify-content: flex-end; }
+.authorization-pending .home-attention-card + .home-attention-card { border-top: 1px solid var(--ant-color-border-secondary); }
+@media (max-width: 720px) {
+  .authorization-page-header { padding-inline: 18px; }
+  .app-authorizations-page .ant-tabs { margin-inline: 18px; }
+  .authorization-pending { padding-inline: 18px; }
 }
 
 .app-authorizations-page .capability-permissions {

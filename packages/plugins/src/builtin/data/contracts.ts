@@ -19,7 +19,11 @@ export const versionRefSchema = z.strictObject({
   readMode: z.enum(['immutable', 'conditional', 'observed'])
 });
 export type VersionRef = z.infer<typeof versionRefSchema>;
-export const queryInputSchema = z.strictObject({ question: z.string().min(1).max(4000) });
+export const queryInputSchema = z.strictObject({
+  question: z.string().min(1).max(4000),
+  readId: id.optional(),
+  collectionId: id.optional()
+});
 export const queryPlanSchema = z.strictObject({
   documentId: id,
   condition: z.strictObject({
@@ -75,4 +79,8 @@ export interface DataInvocation {
   readonly installationId: string;
   readonly releaseDigest: string;
   readonly signal: AbortSignal;
+  /** Trusted session scope, never supplied by a tool argument. */
+  readonly sessionId?: string;
+  /** Host-resolved owned collection, never trusted from arguments. */
+  readonly collectionId?: string;
 }

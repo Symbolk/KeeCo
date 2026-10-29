@@ -25,7 +25,9 @@ function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
   api.get.mockImplementation(async (path: string) =>
-    path.includes('running-agents')
+    path.includes('personal-companion')
+      ? { companion: { sessionId: 'companion' }, handoffs: [{ id: 'active' }] }
+      : path.includes('running-agents')
       ? { agents: [] }
       : path.includes('meeting-agenda')
         ? { sources: [], events: [] }
@@ -99,8 +101,8 @@ it('establishes a baseline, signals new todos once, and clears identity-scoped s
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(result.current.newTodo).toBe(false);
   act(() =>
-    client.setQueryData(['companion-signals', 'account-a', 'manual'], {
-      todos: [{ id: 'new', completed: false }]
+    client.setQueryData(['companion-signals', 'account-a', 'pending'], {
+      todos: [{ sessionId: 'companion', itemId: 'new' }]
     })
   );
   await waitFor(() => expect(result.current.newTodo).toBe(true));
@@ -116,7 +118,7 @@ it('does not keep stale running or agenda signals after reads fail', async () =>
   await waitFor(() => expect(client.isFetching()).toBe(0));
   act(() =>
     client.setQueryData(['companion-signals', 'account', 'running'], {
-      agents: [{ scope: 'keeco', sessions: [{ sessionId: 'active', taskCount: 1 }] }]
+      agents: [{ scope: 'keeco', sessions: [{ sessionId: 'active', taskCount: 1 }, { sessionId: 'unrelated', taskCount: 2 }] }]
     })
   );
   await waitFor(() => expect(result.current.runningIds).toEqual(['active']));
@@ -134,10 +136,10 @@ it('keeps unread todo counts after the pulse ends, clears completed items and ac
   const { result } = renderHook(() => useCompanionSignals('account', true), { wrapper });
   await waitFor(() => expect(client.isFetching()).toBe(0));
   act(() =>
-    client.setQueryData(['companion-signals', 'account', 'manual'], {
+    client.setQueryData(['companion-signals', 'account', 'pending'], {
       todos: [
-        { id: 'one', completed: false },
-        { id: 'two', completed: false }
+        { sessionId: 'companion', itemId: 'one' },
+        { sessionId: 'companion', itemId: 'two' }
       ]
     })
   );
@@ -147,10 +149,9 @@ it('keeps unread todo counts after the pulse ends, clears completed items and ac
   await waitFor(() => expect(result.current.todoPulse).toBe(false), { timeout: 2_000 });
   expect(result.current.newTodo).toBe(true);
   act(() =>
-    client.setQueryData(['companion-signals', 'account', 'manual'], {
+    client.setQueryData(['companion-signals', 'account', 'pending'], {
       todos: [
-        { id: 'one', completed: true },
-        { id: 'two', completed: false }
+        { sessionId: 'companion', itemId: 'two' }
       ]
     })
   );

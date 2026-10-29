@@ -3,8 +3,10 @@ import { resolve } from 'node:path';
 /** Both native hosts bundle the same portable owners. */
 export function trustedAliases(repoRoot) {
   return {
+    '@keeco/contracts/mobile-device': resolve(repoRoot, 'packages/contracts/src/mobile-device.ts'),
     '@keeco/contracts/mobile-transfer': resolve(repoRoot, 'packages/contracts/src/mobile-transfer.ts'),
     '@keeco/contracts/plain-transport-json': resolve(repoRoot, 'packages/contracts/src/plain-transport-json.ts'),
+    '@keeco/plugins/composition/portable': resolve(repoRoot, 'packages/plugins/src/composition/portable.ts'),
     '@keeco/plugins/composition/ui-state': resolve(repoRoot, 'packages/plugins/src/composition/ui-state.ts'),
     '@keeco/memory/portable': resolve(repoRoot, 'packages/plugins/src/builtin/memory/engine/src/portable.ts'),
     '@keeco/plugins/builtin/memory/portable': resolve(repoRoot, 'packages/plugins/src/builtin/memory/portable.ts'),

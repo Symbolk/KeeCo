@@ -1,8 +1,7 @@
-import {
-  selfMaasProvidersApi,
-  selfMaasCatalogApi,
-  runtimeModelPreferenceApi
-} from '@keeco/shared/api';
+import { selfMaasProvidersApi, selfMaasCatalogApi } from '@keeco/shared/api';
+import { apiCommand } from '@keeco/shared/api/client';
+import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
+import { checkModelReadiness } from './modelReadiness';
 
 export type SetupProtocol = 'openai.chat' | 'anthropic.messages';
 export class SetupConnectionError extends Error {}
@@ -13,8 +12,7 @@ export interface ModelSetupValues {
   upstreamModelId: string;
   protocol: SetupProtocol;
 }
-
-/** Keep successful writes across retries; never persist credentials in browser storage. */
+/** Successful writes survive retries in memory; credentials never enter browser storage. */
 export interface SetupProgress {
   providerKey: string;
   providerId?: string;
@@ -31,66 +29,73 @@ export async function saveModelSetup(
     if (!isCurrent()) throw new Error('setup_context_changed');
   };
   checkCurrent();
-  onStage('保存连接');
+  onStage('保存连接…');
+  const baseUrl = values.baseUrl.trim().replace(/\/+$/, '');
   const provider = {
-    name: values.name.trim(),
-    baseUrl: values.baseUrl.trim().replace(/\/+$/, ''),
-    ...(values.apiKey.trim() ? { apiKey: values.apiKey.trim() } : {})
+    name: values.name?.trim() || new URL(baseUrl).hostname,
+    baseUrl,
+    ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
   };
-  if (progress.providerId) {
-    await selfMaasProvidersApi.update(progress.providerId, provider);
-  } else {
-    const created = await selfMaasProvidersApi.create({
-      ...provider,
-      providerKey: progress.providerKey,
-      apiKey: values.apiKey.trim()
-    });
-    progress.providerId = created.id;
+  if (progress.providerId) await selfMaasProvidersApi.update(progress.providerId, provider);
+  else
+    progress.providerId = (
+      await selfMaasProvidersApi.create({
+        ...provider,
+        providerKey: progress.providerKey,
+        apiKey: values.apiKey.trim()
+      })
+    ).id;
+  checkCurrent();
+  let candidates = [values.upstreamModelId?.trim()].filter(Boolean);
+  let discoveredModels: DiscoveredProviderModel[] = [];
+  if (!candidates.length) {
+    onStage('读取可用模型…');
+    try {
+      const discovered = await selfMaasProvidersApi.discoverModels(
+        progress.providerId,
+        values.protocol
+      );
+      discoveredModels = discovered.data;
+      // Discovery is advisory. Only real language inference can mark a candidate usable.
+      candidates = [...new Set(discovered.data.map((model) => model.id))]
+        .filter((id) => !/(embed|rerank|whisper|tts|dall-e|image|moderation)/i.test(id))
+        .slice(0, 3);
+    } catch {
+      throw new SetupConnectionError('无法自动读取模型，请填写模型名称 后重试。');
+    }
+    if (!candidates.length)
+      throw new SetupConnectionError('未找到可用的对话模型，请填写模型名称 后重试。');
   }
-  checkCurrent();
-  onStage('测试模型连接');
-  const test = await selfMaasProvidersApi.testConnection({
-    providerId: progress.providerId,
-    upstreamModelId: values.upstreamModelId.trim(),
-    protocol: values.protocol
-  });
-  checkCurrent();
-  if (test.status !== 'passed') {
-    const reasons: Record<string, string> = {
-      auth_rejected: '密钥未通过验证，请检查密钥与访问权限。',
-      endpoint_missing: '未找到模型或接口，请检查服务地址、模型名称和协议。',
-      network_error: '无法连接模型服务，请检查地址或稍后重试。',
-      upstream_error: '模型服务暂时不可用，请稍后重试。',
-      client_error: '服务拒绝了测试请求，请检查模型名称、协议、额度及模型权限。'
+  for (const upstreamModelId of candidates) {
+    checkCurrent();
+    const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
+    const model = {
+      providerId: progress.providerId,
+      modelId: progress.providerKey,
+      upstreamModelId,
+      name: metadata?.displayName || upstreamModelId,
+      ...(metadata?.contextLength ? { contextLength: metadata.contextLength } : {}),
+      ...(metadata?.maxOutputTokens ? { maxOutputTokens: metadata.maxOutputTokens } : {}),
+      modelTypes: ['text'],
+      protocol: values.protocol
     };
-    throw new SetupConnectionError(
-      reasons[test.failureKind ?? ''] ?? '连接测试未通过，请检查配置后重试。'
-    );
+    onStage('验证模型…');
+    if (progress.modelId) await selfMaasCatalogApi.update(progress.modelId, model);
+    else progress.modelId = (await selfMaasCatalogApi.create(model)).id;
+    checkCurrent();
+    const checked = await checkModelReadiness(progress.modelId);
+    checkCurrent();
+    if (checked.status !== 'available') continue;
+    onStage('设置默认模型…');
+    await apiCommand('/api/self/v1/models/default', {
+      defaultModelId: progress.modelId
+    });
+    checkCurrent();
+    return;
   }
-  onStage('设置默认模型');
-  const model = {
-    providerId: progress.providerId,
-    modelId: progress.providerKey,
-    upstreamModelId: values.upstreamModelId.trim(),
-    displayName: values.upstreamModelId.trim(),
-    modelTypes: ['text'],
-    protocol: values.protocol
-  };
-  if (progress.modelId) {
-    await selfMaasCatalogApi.update(progress.modelId, model);
-  } else {
-    const created = await selfMaasCatalogApi.create(model);
-    progress.modelId = created.id;
-  }
-  checkCurrent();
-  await runtimeModelPreferenceApi.update({
-    modelScope: 'personal',
-    defaultModelId: progress.modelId,
-    defaultModelName: model.displayName
-  });
-  checkCurrent();
-}
-
-export function setupStorageKey(userId: string, tenantId: string) {
-  return `keeco.model-setup.v1:${tenantId}:${userId}`;
+  throw new SetupConnectionError(
+    values.upstreamModelId?.trim()
+      ? '模型验证未通过，请检查 服务地址、访问密钥、模型名称、接口格式及可用额度后重试。'
+      : '自动验证未通过，请填写可用的模型名称，或检查 服务地址与访问密钥 后重试。'
+  );
 }

@@ -16,7 +16,10 @@ import {
   useNativeBackIntentController
 } from '../../shared/hooks/useNativeBackIntent';
 const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
-const historyData = vi.hoisted(() => ({ title: '测试会话' }));
+const historyData = vi.hoisted(() => ({ title: '测试会话', reads: 0 }));
+vi.mock('./useRemoteSessionGroups', () => ({
+  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
+}));
 vi.mock('./projectApi', () => ({ listProjects: async () => ({ available: false, projects: [] }) }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => appearance.compact
@@ -26,9 +29,12 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
 vi.mock('./sessionApi', () => ({
-  listSessions: async () => ({
+  listSessions: async () => {
+    historyData.reads++;
+    return {
     sessions: [{ id: 'one', title: historyData.title, updatedAt: '2026-10-04', lifecycle: 'open' }]
-  })
+    };
+  }
 }));
 function Content() {
   const { toggleHistory, openProjectFiles, setProjectFilesOpener } = useOutletContext<SessionLayoutContext>();
@@ -77,6 +83,7 @@ afterEach(() => {
   appearance.style = 'ios';
   appearance.compact = true;
   historyData.title = '测试会话';
+  historyData.reads = 0;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   backHarness.calls = [];
@@ -136,6 +143,31 @@ it('reconciles a background generated title without remounting the editor', asyn
   expect(screen.queryByRole('link', { name: '新的会话' })).toBeNull();
   expect(screen.getByRole('textbox', { name: '局部编辑器' })).toBe(input);
   expect(input.value).toBe('未发送草稿');
+});
+it('uses the mounted session title notification without polling its placeholder', async () => {
+  function ActiveContent() {
+    const { reportActiveSession, refreshHistory } = useOutletContext<SessionLayoutContext>();
+    useEffect(() => {
+      reportActiveSession?.({ id: 'one' });
+      return () => reportActiveSession?.(null);
+    }, [reportActiveSession]);
+    return <button onClick={refreshHistory}>更新导航</button>;
+  }
+  vi.useFakeTimers();
+  appearance.compact = false;
+  historyData.title = '新的会话';
+  render(<MemoryRouter initialEntries={['/session/one']}><Routes>
+    <Route element={<SessionLayout />}><Route path="/session/:id" element={<ActiveContent />} /></Route>
+  </Routes></MemoryRouter>);
+  await act(async () => {});
+  const reads = historyData.reads;
+  await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+  expect(historyData.reads).toBe(reads);
+  historyData.title = '来自事件的标题';
+  fireEvent.click(screen.getByRole('button', { name: '更新导航' }));
+  await act(async () => {});
+  expect(screen.getByRole('link', { name: '来自事件的标题' })).toBeTruthy();
+  expect(historyData.reads).toBe(reads + 1);
 });
 it('lets the focused editor consume Ctrl+K before opening session search', async () => {
   appearance.style = 'web';

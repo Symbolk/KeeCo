@@ -72,9 +72,26 @@ export class CompanionSettingsService {
 
   async save(accountId: string, body: unknown): Promise<CompanionSettingsView> {
     const input = companionSettingsUpdateSchema.parse(body);
+    const current = await this.store.read(accountId);
+    const { notifications: beforeNotifications, ...beforeExecution } = current.settings;
+    const { notifications, ...execution } = input.settings;
     // Turning off remains possible after a resource is revoked or a provider disappears.
     // Disabled values are configuration drafts, not a resource grant or activation.
-    if (input.settings.enabled) await this.resolve(accountId, input.settings);
+    if (input.settings.enabled) {
+      if (JSON.stringify(beforeExecution) !== JSON.stringify(execution))
+        await this.resolve(accountId, input.settings);
+      else {
+        // Pausing reminders must remain possible when the execution model is unavailable.
+        const added = notifications.channels.filter(
+          (channel) => !beforeNotifications.channels.includes(channel)
+        );
+        if (added.length) {
+          const available = (await this.ports?.notifications(accountId)) ?? [];
+          if (added.some((channel) => !available.includes(channel)))
+            throw new CompanionSettingsError('companion_notification_unavailable', 503);
+        }
+      }
+    }
     const record = await this.store.save(accountId, input);
     // Return the write receipt even if runtime availability changes after commit.
     const available = (await this.ports?.available(accountId).catch(() => false)) ?? false;
@@ -173,10 +190,19 @@ export function companionNotificationAllowed(
   channel: 'in-app' | 'system',
   now: Date
 ): boolean {
-  if (!policy.notifications.channels.includes(channel) || !Number.isFinite(now.getTime()))
-    return false;
+  return (
+    policy.notifications.channels.includes(channel) && !companionNotificationsQuiet(policy, now)
+  );
+}
+
+/** One account policy for in-app, push, native presentation and the desktop indicator. */
+export function companionNotificationsQuiet(
+  policy: Pick<CompanionExecutionPolicy, 'notifications'>,
+  now: Date
+): boolean {
+  if (policy.notifications.paused || !Number.isFinite(now.getTime())) return true;
   const quiet = policy.notifications.quietHours;
-  if (!quiet) return true;
+  if (!quiet) return false;
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: quiet.timeZone,
     hour: '2-digit',
@@ -188,5 +214,5 @@ export function companionNotificationAllowed(
     quiet.start < quiet.end
       ? time >= quiet.start && time < quiet.end
       : time >= quiet.start || time < quiet.end;
-  return !inside;
+  return inside;
 }

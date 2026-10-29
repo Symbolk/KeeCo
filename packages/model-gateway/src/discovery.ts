@@ -123,12 +123,16 @@ export class ProviderProbe implements ProviderProbePort {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  async discoverModels(provider: ProviderRecord): Promise<DiscoveredModel[]> {
+  async discoverModels(
+    provider: ProviderRecord,
+    protocol?: 'openai.chat' | 'anthropic.messages'
+  ): Promise<DiscoveredModel[]> {
     const credential = this.options.credentials.resolve(provider);
     const url = `${versionedBase(provider.baseUrl)}/models`;
     const response = await this.fetchJson(url, {
       headers:
-        provider.providerKey === 'anthropic'
+        protocol === 'anthropic.messages' ||
+        (protocol === undefined && provider.providerKey === 'anthropic')
           ? { 'x-api-key': credential, 'anthropic-version': '2023-06-01' }
           : { authorization: `Bearer ${credential}` }
     });

@@ -195,6 +195,19 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     makeKeychainWithBackend(label: label).store
   }
 
+  /// Physical-device acceptance uses the OS keychain with a test-owned service.
+  /// Register before adopting the runtime so cleanup runs after runtime shutdown.
+  private func makeAcceptanceKeychain(root: RootFixture) -> KeeKeychainStore {
+    let service = "co.keeco.tests.acceptance.\(root.root.lastPathComponent)"
+    addTeardownBlock {
+      let status = SecItemDelete([
+        kSecClass: kSecClassGenericPassword, kSecAttrService: service
+      ] as CFDictionary)
+      XCTAssertTrue(status == errSecSuccess || status == errSecItemNotFound)
+    }
+    return KeeKeychainStore(service: service)
+  }
+
   /**
    * The same fake keychain with its backend EXPOSED (phase 4C3B): the
    * vault-wiring tests assert the persisted key-authority items directly
@@ -688,6 +701,39 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
           forMainFrameOnly: true
         ))
     }
+  }
+
+  func testDeviceCapabilitiesAndSystemPickerCancellation() throws {
+    let (container, root) = try makeContainer(label: "device-capabilities")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(owned)
+    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    _ = observeAuthenticatedWorkspace(web)
+    func call(_ operation: String, _ payload: [String: Any] = [:]) throws -> [String: Any] {
+      let reply = try bridgeRequest(web, envelope: envelope(operation: operation, payload: payload, minor: 15))
+      guard case .result(let value) = reply, let result = value["result"] as? [String: Any] else { throw PreparationError.loadTimedOut }
+      return result
+    }
+    let capabilities = try call("device.describe")
+    XCTAssertTrue((capabilities["actions"] as? [String])?.contains("media.pick") == true)
+    XCTAssertTrue((capabilities["actions"] as? [String])?.contains("sms.compose") == true)
+    for action in ["media.pick", "file.pick", "contact.pick", "calendar.create", "calendar.list"] {
+    XCTAssertTrue((capabilities["actions"] as? [String])?.contains(action) == true)
+    var input: [String: Any] = [:]
+    if action.hasPrefix("calendar.") { input = ["startAt": "2026-10-28T10:00:00Z", "endAt": "2026-10-28T11:00:00Z"] }
+    if action == "calendar.create" { input["title"] = "Isolated calendar draft" }
+    let started = try call("device.start", ["action": action, "input": input])
+    let id = try XCTUnwrap(started["id"] as? String)
+    let window = try XCTUnwrap(box.ownedWindow)
+    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController != nil }, timeout: 10))
+    XCTAssertEqual(try call("device.poll", ["id": id])["status"] as? String, "pending")
+    XCTAssertEqual(try call("device.cancel", ["id": id])["status"] as? String, "cancelled")
+    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController == nil }, timeout: 10))
+    XCTAssertEqual(try call("device.poll", ["id": id])["ok"] as? Bool, false)
+    }
+    // No SMS sent, calendar saved, or private data read: actual system UI presentation/cancellation only.
   }
 
   // MARK: - The facade itself
@@ -1246,6 +1292,27 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let firstBox = try makeLoadedController(runtime: owned)
     let web = try XCTUnwrap(firstBox.webView)
 
+    func projection(_ view: WKWebView) throws -> [String: String] {
+      let response = try bridgeRequest(view, envelope: envelope(operation: "runtime.ui.snapshot"))
+      guard case .result(let responseEnvelope) = response else {
+        XCTFail("Cordis UI snapshot must succeed: \(response)")
+        return [:]
+      }
+      let result = try XCTUnwrap(responseEnvelope["result"] as? [String: Any])
+      let rows = try XCTUnwrap(result["bindings"] as? [[String: Any]])
+      var generations: [String: String] = [:]
+      for row in rows {
+        let key = try XCTUnwrap(row["pluginKey"] as? String)
+        XCTAssertNil(generations[key], "each actual owner has one projection")
+        XCTAssertEqual(row["active"] as? Bool, true)
+        generations[key] = try XCTUnwrap(row["generation"] as? String)
+      }
+      XCTAssertEqual(Set(generations.keys), Set(["keeco.memory", "keeco.meeting"]))
+      return generations
+    }
+    let firstProjection = try projection(web)
+    XCTAssertEqual(try projection(web), firstProjection)
+
     // The authoritative account identity BEFORE the close.
     let current = try bridgeRequest(web, envelope: envelope(operation: "account.current"))
     guard case .result(let currentEnvelope) = current else {
@@ -1306,6 +1373,11 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     try startAndWait(reopened)
     let secondBox = try makeLoadedController(runtime: reopened)
     let webTwo = try XCTUnwrap(secondBox.webView)
+
+    let nextProjection = try projection(webTwo)
+    for (key, generation) in firstProjection {
+      XCTAssertNotEqual(nextProjection[key], generation, "reopened owner receives a new generation")
+    }
 
     let currentAgain = try bridgeRequest(webTwo, envelope: envelope(operation: "account.current"))
     guard case .result(let againAccountEnvelope) = currentAgain else {
@@ -2965,9 +3037,279 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
    * bridge outcome + first-observed text) is ALWAYS attached — success
    * included. Still NOT a product-startup acceptance claim.
    */
+  func testRemoteSessionPaintsBeforeRealModelCompletes() throws {
+    try runRemoteSessionPageAcceptance(execution: false)
+  }
+
+  func testRemoteSessionApprovesComputerFileTask() throws {
+    try runRemoteSessionPageAcceptance(execution: true)
+  }
+
+  func testRemoteSessionUploadsAttachmentThroughPage() throws {
+    try runRemoteSessionPageAcceptance(execution: false, attachments: true)
+  }
+
+  private func runRemoteSessionPageAcceptance(execution: Bool, attachments: Bool = false) throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let origin = environment["KEECO_PEER_FIXTURE_ORIGIN"],
+      let token = environment["KEECO_PEER_CONTROL_TOKEN"], token.count >= 32,
+      let url = URL(string: origin), url.scheme == "http",
+      let host = url.host, host == "127.0.0.1" || host.hasPrefix("192.168.") || host.hasPrefix("10.")
+    else { throw XCTSkip("isolated real-model peer host required") }
+    let (container, root) = try makeContainer(label: "remote-live-ui")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(owned)
+    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    func control(_ path: String) throws -> [String: Any] {
+      var request = URLRequest(url: URL(string: origin + path)!)
+      request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+      let session = URLSession(configuration: .ephemeral)
+      defer { session.invalidateAndCancel() }
+      let done = XCTestExpectation(description: "isolated control response")
+      var value: [String: Any]?
+      session.dataTask(with: request) { data, response, _ in
+        if (response as? HTTPURLResponse)?.statusCode == 200, let data {
+          value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+        done.fulfill()
+      }.resume()
+      guard XCTWaiter.wait(for: [done], timeout: 30) == .completed else { throw PreparationError.observationTimedOut }
+      return try XCTUnwrap(value)
+    }
+    func command(_ action: String, _ input: [String: Any] = [:]) throws -> [String: Any] {
+      let response = try bridgeRequest(web, envelope: envelope(operation: "peer.command", payload: ["action": action, "input": input]), timeout: 45)
+      guard case .result(let result) = response else { XCTFail("peer command failed: \(response)"); throw PreparationError.observationTimedOut }
+      let reply = try XCTUnwrap(result["result"] as? [String: Any])
+      if reply["ok"] as? Bool == false {
+        XCTFail("peer command \(action) refused: \(reply["code"] ?? "unknown") status \(reply["status"] ?? 0)")
+        throw PreparationError.observationTimedOut
+      }
+      return reply
+    }
+    func facts() -> [String: Any] {
+      evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('.sess-timeline-frame'), chars:Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).map(e=>e.textContent).join('').length})") ?? [:]
+    }
+    let addresses = try command("interfaces")["addresses"] as? [[String: Any]] ?? []
+    print("PHYSICAL_PEER_NETWORK_INTERFACES=\(addresses)")
+    let network = try XCTUnwrap(addresses.first { $0["interfaceName"] as? String == "en0" && $0["family"] as? String == "IPv4" })
+    _ = try command("configure", ["label":"iPhone 页面验收", "interfaceName":network["interfaceName"]!, "address":network["address"]!, "port":0, "enabled":true])
+    let invite = try control("/invitation")
+    let pair = try command("join", ["code":invite["code"]!])
+    let pairingId = try XCTUnwrap(pair["pairingId"] as? String)
+    let granted = try control("/grant?pairingId=\(pairingId)")
+    _ = try command("sync", ["pairingId":pairingId])
+    let sessionId = try XCTUnwrap(granted["sessionId"] as? String)
+    let grantId = try XCTUnwrap(granted["grantId"] as? String)
+    let deviceId = try XCTUnwrap(granted["deviceId"] as? String)
+    func request(_ path: String, _ body: [String: Any]? = nil) throws -> [String: Any] {
+      var input: [String: Any] = ["version":1, "pairingId":pairingId, "grantId":grantId, "targetDeviceId":deviceId, "sessionId":sessionId, "path":path, "method":body == nil ? "GET" : "POST", "query":[:]]
+      if let body { input["body"] = body }
+      let response = try command("sessions-request", input)
+      XCTAssertLessThan(try XCTUnwrap(response["status"] as? Int), 300)
+      return try XCTUnwrap(response["body"] as? [String: Any])
+    }
+    let route = "/session/\(sessionId)?device=\(deviceId)&pairing=\(pairingId)&grant=\(grantId)"
+    _ = evaluateJSONObject(web, "history.pushState({},'',\(jsLiteral(route))); window.dispatchEvent(new PopStateEvent('popstate')); document.querySelector('.ant-modal-close')?.click(); JSON.stringify({ok:true})")
+    guard spinMainLoop(until: { facts()["ready"] as? Bool == true }, timeout: 30) else { XCTFail("Remote page did not load"); throw PreparationError.observationTimedOut }
+    let task = attachments ? try control("/attachment-fixture") : execution ? try control("/execution-state") : [:]
+    let prompt = execution ? try XCTUnwrap(task["taskText"] as? String) : "请写一篇约 800 字的中文短文，解释海洋潮汐的成因和影响，不要调用工具。"
+    if attachments {
+      // Real WKWebView File -> shared composer -> native bridge -> TLS. The
+      // repository image is test material, not a claim of system-picker coverage.
+      func evaluate(_ body: String) -> [String: Any] {
+        evaluateJSONObject(web, "(() => { \(body) })()") ?? [:]
+      }
+      func waitFor(_ predicate: String) throws {
+        guard spinMainLoop(until: { evaluate("return JSON.stringify({ok:Boolean(\(predicate))})")["ok"] as? Bool == true }, timeout: 40) else {
+          XCTFail("Native attachment page: \(predicate)")
+          throw PreparationError.observationTimedOut
+        }
+      }
+      func upload(_ name: String, _ mediaType: String, _ base64: String) throws {
+        let outcome = evaluate("const input=document.querySelector('[role=region][aria-label=消息输入区] input[type=file]'); if(!input)return JSON.stringify({ok:false}); const transfer=new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(\(jsLiteral(base64))),c=>c.charCodeAt(0))],\(jsLiteral(name)),{type:\(jsLiteral(mediaType))})); input.files=transfer.files; input.dispatchEvent(new Event('change',{bubbles:true})); return JSON.stringify({ok:true});")
+        guard outcome["ok"] as? Bool == true else { throw PreparationError.observationTimedOut }
+        try waitFor("document.querySelector('.agent-home-attachment.is-ready')")
+      }
+      try upload("image.png", "image/png", XCTUnwrap(task["imageBase64"] as? String))
+      _ = evaluate("document.querySelector('[aria-label=\"放大附件 image.png\"]').click(); return JSON.stringify({ok:true});")
+      try waitFor("Array.from(document.querySelectorAll('.file-visual-canvas img')).some(i=>i.complete && i.naturalWidth>0 && i.getBoundingClientRect().height>0)")
+      try waitFor("Array.from(document.querySelectorAll('.file-preview-dialog')).some(d=>{const r=d.getBoundingClientRect(); if(!d.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))return false; for(let e=d;e;e=e.parentElement){const s=getComputedStyle(e);if(s.opacity!=='1'||s.visibility!=='visible'||s.animationName!=='none')return false;}return true;})")
+      let previewShot = XCTestExpectation(description: "native remote image preview")
+      web.takeSnapshot(with: nil) { image, _ in
+        if let image { let shot = XCTAttachment(image: image); shot.name = "physical-remote-attachment-image"; shot.lifetime = .keepAlways; self.add(shot) }
+        previewShot.fulfill()
+      }
+      _ = XCTWaiter.wait(for: [previewShot], timeout: 5)
+      _ = evaluate("document.querySelector('.ant-modal-close').click(); document.querySelector('[aria-label=\"移除附件 image.png\"]').click(); return JSON.stringify({ok:true});")
+      try waitFor("!document.querySelector('.agent-home-attachment')")
+      let text = try XCTUnwrap(task["text"] as? String)
+      try upload("numbers.txt", "text/plain", Data(text.utf8).base64EncodedString())
+      let attachmentPrompt = try XCTUnwrap(task["prompt"] as? String)
+      let filled = evaluate("const area=document.querySelector('[role=region][aria-label=消息输入区]'); const input=area?.querySelector('textarea,[contenteditable=true]'); if(!input)return JSON.stringify({ok:false}); if(input instanceof HTMLTextAreaElement){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,\(jsLiteral(attachmentPrompt)));}else{input.textContent=\(jsLiteral(attachmentPrompt));} input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:\(jsLiteral(attachmentPrompt))})); return JSON.stringify({ok:true});")
+      XCTAssertEqual(filled["ok"] as? Bool, true)
+      try waitFor("Array.from(document.querySelectorAll('[role=region][aria-label=消息输入区] button')).some(b=>b.getAttribute('aria-label')==='发送' && !b.disabled)")
+      _ = evaluate("document.querySelector('[role=region][aria-label=消息输入区] [aria-label=发送]').click(); return JSON.stringify({ok:true});")
+    } else {
+      let draft = try request("/api/v1/session-drafts", [:])
+      _ = try request("/api/v1/session-inputs", ["submissionToken":draft["submissionToken"]!, "sessionId":sessionId, "kind":"advance", "text":prompt, "attachmentVersionIds":[]])
+    }
+    let deadline = Date().addingTimeInterval(execution ? 210 : 150)
+    var approvedCalls = Set<String>()
+    var paintedBeforeFinal = false, finished = false
+    var lengths: [Int] = []
+    while Date() < deadline && !finished {
+      let items = try request("/api/v1/sessions/\(sessionId)/items")["items"] as? [[String: Any]] ?? []
+      if execution {
+        for item in items {
+          guard let payload = item["payload"] as? [String: Any],
+            let approval = payload["approval"] as? [String: Any],
+            approval["status"] as? String == "pending",
+            let callId = approval["callId"] as? String,
+            !approvedCalls.contains(callId) else { continue }
+          // Inspect the exact request before using the real page's approval button.
+          XCTAssertEqual(payload["tool"] as? String, "project.files.write")
+          let detail = try XCTUnwrap(payload["detail"] as? String)
+          let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(detail.utf8)) as? [String: Any])
+          let parameters = try XCTUnwrap(decoded["parameters"] as? String)
+          let args = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(parameters.utf8)) as? [String: Any])
+          XCTAssertEqual(args["path"] as? String, "result.json")
+          let content = try XCTUnwrap(args["content"] as? String)
+          let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+          XCTAssertEqual(result["sum"] as? Int, task["expectedSum"] as? Int)
+          guard payload["tool"] as? String == "project.files.write", args["path"] as? String == "result.json",
+            result["sum"] as? Int == task["expectedSum"] as? Int else { throw PreparationError.observationTimedOut }
+          let clicked = evaluateJSONObject(web, "(() => {const card=document.querySelector('.sess-dock-page[data-kind=approval]'); const button=card && Array.from(card.querySelectorAll('button')).find(b=>b.textContent.trim()==='仅本次允许'); if(!button || button.disabled || !card.textContent.includes('result.json') || button.getBoundingClientRect().height===0)return JSON.stringify({clicked:false}); button.click(); return JSON.stringify({clicked:true});})()")
+          if clicked?["clicked"] as? Bool == true { approvedCalls.insert(callId) }
+        }
+        finished = try control("/execution-state")["finished"] as? Bool == true
+      } else if attachments {
+        finished = try control("/execution-state")["finished"] as? Bool == true
+      } else {
+        finished = items.contains { $0["kind"] as? String == "agent_message" }
+      }
+      let length = facts()["chars"] as? Int ?? 0
+      if length > 30 && !finished {
+        paintedBeforeFinal = true
+        if lengths.last != length { lengths.append(length) }
+      }
+      let until = Date().addingTimeInterval(1)
+      _ = spinMainLoop(until: { Date() >= until }, timeout: 2)
+    }
+    print("PHYSICAL_REMOTE_UI_LENGTHS_BEFORE_FINAL=\(lengths)")
+    XCTAssertTrue(finished, "Real model answer must finish")
+    if execution {
+      XCTAssertEqual(approvedCalls.count, 1, "Approve exactly one real temporary file write through the native page")
+      XCTAssertGreaterThan(facts()["chars"] as? Int ?? 0, 0, "The native page must display the computer's answer")
+      print("PHYSICAL_REMOTE_FILE_APPROVALS=\(approvedCalls.count),FINISHED=\(finished)")
+    } else if attachments {
+      let expected = String(try XCTUnwrap(task["expectedSum"] as? Int))
+      guard spinMainLoop(until: {
+        let value = self.evaluateJSONObject(web, "JSON.stringify({ok:Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).some(e=>e.textContent.includes(\(self.jsLiteral(expected))))})")
+        return value?["ok"] as? Bool == true
+      }, timeout: 20) else { XCTFail("Native page must show the actual attachment sum"); throw PreparationError.observationTimedOut }
+      print("PHYSICAL_REMOTE_ATTACHMENT_PAGE_FINISHED=\(finished)")
+    } else {
+      XCTAssertTrue(paintedBeforeFinal, "The native page must show text before the final answer exists")
+      XCTAssertGreaterThan(lengths.count, 1, "Native UI text must grow during actual generation")
+    }
+    let screenshot = XCTestExpectation(description: "native final page")
+    web.takeSnapshot(with: nil) { image, _ in
+      if let image { let attachment = XCTAttachment(image: image); attachment.name = "physical-remote-stream"; attachment.lifetime = .keepAlways; self.add(attachment) }
+      screenshot.fulfill()
+    }
+    _ = XCTWaiter.wait(for: [screenshot], timeout: 5)
+  }
+
+  func testIPadWindowResizingRetainsDraftAndNativeNavigation() throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad simulator or device") }
+    let (container, root) = try makeContainer(label: "ipad-resize")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain,
+      nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(owned)
+    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    let window = try XCTUnwrap(box.ownedWindow)
+    func evaluate(_ body: String) -> [String: Any] {
+      evaluateJSONObject(web, "(() => { \(body) })()") ?? [:]
+    }
+    func waitFor(_ predicate: String) throws {
+      guard spinMainLoop(until: {
+        evaluate("return JSON.stringify({ok:Boolean(\(predicate))})")["ok"] as? Bool == true
+      }, timeout: 25) else {
+        let diagnostic = evaluate("return JSON.stringify({url:location.href,text:document.body.innerText})")
+        let attachment = XCTAttachment(string: String(describing: diagnostic))
+        attachment.name = "ipad-layout-timeout"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTFail(predicate)
+        throw PreparationError.observationTimedOut
+      }
+    }
+    try waitFor("document.querySelector('.ant-modal-close') || document.querySelector('textarea:not(:disabled)')")
+    _ = evaluate("document.querySelector('.ant-modal-close')?.click(); return JSON.stringify({ok:true})")
+    try waitFor("!document.querySelector('.personal-welcome') && document.querySelector('textarea:not(:disabled)')")
+    _ = evaluate("const t=document.querySelector('textarea:not(:disabled)'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'iPad 保留草稿'); t.dispatchEvent(new Event('input',{bubbles:true})); return JSON.stringify({ok:true})")
+    try waitFor("document.querySelector('textarea').value === 'iPad 保留草稿'")
+    // Real UIKit/WKWebView geometry, no mocked media queries or model responses.
+    // This covers resizing; physical Split View gestures are a separate check.
+    var wideDestinations: [String]?
+    for size in [CGSize(width: 834, height: 1194), CGSize(width: 1194, height: 834),
+      CGSize(width: 1512, height: 949),
+      CGSize(width: 600, height: 800), CGSize(width: 390, height: 740),
+      CGSize(width: 834, height: 400), CGSize(width: 834, height: 600)] {
+      window.frame = CGRect(origin: .zero, size: size)
+      window.rootViewController?.view.frame = window.bounds
+      window.rootViewController?.view.setNeedsLayout()
+      window.rootViewController?.view.layoutIfNeeded()
+      try waitFor("Math.abs(innerWidth - \(Int(size.width))) < 2")
+      try waitFor("document.querySelector('textarea')?.value === 'iPad 保留草稿'")
+      // UIKit's safe-area resize and the WebView's viewport update settle separately.
+      try waitFor("(() => { const r=document.querySelector('textarea').getBoundingClientRect(); return r.width>100 && r.top>=0 && r.bottom<=innerHeight })()")
+      let facts = evaluate("""
+        const t=document.querySelector('textarea'), r=t.getBoundingClientRect();
+        const composer=document.querySelector('.workspace-home-composer')?.getBoundingClientRect();
+        const main=document.querySelector('.sess-main')?.getBoundingClientRect();
+        const links=[...document.querySelectorAll('.workspace-rail-primary a,.mobile-menu-links a')].map(a=>a.getAttribute('href'));
+        return JSON.stringify({width:innerWidth,height:innerHeight,overflow:document.documentElement.scrollWidth>innerWidth,
+          inputVisible:r.width>100 && r.top>=0 && r.bottom<=innerHeight,
+          wideLayout:matchMedia('(max-width: 767px), (max-height: 500px) and (pointer: coarse)').matches
+            || Boolean(composer && main && composer.width<=900
+            && Math.abs((composer.left+composer.right)-(main.left+main.right))<4
+            && main.bottom-composer.bottom>=0 && main.bottom-composer.bottom<=24),links});
+        """)
+      XCTAssertEqual(facts["overflow"] as? Bool, false, "\(size): \(facts)")
+      XCTAssertEqual(facts["inputVisible"] as? Bool, true, "\(size): \(facts)")
+      XCTAssertEqual(facts["wideLayout"] as? Bool, true, "\(size): \(facts)")
+      let links = facts["links"] as? [String] ?? []
+      XCTAssertTrue(links.contains("/"))
+      if let wideDestinations {
+        XCTAssertEqual(links, wideDestinations, "Resizing must preserve the host's navigation destinations")
+      } else {
+        XCTAssertGreaterThan(links.count, 1)
+        wideDestinations = links
+      }
+      let done = expectation(description: "iPad snapshot")
+      web.takeSnapshot(with: nil) { image, error in
+        XCTAssertNil(error)
+        if let image {
+          let attachment = XCTAttachment(image: image)
+          attachment.name = "ipad-\(Int(size.width))-\(Int(size.height))"
+          attachment.lifetime = .keepAlways
+          self.add(attachment)
+        }
+        done.fulfill()
+      }
+      wait(for: [done], timeout: 10)
+    }
+  }
+
   func testMobileNavigationAndKeyboardInIsolatedWindow() throws {
     let (container, root) = try makeContainer(label: "mobile-navigation")
-    let owned = adoptRuntime(container: container, root: root, keychain: makeKeychain(label: "mobile-navigation"))
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
     try startAndWait(owned)
     let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
     let web = try XCTUnwrap(box.webView)
@@ -2977,10 +3319,13 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     func evaluate(_ body: String) -> [String: Any] {
       evaluateJSONObject(web, "(() => { \(body) })()") ?? [:]
     }
-    func waitFor(_ predicate: String) {
-      XCTAssertTrue(spinMainLoop(until: {
+    func waitFor(_ predicate: String) throws {
+      guard spinMainLoop(until: {
         evaluate("return JSON.stringify({ok: Boolean(\(predicate))})")["ok"] as? Bool == true
-      }, timeout: 25), predicate)
+      }, timeout: 25) else {
+        XCTFail(predicate)
+        throw PreparationError.observationTimedOut
+      }
     }
     func capture(_ name: String) {
       // Wait for UIKit/WebKit's committed frame, not just React's DOM mutation.
@@ -3017,52 +3362,67 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
         add(attachment)
       }
     }
-    waitFor("document.querySelector('.mobile-session-home textarea') && !document.querySelector('.mobile-session-home textarea').disabled")
-    waitFor("document.querySelector('.personal-welcome-footer button')")
-    _ = evaluate("document.querySelector('.personal-welcome-footer button').click(); return JSON.stringify({ok:true})")
-    waitFor("!document.querySelector('.personal-welcome-footer')")
+    try waitFor("document.querySelector('.mobile-session-home textarea') && !document.querySelector('.mobile-session-home textarea').disabled")
+    // A missing local model must not trap a phone that will use a computer.
+    try waitFor("document.querySelector('.personal-welcome')")
+    try waitFor("document.querySelector('.ant-modal-close')")
+    _ = evaluate("document.querySelector('.ant-modal-close').click(); return JSON.stringify({ok:true})")
+    try waitFor("!document.querySelector('.personal-welcome')")
     let project = try bridgeRequest(web, envelope: envelope(operation: "project.create", payload: ["name":"移动端验收项目", "description":"", "commandKey":"navigation-fixture"]))
     guard case .result(let projectEnvelope) = project else { XCTFail("project.create failed: \(project)"); return }
     XCTAssertNotNil((projectEnvelope["result"] as? [String:Any])?["project"])
     let session = try bridgeRequest(web, envelope: envelope(operation: "session.create", payload: ["title":"导航验收会话"]))
     guard case .result = session else { XCTFail("session.create failed"); return }
     _ = evaluate("window.dispatchEvent(new Event('keeco-projects-changed')); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('.mobile-home-list')?.textContent.includes('移动端验收项目')")
+    try waitFor("document.querySelector('.mobile-home-list')?.textContent.includes('移动端验收项目')")
     XCTAssertEqual(evaluate("return JSON.stringify({count:document.querySelectorAll('.mobile-home-composer .sess-project-context').length})")["count"] as? Int, 0)
     _ = evaluate("document.querySelector('.mobile-home-list .sess-project-tree-name').click(); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('.mobile-home-list .sess-project-tree-name')?.getAttribute('aria-expanded') === 'true' && document.querySelector('.mobile-home-list').textContent.includes('暂无会话')")
+    try waitFor("document.querySelector('.mobile-home-list .sess-project-tree-name')?.getAttribute('aria-expanded') === 'true' && document.querySelector('.mobile-home-list').textContent.includes('暂无会话')")
     capture("home")
 
-    _ = evaluate("document.querySelector('.home-mobile-header-button[aria-label=\"搜索会话\"]').click(); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('.mobile-inline-search input')")
+    _ = evaluate("document.querySelector('.mobile-home-search button[aria-label=\"搜索会话\"]').click(); return JSON.stringify({ok:true})")
+    try waitFor("document.querySelector('.mobile-inline-search input')")
     _ = evaluate("const input=document.querySelector('.mobile-inline-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'导航验收'); input.dispatchEvent(new Event('input',{bubbles:true})); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('[aria-label=\"搜索结果\"]')?.textContent.includes('导航验收会话')")
+    try waitFor("document.querySelector('[aria-label=\"搜索结果\"]')?.textContent.includes('导航验收会话')")
     capture("search")
     _ = evaluate("document.querySelector('[aria-label=\"关闭搜索\"]').click(); return JSON.stringify({ok:true})")
     web.endEditing(true)
-    waitFor("document.querySelector('.home-mobile-header-button[aria-label=\"展开导航\"]')")
+    try waitFor("document.querySelector('.home-mobile-header-button[aria-label=\"展开导航\"]')")
     _ = evaluate("document.querySelector('.home-mobile-header-button[aria-label=\"展开导航\"]').click(); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('.sess-root[data-history-open=\"true\"]')")
-    waitFor("document.querySelector('.sess-main').getBoundingClientRect().x > innerWidth * .7")
-    XCTAssertEqual(evaluate("return JSON.stringify({count:document.querySelectorAll('.mobile-menu-links a').length})")["count"] as? Int, 1)
+    try waitFor("document.querySelector('.sess-root[data-history-open=\"true\"]')")
+    try waitFor("document.querySelector('.sess-main').getBoundingClientRect().x > innerWidth * .7")
+    try waitFor("document.querySelector('.mobile-menu-links a[href=\"/memory/personal\"]')")
+    XCTAssertEqual(evaluate("return JSON.stringify({count:document.querySelectorAll('.mobile-menu-links a[href=\"/session/companion\"]').length})")["count"] as? Int, 0)
     capture("sidebar")
     _ = evaluate("document.querySelector('.mobile-menu-footer [aria-label=\"设置\"]').click(); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('.mobile-settings-index')")
+    try waitFor("document.querySelector('.mobile-settings-index')")
     capture("settings")
-    XCTAssertFalse(evaluate("return JSON.stringify({bad:document.querySelector('.mobile-settings-index').textContent.includes('插件')})")["bad"] as? Bool ?? true)
-    _ = evaluate("document.querySelector('[aria-label=\"返回首页\"]').click(); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('.mobile-home-composer textarea')?.getBoundingClientRect().height > 0 && document.querySelector('.sess-main').getBoundingClientRect().x === 0")
+    try waitFor("document.querySelector('.mobile-settings-index').textContent.includes('设备连接')")
+    try waitFor("document.querySelector('[aria-label=\"关闭设置\"]')")
+    _ = evaluate("document.querySelector('[aria-label=\"关闭设置\"]').click(); return JSON.stringify({ok:true})")
+    try waitFor("document.querySelector('.mobile-home-composer textarea')?.getBoundingClientRect().height > 0 && document.querySelector('.sess-main').getBoundingClientRect().x === 0")
     XCTAssertTrue(spinMainLoop(until: { viewport.dockedKeyboardVisible == false }, timeout: 12))
     let restingHeight = web.bounds.height
     _ = evaluate("document.querySelector('.mobile-home-composer textarea').focus(); return JSON.stringify({ok:true})")
-    XCTAssertTrue(spinMainLoop(until: { viewport.dockedKeyboardVisible == true }, timeout: 12), "A real software keyboard must appear; viewport simulation does not count")
+    #if targetEnvironment(simulator)
+    let keyboardTimeout: TimeInterval = 12
+    #else
+    // iOS may reject software-keyboard activation without a real touch.
+    // The operator taps this isolated app's input; do not synthesize a frame.
+    print("PHYSICAL_ACCEPTANCE_TAP_COMPOSER_NOW")
+    let keyboardTimeout: TimeInterval = 120
+    #endif
+    guard spinMainLoop(until: { viewport.dockedKeyboardVisible == true }, timeout: keyboardTimeout) else {
+      XCTFail("A real software keyboard must appear; viewport simulation does not count")
+      throw PreparationError.observationTimedOut
+    }
     capture("keyboard")
     XCTAssertLessThan(web.bounds.height, restingHeight - 100)
     let inputFacts = evaluate("const t=document.querySelector('textarea').getBoundingClientRect(); const c=document.querySelector('.agent-home-composer').getBoundingClientRect(); return JSON.stringify({visible:t.top>=0 && t.bottom<=visualViewport.height && c.bottom<=visualViewport.height, width:document.documentElement.scrollWidth<=innerWidth})")
     XCTAssertEqual(inputFacts["visible"] as? Bool, true)
     XCTAssertEqual(inputFacts["width"] as? Bool, true)
     _ = evaluate("const input=document.querySelector('.mobile-home-composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'第一行\\n第二行\\n第三行'); input.dispatchEvent(new Event('input',{bubbles:true})); return JSON.stringify({ok:true})")
-    waitFor("document.querySelector('.mobile-home-composer textarea').getBoundingClientRect().height > 48")
+    try waitFor("document.querySelector('.mobile-home-composer textarea').getBoundingClientRect().height > 48")
     capture("keyboard-multiline")
     XCTAssertEqual(evaluate("return JSON.stringify({visible:document.querySelector('.agent-home-composer').getBoundingClientRect().bottom<=visualViewport.height})")["visible"] as? Bool, true)
     web.endEditing(true)
@@ -3168,6 +3528,83 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
    * and root-coordinated closed cleanup as every fixture. The bounded
    * diagnostic (with the cold-start facts) is ALWAYS attached.
    */
+  func testPhoneSettingsAndMicrophoneAvailability() throws {
+    let (container, root) = try makeContainer(label: "phone-feedback")
+    let owned = adoptRuntime(container: container, root: root, keychain: makeKeychain(label: "phone-feedback"))
+    try startAndWait(owned)
+    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    let observation = observeAuthenticatedWorkspace(web)
+    XCTAssertTrue(observation.authSettled)
+    let audio = try XCTUnwrap(evaluateJSONObject(web, """
+      JSON.stringify({ secure: window.isSecureContext,
+        microphone: typeof navigator.mediaDevices?.getUserMedia === 'function',
+        worklet: typeof AudioWorkletNode === 'function',
+        recorder: typeof MediaRecorder === 'function',
+        formats: ['audio/webm;codecs=opus','audio/webm','audio/mp4'].filter(t=>MediaRecorder.isTypeSupported(t)),
+        audio: typeof AudioContext === 'function' })
+      """))
+    for key in ["secure", "microphone", "worklet", "recorder", "audio"] {
+      XCTAssertEqual(audio[key] as? Bool, true, "Missing bundled WKWebView audio facility: \(key)")
+    }
+    _ = evaluateJSONObject(web, """
+      (function () {
+        var link = document.querySelector('a[href="/settings"]');
+        if (link) link.click();
+        return JSON.stringify({clicked: !!link});
+      })()
+      """)
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('a[href=\"/profile/devices\"]')})")?["ready"] as? Bool == true
+    }, timeout: 15))
+    _ = evaluateJSONObject(web, """
+      (function () { document.querySelector('a[href="/profile/devices"]').click(); return '{}'; })()
+      """)
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, """
+        JSON.stringify({ready:document.querySelector('.mobile-page-header h1')?.textContent === '设备'
+          && !!document.querySelector('.connection-sources')
+          && !document.body.textContent.includes('正在读取设备')})
+        """)?["ready"] as? Bool == true
+    }, timeout: 45))
+    let device = try XCTUnwrap(evaluateJSONObject(web, """
+      JSON.stringify({headings:Array.from(document.querySelectorAll('h1')).filter(e=>e.getClientRects().length).map(e=>e.textContent),
+        loginDevices:!!document.querySelector('.login-devices'),
+        unsupported:document.body.textContent.includes('此功能暂不支持在手机上使用')})
+      """))
+    XCTAssertEqual(device["headings"] as? [String], ["设备"])
+    XCTAssertEqual(device["loginDevices"] as? Bool, false)
+    XCTAssertEqual(device["unsupported"] as? Bool, false)
+    print("PHONE_AUDIO_FACILITIES \(audio)")
+    print("PHONE_DEVICE_SURFACE \(device)")
+    _ = evaluateJSONObject(web, """
+      (function () { document.querySelector('button[aria-label="关闭设置"]').click(); return '{}'; })()
+      """)
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('button[aria-label=\"语音与会议\"]')})")?["ready"] as? Bool == true
+    }, timeout: 15))
+    _ = evaluateJSONObject(web, """
+      (function () { document.querySelector('button[aria-label="语音与会议"]').click(); return '{}'; })()
+      """)
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('[role=menuitem]')})")?["ready"] as? Bool == true
+    }, timeout: 10))
+    _ = evaluateJSONObject(web, """
+      (function () {
+        var item = Array.from(document.querySelectorAll('[role=menuitem]')).find(e=>e.textContent.trim()==='会议模式');
+        item?.click(); return JSON.stringify({clicked:!!item});
+      })()
+      """)
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, "JSON.stringify({ready:location.pathname.startsWith('/session/') && location.search.includes('meeting=1')})")?["ready"] as? Bool == true
+    }, timeout: 20), "The actual phone menu must create a meeting session through the native transport")
+    let meeting = try XCTUnwrap(evaluateJSONObject(web, """
+      JSON.stringify({path:location.pathname, unsupported:document.body.textContent.includes('此功能暂不支持在手机上使用')})
+      """))
+    XCTAssertEqual(meeting["unsupported"] as? Bool, false)
+    print("PHONE_MEETING_CREATION \(meeting)")
+  }
+
   func testColdStartAsyncRuntimeReachesAuthenticatedWorkspace() throws {
     let (container, root) = try makeContainer(label: "ui-cold-start")
     let owned = adoptRuntime(

@@ -20,13 +20,15 @@ export async function projectExternalActivity(
   const value = activity.value;
   const provider = activity.provider ?? 'codex';
   const type =
-    value.kind === 'tool'
-      ? 'call.updated'
-      : value.kind === 'plan'
-        ? 'plan.updated'
-        : value.kind === 'input'
-          ? 'history.user_message'
-          : 'external.message.updated';
+    value.kind === 'turn'
+      ? 'external.turn.updated'
+      : value.kind === 'tool'
+        ? 'call.updated'
+        : value.kind === 'plan'
+          ? 'plan.updated'
+          : value.kind === 'input'
+            ? 'history.user_message'
+            : 'external.message.updated';
   // Source eventId is an idempotency marker; item identity is the owner's UUID v7.
   const eventId = `external-presentation:${activity.id}:${activity.revision}`;
   const provenance = {
@@ -56,6 +58,11 @@ export async function projectExternalActivity(
         externalRevision: activity.revision,
         phase: value.phase ?? null,
         status: value.status,
+        externalKind: value.kind,
+        ...(value.result ? { externalResult: value.result } : {}),
+        ...(value.kind === 'turn'
+          ? { externalTurn: true, observation: value.observation ?? 'current' }
+          : {}),
         timelineAt: activity.createdAt,
         truncated: value.truncated ?? false,
         ...(value.kind === 'reasoning'
@@ -67,7 +74,10 @@ export async function projectExternalActivity(
         ...(value.kind === 'tool'
           ? {
               tool: `external.${provider}.${value.toolType ?? 'tool'}`,
-              toolDisplay: { provider: externalAgentNames[provider], operation: value.title ?? '工具活动' },
+              toolDisplay: {
+                provider: externalAgentNames[provider],
+                operation: value.title ?? '工具活动'
+              },
               detail: JSON.stringify({
                 kind: 'tool',
                 parameters: value.input ?? '',

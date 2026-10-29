@@ -61,7 +61,7 @@ export function createSessionApprovalPolicy(
       if (!OFFICE_TOOLS.includes(capabilityId)) return null;
       const operation = args['operation'];
       if (typeof operation !== 'string' || !isOfficeOperation(operation)) return null;
-      if (HUMAN_ONLY_OPERATIONS.has(operation)) return null;
+      if (HUMAN_ONLY_OPERATIONS.has(operation)) return 'confirmation-required';
       if (SESSION_ENTRY_OPERATIONS.has(operation) || !isMutation(operation)) return 'session-owned';
       const inner = args['arguments'];
       const documentId =

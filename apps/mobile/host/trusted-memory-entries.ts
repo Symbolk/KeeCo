@@ -1,3 +1,5 @@
+import type { Composition } from '@keeco/plugins/composition/portable';
+import { CoreMemoryHost, memoryProjection } from '@keeco/plugins/builtin/memory/portable';
 import { z } from 'zod';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import type { ContextPolicyService } from '@keeco/harness';
@@ -33,14 +35,37 @@ export interface TrustedMemoryServices {
 }
 
 /** Native host adapter over the same local resource authority, documents and trace reader. */
-export async function openTrustedMemory(options: {
+interface TrustedMemoryOptions {
   driver: MobileSqliteDriver;
   stores: TrustedSessionStores;
   resolveCurrent(): Promise<TrustedAccountView | null>;
   permissions(): Pick<CapabilityPermissions, 'identity'> | null;
   calls(): MemoryCallReader | undefined;
   selection?(): Pick<ContextPolicyService, 'select'> | undefined;
-}): Promise<TrustedMemoryServices> {
+}
+
+export async function openTrustedMemory(
+  options: TrustedMemoryOptions & { composition: Pick<Composition, 'mount'> }
+): Promise<TrustedMemoryServices> {
+  let result!: TrustedMemoryServices;
+  await options.composition.mount({
+    name: '@keeco/plugins/builtin/memory',
+    projection: memoryProjection,
+    plugin: {
+      name: 'keeco-mobile-memory',
+      provide: ['memory'],
+      async apply(ctx) {
+        const owner = await openMemoryEntries(options);
+        ctx.effect(() => () => owner.dispose());
+        new CoreMemoryHost(ctx, { core: owner.core });
+        result = owner;
+      }
+    }
+  });
+  return result;
+}
+
+async function openMemoryEntries(options: TrustedMemoryOptions): Promise<TrustedMemoryServices> {
   let disposed = false;
   const actor = async () => {
     if (disposed) throw new Error('core_memory_closed');

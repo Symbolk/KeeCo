@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { DocumentActor, DocumentAttachments } from '@keeco/document';
 import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
-import { textDigest, type DataResourceOwner, type VersionRef } from '@keeco/plugins/builtin/data';
+import {
+  dataSheetSnapshot,
+  textDigest,
+  type DataResourceOwner,
+  type VersionRef
+} from '@keeco/plugins/builtin/data';
 
 /** Originals remain with the attachment owner. Parsed bytes have their own digest. */
 export function localDataAttachments(options: {
@@ -31,12 +36,24 @@ export function localDataAttachments(options: {
         throw new Error('data_source_changed');
       if (parsed.truncated) throw new Error('data_attachment_partial_extraction');
       source.extraction = { digest: parsed.parseDigest, parserVersion: parsed.parserVersion };
-      text = parsed.text;
+      text =
+        /\.xlsx$/i.test(file.name) && parsed.sheets
+          ? dataSheetSnapshot(parsed.sheets)
+          : parsed.text;
+      if (/\.xlsx$/i.test(file.name)) {
+        if (!parsed.sheets) throw new Error('data_sheet_structure_unavailable');
+        source.extraction = { digest: textDigest(text), parserVersion: 'office-sheets-v1' };
+      }
     }
     await options.actor();
     return { name: file.name, text, source };
   };
   const resources: DataResourceOwner = {
+    async authorizeRead(_inv, source) {
+      if (source.resource.kind !== 'keeco' || source.resource.owner !== 'artifact')
+        throw new Error('data_source_unsupported');
+      await options.attachments.read(await options.actor(), source.resource.entityId);
+    },
     async read(_inv, source) {
       if (
         source.resource.kind !== 'keeco' ||

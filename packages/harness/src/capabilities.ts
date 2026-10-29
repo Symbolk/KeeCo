@@ -10,6 +10,7 @@
 import type { ToolRuntime } from './runtime/tools.js';
 import type { LlmRuntime } from './runtime/models.js';
 import type { ScopeKey } from './runtime/scope.js';
+import { scopeOf } from './runtime/scope.js';
 import { HarnessErrorCode, HarnessOperationError } from './errors.js';
 import type { HarnessGeneration } from './host.js';
 
@@ -139,7 +140,18 @@ export class CapabilityView {
       });
     return {
       descriptor: this.describe(toolName, scope),
-      execute: (exec) => tools.executePinned(definition, exec),
+      execute: (exec) => {
+        const callerScope = exec.agent ? scopeOf(exec.agent.ctx) : undefined;
+        if (callerScope !== scope)
+          throw new HarnessOperationError({
+            code: HarnessErrorCode.toolNotFound,
+            phase: 'dispatch',
+            generationId: this.generation.id,
+            reason: 'pinned tool caller scope does not match its acquisition scope',
+            retryable: false
+          });
+        return tools.executePinned(definition, exec);
+      },
       definition
     };
   }

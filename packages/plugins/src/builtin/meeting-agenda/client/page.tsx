@@ -1,4 +1,4 @@
-import { time } from './time';
+import { AgendaSourceStatus } from './source-status';
 import type { AgendaRecordingRequest } from './recording-request';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -6,8 +6,7 @@ import {
   supportedAgendaProviders,
   type AgendaEvent,
   type AgendaProvider,
-  type AgendaSnapshot,
-  type AgendaSource
+  type AgendaSnapshot
 } from '@keeco/contracts';
 import type { AgendaCapabilities } from '@keeco/contracts';
 import { Button, Tabs } from '@keeco/components/basic';
@@ -20,6 +19,7 @@ import { AgendaProviderLabel } from './provider-label';
 import { OpenMeetingButton } from './open-meeting';
 import { AgendaEventCard, agendaHasEnded as hasEnded } from './card';
 import { groupAgendaOccurrences } from '../occurrences';
+import { useSearchParams } from 'react-router-dom';
 
 const path = '/api/v1/meeting-agenda';
 
@@ -27,13 +27,6 @@ const message = (cause: unknown) =>
   cause instanceof Error && cause.message !== 'Request could not be completed'
     ? cause.message
     : '日程操作失败，请重试。';
-const connectionLabel = (source: AgendaSource) =>
-  ({
-    manual: '手动整理',
-    connected: '已连接',
-    disconnected: '连接已断开',
-    error: '同步失败'
-  })[source.connection];
 export default function AgendaPage({
   assertActive,
   onOpenSession,
@@ -47,7 +40,9 @@ export default function AgendaPage({
   onOpenSession?: (sessionId: string) => void;
   onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
 }) {
+  const [params, setParams] = useSearchParams();
   const [snapshot, setSnapshot] = useState<AgendaSnapshot>();
+  const [syncingSourceId, setSyncingSourceId] = useState<string>();
   const occurrences = useMemo(
     () => (snapshot ? groupAgendaOccurrences(snapshot.events, snapshot.sources) : []),
     [snapshot]
@@ -146,6 +141,7 @@ export default function AgendaPage({
       <AgendaEventCard
         key={event.id}
         event={event}
+        layout="row"
         source={source}
         providers={providers}
         busy={busy}
@@ -238,6 +234,17 @@ export default function AgendaPage({
         </section>
       )}
       <Tabs
+        activeKey={params.get('tab') === 'sources' ? 'sources' : 'events'}
+        onChange={(tab) =>
+          setParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              next.set('tab', tab);
+              return next;
+            },
+            { replace: true }
+          )
+        }
         items={[
           {
             key: 'events',
@@ -282,12 +289,11 @@ export default function AgendaPage({
                           <div>
                             {source.label}
                             <p>
-                              {source.enabled ? connectionLabel(source) : '已停用'}
-                              {source.lastSyncedAt ? ` · ${time(source.lastSyncedAt)}` : ''}
+                              <AgendaSourceStatus
+                                source={source}
+                                syncing={syncingSourceId === source.id}
+                              />
                             </p>
-                            {source.enabled && source.syncError && (
-                              <p role="status">{source.syncError}</p>
-                            )}
                           </div>
                           {source.providerCalendar && source.enabled && (
                             <Button
@@ -295,16 +301,34 @@ export default function AgendaPage({
                               disabled={busy}
                               onClick={() =>
                                 void run(async () => {
-                                  await apiCommand(path, {
-                                    action: 'sync-calendar',
-                                    sourceId: source.id
-                                  });
+                                  setSyncingSourceId(source.id);
+                                  try {
+                                    await apiCommand(path, {
+                                      action: 'sync-calendar',
+                                      sourceId: source.id
+                                    });
+                                  } finally {
+                                    setSyncingSourceId(undefined);
+                                  }
                                 })
                               }
                             >
-                              同步
+                              {source.syncError ? '重试' : '同步'}
                             </Button>
                           )}
+                          {source.enabled &&
+                            (source.connection === 'disconnected' ||
+                              source.syncErrorKind === 'authorization' ||
+                              source.syncErrorKind === 'client' ||
+                              (source.connection === 'error' && !source.providerCalendar)) && (
+                              <Button
+                                type="text"
+                                disabled={busy}
+                                onClick={() => setConnectionForm(item)}
+                              >
+                                重新连接
+                              </Button>
+                            )}
                           <Button
                             type="text"
                             disabled={busy}

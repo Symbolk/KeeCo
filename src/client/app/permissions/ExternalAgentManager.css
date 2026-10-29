@@ -28,6 +28,10 @@
 .external-agent-identity {
   min-width: 0;
 }
+.external-agent-identity small {
+  display: block;
+  color: var(--text-secondary, #64748b);
+}
 .external-agent-name {
   font-weight: 500;
 }

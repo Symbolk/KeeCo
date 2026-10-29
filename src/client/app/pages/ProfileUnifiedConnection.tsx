@@ -1,10 +1,11 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
+import { Alert, Button, Modal } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { Building2, Cloud, Copy, Link2 } from 'lucide-react';
+import { Building2, Cloud, Link2 } from 'lucide-react';
 import './ProfileConnectionsSection.css';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
@@ -24,10 +25,12 @@ import {
 
 export function ProfileUnifiedConnection({
   compact = false,
-  summary = false
+  summary = false,
+  devicesOnly = false
 }: {
   compact?: boolean;
   summary?: boolean;
+  devicesOnly?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -74,12 +77,12 @@ export function ProfileUnifiedConnection({
       })
     ]);
   };
-  if (query.isPending) return <p role="status">{interfaceCopy('正在读取账号连接…')}</p>;
+  if (query.isPending) return <p role="status">{interfaceCopy('正在读取连接…')}</p>;
   if (query.isError)
     return (
       <Alert
         type="warning"
-        title={interfaceCopy('账号连接状态暂不可用')}
+        title={interfaceCopy('连接暂时无法加载')}
         action={
           <Button type="text" onClick={() => void query.refetch()}>
             {interfaceCopy('重试')}
@@ -88,6 +91,7 @@ export function ProfileUnifiedConnection({
       />
     );
   const cloud = query.data.mode === 'cloud';
+  if (devicesOnly && !cloud) return null;
   const current = query.data.connections.filter((connection) => connection.state !== 'revoked');
   const history = query.data.connections.filter((connection) => connection.state === 'revoked');
   const renderConnection = (connection: AccountConnectionView['connections'][number]) => (
@@ -104,8 +108,10 @@ export function ProfileUnifiedConnection({
             <strong>
               {cloud
                 ? connection.name || interfaceCopy('KeeCo 本地设备')
-                : interfaceCopy('KeeCo 统一账号')}
+                : connection.enterprises?.map((enterprise) => enterprise.name).join('、') ||
+                  new URL(connection.baseUrl).host}
             </strong>
+            {!cloud && <small>{connection.baseUrl}</small>}
           </div>
           <span
             className="connection-source-status"
@@ -215,39 +221,10 @@ export function ProfileUnifiedConnection({
           )}
         </div>
       )}
-      {!summary && (!compact || native) && (
-        <details className="account-connection-details">
-          <summary>{cloud ? interfaceCopy('设备详情') : interfaceCopy('连接详情')}</summary>
-          <div className="account-connection-facts">
-            <span>{interfaceCopy('账号 ID')}</span>
-            <code>{connection.accountId}</code>
-            <Button
-              type="text"
-              aria-label={interfaceCopy('复制账号 ID')}
-              icon={<Copy size={14} />}
-              onClick={() =>
-                void run(async () => {
-                  if (!(await copyTextToClipboard(connection.accountId)))
-                    throw new Error('复制失败');
-                  setNotice('账号 ID 已复制');
-                })
-              }
-            />
-          </div>
-          <p>
-            {interfaceCopy('设备 ID：')}
-            <code>{connection.deviceId}</code>
-          </p>
-          <p>
-            {interfaceCopy('服务地址：')}
-            <span>{connection.baseUrl}</span>
-          </p>
-        </details>
-      )}
     </article>
   );
   return (
-    <section className="account-connection" aria-label={interfaceCopy('统一账号连接')}>
+    <section className="account-connection" aria-label={interfaceCopy('服务连接')}>
       {!summary && (
         <header className="account-connection-heading">
           {!compact && (
@@ -256,7 +233,7 @@ export function ProfileUnifiedConnection({
                 ? interfaceCopy('授权本地设备')
                 : compact
                   ? interfaceCopy('企业连接')
-                  : interfaceCopy('连接的账号')}
+                  : interfaceCopy('连接的服务')}
             </h2>
           )}
           {compact && !native && current.length > 0 && (
@@ -279,7 +256,7 @@ export function ProfileUnifiedConnection({
                   setNotice('');
                 }}
               >
-                {history.length ? interfaceCopy('重新连接账号') : interfaceCopy('连接统一账号')}
+                {history.length ? interfaceCopy('连接服务') : interfaceCopy('连接服务')}
               </Button>
             ))}
         </header>
@@ -290,13 +267,13 @@ export function ProfileUnifiedConnection({
       {notice && <Alert type="success" title={notice} />}
       {current.map(renderConnection)}
       {history.length > 0 && (
-        <details className="account-connection-history">
-          <summary>
+        <Disclosure className="account-connection-history">
+          <Disclosure.Summary>
             {interfaceCopy('已撤销的设备 · ')}
             {history.length}
-          </summary>
+          </Disclosure.Summary>
           {history.map(renderConnection)}
-        </details>
+        </Disclosure>
       )}
       <Modal
         title={interfaceCopy('撤销此设备连接')}

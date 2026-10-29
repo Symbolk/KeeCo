@@ -46,7 +46,6 @@ import type { openLocalSkills } from './local-skills.js';
 import { SqliteSkillPublicationStore } from '@keeco/plugins/builtin/skills';
 import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
-import { WorkflowAuthoringService } from '@keeco/plugins/builtin/agents';
 import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
 
 export async function openLocalAuthoring(options: {
@@ -389,7 +388,7 @@ export async function openLocalAuthoring(options: {
     hasOtherInteraction: host.hasOtherInteraction
   });
   const workflowTools = workflowAuthoringTools({
-    workflows: new WorkflowAuthoringService(options.agents.store),
+    workflows: options.agents.workflows,
     canAccess: (who, workflow) => workflow.createdBy === who.actor,
     actor: async (run) => {
       const principal = run.input.principal;

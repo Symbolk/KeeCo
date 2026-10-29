@@ -10,6 +10,10 @@ const item = z.strictObject({
 export const companionNotificationBatchSchema = z
   .strictObject({
     accountId: id.nullable(),
+    policy: z
+      .strictObject({ quiet: z.boolean(), paused: z.boolean() })
+      .refine((value) => !value.paused || value.quiet)
+      .optional(),
     notifications: z.array(item).max(32)
   })
   .refine(
@@ -19,6 +23,8 @@ export const companionNotificationBatchSchema = z
   );
 export const companionNotificationReceiptSchema = z.strictObject({
   supported: z.boolean(),
+  /** Legacy host pause is imported into the authenticated account before it is cleared. */
+  legacyQuiet: z.literal(true).optional(),
   shown: z.array(id).max(32),
   failed: z.array(id).max(32)
 });

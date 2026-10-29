@@ -1,20 +1,38 @@
-import type { Pool } from 'pg';
 import type { RunRecord, AgentPinAuthority } from '@keeco/agent-runtime';
-import { WorkflowGraphExecutionPort } from '@keeco/execution-plane';
+import {
+  NativeGraphExecutionPort,
+  type WorkflowExecutionRecord,
+  type WorkflowGraphArtifactPort
+} from '@keeco/execution-plane';
 import { parseGraphValue, type GraphNodeRequest } from '@keeco/agent-runtime/graph';
 import { describe, it, expect } from 'vitest';
+
+// Call-intent metadata contract only: no executor, model response or model invocation.
+const artifactMetadata = (
+  overrides: Partial<WorkflowGraphArtifactPort> = {}
+): WorkflowGraphArtifactPort => ({
+  execution: async () =>
+    ({
+      tenantId: 't',
+      workflowId: 'w',
+      runtimeAuthority: 'debug',
+      runtimeRevisionId: 'r'
+    }) as WorkflowExecutionRecord,
+  sealedSpec: async () => null,
+  pluginDigest: async () => 'sealed-resolution',
+  agentPluginDigest: async () => undefined,
+  agentDebugPluginDigest: async () => undefined,
+  ...overrides
+});
 
 describe('CR06 exact workflow tool resolution selection', () => {
   it.each(['PluginCall', 'DocumentOperation'])(
     'selects the sealed provider and preserves the %s wire input',
     async (kind) => {
       const definitionDigest = 'sha256:' + 'a'.repeat(64);
-      const graph = new WorkflowGraphExecutionPort({
-        pool: {
-          async query() {
-            return { rows: [{ resolution_digest: 'sealed-resolution' }] };
-          }
-        } as unknown as Pool,
+      const graph = new NativeGraphExecutionPort({
+        interactions: { poll: async () => null },
+        artifacts: artifactMetadata(),
         agentPins: null
       });
       graph.load = async () => ({
@@ -79,13 +97,14 @@ describe('CR06 exact workflow tool resolution selection', () => {
   it('graph Agent bindings sharing one dependency still select by the exact binding id', async () => {
     const definitionDigest = 'sha256:' + 'a'.repeat(64);
     let selected: unknown[] = [];
-    const graph = new WorkflowGraphExecutionPort({
-      pool: {
-        async query(_sql: string, args: unknown[]) {
-          selected = args;
-          return { rows: [{ resolution_digest: 'second' }] };
+    const graph = new NativeGraphExecutionPort({
+      interactions: { poll: async () => null },
+      artifacts: artifactMetadata({
+        agentPluginDigest: async (input) => {
+          selected = [input.tenantId, input.candidateId, input.bindingId, input.resolutionDigests];
+          return 'second';
         }
-      } as unknown as Pool,
+      }),
       agentPins: {
         async resolveInstalledRelease() {
           return {
@@ -132,6 +151,6 @@ describe('CR06 exact workflow tool resolution selection', () => {
       }
     } as unknown as RunRecord;
     expect(await graph.prepare(request, run)).toMatchObject({ capabilityId: 'second' });
-    expect(selected).toEqual(['t', 'candidate', 'second-binding']);
+    expect(selected).toEqual(['t', 'candidate', 'second-binding', ['first', 'second']]);
   });
 });

@@ -1,8 +1,12 @@
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { RUNTIME_SESSION_SCHEMA } from './runtime-session-schema.js';
+import { uncommittedSessionSuffix } from './session-append-replay.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import type { SqliteDriverPort, SqliteDriverStatement as SqliteStatement } from '@keeco/storage/driver';
+import type {
+  SqliteDriverPort,
+  SqliteDriverStatement as SqliteStatement
+} from '@keeco/storage/driver';
 type SqliteDatabase = SqliteDriverPort;
 import {
   SessionPersistence,
@@ -192,16 +196,25 @@ export class SqliteSessionPersistence extends SessionPersistence {
             .rows[0];
           if (!row) throw new SessionOwnershipLostError(id);
           const count = Number(row['event_count']);
-          assertContiguous(id, batch, count);
+          const stored =
+            batch.length && Number(batch[0]!.seq) < count
+              ? (
+                  await db.query(
+                    'SELECT event FROM runtime_session_events WHERE session_id=? AND seq>=? AND seq<? ORDER BY seq',
+                    [id, Number(batch[0]!.seq), Math.min(count, Number(batch.at(-1)!.seq) + 1)]
+                  )
+                ).rows.map((row) => JSON.parse(String(row['event'])) as SessionEvent)
+              : [];
+          const suffix = uncommittedSessionSuffix(id, batch, count, stored);
           validateStoredEvents(header, [...batch]);
           await guarded([
-            ...batch.map((event) => ({
+            ...suffix.map((event) => ({
               sql: 'INSERT INTO runtime_session_events(session_id,seq,event) VALUES(?,?,?)',
               params: [id, event.seq, JSON.stringify(event)]
             })),
             {
               sql: 'UPDATE runtime_sessions SET event_count=?,materialized=1 WHERE id=?',
-              params: [count + batch.length, id]
+              params: [count + suffix.length, id]
             }
           ]);
         });
@@ -223,10 +236,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
           )
         ).rows[0];
         const data = row?.['checkpoint_data'];
-        if (
-          !(data instanceof Uint8Array) ||
-          sha256BytesHex(data) !== row?.['checkpoint_digest']
-        )
+        if (!(data instanceof Uint8Array) || sha256BytesHex(data) !== row?.['checkpoint_digest'])
           return null;
         return { seq: Number(row['checkpoint_seq']), data };
       },

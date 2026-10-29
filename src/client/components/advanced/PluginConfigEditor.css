@@ -13,9 +13,19 @@
 .keeco-plugin-config-editor__field small {
   color: var(--app-muted, #666);
 }
-.keeco-plugin-config-editor .keeco-plugin-config-editor__hint {
-  margin: 8px 0 16px;
-  font-size: 12px;
-  line-height: 1.8;
-  color: var(--app-muted, #666);
+.keeco-plugin-config-editor__field[data-kind='boolean'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.keeco-plugin-config-editor__field[data-kind='boolean'] > label {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.keeco-plugin-config-editor__field[data-kind='boolean'] > :is(p, small) {
+  grid-column: 1 / -1;
+}
+.keeco-plugin-config-editor__field > :is(.ant-input-number, .ant-select) {
+  width: 100%;
+  min-width: 0;
 }

@@ -88,9 +88,13 @@ export class MobilePendingWriteSqliteStore implements MobilePendingWriteStore {
     return new MobilePendingWriteSqliteStore(driver);
   }
 
+  coordinate<T>(work: () => Promise<T>): Promise<T> {
+    return this.driver.coordinate('mobile-pending-enqueue', work);
+  }
+
   async list(): Promise<readonly MobilePendingWrite[]> {
     const result = await this.driver.query(
-      `SELECT ${COLUMNS} FROM mobile_pending_writes ORDER BY created_at ASC, id ASC`
+      `SELECT ${COLUMNS} FROM mobile_pending_writes ORDER BY rowid ASC`
     );
     return result.rows.map(toEntry);
   }

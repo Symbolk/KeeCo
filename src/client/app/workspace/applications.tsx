@@ -93,7 +93,7 @@ export function applicationForLocation(
   if (isSettingsManagedPath(pathname)) {
     return desktopApplications.find((item) => item.id === 'settings')!;
   }
-  if (pathname === '/profile/connections') {
+  if (pathname === '/profile/connections' || pathname === '/profile/model-access') {
     return desktopApplications.find((item) => item.id === 'market')!;
   }
   const managed = resolveManagementRoute(pathname);
@@ -123,9 +123,7 @@ export function applicationForLocation(
   else if (pathname === '/authorizations') id = 'authorizations';
   else if (pathname === '/notifications') id = 'notifications';
   else if (pathname.startsWith('/files')) id = 'files';
-  else if (pathname.startsWith('/knowledge')) id = 'knowledge';
-  else if (pathname.startsWith('/highlights')) id = 'highlights';
-  else if (pathname.startsWith('/memory')) id = 'memory';
+  else if (/^\/(knowledge|highlights|memory)(\/|$)/.test(pathname)) id = 'files';
   else if (pathname.startsWith('/matter')) id = 'matters';
   else if (pathname.startsWith('/automations')) id = 'automation';
   // Legacy purpose and asset-conversion links redirect into the session surface.

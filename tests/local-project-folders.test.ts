@@ -30,6 +30,7 @@ let runtime: PersonalLocalRuntime;
 let root: string, directory: string, nextPath: string | null;
 let headers: Record<string, string>;
 let projectId: string;
+let chooserFailure: Error | null = null;
 const key = randomBytes(32);
 const get = (url: string) => runtime.app.inject({ url, headers });
 const post = (url: string, payload: object, customHeaders = headers) =>
@@ -55,7 +56,10 @@ async function boot() {
         current: async () => ({ keyId: 'isolated-folder-key', key }),
         historical: async () => null,
         close: async () => {},
-        chooseProjectDirectory: async () => nextPath
+        chooseProjectDirectory: async () => {
+          if (chooserFailure) throw chooserFailure;
+          return nextPath;
+        }
       }
     }
   );
@@ -116,6 +120,23 @@ it('offers folder creation only through authenticated, same-origin host selectio
   nextPath = join(root, 'data');
   expect((await post('/api/v1/projects/local-folder/choose', {})).statusCode).toBe(403);
   nextPath = directory;
+});
+
+it('reports a recoverable chooser timeout without allocating a project and permits retry', async () => {
+  chooserFailure = Object.assign(new Error('host control timeout'), {
+    code: 'host_control_timeout'
+  });
+  try {
+    const failed = await post('/api/v1/projects/local-folder/choose', {});
+    expect(failed.statusCode).toBe(503);
+    expect(failed.json().error.code).toBe('project_unavailable');
+    expect((await get('/api/v1/projects')).json().projects).toHaveLength(0);
+  } finally {
+    chooserFailure = null;
+  }
+  expect((await post('/api/v1/projects/local-folder/choose', {})).json().selection.path).toBe(
+    directory
+  );
 });
 
 it('creates an authoritative project atomically, retries safely and deduplicates folders', async () => {

@@ -461,7 +461,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ pool, models: catalog })
+      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
     );
     const runs = new AgentRunService({
       store,

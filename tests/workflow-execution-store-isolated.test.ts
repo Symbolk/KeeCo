@@ -1,0 +1,212 @@
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { loadConfig } from '@keeco/config';
+import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { PgModelCatalogStore } from '@keeco/model-gateway';
+import { PgRunStore } from '@keeco/agent-runtime';
+import {
+  PgWorkflowRuntime,
+  PgWorkflowExecutionStore,
+  SqliteWorkflowExecutionStore,
+  type WorkflowExecutionStore,
+  type CreateWorkflowExecution
+} from '@keeco/execution-plane';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+
+// Queue persistence and CAS fixtures only. No model substitute and no claimed workflow execution success.
+for (const driver of ['sqlite', 'postgres'] as const) {
+  const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
+  test(`${driver}: execution delivery convergence, concurrent claims, fencing, cancellation and recovery`, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-queue-'));
+    const cleanup: (() => Promise<unknown>)[] = [() => rm(root, { recursive: true, force: true })];
+    try {
+      let store: WorkflowExecutionStore, second: WorkflowExecutionStore;
+      let db: SqliteDatabase | undefined;
+      let pool: ReturnType<typeof createPool> | undefined;
+      if (driver === 'sqlite') {
+        db = await SqliteDatabase.open(join(root, 'queue.sqlite'));
+        cleanup.push(() => db!.close());
+        const sqlite = new SqliteWorkflowExecutionStore(db);
+        await sqlite.initialize();
+        store = sqlite;
+        second = new SqliteWorkflowExecutionStore(db);
+      } else {
+        const config = await loadConfig('.local/test-database.yaml');
+        if (!config.database) throw new Error('Isolated TEST database required');
+        const schema = `workflow_queue_${randomBytes(6).toString('hex')}`;
+        pool = createPool(boundedTestDatabase(config.database, schema), () => {});
+        cleanup.push(async () => {
+          await dropTestSchema(pool!, schema);
+          await pool!.end();
+        });
+        await migrate(pool, resolve('migrations'), schema);
+        store = new PgWorkflowExecutionStore(pool);
+        second = new PgWorkflowExecutionStore(pool);
+      }
+      const tenantId = newEntityId(),
+        parentRunId = newEntityId();
+      const input: CreateWorkflowExecution = {
+        tenantId,
+        workflowId: newEntityId(),
+        runtimeAuthority: 'production',
+        runtimeRevisionId: newEntityId(),
+        runtimeRevisionDigest: 'sha256:' + '1'.repeat(64),
+        workflowPlanDigest: 'sha256:' + '2'.repeat(64),
+        triggerId: 'manual',
+        triggerKind: 'manual',
+        createdBy: newEntityId(),
+        input: { a: 1, b: ['value'] },
+        deliveryKey: 'same-request',
+        parentRunId
+      };
+      const replies = await Promise.all(
+        Array.from({ length: 8 }, (_, index) => (index % 2 ? store : second).create(input))
+      );
+      expect(replies.filter((reply) => reply.created)).toHaveLength(1);
+      expect(new Set(replies.map((reply) => reply.execution.id)).size).toBe(1);
+      const original = replies[0]!.execution;
+      expect(original.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+      expect((await store.create({ ...input, input: { b: ['value'], a: 1 } })).execution.id).toBe(
+        original.id
+      );
+      await expect(store.create({ ...input, input: { a: 2 } })).rejects.toMatchObject({
+        code: 'workflow_execution_idempotency_conflict'
+      });
+      await expect(store.create({ ...input, createdBy: newEntityId() })).rejects.toMatchObject({
+        code: 'workflow_execution_idempotency_conflict'
+      });
+      expect(await store.get(newEntityId(), original.id)).toBeNull();
+      expect(await store.requestCancel(newEntityId(), original.id)).toBeNull();
+      expect(
+        await store.settle({
+          tenantId,
+          id: original.id,
+          expectedVersion: original.version,
+          status: 'succeeded'
+        })
+      ).toBe(false);
+      const peer = await store.create({ ...input, tenantId: newEntityId() });
+      expect(peer.execution.id).not.toBe(original.id);
+      for (let index = 0; index < 24; index++)
+        await store.create({ ...input, deliveryKey: 'parallel-' + index });
+      expect(await store.countSubtasks(tenantId, parentRunId)).toBe(25);
+      const time = new Date();
+      const claims = (
+        await Promise.all([
+          store.claimPending({ workerId: 'first', now: time, staleClaimMs: 1000, limit: 20 }),
+          second.claimPending({ workerId: 'second', now: time, staleClaimMs: 1000, limit: 20 })
+        ])
+      ).flat();
+      expect(claims).toHaveLength(26);
+      expect(new Set(claims.map((row) => row.id)).size).toBe(26);
+      expect(
+        await store.claimPending({ workerId: 'third', now: time, staleClaimMs: 1000, limit: 20 })
+      ).toEqual([]);
+      for (const claim of claims)
+        expect(
+          await store.finishClaim(claim, { status: 'failed', failureCode: 'storage-fixture' })
+        ).toBe(true);
+
+      const pending = await store.create({ ...input, deliveryKey: 'recovery' });
+      const firstClaim = (
+        await store.claimPending({ workerId: 'owner', now: time, staleClaimMs: 1000, limit: 10 })
+      )[0]!;
+      expect(firstClaim.id).toBe(pending.execution.id);
+      const recovered = (
+        await second.claimPending({
+          workerId: 'recovery-owner',
+          now: new Date(time.getTime() + 1001),
+          staleClaimMs: 1000,
+          limit: 10
+        })
+      )[0]!;
+      expect(await store.attachRun(firstClaim, newEntityId())).toBe(false);
+      expect(
+        await store.finishClaim(firstClaim, { status: 'failed', failureCode: 'stale-worker' })
+      ).toBe(false);
+      const runId = newEntityId();
+      expect(await second.attachRun(recovered, runId)).toBe(true);
+      expect(await second.attachRun(recovered, newEntityId())).toBe(false);
+      expect(await second.finishClaim(recovered, { status: 'failed' })).toBe(false);
+      const attached = (await store.get(tenantId, recovered.id))!;
+      const cancellation = (await store.requestCancel(tenantId, recovered.id))!;
+      expect((await second.requestCancel(tenantId, recovered.id))!.version).toBe(
+        cancellation.version
+      );
+      expect(
+        await store.settle({
+          tenantId,
+          id: recovered.id,
+          expectedVersion: attached.version,
+          status: 'succeeded'
+        })
+      ).toBe(false);
+      expect((await store.listCancellationRequests(10)).map((row) => row.id)).toEqual([
+        recovered.id
+      ]);
+      expect(
+        await store.settle({
+          tenantId,
+          id: recovered.id,
+          expectedVersion: cancellation.version,
+          status: 'cancelled'
+        })
+      ).toBe(true);
+      expect(await store.requestCancel(tenantId, recovered.id)).toBeNull();
+      expect(await store.listActive(10)).toEqual([]);
+      expect(
+        await store.settle({
+          tenantId,
+          id: recovered.id,
+          expectedVersion: cancellation.version + 1,
+          status: 'succeeded'
+        })
+      ).toBe(false);
+      if (db) {
+        await db.close();
+        db = await SqliteDatabase.open(join(root, 'queue.sqlite'));
+        const reopened = new SqliteWorkflowExecutionStore(db);
+        await reopened.initialize();
+        expect((await reopened.get(tenantId, recovered.id))?.status).toBe('cancelled');
+        expect((await reopened.create(input)).execution.id).toBe(original.id);
+      }
+      if (pool) {
+        const cancelled = await store.create({ ...input, deliveryKey: 'cancel-before-start' });
+        await store.requestCancel(tenantId, cancelled.execution.id);
+        const runtime = new PgWorkflowRuntime({
+          pool,
+          models: new PgModelCatalogStore(pool),
+          runs: new PgRunStore(pool),
+          workerId: 'cancel-owner',
+          workspaceId: newEntityId()
+        });
+        // No service is bound: this must finish the queued cancellation without submitting a run.
+        await runtime.pump();
+        expect((await store.get(tenantId, cancelled.execution.id))?.status).toBe('cancelled');
+        expect(
+          (await pool.query('SELECT count(*)::int AS count FROM agent_runs')).rows[0].count
+        ).toBe(0);
+        const foreignScope = await store.create({ ...input, deliveryKey: 'other-service' });
+        await pool.query('UPDATE workflow_executions SET execution_scope=$2 WHERE id=$1', [
+          foreignScope.execution.id,
+          'other-service'
+        ]);
+        expect(
+          await store.claimPending({
+            workerId: 'local-service',
+            now: new Date(),
+            staleClaimMs: 1000,
+            limit: 10
+          })
+        ).toEqual([]);
+      }
+    } finally {
+      for (const close of cleanup.reverse()) await close();
+    }
+  }, 180000);
+}

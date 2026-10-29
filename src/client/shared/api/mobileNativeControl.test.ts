@@ -141,7 +141,7 @@ describe('native permission and decision transport', () => {
       capability: 'session.meeting.update',
       revision: 0,
       definitionDigest: digest,
-      mode: 'ask'
+      mode: 'unset'
     };
     await mobileNativeControlResponse(
       owner,

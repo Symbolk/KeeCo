@@ -1,7 +1,5 @@
 import { assetLocalization } from '@keeco/contracts';
-import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
 import {
   AgentPlatformError,
   isDebugRevisionExpired,
@@ -12,6 +10,8 @@ import {
   type WorkflowAuthoringSnapshotRecord,
   type WorkflowCandidateRecord,
   type WorkflowDebugService,
+  type WorkflowDebugRuntimeRevisionRecord,
+  type WorkflowDebugTrigger,
   type WorkflowDraftRecord,
   type WorkflowEditorDocumentRecord,
   type WorkflowLifecycleService,
@@ -50,12 +50,28 @@ export interface WorkflowRouteOptions {
   lifecycle: WorkflowLifecycleService;
   debug: WorkflowDebugService;
   authorizationMode: WorkflowAuthorizationModeController;
-  pool: Pool;
-  /** P14/F06 workflow runtime; absent = debug executions stay claim-pending. */
-  workflowRuntime?: import('@keeco/execution-plane').PgWorkflowRuntime | null;
-  wakeWorkflow?: () => void;
+  listApprovers?: (actor: WorkflowRouteActor) => Promise<WorkflowApprover[]>;
+  /** Must prove admission before enqueueing. An absent executor refuses execution. */
+  executions?: WorkflowDebugExecutionPort;
+  ownerOnly?: boolean;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => WorkflowRouteActor | Promise<WorkflowRouteActor>;
+}
+
+export interface WorkflowApprover {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+export interface WorkflowDebugExecutionPort {
+  create(input: {
+    actor: WorkflowRouteActor;
+    revision: WorkflowDebugRuntimeRevisionRecord;
+    trigger: WorkflowDebugTrigger;
+    payload: unknown;
+    deliveryKey?: string;
+  }): Promise<{ executionId: string; created: boolean }>;
 }
 
 const ERROR_STATUS: Record<string, number> = {
@@ -101,6 +117,8 @@ function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply)
 
 /** P14/F06 runtime admission codes (WorkflowAuthorityError) → HTTP status. */
 const DEBUG_ADMISSION_STATUS: Record<string, number> = {
+  workflow_runtime_unavailable: 503,
+  workflow_execution_idempotency_conflict: 409,
   agent_installation_not_found: 404,
   agent_release_revoked: 409,
   agent_graph_unsupported: 422,
@@ -309,7 +327,7 @@ function agentIdOf(request: FastifyRequest): string {
 }
 
 export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRouteOptions): void {
-  const { service, lifecycle, debug, authorizationMode, pool, resolveActor } = options;
+  const { service, lifecycle, debug, authorizationMode, resolveActor } = options;
 
   // A narrow authoring directory, not the administration/usage projection.
   // Decisions still recheck workspace.access and the node's declared approvers.
@@ -323,26 +341,27 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
         'workflow_unauthorized',
         'Workflow management permission required'
       );
-    const result = await pool.query<{ id: string; email: string; display_name: string }>(
-      `SELECT u.id, u.email, u.display_name FROM identity_users u
-       JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked'
-       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
-       WHERE u.tenant_id=$1 AND u.status='active' ORDER BY u.display_name, u.id`,
-      [who.tenantId]
-    );
+    if (!options.listApprovers)
+      return fail(
+        reply,
+        request,
+        501,
+        'host_capability_unavailable',
+        'Workflow approver directory is unavailable'
+      );
+    const rows = await options.listApprovers(who);
     const members = [];
-    for (const row of result.rows) {
+    for (const row of rows) {
       if (await options.authorize({ tenantId: who.tenantId, userId: row.id }, 'workspace.access'))
         members.push({
           id: row.id,
           email: row.email,
-          displayName: row.display_name,
+          displayName: row.displayName,
           status: 'active'
         });
     }
     return { members };
   });
-  const workflowRuntime = options.workflowRuntime ?? null;
 
   const authorizationModeView = () => ({
     mode: authorizationMode.current(),
@@ -379,7 +398,10 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
 
   app.get('/api/v1/workflows', async (request) => {
     const who = await resolveActor(request);
-    const workflows = await service.listWorkflows(who.tenantId, { limit: 200 });
+    const workflows = await service.listWorkflows(who.tenantId, {
+      limit: 200,
+      ...(options.ownerOnly ? { createdBy: who.userId } : {})
+    });
     const views = [];
     for (const workflow of workflows) {
       const draft = await service.getDraft(who.tenantId, workflow.id).catch(() => null);
@@ -899,11 +921,11 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
   // ---- P19 batch 26 → P14/F06: debug execution admission (legacy workflow.ts) ----
   // Admitting a debug execution verifies the revision (exists, not expired,
   // trigger admissible), seals the trigger payload into the execution row
-  // (0160 `input` — the authoritative graph input the runtime loads), and —
-  // when the workflow runtime is composed — proves the revision executable
+  // (0160 `input` — the authoritative graph input the runtime loads), and
+  // proves the revision executable
   // (plan compilation, fail-closed node admission, live model pins) BEFORE
   // the row exists. The row stays 'pending' until the runtime's drain claims
-  // it into the run ledger — never a faked run, never a second run.
+  // it into the run ledger. Hosts without an executor refuse the request.
   app.post('/api/v1/workflows/debug-runtime-revisions/executions', async (request, reply) => {
     const who = await resolveActor(request);
     const query = request.query as Record<string, string | undefined>;
@@ -920,6 +942,14 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
         throw new AgentPlatformError('agent_invalid', 'workflowDebugRuntimeRevisionId is required');
       if (body.payload === undefined)
         throw new AgentPlatformError('agent_invalid', 'payload is required');
+      if (
+        body.deliveryKey !== undefined &&
+        (typeof body.deliveryKey !== 'string' || body.deliveryKey.length > 512)
+      )
+        throw new AgentPlatformError(
+          'agent_invalid',
+          'deliveryKey must be a string of at most 512 characters'
+        );
       const revision = await debug.getDebugRuntimeRevision(who.tenantId, revisionId);
       if (revision.workflowId !== workflowId)
         throw new AgentPlatformError(
@@ -947,57 +977,42 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
           'trigger kind does not match the admissible trigger'
         );
 
-      // P14/F06: with the runtime composed, prove executability now (typed
-      // refusal beats a pending row that fails at claim); without it the
-      // claim-time admission remains the fail-closed authority.
-      if (workflowRuntime) {
-        try {
-          await workflowRuntime.admitDebug(who.tenantId, revision.id);
-        } catch (error) {
-          const code = (error as { code?: unknown }).code;
-          if (typeof code === 'string') {
-            const status = DEBUG_ADMISSION_STATUS[code];
-            if (status !== undefined) {
-              fail(
-                reply,
-                request,
-                status,
-                code,
-                error instanceof Error ? error.message : 'debug execution admission refused'
-              );
-              return reply;
-            }
-          }
-          throw error;
-        }
+      if (!options.executions)
+        return fail(
+          reply,
+          request,
+          501,
+          'host_capability_unavailable',
+          'Workflow execution is unavailable'
+        );
+      let execution: { executionId: string; created: boolean };
+      try {
+        execution = await options.executions.create({
+          actor: who,
+          revision,
+          trigger,
+          payload: body.payload,
+          ...(body.deliveryKey !== undefined ? { deliveryKey: body.deliveryKey } : {})
+        });
+      } catch (error) {
+        const code = (error as { code?: unknown }).code;
+        const status = typeof code === 'string' ? DEBUG_ADMISSION_STATUS[code] : undefined;
+        if (status !== undefined && typeof code === 'string')
+          return fail(
+            reply,
+            request,
+            status,
+            code,
+            error instanceof Error ? error.message : 'debug execution admission refused'
+          );
+        throw error;
       }
-      const executionId = newEntityId();
-      await pool.query(
-        `INSERT INTO workflow_executions
-           (id, tenant_id, workflow_id, runtime_authority, runtime_revision_id,
-            runtime_revision_digest, workflow_plan_digest, trigger_id, trigger_kind,
-            created_by, input)
-         VALUES ($1,$2,$3,'debug',$4,$5,$6,$7,$8,$9,$10)`,
-        [
-          executionId,
-          who.tenantId,
-          workflowId,
-          revision.id,
-          revision.revisionDigest,
-          revision.planDigest,
-          trigger.triggerId,
-          trigger.kind,
-          who.userId,
-          JSON.stringify(body.payload)
-        ]
-      );
-      options.wakeWorkflow?.();
-      return reply.code(201).send({
-        executionId,
+      return reply.code(execution.created ? 201 : 200).send({
+        executionId: execution.executionId,
         workflowDebugRuntimeRevisionId: revision.id,
         runtimeRevisionDigest: revision.revisionDigest,
         workflowPlanDigest: revision.planDigest,
-        created: true
+        created: execution.created
       });
     } catch (error) {
       if (sendError(error, request, reply)) return reply;

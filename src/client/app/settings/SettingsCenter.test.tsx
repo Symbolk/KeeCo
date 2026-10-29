@@ -4,12 +4,17 @@ import { App, ComponentsProvider } from '@keeco/components/basic';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsCenter } from './SettingsCenter';
+import { ResourcesCenter } from '../workspace/ResourcesCenter';
 import MemoryPage from '../pages/memory/MemoryPage';
 import { settingsGroups } from './settingsNavigation';
 
-const state = vi.hoisted(() => ({ text: '', save: vi.fn(), mode: 'local' }));
+const state = vi.hoisted(() => ({ text: '', save: vi.fn(), mode: 'local', compact: false }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => state.compact
+}));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { accountId: 'owner' }, status: 'authenticated' })
+  useAuth: () => ({ user: { accountId: 'owner' }, status: 'authenticated' }),
+  useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: state.mode } })
@@ -28,6 +33,7 @@ vi.mock('../../shared/api/scopedMemory', () => ({
 beforeEach(() => {
   state.text = '';
   state.mode = 'local';
+  state.compact = false;
   state.save.mockReset();
 });
 afterEach(cleanup);
@@ -37,6 +43,9 @@ it.each([
   '/market/plugin',
   '/market/skills',
   '/market/skill',
+  '/market/agents',
+  '/market/models',
+  '/market/workflows',
   '/profile/connections',
   '/authorizations'
 ])('opens %s without the settings frame', (path) => {
@@ -59,7 +68,8 @@ function setup(initial = '/memory/personal') {
           <MemoryRouter initialEntries={[initial]}>
             <SettingsCenter>
               <Routes>
-                <Route path="/memory/personal" element={<MemoryPage />} />
+                <Route path="/memory/personal" element={<ResourcesCenter><MemoryPage /></ResourcesCenter>} />
+                <Route path="/settings" element={<><input aria-label="设置草稿" /><LocationProbe /></>} />
                 <Route path="*" element={<LocationProbe />} />
               </Routes>
             </SettingsCenter>
@@ -70,9 +80,9 @@ function setup(initial = '/memory/personal') {
   );
 }
 
-it('edits and saves memory within settings and reads the saved value after remount', async () => {
+it('edits memory in resources and reads the saved value after remount', async () => {
   const view = setup();
-  fireEvent.click(await screen.findByRole('button', { name: '编辑记忆' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加记忆' }));
   const dialog = await screen.findByRole('dialog', { name: '编辑个人记忆' });
   fireEvent.change(within(dialog).getByRole('textbox', { name: '记忆正文' }), {
     target: { value: '保留的长期偏好' }
@@ -93,26 +103,20 @@ it('edits and saves memory within settings and reads the saved value after remou
   view.unmount();
   setup();
   expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
-  expect(screen.getAllByRole('heading', { level: 1 }).map((el) => el.textContent)).toEqual([
-    '记忆'
-  ]);
-  expect(screen.queryByRole('navigation', { name: '记忆分类' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: '团队记忆' }));
-  expect(await screen.findByText('尚未加入团队')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '记忆' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '团队记忆' })).toBeNull();
 });
 
-it('searching settings does not silently replace the open business page or its form', async () => {
-  setup();
-  await screen.findByRole('button', { name: '编辑记忆' });
-  fireEvent.change(screen.getByRole('searchbox', { name: '搜索设置' }), {
-    target: { value: '知识库' }
-  });
+it('searching settings preserves the open form until an explicit destination is chosen', async () => {
+  setup('/settings');
+  fireEvent.change(screen.getByRole('textbox', { name: '设置草稿' }), { target: { value: '保留输入' } });
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索设置' }), { target: { value: '我的设备' } });
   const nav = screen.getByRole('navigation', { name: '设置分类' });
-  expect(within(nav).queryByRole('link', { name: '应用商店' })).toBeNull();
   expect(within(nav).getAllByRole('link')).toHaveLength(1);
-  expect(screen.getByRole('heading', { level: 1, name: '记忆' })).toBeTruthy();
-  fireEvent.click(within(nav).getByRole('link', { name: '知识库' }));
-  expect(await screen.findByLabelText('当前分类地址')).toHaveProperty('textContent', '/knowledge');
+  expect(screen.getByRole('textbox', { name: '设置草稿' })).toHaveProperty('value', '保留输入');
+  fireEvent.click(within(nav).getByRole('link', { name: '我的设备' }));
+  expect(await screen.findByLabelText('当前分类地址')).toHaveProperty('textContent', '/profile/devices');
 });
 
 it('keeps every existing management destination inside the same settings navigation', async () => {
@@ -129,16 +133,26 @@ it('keeps every existing management destination inside the same settings navigat
       expect(link.getAttribute('href')).toBe(item.href);
     }
   }
-  await act(async () => fireEvent.click(within(nav).getByRole('link', { name: '设备' })));
+  await act(async () => fireEvent.click(within(nav).getByRole('link', { name: '我的设备' })));
   expect(screen.getByLabelText('当前分类地址').textContent).toBe('/profile/devices');
-  expect(screen.getByRole('heading', { name: '设备', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '我的设备', level: 1 })).toBeTruthy();
 });
 
-it('exposes the card directly as the first settings destination', () => {
+it('keeps preferences first and exposes account resources directly', () => {
   setup('/settings');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
-  const card = within(nav).getByRole('link', { name: '我的 KeeCo' });
-  expect(within(nav).getAllByRole('link')[0]).toBe(card);
+  const card = within(nav).getByRole('link', { name: '账号与企业资源' });
+  expect(within(nav).getAllByRole('link')[0].getAttribute('href')).toBe('/settings');
   fireEvent.click(card);
   expect(screen.getByLabelText('当前分类地址').textContent).toBe('/profile');
+});
+
+it('uses the same settings groups on mobile and enters device connections directly', async () => {
+  state.compact = true;
+  setup('/settings');
+  expect(screen.queryByRole('link', { name: '记忆' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '插件' })).toBeNull();
+  for (const group of settingsGroups) expect(screen.getByRole('region', { name: group.label })).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: '我的设备' }));
+  expect(await screen.findByLabelText('当前分类地址')).toHaveProperty('textContent', '/profile/devices');
 });

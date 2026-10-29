@@ -1,3 +1,4 @@
+import { permissionSource } from '@keeco/plugins/builtin/permissions';
 import { GenuiInteractions, type GenuiService } from '@keeco/plugins/builtin/interactions';
 import { permissionDigest, type CapabilityPermissions } from '@keeco/execution-plane';
 import { z } from 'zod';
@@ -472,7 +473,10 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       record?.toolName ?? legacy!.capabilityId,
       args
     );
-    return { offer, offerDigest: offer ? permissionDigest(offer) : null };
+    const authorized = offer && run.input.principal
+      ? await options.capabilityPermissions.allows(permissionSource(run.input.principal),offer,run,args) : false;
+    const executorName = offer ? (await options.capabilityPermissions.executors(permissionSource(run.input.principal!))).find((entry) => entry.key === offer.executorKey)?.name : undefined;
+    return { offer: offer ? {...offer,accountAuthorized: authorized,executorName} : null, offerDigest: offer ? permissionDigest(offer) : null };
   });
   app.post('/api/v1/runs/:runId/approvals/:callId/remember', async (request, reply) => {
     const { runId, callId } = request.params as { runId: string; callId: string };
@@ -480,8 +484,10 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       principal = principalOf?.(request);
     if (!run || !principal || !visible(request, run) || !options.capabilityPermissions)
       return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
+    if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
+      return reply.code(409).send({ error: { code: 'SESSION_AUTHORIZATION_REVOKED' } });
     const parsed = toolApprovalDecisionSchema
-      .extend({ offerDigest: z.string().regex(/^[a-f0-9]{64}$/) })
+      .extend({ offerDigest: z.string().regex(/^[a-f0-9]{64}$/), taskOnly: z.boolean().optional() })
       .safeParse(request.body);
     if (!parsed.success || parsed.data.decision !== 'approved')
       return reply.code(400).send({ error: { code: 'INVALID_APPROVAL' } });
@@ -491,7 +497,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         callId,
         parsed.data.requestDigest,
         principal,
-        parsed.data.offerDigest
+        parsed.data.offerDigest,
+        parsed.data.taskOnly === true
       );
       kickExecution();
       await refreshApprovalActivity(run);
@@ -502,63 +509,71 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       });
     }
   });
-  if (options.bindInteractions !== false) genuiInteractions.bind({
-    permission: async ({ runId, callId, requestDigest, decision, principal }) => {
-      // Per-run authorization stays in the authoritative execution store.
-      const run = await store.getRun(runId);
-      if (
-        !run ||
-        run.tenantId !== principal.tenantId ||
-        run.workspaceId !== principal.workspaceId ||
-        run.input.principal?.subject.id !== principal.subject.id
-      )
-        return { ok: false, missing: true, reason: 'not-found' };
-      if (options.bridgedApprovals) {
-        const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(
-          (row) => row.callId === callId
-        );
-        if (bridged) {
-          const decided = await options.bridgedApprovals.decideApproval({
-            runId,
-            callId,
-            requestDigest,
-            decision,
-            decidedBy: principal.subject.id,
-            now: new Date()
-          });
-          if (decided.outcome === 'refused')
-            return { ok: false, missing: decided.reason === 'not-found', reason: decided.reason };
+  if (options.bindInteractions !== false)
+    genuiInteractions.bind({
+      permission: async ({ runId, callId, requestDigest, decision, principal }) => {
+        // Per-run authorization stays in the authoritative execution store.
+        const run = await store.getRun(runId);
+        if (
+          !run ||
+          run.tenantId !== principal.tenantId ||
+          run.workspaceId !== principal.workspaceId ||
+          run.input.principal?.subject.id !== principal.subject.id
+        )
+          return { ok: false, missing: true, reason: 'not-found' };
+        if (decision === 'rejected' && options.capabilityPermissions) {
+          try { await options.capabilityPermissions.reject(run,callId,requestDigest,principal); }
+          catch { return {ok:false,missing:false,reason:'permission_request_stale'}; }
+          kickExecution();
           await refreshApprovalActivity(run);
-          return {
-            ok: true,
-            result: {
-              outcome: decided.outcome,
-              approval: {
-                requestDigest: decided.record.argumentsDigest,
-                status: decided.record.status,
-                requestedAt: decided.record.requestedAt,
-                decidedAt: decided.record.decidedAt,
-                decidedBy: decided.record.decidedBy
-              }
-            }
-          };
+          return {ok:true,result:{outcome:'decided'}};
         }
+        if (options.bridgedApprovals) {
+          const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(
+            (row) => row.callId === callId
+          );
+          if (bridged) {
+            const decided = await options.bridgedApprovals.decideApproval({
+              runId,
+              callId,
+              requestDigest,
+              decision,
+              decidedBy: principal.subject.id,
+              now: new Date()
+            });
+            if (decided.outcome === 'refused')
+              return { ok: false, missing: decided.reason === 'not-found', reason: decided.reason };
+            await refreshApprovalActivity(run);
+            return {
+              ok: true,
+              result: {
+                outcome: decided.outcome,
+                approval: {
+                  requestDigest: decided.record.argumentsDigest,
+                  status: decided.record.status,
+                  requestedAt: decided.record.requestedAt,
+                  decidedAt: decided.record.decidedAt,
+                  decidedBy: decided.record.decidedBy
+                }
+              }
+            };
+          }
+        }
+        const result = await store.decideApproval({
+          runId,
+          callId,
+          requestDigest,
+          decision,
+          principal,
+          now: new Date()
+        });
+        if (result.outcome === 'rejected')
+          return { ok: false, missing: result.reason === 'not-found', reason: result.reason };
+        kickExecution();
+        await refreshApprovalActivity(run);
+        return { ok: true, result };
       }
-      const result = await store.decideApproval({
-        runId,
-        callId,
-        requestDigest,
-        decision,
-        principal,
-        now: new Date()
-      });
-      if (result.outcome === 'rejected')
-        return { ok: false, missing: result.reason === 'not-found', reason: result.reason };
-      kickExecution();
-      await refreshApprovalActivity(run);
-      return { ok: true, result };
-    }
-  });
+    });
   for (const url of [
     '/api/v1/genui/runs/:runId/permissions/:callId',
     '/api/v1/runs/:runId/approvals/:callId'

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   AgentWorkflowAuthoring,
   type AgentWorkflowAuthoringNavigation,
@@ -17,7 +17,9 @@ import {
   marketWorkflowsPath
 } from './marketRoutes';
 
-export function marketplaceAuthoringNavigation(): AgentWorkflowAuthoringNavigation {
+export function marketplaceAuthoringNavigation(
+  workflowReturnHref = marketWorkflowsPath
+): AgentWorkflowAuthoringNavigation {
   return {
     agentEditorHref: (agentId, options) => {
       const href = marketAgentEditorHref(agentId);
@@ -27,7 +29,7 @@ export function marketplaceAuthoringNavigation(): AgentWorkflowAuthoringNavigati
     workflowEditorHref: marketWorkflowEditorHref,
     workflowCreateHref: marketWorkflowCreateHref(),
     agentLibraryHref: marketAgentsPath,
-    workflowLibraryHref: marketWorkflowsPath,
+    workflowLibraryHref: workflowReturnHref,
     resourceLibraryHrefs: {
       models: marketModelsPath,
       agents: marketAgentsPath,
@@ -43,7 +45,20 @@ export default function MarketAuthoringPage({ kind }: { kind: WorkbenchKind }) {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const resourceId = searchParams.get('id')?.trim() || undefined;
-  const navigation = useMemo(marketplaceAuthoringNavigation, []);
+  const location = useLocation();
+  const returnTo = location.state?.marketReturnTo;
+  // Only a workflow list origin is eligible; never route to caller-supplied external URLs.
+  const workflowReturnHref =
+    returnTo?.pathname === marketWorkflowsPath
+      ? marketWorkflowsPath +
+        (typeof returnTo.search === 'string' && returnTo.search.startsWith('?')
+          ? returnTo.search
+          : '')
+      : marketWorkflowsPath;
+  const navigation = useMemo(
+    () => marketplaceAuthoringNavigation(workflowReturnHref),
+    [workflowReturnHref]
+  );
 
   return (
     <AgentWorkflowAuthoring

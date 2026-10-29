@@ -9,6 +9,8 @@
  * requirements without fabricating them. WRITTEN, NOT RUN — the unified
  * verification phase (§20) executes these.
  */
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -311,4 +313,36 @@ describe('ModuleResolver native addon classification (R07.5)', () => {
     const resolved = await dev.add(descriptor, dir);
     expect(resolved.devOnly).toBe(true);
   });
+});
+
+it('retains content used by a live generation after its publication is removed', async () => {
+  const store = new PackageStore(await workdir());
+  const content = await installPackage(store, 'live-content', '1.0.0', {});
+  const release = await store.retain([content.descriptor]);
+  expect((await store.sweep()).retained).toContain(content.directory);
+  await release();
+  expect((await store.sweep()).removed).toContain(content.directory);
+});
+
+it('recovers package maintenance ownership after a process dies while holding its lock', async () => {
+  const root = await workdir();
+  const store = new PackageStore(root);
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { DatabaseSync } from 'node:sqlite';
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec('BEGIN IMMEDIATE');
+    process.stdout.write('locked');
+    setInterval(() => {}, 1000);
+  `, join(root, '.maintenance.sqlite')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    await once(child.stdout!, 'data');
+    let finished = false;
+    const sweep = store.sweep().then(value => { finished = true; return value; });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(finished).toBe(false);
+    const exit = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exit;
+    expect(await sweep).toMatchObject({ removed: [] });
+  } finally { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }
 });

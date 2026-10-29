@@ -108,35 +108,6 @@
 .agent-approval-card-risk.is-warn {
   color: #925331;
 }
-.agent-approval-card-preview {
-  min-width: 0;
-  font-size: 13px;
-}
-.agent-approval-card-preview summary {
-  display: flex;
-  align-items: center;
-  width: fit-content;
-  gap: 4px;
-}
-.agent-approval-card-preview[open] summary > svg {
-  transform: rotate(90deg);
-}
-.agent-approval-card-preview p {
-  margin-top: 8px;
-  color: var(--coll-muted, #667085);
-}
-.agent-approval-card-preview pre {
-  max-height: 260px;
-  overflow: auto;
-  margin: 8px 0 0;
-  padding: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: #655b50;
-  background: #f6f2eb;
-  border-radius: 6px;
-  font-size: 12px;
-}
 .agent-approval-card-error {
   color: #b54736;
   font-size: 13px;

@@ -3,6 +3,7 @@ import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type SessionComposerAdapter from '../session/SessionComposerAdapter';
+import type { SessionLayoutContext } from '../session/SessionLayout';
 import DesktopHome from './DesktopHome';
 
 // The shell delegates all editing and submission to the real session adapter.
@@ -10,6 +11,7 @@ import DesktopHome from './DesktopHome';
 // SessionComposerAdapter.test.tsx; browser acceptance covers this composition.
 const mocks = vi.hoisted(() => ({
   adapter: vi.fn(),
+  overview: vi.fn(),
   view: vi.fn(),
   companion: vi.fn(),
   whiteboardGet: vi.fn(),
@@ -26,7 +28,9 @@ const mocks = vi.hoisted(() => ({
   searchClose: false,
   compact: false,
   unavailableFeatures: [] as string[],
-  sessionLayout: undefined as { toggleHistory: () => void; historyOpen: boolean } | undefined
+  sessionLayout: undefined as
+    | (Pick<SessionLayoutContext, 'toggleHistory' | 'historyOpen'> & Partial<SessionLayoutContext>)
+    | undefined
 }));
 vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/shared/api/client')>()),
@@ -57,12 +61,19 @@ vi.mock('../session/SessionComposerAdapter', () => ({
   }
 }));
 vi.mock('./HomeOverview', () => ({
-  HomeOverview: ({ composer }: { composer?: import('react').ReactNode }) => (
-    <section>
-      <h1>首页</h1>
-      <div className="workspace-home-composer">{composer}</div>
-    </section>
-  )
+  HomeOverview: (props: {
+    composer?: import('react').ReactNode;
+    compact?: boolean;
+    active?: boolean;
+  }) => {
+    mocks.overview(props);
+    return (
+      <section aria-label="首页任务与日程">
+        {!props.compact && <h1>首页</h1>}
+        {props.composer && <div className="workspace-home-composer">{props.composer}</div>}
+      </section>
+    );
+  }
 }));
 vi.mock('./MobileHomeDevices', () => ({ MobileHomeDevices: () => null }));
 vi.mock('../session/useSessionView', () => ({
@@ -154,16 +165,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it('routes an ordinary home send to the singleton while explicit agent sends keep their chosen target', async () => {
+it('uses ordinary session admission for home tasks without resolving the companion', () => {
   setup();
+  expect(mocks.view).toHaveBeenCalledWith(null);
   expect(mocks.companion).not.toHaveBeenCalled();
-  const resolver = mocks.view.mock.lastCall![2].resolveTarget;
-  expect(await resolver({ text: '推进安排', attachments: [] })).toBe('owned-companion');
-  expect(
-    await resolver({ text: '代码任务', attachments: [], externalAgent: 'codex' })
-  ).toBeUndefined();
-  expect(await resolver({ text: '专项任务', attachments: [], agentId: 'chosen' })).toBeUndefined();
-  expect(mocks.companion).toHaveBeenCalledTimes(1);
 });
 
 it.each([false, true])(
@@ -185,6 +190,64 @@ it('shows the overview above the same composer without a desktop header', () => 
   expect(container.querySelector('.os-topbar')).toBeNull();
   expect(mocks.recent).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
 });
+it('shows three recent conversations including projects before phone tasks without a second request', async () => {
+  mocks.compact = true;
+  mocks.searchClose = true;
+  mocks.sessionLayout = {
+    toggleHistory: vi.fn(),
+    historyOpen: false,
+    refreshHistory: vi.fn(),
+    recentHistory: {
+      loading: false,
+      sessions: [
+        { id: 'companion', title: '考拉', personalCompanion: true },
+        { id: 'project-recent', title: '项目里的最近会话', projectId: 'project' },
+        { id: 'second', title: '第二条会话' },
+        { id: 'third', title: '第三条会话' },
+        { id: 'fourth', title: '第四条会话' }
+      ] as NonNullable<SessionLayoutContext['recentHistory']>['sessions']
+    }
+  };
+  const { container } = setup();
+  const recent = screen.getByRole('region', { name: '最近会话' });
+  expect(within(recent).getAllByRole('link')).toHaveLength(3);
+  expect(within(recent).getByRole('link', { name: '项目里的最近会话' }).getAttribute('href')).toBe(
+    '/session/project-recent'
+  );
+  expect(within(recent).queryByText('考拉')).toBeNull();
+  expect(within(recent).queryByText('第四条会话')).toBeNull();
+  expect(
+    recent.compareDocumentPosition(screen.getByRole('region', { name: '首页任务与日程' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(mocks.recent.mock.lastCall![0].enabled).toBe(false);
+  fireEvent.click(within(recent).getByRole('button', { name: '查看全部会话' }));
+  expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(recent).getByRole('button', { name: '查看全部会话' })
+    )
+  );
+  expect(container.querySelectorAll('[aria-label="共享会话输入区"]')).toHaveLength(1);
+});
+it('retries shared recent history without replacing its failure with an empty state', () => {
+  mocks.compact = true;
+  const refreshHistory = vi.fn();
+  mocks.sessionLayout = {
+    toggleHistory: vi.fn(),
+    historyOpen: false,
+    refreshHistory,
+    recentHistory: { sessions: [], loading: false, error: '历史记录读取失败' }
+  };
+  setup();
+  const recent = screen.getByRole('region', { name: '最近会话' });
+  expect(within(recent).queryByText('暂无会话')).toBeNull();
+  fireEvent.click(within(recent).getByRole('button', { name: '重试' }));
+  expect(refreshHistory).toHaveBeenCalledOnce();
+  expect(mocks.recent.mock.lastCall![0].enabled).toBe(false);
+});
+
 it('shows KeeCo with navigation and inline search above the existing composer', () => {
   mocks.compact = true;
   mocks.sessionLayout = { toggleHistory: vi.fn(), historyOpen: false };
@@ -194,6 +257,10 @@ it('shows KeeCo with navigation and inline search above the existing composer', 
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
+  expect(mocks.overview).toHaveBeenCalledWith(
+    expect.objectContaining({ compact: true, active: true })
+  );
+  expect(screen.getByRole('region', { name: '首页任务与日程' })).toBeTruthy();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
 });
@@ -233,12 +300,14 @@ it('keeps the composer mounted while searching and restores search focus', async
   const { container } = setup();
   fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
   expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(true);
+  expect(mocks.overview.mock.lastCall?.[0].active).toBe(false);
   expect(container.querySelectorAll('[aria-label="共享会话输入区"]')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '搜索会话' }))
   );
   expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(false);
+  expect(mocks.overview.mock.lastCall?.[0].active).toBe(true);
 });
 it('keeps the single home composer and its draft across viewport changes', () => {
   mocks.compact = true;
@@ -317,15 +386,17 @@ it('opens a drawing dialog on home and returns an attachment without navigating 
   expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });
 
-it('uses the shared conversation start and history when the host has no overview or companion owner', async () => {
-  mocks.compact = true;
-  mocks.unavailableFeatures = ['homeOverview', 'personalCompanion'];
-  setup();
-  expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
-  expect(screen.getByRole('heading', { name: '最近会话' })).toBeTruthy();
-  expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
-  const resolver = mocks.view.mock.lastCall![2].resolveTarget;
-  expect(await resolver({})).toBeUndefined();
-  expect(mocks.companion).not.toHaveBeenCalled();
-  expect(mocks.recent.mock.lastCall![0].enabled).toBe(true);
-});
+it.each([true, false])(
+  'uses the shared conversation start and history without overview services (compact: %s)',
+  async (compact) => {
+    mocks.compact = compact;
+    mocks.unavailableFeatures = ['homeOverview', 'personalCompanion'];
+    setup();
+    expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
+    expect(screen.getByRole('heading', { name: '最近会话' })).toBeTruthy();
+    expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
+    expect(mocks.view).toHaveBeenCalledWith(null);
+    expect(mocks.companion).not.toHaveBeenCalled();
+    expect(mocks.recent.mock.lastCall![0].enabled).toBe(true);
+  }
+);

@@ -10,23 +10,10 @@
 .external-model-source-label {
   font-weight: 500;
 }
-.external-model-source select {
+.external-model-source .ant-select {
+  flex: 1 1 180px;
+  min-width: 0;
   max-width: 100%;
-  min-height: 2rem;
-  color: var(--text-primary, #334155);
-  font: inherit;
-  background: transparent;
-  border: 0;
-  border-radius: 0.25rem;
-  cursor: pointer;
-}
-.external-model-source select:focus-visible {
-  outline: 2px solid var(--primary-color, #3264d6);
-  outline-offset: 2px;
-}
-.external-model-source select:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 .external-model-source p {
   margin: 0.4rem 0 0;

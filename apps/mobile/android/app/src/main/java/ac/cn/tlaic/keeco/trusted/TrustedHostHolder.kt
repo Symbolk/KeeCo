@@ -122,7 +122,11 @@ object TrustedHostHolder {
         val owner = held.get()?.host ?: return null
         if (owner.isCloseStarted) return null
         return { entry, payload ->
-            if (owner.isCloseStarted) null else try { owner.invoke(entry, payload) } catch (_: Exception) { null }
+            if (owner.isCloseStarted) null else try {
+                if (entry == "model.check" || entry == "model.provider.discover")
+                    owner.invoke(entry, payload, 35_000L)
+                else owner.invoke(entry, payload)
+            } catch (_: Exception) { null }
         }
     }
 

@@ -33,6 +33,7 @@ export interface MeetingTranscriptionHandlers {
   onSnapshot(snapshot: MeetingTranscriptionSnapshot): void;
   onFlush(text: string, elapsedMs: number): void;
   onError(message: string): void;
+  onSpeechStatus?(message: string): void;
   onClosed?(): void;
   onStable?(text: string, elapsedMs: number): void;
   onInterrupted?(result: MeetingRecordingResult): void;
@@ -45,6 +46,7 @@ export interface MeetingRecordingResult {
   elapsedMs: number;
   charCount: number;
   interruption?: CaptureInterruptionReason;
+  interruptionAtMs?: number;
 }
 
 const flushIntervalMs = 30_000;
@@ -127,6 +129,7 @@ export class MeetingTranscriptionController {
           this.emit();
         },
         onError: (message) => this.fail(capture, message),
+        onSpeechStatus: (message) => this.handlers.onSpeechStatus?.(message),
         onRecordingLimit: () =>
           this.fail(capture, '录音已接近单段容量上限，正在停止并保存。可继续录制下一段。'),
         onEnded: () => {
@@ -138,6 +141,7 @@ export class MeetingTranscriptionController {
       {
         ...(this.preparedAudio ? { preparedAudio: this.preparedAudio } : {}),
         recordAudio: true,
+        reconnectSpeech: true,
         requireAudio: true,
         ...(this.handlers.onAudioCheckpoint
           ? { audioCheckpoint: this.handlers.onAudioCheckpoint }
@@ -194,7 +198,10 @@ export class MeetingTranscriptionController {
       elapsedMs,
       charCount: this.deliveredChars,
       ...(result.interruption || this.interrupted
-        ? { interruption: result.interruption ?? ('speech' as const) }
+        ? {
+            interruption: result.interruption ?? ('speech' as const),
+            interruptionAtMs: result.interruptionAtMs
+          }
         : {})
     };
     this.buffer = '';

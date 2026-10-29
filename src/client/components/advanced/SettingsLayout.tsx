@@ -31,6 +31,7 @@ export function SettingsLayout({
   navigationLabel,
   toolbarRef,
   workspace = false,
+  mobileDirectory = false,
   children
 }: {
   title: string;
@@ -41,6 +42,7 @@ export function SettingsLayout({
   navigationLabel: string;
   toolbarRef: (element: HTMLDivElement | null) => void;
   workspace?: boolean;
+  mobileDirectory?: boolean;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -65,6 +67,7 @@ export function SettingsLayout({
       <div
         className={`settings-layout${workspace ? ' settings-layout-workspace' : ''}`}
         data-compact-navigation={compactNavigation ? 'bottom' : 'select'}
+        data-mobile-directory={mobileDirectory || undefined}
       >
         {!compactNavigation && (
           <div className="settings-layout-mobile-picker">
@@ -114,7 +117,7 @@ export function SettingsLayout({
         <section className="settings-layout-panel" aria-label={active?.label ?? title}>
           <div className="settings-layout-panel-inner">
             <header className="settings-layout-heading">
-              <h1>{active?.label ?? title}</h1>
+              {!(compact && mobileDirectory) && <h1>{active?.label ?? title}</h1>}
               <div className="settings-layout-toolbar" ref={toolbarRef} />
             </header>
             <div className="settings-layout-content">{children}</div>

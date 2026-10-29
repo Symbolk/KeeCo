@@ -62,7 +62,8 @@ it('opens meeting mode from the microphone without starting dictation', async ()
       value="保留草稿"
       onValueChange={vi.fn()}
       onSubmit={vi.fn()}
-      onMeetingMode={meeting}
+      voiceActions={[{ id: 'meeting', label: '会议模式', onExecute: meeting }]}
+      voiceMenuLabel="语音与会议"
     />
   );
   const mic = screen.getByRole('button', { name: '语音与会议' });
@@ -87,7 +88,8 @@ it('keeps short dictation available through the same microphone menu', async () 
       value="保留草稿"
       onValueChange={vi.fn()}
       onSubmit={vi.fn()}
-      onMeetingMode={meeting}
+      voiceActions={[{ id: 'meeting', label: '会议模式', onExecute: meeting }]}
+      voiceMenuLabel="语音与会议"
     />
   );
   await waitFor(() => expect(speech.preference).toHaveBeenCalled());
@@ -97,24 +99,30 @@ it('keeps short dictation available through the same microphone menu', async () 
   expect(meeting).not.toHaveBeenCalled();
 });
 
-it('keeps the microphone visible without starting a second capture during a meeting', () => {
+it('keeps voice settings reachable without starting a second capture during a meeting', async () => {
   const meeting = vi.fn();
+  const settings = vi.fn();
   render(
     <AgentInputComposer
       value="草稿"
       onValueChange={vi.fn()}
       onSubmit={vi.fn()}
-      onMeetingMode={meeting}
+      voiceActions={[{ id: 'meeting', label: '会议模式', onExecute: meeting }]}
+      voiceMenuLabel="语音与会议"
       voiceDisabledReason="会议正在使用麦克风"
+      onVoiceSettings={settings}
     />
   );
   const mic = screen.getByTitle('会议正在使用麦克风');
-  expect((mic as HTMLButtonElement).disabled).toBe(true);
+  expect((mic as HTMLButtonElement).disabled).toBe(false);
   fireEvent(
     mic,
     Object.assign(new Event('pointerdown', { bubbles: true }), { isPrimary: true, pointerId: 1 })
   );
   fireEvent.click(mic);
+  expect((await screen.findByRole('menuitem', { name: '语音输入' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('menuitem', { name: '语音设置' }));
+  expect(settings).toHaveBeenCalledOnce();
   expect(browserStart).not.toHaveBeenCalled();
   expect(speech.streamStart).not.toHaveBeenCalled();
   expect(meeting).not.toHaveBeenCalled();

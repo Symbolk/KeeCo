@@ -17,6 +17,19 @@ export interface SessionActorRef {
   authorityCeiling?: unknown;
 }
 
+/** Service quotas follow the represented person, or the tenant for system work. */
+export function inputQuotaOwner(actor: SessionActorRef, tenantId: string): string {
+  const userId = (actor.authorityCeiling as { onBehalfOf?: { userId?: unknown } } | null)?.onBehalfOf?.userId;
+  return actor.type === 'service' ? (typeof userId === 'string' && userId ? userId : tenantId) : actor.id;
+}
+
+/** Durable retry evidence survives queue claims and process restarts. */
+export function deliveryFailureEvidence(previous: string | null, reason: string) {
+  const attempts = Number(/^delivery_attempt_(\d+):/.exec(previous ?? '')?.[1] ?? 0) + 1;
+  return { status: attempts >= 5 ? 'rejected' as const : 'queued' as const,
+    blockedReason: `delivery_attempt_${attempts}:${reason}` };
+}
+
 /** Internal continuation lane: automatic wakes wait for idle admission;
  * human messages retain their normal queue semantics. */
 export const isGoalContinuationActor = (actor: SessionActorRef): boolean =>
@@ -131,6 +144,7 @@ export interface SubmissionStatusView {
 }
 
 export interface SessionControlIntent {
+  peerAccess?: import('./peer-access-sqlite.js').SessionPeerBinding;
   controlToken: string;
   sessionId: string;
   tenantId: string;
@@ -161,7 +175,8 @@ export const sameControlIntent = (a: SessionControlIntent, b: SessionControlInte
   a.action === b.action &&
   a.scope === b.scope &&
   a.inputId === b.inputId &&
-  a.text === b.text;
+  a.text === b.text &&
+  JSON.stringify(a.peerAccess ?? null) === JSON.stringify(b.peerAccess ?? null);
 
 export interface SessionInputRecord {
   id: string;
@@ -322,7 +337,8 @@ export interface SessionAdmissionStore {
     scope: { tenantId: string },
     sessionId: string,
     inputId: string,
-    now: Date
+    now: Date,
+    failureReason?: string
   ): Promise<boolean>;
 
   /**

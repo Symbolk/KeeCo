@@ -40,6 +40,7 @@ export async function createDesktopUpdates(options: {
   currentVersion: string;
   packaged: boolean;
   acceptance: boolean;
+  appleStore?: boolean;
   resources: string;
   changed: (state: DesktopUpdateSnapshot) => void;
   prepareInstall: () => Promise<void>;
@@ -47,8 +48,8 @@ export async function createDesktopUpdates(options: {
   openDownload: (url: string) => Promise<void>;
 }): Promise<DesktopUpdateController> {
   let updater: AppUpdater | null = null;
-  let reason: string | null = 'update_development_build';
-  if (options.packaged && !options.acceptance) {
+  let reason: string | null = options.appleStore ? 'update_managed_by_apple' : 'update_development_build';
+  if (options.packaged && !options.acceptance && !options.appleStore) {
     try {
       const config = parseUpdateConfig(
         JSON.parse(await readFile(join(options.resources, 'desktop-update.json'), 'utf8')),
@@ -84,6 +85,7 @@ export async function createDesktopUpdates(options: {
     options.recoverInstall,
     reason,
     !updater &&
+      !options.appleStore &&
       options.packaged &&
       !options.acceptance &&
       ['darwin', 'win32'].includes(process.platform)

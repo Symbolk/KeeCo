@@ -33,11 +33,16 @@ import {
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import { useUnifiedMeeting } from './useUnifiedMeeting';
 import {
+  meetingWorkspacePane,
+  useMeetingSessionContribution
+} from '@keeco/plugins/builtin/meeting/client';
+import { composeSessionUI } from '@keeco/shared/pluginUI/session';
+import { PluginWorkspaceSurface } from '@keeco/shared/pluginUI/workspace';
+import {
   MeetingAgendaHandoff,
   useMeetingAgendaProject
 } from '@keeco/plugins/builtin/meeting-agenda/client';
 import { VoiceInputSettings } from '../shells/VoiceInputSettings';
-import { MeetingControls, MeetingTranscript, MeetingRecordPane } from './UnifiedMeeting';
 import McpInputRequests from '../genui/McpInputRequests';
 import { sessionLaunchContext } from './sessionLaunchContext';
 import { useOpenSessionArtifact } from './useOpenSessionArtifact';
@@ -81,8 +86,8 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import '../pages/AgentDocumentLayout.css';
 import { createPortal } from 'react-dom';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Dropdown, Input, Modal } from '@keeco/components/basic';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dropdown, Input, Modal, ProductStatus } from '@keeco/components/basic';
 import {
   Archive,
   ChevronLeft,
@@ -94,7 +99,6 @@ import {
   MoreHorizontal,
   PanelLeft,
   PanelRightOpen,
-  NotebookPen,
   ListFilter,
   Target,
   Users
@@ -318,18 +322,17 @@ function SessionPageContent() {
     remoteSession ? undefined : sessionId,
     remoteSession ? undefined : user?.accountId,
     new URLSearchParams(location.search).get('meeting') === '1',
-    {
-      open: tabs.active === 'meeting',
-      setOpen: (open) => {
-        if (open) tabs.open({ key: 'meeting', kind: 'meeting', title: interfaceCopy('会议记录') });
-        else tabs.hideIfActive('meeting');
-      }
-    }
+    meetingWorkspacePane(tabs)
   );
-  const [meetingSettingsOpen, setMeetingSettingsOpen] = useState(false);
-  useEffect(() => {
-    setMeetingSettingsOpen(false);
-  }, [workspaceScope]);
+  const meetingContribution = useMeetingSessionContribution(meeting, {
+    scope: workspaceScope,
+    beforeControls:
+      sessionId && user?.accountId ? (
+        <MeetingAgendaHandoff sessionId={sessionId} accountId={user.accountId} meeting={meeting} />
+      ) : undefined,
+    renderSpeechSettings: () => <VoiceInputSettings purpose="meeting" />
+  });
+  const contributionUI = composeSessionUI(remoteSession ? [] : [meetingContribution]);
   const openInteractionResource = useInteractionTabs({
     sessionId: sessionId ?? undefined,
     enabled: !remoteSession && session.state.connection !== 'revoked',
@@ -704,6 +707,12 @@ function SessionPageContent() {
     sessionId: string;
     resourceReference: { resourceId: string; versionRef: string };
   }>();
+  const [retryPrefill, setRetryPrefill] = useState<{
+    text: string;
+    key: number;
+    sessionId: string;
+    attachmentIds: string[];
+  }>();
   useEffect(() => {
     if (creatorPrefill || artifactPrefill) setDrawingPrefill(undefined);
   }, [creatorPrefill, artifactPrefill]);
@@ -778,7 +787,7 @@ function SessionPageContent() {
   const state = session.state;
   const companionTitle = state.session?.personalCompanion ? interfaceCopy('考拉') : undefined;
   // Titles also change by agent or by another member; the history list follows.
-  const shownTitle = useRef<{ id: string; title: string } | null>(null);
+  const shownTitle = useRef<{ id: string; title: string; historyRequested: boolean } | null>(null);
   const observedSessionId = state.session?.id;
   const observedTitle = state.session?.title;
   const observedProjectId = remoteSession ? null : state.session?.projectId;
@@ -803,12 +812,22 @@ function SessionPageContent() {
     return () => reportActiveSession?.(null);
   }, [observedSessionId, observedProjectId, reportActiveSession]);
   const refreshHistory = layout?.refreshHistory;
+  const recentHistory = layout?.recentHistory;
   useEffect(() => {
     if (observedSessionId === undefined || observedTitle === undefined) return;
     const prior = shownTitle.current;
-    shownTitle.current = { id: observedSessionId, title: observedTitle };
-    if (prior?.id === observedSessionId && prior.title !== observedTitle) refreshHistory?.();
-  }, [observedSessionId, observedTitle, refreshHistory]);
+    const sameTitle = prior?.id === observedSessionId && prior.title === observedTitle;
+    const historyRequested = sameTitle && prior.historyRequested;
+    // The first snapshot may already contain a buffered rename. In that case
+    // there is no visible title transition, but the earlier navigation read
+    // can still be stale. Reconcile it once, including when it finishes later.
+    const historyBehind = !remoteSession && recentHistory && !recentHistory.loading && !recentHistory.error &&
+      recentHistory.sessions.find(entry => entry.id === observedSessionId)?.title !== observedTitle;
+    const refresh = (prior?.id === observedSessionId && !sameTitle) ||
+      (historyBehind && !historyRequested);
+    shownTitle.current = { id: observedSessionId, title: observedTitle, historyRequested: historyRequested || Boolean(refresh) };
+    if (refresh) refreshHistory?.();
+  }, [observedSessionId, observedTitle, recentHistory, refreshHistory, remoteSession]);
   const branch = async (from: BranchFrom) => {
     if (!sessionId || branching) return;
     const position = `${from.placement}:${from.inputSeq}`;
@@ -858,6 +877,12 @@ function SessionPageContent() {
       item.payload as { decision?: { providerKind: string; status: string } } | null
     )?.decision;
     return decision?.providerKind === 'human' && ['pending', 'answered'].includes(decision.status);
+  });
+  const decisionNeedsResponse = Object.values(state.items).some((item) => {
+    const decision = (
+      item.payload as { decision?: { providerKind: string; status: string } } | null
+    )?.decision;
+    return decision?.providerKind === 'human' && decision.status === 'pending';
   });
   const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state, i18n.language]);
   const creators = useSessionCreators({
@@ -944,7 +969,7 @@ function SessionPageContent() {
     runId: string,
     callId: string,
     requestDigest: string,
-    decision: 'approved' | 'rejected' | 'remember',
+    decision: 'approved' | 'rejected' | 'remember' | 'task',
     offerDigest?: string
   ) => {
     // A failure (stale digest, already-decided, run ended) surfaces through
@@ -1035,7 +1060,8 @@ function SessionPageContent() {
           }}
         />
       );
-    if (tab.kind === 'meeting') return <MeetingRecordPane meeting={meeting} embedded />;
+    if (tab.kind === 'plugin')
+      return <PluginWorkspaceSurface tab={tab} contributions={contributionUI.workspace} />;
     if (tab.kind === 'whiteboard')
       return (
         <WhiteboardSurface
@@ -1203,12 +1229,7 @@ function SessionPageContent() {
         />
       );
     if (tab.kind === 'browser' || tab.kind === 'computer')
-      return (
-        <InteractionResourcesPane
-          kind={tab.kind}
-          onOpenResource={openInteractionResource}
-        />
-      );
+      return <InteractionResourcesPane kind={tab.kind} onOpenResource={openInteractionResource} />;
     if (tab.kind === 'file')
       return (
         <FilePreviewTab
@@ -1281,7 +1302,16 @@ function SessionPageContent() {
           className="sess-icon-button"
           aria-label={interfaceCopy('返回首页')}
           onClick={() => {
-            if (layout?.beforeNavigate?.() ?? true) navigate('/');
+            if (layout?.beforeNavigate?.() ?? true) {
+              const back = location.state?.sessionReturnTo;
+              navigate(
+                typeof back === 'string' && /^\/(?:\?|$)/.test(back)
+                  ? back
+                  : remoteSession
+                    ? `/?homeDevice=${encodeURIComponent(remoteSession.deviceId)}`
+                    : '/'
+              );
+            }
           }}
         >
           <ChevronLeft size={24} />
@@ -1319,7 +1349,11 @@ function SessionPageContent() {
               title={companionTitle ?? (state.session.title.trim() || interfaceCopy('新的会话'))}
             />
           </SessionProjectBreadcrumb>
-        ) : state.session || sessionId ? (
+        ) : !state.session && sessionId ? (
+          <h1 aria-busy={state.status !== 'error'} aria-label={interfaceCopy('会话标题')}>
+            <span className="sess-title-placeholder" aria-hidden="true" />
+          </h1>
+        ) : state.session ? (
           <h1 title={companionTitle ?? state.session?.title}>
             <CollaborationTitle
               key={state.session?.id ?? sessionId}
@@ -1337,32 +1371,57 @@ function SessionPageContent() {
           <span className="sess-status">{interfaceCopy('已归档')}</span>
         ) : state.session?.dispatchPaused ? (
           <span className="sess-status">{interfaceCopy('已暂停')}</span>
-        ) : waitingDecision ? (
-          <span className="sess-status">{interfaceCopy('等待你的决策')}</span>
+        ) : decisionNeedsResponse ? (
+          <span className="sess-status">
+            <ProductStatus domain="task" value="waiting" />
+          </span>
         ) : approvals.length ? (
-          <span className="sess-status">{interfaceCopy('等待确认')}</span>
+          <span className="sess-status">
+            <ProductStatus
+              domain="task"
+              value="waiting"
+              description={
+                remoteSession && !state.session?.remoteAccess?.actions.includes('approval.respond')
+                  ? interfaceCopy('请在远端设备确认')
+                  : undefined
+              }
+            />
+          </span>
         ) : waiting ? (
-          <span className="sess-status">{interfaceCopy('等待回应')}</span>
+          <span className="sess-status">
+            <ProductStatus
+              domain="task"
+              value="waiting"
+              description={remoteSession ? interfaceCopy('请在远端设备回应') : undefined}
+            />
+          </span>
         ) : state.liveRun ? (
           <span className="sess-status">
             <span className="sess-live-dot" />
-            {interfaceCopy('处理中')}
+            <ProductStatus domain="task" value="running" />
           </span>
         ) : hasPendingSessionInput(state) ? (
-          <span className="sess-status">{interfaceCopy('等待执行')}</span>
+          <span className="sess-status">
+            <ProductStatus domain="task" value="queued" />
+          </span>
         ) : null}
       </div>
       <div className="sess-header-actions">
-        {(!mobile || !sessionId) && (meeting.record || meeting.open) ? (
-          <ControlButton
-            className="sess-meeting-header-action"
-            aria-label={interfaceCopy('会议记录')}
-            onClick={() => meeting.setOpen(!meeting.open)}
-          >
-            <NotebookPen size={18} />
-            {interfaceCopy('会议记录')}
-          </ControlButton>
-        ) : null}
+        {(!mobile || !sessionId) &&
+          contributionUI.actions.map((action) => (
+            <ControlButton
+              key={action.key}
+              className="sess-contribution-action"
+              aria-label={action.label}
+              aria-expanded={action.expanded}
+              disabled={Boolean(action.disabledReason)}
+              title={action.disabledReason}
+              onClick={action.onExecute}
+            >
+              {action.icon ? <action.icon size={18} /> : null}
+              {action.label}
+            </ControlButton>
+          ))}
         {!remoteSession && mobile ? (
           <SessionViewSwitch
             workspaceActive={Boolean(tabs.active)}
@@ -1400,7 +1459,8 @@ function SessionPageContent() {
             <ListFilter size={18} />
           </ControlButton>
         ) : null}
-        {!remoteSession && state.session?.dispatchPaused ? (
+        {(!remoteSession || state.session?.remoteAccess?.actions.includes('control.stop')) &&
+        state.session?.dispatchPaused ? (
           <ControlButton
             htmlType="button"
             className="sess-toolbar-button"
@@ -1451,15 +1511,13 @@ function SessionPageContent() {
                             }
                           ]
                         : []),
-                      ...(meeting.record || meeting.open
-                        ? [
-                            {
-                              key: 'meeting',
-                              label: interfaceCopy('会议记录'),
-                              icon: <NotebookPen size={18} />
-                            }
-                          ]
-                        : []),
+                      ...contributionUI.actions.map((action) => ({
+                        key: action.key,
+                        label: action.label,
+                        title: action.disabledReason,
+                        disabled: Boolean(action.disabledReason),
+                        icon: action.icon ? <action.icon size={18} /> : undefined
+                      })),
                       ...(artifacts.length || office.officeFile || hasAuthoring
                         ? [
                             {
@@ -1547,7 +1605,10 @@ function SessionPageContent() {
                   ].includes(item.key ?? '')
               ),
               onClick: ({ key }) => {
-                if (key === 'archive') {
+                const action = contributionUI.actions.find((entry) => entry.key === key);
+                if (action) {
+                  if (!action.disabledReason) action.onExecute();
+                } else if (key === 'archive') {
                   if (state.session?.lifecycle === 'archived') void changeLifecycle();
                   else
                     lifecycleModal.confirm({
@@ -1559,7 +1620,6 @@ function SessionPageContent() {
                       onOk: changeLifecycle
                     });
                 } else if (key === 'history') layout?.toggleHistory();
-                else if (key === 'meeting') meeting.setOpen(!meeting.open);
                 else if (key === 'changes') setChangesOpen(!changesOpen);
                 else if (key === 'choose-project') setProjectAction('choose');
                 else if (key === 'remove-project') setProjectAction('remove');
@@ -1613,6 +1673,9 @@ function SessionPageContent() {
               {state.connection === 'revoked'
                 ? interfaceCopy('会话访问权限已失效')
                 : interfaceCopy('连接中断，正在恢复显示；执行状态以服务端记录为准')}
+              {state.connection === 'offline' && (
+                <ControlButton onClick={() => void session.reconnect()}>重新连接</ControlButton>
+              )}
             </div>
           ) : null}
           <div className="sess-content">
@@ -1635,8 +1698,6 @@ function SessionPageContent() {
               <section
                 ref={documentSplit.ref}
                 className="sess-collaboration"
-                data-meeting-open={meeting.open}
-                data-meeting-active={Boolean(meeting.record || meeting.open)}
                 onKeyDown={onWorkspaceKeyDown}
                 style={documentSplit.style}
                 data-document-layout={documentSplit.mode}
@@ -1691,23 +1752,13 @@ function SessionPageContent() {
                       />
                     ) : showStart ? null : (
                       <SessionTimeline
-                        backgroundTask={meeting.record?.task}
+                        backgroundRunIds={contributionUI.backgroundRunIds}
                         agentProfile={
                           state.session?.externalAgent
                             ? externalAgentProfile(state.session.externalAgent.provider)
                             : undefined
                         }
-                        supplementalEntries={
-                          meeting.record
-                            ? [
-                                {
-                                  key: 'meeting-transcript',
-                                  at: meeting.record.createdAt ?? meeting.record.updatedAt,
-                                  node: <MeetingTranscript meeting={meeting} />
-                                }
-                              ]
-                            : []
-                        }
+                        supplementalEntries={contributionUI.timelineEntries}
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
                         state={state}
@@ -1803,20 +1854,35 @@ function SessionPageContent() {
                       <InputQueue
                         readOnly={Boolean(remoteSession)}
                         queued={queue}
+                        rejected={state.inputs.filter((input) => input.status === 'rejected')}
+                        onRetry={
+                          !remoteSession ||
+                          state.session?.remoteAccess?.actions.includes('input.submit')
+                            ? (input) => {
+                                if (sessionId)
+                                  setRetryPrefill({
+                                    text: input.text ?? '',
+                                    key: ++highlightNoticeSeq.current,
+                                    sessionId,
+                                    attachmentIds: input.attachmentVersionIds ?? []
+                                  });
+                              }
+                            : undefined
+                        }
                         onWithdraw={session.withdraw}
                         onEdit={session.editQueued}
                         paused={state.session?.dispatchPaused}
                         running={!!state.liveRun}
                         onPause={
-                          (!remoteSession ||
-                            state.session?.remoteAccess?.actions.includes('control.stop')) &&
+                          !remoteSession &&
                           state.session?.lifecycle === 'open' &&
                           ['owner', 'editor'].includes(state.role ?? '')
-                            ? session.stop
+                            ? session.pause
                             : undefined
                         }
                         onResume={
-                          !remoteSession &&
+                          (!remoteSession ||
+                            state.session?.remoteAccess?.actions.includes('control.stop')) &&
                           state.session?.lifecycle === 'open' &&
                           ['owner', 'editor'].includes(state.role ?? '')
                             ? session.resume
@@ -1830,22 +1896,7 @@ function SessionPageContent() {
                       ) : null}
                     </div>
                     <SessionComposerAdapter
-                      meeting={meeting}
-                      meetingControls={
-                        <>
-                          {!remoteSession && sessionId && user?.accountId && (
-                            <MeetingAgendaHandoff
-                              sessionId={sessionId}
-                              accountId={user.accountId}
-                              meeting={meeting}
-                            />
-                          )}
-                          <MeetingControls
-                            meeting={meeting}
-                            onConfigureSpeech={() => setMeetingSettingsOpen(true)}
-                          />
-                        </>
-                      }
+                      contributions={contributionUI.composer}
                       commands={creators.commands}
                       workspaceCommands={whiteboard.commands}
                       onCreatorHumanInput={async (text) =>
@@ -1890,27 +1941,29 @@ function SessionPageContent() {
                         setAgentSelection({ locationKey: location.key, agent });
                       }}
                       prefill={
-                        drawingPrefill && drawingPrefill.scope === workspaceScope
-                          ? drawingPrefill
-                          : creatorPrefill && creatorPrefill.sessionId === sessionId
-                            ? creatorPrefill
-                            : artifactPrefill && artifactPrefill.sessionId === sessionId
-                              ? artifactPrefill
-                              : launchSkill
-                                ? {
-                                    text: '',
-                                    key: location.key,
-                                    skillReference: launchSkill,
-                                    oncePerNavigation: true
-                                  }
-                                : launchPrompt
+                        retryPrefill && retryPrefill.sessionId === sessionId
+                          ? retryPrefill
+                          : drawingPrefill && drawingPrefill.scope === workspaceScope
+                            ? drawingPrefill
+                            : creatorPrefill && creatorPrefill.sessionId === sessionId
+                              ? creatorPrefill
+                              : artifactPrefill && artifactPrefill.sessionId === sessionId
+                                ? artifactPrefill
+                                : launchSkill
                                   ? {
-                                      text: launchPrompt,
+                                      text: '',
                                       key: location.key,
-                                      plugins: launchPlugins,
+                                      skillReference: launchSkill,
                                       oncePerNavigation: true
                                     }
-                                  : undefined
+                                  : launchPrompt
+                                    ? {
+                                        text: launchPrompt,
+                                        key: location.key,
+                                        plugins: launchPlugins,
+                                        oncePerNavigation: true
+                                      }
+                                    : undefined
                       }
                       locked={
                         (!!projectId && readyProject !== projectId) ||
@@ -2041,17 +2094,9 @@ function SessionPageContent() {
               onClose={() => setOpenDocument(false)}
             />
           ) : null}
-          {meetingSettingsOpen ? (
-            <Modal
-              title={interfaceCopy('会议语音设置')}
-              open
-              overlaySize="standard"
-              footer={null}
-              onCancel={() => setMeetingSettingsOpen(false)}
-            >
-              <VoiceInputSettings purpose="meeting" />
-            </Modal>
-          ) : null}
+          {contributionUI.overlays.map((entry) => (
+            <Fragment key={entry.key}>{entry.node}</Fragment>
+          ))}
           <Modal
             title={interfaceCopy('回到此检查点？')}
             open={!!recoveryRequest}
@@ -2115,7 +2160,7 @@ function SessionPageContent() {
                 await session.rename(titleDraft.trim());
                 if (activeSession.current !== sessionId) return;
                 setEditingTitle(false);
-                shownTitle.current = { id: sessionId, title: titleDraft.trim() };
+                shownTitle.current = { id: sessionId, title: titleDraft.trim(), historyRequested: true };
                 layout?.refreshHistory();
               } catch {
                 if (activeSession.current === sessionId)

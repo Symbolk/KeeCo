@@ -72,6 +72,47 @@ class TrustedEngineInstrumentedTest {
         return settlement.result as Map<*, *>
     }
 
+    private fun projection(host: TrustedHost): Map<String, String> {
+        val settlement = host.invoke("runtime.ui.snapshot", "null").get(60, TimeUnit.SECONDS)
+        assertTrue("projection failed: ${settlement.failureCode}", settlement.ok)
+        val rows = (settlement.result as Map<*, *>)["bindings"] as List<*>
+        val generations = linkedMapOf<String, String>()
+        for (value in rows) {
+            val row = value as Map<*, *>
+            val key = row["pluginKey"] as String
+            assertEquals("duplicate plugin: $key", null, generations[key])
+            assertEquals("inactive plugin: $key", true, row["active"])
+            val generation = row["generation"] as String
+            assertTrue("missing generation: $key", generation.isNotEmpty())
+            generations[key] = generation
+        }
+        assertEquals(setOf("keeco.memory", "keeco.meeting"), generations.keys)
+        return generations
+    }
+
+    @Test
+    fun deviceCapabilitiesUseTheTrustedOwnerAndRefuseInvalidRequests() {
+        val file = fixture("device-capabilities/owner.sqlite")
+        cleanup(file)
+        val fixture = open(file)
+        try {
+            fixture.host.initialize().get(60, TimeUnit.SECONDS)
+            bootstrap(fixture.host)
+            val description = fixture.host.invoke("device.describe", "{}").get(30, TimeUnit.SECONDS)
+            assertTrue(description.ok)
+            val actions = (description.result as Map<*, *>)["actions"] as List<*>
+            for (action in listOf("media.pick", "file.pick", "file.export", "contact.pick", "calendar.list", "calendar.create", "sms.compose")) assertTrue(action, actions.contains(action))
+            val refused = fixture.host.invoke("device.start", TrustedWire.write(mapOf("action" to "browser.open", "input" to mapOf("url" to "file:///private/secret")))).get(30, TimeUnit.SECONDS)
+            assertTrue(refused.ok)
+            assertEquals(false, (refused.result as Map<*, *>)["ok"])
+            val calendar = fixture.host.invoke("device.start", TrustedWire.write(mapOf("action" to "calendar.list", "input" to mapOf("startAt" to "2026-10-28T00:00:00Z", "endAt" to "2026-12-28T00:00:00Z")))).get(30, TimeUnit.SECONDS)
+            assertEquals(false, (calendar.result as Map<*, *>)["ok"])
+        } finally {
+            fixture.host.close().get(60, TimeUnit.SECONDS)
+            cleanup(file)
+        }
+    }
+
     @Test
     fun initializeBootstrapCurrentRoundTrip() {
         val file = fixture("identity.sqlite")
@@ -107,9 +148,14 @@ class TrustedEngineInstrumentedTest {
         try {
             val first = open(file)
             val firstAccount: Map<*, *>
+            val firstProjection: Map<String, String>
             try {
                 first.host.initialize().get(60, TimeUnit.SECONDS)
+                val denied = first.host.invoke("runtime.ui.snapshot", "null").get(60, TimeUnit.SECONDS)
+                assertTrue("projection requires an authenticated account", !denied.ok)
                 firstAccount = bootstrap(first.host)
+                firstProjection = projection(first.host)
+                assertEquals(firstProjection, projection(first.host))
             } finally {
                 first.host.close().get(60, TimeUnit.SECONDS)
             }
@@ -122,6 +168,11 @@ class TrustedEngineInstrumentedTest {
                 second.host.initialize().get(60, TimeUnit.SECONDS)
                 val secondAccount = bootstrap(second.host)
                 assertEquals(firstAccount["accountId"], secondAccount["accountId"])
+                val secondProjection = projection(second.host)
+                assertEquals(secondProjection, projection(second.host))
+                for ((key, generation) in firstProjection) {
+                    assertTrue("reopened plugin needs a new generation: $key", generation != secondProjection[key])
+                }
             } finally {
                 second.host.close().get(60, TimeUnit.SECONDS)
             }

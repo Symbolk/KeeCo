@@ -15,6 +15,11 @@ import {
 import { createMemoryUIPlugin } from '@keeco/plugins/builtin/memory/client';
 import { createAutomationUIPlugin } from '@keeco/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/builtin/model-routing/client';
+import {
+  MeetingUIContext,
+  MeetingUIRegistry,
+  bundledMeetingUIPlugin
+} from '@keeco/plugins/builtin/meeting/client';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
@@ -31,12 +36,14 @@ const snapshotSchema = z.object({
 });
 export type UIPluginSnapshot = z.infer<typeof snapshotSchema>;
 /** The composition root maps an authenticated descriptor to a trusted local module, never a URL. */
-export function createApplicationUI() {
+export function createApplicationUI(initial?: UIPluginSnapshot) {
   const root = new Context(),
-    registry = new UISurfaceRegistry(root);
+    registry = new UISurfaceRegistry(root),
+    meetings = new MeetingUIRegistry(root);
   const factories = new Map<string, () => Plugin.Object>([
     ['keeco.memory', () => createMemoryUIPlugin({ Frame: ResourceExplorer, QueryMessage })],
     ['keeco.model-routing', createModelRoutingUIPlugin],
+    ['keeco.meeting', bundledMeetingUIPlugin],
     [
       'keeco.automation',
       () =>
@@ -81,17 +88,11 @@ export function createApplicationUI() {
       });
     return chain;
   };
-  // Standalone adapters also use Cordis; production is gated on authenticated backend state below.
-  const ready = reconcile({
-    bindings: [...factories.keys()].map((pluginKey) => ({
-      pluginKey,
-      version: '0.1.0',
-      active: true,
-      generation: 'bundled'
-    }))
-  });
+  // A module being bundled is not evidence that its backend owner is active.
+  const ready = reconcile(initial ?? { bindings: [] });
   return {
     registry,
+    meetings,
     ready,
     reconcile,
     async dispose() {
@@ -179,7 +180,9 @@ export function ApplicationUIProvider({
   if (existing && !synchronize) return <>{children}</>;
   return (
     <UISurfaceProvider value={current().registry}>
-      {synchronize ? <SynchronizedUI>{children}</SynchronizedUI> : children}
+      <MeetingUIContext.Provider value={current().meetings}>
+        {synchronize ? <SynchronizedUI>{children}</SynchronizedUI> : children}
+      </MeetingUIContext.Provider>
     </UISurfaceProvider>
   );
 }

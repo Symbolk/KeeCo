@@ -153,7 +153,7 @@ describe('database/bound model clients over a loopback provider', () => {
     const response = await generate(client);
     expect(response.content).toBe('loopback says hi');
     expect(provider.requests).toHaveLength(1);
-    expect(provider.requests[0]!.body).not.toHaveProperty('max_tokens');
+    expect(provider.requests[0]!.body).toHaveProperty('max_tokens', 256000);
     expect(provider.requests[0]!.body['model']).toBe('gpt-loopback-upstream');
   });
 

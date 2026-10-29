@@ -16,6 +16,13 @@ Data root (0700): data/ objects/ work/ cache/ backups/ logs/ run/ vault/
 
 ## App downloads and updates (2026-10-20)
 
+Per the 2026-10-29 user decision, **Mac full-desktop testing uses DMG**.
+iPhone/iPad continue through TestFlight. The iOS-on-Mac compatibility app is not
+the desktop product; its availability in the KeeCo Internal TestFlight group is
+disabled. No separate companion host or Mac TestFlight release is planned.
+The retained `mas-dev`/`mas` paths are experimental signing research, not supported
+release channels. See [Mac distribution decision and evidence](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
+
 Web users open **我的 → 下载应用**, or `/download` without logging in. The page
 reads the public catalog at
 `https://testplatform.tlaic.ac.cn/downloads/desktop/channels/beta/downloads.json`.
@@ -335,13 +342,13 @@ macOS 需在系统隐私设置允许 KeeCo 使用麦克风。隔离验收见 `sc
 
 ## Platform support (honest matrix)
 
-| Platform                            | Host code                                                                                                                                                                          | OS keychain                                                                                                                                 | Evidence                                                      |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Platform                            | Host code                                                                                                                                                                          | OS keychain                                                                                                                                 | Evidence                                                                          |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | macOS 14+ (arm64/x64)               | implemented                                                                                                                                                                        | Keychain via `safeStorage`                                                                                                                  | development host verified; installed package and signing need separate acceptance |
-| Windows 11 (x64/arm64)              | implemented                                                                                                                                                                        | DPAPI via `safeStorage`                                                                                                                     | **not verified**; no signing certificate                      |
-| Linux (AppImage/deb)                | implemented                                                                                                                                                                        | libsecret/kwallet only; `basic_text` is refused                                                                                             | **not verified**                                              |
+| Windows 11 (x64/arm64)              | implemented                                                                                                                                                                        | DPAPI via `safeStorage`                                                                                                                     | **not verified**; no signing certificate                                          |
+| Linux (AppImage/deb)                | implemented                                                                                                                                                                        | libsecret/kwallet only; `basic_text` is refused                                                                                             | **not verified**                                                                  |
 | Mobile (iOS/Android)                | not Electron; see `apps/mobile` (M0 entry + shell surface; M1 driver bridge, offline queue, drafts, authorization cache, local default and host composition; M2 ledger adaptation) | platform keystore required; the M1 loop and M2 execution are written but **unverified on a device**, blocked on toolchain/device validation |
-| Wearable / restricted IoT / gateway | see `apps/device-host`                                                                                                                                                             | device-specific                                                                                                                             | hardware models unknown; protocol work continues              |
+| Wearable / restricted IoT / gateway | see `apps/device-host`                                                                                                                                                             | device-specific                                                                                                                             | hardware models unknown; protocol work continues                                  |
 
 Desktop support is not "macOS only": Windows/Linux code paths exist and are
 listed as unverified until run on real machines.
@@ -387,6 +394,12 @@ Launch flags owned by the host:
 
 ## Packaging
 
+Use the default `--distribution direct` for Mac DMG releases. Signed releases
+require Developer ID, notarization and actual installed-package acceptance.
+The retained `mas-dev`/`mas` options are research only: sandbox terminal job
+control and Ctrl+C did not pass acceptance, and no Mac TestFlight package was
+uploaded. See [distribution evidence](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
+
 `electron-builder.yml` consumes staged inputs produced by the release step:
 `staging/node` (official Node 24, SHA-256 pinned in the release manifest) and
 `staging/backend` (production-only install of the backend workspace, native
@@ -395,6 +408,11 @@ modules rebuilt for the bundled Node ABI).
 ```sh
 node apps/desktop/scripts/verify-package.mjs --resources <staged-resources> [--app <bundle>] [--strict]
 ```
+
+Mac signing uses `scripts/release/mac-code-sign.cjs` to identify actual Mach-O
+code and deduplicate framework symlinks; static fonts, images and locale files
+are sealed by the enclosing app signature. Strict recursive verification,
+notarization and Gatekeeper assessment remain required.
 
 The verifier checks the bundled Node version, a real `node:sqlite` create +
 `VACUUM INTO` restore drill, backend entrypoint, numbered migrations, client
@@ -450,7 +468,6 @@ verified on a platform stays unverified in that platform's acceptance results.
 
 - Windows/macOS signing certificates and notarization credentials.
 - Windows and Linux real-machine runs (including tray/keychain backends).
-
 
 ### 工作区系统日历
 

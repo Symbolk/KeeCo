@@ -16,6 +16,7 @@ import * as officeApi from '../../shared/api/office';
 import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
+import type { SessionLayoutContext } from './SessionLayout';
 import type { UseSessionViewResult } from './useSessionView';
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   fork: vi.fn(),
   archive: vi.fn(),
   refreshHistory: vi.fn(),
+  recentHistory: undefined as SessionLayoutContext['recentHistory'],
   canCloseTab: vi.fn(),
   compact: false
 }));
@@ -83,7 +85,8 @@ vi.mock('react-router-dom', async (original) => ({
   useOutletContext: () => ({
     historyOpen: true,
     toggleHistory: vi.fn(),
-    refreshHistory: mocks.refreshHistory
+    refreshHistory: mocks.refreshHistory,
+    recentHistory: mocks.recentHistory
   })
 }));
 vi.mock('./sessionApi', () => ({
@@ -153,6 +156,7 @@ function render(ui: ReactNode) {
 }
 
 beforeEach(() => {
+  mocks.recentHistory = undefined;
   sessionStorage.clear();
   mocks.compact = false;
   mocks.describeResource.mockReset();
@@ -398,6 +402,28 @@ it('shows regenerated titles and refreshes history on each live title change', (
     expect(screen.getByRole('heading').textContent).toBe(title);
     expect(mocks.refreshHistory).toHaveBeenCalledTimes(index + 1);
   }
+});
+
+it.each([false, true])('reconciles a first title snapshot against stale navigation (delayed history: %s)', delayed => {
+  mocks.recentHistory = {
+    loading: delayed,
+    sessions: [{ id: 'session-one', title: '旧导航标题', lifecycle: 'open', revision: 6, mainRunId: null, createdAt: '', updatedAt: '' }]
+  };
+  const page = () => <MemoryRouter initialEntries={['/session/session-one']}><Routes>
+    <Route path="/session/:sessionId" element={<SessionPage />} />
+  </Routes></MemoryRouter>;
+  const view = render(page());
+  if (delayed) {
+    expect(mocks.refreshHistory).not.toHaveBeenCalled();
+    mocks.recentHistory = { ...mocks.recentHistory!, loading: false };
+    view.rerender(page());
+  }
+  expect(mocks.refreshHistory).toHaveBeenCalledOnce();
+  view.rerender(page());
+  expect(mocks.refreshHistory).toHaveBeenCalledOnce();
+  mocks.recentHistory = { loading: false, sessions: [{ id: 'session-one', title: '原名称', lifecycle: 'open', revision: 7, mainRunId: null, createdAt: '', updatedAt: '' }] };
+  view.rerender(page());
+  expect(mocks.refreshHistory).toHaveBeenCalledOnce();
 });
 
 it('keeps a rejected rename draft open instead of presenting it as saved', async () => {

@@ -117,7 +117,7 @@ describe('capability authorization management', () => {
     fireEvent.click(enterprise);
     expect(within(screen.getByRole('dialog')).getByRole('img', { name: '企业资源' })).toBeTruthy();
   });
-  it('explains the capability and its effects without an authorization form', async () => {
+  it('explains the capability and its effects beside the shared permission control', async () => {
     get.mockResolvedValue(catalog);
     render(<CapabilityAuthorizationPage />);
     fireEvent.click(await screen.findByRole('button', { name: '查看检索知识详情' }));
@@ -129,11 +129,47 @@ describe('capability authorization management', () => {
     expect(within(dialog).queryByText('举个例子')).toBeNull();
     expect(within(dialog).queryByText('能力分类')).toBeNull();
     expect(within(dialog).queryByRole('switch')).toBeNull();
+    expect(within(dialog).getByRole('combobox', { name: '检索知识的授权方式' })).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: '保存授权' })).toBeNull();
     expect(screen.queryByRole('button', { name: '取消' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /close/i }));
     expect(command).not.toHaveBeenCalled();
+  });
+  it('saves from capability details with the same executor, digest and revision then updates the catalog', async () => {
+    get.mockResolvedValue({ ...catalog, capabilities: [{ ...catalog.capabilities[0], settingsRevision: 4 }] });
+    command.mockResolvedValue({ changes: [{ capability: 'knowledge.search', enabled: true, revision: 5, mode: 'allow' }] });
+    render(<CapabilityAuthorizationPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '查看检索知识详情' }));
+    const dialog = screen.getByRole('dialog');
+    await selectPermission(within(dialog).getByRole('combobox', { name: '检索知识的授权方式' }), '持续允许');
+    await within(dialog).findByText('已保存持续授权。');
+    expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
+      executorKey: 'builtin:assistant', capability: 'knowledge.search', mode: 'allow',
+      definitionDigest: 'a'.repeat(64), revision: 4
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: /close/i }));
+    const control = screen.getByRole('combobox', { name: '检索知识的授权方式' });
+    expect(control.closest('.ant-select')?.textContent).toContain('持续允许');
+    await selectPermission(control, '停用');
+    expect(command.mock.calls[1]?.[1].revision).toBe(5);
+  });
+  it('keeps a failed detail write visible and reads back before a retry', async () => {
+    get.mockResolvedValue(catalog);
+    command.mockRejectedValueOnce(new Error('unavailable'));
+    render(<CapabilityAuthorizationPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '查看检索知识详情' }));
+    const dialog = screen.getByRole('dialog');
+    await selectPermission(within(dialog).getByRole('combobox', { name: '检索知识的授权方式' }), '持续允许');
+    await within(dialog).findByText('保存失败或权限已变化，请刷新后核对。');
+    expect(within(dialog).queryByText('已保存持续授权。')).toBeNull();
+    get.mockResolvedValue({ ...catalog, capabilities: [{ ...catalog.capabilities[0], settingsRevision: 8, mode: 'deny', configured: true }] });
+    fireEvent.click(within(dialog).getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(within(dialog).queryByText('保存失败或权限已变化，请刷新后核对。')).toBeNull());
+    command.mockResolvedValue({ changes: [{ capability: 'knowledge.search', enabled: true, revision: 9, mode: 'allow' }] });
+    await selectPermission(within(dialog).getByRole('combobox', { name: '检索知识的授权方式' }), '持续允许');
+    await within(dialog).findByText('已保存持续授权。');
+    expect(command.mock.calls[1]?.[1].revision).toBe(8);
   });
   it('keeps historical grant controls out of the capability explanation', async () => {
     get.mockResolvedValue({
@@ -286,7 +322,7 @@ it('keeps existing grants unchanged when reading and closing details', async () 
   expect(command).not.toHaveBeenCalled();
 });
 
-it('uses account-wide availability switches without manufacturing a grant, restores server state on failure', async () => {
+it('uses executor capability settings without manufacturing a grant, restores server state on failure', async () => {
   get.mockResolvedValue({
     ...catalog,
     capabilities: [{ ...catalog.capabilities[0], enabled: true, settingsRevision: 4 }]
@@ -298,6 +334,7 @@ it('uses account-wide availability switches without manufacturing a grant, resto
   await selectPermission(toggle, '停用');
   await screen.findByText('保存失败或权限已变化，请刷新后核对。');
   expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
+    executorKey: 'builtin:assistant',
     capability: 'knowledge.search',
     mode: 'deny',
     definitionDigest: 'a'.repeat(64),
@@ -322,6 +359,7 @@ it('shows enabled capabilities in My authorizations and revokes through the same
   );
   await waitFor(() =>
     expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
+    executorKey: 'builtin:assistant',
       capability: 'knowledge.search',
       mode: 'deny',
       definitionDigest: 'a'.repeat(64),
@@ -405,6 +443,7 @@ it('confirms the full group even when search hides items; cancel never writes', 
   fireEvent.click(screen.getByRole('button', { name: '允许这 2 项操作' }));
   await waitFor(() =>
     expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/batch', {
+    executorKey: 'builtin:assistant',
       enabled: true,
       items: [
         { capability: 'knowledge.search', revision: 2, definitionDigest: 'a'.repeat(64) },
@@ -447,6 +486,7 @@ it('bulk close affects only its group and failed saves keep the dialog and serve
   fireEvent.click(screen.getByRole('button', { name: '关闭这 1 项操作' }));
   await screen.findByText('未能完成保存，或授权状态已变化。请关闭弹窗，刷新列表后重新确认。');
   expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/batch', {
+    executorKey: 'builtin:assistant',
     enabled: false,
     items: [{ capability: 'browser.open', revision: 1, definitionDigest: 'a'.repeat(64) }]
   });
@@ -498,15 +538,15 @@ it('uses saved revisions immediately without reloading the directory after each 
       changes: [{ capability: 'knowledge.search', enabled: true, mode: 'allow', revision: 3 }]
     })
     .mockResolvedValueOnce({
-      changes: [{ capability: 'knowledge.search', enabled: false, mode: 'ask', revision: 4 }]
+      changes: [{ capability: 'knowledge.search', enabled: false, mode: 'unset', revision: 4 }]
     });
   render(<CapabilityAuthorizationPage />);
   const toggle = await screen.findByRole('combobox', { name: '检索知识的授权方式' });
   await selectPermission(toggle, '持续允许');
   await waitFor(() => expect(toggle.closest('.ant-select')?.textContent).toContain('持续允许'));
   expect(get).toHaveBeenCalledTimes(1);
-  await selectPermission(toggle, '使用时询问');
-  await waitFor(() => expect(toggle.closest('.ant-select')?.textContent).toContain('使用时询问'));
+  await selectPermission(toggle, '未设置');
+  await waitFor(() => expect(toggle.closest('.ant-select')?.textContent).toContain('未设置'));
   expect(command.mock.calls[1][1].revision).toBe(3);
   expect(get).toHaveBeenCalledTimes(1);
 });

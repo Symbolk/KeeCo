@@ -3,7 +3,7 @@ import { PeerSessionBindingSchema } from '@keeco/contracts';
 import {
   ConnectedPeerSessions,
   PeerConnectionsCore,
-  PeerSessions
+  PeerSessions, peerSessionOperation
 } from '@keeco/connections/portable';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
 import {
@@ -22,6 +22,7 @@ import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedAccountView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedFacilities } from '../src/trusted-abi.js';
+import { forwardTrustedPeerApproval } from './trusted-peer-approval.js';
 
 /** Same plugin core and original session services, composed inside the native trusted realm. */
 export async function openTrustedPeers(deps: {
@@ -65,7 +66,7 @@ export async function openTrustedPeers(deps: {
     peer,
     {
       async validate(ids, actions) {
-        if (actions?.includes('approval.respond'))
+        if (actions?.includes('attachment.submit'))
           throw new PeerTrustError('peer_operation_unavailable', 501);
         const account = await owner();
         for (const id of ids) {
@@ -86,7 +87,7 @@ export async function openTrustedPeers(deps: {
                     ? 'session.read'
                     : action === 'approval.respond'
                       ? 'interaction.respond'
-                      : action
+                      : action === 'attachment.submit' ? 'input.submit' : action
                 )
             )
           )
@@ -95,6 +96,17 @@ export async function openTrustedPeers(deps: {
       },
       async request(request, binding) {
         const account = await owner();
+        if (request.method === 'POST') await deps.db.transaction([
+          SqliteSessionPeerAccess.commitGuard(binding, peerSessionOperation(request)),
+          { sql: `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+            VALUES(?,?,'host',?,'peer.session.request','session',?,?,?)`,
+            params: [account.ownerUser.tenantId,account.ownerUser.userId,binding.deviceId,binding.sessionId,JSON.stringify({ source: 'peer-device', binding, path: request.path, phase: 'authorized' }),new Date(deps.facilities.clock.now()).toISOString()] }
+        ]);
+        if (request.path.startsWith('/api/v1/genui/runs/')) {
+          return forwardTrustedPeerApproval(request, account.ownerUser,
+            id => deps.chat.stores.runs.getRun(id),
+            deps.chat.peerControlEntries(binding).get('run.approval.decide'));
+        }
         const handlers = buildTrustedChatEntries(
           () => deps.chat,
           deps.resolve,
@@ -133,7 +145,7 @@ export async function openTrustedPeers(deps: {
           entry = 'session.detail';
           payload = {
             sessionId: request.sessionId,
-            limit: 20,
+            limit: Math.min(200, Math.max(1, Number(query.limit) || 100)),
             ...number('afterInputSeq'),
             pendingOnly: query.pendingOnly === 'true'
           };
@@ -141,7 +153,7 @@ export async function openTrustedPeers(deps: {
           entry = 'session.items';
           payload = {
             sessionId: request.sessionId,
-            limit: 20,
+            limit: Math.min(200, Math.max(1, Number(query.limit) || 100)),
             ...number('after'),
             ...number('before')
           };
@@ -149,7 +161,8 @@ export async function openTrustedPeers(deps: {
           entry = 'session.events.poll';
           payload = {
             sessionId: request.sessionId,
-            limit: 20,
+            limit: Math.min(200, Math.max(1, Number(query.limit) || 100)),
+            ...number('previewSeq'),
             ...(query.cursor ? { cursor: query.cursor } : {}),
             ...(query.from ? { from: query.from } : {})
           };
@@ -174,6 +187,14 @@ export async function openTrustedPeers(deps: {
             status: Number(result.status) || 403,
             body: { error: { code: result.code, message: result.message } }
           };
+        if (entry === 'session.detail' && Array.isArray(result.inputs)) {
+          const ownInputs = new Set((await deps.db.query(`SELECT id FROM session_inputs WHERE session_id=? AND tenant_id=?
+            AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
+            AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
+            AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
+            [request.sessionId,account.ownerUser.tenantId,binding.deviceId,binding.pairingId,binding.grantId])).rows.map(row => String(row.id)));
+          result.inputs = result.inputs.map((item: { id: string }) => ({ ...item, remoteWithdrawAllowed: ownInputs.has(item.id) }));
+        }
         if (entry === 'session.draft.create')
           await drafts.bindDraft(
             account.ownerUser.tenantId,
@@ -206,7 +227,11 @@ export async function openTrustedPeers(deps: {
               events: result.events,
               cursor: result.cursor,
               resyncRequired: result.resyncRequired,
-              policyRevision: result.policyRevision
+              policyRevision: result.policyRevision,
+              previews: result.previews,
+              nextPreviewSeq: result.nextPreviewSeq,
+              previewPending: result.previewPending,
+              previewsTruncated: result.previewsTruncated
             }
           };
         return { status, body: result };
@@ -272,11 +297,11 @@ export async function openTrustedPeers(deps: {
   };
   return {
     command,
-    async close() {
+    async close(options?: { preserveAuthorization?: boolean }) {
       try {
         await peer.close();
       } finally {
-        unbind();
+        if (!options?.preserveAuthorization) unbind();
         transport.close();
       }
     }

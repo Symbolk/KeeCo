@@ -1,4 +1,5 @@
 import './runtime/platform-node.js';
+export * from './runtime/output-continuation.js';
 /**
  * Public contract surface of `@keeco/harness` — the independently assemblable
  * DSH host (handoff §3.3). Nothing here depends on `apps/*` or on KeeCo

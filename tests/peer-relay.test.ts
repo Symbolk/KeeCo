@@ -101,10 +101,59 @@ it('relays pinned TLS bytes over outbound WebSockets, rejects wrong endpoint and
       path: '/v1/hello',
       body: {}
     })
-  ).rejects.toThrow('peer_tls_connection_failed');
+  ).rejects.toThrow('peer_tls_identity_failed');
   badSocket.destroy();
   authorized = false;
   await new Promise((resolve) => setTimeout(resolve, 1200));
   await expect(source.connect(b.cloud)).rejects.toThrow();
   expect(PEER_RELAY_PROTOCOL).toBe('keeco.device-relay.v1');
 }, 15000);
+
+it('keeps legacy relay sessions usable but refuses remote bootstrap without negotiated support', async () => {
+  const instanceId = newEntityId(), deviceId = newEntityId();
+  const hub = new PeerRelayHub();
+  const server = createServer();
+  const wss = new WebSocketServer({ server, handleProtocols: () => PEER_RELAY_PROTOCOL });
+  wss.on('connection', socket => hub.control(socket, { instanceId, deviceId }, async () => true));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const client = new PeerRelayClient({ baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, instanceId, deviceId, credential: async () => 'legacy' }, async () => {});
+  cleanup.push(async () => { client.close(); hub.close(); wss.close(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  await client.start();
+  expect(client.bootstrapSupported).toBe(false);
+  await expect(client.connect(newEntityId(), { invitationId: newEntityId(), ticket: 'a'.repeat(43) })).rejects.toThrow('peer_remote_upgrade_required');
+});
+
+it('recovers after a rejected control connection without moving its retry deadline on every poll', async () => {
+  const instanceId = newEntityId(), deviceId = newEntityId();
+  let allowed = false;
+  const hub = new PeerRelayHub(), server = createServer();
+  const ws = new WebSocketServer({ server });
+  ws.on('connection', socket => {
+    if (!allowed) socket.terminate();
+    else hub.control(socket, { instanceId, deviceId }, async () => true);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const client = new PeerRelayClient({ baseUrl: `http://127.0.0.1:${(server.address() as {port: number}).port}`, instanceId, deviceId, credential: async () => 'isolated' }, async () => {});
+  try {
+    await expect(client.start()).rejects.toThrow();
+    allowed = true;
+    await expect.poll(async () => { try { await client.start(); return true; } catch { return false; } }, { timeout: 3000, interval: 50 }).toBe(true);
+  } finally { client.close(); hub.close(); ws.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+it('does not open a socket after disposal while a credential lookup is pending', async () => {
+  let release!: (key: string) => void;
+  const credential = new Promise<string>(resolve => { release = resolve; });
+  let connections = 0;
+  const server = createServer(), ws = new WebSocketServer({ server });
+  ws.on('connection', socket => { connections++; socket.terminate(); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const client = new PeerRelayClient({ baseUrl: `http://127.0.0.1:${(server.address() as {port: number}).port}`, instanceId: newEntityId(), deviceId: newEntityId(), credential: () => credential }, async () => {});
+  try {
+    const pending = client.start();
+    client.close();
+    release('isolated');
+    await expect(pending).rejects.toThrow('peer_relay_closed');
+    expect(connections).toBe(0);
+  } finally { ws.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
+});

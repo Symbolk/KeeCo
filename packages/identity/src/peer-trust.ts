@@ -30,6 +30,12 @@ export interface PeerRelayRoute {
   remoteDeviceId: string;
   expiresAt: string;
 }
+export interface PeerConnectionPolicy {
+  mode: 'lan-only' | 'direct-preferred' | 'relay-only';
+  generation: number;
+  interfaceName?: string;
+  stun?: [string, number];
+}
 export interface PeerPair {
   id: string;
   localDeviceId: string;
@@ -44,8 +50,40 @@ export interface PeerPair {
   expiresAt: string;
   acknowledged: boolean;
   revocationPending: boolean;
+  updatedAt?: string;
   relayRoutes?: PeerRelayRoute[];
   webRtcExpiresAt?: string | null;
+  remoteRoute?: PeerRemoteRoute | null;
+  networkOffer?: PeerNetworkOffer | null;
+  connectionPolicy?: PeerConnectionPolicy | null;
+}
+export interface PeerNetworkOffer {
+  connectionId: string;
+  instanceId: string;
+  deviceId: string;
+  baseUrl: string;
+  expiresAt: string;
+}
+export interface PeerRemoteRoute extends PeerRelayRoute {
+  baseUrl: string;
+}
+export interface PeerRemoteInvitation extends Omit<PeerInvitation, 'version' | 'endpoint'> {
+  version: 2;
+  endpoint: null;
+  relay: { baseUrl: string; instanceId: string; deviceId: string; ticket: string };
+}
+export type PeerAnyInvitation = PeerInvitation | PeerRemoteInvitation;
+export interface PeerRemoteWindow {
+  invitationId: string;
+  localDeviceId: string;
+  connectionId: string;
+  instanceId: string;
+  deviceId: string;
+  baseUrl: string;
+  ticketHash: string;
+  expiresAt: string;
+  routeExpiresAt: string;
+  consumedPairId: string | null;
 }
 export interface PeerInvitation {
   version: 1;
@@ -85,7 +123,7 @@ export interface PeerGrant {
     | 'resource.sync'
     | 'resource.handoff'
     | 'session.access';
-  session?: { sessionIds: string[]; actions: ('read' | 'input.submit' | 'control.stop' | 'approval.respond')[] };
+  session?: { sessionIds: string[]; actions: ('read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit')[] };
   handoff?: { resourceKind: 'document' | 'artifact' | 'memory' | 'session'; resourceIds: string[] };
   sync?: {
     resourceKind: 'session' | 'artifact' | 'document' | 'model-config' | 'memory';

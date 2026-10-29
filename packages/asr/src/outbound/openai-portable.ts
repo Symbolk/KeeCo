@@ -1,5 +1,5 @@
 import { encodeBase64Text } from '@keeco/contracts/base64';
-import type { AsrStreamClient } from '../types.js';
+import { AsrTransportError, type AsrStreamClient } from '../types.js';
 import type { SpeechSocketDialer } from '../speech-relay.js';
 import { AsrEventQueue, AsrProviderError } from './queue.js';
 import { parseOpenAICompatibleMessage } from './openai-protocol.js';
@@ -25,7 +25,7 @@ export async function dialOpenAICompatibleWithSocket(
   const queue = new AsrEventQueue(256);
   let closed = false;
   let stopped = false;
-  const failure = () => new AsrProviderError('openai_compatible', 'speech transport interrupted');
+  const failure = () => new AsrTransportError('speech transport interrupted');
   const close = async () => {
     if (closed) return;
     closed = true;

@@ -66,9 +66,10 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.plugin-connection-editor summary {
-  cursor: pointer;
-  padding-block: 12px;
+.plugin-connection-editor > h3 {
+  margin: 12px 0 0;
+  font-size: 14px;
+  font-weight: 500;
 }
 .plugin-connection-editor fieldset {
   border: 0;

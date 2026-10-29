@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import type {
@@ -165,17 +166,17 @@ export function RepositoryIntegrateDialog({
                     ? interfaceCopy('项目已包含此远端提交。')
                     : interfaceCopy('当前无法合入。')}
             </p>
-            <details>
-              <summary>
+            <Disclosure>
+              <Disclosure.Summary>
                 {interfaceCopy('查看 ')}
                 {review.affectedPaths.length} {interfaceCopy(' 个文件的合入范围')}
-              </summary>
+              </Disclosure.Summary>
               <ul>
                 {review.affectedPaths.map((path) => (
                   <li key={path}>{path}</li>
                 ))}
               </ul>
-            </details>
+            </Disclosure>
             {review.unavailableReason ? (
               <p role="alert">{review.unavailableReason}</p>
             ) : (

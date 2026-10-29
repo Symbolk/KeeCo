@@ -17,6 +17,7 @@ receives database paths, host credentials or an entity-ID generator.
 | `host/trusted-meeting-entries.ts`                                       | Shared meeting service, capture state, transcript and evidence binding                    |
 | `host/trusted-speech-entries.ts`                                        | Shared ASR preferences, authorized model selection and bounded speech streams             |
 | `host/trusted-attachment-entries.ts`                                    | Shared artifact metadata, authorization and chunked attachment operations                 |
+| `host/trusted-device-entries.ts`                                        | Account-bound system operations, tool authorization and artifact import/export            |
 | `android/`                                                              | Android WebView, QuickJS, SQLite, Android Keystore and native facilities                  |
 | `ios/`                                                                  | WKWebView, JavaScriptCore, SQLite, Keychain and native facilities                         |
 | `../../src/client/shared/api/mobileNativeTransport.ts`                  | Existing shared UI API contracts mapped to the typed native bridge                        |
@@ -37,6 +38,44 @@ Personal streaming ASR currently accepts the OpenAI-compatible provider. The
 settings page uses the host's supported provider/mode list; unsupported choices
 are not presented as working saved settings. Enterprise speech uses the existing
 connected-resource authorization owner.
+
+## Phone facilities
+
+Both hosts provide SMS composition, one contact phone-number selection, calendar
+query/create, photo/video selection, image saving, file import/export, text
+sharing, clipboard write, dialing and HTTPS opening. The shared conversation
+menu offers photos/videos and files; shared file actions export through the
+system document picker and save images to Photos. Other operations are registered
+in the existing tool catalog and use the shared approval owner.
+
+System operations require the app in the foreground. SMS is sent by the user in
+the system editor; `opened` is never a delivery or save receipt. Contacts expose
+only the chosen name and phone number. Calendar reads request OS permission and
+return at most 100 events within 31 days; `truncated` requires a narrower query.
+Calendar creation uses the system editor. No SMS or clipboard reading is exposed.
+Weather is deferred at the user's request.
+
+Files and media are bounded to 16 MB and imported into the existing authorized
+artifact owner. Export accepts an attachment ID, not a path or arbitrary URL.
+Image saving requires Android 10+; older Android hosts omit that action from
+`device.describe`. iOS uses add-only Photos authorization. iOS 17+ event creation
+uses EventKitUI without calendar-read access; older iOS needs legacy EventKit
+authorization. File parsing/analysis still depends on the existing artifact
+pipeline and is not implied by successful native file selection.
+
+`device.start/poll/cancel` binds short-lived jobs to the current account. System
+handles and document URLs remain native. Agent calls revalidate session and tool
+authorization while waiting. Cancellation releases owned data and rejects late
+results; Android cannot force-close another application's picker after it opens.
+
+Incoming peer session approvals use the same `run.approval.decide` owner as
+local controls. A peer needs an explicit `approval.respond` grant; the receiver
+checks the requested session, run tenant and human owner before forwarding the
+unchanged decision digest. Stale requests and persistent permission changes are
+refused. This enables the approval adapter, not background execution of system
+UI: native pickers and confirmation screens still require the phone foreground
+and user interaction. Reverse computer-to-phone system-operation acceptance is
+tracked separately from the adapter's protocol tests.
 
 ## Build
 
@@ -66,6 +105,62 @@ brands without changing their continuation handling.
 They must never be copied into the renderer's public assets. Android `preBuild`
 refreshes the shared UI assets. iOS requires `prepare.mjs` before Xcode builds.
 
+For Android instrumentation, use the independent acceptance application ID on
+a dedicated emulator, rather than installing over the daily app:
+
+```sh
+apps/mobile/android/gradlew -p apps/mobile/android -PkeecoTestBuildType=acceptance :app:assembleAcceptance :app:assembleAcceptanceAndroidTest
+adb -s "$ANDROID_SERIAL" install -r apps/mobile/android/app/build/outputs/apk/acceptance/app-acceptance.apk
+adb -s "$ANDROID_SERIAL" install -r apps/mobile/android/app/build/outputs/apk/androidTest/acceptance/app-acceptance-androidTest.apk
+adb -s "$ANDROID_SERIAL" shell am instrument -w -r -e class ac.cn.tlaic.keeco.trusted.TrustedEngineInstrumentedTest ac.cn.tlaic.keeco.acceptance.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" uninstall ac.cn.tlaic.keeco.acceptance.test
+adb -s "$ANDROID_SERIAL" uninstall ac.cn.tlaic.keeco.acceptance
+```
+
+Set `ANDROID_SERIAL` to that emulator's actual serial. These tests execute the
+packaged trusted bundle in native QuickJS with isolated SQLite files and secret
+slots; they verify identity, authenticated plugin projections, restart and
+lifecycle behavior. They make no model calls and do not establish physical-device
+or background-recording acceptance. Gradle tracks workspace package sources,
+export maps and mobile build scripts so changes to portable owners also rebuild
+the trusted asset; package build outputs are excluded from those inputs.
+
+## iPad and TestFlight packaging
+
+Per the latest 2026-10-29 user decision, iPhone/iPad use TestFlight and the full
+Mac desktop uses DMG. The iOS-on-Mac compatibility app is not the desktop
+product; Mac testing is disabled in the KeeCo Internal TestFlight group.
+Do not expose unsupported desktop capabilities by removing mobile availability
+flags. See [Mac distribution decision](../../docs/plans/2026-10-29-mac-distribution-alignment.md).
+
+iPad uses the shared wide navigation and compact navigation below the existing
+viewport breakpoint. The native host offers the same destinations at either
+size. All four iPad orientations and resizable windows are enabled; multiple
+independent scenes remain disabled. File access retains the mobile host's
+existing authorization and preview/export boundaries.
+
+With Node 24 on PATH and an authorized Xcode developer account, run:
+
+```sh
+node apps/mobile/ios/package-testflight.mjs --version 0.0.17 --build 17
+```
+
+Use a fresh build number for every upload. The script rebuilds current workspace
+assets, archives Release for iOS, and exports an App Store Connect IPA. It refuses
+to overwrite an output directory. Signing/export errors retain the archive for
+diagnosis. It does not upload or allocate testers; Apple validation, processing,
+export compliance and TestFlight availability must be confirmed separately.
+
+`KeeNativeBridgeIntegrationTests/testIPadWindowResizingRetainsDraftAndNativeNavigation`
+uses isolated storage and the real native bridge to check iPad window dimensions,
+draft retention and navigation. It makes no model calls. Physical multitasking,
+floating/docked keyboards and TestFlight installation remain separate checks.
+
+The app privacy manifest declares container/bundle file metadata access
+(`C617.1`) and elapsed-time measurement for peer rate limits (`35F9.1`). SDKs
+retain their own manifests. This is not a substitute for App Store Connect's
+data-collection disclosures or the privacy policy for configured services.
+
 ## Verification boundaries
 
 Native tests live in `android/app/src/androidTest` and `ios/App/AppTests`.
@@ -84,6 +179,6 @@ pass is not native application acceptance.
 
 Physical-device background recording, store signing/release, every desktop
 plugin and arbitrary external tool approval remain separate acceptance scopes.
-See [Android build](android/app/build.gradle.kts), [iOS](ios/README.md), the
+See [Android build](android/app/build.gradle), [iOS](ios/README.md), the
 [trusted ABI](TRUSTED-ABI.md) and the
 [isolated acceptance rules](../../scripts/acceptance/README.md).

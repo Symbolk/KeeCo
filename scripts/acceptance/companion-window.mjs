@@ -267,6 +267,9 @@ try {
   await noPanel();
   await widget.getByRole('button', { name: '打开考拉会话' }).focus();
   await widget.keyboard.press('ArrowUp');
+  // The native command crosses IPC before the final bounds are observable.
+  for (let attempt = 0; attempt < 40 && (await bounds()).y !== dragged.y - 32; attempt++)
+    await new Promise((done) => setTimeout(done, 50));
   const moved = await stationary('keyboard_move_position_stable');
   assert.equal(moved.y, dragged.y - 32);
   await widget.keyboard.press('Enter');
@@ -327,6 +330,54 @@ try {
     { polling: 100, timeout: 20000 }
   );
   report.checks.push('main_task_drives_widget_execution_and_settlement');
+  // Protocol fixture only: real cross-window BroadcastChannel + native route return.
+  // Actual PCM recording and transport recovery are covered by meeting-duplex.mjs.
+  const meetingPath = `/api/v1/sessions/${sessionId}/meeting`;
+  const meetingRecord = (await request(meetingPath, { action: 'start' })).meeting;
+  await request(meetingPath, { action: 'state', status: 'paused', durationMs: 0 });
+  const identity = await request('/api/v1/me');
+  await main.evaluate(
+    async ({ actor, sessionId, captureId }) => {
+      const { publishCompanionMeetings } = await import('/app/companion/meetingActivity.ts');
+      globalThis.meetingFixture = { sessionId, captureId, state: 'recording' };
+      globalThis.meetingPublisher = publishCompanionMeetings(actor, () => [
+        globalThis.meetingFixture
+      ]);
+    },
+    {
+      actor: `${identity.accountId}:${identity.tenantId}:${identity.id}`,
+      sessionId,
+      captureId: meetingRecord.captureId
+    }
+  );
+  await desktop.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()
+      .find((w) => !w.webContents.getURL().includes('/companion-widget'))
+      .hide();
+  });
+  await mascot.hover();
+  await widget.getByRole('button', { name: '会议录音中', exact: true }).waitFor();
+  assert.equal(await mascot.getAttribute('data-working'), 'true');
+  await widget.screenshot({ path: join(evidence, 'meeting-background.png') });
+  await widget.getByRole('button', { name: '会议录音中', exact: true }).click();
+  await main.waitForURL(
+    (url) => url.pathname === `/session/${sessionId}` && url.searchParams.get('meeting') === '1'
+  );
+  await main.evaluate(() => {
+    globalThis.meetingFixture.state = 'interrupted';
+    globalThis.meetingPublisher.update();
+  });
+  await mascot.hover();
+  await widget.getByRole('button', { name: '会议录音已中断', exact: true }).waitFor();
+  assert.equal(await mascot.getAttribute('data-meeting-attention'), 'true');
+  await widget.screenshot({ path: join(evidence, 'meeting-interrupted.png') });
+  await main.evaluate(() => globalThis.meetingPublisher.close());
+  await widget
+    .getByRole('button', { name: '会议录音已中断', exact: true })
+    .waitFor({ state: 'hidden' });
+  report.checks.push(
+    'meeting_observation_fixture_crosses_native_windows_and_returns_original_session'
+  );
   const source = await request('/api/v1/meeting-agenda', {
     action: 'create-source',
     provider: 'feishu',

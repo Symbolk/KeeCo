@@ -1,34 +1,27 @@
-import { Context } from '@keeco/cordis';
+import { createContext, useContext, useSyncExternalStore } from 'react';
+import { UIAvailabilityContext } from '@keeco/shared/pluginUI';
 import { MeetingUIRegistry, createMeetingUIPlugin } from './registry';
 
-export async function createBundledMeetingUI() {
-  const root = new Context();
-  const registry = new MeetingUIRegistry(root);
-  const plugin = root.plugin(
-    createMeetingUIPlugin({
-      pluginKey: 'keeco.meeting',
-      version: '0.1.0',
-      contractVersion: 1,
-      load: () => import('./surfaces')
-    })
+export const MeetingUIContext = createContext<MeetingUIRegistry | null>(null);
+const empty = () => undefined;
+const noSubscribe = () => () => {};
+
+/** No implicit root: the application mounts this projection from authenticated host facts. */
+export function useMeetingUIBinding() {
+  const registry = useContext(MeetingUIContext);
+  const availability = useContext(UIAvailabilityContext);
+  const binding = useSyncExternalStore(
+    registry?.subscribe ?? noSubscribe,
+    registry?.snapshot ?? empty
   );
-  try {
-    await plugin;
-    registry.resolve();
-  } catch (error) {
-    await plugin.dispose();
-    throw error;
-  }
-  return { registry, dispose: () => plugin.dispose() };
+  return availability && !availability.ready ? undefined : binding;
 }
-let runtime: ReturnType<typeof createBundledMeetingUI> | undefined;
-export function getMeetingUIRuntime() {
-  return (runtime ??= createBundledMeetingUI().catch((error) => {
-    runtime = undefined;
-    throw error;
-  }));
-}
-if (import.meta.hot)
-  import.meta.hot.dispose(() => {
-    void runtime?.then((instance) => instance.dispose()).catch(() => {});
+
+export function bundledMeetingUIPlugin() {
+  return createMeetingUIPlugin({
+    pluginKey: 'keeco.meeting',
+    version: '0.1.0',
+    contractVersion: 1,
+    load: () => import('./surfaces')
   });
+}

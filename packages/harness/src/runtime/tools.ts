@@ -1,4 +1,5 @@
 import { hasIntrinsicConstructor } from './values.js';
+import { Validator, type Schema as InputJsonSchema } from '@cfworker/json-schema';
 import { migrateToolDisplay } from '@keeco/contracts';
 import type { AssetLocalization } from '@keeco/contracts';
 /**
@@ -1404,6 +1405,8 @@ export interface CapabilityProvider {
 
 /** A registered tool: its schema plus the execution function. */
 export interface ToolDefinition extends ToolSchema {
+  /** Scoped host presentation hint; never grants dispatch or enters model arguments. */
+  readonly initiallyVisible?: true;
   readonly capabilityProvider?: CapabilityProvider;
   /** Host-owned catalogue visibility; never supplied by model arguments. */
   readonly catalogScope?: { readonly tenantId: string };
@@ -1785,7 +1788,9 @@ export type PreToolDecision =
     }
   | {
       kind: 'ask';
-      /** Missing resource delegation cannot be waived by a task approval mode. */
+      operationRisk?: 'session-owned' | 'read' | 'create' | 'modify' | 'external' | 'unknown';
+      approvalReason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
+      /** Compatibility projection for consumers of the earlier approval contract. */
       requiresAuthorization?: boolean;
       /** Host policy version, never supplied by model arguments. */
       approvalRevision?: number;
@@ -2054,6 +2059,10 @@ export class ToolRuntime extends Service {
    * {@link executePinned} freezes the definition the caller's lease captured.
    */
   private readonly pinnedDefinitions = new WeakMap<ToolExecutionToken, ToolDefinition>();
+  private readonly inputValidators = new WeakMap<ToolDefinition, {
+    readonly schema: Record<string, unknown>;
+    readonly validator: Validator;
+  }>();
 
   private readonly layers = new ScopedLayers<ToolLayer>(
     (scope) => new ToolLayer(scope),
@@ -2143,6 +2152,17 @@ export class ToolRuntime extends Service {
    */
   register(definition: ToolDefinition): () => void {
     const name = definition.name;
+    // Native/MCP inputs retain their full JSON Schema (including Zod bounds,
+    // references and unions). The limited output/defineTool DSL is not their
+    // wire contract. Compile once, pin it to this exact registration, and
+    // validate before asking for approval or dispatching any side effect.
+    const inputSchema = snapshotJsonValue(definition.parameters);
+    if (!isPlainJsonRecord(inputSchema))
+      throw new TypeError(`tool "${name}" must declare a JSON object input schema`);
+    // The validator annotates schemas during reference resolution. Keep its
+    // private working copy separate from the pure contract exposed to callers.
+    const validator = new Validator(snapshotJsonValue(inputSchema) as InputJsonSchema, '2020-12', false);
+    this.inputValidators.set(definition, { schema: deepFreeze(inputSchema), validator });
     const output = definition.output;
     if (
       output === undefined ||
@@ -2336,10 +2356,12 @@ export class ToolRuntime extends Service {
   } | null {
     const definition = this.pinnedDefinitions.get(exec.token);
     if (!definition || definition.name !== exec.name) return null;
+    const input = this.inputValidators.get(definition);
+    if (!input) return null;
     return {
       name: definition.name,
       ...(definition.display ? { display: migrateToolDisplay(definition.display) } : {}),
-      parameters: definition.parameters,
+      parameters: input.schema,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
       sideEffect: definition.sideEffect ?? 'external-unknown'
     };
@@ -2382,7 +2404,8 @@ export class ToolRuntime extends Service {
 
   /** Project one definition onto the model-facing schema fields. */
   private schemaOf(definition: ToolDefinition, detachParameters: boolean): ToolSchema {
-    const { name, description, parameters, deferLoading } = definition;
+    const { name, description, deferLoading } = definition;
+    const parameters = this.inputValidators.get(definition)?.schema;
     const detached = detachParameters ? snapshotJsonValue(parameters) : parameters;
     if (detached === undefined)
       throw new Error(`tool "${name}" parameters must be lossless JSON before schema projection`);
@@ -2523,9 +2546,19 @@ export class ToolRuntime extends Service {
       const detached = snapshotJsonValue(exec.arguments);
       if (detached === undefined)
         throw new TypeError('tool execution arguments must be losslessly JSON-serializable');
+      const registeredInput = visible ? this.inputValidators.get(visible) : undefined;
+      const argumentsValue = registeredInput ? coerceJsonSchemaValue(registeredInput.schema, detached) : detached;
+      if (visible) {
+        if (!registeredInput) throw new TypeError('tool input validator unavailable');
+        const result = registeredInput.validator.validate(argumentsValue);
+        const violations = result.valid
+          ? []
+          : result.errors.map((error) => `${error.instanceLocation}: ${error.error}`);
+        if (violations.length) throw new ToolArgsError(violations);
+      }
       const execution = {
         ...base,
-        arguments: deepFreeze(detached)
+        arguments: deepFreeze(argumentsValue)
       } as ToolRunContext;
       // Every execution freezes its resolved definition for the whole call
       // (US05-5): the entry snapshot — the lease's pin, or what live
@@ -2598,7 +2631,9 @@ export class ToolRuntime extends Service {
             exec,
             result: toolErrorResult(new ToolNotFoundError(exec.name))
           });
-        const required = await approval?.check?.(exec, facts);
+        const required = approval?.check
+          ? await approval.check(exec, facts)
+          : { kind: 'deny' as const, reason: 'tool_approval_unavailable' };
         if (
           (required?.kind === 'allow' || required?.kind === 'ask') &&
           required.approvalRevision !== undefined
@@ -2724,7 +2759,10 @@ export class ToolRuntime extends Service {
       // Queued executions may have been prepared before a permission change.
       // Recheck before entering the dispatch ledger; already-started bodies continue.
       if (this.approvalRevisions.has(exec)) {
-        let current = await this.ctx.get('approval')?.check?.(exec, this.dispatchFacts(exec));
+        const approval = this.ctx.get('approval');
+        let current = approval?.check
+          ? await approval.check(exec, this.dispatchFacts(exec))
+          : { kind: 'deny' as const, reason: 'tool_approval_unavailable' };
         if (
           current?.kind === 'ask' &&
           (!this.approvedOnce.has(exec) ||
@@ -2908,9 +2946,11 @@ export class ToolRuntime extends Service {
       toolName: exec.name,
       callId: exec.callId,
       ...(ask.reason !== undefined ? { reason: ask.reason } : {}),
+      ...(ask.approvalReason ? { approvalReason: ask.approvalReason } : {}),
       ...(ask.displayReason !== undefined ? { displayReason: ask.displayReason } : {}),
       arguments: exec.arguments,
-      ...(policyOnly && !ask.requiresAuthorization && ask.approvalRevision !== undefined
+      ...(policyOnly ? { recheck: () => this.ctx.get('approval')?.check?.(exec, this.dispatchFacts(exec)) ?? Promise.resolve({ kind: 'deny' as const, reason: 'tool_approval_unavailable' }) } : {}),
+      ...(policyOnly && ask.approvalReason !== 'mandatory-confirmation' && !ask.requiresAuthorization && ask.approvalRevision !== undefined
         ? {
             policyRevision: ask.approvalRevision,
             policySideEffect: this.dispatchFacts(exec)?.sideEffect ?? 'external-unknown'
@@ -2923,7 +2963,10 @@ export class ToolRuntime extends Service {
         this.approvedOnce.add(exec);
         // Waiting for a human may outlive membership or session authority.
         // Recheck denials without creating another approval for the same call.
-        const current = await approval.check?.(exec, this.dispatchFacts(exec));
+        const currentApproval = this.ctx.get('approval');
+        const current = currentApproval?.check
+          ? await currentApproval.check(exec, this.dispatchFacts(exec))
+          : { kind: 'deny' as const, reason: 'tool_approval_unavailable' };
         if (current?.kind === 'deny' || current?.kind === 'cancel')
           return { decision: current, approvalCancelled: current.kind === 'cancel' };
         if (
@@ -3154,6 +3197,8 @@ export interface ApprovalService {
     readonly reason?: string;
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
+    readonly recheck?: () => Promise<PreToolDecision | undefined>;
+    readonly approvalReason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
     readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     /**
      * The call's losslessly-serializable parsed arguments (P11/V94): an
@@ -3489,10 +3534,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<unknown> {
-      const coerced = coerceJsonSchemaValue(parameters, args);
-      const violations = validate(coerced);
-      if (violations.length > 0) throw new ToolArgsError(violations);
-      return relaxed(userExecute)(coerced as InferArgs<S>, exec);
+      return relaxed(userExecute)(args as InferArgs<S>, exec);
     }
   };
   if (userProjectContent)

@@ -46,6 +46,8 @@ function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
     callId: row.call_id,
     toolName: row.tool_name,
     argumentsDigest: row.arguments_digest,
+    ...(['delegation-required', 'operation-confirmation', 'mandatory-confirmation'].includes(row.reason ?? '')
+      ? { approvalReason: row.reason as NonNullable<BridgedToolApprovalRecord['approvalReason']> } : {}),
     // The column is jsonb: pg hands back the PARSED value, but the contract
     // surface carries the canonical JSON TEXT the approvals surface renders
     // (string | null) — re-serialize whatever shape the driver returns.

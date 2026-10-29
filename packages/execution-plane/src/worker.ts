@@ -154,7 +154,6 @@ import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   AnthropicMessagesModelAdapter,
-  EchoModelAdapter,
   ExecutionBindingAuthority,
   IsolatedProcessTarget,
   LocalTrustedTarget,
@@ -853,8 +852,7 @@ async function composeExecutionWorkerWithPool(
       },
       {
         anthropic: AnthropicMessagesModelAdapter,
-        openai: OpenAIChatModelAdapter,
-        echo: EchoModelAdapter
+        openai: OpenAIChatModelAdapter
       }
     );
   // Tool code runs in an isolated child process, never in the worker itself —
@@ -1403,7 +1401,7 @@ async function composeExecutionWorkerWithPool(
       workflowGraphResolver = workflowBindingAuthority(
         bindingDeps,
         new WorkflowAgentPinAuthority({
-          pool,
+          store: new PgAgentPlatformStore(pool),
           models: catalogStore,
           installedAgents: loopAgentPins,
           sandbox: sandboxLane
@@ -2252,7 +2250,7 @@ async function composeExecutionWorkerWithPool(
       sessionProjection: new SessionWorkflowProjection({
         store: new PgSessionStore(pool),
         admission: new PgSessionAdmission(pool),
-        pool
+        workflows: new PgAgentPlatformStore(pool)
       })
     });
     workflowRunFiber = options.mountCapability

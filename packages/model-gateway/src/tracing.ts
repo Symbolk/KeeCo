@@ -392,7 +392,7 @@ export function createTracedModelClient(
       try {
         const response = await inner.generate(observedRequest);
         await settled(
-          'succeeded',
+          response.termination === 'max-tokens' ? 'truncated' : 'succeeded',
           'completed',
           200,
           null,

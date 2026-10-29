@@ -258,6 +258,9 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
           if (!isView(first.result)) return;
           expect(isEntityId(first.result.accountId)).toBe(true);
           accountId = first.result.accountId;
+          const projection = await host.invoke('runtime.ui.snapshot', null);
+          expect(projection.ok).toBe(true);
+          if (projection.ok) expect(projection.result).toEqual({ bindings: [] });
         },
         { path }
       );
@@ -460,13 +463,12 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
     expect(shared.encode(true)).toEqual(new TextEncoder().encode('true'));
   });
 
-  it('installs the WHATWG URL standard lazily at initialize, in platform parity', async () => {
+  it('loads pure WHATWG URL before schema evaluation and preserves platform parity', async () => {
     // The enterprise lane's URL surface (authorizationOrigin validation,
     // LocalConnectedModels href comparisons) is core-js's WHATWG
-    // implementation, evaluated LAZILY at the standard-facility install —
-    // never at bundle load. Proven here in the same bare VM: the realm is
-    // born without URL, gains it only at initialize, and then answers a
-    // parity matrix against the PLATFORM's own URL over exactly the surface
+    // implementation, installed before shared schema modules evaluate.
+    // The bare VM still has no network or timer authority until initialize.
+    // Compare against the PLATFORM's own URL over exactly the surface
     // the owners consume (canonical href equality, userinfo detection,
     // default-port normalization, IPv6 loopback, protocol upgrade,
     // searchParams mutation, typed refusal of invalid input).
@@ -482,10 +484,12 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
       );
       runInContext(source, context);
       const bundle = runInContext('keecoTrusted', context) as TrustedBundleGlobal;
-      // LAZY: the core-js module's global install must NOT have run at bundle
-      // load — the realm is still born without the web platform.
-      expect(runInContext('typeof URL', context)).toBe('undefined');
-      expect(runInContext('typeof URLSearchParams', context)).toBe('undefined');
+      // Pure URL parsing is available to schema modules at bundle load.
+      // Network and scheduling authority still require native facilities.
+      expect(runInContext('typeof URL', context)).toBe('function');
+      expect(runInContext('typeof fetch', context)).toBe('undefined');
+      expect(runInContext('typeof setTimeout', context)).toBe('undefined');
+      expect(runInContext('typeof URLSearchParams', context)).toBe('function');
       const binding = new NodeSqliteBinding(path, new DatabaseSync(path));
       try {
         const { host } = adoptTrustedBundle(bundle, TRUSTED_HOST_ABI, nodeTimer);
@@ -495,7 +499,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
             sqlite: binding,
             clock: { now: () => Date.now() },
             // Inert standard-facility triple: their PRESENCE arms the lazy
-            // standard-surface install (URL included). No http job or timer
+            // standard-surface install. No http job or timer
             // ever actually runs in this test.
             http: {
               open: (): never => {

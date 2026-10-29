@@ -10,11 +10,12 @@ import { Bell, ChevronRight, MessageSquare, Search, Settings2 } from 'lucide-rea
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { OfficePreviewProvider } from '../../shared/agent/OfficePreview';
+import { useMeetingComposerContribution } from '@keeco/plugins/builtin/meeting/client';
 import SessionComposerAdapter, {
   type SessionComposerSurface
 } from '../session/SessionComposerAdapter';
@@ -23,7 +24,6 @@ import { useSharedSessionLayout } from '../session/SessionLayout';
 import { loadSessionDraftAgent, saveSessionDraftAgent } from '../session/sessionDraft';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
 import { listSessions } from '../session/sessionApi';
-import { personalCompanionApi } from '../session/personalCompanionApi';
 import { ApplicationIcon } from '../workspace/applications';
 import { SystemOverview } from './SystemOverview';
 import { WorkspaceSearch } from './WorkspaceSearch';
@@ -32,6 +32,7 @@ import { HomeOverview } from './HomeOverview';
 import './DesktopHome.css';
 import './HomeOverview.css';
 import { MobileHomeDevices } from './MobileHomeDevices';
+import { MobileDeviceSessions } from './MobileDeviceSessions';
 import { MobileHomeActions } from './MobileHomeActions';
 import '../session/session.css';
 import '../session/projects.css';
@@ -90,24 +91,11 @@ export default function DesktopHome(props: DesktopHomeProps) {
 }
 
 function HomeSession(props: DesktopHomeProps) {
+  const meetingContribution = useMeetingComposerContribution();
   useInterfaceLanguage();
   const { user } = useAuth();
   const location = useLocation();
-  const companionAvailable = useHostFeature('personalCompanion');
-  const session = useSessionView(null, undefined, {
-    async resolveTarget(input) {
-      // Explicit new-conversation and selected-agent paths keep their intent.
-      // The ordinary home send goes to the same server-owned personal session.
-      if (
-        !companionAvailable ||
-        location.state?.newConversation ||
-        input.agentId ||
-        input.externalAgent
-      )
-        return;
-      return (await personalCompanionApi.ensure()).companion.sessionId;
-    }
-  });
+  const session = useSessionView(null);
   const navigate = useNavigate();
   const [drawingError, setDrawingError] = useState('');
   const [drawing, setDrawing] = useState<{ id: string; title: string }>();
@@ -133,6 +121,7 @@ function HomeSession(props: DesktopHomeProps) {
   return (
     <>
       <SessionComposerAdapter
+        contributions={[meetingContribution]}
         key={generation}
         scope="new"
         freshStartKey={props.unified && location.state?.newConversation ? location.key : undefined}
@@ -191,22 +180,46 @@ function DesktopHomeShell({
   const [now, setNow] = useState(() => new Date());
   const { preparePrompt } = surface;
   const [searchOpen, setSearchOpen] = useState(false);
+  const [homeParams, setHomeParams] = useSearchParams();
+  const selectedDevice = homeParams.get('homeDevice') ?? '';
+  const selectDevice = (id: string) => {
+    setHomeParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (id) next.set('homeDevice', id);
+        else next.delete('homeDevice');
+        return next;
+      },
+      { replace: true }
+    );
+  };
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const [dockAccountHost, setDockAccountHost] = useState<HTMLElement | null>(null);
   const [dockOverlayHost, setDockOverlayHost] = useState<HTMLElement | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
+  const recentMoreButton = useRef<HTMLButtonElement>(null);
+  const returnToRecent = useRef(false);
   const composerDock = useRef<HTMLDivElement>(null);
   const centered = !background && minimizedApplicationIds.length === 0;
+  const sharedRecent = mobile && unified ? sessionLayout?.recentHistory : undefined;
   const recent = useQuery({
     queryKey: ['sessions', user?.tenantId, user?.id, 'desktop-recent'],
     queryFn: () => listSessions({ limit: unified ? 12 : 5 }),
-    enabled: signedIn && centered && (!unified || !overviewAvailable),
+    enabled:
+      signedIn &&
+      centered &&
+      !sharedRecent &&
+      (!unified || !overviewAvailable || mobile) &&
+      !selectedDevice &&
+      !searchOpen,
     retry: false
   });
   const recentSessions =
-    recent.data?.sessions
-      .filter((session) => !session.personalCompanion)
-      .slice(0, unified ? 12 : 4) ?? [];
+    (sharedRecent?.sessions ?? recent.data?.sessions)
+      ?.filter((session) => !session.personalCompanion)
+      .slice(0, mobile && unified ? 3 : unified ? 12 : 4) ?? [];
+  const recentError = sharedRecent?.error ?? (!sharedRecent ? recent.error : undefined);
+  const recentLoading = sharedRecent ? sharedRecent.loading : recent.isPending;
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -268,7 +281,11 @@ function DesktopHomeShell({
 
   function closeSearch() {
     setSearchOpen(false);
-    requestAnimationFrame(() => searchButton.current?.focus());
+    const focusRecent = returnToRecent.current;
+    returnToRecent.current = false;
+    requestAnimationFrame(() =>
+      (focusRecent ? recentMoreButton.current : searchButton.current)?.focus()
+    );
   }
 
   const account = (
@@ -337,18 +354,28 @@ function DesktopHomeShell({
   );
 
   const recentContent =
-    signedIn && centered && (recentSessions.length > 0 || recent.error || !overviewAvailable) ? (
+    signedIn &&
+    centered &&
+    (recentSessions.length > 0 || recentError || !overviewAvailable || (mobile && unified)) ? (
       <section className="os-recent-sessions" aria-label={interfaceCopy('最近会话')}>
         <h2>{interfaceCopy('最近会话')}</h2>
-        {recent.error && (
+        {recentError && (
           <p className="os-recent-sessions-error" role="status">
             {interfaceCopy('暂时无法加载最近会话')}
-            <ControlButton htmlType="button" onClick={() => void recent.refetch()}>
+            <ControlButton
+              htmlType="button"
+              onClick={() =>
+                sharedRecent ? sessionLayout?.refreshHistory() : void recent.refetch()
+              }
+            >
               {interfaceCopy('重试')}
             </ControlButton>
           </p>
         )}
-        {!recent.isPending && !recent.error && !recentSessions.length && (
+        {recentLoading && !recentError && !recentSessions.length && (
+          <p role="status">{interfaceCopy('正在读取会话…')}</p>
+        )}
+        {!recentLoading && !recentError && !recentSessions.length && (
           <p>{interfaceCopy('暂无会话')}</p>
         )}
         <ul>
@@ -372,6 +399,18 @@ function DesktopHomeShell({
             </li>
           ))}
         </ul>
+        {mobile && unified && !recentLoading && !recentError && recentSessions.length > 0 && (
+          <ControlButton
+            ref={recentMoreButton}
+            htmlType="button"
+            onClick={() => {
+              returnToRecent.current = true;
+              setSearchOpen(true);
+            }}
+          >
+            {interfaceCopy('查看全部会话')}
+          </ControlButton>
+        )}
       </section>
     ) : null;
 
@@ -416,7 +455,6 @@ function DesktopHomeShell({
       onClose={closeSearch}
       inline={mobile && unified}
       initialCategory={mobile && unified ? 'sessions' : undefined}
-      headerContent={mobile && unified ? <MobileHomeDevices /> : undefined}
       emptyContent={mobile && unified ? sessionLayout?.mobileHistory : undefined}
       beforeNavigate={sessionLayout?.beforeNavigate}
       onLogin={() => {
@@ -458,21 +496,33 @@ function DesktopHomeShell({
               type="button"
               aria-label={interfaceCopy('搜索会话')}
               aria-expanded={searchOpen}
-              onClick={() => setSearchOpen(true)}
+              onClick={() => {
+                returnToRecent.current = false;
+                setSearchOpen(true);
+              }}
             >
               <Search size={19} aria-hidden />
               <span>{interfaceCopy('搜索')}</span>
             </button>
           </div>
         )}
-        {!searchOpen && <MobileHomeDevices />}
+        <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />
         <div className="mobile-home-list">
-          {searchOpen && searchPanel}
-          <div className="mobile-home-overview" hidden={searchOpen}>
-            {overviewAvailable ? <HomeOverview compact /> : recentContent}
+          {searchOpen && !selectedDevice && searchPanel}
+          {selectedDevice && (
+            <MobileDeviceSessions
+              key={selectedDevice}
+              deviceId={selectedDevice}
+              searchOpen={searchOpen}
+              onCloseSearch={closeSearch}
+            />
+          )}
+          <div className="mobile-home-overview" hidden={searchOpen || Boolean(selectedDevice)}>
+            {recentContent}
+            {overviewAvailable && <HomeOverview compact active={!searchOpen && !selectedDevice} />}
           </div>
         </div>
-        <div className="mobile-home-composer" hidden={searchOpen}>
+        <div className="mobile-home-composer" hidden={searchOpen || Boolean(selectedDevice)}>
           {sessionComposeCard}
         </div>
       </div>
@@ -485,10 +535,12 @@ function DesktopHomeShell({
         {overviewAvailable ? (
           <HomeOverview composer={sessionComposeCard} />
         ) : (
-          <>
-            {recentContent}
-            {sessionComposeCard}
-          </>
+          <section className="workspace-home" aria-label={interfaceCopy('首页')}>
+            <div className="workspace-home-content">
+              <div className="workspace-home-history">{recentContent}</div>
+              <div className="workspace-home-composer">{sessionComposeCard}</div>
+            </div>
+          </section>
         )}
         {searchPanel}
       </>

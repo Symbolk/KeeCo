@@ -16,7 +16,7 @@
  * returns structured data or a scoped handle (C04.9).
  */
 
-import { randomUUID } from './runtime/values.js';
+import { newEntityId } from '@keeco/ids';
 import { Context, FiberState, type Fiber, type Plugin } from '@keeco/cordis';
 import { cloneLoaderConfig, Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
 import { LlmRuntime } from './runtime/models.js';
@@ -87,7 +87,7 @@ export interface GenerationSpec {
   /** Composed native entries; expressions only from approved layers. */
   readonly entries: readonly EntryOptions[];
   /** Resolver over the digest-locked closure for this publication. */
-  readonly moduleResolver: Pick<ModuleResolver, 'import' | 'list'>;
+  readonly moduleResolver: Pick<ModuleResolver, 'import' | 'list'> & Partial<Pick<ModuleResolver, 'retain'>>;
   /** Core service configs; omitted entries use the local services' defaults. */
   readonly toolsConfig?: { mode?: 'native' | 'ptc' | 'both' };
   readonly systemPromptConfig?: { personaPrefix?: string };
@@ -150,7 +150,7 @@ export interface GenerationReleaseReport {
 
 /** One supervised DSH world. Created only through {@link HarnessHost.prepare}. */
 export class HarnessGeneration {
-  readonly id = randomUUID();
+  readonly id = newEntityId();
   readonly publicationId: string;
   state: GenerationState = 'preparing';
   readonly admission = new GenerationAdmission();
@@ -166,6 +166,7 @@ export class HarnessGeneration {
   private readonly entryConfigUpdates = new Map<string, unknown>();
   private readonly generationScope: OwnedScope;
   private releasePromise: Promise<GenerationReleaseReport> | undefined;
+  private releasePackages: (() => Promise<void>) | undefined;
   preparationError: string | undefined;
 
   constructor(readonly spec: GenerationSpec) {
@@ -260,6 +261,7 @@ export class HarnessGeneration {
   async prepare(): Promise<void> {
     const errors: unknown[] = [];
     try {
+      this.releasePackages = await this.spec.moduleResolver.retain?.();
       // 1. Native core services with real instances (C04.2).
       const services: [string, Plugin, unknown][] = [
         ['llm', LlmRuntime, undefined],
@@ -383,9 +385,10 @@ export class HarnessGeneration {
       };
     if (this.state !== 'release-failed') this.state = 'releasing';
     this.releasePromise ??= this.releaseOwned().then((report) => {
-      if (this.state !== 'release-failed')
-        this.state = report.errors.length ? 'release-failed' : 'released';
+      this.state = report.errors.length ? 'release-failed' : 'released';
       return report;
+    }).finally(() => {
+      if (this.state !== 'released') this.releasePromise = undefined;
     });
     return this.releasePromise;
   }
@@ -438,6 +441,10 @@ export class HarnessGeneration {
           error ? sanitizeReason(error) : message.args.map((arg) => String(arg)).join(' ')
         }`
       );
+    }
+    if (!errors.length && this.releasePackages) {
+      await run('package usage', this.releasePackages);
+      if (!errors.length) this.releasePackages = undefined;
     }
     return { generationId: this.id, released: errors.length === 0, errors };
   }
@@ -686,8 +693,10 @@ export class HarnessHost {
   /** Release a generation fully; every failure is retained (C04.7). */
   async release(generation: HarnessGeneration): Promise<GenerationReleaseReport> {
     const report = await generation.release();
-    if (this.activeId === generation.id) this.activeId = undefined;
-    if (report.released || report.errors.length === 0) this.generations.delete(generation.id);
+    if (report.released) {
+      if (this.activeId === generation.id) this.activeId = undefined;
+      this.generations.delete(generation.id);
+    }
     // A generation whose release failed stays registered with state
     // release-failed so diagnostics can still see its held resources (I-09).
     return report;
@@ -719,7 +728,7 @@ export class HarnessHost {
       }
       if (this.activeId && !this.generations.has(this.activeId)) this.activeId = undefined;
       return reports;
-    })();
+    })().finally(() => { this.closePromise = undefined; });
     return this.closePromise;
   }
 

@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
+import { validProductMetric } from '@keeco/contracts';
 
 /**
  * Browser RUM ingress (`POST /api/public/v1/telemetry/rum`), contract pinned
  * to the legacy observability module: small non-authenticated, deliberately
- * non-identifying payloads (web-vital samples and error fingerprints). Valid
+ * non-identifying payloads (web-vital samples, error fingerprints and bounded
+ * product observations). Browser observations are not task/accounting facts. Valid
  * envelopes are recorded into the bounded Monitor diagnostic window and
  * acknowledged with 202; anything else is rejected without retention.
  */
@@ -58,6 +60,13 @@ function validRumPayload(payload: RumPayload): boolean {
       Number.isFinite(payload.value) &&
       payload.value >= 0 &&
       payload.value <= 600_000
+    );
+  }
+  if (payload.kind === 'product_metric') {
+    return (
+      payload.app === 'app' &&
+      validProductMetric(payload.name, payload.value) &&
+      Object.keys(payload).every((key) => ['app', 'kind', 'name', 'value', 'release'].includes(key))
     );
   }
   return (
@@ -114,9 +123,11 @@ export function registerTelemetryRoutes(
       component: 'telemetry',
       name: `rum.${payload.kind}.${String(payload.name)}`,
       message:
-        payload.kind === 'web_vital'
-          ? `${String(payload.name)}=${String(payload.value)} (${String(payload.rating)}) on ${String(payload.app)}`
-          : `error ${String(payload.name)} via ${String(payload.source)} [${String(payload.fingerprint)}] on ${String(payload.app)}`,
+        payload.kind === 'product_metric'
+          ? `${String(payload.name)}=${String(payload.value)} on app (browser observation)`
+          : payload.kind === 'web_vital'
+            ? `${String(payload.name)}=${String(payload.value)} (${String(payload.rating)}) on ${String(payload.app)}`
+            : `error ${String(payload.name)} via ${String(payload.source)} [${String(payload.fingerprint)}] on ${String(payload.app)}`,
       requestId: request.id
     });
     return reply.code(202).send({ status: 'accepted' });

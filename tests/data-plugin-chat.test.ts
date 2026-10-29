@@ -10,6 +10,7 @@ import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
 import { pptxEngine } from '@keeco/plugins/builtin/office';
+import { dataChatSchemas } from '../packages/plugins/src/builtin/data/chat.js';
 
 let runtime: PersonalLocalRuntime, root: string, server: Server;
 let headers: Record<string, string>, tenantId: string, userId: string;
@@ -360,7 +361,7 @@ it('starts an ordinary chat with DataMind before ever opening the plugin catalog
         .binding!.tools.filter((t) => t.capability.startsWith('data.'))
         .map((t) => t.capability)
         .sort()
-    ).toEqual(['data.ingest', 'data.query', 'data.status']);
+    ).toEqual(Object.keys(dataChatSchemas).sort());
     expect(JSON.stringify(wire.filter((r) => r.stream).at(-1))).toContain('installationId');
     expect(JSON.stringify(wire.find((r) => r.stream))).toContain(
       '需要时先发现 data.ingest 和 data.query'
@@ -400,7 +401,7 @@ it('provisions the core plugin once without installation and seals through the e
     (row: { packageKey: string }) => row.packageKey === 'keeco-data'
   );
   expect(ready.selectable).toBe(true);
-  expect(ready.selection.operations).toEqual(['data.status', 'data.ingest', 'data.query']);
+  expect([...ready.selection.operations].sort()).toEqual(Object.keys(dataChatSchemas).sort());
   expect(
     (
       await post('/api/v1/session-plugins/compose', {
@@ -623,11 +624,11 @@ it('ingests a real project PPTX without attachments and includes project context
     });
     const stored = (
       await runtime.runtime.context.sqliteDatabase.query(
-        "SELECT representation FROM data_generations WHERE json_extract(representation,'$.source.resource.owner')='project-file'"
+        "SELECT c.text FROM data_generations g JOIN data_generation_content c ON c.generation_id=g.id WHERE json_extract(g.representation,'$.source.resource.owner')='project-file'"
       )
     ).rows;
     expect(stored).toHaveLength(1);
-    expect(JSON.parse(String(stored[0]!.representation)).text).toContain('首开项目主要内容');
+    expect(String(stored[0]!.text)).toContain('首开项目主要内容');
     const answer = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
     expect(answer).toMatchObject({
       status: 'supported',
@@ -802,7 +803,11 @@ it('excludes revoked capability defaults while retaining the other authorized op
       .binding!.tools.filter((t) => t.capability.startsWith('data.'))
       .map((t) => t.capability)
       .sort()
-  ).toEqual(['data.ingest', 'data.query']);
+  ).toEqual(
+    Object.keys(dataChatSchemas)
+      .filter((id) => id !== 'data.status')
+      .sort()
+  );
 });
 it('creates a fresh installation after revocation while preserving explicit capability denial', async () => {
   const installed = (await get(`/api/v1/standard-plugins/installations/${installationId}`)).json();

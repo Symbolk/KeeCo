@@ -1,6 +1,12 @@
+// Pure standards must precede shared dependencies that parse schemas at load.
+// They provide no networking or host authority.
+import './shared-utf8.js';
+import './realm-url.js';
+import { cloneRealmValue } from './realm-clone.js';
+import { openTrustedDevice } from './trusted-device-entries.js';
 import { createTrustedResultTransfers } from './trusted-result-transfers.js';
-import { createUIPluginStateReader } from '@keeco/plugins/composition/ui-state';
-import { memoryManagement } from '@keeco/plugins/builtin/memory/portable';
+import { Context } from '@keeco/cordis';
+import { openComposition, mobileProfile, createUIPluginStateReader, type Composition } from '@keeco/plugins/composition/portable';
 import { openTrustedMemory } from './trusted-memory-entries.js';
 import { dialSpeechRelay } from '@keeco/asr/portable';
 import { mobileSocketDialer } from './socket-platform.js';
@@ -76,9 +82,6 @@ import { openTrustedMeetings } from './trusted-meeting-entries.js';
  * timers — model execution is then honestly reported unavailable, never
  * polyfilled.
  */
-import './shared-utf8.js'; // evaluated FIRST: installs TextEncoder when absent
-
-import { installRealmUrlStandard } from './realm-url.js';
 import { installRealmStandardFacilities, type RealmStandardHandle } from './realm-standard.js';
 import type { TrustedInitializePayload } from '../src/trusted-abi.js';
 import { encodeUtf8 } from './shared-utf8.js';
@@ -169,9 +172,11 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let sessionStores: TrustedSessionStores | undefined;
     let chatServices: TrustedChatServices | undefined;
     let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
+    let businessComposition: Composition | undefined;
     let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
     let meetings: Awaited<ReturnType<typeof openTrustedMeetings>> | undefined;
     let speech: Awaited<ReturnType<typeof openTrustedSpeech>> | undefined;
+    let device: ReturnType<typeof openTrustedDevice> | undefined;
     let attachments: Awaited<ReturnType<typeof openTrustedAttachments>> | undefined;
     let sockets: ReturnType<typeof mobileSocketDialer> | undefined;
     let connectionServices: TrustedAccountConnectionServices | undefined;
@@ -186,17 +191,18 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       resultTransfers = undefined;
       chatServices?.fence();
       await chatServices?.quiesce();
-      await memory?.dispose();
-      memory = undefined;
       await peers?.close();
       peers = undefined;
       resumePeers = undefined;
-      await meetings?.service.dispose();
+      await businessComposition?.dispose();
+      businessComposition = undefined;
+      memory = undefined;
       meetings = undefined;
       await speech?.dispose();
       speech = undefined;
       sockets?.close();
       sockets = undefined;
+      device?.close(); device = undefined;
       await attachments?.dispose();
       attachments = undefined;
       realmStandard?.dispose();
@@ -358,12 +364,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 facilities.crypto.getRandomValues(bytes)
             };
           }
-          // No structuredClone polyfill: a JSON round-trip clone silently
-          // CHANGES values (Date→string, undefined dropped, NaN→null) instead
-          // of throwing, which is worse than an honest absence. The realm
-          // standard facilities (below) install a FAITHFUL deep clone over
-          // the clonable domain that throws on anything it cannot preserve —
-          // never a silently-changing fake.
+          // Pure value semantics require no network/timer authority. Offline
+          // account/session reads use the same bounded faithful clone as full hosts.
+          if (typeof structuredClone !== 'function') globalThis.structuredClone = cloneRealmValue;
           // Phase 5d realm standards: when the host injects the async event
           // pump with the http/timers facilities, the standard surface
           // (fetch/Response streams, AbortController, TextDecoder, FormData,
@@ -371,12 +374,6 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           // any store or service opens — the execution lane composes against
           // a realm whose globals already exist or honestly never will.
           if (facilities.http && facilities.timers && facilities.async) {
-            // The enterprise lane's URL consumers (authorizationOrigin, the
-            // connected-model authority's canonical href comparisons and the
-            // websocket upgrade) ride the same standard surface — installed
-            // lazily HERE, so the globals exist only once the host injected
-            // the standard facilities and never at bundle load.
-            await installRealmUrlStandard();
             realmStandard = installRealmStandardFacilities({
               http: facilities.http,
               timers: facilities.timers,
@@ -536,22 +533,36 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               attachments = await openTrustedAttachments(opened, facilities.files, resolveCurrent);
               for (const [name, handler] of attachments.entries) entries.set(name, handler);
             }
-            memory = await openTrustedMemory({
-              driver: opened,
-              stores: requireSessionStores(),
-              resolveCurrent,
-              permissions: () => chatServices?.permissions ?? null,
-              calls: () => chatServices?.memoryCalls,
-              selection: () => chatServices?.memorySelection
-            });
-            for (const [name, handler] of memory.entries) entries.set(name, handler);
-            const uiSnapshot = createUIPluginStateReader(facilities.crypto.randomUrlSafeToken(), [
-              {
-                pluginKey: memoryManagement.key,
-                version: memoryManagement.version,
-                current: () => (memory?.core.closed === false ? memory.core : null)
-              }
-            ]);
+            if (facilities.device && attachments) {
+              device = openTrustedDevice(facilities.device, attachments.attachments, resolveCurrent, () => facilities.clock.now(), async (run, tool, input, callId) => {
+                if (!chatServices || !(await requireSessionStores().runs.revalidateSessionRun(run.id)).ok) throw new Error('session_authorization_revoked');
+                await chatServices.permissions.assertCall(run, tool, input, callId);
+              });
+              for (const [name, handler] of device.entries) entries.set(name, handler);
+            }
+            // Identity-only hosts may omit the standard runtime facilities. Keep
+            // account/session data usable, but never create unmanaged business owners.
+            if (
+              typeof structuredClone === 'function' &&
+              typeof setTimeout === 'function' &&
+              typeof clearTimeout === 'function'
+            ) {
+              businessComposition = openComposition(new Context(), mobileProfile);
+              memory = await openTrustedMemory({
+                composition: businessComposition,
+                driver: opened,
+                stores: requireSessionStores(),
+                resolveCurrent,
+                permissions: () => chatServices?.permissions ?? null,
+                calls: () => chatServices?.memoryCalls,
+                selection: () => chatServices?.memorySelection
+              });
+              for (const [name, handler] of memory.entries) entries.set(name, handler);
+            }
+            const uiSnapshot = createUIPluginStateReader(
+              facilities.crypto.randomUrlSafeToken(),
+              () => businessComposition?.snapshot() ?? []
+            );
             entries.set('runtime.ui.snapshot', async (raw) => {
               if (raw !== null && raw !== undefined)
                 throw new TrustedEntryFailure(
@@ -575,7 +586,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               () => meetings?.service ?? null,
               sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
               {
-                memory: memory.provider,
+                ...(memory ? { memory: memory.provider } : {}),
+                deviceTools: device?.tools ?? [],
                 ...(facilities.async?.fail
                   ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
                   : {})
@@ -589,13 +601,16 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 null
             });
             for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
-            meetings = await openTrustedMeetings(
-              opened,
-              requireSessionStores(),
-              chatServices,
-              resolveCurrent,
-              attachments?.attachments
-            );
+            if (businessComposition) {
+              meetings = await openTrustedMeetings(
+                businessComposition,
+                opened,
+                requireSessionStores(),
+                chatServices,
+                resolveCurrent,
+                attachments?.attachments
+              );
+            }
             if (sockets && facilities.secrets && hasAadSecretsFace(facilities.secrets)) {
               speech = await openTrustedSpeech({
                 driver: opened,
@@ -608,7 +623,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               });
               for (const [name, handler] of speech.entries) entries.set(name, handler);
             }
-            for (const [name, handler] of meetings.entries) entries.set(name, handler);
+            for (const [name, handler] of meetings?.entries ?? []) entries.set(name, handler);
             const requireChatServices = (): TrustedChatServices => {
               if (!chatServices) {
                 throw new TrustedEntryFailure(
@@ -723,7 +738,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           }
         },
         async onSuspend(): Promise<void> {
-          await peers?.close();
+          await chatServices?.suspend();
+          await peers?.close({ preserveAuthorization: true });
           peers = undefined;
         },
         async onResume(): Promise<void> {
@@ -736,7 +752,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           try {
             const principal = await accounts.resolve(sessionToken);
             if (principal === null) sessionToken = null;
-            else await resumePeers?.();
+            else {
+              await resumePeers?.();
+              chatServices?.resume();
+            }
           } catch {
             sessionToken = null;
             throw new TrustedEntryFailure(

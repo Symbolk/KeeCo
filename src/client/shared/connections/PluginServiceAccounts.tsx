@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { FeishuConnectionDialog } from '../../../../packages/plugins/src/builtin/connections/feishu/client/dialog';
 import { TencentConnectionDialog } from '../../../../packages/plugins/src/builtin/connections/tencent-meeting/client/dialog';
 import type { PluginAccountProvider } from '../pluginMarket/pluginCapabilities';
@@ -315,14 +316,14 @@ export function PluginServiceCapabilities({ provider }: { provider: PluginAccoun
         ))}
       </ul>
       {titles.length > 6 && (
-        <details>
-          <summary>{interfaceCopy('全部操作')}</summary>
+        <Disclosure>
+          <Disclosure.Summary>{interfaceCopy('全部操作')}</Disclosure.Summary>
           <ul>
             {titles.slice(6).map((title) => (
               <li key={title}>{title}</li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

@@ -18,11 +18,19 @@ android {
         }
     }
     buildTypes {
+        acceptance {
+            initWith debug
+            applicationIdSuffix '.acceptance'
+            matchingFallbacks = ['debug']
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+    // An independently installed app keeps physical-device acceptance out of
+    // the daily app's database, attachments, credentials, and permissions.
+    testBuildType project.findProperty('keecoTestBuildType') ?: 'debug'
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
@@ -124,23 +132,14 @@ def syncTrustedBundle = tasks.register('syncTrustedBundle', Exec) {
     inputs.dir new File(mobileDir, 'src')
     inputs.file new File(mobileDir, 'package.json')
     inputs.file new File(mobileDir, 'tsconfig.json')
-    inputs.file new File(mobileDir, 'scripts/build-trusted.mjs')
-    inputs.file new File(mobileDir, 'scripts/sync-native-trusted.mjs')
-    inputs.dir new File(repoRoot, 'packages/identity/src')
-    inputs.dir new File(repoRoot, 'packages/storage/src')
-    inputs.dir new File(repoRoot, 'packages/ids/src')
-    inputs.dir new File(repoRoot, 'packages/agent-runtime/src')
-    inputs.dir new File(repoRoot, 'packages/agent-protocol/src')
-    inputs.dir new File(repoRoot, 'packages/automation/src')
-    inputs.dir new File(repoRoot, 'packages/model-gateway/src')
-    inputs.dir new File(repoRoot, 'packages/model-adapters/src')
-    inputs.dir new File(repoRoot, 'packages/execution-plane/src')
-    inputs.dir new File(repoRoot, 'packages/plugins/src')
-    inputs.dir new File(repoRoot, 'packages/harness/src')
-    inputs.dir new File(repoRoot, 'packages/plugin-platform/src')
-    inputs.dir new File(repoRoot, 'packages/contracts/src')
-    inputs.dir new File(repoRoot, 'packages/document/src')
-    inputs.dir new File(repoRoot, 'packages/secrets/src')
+    inputs.dir new File(mobileDir, 'scripts')
+    // Portable aliases and their transitive owners evolve together. Tracking
+    // workspace sources and export maps avoids a second hand-maintained graph
+    // silently omitting a new owner (including Cordis and its Loader).
+    inputs.files fileTree(new File(repoRoot, 'packages')) {
+        include '**/src/**', '**/package.json'
+        exclude '**/node_modules/**', '**/dist/**'
+    }
     inputs.file new File(repoRoot, 'package-lock.json')
     inputs.file new File(repoRoot, 'pnpm-lock.yaml')
     // The sync outputs:

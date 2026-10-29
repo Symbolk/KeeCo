@@ -5,14 +5,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const arg = (key) => args[args.indexOf(key) + 1];
 if (!args.includes('--app') || !args.includes('--evidence') || process.platform !== 'darwin') {
   throw new Error(
-    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--hold]'
+    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--mas] [--hold] [--hold-after-relaunch]'
   );
 }
 const app = resolve(arg('--app'));
@@ -21,13 +21,33 @@ const desktopPackage = JSON.parse(
   await readFile(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8')
 );
 const expectedVersion = args.includes('--version') ? arg('--version') : desktopPackage.version;
-const root = await mkdtemp(join(tmpdir(), 'keeco-installed-'));
+const mas = args.includes('--mas');
+if (mas) {
+  const id = spawnSync(
+    'plutil',
+    ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(app, 'Contents/Info.plist')],
+    { encoding: 'utf8' }
+  );
+  if (id.status !== 0 || id.stdout.trim() !== 'com.keeco.desktop')
+    throw new Error('MAS acceptance requires the KeeCo desktop bundle ID.');
+}
+const launchRoot = await mkdtemp(join(tmpdir(), 'keeco-installed-'));
+// Let macOS create/manage the sandbox container on first launch. Only the
+// unique acceptance subdirectory is owned and cleaned by this test.
+const root = mas
+  ? join(
+      homedir(),
+      'Library/Containers/com.keeco.desktop/Data/Library/Caches',
+      basename(launchRoot)
+    )
+  : launchRoot;
 const data = join(root, 'data');
 const executable = join(app, 'Contents/MacOS/KeeCo');
 const report = {
   platform: process.platform,
   arch: process.arch,
   isolated: true,
+  distribution: mas ? 'mas-development' : 'direct',
   checks: [],
   cleaned: false
 };
@@ -72,7 +92,7 @@ async function boot() {
     executable,
     [`--user-data-dir=${join(root, 'browser')}`, '--data-root', data, '--no-tray', '--acceptance'],
     {
-      cwd: root,
+      cwd: launchRoot,
       env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '' },
       stdio: ['ignore', 'pipe', 'pipe']
     }
@@ -84,7 +104,8 @@ async function boot() {
     stdout += buffer.toString();
   });
   const status = await until(async () => {
-    if (child.exitCode !== null) throw new Error(`App exited before ready: ${child.exitCode}`);
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error(`App exited before ready: ${child.exitCode ?? child.signalCode}`);
     const value = await readFile(join(data, 'run/desktop-status.json'), 'utf8')
       .then(JSON.parse)
       .catch(() => null);
@@ -164,6 +185,22 @@ try {
   assert.equal(await boot(), accountId);
   assert.equal((await request('/api/v1/account/decision-preferences')).completion, 'human');
   report.checks.push('relaunch_preserves_authoritative_account_and_preferences');
+  if (args.includes('--hold-after-relaunch')) {
+    await writeFile(
+      join(evidence, 'relaunch-handoff.json'),
+      JSON.stringify({ app, root, origin, pid: child.pid })
+    );
+    console.log(
+      `READY_FOR_RELAUNCH_REVIEW: Create ${join(evidence, 'continue-relaunch')} when done.`
+    );
+    await until(
+      () =>
+        readFile(join(evidence, 'continue-relaunch'))
+          .then(() => true)
+          .catch(() => false),
+      15 * 60000
+    );
+  }
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;
@@ -179,6 +216,7 @@ try {
   const backendLog = await readFile(join(data, 'logs/backend.log'), 'utf8').catch(() => '');
   await writeFile(join(evidence, 'backend.log'), backendLog);
   await rm(root, { recursive: true, force: true });
+  if (mas) await rm(launchRoot, { recursive: true, force: true });
   const keychainName = `KeeCo Acceptance ${createHash('sha256').update(data).digest('hex').slice(0, 16)}`;
   // Only the service owned by this disposable run, never KeeCo Safe Storage.
   const keychainCleanup = spawnSync(
@@ -187,7 +225,7 @@ try {
     { encoding: 'utf8' }
   );
   report.keychainCleaned = keychainCleanup.status === 0 || keychainCleanup.status === 44;
-  report.cleaned = true;
+  report.cleaned = !report.shutdownFailure && report.keychainCleaned;
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
   console.log(
     JSON.stringify({ checks: report.checks, cleaned: report.cleaned, failure: report.failure })

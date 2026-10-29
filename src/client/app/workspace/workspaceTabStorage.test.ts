@@ -199,7 +199,7 @@ it('replaces the launch chooser with a resource tab, persists only its descripto
 });
 
 it('keeps meeting tabs alongside documents across closing, reopening and session restoration', () => {
-  const meeting: SessionTab = { key: 'meeting', kind: 'meeting', title: '会议记录' };
+  const meeting: SessionTab = { key: 'meeting', kind: 'plugin', pluginKey: 'keeco.meeting', view: 'record', version: 1, title: '会议记录' };
   const first = renderHook(() => useWorkspaceTabs('account:session:meeting', true));
   act(() => {
     first.result.current.open(doc);
@@ -215,6 +215,33 @@ it('keeps meeting tabs alongside documents across closing, reopening and session
   const restored = renderHook(() => useWorkspaceTabs('account:session:meeting', true));
   expect(restored.result.current.tabs).toEqual([doc, meeting]);
   expect(restored.result.current.active).toBe(meeting.key);
+});
+
+it('migrates legacy meeting descriptors without changing selection, order or the tab key', () => {
+  localStorage.setItem(workspaceLayoutKey('legacy-meeting'), JSON.stringify({
+    version: 1, tabs: [doc, { key: 'meeting', kind: 'meeting', title: 'Meeting record' }],
+    active: 'meeting', full: true, ratio: 0.4
+  }));
+  const restored = readWorkspaceLayout('legacy-meeting')!;
+  expect(restored.tabs).toEqual([doc, {
+    key: 'meeting', kind: 'plugin', pluginKey: 'keeco.meeting', view: 'record', version: 1, title: '会议记录'
+  }]);
+  expect(restored).toMatchObject({ active: 'meeting', full: true, ratio: 0.4 });
+  writeWorkspaceLayout('legacy-meeting', restored);
+  expect(readWorkspaceLayout('legacy-meeting')).toEqual(restored);
+});
+
+it('preserves an unavailable plugin tab for later recovery without persisting execution data', () => {
+  const tab = { key: 'future', kind: 'plugin', pluginKey: 'keeco.future', view: 'main', version: 1, title: '资料' };
+  localStorage.setItem(workspaceLayoutKey('unavailable-plugin'), JSON.stringify({
+    version: 1, tabs: [doc, { ...tab, moduleUrl: 'https://invalid.example', accessToken: 'secret' }],
+    active: 'future', full: false
+  }));
+  const restored = readWorkspaceLayout('unavailable-plugin')!;
+  expect(restored.tabs).toEqual([doc, tab]);
+  expect(restored.active).toBe('future');
+  writeWorkspaceLayout('unavailable-plugin', restored);
+  expect(localStorage.getItem(workspaceLayoutKey('unavailable-plugin'))).not.toMatch(/moduleUrl|accessToken|secret/);
 });
 
 it('restores a whiteboard resource descriptor alongside the shared document tabs', () => {

@@ -95,6 +95,8 @@ try {
     await web.getByRole('button', { name: 'macOS 客户端', exact: true }).click();
     await web.getByRole('link', { name: 'Apple 芯片', exact: true }).waitFor();
     const links = await web
+      .locator('.desktop-downloads-card')
+      .filter({ has: web.getByRole('button', { name: 'macOS 客户端', exact: true }) })
       .locator('a.desktop-downloads-link')
       .evaluateAll((elements) => elements.map((element) => element.getAttribute('href')));
     assert.ok(links.length >= 1);

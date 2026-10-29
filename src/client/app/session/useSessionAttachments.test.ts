@@ -24,6 +24,37 @@ const view = {
   sizeBytes: 12,
   status: 'ready'
 };
+it('keeps a system-selected attachment in its originating draft without uploading it again', async () => {
+  api.get.mockResolvedValue(view);
+  const { result, rerender } = renderHook(
+    ({ scope }: { scope: `project:${string}` }) =>
+      useSessionAttachments({ userId: 'owner', scope, scopeKey: scope }),
+    { initialProps: { scope: 'project:a' as `project:${string}` } }
+  );
+  await waitFor(() => expect(result.current.restoreSettled).toBe(true));
+  const importIntoOriginal = result.current.importAttachment;
+  rerender({ scope: 'project:b' });
+  await act(async () => {
+    await importIntoOriginal(view.id);
+  });
+  expect(loadSessionAttachmentRefs('owner', 'project:a')[0]?.fileId).toBe(view.id);
+  expect(loadSessionAttachmentRefs('owner', 'project:b')).toEqual([]);
+  expect(result.current.attachments).toEqual([]);
+  expect(api.upload).not.toHaveBeenCalled();
+});
+it('does not resurrect a cleared draft when a system picker returns after sign-out', async () => {
+  api.get.mockResolvedValue(view);
+  const { result } = renderHook(() =>
+    useSessionAttachments({ userId: 'owner', scope: 'new', scopeKey: 'a' })
+  );
+  const importIntoOriginal = result.current.importAttachment;
+  clearAllSessionDrafts('owner');
+  await act(async () => {
+    await importIntoOriginal(view.id);
+  });
+  expect(loadSessionAttachmentRefs('owner', 'new')).toEqual([]);
+  expect(api.get).not.toHaveBeenCalled();
+});
 it('does not autosave an empty guest list over account attachments while authentication restores', async () => {
   const refs = [{ fileId: 'server-file', name: '保留.txt', mimeType: 'text/plain', sizeBytes: 12 }];
   saveSessionAttachmentRefs('owner', 'new', refs);

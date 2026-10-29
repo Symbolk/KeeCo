@@ -64,6 +64,8 @@ function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
     toolName: row.tool_name,
     argumentsDigest: row.arguments_digest,
     argumentsJson: row.arguments_json,
+    ...(['delegation-required', 'operation-confirmation', 'mandatory-confirmation'].includes(row.reason ?? '')
+      ? { approvalReason: row.reason as NonNullable<BridgedToolApprovalRecord['approvalReason']> } : {}),
     status,
     writerFence: row.writer_fence,
     requestedAt: row.requested_at,
@@ -219,7 +221,7 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
     readonly requestDigest: string;
     readonly decidedBy: string;
     readonly now: Date;
-  }): Promise<
+  }, guards: readonly import('@keeco/storage/driver').SqliteDriverStatement[] = []): Promise<
     | { outcome: 'decided'; record: BridgedToolApprovalRecord }
     | { outcome: 'refused'; reason: 'not-found' | 'not-pending' | 'expired' | 'digest-mismatch' }
   > {
@@ -230,13 +232,14 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
       // lapsed row undecidable, and the wait path's lazy expiry stays the
       // single writer of the expired flip. The guarded UPDATE is atomic on
       // its own (PG wraps it in a row-lock transaction it then never uses).
-      const updated = await this.database.query(
-        `UPDATE agent_run_tool_approvals
+      const updated = (await this.database.transaction([...guards, {
+        sql: `UPDATE agent_run_tool_approvals
          SET status = ?, decided_at = ?, decided_by = ?
          WHERE run_id = ? AND call_id = ? AND status = 'pending'
-           AND arguments_digest = ? AND expires_at > ?`,
-        [input.decision, now, input.decidedBy, input.runId, input.callId, input.requestDigest, now]
-      );
+           AND arguments_digest = ? AND expires_at > ?
+           AND EXISTS(SELECT 1 FROM agent_runs r WHERE r.id=run_id AND r.status='running' AND json_extract(r.barrier,'$.active')=0)`,
+        params: [input.decision, now, input.decidedBy, input.runId, input.callId, input.requestDigest, now]
+      }])).at(-1)!;
       if (updated.changes === 1) {
         const row = (
           await this.database.query(

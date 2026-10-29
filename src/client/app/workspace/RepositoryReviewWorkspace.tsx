@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -81,14 +82,14 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
           <code>{pull.base.sha?.slice(0, 8)}</code>
         </p>
         {pull.body && (
-          <details>
-            <summary>
+          <Disclosure>
+            <Disclosure.Summary>
               {interfaceCopy('说明 · ')}
               {pull.author || interfaceCopy('未知作者')}
-            </summary>
+            </Disclosure.Summary>
             <p className="repository-review-body">{pull.body}</p>
             {pull.bodyTruncated && <p>{interfaceCopy('说明较长，完整内容请在仓库中查看。')}</p>}
-          </details>
+          </Disclosure>
         )}
       </header>
       {pull.head.sha && pull.base.sha ? (

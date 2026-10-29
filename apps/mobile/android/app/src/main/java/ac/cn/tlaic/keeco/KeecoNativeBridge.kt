@@ -103,7 +103,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 15L
+    private const val PROTOCOL_MINOR = 17L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -124,7 +124,7 @@ object KeecoNativeBridge {
         "providerId", "providerKey", "name", "baseUrl", "apiKey", "status"
     )
     private val MODEL_SAVE_FIELDS = listOf(
-        "providerId", "modelId", "displayName", "contextLength", "maxOutputTokens"
+        "id", "providerId", "modelId", "upstreamModelId", "protocol", "displayName", "contextLength", "maxOutputTokens"
     )
     private val OPERATIONS = setOf(
         "peer.command",
@@ -147,6 +147,7 @@ object KeecoNativeBridge {
         "capability.mode.set",
         "capability.settings.batch",
         "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set", "decision.list", "decision.answer", "decision.preferences.get", "decision.preferences.set", "decision.account.preferences.get", "decision.account.preferences.set",
+        "device.describe", "device.start", "device.poll", "device.cancel",
         "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close",
         "speech.models", "speech.open", "speech.send", "speech.poll", "speech.finish", "speech.close", "speech.preference.get", "speech.preference.save",
         "meeting.get", "meeting.command",
@@ -166,6 +167,8 @@ object KeecoNativeBridge {
         "model.provider.save",
         "model.model.save",
         "model.catalog",
+        "model.check",
+        "model.provider.discover",
         "model.default.get",
         "model.default.save",
         "agent.catalog",
@@ -210,6 +213,10 @@ object KeecoNativeBridge {
         "decision.preferences.set" to "decision.preferences.set",
         "decision.account.preferences.get" to "decision.account.preferences.get",
         "decision.account.preferences.set" to "decision.account.preferences.set",
+        "device.describe" to "device.describe",
+        "device.start" to "device.start",
+        "device.poll" to "device.poll",
+        "device.cancel" to "device.cancel",
         "attachment.begin" to "attachment.begin",
         "attachment.append" to "attachment.append",
         "attachment.commit" to "attachment.commit",
@@ -244,6 +251,8 @@ object KeecoNativeBridge {
         "model.provider.save" to "model.provider.save",
         "model.model.save" to "model.model.save",
         "model.catalog" to "model.catalog",
+        "model.check" to "model.check",
+        "model.provider.discover" to "model.provider.discover",
         "model.default.get" to "model.default.get",
         "model.default.save" to "model.default.save",
         "agent.catalog" to "agent.catalog",
@@ -522,6 +531,7 @@ object KeecoNativeBridge {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
             }
+            "device.describe", "device.start", "device.poll", "device.cancel",
             "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close" -> {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
@@ -650,6 +660,26 @@ object KeecoNativeBridge {
                     if (value != null) body[field] = value
                 }
                 TrustedWire.write(body)
+            }
+            "model.provider.discover" -> {
+                val providerId = payload?.get("providerId")
+                val protocol = payload?.get("protocol")
+                if (payload == null || payload.keys.any { it != "providerId" && it != "protocol" } ||
+                    providerId !is String || providerId.isEmpty() || providerId.length > 256 ||
+                    (protocol != null && protocol != "openai.chat" && protocol != "anthropic.messages")) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
+            }
+            "model.check" -> {
+                val modelId = payload?.get("modelId")
+                if (payload != null && (payload.keys.any { it != "modelId" } ||
+                    (payload.containsKey("modelId") && (modelId !is String || modelId.isBlank() || modelId.length > 256)))) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload ?: emptyMap<String, Any>())
             }
             "model.catalog" -> {
                 // FINITE transport guard only: null, or the desktop query
@@ -875,6 +905,12 @@ object KeecoNativeBridge {
             if (value !is String || value.isEmpty()) return false
         }
         if ((payload["modelId"] as String).length > 255) return false
+        for (field in listOf("id", "upstreamModelId")) {
+            val value = payload[field] ?: continue
+            if (value !is String || value.isBlank() || value.length > 255) return false
+        }
+        val protocol = payload["protocol"]
+        if (protocol != null && protocol != "openai.chat" && protocol != "anthropic.messages") return false
         val displayName = payload["displayName"]
         if (displayName != null &&
             !validAssetText(displayName, 200)

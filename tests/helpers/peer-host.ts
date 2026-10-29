@@ -5,20 +5,25 @@ import { expect } from 'vitest';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, HostNetworkAddress } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
-export async function createIsolatedPeerHost(root: string, label: string, nativeAddress?: HostNetworkAddress) {
+import { allocateLoopbackPort } from '../../apps/desktop/src/config-bootstrap.js';
+export async function createIsolatedPeerHost(root: string, label: string, nativeAddress?: HostNetworkAddress, uiUpstream?: string) {
   const directory = join(root, label);
   await mkdir(join(directory, 'project', 'shared'), { recursive: true });
   const key = randomBytes(32);
+  const port = uiUpstream ? await allocateLoopbackPort() : undefined;
+  const origin = port ? `http://127.0.0.1:${port}` : 'http://127.0.0.1';
   let runtime: PersonalLocalRuntime;
   const config = configSchema.parse({
     identity: {
       mode: 'local-default',
-      localOrigin: 'http://127.0.0.1',
+      localOrigin: origin,
       cookieName: 'isolated_peer_tasks_' + label
     },
     personal: { dataRoot: join(directory, 'data') },
     artifacts: { directory: join(directory, 'attachments') },
-    logging: { level: 'silent' }
+    logging: { level: 'silent' },
+    ...(port ? { server: { port } } : {}),
+    ...(uiUpstream ? { dev: { ui: { upstream: uiUpstream } } } : {})
   });
   const options = {
     admissionRuns: true,
@@ -52,8 +57,8 @@ export async function createIsolatedPeerHost(root: string, label: string, native
   const token = boot.login.token,
     accountId = boot.login.principal.authentication.accountId;
   const headers = {
-    host: '127.0.0.1',
-    origin: 'http://127.0.0.1',
+    host: new URL(origin).host,
+    origin,
     cookie: `isolated_peer_tasks_${label}=${token}`
   };
   const post = (url: string, payload: object = {}) =>

@@ -7,6 +7,12 @@ export function documentResources(
   resolve: (inv: DataInvocation) => Promise<DocumentActor>
 ): DataResourceOwner {
   return {
+    async authorizeRead(inv, source) {
+      if (source.resource.kind !== 'keeco' || source.resource.owner !== 'document')
+        throw new Error('data_source_unsupported');
+      await documents.readDocument(await resolve(inv), source.resource.entityId, 0);
+      inv.signal.throwIfAborted();
+    },
     async read(inv, source) {
       inv.signal.throwIfAborted();
       if (

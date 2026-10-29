@@ -1,0 +1,457 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import type {
+  WorkflowRuntime,
+  WorkflowExecutionStore,
+  WorkflowExecutionRecord
+} from '@keeco/execution-plane';
+import { z } from 'zod';
+
+type Actor = { tenantId: string; userId: string };
+export interface WorkflowExecutionRouteOptions {
+  executions: WorkflowExecutionStore;
+  platform: AgentPlatformStore;
+  workflowRuntime?: WorkflowRuntime | null;
+  wakeWorkflow?: () => void;
+  authorize(actor: Actor, permission: string): Promise<boolean>;
+  resolveActor(request: FastifyRequest): Actor | null | Promise<Actor | null>;
+  /** Host verifies the current session membership before exposing a link. */
+  sessionId?(actor: Actor, execution: WorkflowExecutionRecord): Promise<string | null>;
+}
+
+const executionListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().trim().min(1).max(256).optional(),
+  runtimeRevisionId: z.string().trim().min(1).max(256).optional(),
+  status: z.enum(['queued', 'running', 'cancelling', 'succeeded', 'failed', 'cancelled']).optional()
+});
+
+const admissionBody = z
+  .object({
+    workflowId: z.string().trim().max(256).optional(),
+    workflow_id: z.string().trim().max(256).optional(),
+    runtimeRevisionId: z.string().trim().max(256).optional(),
+    deliveryKey: z.string().max(512).optional(),
+    triggerId: z.string().trim().max(256).optional(),
+    kind: z.string().trim().max(256).optional(),
+    payload: z.unknown()
+  })
+  .refine(
+    (body) =>
+      Boolean(body.workflowId || body.workflow_id || body.runtimeRevisionId) && body.payload != null
+  );
+
+/** Observation result's execution projection → the wire view (camelCase). */
+function wfExecWireOf(execution: {
+  id: string;
+  tenantId: string;
+  workflowId: string;
+  runtimeAuthority: string;
+  runtimeRevisionId: string;
+  runtimeRevisionDigest: string;
+  workflowPlanDigest: string;
+  triggerId: string;
+  triggerKind: string;
+  status: string;
+  cancelRequestedAt: string | null;
+  deadline?: string | null;
+  failureCode: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}): Record<string, unknown> {
+  const status =
+    execution.status === 'pending'
+      ? 'queued'
+      : execution.status === 'running' && execution.cancelRequestedAt !== null
+        ? 'cancelling'
+        : execution.status;
+  return {
+    id: execution.id,
+    tenantId: execution.tenantId,
+    workflowId: execution.workflowId,
+    deliveryId: execution.id,
+    runtimeRevisionId: execution.runtimeRevisionId,
+    runtimeAuthority: execution.runtimeAuthority,
+    runtimeRevisionDigest: execution.runtimeRevisionDigest,
+    workflowPlanDigest: execution.workflowPlanDigest,
+    triggerId: execution.triggerId,
+    triggerKind: execution.triggerKind,
+    rootExecutionId: execution.id,
+    depth: 0,
+    status,
+    deadline: execution.deadline ?? null,
+    cancelRequestedAt: execution.cancelRequestedAt,
+    failureCode: execution.failureCode,
+    version: execution.version,
+    createdAt: execution.createdAt,
+    updatedAt: execution.updatedAt
+  };
+}
+
+const ADMISSION_STATUS: Record<string, number> = {
+  workflow_not_found: 404,
+  workflow_runtime_revision_not_found: 404,
+  agent_installation_not_found: 404,
+  agent_release_revoked: 409,
+  workflow_idempotency_conflict: 409,
+  workflow_execution_idempotency_conflict: 409,
+  agent_graph_unsupported: 422,
+  workflow_node_kind_unsupported: 422,
+  model_dependency_unavailable: 422,
+  workflow_input_invalid: 422,
+  workflow_node_input_invalid: 422,
+  workflow_node_output_invalid: 422,
+  workflow_admission_failed: 500
+};
+
+export function registerWorkflowExecutionRoutes(
+  app: FastifyInstance,
+  options: WorkflowExecutionRouteOptions
+): void {
+  const { executions, platform, authorize, resolveActor, workflowRuntime } = options;
+
+  const requirePermission = async (
+    request: FastifyRequest,
+    permission: string,
+    reply: FastifyReply
+  ): Promise<{ tenantId: string; userId: string } | null> => {
+    const actor = await resolveActor(request);
+    if (!actor) {
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
+      return null;
+    }
+    if (!(await authorize(actor, permission))) {
+      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      return null;
+    }
+    return actor;
+  };
+
+  const sendAdmissionError = (error: unknown, reply: FastifyReply): boolean => {
+    const code = String((error as { code?: unknown }).code ?? '');
+    const status = ADMISSION_STATUS[code];
+    if (status === undefined) return false;
+    reply.code(status).send({
+      error: {
+        code,
+        message: error instanceof Error ? error.message : 'workflow admission refused'
+      }
+    });
+    return true;
+  };
+
+  const ownedExecution = async (actor: Actor, id: string, reply: FastifyReply) => {
+    const row = await executions.get(actor.tenantId, id);
+    if (!row || row.createdBy !== actor.userId) {
+      reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return null;
+    }
+    return row;
+  };
+  const wire = async (actor: Actor, row: WorkflowExecutionRecord) => {
+    const sessionId = await options.sessionId?.(actor, row);
+    return { ...wfExecWireOf(row), ...(sessionId ? { sessionId } : {}) };
+  };
+
+  // ==================== workflow executions ====================
+  app.get('/api/runtime/v1/executions', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    const parsed = executionListQuery.safeParse(request.query);
+    if (!parsed.success)
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'Invalid execution list query.' } });
+    const { limit, cursor, ...filter } = parsed.data;
+    if (cursor && !(await ownedExecution(actor, cursor, reply))) return reply;
+    const rows = await executions.listOwned(actor.tenantId, actor.userId, limit + 1, {
+      ...filter,
+      beforeId: cursor
+    });
+    const items = rows.slice(0, limit);
+    return reply.send({
+      items: await Promise.all(items.map((row) => wire(actor, row))),
+      nextCursor: rows.length > limit ? items.at(-1)!.id : null
+    });
+  });
+
+  app.post('/api/runtime/v1/executions', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    if (!workflowRuntime)
+      return reply.code(503).send({
+        error: {
+          code: 'workflow_runtime_unavailable',
+          message:
+            'Workflow execution admission requires the workflow runtime, which is not composed in this profile.'
+        }
+      });
+    const parsed = admissionBody.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: {
+          code: 'invalid_request',
+          message:
+            'A workflow or runtime revision and payload are required; identifiers and deliveryKey must be strings.'
+        }
+      });
+    const body = parsed.data;
+    const runtimeRevisionId = body.runtimeRevisionId ?? '';
+    const workflowId = body.workflowId || body.workflow_id || '';
+    const deliveryKey = body.deliveryKey ?? '';
+    const triggerId = body.triggerId ?? '';
+    const triggerKind = body.kind || 'manual';
+    const payload = body.payload;
+    // Resolve resource ownership before compilation or access to its sealed dependencies.
+    const revision = runtimeRevisionId
+      ? await platform.getWorkflowRuntimeRevision(actor.tenantId, runtimeRevisionId)
+      : null;
+    const requestedWorkflowId = revision?.workflowId ?? workflowId;
+    const workflow = await platform.getWorkflow(actor.tenantId, requestedWorkflowId);
+    if (
+      (runtimeRevisionId && !revision) ||
+      !workflow ||
+      workflow.createdBy !== actor.userId ||
+      (workflowId && workflowId !== requestedWorkflowId)
+    )
+      return reply
+        .code(404)
+        .send({ error: { code: 'workflow_not_found', message: 'Workflow not found.' } });
+    // Admission seals the executable identity NOW (chain proof, plan
+    // compilation, fail-closed node admission, live model pins); the drain
+    // later submits under the sealed revision id, so a republication between
+    // admission and claim cannot swap the executed content.
+    let admitted: {
+      workflowId: string;
+      runtimeRevisionId: string;
+      runtimeRevisionDigest: string;
+      workflowPlanDigest: string;
+    };
+    try {
+      admitted =
+        runtimeRevisionId !== ''
+          ? await workflowRuntime.admitProductionRevision(actor.tenantId, runtimeRevisionId, {
+              input: payload
+            })
+          : await workflowRuntime.admitProduction(actor.tenantId, workflowId, { input: payload });
+    } catch (error) {
+      if (sendAdmissionError(error, reply)) return reply;
+      throw error;
+    }
+    try {
+      const result = await executions.create({
+        tenantId: actor.tenantId,
+        ...admitted,
+        runtimeAuthority: 'production',
+        triggerId,
+        triggerKind,
+        createdBy: actor.userId,
+        input: payload,
+        deliveryKey
+      });
+      options.wakeWorkflow?.();
+      return reply.code(result.created ? 201 : 200).send({
+        ...(await wire(actor, result.execution)),
+        deliveryKey,
+        created: result.created
+      });
+    } catch (error) {
+      if (sendAdmissionError(error, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/runtime/v1/executions/detail', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
+    const row = await ownedExecution(actor, id, reply);
+    if (!row) return reply;
+    return reply.send(await wire(actor, row));
+  });
+
+  app.get('/api/runtime/v1/executions/observation', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    if (!workflowRuntime)
+      return reply.code(503).send({
+        error: {
+          code: 'workflow_runtime_unavailable',
+          message: 'Observation projection requires the workflow runtime.'
+        }
+      });
+    const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
+    if (!(await ownedExecution(actor, id, reply))) return reply;
+    // Real ledger projection only: node runs from the driver-injected call
+    // envelopes, checkpoints/events from the run store, summary derived.
+    // Unimplemented token and node-I/O projections remain empty; waits,
+    // approvals and effects come from the actual interaction ledger.
+    const observed = await workflowRuntime.observe(actor.tenantId, id);
+    if (!observed)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
+    return reply.send({
+      execution: wfExecWireOf(observed.execution),
+      nodeRuns: observed.nodeRuns,
+      tokens: [],
+      checkpoints: observed.checkpoints,
+      waits: observed.waits,
+      humanTasks: observed.humanTasks,
+      effects: observed.effects,
+      timeline: observed.timeline,
+      nodeIO: [],
+      summary: observed.summary
+    });
+  });
+
+  app.get('/api/runtime/v1/executions/result', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    if (!workflowRuntime)
+      return reply.code(503).send({
+        error: {
+          code: 'workflow_runtime_unavailable',
+          message: 'Result projection requires the workflow runtime.'
+        }
+      });
+    const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
+    if (!(await ownedExecution(actor, id, reply))) return reply;
+    const result = await workflowRuntime.result(actor.tenantId, id);
+    if (!result)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
+    return reply.send({ executionId: result.executionId, outputs: result.outputs });
+  });
+
+  app.post('/api/runtime/v1/executions/cancel', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    if (!workflowRuntime)
+      return reply.code(503).send({
+        error: {
+          code: 'workflow_runtime_unavailable',
+          message: 'Cancellation requires the workflow runtime.'
+        }
+      });
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const id = String(body['executionID'] ?? '').trim();
+    if (!(await ownedExecution(actor, id, reply))) return reply;
+    // Cancel is a REQUEST, never a direct state write: the marker converges
+    // through the ledger run's own cancel path and the execution reaches
+    // 'cancelled' only when the run does (the 'cancelling' wire status covers
+    // the window).
+    const accepted = await workflowRuntime.requestCancel(actor.tenantId, id);
+    if (!accepted)
+      return reply.code(404).send({
+        error: { code: 'not_found', message: 'Execution not found or already terminal.' }
+      });
+    const row = await executions.get(actor.tenantId, id);
+    options.wakeWorkflow?.();
+    return reply.send(await wire(actor, row!));
+  });
+
+  const interactionStatus: Record<string, number> = {
+    workflow_interaction_invalid: 422,
+    workflow_interaction_conflict: 409,
+    workflow_interaction_not_found: 404,
+    workflow_interaction_forbidden: 403
+  };
+  const interaction = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    permission: string,
+    action: (
+      runtime: WorkflowRuntime,
+      actor: { tenantId: string; userId: string }
+    ) => Promise<unknown>
+  ) => {
+    const actor = await requirePermission(request, permission, reply);
+    if (!actor) return reply;
+    if (!workflowRuntime)
+      return reply.code(503).send({
+        error: { code: 'workflow_runtime_unavailable', message: 'Workflow runtime unavailable' }
+      });
+    // Human approvals use the declared approver set inside decide(); being a tenant
+    // member or execution owner alone never grants approval authority.
+    if (
+      request.routeOptions.url !== '/api/runtime/v1/human-tasks/decisions' &&
+      !(await ownedExecution(actor, executionId(request), reply))
+    )
+      return reply;
+    try {
+      const result = await action(workflowRuntime, actor);
+      options.wakeWorkflow?.();
+      return reply.send(result);
+    } catch (error) {
+      const code = String((error as { code?: string }).code ?? '');
+      if (!interactionStatus[code]) throw error;
+      return reply
+        .code(interactionStatus[code]!)
+        .send({ error: { code, message: error instanceof Error ? error.message : code } });
+    }
+  };
+  const executionId = (request: FastifyRequest) =>
+    String((request.query as { executionID?: string }).executionID ?? '');
+  const bodyOf = (request: FastifyRequest): Record<string, unknown> => {
+    if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body))
+      throw Object.assign(new Error('Interaction body must be an object'), {
+        code: 'workflow_interaction_invalid'
+      });
+    return request.body as Record<string, unknown>;
+  };
+  app.get('/api/runtime/v1/executions/effects/resolve', (request, reply) =>
+    interaction(request, reply, 'workspace.access', (runtime, actor) =>
+      runtime.graph.interactions.effectCandidate(
+        actor.tenantId,
+        executionId(request),
+        String((request.query as { effectID?: string }).effectID ?? '')
+      )
+    )
+  );
+  app.post('/api/runtime/v1/executions/effects/resolve', (request, reply) =>
+    interaction(request, reply, 'agent.manage', (runtime, actor) =>
+      runtime.graph.interactions.resolveEffect(
+        actor.tenantId,
+        executionId(request),
+        actor.userId,
+        bodyOf(request)
+      )
+    )
+  );
+  app.post('/api/runtime/v1/executions/signals', (request, reply) =>
+    interaction(request, reply, 'workspace.access', (runtime, actor) =>
+      runtime.graph.interactions.signal(
+        actor.tenantId,
+        executionId(request),
+        actor.userId,
+        bodyOf(request)
+      )
+    )
+  );
+  app.post('/api/runtime/v1/executions/question-answer', (request, reply) =>
+    interaction(request, reply, 'workspace.access', (runtime, actor) =>
+      runtime.graph.interactions.signal(
+        actor.tenantId,
+        executionId(request),
+        actor.userId,
+        bodyOf(request),
+        true
+      )
+    )
+  );
+  app.post('/api/runtime/v1/human-tasks/decisions', (request, reply) =>
+    interaction(request, reply, 'workspace.access', (runtime, actor) =>
+      runtime.graph.interactions.decide(
+        actor.tenantId,
+        actor.userId,
+        String((request.query as { humanTaskID?: string }).humanTaskID ?? ''),
+        bodyOf(request)
+      )
+    )
+  );
+}

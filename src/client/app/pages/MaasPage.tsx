@@ -1,4 +1,5 @@
-import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
+import { PersonalModelSettings } from './PersonalModelSettings';
+
 import { marketDetailOrigin } from './MarketDetailBack';
 import { useCatalogBrowseState } from './useCatalogBrowseState';
 import { modelCatalogTags, modelCatalogDescription } from '@keeco/shared/catalogPresentation';
@@ -6,12 +7,12 @@ import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
+
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { MarketDetailLayout } from './MarketDetailLayout';
 import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
-import { ProCard } from '@keeco/components/advanced/ProControls';
+
 import {
   Alert,
   App,
@@ -26,30 +27,16 @@ import {
   Flex,
   FloatButton,
   Form,
-  Modal,
   QueryState,
   Select,
   Space,
   Spin,
   Tag,
-  Tooltip,
-  Typography,
-  type FormInstance
+  Typography
 } from '@keeco/components/basic';
-import type { ColumnsType } from '@keeco/components/basic/types';
-import {
-  ArrowUp,
-  BookOpen,
-  Bot,
-  Copy,
-  Plus,
-  Route,
-  Server,
-  SlidersHorizontal,
-  Trash2,
-  X
-} from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { ArrowUp, BookOpen, Copy, Route, X } from 'lucide-react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -60,7 +47,6 @@ import {
   type ModelProtocol,
   type ModelProtocolCapability,
   type ModelSource,
-  type ModelSpecView,
   type PriceCurrency,
   type ProtocolRouteEdge,
   type SelfMaasCatalogView,
@@ -68,52 +54,31 @@ import {
 } from '@keeco/shared/api';
 import { BrandLogoAvatar, resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
-  DEFAULT_MODEL_PRICE_INPUT_UNIT,
   findModelProviderReference,
   findModelReference,
   findModelReferenceByPublicId,
   formatModelTokenPrice,
   formatTokenWindow,
   getModelReferenceProvider,
-  MODEL_REFERENCE_PROVIDERS,
   modelhubDisplayMeta,
   modelhubDisplayName,
-  modelReferenceContextLength,
   modelReferencePublicIdentifiers,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
   probeProtocolsFromRouteEdges,
-  type ModelProviderReference,
   type ModelReference
 } from '@keeco/shared/domain';
 import {
-  useCreateSelfMaasModel,
-  useCreateSelfMaasProvider,
-  useDeleteSelfMaasModel,
-  useDeleteSelfMaasProvider,
   useSelfMaasModels,
-  useSelfMaasModelSpecs,
   useSelfMaasProviders,
   useSelfModels,
-  useSelfProtocolRouteGraph,
-  useUpdateSelfMaasModel,
-  useUpdateSelfMaasProvider
+  useSelfProtocolRouteGraph
 } from '@keeco/shared/hooks';
 import {
-  buildModelPriceTiersPayload,
-  buildProviderMutation,
   CatalogItem,
-  catalogPriceFormValues,
-  DataTable,
-  defaultModelCatalogPriceTierValue,
   MODEL_PROTOCOL_OPTIONS,
-  ModelCatalogForm,
-  normalizeInferencePricing,
   ProPageContainer,
-  ProtocolRouteGraphView,
-  ProviderConfigFields,
-  type ModelCatalogFormValues,
-  type ProviderFormValues as SharedProviderFormValues
+  ProtocolRouteGraphView
 } from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import {
@@ -232,15 +197,6 @@ export function modelDocumentationHref(
   return `/docs/app/models?model=${encodeURIComponent(model.modelCatalogId || model.modelId)}`;
 }
 
-interface ProviderFormValues extends SharedProviderFormValues {
-  referenceProviderId?: string;
-  sourceProviderId?: string;
-}
-
-interface ModelFormValues extends ModelCatalogFormValues {
-  sourceModelId?: string;
-}
-
 const MODEL_CATALOG_PAGE_SIZE = 12;
 
 export type MaasPageView = 'catalog' | 'personal' | 'detail';
@@ -251,14 +207,18 @@ interface MaasPageProps {
   embedded?: boolean;
 }
 
-export default function MaasPage({
+export default function MaasPage(props: MaasPageProps) {
+  return props.view === 'personal' ? <PersonalModelSettings /> : <ModelCatalogPage {...props} />;
+}
+
+function ModelCatalogPage({
   view = 'catalog',
   embedded = false,
   localCatalog = false
 }: MaasPageProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -267,13 +227,6 @@ export default function MaasPage({
   const selfModels = useSelfModels({ enabled: signedIn, allOperations: true });
   const selfMaasProviders = useSelfMaasProviders({ enabled: signedIn });
   const selfMaasModels = useSelfMaasModels({ enabled: signedIn });
-  const selfMaasModelSpecs = useSelfMaasModelSpecs({ enabled: signedIn });
-  const createSelfMaasProvider = useCreateSelfMaasProvider();
-  const updateSelfMaasProvider = useUpdateSelfMaasProvider();
-  const deleteSelfMaasProvider = useDeleteSelfMaasProvider();
-  const createSelfMaasModel = useCreateSelfMaasModel();
-  const updateSelfMaasModel = useUpdateSelfMaasModel();
-  const deleteSelfMaasModel = useDeleteSelfMaasModel();
   const {
     search: searchText,
     setSearch: setSearchText,
@@ -289,18 +242,12 @@ export default function MaasPage({
     FEATURED_MODEL_AUTHORS.find((author) => author.id === authorFilter)?.id ?? 'all';
   const settings = useSettingsLayout();
   const catalogLayout = settings ? 'list' : selectedLayout;
-  const [providerModalOpen, setProviderModalOpen] = useState(false);
-  const [modelModalOpen, setModelModalOpen] = useState(false);
   const [visibleModelCount, setVisibleModelCount] = useState(MODEL_CATALOG_PAGE_SIZE);
   const discoverModelsCountRef = useRef(0);
   const loadMoreObserverRef = useRef<IntersectionObserver | null>(null);
   const [apiDrawerModel, setApiDrawerModel] = useState<MaasModel | null>(null);
   const [routeGraphDrawerModel, setRouteGraphDrawerModel] = useState<MaasModel | null>(null);
   const [routeGraphDrawerReady, setRouteGraphDrawerReady] = useState(false);
-  const [editingProvider, setEditingProvider] = useState<MaasProvider | null>(null);
-  const [editingModel, setEditingModel] = useState<MaasModel | null>(null);
-  const [providerForm] = Form.useForm<ProviderFormValues>();
-  const [modelForm] = Form.useForm<ModelFormValues>();
 
   const tenantAuthorizedModels = selfModels.data ?? [];
 
@@ -327,20 +274,6 @@ export default function MaasPage({
   const allModels = useMemo(
     () => resolvePersonalProviderNames([...tenantModels, ...personalModels], allProviders),
     [allProviders, personalModels, tenantModels]
-  );
-  const providerReferenceOptions = useMemo(
-    () =>
-      MODEL_REFERENCE_PROVIDERS.map((provider) => ({
-        value: provider.id,
-        label: <ProviderReferenceOption provider={provider} />,
-        searchText: [
-          provider.name,
-          provider.company,
-          ...provider.aliases,
-          ...provider.baseUrls
-        ].join(' ')
-      })),
-    [modelHubRevision]
   );
   const modelMatchesSearch = useMemo(() => {
     const keyword = deferredSearch.trim().toLowerCase();
@@ -369,10 +302,6 @@ export default function MaasPage({
     };
   }, [deferredSearch, interfaceLanguage, modelHubRevision]);
 
-  const mineModels = useMemo(
-    () => allModels.filter((model) => model.scope === 'personal' && modelMatchesSearch(model)),
-    [allModels, modelMatchesSearch]
-  );
   const discoverModels = useMemo(() => {
     return allModels
       .filter((model) => {
@@ -452,455 +381,11 @@ export default function MaasPage({
     });
   }, [location.hash]);
 
-  const providerOptions = allProviders.map((provider) => ({
-    value: provider.id,
-    label: <ProviderSelectLabel provider={provider} />,
-    searchLabel: `${provider.name} ${provider.providerKey} ${scopeLabel(provider.scope)}`
-  }));
-  const modelSourceOptions = allModels.map((model) => ({
-    value: model.id,
-    label: <ModelSelectLabel model={model} models={allModels} showModelId />,
-    searchLabel: `${model.displayName} ${model.modelId} ${model.modelVendor ?? ''} ${model.providerName} ${scopeLabel(model.scope)}`
-  }));
-
-  const providerColumns: ColumnsType<MaasProvider> = [
-    {
-      title: interfaceCopy('供应商'),
-      dataIndex: 'name',
-      render: (name: string, record) => (
-        <Space align="start" size={10}>
-          <MaasBrandLogo
-            label={name}
-            candidates={[record.baseUrl]}
-            className="maas-provider-logo"
-          />
-          <Space orientation="vertical" size={2}>
-            <Space wrap size={6}>
-              <Text strong>{name}</Text>
-              <ScopeTag scope={record.scope} />
-              <EnterpriseResourceMark enterprise={record.enterpriseProvided === true} />
-            </Space>
-            <Text type="secondary">{record.providerKey}</Text>
-          </Space>
-        </Space>
-      )
-    },
-    {
-      title: 'Base URL',
-      dataIndex: 'baseUrl',
-      render: (value: string) => <Text copyable={{ text: value }}>{value}</Text>
-    },
-    {
-      title: interfaceCopy('限流'),
-      render: (_, record) => renderRateLimit(record.rpmLimit, record.tpmLimit)
-    },
-    {
-      title: interfaceCopy('状态'),
-      dataIndex: 'status',
-      render: (status: ProviderStatus) => providerStatusTag(status)
-    },
-    {
-      title: interfaceCopy('操作'),
-      width: 88,
-      render: (_, record) => (
-        <Space className="maas-table-actions" wrap size={6}>
-          {record.scope === 'personal' && (
-            <>
-              <Tooltip title={interfaceCopy('编辑个人供应商')}>
-                <Button
-                  aria-label={interfaceCopy('编辑个人供应商')}
-                  className="maas-card-tool-button maas-card-tool-secondary"
-                  icon={<SlidersHorizontal size={15} />}
-                  onClick={() => openProviderModal(record.id)}
-                  size="small"
-                  type="text"
-                />
-              </Tooltip>
-              <Tooltip title={interfaceCopy('删除个人供应商')}>
-                <Button
-                  aria-label={interfaceCopy('删除个人供应商')}
-                  className="maas-card-tool-button maas-card-tool-danger"
-                  danger
-                  icon={<Trash2 size={15} />}
-                  onClick={() => confirmDeleteProvider(record)}
-                  size="small"
-                  type="text"
-                />
-              </Tooltip>
-            </>
-          )}
-        </Space>
-      )
-    }
-  ];
-  const modelColumns: ColumnsType<MaasModel> = [
-    {
-      title: interfaceCopy('模型'),
-      dataIndex: 'displayName',
-      render: (_value, record) => (
-        <Space align="start" size={10}>
-          <MaasBrandLogo
-            label={modelLogoLabel(record)}
-            candidates={modelLogoCandidates(record, maasModelReference(record))}
-            className="maas-provider-logo"
-          />
-          <Space orientation="vertical" size={2}>
-            <Text strong>{record.displayName}</Text>
-            <Text type="secondary" copyable={{ text: record.modelId }}>
-              {record.modelId}
-            </Text>
-          </Space>
-        </Space>
-      )
-    },
-    {
-      title: interfaceCopy('供应商'),
-      dataIndex: 'providerName'
-    },
-    {
-      title: interfaceCopy('上下文'),
-      dataIndex: 'contextLength',
-      render: (value: number) => formatContextLength(value)
-    },
-    {
-      title: interfaceCopy('状态'),
-      dataIndex: 'status',
-      render: (status: ModelStatus) => (
-        <Tag color={status === 'enabled' ? 'green' : 'default'}>
-          {status === 'enabled' ? interfaceCopy('可调用') : interfaceCopy('已停用')}
-        </Tag>
-      )
-    },
-    {
-      title: interfaceCopy('操作'),
-      width: 88,
-      render: (_, record) => (
-        <Space className="maas-table-actions" wrap size={6}>
-          <Tooltip title={interfaceCopy('编辑个人模型')}>
-            <Button
-              aria-label={interfaceCopy('编辑个人模型')}
-              className="maas-card-tool-button maas-card-tool-secondary"
-              icon={<SlidersHorizontal size={15} />}
-              onClick={() => openModelModal(record)}
-              size="small"
-              type="text"
-            />
-          </Tooltip>
-          <Tooltip title={interfaceCopy('删除个人模型')}>
-            <Button
-              aria-label={interfaceCopy('删除个人模型')}
-              className="maas-card-tool-button maas-card-tool-danger"
-              danger
-              icon={<Trash2 size={15} />}
-              onClick={() => confirmDeleteModel(record)}
-              size="small"
-              type="text"
-            />
-          </Tooltip>
-        </Space>
-      )
-    }
-  ];
-
-  async function handleCreateProvider(values: ProviderFormValues) {
-    const payload = buildProviderMutation(values);
-    try {
-      if (editingProvider) {
-        await updateSelfMaasProvider.mutateAsync({
-          id: editingProvider.id,
-          body: {
-            name: payload.name,
-            baseUrl: payload.baseUrl,
-            apiKey: payload.apiKey || undefined,
-            rpmLimit: payload.rpmLimit,
-            tpmLimit: payload.tpmLimit
-          }
-        });
-        void message.success('个人供应商已更新');
-      } else {
-        if (!payload.apiKey) {
-          void message.error('请输入供应商 API Key');
-          return;
-        }
-        await createSelfMaasProvider.mutateAsync({
-          providerKey: payload.providerKey,
-          name: payload.name,
-          baseUrl: payload.baseUrl,
-          apiKey: payload.apiKey,
-          rpmLimit: payload.rpmLimit,
-          tpmLimit: payload.tpmLimit
-        });
-        void message.success('自建供应商已创建');
-      }
-      providerForm.resetFields();
-      setEditingProvider(null);
-      setProviderModalOpen(false);
-    } catch (err) {
-      void message.error((err as Error).message || '个人供应商保存失败');
-    }
-  }
-
-  async function handleCreateModel(values: ModelFormValues) {
-    const provider = allProviders.find((item) => item.id === values.providerId);
-    const reference = findModelReferenceByPublicId(values.publicModelId);
-    const sourceModel = allModels.find((model) => model.id === values.sourceModelId);
-    const modelSpec = (selfMaasModelSpecs.data ?? []).find(
-      (spec) => spec.id === values.modelSpecId
-    );
-    if (!provider) {
-      void message.error('请选择可用供应商');
-      return;
-    }
-    if (!modelSpec) {
-      void message.error('请选择有效的标准模型资产');
-      return;
-    }
-    const tiersPayload = buildModelPriceTiersPayload(
-      values.priceTiers,
-      values.priceUnit ?? DEFAULT_MODEL_PRICE_INPUT_UNIT
-    );
-    if (!tiersPayload) {
-      void message.error('请至少配置一档价格，且输入、输出分段区间均需连续');
-      return;
-    }
-    const { priceTiers, flat } = tiersPayload;
-    const upstreamModelId = values.upstreamModelId?.trim();
-    const upstreamModelName = values.upstreamModelName?.trim();
-    const baseModelName = modelSpec.baseModelName;
-    const displayName = modelSpec.baseModelName;
-    if (!upstreamModelId || !upstreamModelName || !baseModelName) {
-      void message.error('请填写上游模型 ID 和上游模型名称');
-      return;
-    }
-    const body = {
-      providerId: provider.id,
-      modelSpecId: values.modelSpecId,
-      upstreamModelId,
-      upstreamModelName,
-      baseModelName,
-      ...assetLocalization(values),
-      displayName,
-      modelVendor:
-        modelSpec?.publisher ||
-        modelSpec?.vendor ||
-        values.modelVendor?.trim() ||
-        (reference ? modelVendorFromReference(reference) : undefined) ||
-        sourceModel?.modelVendor,
-      modelTypes: modelSpec?.modelTypes?.length
-        ? modelSpec.modelTypes
-        : values.modelTypes?.length
-          ? values.modelTypes
-          : (reference?.modelTypes ?? sourceModel?.modelTypes ?? ['文本生成']),
-      modelFeatures: modelSpec?.modelFeatures?.length
-        ? modelSpec.modelFeatures
-        : values.capabilities?.length
-          ? values.capabilities
-          : (reference?.capabilities ?? sourceModel?.capabilities ?? ['OpenAI-Compatible']),
-      contextLength:
-        modelSpec?.contextWindow ??
-        parseTokenWindow(values.contextLength) ??
-        (reference ? modelReferenceContextLength(reference) : undefined) ??
-        sourceModel?.contextLength ??
-        128_000,
-      modelSource:
-        modelSpec?.modelSource ??
-        values.modelSource ??
-        reference?.modelSource ??
-        sourceModel?.modelSource ??
-        'unknown',
-      protocolCapabilities: editingModel?.protocolCapabilities ?? sourceModel?.protocolCapabilities,
-      webSearchEnabled:
-        values.webSearchEnabled ??
-        editingModel?.webSearchEnabled ??
-        sourceModel?.webSearchEnabled ??
-        true,
-      inferencePricing: normalizeInferencePricing(values.inferencePricing),
-      priceCurrency: flat.priceCurrency,
-      inputPriceCurrency: flat.inputPriceCurrency,
-      outputPriceCurrency: flat.outputPriceCurrency,
-      cachePriceCurrency: flat.cachePriceCurrency,
-      inputPricePer1k: flat.inputPricePer1k,
-      outputPricePer1k: flat.outputPricePer1k,
-      implicitCacheHitPricePer1k: flat.implicitCacheHitPricePer1k,
-      explicitCacheReadPricePer1k: flat.explicitCacheReadPricePer1k,
-      cacheCreationPricePer1k: flat.cacheCreationPricePer1k,
-      reasoningOutputPricePer1k: flat.reasoningOutputPricePer1k,
-      imageOutputPricePer1k: flat.imageOutputPricePer1k,
-      maxOutputTokens: flat.maxOutputTokens,
-      priceTiers
-    };
-    try {
-      if (editingModel) {
-        await updateSelfMaasModel.mutateAsync({
-          id: editingModel.id,
-          body: {
-            ...body,
-            status: 'enabled'
-          }
-        });
-        void message.success('个人模型已更新');
-      } else {
-        await createSelfMaasModel.mutateAsync(body);
-        void message.success('自建模型已创建并授予当前用户');
-      }
-      modelForm.resetFields();
-      setEditingModel(null);
-      setModelModalOpen(false);
-    } catch (err) {
-      void message.error((err as Error).message || '个人模型保存失败');
-    }
-  }
-
-  function openProviderModal(sourceProviderId?: string) {
-    const sourceProvider = allProviders.find((provider) => provider.id === sourceProviderId);
-    setEditingProvider(sourceProvider?.scope === 'personal' ? sourceProvider : null);
-    providerForm.resetFields();
-    providerForm.setFieldsValue({
-      referenceProviderId:
-        sourceProvider?.referenceProviderId ?? maasProviderReference(sourceProvider)?.id,
-      sourceProviderId,
-      providerKey:
-        sourceProvider?.providerKey ??
-        normalizedProviderKey(
-          sourceProvider?.referenceProviderId || sourceProvider?.name || 'my-provider'
-        ),
-      name: sourceProvider?.scope === 'personal' ? sourceProvider.name : undefined,
-      baseUrl: sourceProvider?.baseUrl ?? '',
-      apiKey: '',
-      rpmLimit: sourceProvider?.rpmLimit ?? 0,
-      tpmLimit: sourceProvider?.tpmLimit ?? 0
-    });
-    setProviderModalOpen(true);
-  }
-
-  function openModelModal(source?: MaasModel) {
-    setEditingModel(source?.scope === 'personal' ? source : null);
-    const reference = source ? maasModelReference(source) : undefined;
-    modelForm.resetFields();
-    modelForm.setFieldsValue({
-      publicModelId: source?.publicModelId ?? reference?.defaultModelId,
-      modelSpecId: source?.modelSpecId ?? reference?.id,
-      inferencePricing: source?.inferencePricing ?? {},
-      webSearchEnabled: source?.webSearchEnabled ?? true,
-      sourceModelId: source?.scope === 'personal' ? undefined : source?.id,
-      ...assetLocalization(source ?? { name: '' }),
-      upstreamModelName: source?.upstreamModelName ?? source?.displayName ?? '',
-      baseModelName: source?.baseModelName ?? reference?.displayName ?? source?.displayName ?? '',
-      modelVendor:
-        source?.modelVendor ?? (reference ? modelVendorFromReference(reference) : undefined),
-      upstreamModelId: source
-        ? source.scope === 'personal'
-          ? (source.upstreamModelId ?? source.modelId)
-          : `my-${(source.upstreamModelId ?? source.modelId)
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, '-')}`
-        : '',
-      providerId: source?.providerId ?? allProviders[0]?.id,
-      modelSource: reference?.modelSource ?? source?.modelSource ?? 'unknown',
-      modelTypes: source?.modelTypes ?? ['文本生成'],
-      capabilities: source?.capabilities ?? ['OpenAI-Compatible'],
-      contextLength: formatTokenWindow(source?.contextLength ?? 128_000),
-      ...(source
-        ? catalogPriceFormValues({
-            priceCurrency: source.currency,
-            inputPriceCentsPer1k: source.inputPriceCentsPer1k,
-            outputPriceCentsPer1k: source.outputPriceCentsPer1k,
-            implicitCacheHitPriceCentsPer1k: source.cachePriceCentsPer1k,
-            explicitCacheReadPriceCentsPer1k: source.cachePriceCentsPer1k,
-            explicitCacheCreate5mPriceCentsPer1k: source.inputPriceCentsPer1k,
-            explicitCacheCreate1hPriceCentsPer1k: source.inputPriceCentsPer1k,
-            inputPricePer1k: source.inputPricePer1k,
-            outputPricePer1k: source.outputPricePer1k,
-            implicitCacheHitPricePer1k: source.implicitCacheHitPricePer1k,
-            explicitCacheReadPricePer1k: source.explicitCacheReadPricePer1k,
-            cacheCreationPricePer1k: source.cacheCreationPricePer1k,
-            reasoningOutputPricePer1k: source.reasoningOutputPricePer1k,
-            imageOutputPricePer1k: source.imageOutputPricePer1k,
-            priceTiers: source.priceTiers
-          })
-        : {
-            priceUnit: DEFAULT_MODEL_PRICE_INPUT_UNIT,
-            priceTiers: [defaultModelCatalogPriceTierValue()]
-          })
-    });
-    setModelModalOpen(true);
-  }
-
-  function confirmDeleteProvider(provider: MaasProvider) {
-    if (provider.scope !== 'personal') {
-      void message.warning('租户级供应商不可由个人删除');
-      return;
-    }
-
-    const linkedModels = personalModels.filter((model) => model.providerId === provider.id);
-
-    modal.confirm({
-      title: interfaceCopy('删除个人供应商'),
-      content:
-        linkedModels.length > 0
-          ? `将同时删除 ${linkedModels.length} 个关联个人模型：${linkedModels
-              .map((model) => model.displayName)
-              .join('、')}`
-          : '该供应商删除后不可恢复。',
-      okText: interfaceCopy('确认删除'),
-      cancelText: interfaceCopy('取消'),
-      okType: 'danger',
-      onOk: async () => {
-        const linkedModelIds = new Set(linkedModels.map((model) => model.id));
-        try {
-          await deleteSelfMaasProvider.mutateAsync(provider.id);
-          if (apiDrawerModel && linkedModelIds.has(apiDrawerModel.id)) {
-            setApiDrawerModel(null);
-          }
-          void message.success('个人供应商已删除');
-        } catch (err) {
-          void message.error((err as Error).message || '个人供应商删除失败');
-          throw err;
-        }
-      }
-    });
-  }
-
-  function confirmDeleteModel(model: MaasModel) {
-    if (model.scope !== 'personal') {
-      void message.warning('租户级模型不可由个人删除');
-      return;
-    }
-
-    modal.confirm({
-      title: interfaceCopy('删除个人模型'),
-      content: `确认删除 ${model.displayName}？删除后模型目录中将不再展示该模型。`,
-      okText: interfaceCopy('确认删除'),
-      cancelText: interfaceCopy('取消'),
-      okType: 'danger',
-      onOk: async () => {
-        try {
-          await deleteSelfMaasModel.mutateAsync(model.id);
-          if (apiDrawerModel?.id === model.id) {
-            setApiDrawerModel(null);
-          }
-          void message.success('个人模型已删除');
-        } catch (err) {
-          void message.error((err as Error).message || '个人模型删除失败');
-          throw err;
-        }
-      }
-    });
-  }
-
   const modelLoading = selfModels.isLoading && !selfModels.data;
-  const providerQueryError = selfModels.error ?? selfMaasProviders.error;
   const modelQueryError = selfModels.error ?? selfMaasModels.error;
-  const providerLoading = selfMaasProviders.isLoading && personalProviders.length === 0;
   const mineModelLoading = selfMaasModels.isLoading && personalModels.length === 0;
   const discoverModelLoading = selfModels.isLoading && tenantModels.length === 0;
-  const mineModelFetching = selfMaasModels.isFetching && !mineModelLoading;
   const discoverModelFetching = selfModels.isFetching && !discoverModelLoading;
-
-  const retryProviderQueries = () => {
-    void selfModels.refetch();
-    void selfMaasProviders.refetch();
-  };
 
   const retryModelQueries = () => {
     void selfModels.refetch();
@@ -1045,35 +530,6 @@ export default function MaasPage({
 
   const sharedOverlays = (
     <>
-      <ProviderModal
-        open={providerModalOpen}
-        form={providerForm}
-        editing={Boolean(editingProvider)}
-        saving={createSelfMaasProvider.isPending || updateSelfMaasProvider.isPending}
-        tenantProviders={tenantProviders}
-        providerReferenceOptions={providerReferenceOptions}
-        onCancel={() => {
-          setEditingProvider(null);
-          setProviderModalOpen(false);
-        }}
-        onFinish={handleCreateProvider}
-      />
-      <ModelModal
-        open={modelModalOpen}
-        form={modelForm}
-        editing={Boolean(editingModel)}
-        saving={createSelfMaasModel.isPending || updateSelfMaasModel.isPending}
-        providers={allProviders}
-        models={allModels}
-        providerOptions={providerOptions}
-        modelOptions={modelSourceOptions}
-        modelSpecs={selfMaasModelSpecs.data ?? []}
-        onCancel={() => {
-          setEditingModel(null);
-          setModelModalOpen(false);
-        }}
-        onFinish={handleCreateModel}
-      />
       <Drawer
         title={
           <Space>
@@ -1128,105 +584,6 @@ export default function MaasPage({
       </Drawer>
     </>
   );
-
-  if (view === 'personal') {
-    if (!signedIn) {
-      return <GuestAccessEmpty description={t('auth.modelsAfterLogin')} />;
-    }
-
-    return (
-      <>
-        <Flex vertical gap={24} className="maas-page maas-personal-management">
-          <section aria-label={interfaceCopy('个人供应商')}>
-            <ProCard
-              className="maas-resource-card"
-              title={
-                <span className="maas-card-title">
-                  <Server size={16} />
-                  {interfaceCopy('个人供应商')}
-                </span>
-              }
-              extra={
-                <Button
-                  type="primary"
-                  icon={<Plus size={14} />}
-                  onClick={() => openProviderModal()}
-                >
-                  {interfaceCopy('新建个人供应商')}
-                </Button>
-              }
-            >
-              {providerQueryError ? (
-                renderRetryableQueryError(providerQueryError, retryProviderQueries)
-              ) : (
-                <QueryState
-                  isLoading={providerLoading}
-                  error={null}
-                  data={personalProviders}
-                  isEmpty={(data) => data.length === 0}
-                  emptyDescription="暂无个人供应商"
-                >
-                  {(data) => (
-                    <DataTable<MaasProvider>
-                      rowKey="id"
-                      columns={providerColumns}
-                      dataSource={data}
-                      pagination={false}
-                      scroll={{ x: 'max-content' }}
-                      sticky={false}
-                    />
-                  )}
-                </QueryState>
-              )}
-            </ProCard>
-          </section>
-
-          <section aria-label={interfaceCopy('个人模型')}>
-            <ProCard
-              className="maas-resource-card"
-              title={
-                <span className="maas-card-title">
-                  <Bot size={16} />
-                  {interfaceCopy('个人模型')}
-                </span>
-              }
-              extra={
-                <Button type="primary" icon={<Plus size={14} />} onClick={() => openModelModal()}>
-                  {interfaceCopy('新建模型')}
-                </Button>
-              }
-            >
-              {modelQueryError ? (
-                renderRetryableQueryError(modelQueryError, retryModelQueries)
-              ) : (
-                <Spin spinning={mineModelFetching}>
-                  <QueryState
-                    isLoading={mineModelLoading}
-                    error={null}
-                    data={mineModels}
-                    isEmpty={(data) => data.length === 0}
-                    emptyDescription="暂无个人模型"
-                  >
-                    {(data) => (
-                      <DataTable<MaasModel>
-                        rowKey="id"
-                        columns={modelColumns}
-                        dataSource={data}
-                        pagination={false}
-                        scroll={{ x: 'max-content' }}
-                        sticky={false}
-                      />
-                    )}
-                  </QueryState>
-                </Spin>
-              )}
-            </ProCard>
-          </section>
-        </Flex>
-        {sharedOverlays}
-      </>
-    );
-  }
 
   return (
     <ProPageContainer
@@ -1377,286 +734,6 @@ function MaasProtocolRouteGraphPanel({ model }: { model: MaasModel }) {
         />
       )}
     </QueryState>
-  );
-}
-
-function ProviderModal({
-  open,
-  form,
-  editing,
-  saving,
-  tenantProviders,
-  providerReferenceOptions,
-  onCancel,
-  onFinish
-}: {
-  open: boolean;
-  form: FormInstance<ProviderFormValues>;
-  editing: boolean;
-  saving: boolean;
-  tenantProviders: MaasProvider[];
-  providerReferenceOptions: Array<{ value: string; label: ReactNode; searchText: string }>;
-  onCancel: () => void;
-  onFinish: (values: ProviderFormValues) => void;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  function applyProviderReference(referenceId?: string) {
-    const reference = MODEL_REFERENCE_PROVIDERS.find((provider) => provider.id === referenceId);
-    form.setFieldValue('referenceProviderId', referenceId);
-    if (!reference) return;
-    form.setFieldsValue({
-      providerKey: normalizedProviderKey(reference.id),
-      name: reference.name,
-      baseUrl: reference.baseUrls[0] ?? '',
-      rpmLimit: form.getFieldValue('rpmLimit') ?? 0,
-      tpmLimit: form.getFieldValue('tpmLimit') ?? 0
-    });
-  }
-
-  return (
-    <Modal
-      title={editing ? interfaceCopy('编辑个人供应商') : interfaceCopy('新建个人供应商')}
-      open={open}
-      overlaySize="wide"
-      className="maas-form-modal"
-      okText={editing ? interfaceCopy('保存') : interfaceCopy('创建')}
-      cancelText={interfaceCopy('取消')}
-      confirmLoading={saving}
-      onCancel={onCancel}
-      onOk={() => void form.submit()}
-      destroyOnHidden
-    >
-      <Form<ProviderFormValues> form={form} layout="vertical" onFinish={onFinish}>
-        <ProviderConfigFields
-          editing={editing}
-          requireApiKey={!editing}
-          limitsOptional
-          providerKeyPlaceholder="例如 my-deepseek"
-          namePlaceholder="例如 我的 DeepSeek 代理"
-          baseUrlPlaceholder="https://example.com/v1"
-          apiKeyPlaceholder={editing ? '留空不变更密钥' : 'sk-...'}
-          apiKeyExtra={
-            editing
-              ? '留空表示不更换已保存的供应商密钥。'
-              : '该 Key 会加密保存到后端，只用于网关转发。'
-          }
-          prefixFields={
-            <>
-              <Form.Item
-                name="referenceProviderId"
-                label={interfaceCopy('常见供应商模板')}
-                extra={interfaceCopy(
-                  '选择后会填充供应商名称、标准 Base URL 和初始协议，密钥与限流仍按个人接入情况配置。'
-                )}
-              >
-                <Select
-                  allowClear
-                  disabled={editing}
-                  showSearch={{ optionFilterProp: 'searchText' }}
-                  placeholder={interfaceCopy('OpenAI / 百炼 / DeepSeek / 智谱')}
-                  options={providerReferenceOptions}
-                  onChange={applyProviderReference}
-                />
-              </Form.Item>
-              <Form.Item name="sourceProviderId" label={interfaceCopy('基于租户供应商')}>
-                <Select
-                  allowClear
-                  disabled={editing}
-                  placeholder={interfaceCopy('可选，选择后继承连接与限流参考')}
-                  options={tenantProviders.map((provider) => ({
-                    value: provider.id,
-                    label: <ProviderSelectLabel provider={provider} />
-                  }))}
-                  onChange={(providerId) => {
-                    const provider = tenantProviders.find((item) => item.id === providerId);
-                    if (!provider) return;
-                    form.setFieldsValue({
-                      referenceProviderId:
-                        provider.referenceProviderId ?? maasProviderReference(provider)?.id,
-                      providerKey: provider.providerKey,
-                      baseUrl: provider.baseUrl,
-                      ...(typeof provider.rpmLimit === 'number'
-                        ? { rpmLimit: provider.rpmLimit }
-                        : {}),
-                      ...(typeof provider.tpmLimit === 'number'
-                        ? { tpmLimit: provider.tpmLimit }
-                        : {})
-                    });
-                  }}
-                />
-              </Form.Item>
-            </>
-          }
-        />
-      </Form>
-    </Modal>
-  );
-}
-
-function ModelModal({
-  open,
-  form,
-  editing,
-  saving,
-  providers,
-  models,
-  providerOptions,
-  modelOptions,
-  modelSpecs,
-  onCancel,
-  onFinish
-}: {
-  open: boolean;
-  form: FormInstance<ModelFormValues>;
-  editing: boolean;
-  saving: boolean;
-  providers: MaasProvider[];
-  models: MaasModel[];
-  providerOptions: Array<{ value: string; label: ReactNode; searchLabel: string }>;
-  modelOptions: Array<{ value: string; label: ReactNode; searchLabel: string }>;
-  modelSpecs: ModelSpecView[];
-  onCancel: () => void;
-  onFinish: (values: ModelFormValues) => void;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const { message } = App.useApp();
-  const [checkingModel, setCheckingModel] = useState(false);
-
-  function applySourceModel(sourceModelId?: string) {
-    const source = models.find((model) => model.id === sourceModelId);
-    form.setFieldValue('sourceModelId', sourceModelId);
-    if (!source) return;
-
-    const reference = maasModelReference(source);
-    const selectedModelSpec = modelSpecs.find(
-      (spec) => spec.id === form.getFieldValue('modelSpecId')
-    );
-    const sourceModelSpec = modelSpecs.find((spec) => spec.id === source.modelSpecId);
-    const modelSpec = selectedModelSpec ?? sourceModelSpec;
-    form.setFieldsValue({
-      inferencePricing: source.inferencePricing ?? {},
-      webSearchEnabled: source.webSearchEnabled ?? true,
-      publicModelId: source.publicModelId ?? reference?.defaultModelId,
-      modelSpecId: modelSpec?.id,
-      upstreamModelName: source.upstreamModelName ?? source.displayName,
-      baseModelName: modelSpec?.baseModelName,
-      name: modelSpec?.baseModelName ?? '',
-      upstreamModelId: `my-${(source.upstreamModelId ?? source.modelId)
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')}`,
-      providerId: source.providerId,
-      modelVendor: modelSpec ? modelSpec.publisher || modelSpec.vendor : undefined,
-      modelSource: modelSpec?.modelSource,
-      modelTypes: modelSpec?.modelTypes ?? [],
-      capabilities: modelSpec?.modelFeatures ?? [],
-      contextLength: modelSpec ? formatTokenWindow(modelSpec.contextWindow) : undefined,
-      ...catalogPriceFormValues({
-        priceCurrency: source.currency,
-        inputPriceCentsPer1k: source.inputPriceCentsPer1k,
-        outputPriceCentsPer1k: source.outputPriceCentsPer1k,
-        implicitCacheHitPriceCentsPer1k: source.cachePriceCentsPer1k,
-        explicitCacheReadPriceCentsPer1k: source.cachePriceCentsPer1k,
-        explicitCacheCreate5mPriceCentsPer1k: source.inputPriceCentsPer1k,
-        explicitCacheCreate1hPriceCentsPer1k: source.inputPriceCentsPer1k,
-        inputPricePer1k: source.inputPricePer1k,
-        outputPricePer1k: source.outputPricePer1k,
-        implicitCacheHitPricePer1k: source.implicitCacheHitPricePer1k,
-        explicitCacheReadPricePer1k: source.explicitCacheReadPricePer1k,
-        cacheCreationPricePer1k: source.cacheCreationPricePer1k,
-        reasoningOutputPricePer1k: source.reasoningOutputPricePer1k,
-        imageOutputPricePer1k: source.imageOutputPricePer1k,
-        priceTiers: source.priceTiers
-      })
-    });
-  }
-
-  async function checkModelIdentifier() {
-    try {
-      await form.validateFields(['providerId', 'upstreamModelId']);
-      setCheckingModel(true);
-      const providerId = form.getFieldValue('providerId');
-      const upstreamModelId = form.getFieldValue('upstreamModelId')?.trim();
-      const provider = providers.find((item) => item.id === providerId);
-      const duplicate = models.some(
-        (model) => model.providerId === providerId && model.upstreamModelId === upstreamModelId
-      );
-      if (duplicate) {
-        void message.warning(
-          '当前供应商下已有同名模型，仍可保存为个人配置，请确认调用 ID 是否应复用'
-        );
-        return;
-      }
-
-      const selectedPublicModelId = form.getFieldValue('publicModelId');
-      const reference =
-        findModelReferenceByPublicId(selectedPublicModelId) ??
-        findModelReference({
-          modelId: upstreamModelId,
-          upstreamModelId,
-          providerName: provider?.name
-        });
-      const identifiers = reference
-        ? new Set(
-            [reference.defaultModelId, ...modelReferencePublicIdentifiers(reference)].map((item) =>
-              item.toLowerCase()
-            )
-          )
-        : undefined;
-      if (upstreamModelId && identifiers?.has(upstreamModelId.toLowerCase())) {
-        void message.success(`模型 ID 已匹配 ${reference?.displayName} 公开参考`);
-        return;
-      }
-      void message.warning('未匹配到公开参考，仍可保存，请确认供应商支持该调用 ID');
-    } catch (err) {
-      if (typeof err === 'object' && err !== null && 'errorFields' in err) return;
-      void message.error((err as Error).message || '模型 ID 校验失败');
-    } finally {
-      setCheckingModel(false);
-    }
-  }
-
-  return (
-    <Modal
-      title={editing ? interfaceCopy('编辑个人模型') : interfaceCopy('新建个人模型')}
-      open={open}
-      overlaySize="wide"
-      className="maas-form-modal"
-      okText={editing ? interfaceCopy('保存') : interfaceCopy('创建')}
-      cancelText={interfaceCopy('取消')}
-      confirmLoading={saving}
-      onCancel={onCancel}
-      onOk={() => void form.submit()}
-      destroyOnHidden
-    >
-      <ModelCatalogForm<ModelFormValues>
-        form={form}
-        priceMode="tiers"
-        providerOptions={providerOptions}
-        modelSpecs={modelSpecs}
-        sections={['asset', 'channel', 'pricing']}
-        onFinish={onFinish}
-        providerPlaceholder="选择已授权或个人供应商"
-        configSubtitle="选择供应商，并填写该渠道实际接受的模型 ID 与名称。"
-        upstreamModelIdLabel="上游/调用模型 ID"
-        upstreamModelIdPlaceholder="GLM-5.2 / qwen-plus-latest"
-        checkingModel={checkingModel}
-        onCheckModel={() => void checkModelIdentifier()}
-        onModelSpecChange={() => undefined}
-        extraConfigFields={
-          <Form.Item name="sourceModelId" label={interfaceCopy('基于租户/已有模型')}>
-            <Select
-              allowClear
-              showSearch={{ optionFilterProp: 'searchLabel' }}
-              options={modelOptions}
-              placeholder={interfaceCopy('可选，选择后复制字段作为个人模型')}
-              onChange={applySourceModel}
-            />
-          </Form.Item>
-        }
-      />
-    </Modal>
   );
 }
 
@@ -1958,82 +1035,6 @@ function MaasBrandLogo({
   );
 }
 
-function ProviderSelectLabel({ provider }: { provider: MaasProvider }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <span className="maas-provider-select-label">
-      <MaasBrandLogo
-        label={provider.name}
-        candidates={[provider.baseUrl]}
-        className="maas-provider-logo maas-provider-logo-select"
-      />
-      <span>{provider.name}</span>
-      <small>{scopeLabel(provider.scope)}</small>
-    </span>
-  );
-}
-
-function ProviderReferenceOption({ provider }: { provider: ModelProviderReference }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <span className="maas-provider-select-label maas-reference-option">
-      <MaasBrandLogo
-        label={provider.name}
-        candidates={[provider.baseUrls[0]]}
-        className="maas-provider-logo maas-provider-logo-select"
-      />
-      <span>{provider.name}</span>
-      <small>{provider.baseUrls[0]}</small>
-    </span>
-  );
-}
-
-function ModelSelectLabel({
-  model,
-  models = [],
-  showModelId = false
-}: {
-  model: MaasModel;
-  models?: readonly MaasModel[];
-  showModelId?: boolean;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const reference = maasModelReference(model);
-  const modelDisplay = modelhubDisplayMeta(model, models);
-  const metaText = [
-    modelBrandLabel(model, reference),
-    modelDisplay.providerLabel,
-    showModelId ? model.modelId : scopeLabel(model.scope)
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return (
-    <span className="maas-model-select-label">
-      <MaasBrandLogo
-        label={modelLogoLabel(model)}
-        candidates={modelLogoCandidates(model, reference)}
-        className="maas-provider-logo maas-provider-logo-select"
-      />
-      <ModelOriginMark origin={model.modelOrigin} enterpriseProvided={model.enterpriseProvided} />
-      <span>{modelDisplay.name}</span>
-      <small>{metaText}</small>
-    </span>
-  );
-}
-
-function ScopeTag({ scope }: { scope: MaasScope }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return <Tag color={scope === 'tenant' ? 'blue' : 'purple'}>{scopeLabel(scope)}</Tag>;
-}
-
-function scopeLabel(scope: MaasScope) {
-  return scope === 'tenant' ? '租户级' : '自建';
-}
-
 function languageLabel(language: ApiLanguage) {
   const labels: Record<ApiLanguage, string> = {
     curl: 'curl',
@@ -2069,32 +1070,6 @@ function resolveApiOrigin() {
   if (configured) return configured;
   if (typeof window !== 'undefined') return window.location.origin;
   return 'https://maas.tlaic.local';
-}
-
-function providerStatusTag(status: ProviderStatus) {
-  const color = status === 'enabled' ? 'green' : status === 'warning' ? 'orange' : 'default';
-  const label = status === 'enabled' ? '已启用' : status === 'warning' ? '需检查' : '已停用';
-  return <Tag color={color}>{label}</Tag>;
-}
-
-function renderRateLimit(rpmLimit?: number | null, tpmLimit?: number | null, multiline = false) {
-  if (typeof rpmLimit !== 'number' || typeof tpmLimit !== 'number') {
-    return <Text>—</Text>;
-  }
-
-  const rpm = rpmLimit.toLocaleString(interfaceLocale());
-  const tpm = tpmLimit.toLocaleString(interfaceLocale());
-  return multiline ? (
-    <Text>
-      RPM {rpm}
-      <br />
-      TPM {tpm}
-    </Text>
-  ) : (
-    <Text>
-      RPM {rpm} / TPM {tpm}
-    </Text>
-  );
 }
 
 function renderRetryableQueryError(error: ApiError, onRetry: () => void) {
@@ -2276,15 +1251,6 @@ function normalizedProviderKey(value: string) {
     .slice(0, 64);
 }
 
-function maasProviderReference(provider?: MaasProvider) {
-  if (!provider) return undefined;
-  return findModelProviderReference({
-    id: provider.referenceProviderId ?? provider.id,
-    name: provider.name,
-    baseUrl: provider.baseUrl
-  });
-}
-
 function maasModelReference(model: MaasModel) {
   return (
     findModelReferenceByPublicId(model.publicModelId) ??
@@ -2295,17 +1261,6 @@ function maasModelReference(model: MaasModel) {
       providerBaseUrl: model.providerBaseUrl
     })
   );
-}
-
-function modelVendorFromReference(reference: ModelReference) {
-  return inferModelVendor([
-    reference.displayName,
-    reference.defaultModelId,
-    reference.publisher,
-    reference.providerId,
-    ...reference.aliases,
-    ...reference.modelIds
-  ]);
 }
 
 function inferModelVendor(values: Array<string | undefined>) {

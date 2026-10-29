@@ -4,6 +4,7 @@ import type { SessionTab } from './useWorkspaceTabs';
 import { readResourceTab } from './workspaceResourceRegistry';
 import { repositoryReviewReferenceSchema } from '@keeco/contracts';
 import { repositoryReviewTab } from './repositoryReviewTab';
+import { readPluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 
 export type WorkspaceLayout = {
   tabs: SessionTab[];
@@ -21,6 +22,10 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
+  if (kind === 'plugin') return readPluginWorkspaceTab(value);
+  // Read-only compatibility for persisted tabs created before plugin contributions.
+  if (kind === 'meeting')
+    return { key, title: '会议记录', kind: 'plugin', pluginKey: 'keeco.meeting', view: 'record', version: 1 };
   if (kind === 'resource') return readResourceTab(value);
   if (kind === 'repository-comparison') {
     const reference = repositoryComparisonReferenceSchema.safeParse(value.reference);
@@ -36,7 +41,6 @@ function descriptor(value: unknown): SessionTab | undefined {
   if (kind === 'artifacts') return;
   if (
     [
-      'meeting',
       'changes',
       'goals',
       'participants',

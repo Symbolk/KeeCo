@@ -27,8 +27,16 @@ export const externalAgentProviderSchema = z.enum([
 ]);
 export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
 export const externalAgentNames: Record<ExternalAgentProvider, string> = {
-  codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', cursor: 'Cursor', 'kimi-work': 'Kimi Work', zcode: 'ZCode',
-  workbuddy: 'WorkBuddy', 'deepseek-harness': 'DeepSeek Harness', openclaw: 'OpenClaw', 'hermes-agent': 'Hermes Agent'
+  codex: 'Codex',
+  'claude-code': 'Claude Code',
+  opencode: 'OpenCode',
+  cursor: 'Cursor',
+  'kimi-work': 'Kimi Work',
+  zcode: 'ZCode',
+  workbuddy: 'WorkBuddy',
+  'deepseek-harness': 'DeepSeek Harness',
+  openclaw: 'OpenClaw',
+  'hermes-agent': 'Hermes Agent'
 };
 /** Native references are provenance, not KeeCo identity or resource authorization. */
 export interface NativeAgentSource {
@@ -45,6 +53,18 @@ export interface NativeAgentHistory {
   /** Structured peer facts; protocol references never become KeeCo entity IDs. */
   activities?: ExternalAgentActivity[];
   projected?: boolean;
+  /** Adapter-declared read-only observation capability; not a run completion. */
+  observation?: {
+    mode: 'snapshot';
+    state: 'current' | 'partial' | 'unavailable';
+    refreshAfterMs: number;
+  };
+}
+
+export interface ExternalActivityResult {
+  nativeStatus?: string;
+  outcome: 'success' | 'nonzero_exit' | 'error' | 'declined' | 'canceled' | 'unknown';
+  exitCode?: number;
 }
 
 export interface ExternalAgentActivity {
@@ -52,8 +72,11 @@ export interface ExternalAgentActivity {
   threadId: string;
   turnId: string;
   itemRef: string;
-  kind: 'message' | 'reasoning' | 'plan' | 'tool' | 'input';
+  kind: 'message' | 'reasoning' | 'plan' | 'tool' | 'input' | 'turn';
   status: 'running' | 'succeeded' | 'failed' | 'canceled' | 'unknown';
+  result?: ExternalActivityResult;
+  /** Source turn lifecycle is independent of individual tool results. */
+  observation?: 'current' | 'partial' | 'unavailable';
   phase?: 'commentary' | 'final_answer';
   text?: string;
   title?: string;
@@ -64,7 +87,8 @@ export interface ExternalAgentActivity {
   truncated?: boolean;
 }
 export interface ExternalAgentAvailability {
-  modelContentPolicy?: typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY | typeof EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY;
+  modelContentPolicy?:
+    typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY | typeof EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY;
   provider: ExternalAgentProvider;
   name: string;
   aliases: string[];

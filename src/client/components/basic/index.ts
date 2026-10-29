@@ -55,6 +55,11 @@ export { ModelTags } from './ModelTags';
 export { NameAvatar, formatNameAvatarText, type NameAvatarProps } from './NameAvatar';
 export { PageErrorBoundary } from './PageErrorBoundary';
 export { QueryState } from './QueryState';
+export {
+  ProductStatus,
+  productStatusPresentation,
+  type ProductStatusDomain
+} from './ProductStatus';
 export { RoleTag } from './RoleTag';
 export { RouteErrorBoundary } from './RouteErrorBoundary';
 export { StatusTag } from './StatusTag';

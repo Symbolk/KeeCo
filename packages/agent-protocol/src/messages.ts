@@ -53,6 +53,8 @@ export interface ModelMessage {
 }
 
 export interface ModelResponse {
+  /** Confirmed provider output limit; partial tool calls must not execute. */
+  termination?: 'max-tokens';
   content: string | null;
   contentParts?: readonly ModelContentPart[];
   /** Provider-supplied reasoning, never part of the public answer transcript. */

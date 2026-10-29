@@ -1,4 +1,5 @@
 import { assetLocalization, compatibleTextSchema, type SessionItemView } from '@keeco/contracts';
+import { mobileSessionCreateSchema } from '@keeco/contracts/mobile-native-bridge';
 import { hydrateSessionItems } from '@keeco/execution-plane/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 /**
@@ -87,6 +88,7 @@ import {
   ModelCatalogService,
   PersonalLocalModelAccessPolicy,
   ProviderCredentialResolver,
+  ProviderProbe,
   type CatalogAccountResolver,
   type SealedCredentialBox,
   type CatalogActor,
@@ -120,7 +122,10 @@ export interface TrustedSessionFacilities {
 
 export interface TrustedSessionStores {
   readonly admission: SqliteSessionAdmission;
-  readonly hydrateItems: (scope: { tenantId: string }, items: SessionItemView[]) => Promise<SessionItemView[]>;
+  readonly hydrateItems: (
+    scope: { tenantId: string },
+    items: SessionItemView[]
+  ) => Promise<SessionItemView[]>;
   readonly projects: SqliteProjects;
   readonly runs: SqliteRunStore;
   readonly sessions: SqliteSessionStore;
@@ -173,15 +178,23 @@ export async function openTrustedSessionStores(
   const sessions = new SqliteSessionStore(driver, runBinding);
   await sessions.initialize();
   const projects = await SqliteProjects.open(driver);
-  const admission = new SqliteSessionAdmission(driver, new SqliteAdmissionRunPort(driver), projects);
+  const admission = new SqliteSessionAdmission(
+    driver,
+    new SqliteAdmissionRunPort(driver),
+    projects
+  );
   const ledger = new SqliteRunLedgerPort(driver);
   const hydrateItems = (scope: { tenantId: string }, items: SessionItemView[]) =>
     hydrateSessionItems(scope, items, {
-      runs, ledger, admission,
+      runs,
+      ledger,
+      admission,
       resources: { getSurface: async () => null },
       runBelongsToSession: async (runId, sessionId) => {
         const run = await runs.getRun(runId);
-        return run?.tenantId === scope.tenantId && run.sessionId === sessionId && run.runRole !== 'child';
+        return (
+          run?.tenantId === scope.tenantId && run.sessionId === sessionId && run.runRole !== 'child'
+        );
       }
     });
   const accountResolver: CatalogAccountResolver = {
@@ -246,27 +259,24 @@ export async function openTrustedSessionStores(
     decrypt: (ref) => openSecretOrRefuse(ref)
   };
   const credentials = new ProviderCredentialResolver(keystoreBox);
-  // Honest probe: provider NETWORK discovery does not exist in this slice —
-  // a typed refusal, never a fabricated model list.
-  const probe = {
-    discoverModels: async (): Promise<never> => {
-      throw new CatalogError(
-        'modelhub_invalid_request',
-        503,
-        'model discovery requires the network facility, which this build does not provide'
-      );
-    },
-    checkProtocol: async (): Promise<never> => {
-      throw new CatalogError(
-        'modelhub_invalid_request',
-        503,
-        'protocol checks require the network facility, which this build does not provide'
-      );
-    }
-  };
+  const probe = new ProviderProbe({
+    store: catalog,
+    credentials,
+    fetchImpl: (input, init) => globalThis.fetch(input, init)
+  });
   const policy = new PersonalLocalModelAccessPolicy(catalog);
   const catalogService = new ModelCatalogService(catalog, credentials, probe, policy);
-  return { runs, sessions, projects, admission, hydrateItems, catalog, preferences, credentials, catalogService };
+  return {
+    runs,
+    sessions,
+    projects,
+    admission,
+    hydrateItems,
+    catalog,
+    preferences,
+    credentials,
+    catalogService
+  };
 }
 
 // -- view sanitation ---------------------------------------------------------
@@ -446,33 +456,45 @@ export function buildTrustedSessionEntries(
   };
 
   const sessionCreate: TrustedEntryHandler = async (payload) => {
-    // null, undefined and {} are the same call: an untitled draft session.
-    let title = '';
-    if (payload !== null && payload !== undefined) {
-      if (!isObject(payload)) failInvalid('session.create requires an object payload');
-      const keys = Object.keys(payload);
-      if (keys.some((key) => key !== 'title')) {
-        failInvalid('session.create accepts at most a title string');
-      }
-      const provided = payload['title'];
-      if (provided !== null && provided !== undefined) {
-        if (typeof provided !== 'string') failInvalid('session.create title must be a string');
-        if (provided.length > 200) {
-          failInvalid('session.create title must be at most 200 characters');
-        }
-        title = provided;
-      }
-    }
+    const parsed = mobileSessionCreateSchema.safeParse(payload ?? {});
+    if (!parsed.success) failInvalid('Invalid session.create request');
+    const input = parsed.data;
     const actor = await requireAccount();
-    const record = await stores().sessions.createSession({
-      sessionId: newEntityId(), // UUID v7 minted by the trusted owner only
-      tenantId: actor.tenantId,
-      workspaceId: 'personal',
-      ownerType: 'human',
-      ownerId: actor.userId,
-      title,
-      now: new Date(facilities.now())
-    });
+    let record;
+    try {
+      record = await stores().sessions.createSession({
+        sessionId: newEntityId(), // UUID v7 minted by the trusted owner only
+        tenantId: actor.tenantId,
+        workspaceId: 'personal',
+        ownerType: 'human',
+        ownerId: actor.userId,
+        title: input.commandKey ? input.title!.trim() : (input.title ?? ''),
+        now: new Date(facilities.now()),
+        ...(input.commandKey
+          ? {
+              management: {
+                commandKey: `http:${input.commandKey}`,
+                ...(input.projectId ? { projectId: input.projectId } : {})
+              }
+            }
+          : {})
+      });
+    } catch (cause) {
+      const code = cause instanceof Error ? cause.message : '';
+      if (code === 'session_creation_conflict')
+        return { ok: false, status: 409, code, message: '会话创建请求已变化，请重新打开。' };
+      if (
+        [
+          'permission_denied',
+          'session_not_accessible',
+          'project_not_found',
+          'project_not_accessible',
+          'session_management_identity_denied'
+        ].includes(code)
+      )
+        return { ok: false, status: 403, code, message: '无权在该位置创建会话。' };
+      throw cause;
+    }
     const detail: TrustedSessionDetail = {
       sessionId: record.id,
       title: record.title,
@@ -538,16 +560,19 @@ export function buildTrustedSessionEntries(
       mainRunId: record.mainRunId ?? null,
       createdAt: new Date(record.createdAt).toISOString(),
       updatedAt: new Date(record.updatedAt).toISOString(),
-      items: await stores().hydrateItems({ tenantId: actor.tenantId }, items.map((item) => ({
-        itemId: item.itemId,
-        sessionId: item.sessionId,
-        kind: item.kind,
-        parentItemId: item.parentItemId,
-        revision: item.revision,
-        throughCursor: item.throughCursor,
-        audience: item.audience,
-        payload: item.payload
-      })))
+      items: await stores().hydrateItems(
+        { tenantId: actor.tenantId },
+        items.map((item) => ({
+          itemId: item.itemId,
+          sessionId: item.sessionId,
+          kind: item.kind,
+          parentItemId: item.parentItemId,
+          revision: item.revision,
+          throughCursor: item.throughCursor,
+          audience: item.audience,
+          payload: item.payload
+        }))
+      )
     };
   };
 
@@ -687,14 +712,21 @@ export function buildTrustedSessionEntries(
   /**
    * Manual model registration through the REAL service's createModel —
    * provider scope check, conflict verdict and the auto-managed
-   * catalog_default route (priority 100, weight 100, protocol 'openai.chat')
-   * all belong to the service. Discovery from the provider's network
-   * endpoint honestly does not exist in this slice — this is the MANUAL
-   * configuration path and it must work offline.
+   * catalog_default route all belong to the service. Preserve the selected
+   * upstream identifier and protocol on creation and retry updates.
    */
   const modelModelSave: TrustedEntryHandler = async (payload) => {
     if (!isObject(payload)) failInvalid('model.model.save requires an object payload');
-    const allowed = ['providerId', 'modelId', 'displayName', 'contextLength', 'maxOutputTokens'];
+    const allowed = [
+      'id',
+      'providerId',
+      'modelId',
+      'upstreamModelId',
+      'protocol',
+      'displayName',
+      'contextLength',
+      'maxOutputTokens'
+    ];
     for (const key of Object.keys(payload)) {
       if (!allowed.includes(key)) {
         failInvalid(
@@ -704,6 +736,15 @@ export function buildTrustedSessionEntries(
     }
     const providerId = requireField(payload, 'providerId');
     const modelId = requireField(payload, 'modelId');
+    const upstreamModelId = optionalString(payload, 'upstreamModelId') ?? modelId;
+    const protocol = optionalString(payload, 'protocol') ?? 'openai.chat';
+    if (
+      !upstreamModelId.trim() ||
+      upstreamModelId.length > 255 ||
+      (protocol !== 'openai.chat' && protocol !== 'anthropic.messages')
+    )
+      failInvalid('Invalid model identifier or protocol');
+    const id = optionalString(payload, 'id');
     if (modelId.length > MODEL_ID_MAX) {
       failInvalid('model.model.save modelId must be at most 255 characters');
     }
@@ -725,19 +766,22 @@ export function buildTrustedSessionEntries(
     const maxOutputTokens = boundedNumber(payload['maxOutputTokens'], 'maxOutputTokens');
 
     const { actor } = await requireCatalogActor();
+    const input: ModelInput = {
+      providerId,
+      modelId,
+      upstreamModelId,
+      ...assetLocalization({ name: displayName }),
+      modelTypes: ['chat'],
+      contextLength,
+      maxOutputTokens,
+      modelSource: 'manual',
+      status: 'enabled',
+      protocol
+    };
     const view = await throughCatalog(() =>
-      stores().catalogService.createModel(actor, {
-        providerId,
-        modelId,
-        upstreamModelId: modelId,
-        ...assetLocalization({ name: displayName }),
-        modelTypes: ['chat'],
-        contextLength,
-        maxOutputTokens,
-        modelSource: 'manual',
-        status: 'enabled',
-        protocol: 'openai.chat'
-      } satisfies ModelInput)
+      id
+        ? stores().catalogService.updateModel(actor, id, input)
+        : stores().catalogService.createModel(actor, input)
     );
     // The service's ModelView verbatim.
     return { model: view };
@@ -754,6 +798,40 @@ export function buildTrustedSessionEntries(
     ['session.list', sessionList],
     ['session.create', sessionCreate],
     ['session.history', sessionHistory],
+    [
+      'model.provider.discover',
+      async (payload) => {
+        if (
+          !isObject(payload) ||
+          Object.keys(payload).some((key) => key !== 'providerId' && key !== 'protocol')
+        )
+          failInvalid('Invalid discovery request');
+        const providerId = requireField(payload, 'providerId');
+        const protocol = optionalString(payload, 'protocol');
+        if (
+          protocol !== undefined &&
+          protocol !== 'openai.chat' &&
+          protocol !== 'anthropic.messages'
+        )
+          failInvalid('Invalid discovery protocol');
+        const { actor } = await requireCatalogActor();
+        const models = await throughCatalog(() =>
+          stores().catalogService.discoverModels(actor, providerId, protocol)
+        );
+        return {
+          data: models.map((model) => ({
+            id: model.upstreamModelId,
+            displayName: null,
+            ownedBy: model.ownedBy,
+            contextLength: model.contextLength ?? null,
+            ...(model.maxOutputTokens === undefined
+              ? {}
+              : { maxOutputTokens: model.maxOutputTokens }),
+            createdAt: null
+          }))
+        };
+      }
+    ],
     ['model.settings.get', modelSettingsGet],
     ['model.settings.save', modelSettingsSave],
     ['model.provider.save', modelProviderSave],

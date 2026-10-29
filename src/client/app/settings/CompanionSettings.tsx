@@ -345,6 +345,22 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
               enabled={!dirty && record.settings.notifications.channels.includes('system')}
             />
           )}
+          <AppearanceRow
+            title={interfaceCopy('暂停提醒')}
+            description={interfaceCopy('考拉提醒暂停，任务继续运行。')}
+          >
+            <Switch
+              aria-label={interfaceCopy('暂停提醒')}
+              disabled={busy}
+              checked={record.settings.notifications.paused ?? false}
+              onChange={(paused) =>
+                update({
+                  ...record.settings,
+                  notifications: { ...record.settings.notifications, paused }
+                })
+              }
+            />
+          </AppearanceRow>
           <AppearanceRow title={interfaceCopy('免打扰')}>
             <Switch
               aria-label={interfaceCopy('免打扰')}

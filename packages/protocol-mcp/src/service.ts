@@ -538,6 +538,9 @@ export class McpClientRuntime {
           capabilityId: capabilityId(approved.id, tool.name),
           description: tool.description ?? '',
           inputSchema: tool.inputSchema,
+          ...(tool.annotations
+            ? { annotations: { readOnlyHint: tool.annotations.readOnlyHint === true } }
+            : {}),
           ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {})
         });
         if (all.length > this.limits.maxTools) throw new McpBoundaryError('tool_limit');

@@ -19,7 +19,7 @@ import type {
   ProviderTurn,
   ResolvedProviderOptions
 } from './types.js';
-import { resolveProviderOptions } from './types.js';
+import { DEFAULT_MAX_TOKENS, resolveProviderOptions } from './types.js';
 
 function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
   const content = asArray(body['content']);
@@ -232,6 +232,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
       );
       if (!response.ok) {
         await response.body?.cancel();
+        if (response.status === 404 || response.status === 405) return DEFAULT_MAX_TOKENS;
         throw new ProviderHttpError(
           'provider_invalid_response',
           response.status,
@@ -239,7 +240,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
         );
       }
       const body = asRecord(await response.json());
-      const capacity = body?.['max_tokens'];
+      const capacity = body?.['max_tokens'] ?? DEFAULT_MAX_TOKENS;
       if (typeof capacity !== 'number' || !Number.isSafeInteger(capacity) || capacity <= 0)
         throw new ProviderHttpError(
           'provider_invalid_response',

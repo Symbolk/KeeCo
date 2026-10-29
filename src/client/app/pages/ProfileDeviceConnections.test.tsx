@@ -26,9 +26,33 @@ it('keeps local sources usable when unified identity is unavailable without lega
     </QueryClientProvider>
   );
   expect(await screen.findByRole('region', { name: '设备连接' })).toBeTruthy();
-  expect(await screen.findByText('账号连接状态暂不可用')).toBeTruthy();
+  expect(await screen.findByText('连接暂时无法加载')).toBeTruthy();
   expect(screen.queryByText('账号认领')).toBeNull();
   expect(screen.queryByText('配对新设备')).toBeNull();
 });
 
 afterEach(cleanup);
+
+it('leaves local enterprise services in the account page instead of device settings', async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
+    if (path === '/api/v1/connections') return { connections: [] };
+    if (path === '/api/v1/connectors') return { connectors: [] };
+    throw Error('unavailable');
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <ProfileConnectionsSection />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await screen.findByRole('region', { name: '设备连接' });
+  await import('@testing-library/react').then(({ waitFor }) =>
+    waitFor(() => expect(request).toHaveBeenCalledWith('/api/v1/account/connection'))
+  );
+  expect(screen.queryByRole('region', { name: '服务连接' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '连接服务' })).toBeNull();
+});

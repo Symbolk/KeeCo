@@ -10,11 +10,14 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     fork: '会话分支',
     browser: '浏览器',
     computer: '电脑操作',
-    meeting: '会议记录',
     git: '源代码管理',
     'project-files': '文件',
     'project-environment': '项目依赖'
   };
+  if (tab.kind === 'plugin') {
+    const label = interfaceCopy(tab.title);
+    return { label, description: label };
+  }
   const source = fixed[tab.kind];
   if (
     source &&

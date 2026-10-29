@@ -10,6 +10,8 @@ import { configSchema } from '@keeco/config';
 
 import {
   AsrService,
+  AsrTransportError,
+  AsrError,
   MemoryAsrStore,
   type AsrCredentialCipher,
   type AsrEvent,
@@ -336,6 +338,20 @@ describe('asr stream relay', () => {
     // Provider errors are masked with the stable message; the relay closes.
     stub.emit({ kind: 'error', cause: new Error('provider secret detail') });
     expect(await socket.next()).toEqual({ type: 'error', message: '语音识别上游错误。' });
+    socket.close();
+  });
+
+  it.each([
+    [new AsrTransportError('disconnected'), true],
+    [new AsrError('asr_unavailable', '授权已失效'), false]
+  ] as const)('only marks transport failures retryable', async (cause, retryable) => {
+    const { url, stub } = await makeWs();
+    const socket = await TestSocket.connect(url);
+    expect(await socket.next()).toEqual({ type: 'ready' });
+    stub.emit({ kind: 'error', cause });
+    const frame = await socket.next();
+    expect(frame).toMatchObject({ type: 'error' });
+    expect((frame as { retryable?: boolean }).retryable === true).toBe(retryable);
     socket.close();
   });
 

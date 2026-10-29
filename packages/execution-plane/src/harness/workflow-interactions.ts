@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto';
-import { GraphWaitInteractions, type GraphWaitState } from './graph-waits.js';
-import type { Pool, QueryResultRow } from 'pg';
+import { GraphWaitInteractions } from './graph-waits.js';
+import type { Pool } from 'pg';
+import { PgWorkflowInteractionStore } from './workflow-interactions-pg.js';
+import type {
+  WorkflowInteractionStore,
+  WorkflowWaitRecord,
+  WorkflowWaitUpdate,
+  WorkflowEffectResolution
+} from './workflow-interaction-store.js';
 import type { CallRecord, RunRecord } from '@keeco/agent-runtime';
 import {
-  encodeGraphValue,
   parseGraphValue,
   type GraphValue,
   type GraphNodeRequest,
@@ -55,12 +61,10 @@ export function projectNodeOutputs(request: GraphNodeRequest, value: GraphValue)
 }
 const valueOf = (value: unknown): GraphValue => parseGraphValue(JSON.stringify(value));
 
-/** Persistent interaction facts, subordinate to the single Run/Graph checkpoint.
- * No timer, signal or decision mutates the Run. The graph polls these facts
- * and commits continuation through its ordinary generation/version CAS. */
-export class WorkflowInteractions {
+/** Subordinate interaction facts. Only the ordinary Run/Graph CAS advances execution. */
+export class StoredWorkflowInteractions {
   constructor(
-    private readonly pool: Pool,
+    private readonly store: WorkflowInteractionStore,
     private readonly now: () => Date = () => new Date()
   ) {}
 
@@ -70,124 +74,91 @@ export class WorkflowInteractions {
     call?: CallRecord,
     context?: { deadlineAt: Date }
   ): Promise<GraphPortPollResult | null> {
-    if (call?.status === 'unknown') return this.pollUnknown(request, run, call);
-    if (call) return null;
-    return new GraphWaitInteractions(
-      {
-        ensureAndPoll: async (facts, now) => {
-          await this.pool.query(
-            `INSERT INTO workflow_runtime_waits
-          (id,tenant_id,run_id,request_key,node_id,node_kind,path_id,kind,not_before,deadline,configuration,input)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb)
-          ON CONFLICT (run_id,request_key) DO NOTHING`,
-            [
-              facts.id,
-              facts.tenant_id,
-              facts.run_id,
-              facts.request_key,
-              facts.node_id,
-              facts.node_kind,
-              facts.path_id,
-              facts.kind,
-              facts.not_before,
-              facts.deadline,
-              JSON.stringify(facts.configuration),
-              encodeGraphValue(facts.input)
-            ]
-          );
-          await this.pool.query(
-            `UPDATE workflow_runtime_waits SET status = CASE
-            WHEN kind='timer' AND not_before <= $3 AND not_before <= deadline THEN 'signalled' ELSE 'timed_out' END,
-            version=version+1,updated_at=$3
-          WHERE run_id=$1 AND request_key=$2 AND status='pending'
-            AND (deadline <= $3 OR (kind='timer' AND not_before <= $3))`,
-            [facts.run_id, facts.request_key, now]
-          );
-          return (
-            await this.pool.query<QueryResultRow>(
-              'SELECT * FROM workflow_runtime_waits WHERE run_id=$1 AND request_key=$2 AND tenant_id=$3',
-              [facts.run_id, facts.request_key, facts.tenant_id]
-            )
-          ).rows[0] as GraphWaitState;
-        }
-      },
-      this.now
-    ).poll(request, run, call, context);
-  }
-
-  private async pollUnknown(
-    request: GraphNodeRequest,
-    run: RunRecord,
-    call: CallRecord
-  ): Promise<GraphPortPollResult> {
-    const resolution = (
-      await this.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_effect_resolutions
-      WHERE tenant_id = $1 AND run_id = $2 AND call_id = $3 AND generation = $4`,
-        [run.tenantId, run.id, call.id, call.generation]
-      )
-    ).rows[0];
-    if (!resolution) return { kind: 'waiting' };
-    if (resolution['outcome'] === 'confirmed_not_applied')
+    if (call?.status === 'unknown') {
+      const resolution = await this.store.resolution(run.tenantId, run.id, {
+        callId: call.id,
+        generation: call.generation
+      });
+      if (!resolution) return { kind: 'waiting' };
+      if (resolution.outcome === 'confirmed_not_applied')
+        return {
+          kind: 'ready',
+          outcome: 'failed',
+          code: 'workflow_effect_not_applied',
+          message: resolution.reason
+        };
       return {
         kind: 'ready',
-        outcome: 'failed',
-        code: 'workflow_effect_not_applied',
-        message: resolution['reason']
+        outcome: 'succeeded',
+        outputs: projectNodeOutputs(request, valueOf(resolution.result)),
+        port: 'success'
       };
-    // Result bytes are mandatory: a reference or an operator assertion cannot
-    // fabricate schema-valid output. API validates the digest of these bytes.
-    return {
-      kind: 'ready',
-      outcome: 'succeeded',
-      outputs: projectNodeOutputs(request, valueOf(resolution['result'])),
-      port: 'success'
-    };
+    }
+    if (call) return null;
+    return new GraphWaitInteractions(this.store, this.now).poll(request, run, call, context);
   }
-
-  private async execution(tenantId: string, executionId: string): Promise<QueryResultRow> {
-    const row = (
-      await this.pool.query<QueryResultRow>(
-        `SELECT e.*,r.status AS run_status,r.lease_generation
-      FROM workflow_executions e JOIN agent_runs r ON r.id = e.agent_run_id
-      WHERE e.id = $1 AND e.tenant_id = $2`,
-        [executionId, tenantId]
-      )
-    ).rows[0];
-    if (!row) return refused('workflow_interaction_not_found', 'Execution not found');
-    return row;
+  private async execution(tenantId: string, executionId: string) {
+    const row = await this.store.execution(tenantId, executionId);
+    return row ?? refused('workflow_interaction_not_found', 'Execution not found');
   }
-
-  private waitView(row: QueryResultRow, executionId: string): Record<string, unknown> {
+  private waitView(row: WorkflowWaitRecord, executionId: string): Record<string, unknown> {
     return {
-      id: row['id'],
+      id: row.id,
       executionId,
-      nodeRunId: row['request_key'],
-      ...(row['configuration']?.nodeI18n ? { i18n: row['configuration'].nodeI18n } : {}),
-      ...(typeof row['configuration']?.nodeDisplayName === 'string'
-        ? { displayName: row['configuration'].nodeDisplayName }
+      nodeRunId: row.request_key,
+      ...(row.configuration.nodeI18n ? { i18n: row.configuration.nodeI18n } : {}),
+      ...(typeof row.configuration.nodeDisplayName === 'string'
+        ? { displayName: row.configuration.nodeDisplayName }
         : {}),
-      pathId: row['path_id'],
-      kind: row['kind'],
-      subscriptionKey: row['configuration']?.eventType ?? row['id'],
-      status: row['status'],
-      notBefore: row['not_before'].toISOString(),
-      deadline: row['deadline'].toISOString(),
-      hasSignalDigest: row['signal_digest'] !== null,
-      requiresAnswer: row['node_kind'] === 'Question',
-      ...(row['node_kind'] === 'Question'
+      pathId: row.path_id,
+      kind: row.kind,
+      subscriptionKey: row.configuration.eventType ?? row.id,
+      status: row.status,
+      notBefore: row.not_before.toISOString(),
+      deadline: row.deadline.toISOString(),
+      hasSignalDigest: row.signal_digest !== null,
+      requiresAnswer: row.node_kind === 'Question',
+      ...(row.node_kind === 'Question'
         ? {
-            question: row['configuration'].prompt,
-            options: row['configuration'].options,
-            ...(typeof row['payload']?.answer === 'string' ? { answer: row['payload'].answer } : {})
+            question: row.configuration.prompt,
+            options: row.configuration.options,
+            ...(typeof row.payload?.answer === 'string' ? { answer: row.payload.answer } : {})
           }
         : {}),
-      version: Number(row['version']),
-      createdAt: row['created_at'].toISOString(),
-      updatedAt: row['updated_at'].toISOString()
+      version: row.version,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString()
     };
   }
-
+  private humanView(row: WorkflowWaitRecord, executionId = ''): Record<string, unknown> {
+    return {
+      ...this.waitView(row, executionId),
+      policyRef: row.configuration.policyRef,
+      approverUserIds: row.configuration.approverUserIds ?? [],
+      approvalMode: row.configuration.approvalMode ?? 'any',
+      decisionCount: row.decisions.length,
+      status: row.status === 'signalled' ? 'approved' : row.status,
+      hasDecision: row.decisions.length > 0,
+      decidedBy: row.decided_by ?? ''
+    };
+  }
+  private pending(row: WorkflowWaitRecord, version: unknown, now: Date) {
+    if (
+      row.run_status !== 'running' ||
+      row.status !== 'pending' ||
+      row.deadline <= now ||
+      !Number.isSafeInteger(version) ||
+      row.version !== version
+    )
+      refused('workflow_interaction_conflict', 'Interaction version or status changed');
+  }
+  private updated(
+    row: WorkflowWaitRecord,
+    update: WorkflowWaitUpdate,
+    now: Date
+  ): WorkflowWaitRecord {
+    return { ...row, ...update, version: row.version + 1, updated_at: now };
+  }
   async signal(
     tenantId: string,
     executionId: string,
@@ -196,228 +167,134 @@ export class WorkflowInteractions {
     answer = false
   ): Promise<Record<string, unknown>> {
     const execution = await this.execution(tenantId, executionId);
-    const id = requireText(body['waitSubscriptionId'], 'waitSubscriptionId');
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Run lock serializes signals with cancellation, rewind and driver commit.
-      const run = (
-        await client.query<QueryResultRow>(
-          'SELECT status FROM agent_runs WHERE id = $1 FOR UPDATE',
-          [execution['agent_run_id']]
-        )
-      ).rows[0];
-      const row = (
-        await client.query<QueryResultRow>(
-          `SELECT * FROM workflow_runtime_waits
-        WHERE id = $1 AND tenant_id = $2 AND run_id = $3 FOR UPDATE`,
-          [id, tenantId, execution['agent_run_id']]
-        )
-      ).rows[0];
-      if (!row) return refused('workflow_interaction_not_found', 'Wait not found');
+    const id = requireText(body.waitSubscriptionId, 'waitSubscriptionId');
+    // One retry only to recognize an identical concurrent write after a CAS loss.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const row = await this.store.wait(tenantId, id);
+      if (!row || row.run_id !== execution.runId)
+        return refused('workflow_interaction_not_found', 'Wait not found');
       if (
-        row['node_kind'] === 'HumanApproval' ||
-        (answer ? row['node_kind'] !== 'Question' : row['node_kind'] === 'Question')
+        row.node_kind === 'HumanApproval' ||
+        (answer ? row.node_kind !== 'Question' : row.node_kind === 'Question')
       )
         return refused('workflow_interaction_invalid', 'Use the matching decision/answer endpoint');
       const payload = answer
-        ? { answer: requireText(body['answer'], 'answer') }
-        : (body['payload'] ?? { signalKey: requireText(body['signalKey'], 'signalKey') });
-      const digest = workflowDigest(payload);
-      const signalKey = answer ? digest : requireText(body['signalKey'], 'signalKey');
-      if (!answer && requireText(body['signalDigest'], 'signalDigest') !== digest)
+        ? { answer: requireText(body.answer, 'answer') }
+        : (body.payload ?? { signalKey: requireText(body.signalKey, 'signalKey') });
+      const digest = workflowDigest(payload),
+        key = answer ? digest : requireText(body.signalKey, 'signalKey');
+      if (!answer && requireText(body.signalDigest, 'signalDigest') !== digest)
         return refused('workflow_interaction_invalid', 'Signal digest does not match payload');
       if (
         answer &&
-        row['configuration'].options?.length &&
-        !row['configuration'].options.includes((payload as { answer: string }).answer)
+        row.configuration.options?.length &&
+        !row.configuration.options.includes((payload as { answer: string }).answer)
       )
         return refused('workflow_interaction_invalid', 'Answer is outside the declared options');
-      if (row['signal_key'] === signalKey && row['signal_digest'] === digest) {
-        await client.query('COMMIT');
+      if (row.signal_key === key && row.signal_digest === digest)
         return this.waitView(row, executionId);
-      }
-      if (
-        run?.['status'] !== 'running' ||
-        row['status'] !== 'pending' ||
-        row['deadline'] <= this.now()
-      )
-        return refused('workflow_interaction_conflict', 'Execution or wait is no longer pending');
-      if (
-        !Number.isSafeInteger(body['expectedVersion']) ||
-        Number(row['version']) !== body['expectedVersion']
-      )
-        return refused('workflow_interaction_conflict', 'Wait version changed');
-      const result = await client.query<QueryResultRow>(
-        `UPDATE workflow_runtime_waits SET status = 'signalled',
-        signal_key = $2,signal_digest = $3,payload = $4::jsonb,decided_by = $5,version = version + 1,updated_at = now()
-        WHERE id = $1 RETURNING *`,
-        [id, signalKey, digest, JSON.stringify(payload), userId]
-      );
-      await client.query('COMMIT');
-      return this.waitView(result.rows[0]!, executionId);
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
+      const now = this.now();
+      this.pending(row, body.expectedVersion, now);
+      const update: WorkflowWaitUpdate = {
+        status: 'signalled',
+        payload: payload as Record<string, unknown>,
+        signal_key: key,
+        signal_digest: digest,
+        decisions: row.decisions,
+        decided_by: userId
+      };
+      if (await this.store.updateWait(row, update, now))
+        return this.waitView(this.updated(row, update, now), executionId);
     }
+    return refused('workflow_interaction_conflict', 'Wait changed during signal');
   }
-
   async decide(
     tenantId: string,
     userId: string,
     taskId: string,
     body: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Select identity first; lock Run before the subordinate interaction row.
-      const identity = (
-        await client.query<QueryResultRow>(
-          'SELECT run_id FROM workflow_runtime_waits WHERE id = $1 AND tenant_id = $2',
-          [taskId, tenantId]
-        )
-      ).rows[0];
-      if (!identity) return refused('workflow_interaction_not_found', 'Task not found');
-      const run = (
-        await client.query<QueryResultRow>(
-          'SELECT status FROM agent_runs WHERE id = $1 FOR UPDATE',
-          [identity['run_id']]
-        )
-      ).rows[0];
-      const executionId = String(
-        (
-          await client.query<QueryResultRow>(
-            'SELECT id FROM workflow_executions WHERE agent_run_id = $1 AND tenant_id = $2',
-            [identity['run_id'], tenantId]
-          )
-        ).rows[0]?.['id'] ?? ''
-      );
-      const row = (
-        await client.query<QueryResultRow>(
-          'SELECT * FROM workflow_runtime_waits WHERE id = $1 FOR UPDATE',
-          [taskId]
-        )
-      ).rows[0]!;
-      if (row['node_kind'] !== 'HumanApproval')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const row = await this.store.wait(tenantId, taskId);
+      if (!row) return refused('workflow_interaction_not_found', 'Task not found');
+      if (row.node_kind !== 'HumanApproval')
         return refused('workflow_interaction_invalid', 'Not an approval task');
-      const config = row['configuration'];
+      const config = row.configuration;
       if (!config.approverUserIds?.includes(userId))
         return refused('workflow_interaction_forbidden', 'User is not a declared approver');
-      if (typeof body['approved'] !== 'boolean')
+      if (typeof body.approved !== 'boolean')
         return refused('workflow_interaction_invalid', 'approved must be boolean');
-      const key = requireText(body['decisionKey'], 'decisionKey');
-      const digest = workflowDigest({ approved: body['approved'] });
-      if (requireText(body['decisionDigest'], 'decisionDigest') !== digest)
+      const key = requireText(body.decisionKey, 'decisionKey'),
+        digest = workflowDigest({ approved: body.approved });
+      if (requireText(body.decisionDigest, 'decisionDigest') !== digest)
         return refused('workflow_interaction_invalid', 'Decision digest mismatch');
-      const decisions = row['decisions'] as {
-        userId: string;
-        key: string;
-        digest: string;
-        approved: boolean;
-      }[];
-      const existing = decisions.find(
+      const existing = row.decisions.find(
         (decision) => decision.userId === userId || decision.key === key
       );
       if (existing) {
         if (existing.userId !== userId || existing.key !== key || existing.digest !== digest)
           return refused('workflow_interaction_conflict', 'Decision identity conflicts');
-        await client.query('COMMIT');
-        return this.humanView(row, executionId);
+        return this.humanView(row, row.execution_id);
       }
-      if (
-        run?.['status'] !== 'running' ||
-        row['status'] !== 'pending' ||
-        row['deadline'] <= this.now() ||
-        Number(row['version']) !== body['expectedVersion']
-      )
-        return refused('workflow_interaction_conflict', 'Task version or status changed');
-      decisions.push({ userId, key, digest, approved: body['approved'] });
+      const now = this.now();
+      this.pending(row, body.expectedVersion, now);
+      const decisions = [...row.decisions, { userId, key, digest, approved: body.approved }];
       const approved =
-        body['approved'] &&
+        body.approved &&
         (config.approvalMode !== 'all' ||
-          config.approverUserIds.every((id: string) =>
+          config.approverUserIds.every((id) =>
             decisions.some((decision) => decision.userId === id && decision.approved)
           ));
-      const status = !body['approved'] ? 'rejected' : approved ? 'signalled' : 'pending';
-      const updated = (
-        await client.query<QueryResultRow>(
-          `UPDATE workflow_runtime_waits SET decisions = $2::jsonb,
-        status = $3,decided_by = $4,version = version + 1,updated_at = now() WHERE id = $1 RETURNING *`,
-          [taskId, JSON.stringify(decisions), status, userId]
-        )
-      ).rows[0]!;
-      await client.query('COMMIT');
-      return this.humanView(updated, executionId);
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
+      const update: WorkflowWaitUpdate = {
+        status: !body.approved ? 'rejected' : approved ? 'signalled' : 'pending',
+        payload: row.payload,
+        signal_key: row.signal_key,
+        signal_digest: row.signal_digest,
+        decisions,
+        decided_by: userId
+      };
+      if (await this.store.updateWait(row, update, now))
+        return this.humanView(this.updated(row, update, now), row.execution_id);
     }
+    return refused('workflow_interaction_conflict', 'Task changed during decision');
   }
-
-  private humanView(row: QueryResultRow, executionId = ''): Record<string, unknown> {
-    return {
-      ...this.waitView(row, executionId),
-      policyRef: row['configuration'].policyRef,
-      approverUserIds: row['configuration'].approverUserIds ?? [],
-      approvalMode: row['configuration'].approvalMode ?? 'any',
-      decisionCount: row['decisions'].length,
-      status: row['status'] === 'signalled' ? 'approved' : row['status'],
-      hasDecision: row['decisions'].length > 0,
-      decidedBy: row['decided_by'] ?? ''
-    };
-  }
-
   async effectCandidate(
     tenantId: string,
     executionId: string,
     callId: string
   ): Promise<Record<string, unknown>> {
-    const execution = await this.execution(tenantId, executionId);
-    const call = (
-      await this.pool.query<QueryResultRow>(
-        `SELECT c.*, (SELECT a.target_id FROM agent_attempts a
-      WHERE a.call_id = c.id ORDER BY a.dispatched_at DESC LIMIT 1) AS provider_ref FROM agent_calls c
-      WHERE c.id = $1 AND c.run_id = $2 AND c.status = 'unknown'`,
-        [callId, execution['agent_run_id']]
-      )
-    ).rows[0];
-    if (!call) return refused('workflow_interaction_not_found', 'Unknown effect not found');
+    const execution = await this.execution(tenantId, executionId),
+      call = await this.store.effect(tenantId, execution.runId, callId);
+    if (!call || call.status !== 'unknown')
+      return refused('workflow_interaction_not_found', 'Unknown effect not found');
     return {
-      effectId: call['id'],
-      effectKey: call['id'],
+      effectId: call.id,
+      effectKey: call.id,
       status: 'unknown',
-      version: Number(call['attempt_count']),
-      fenceToken: Number(call['generation']),
-      requestDigest: workflowDigest(call['input']),
-      providerRef: call['provider_ref'],
-      attemptNumber: Number(call['attempt_count']),
-      failureCode: call['error']?.code ?? 'unknown_side_effect'
+      version: call.attempt_count,
+      fenceToken: call.generation,
+      requestDigest: workflowDigest(call.input),
+      providerRef: call.provider_ref,
+      attemptNumber: call.attempt_count,
+      failureCode: call.error?.code ?? 'unknown_side_effect'
     };
   }
-
   async resolveEffect(
     tenantId: string,
     executionId: string,
     userId: string,
     body: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
-    const execution = await this.execution(tenantId, executionId);
-    const callId = requireText(body['effectKey'], 'effectKey');
-    const key = requireText(body['resolutionKey'], 'resolutionKey');
-    const outcome = body['outcome'];
+    const execution = await this.execution(tenantId, executionId),
+      callId = requireText(body.effectKey, 'effectKey'),
+      key = requireText(body.resolutionKey, 'resolutionKey');
+    const outcome = body.outcome;
     if (outcome !== 'confirmed_applied' && outcome !== 'confirmed_not_applied')
       return refused('workflow_interaction_invalid', 'Invalid resolution outcome');
-    const receiptRef = requireText(body['receiptRef'], 'receiptRef');
-    const reason = requireText(body['reason'], 'reason');
-    // Inline receipt bytes are required to continue an applied effect. The
-    // existing client may supply only a ref; report 422 until bytes are supplied.
-    const result = body['result'] ?? null;
-    const receiptDigest = requireText(body['receiptDigest'], 'receiptDigest');
+    const receiptRef = requireText(body.receiptRef, 'receiptRef'),
+      reason = requireText(body.reason, 'reason'),
+      result = body.result ?? null,
+      receiptDigest = requireText(body.receiptDigest, 'receiptDigest');
     if (
       outcome === 'confirmed_applied' &&
       (result === null || workflowDigest(result) !== receiptDigest)
@@ -427,112 +304,74 @@ export class WorkflowInteractions {
         'Applied resolution needs result bytes matching receiptDigest'
       );
     const intentDigest = workflowDigest(body);
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const run = (
-        await client.query<QueryResultRow>(
-          'SELECT status,lease_generation FROM agent_runs WHERE id = $1 FOR UPDATE',
-          [execution['agent_run_id']]
-        )
-      ).rows[0];
-      const replay = (
-        await client.query<QueryResultRow>(
-          'SELECT * FROM workflow_effect_resolutions WHERE tenant_id = $1 AND run_id = $2 AND resolution_key = $3',
-          [tenantId, execution['agent_run_id'], key]
-        )
-      ).rows[0];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const replay = await this.store.resolution(tenantId, execution.runId, { key });
       if (replay) {
-        if (replay['intent_digest'] !== intentDigest)
+        if (replay.intent_digest !== intentDigest)
           return refused('workflow_interaction_conflict', 'Resolution key conflicts');
-        await client.query('COMMIT');
         return this.resolutionView(replay, false);
       }
-      const call = (
-        await client.query<QueryResultRow>(
-          'SELECT * FROM agent_calls WHERE id = $1 AND run_id = $2 FOR UPDATE',
-          [callId, execution['agent_run_id']]
-        )
-      ).rows[0];
-      const provider = (
-        await client.query<QueryResultRow>(
-          'SELECT target_id FROM agent_attempts WHERE call_id = $1 ORDER BY dispatched_at DESC LIMIT 1',
-          [callId]
-        )
-      ).rows[0];
+      const call = await this.store.effect(tenantId, execution.runId, callId);
       if (
         !call ||
-        !provider ||
-        call['status'] !== 'unknown' ||
-        run?.['status'] !== 'running' ||
-        Number(run['lease_generation']) !== Number(call['generation']) ||
-        Number(call['attempt_count']) !== body['expectedVersion'] ||
-        Number(call['generation']) !== body['expectedFenceToken'] ||
-        workflowDigest(call['input']) !== body['expectedRequestDigest'] ||
-        provider?.['target_id'] !== body['expectedProviderRef']
+        !call.provider_ref ||
+        call.status !== 'unknown' ||
+        call.run_status !== 'running' ||
+        call.lease_generation !== call.generation ||
+        call.attempt_count !== body.expectedVersion ||
+        call.generation !== body.expectedFenceToken ||
+        workflowDigest(call.input) !== body.expectedRequestDigest ||
+        call.provider_ref !== body.expectedProviderRef
       )
         return refused(
           'workflow_interaction_conflict',
           'Effect identity, version or fence changed'
         );
-      const inserted = (
-        await client.query<QueryResultRow>(
-          `INSERT INTO workflow_effect_resolutions
-        (tenant_id,run_id,call_id,generation,resolution_key,intent_digest,outcome,request_digest,provider_ref,receipt_ref,receipt_digest,result,reason,resolved_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14) RETURNING *`,
-          [
-            tenantId,
-            execution['agent_run_id'],
-            callId,
-            call['generation'],
-            key,
-            intentDigest,
-            outcome,
-            body['expectedRequestDigest'],
-            provider['target_id'],
-            receiptRef,
-            receiptDigest,
-            JSON.stringify(result),
-            reason,
-            userId
-          ]
-        )
-      ).rows[0]!;
-      await client.query('COMMIT');
-      return this.resolutionView(inserted, true);
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      if ((error as { code?: string }).code === '23505')
-        return refused('workflow_interaction_conflict', 'Resolution identity already exists');
-      throw error;
-    } finally {
-      client.release();
+      const resolution: WorkflowEffectResolution = {
+        tenant_id: tenantId,
+        run_id: execution.runId,
+        call_id: callId,
+        generation: call.generation,
+        resolution_key: key,
+        intent_digest: intentDigest,
+        outcome,
+        request_digest: workflowDigest(call.input),
+        provider_ref: call.provider_ref,
+        receipt_ref: receiptRef,
+        receipt_digest: receiptDigest,
+        result,
+        reason,
+        resolved_by: userId,
+        created_at: this.now()
+      };
+      if (await this.store.insertResolution(call, resolution))
+        return this.resolutionView(resolution, true);
     }
+    return refused('workflow_interaction_conflict', 'Resolution identity or effect changed');
   }
-  private resolutionView(row: QueryResultRow, created: boolean): Record<string, unknown> {
+  private resolutionView(row: WorkflowEffectResolution, created: boolean): Record<string, unknown> {
     return {
       created,
       effect: {
-        effectKey: row['call_id'],
-        status: row['outcome'],
+        effectKey: row.call_id,
+        status: row.outcome,
         version: 1,
-        fenceToken: Number(row['generation']),
-        requestDigest: row['request_digest'],
-        providerRef: row['provider_ref']
+        fenceToken: row.generation,
+        requestDigest: row.request_digest,
+        providerRef: row.provider_ref
       },
       resolution: {
-        resolutionKey: row['resolution_key'],
-        outcome: row['outcome'],
+        resolutionKey: row.resolution_key,
+        outcome: row.outcome,
         effectVersion: 1,
-        receiptRef: row['receipt_ref'],
-        receiptDigest: row['receipt_digest'],
-        resolvedByUserId: row['resolved_by'],
-        reason: row['reason'],
-        createdAt: row['created_at'].toISOString()
+        receiptRef: row.receipt_ref,
+        receiptDigest: row.receipt_digest,
+        resolvedByUserId: row.resolved_by,
+        reason: row.reason,
+        createdAt: row.created_at.toISOString()
       }
     };
   }
-
   async observe(
     tenantId: string,
     executionId: string,
@@ -542,47 +381,39 @@ export class WorkflowInteractions {
     humanTasks: Record<string, unknown>[];
     effects: Record<string, unknown>[];
   }> {
-    await this.pool.query(
-      `UPDATE workflow_runtime_waits w SET status = 'cancelled',version = version + 1,updated_at = now()
-      FROM agent_runs r WHERE w.run_id = r.id AND w.run_id = $1 AND w.tenant_id = $2
-      AND w.status = 'pending' AND r.status <> 'running'`,
-      [runId, tenantId]
-    );
-    const waits = (
-      await this.pool.query<QueryResultRow>(
-        'SELECT * FROM workflow_runtime_waits WHERE run_id = $1 AND tenant_id = $2 ORDER BY created_at,id',
-        [runId, tenantId]
-      )
-    ).rows;
-    const effects = (
-      await this.pool.query<QueryResultRow>(
-        `SELECT c.*,x.outcome AS resolved_outcome FROM agent_calls c
-      LEFT JOIN workflow_effect_resolutions x ON x.call_id = c.id AND x.generation = c.generation
-      WHERE c.run_id = $1 AND c.side_effect <> 'none' ORDER BY c.created_at,c.id`,
-        [runId]
-      )
-    ).rows;
+    // Never let a caller combine one execution's presentation ID with another Run's facts.
+    const execution = await this.execution(tenantId, executionId);
+    if (execution.runId !== runId)
+      return refused('workflow_interaction_not_found', 'Execution not found');
+    const { waits, effects } = await this.store.observe(tenantId, runId, this.now());
     return {
       waits: waits
-        .filter((row) => row['node_kind'] !== 'HumanApproval')
+        .filter((row) => row.node_kind !== 'HumanApproval')
         .map((row) => this.waitView(row, executionId)),
       humanTasks: waits
-        .filter((row) => row['node_kind'] === 'HumanApproval')
-        .map((row) => ({ ...this.humanView(row), executionId })),
+        .filter((row) => row.node_kind === 'HumanApproval')
+        .map((row) => this.humanView(row, executionId)),
       effects: effects.map((row) => ({
-        id: row['id'],
-        nodeRunId: row['id'],
-        effectKey: row['id'],
-        class: row['side_effect'],
-        status: row['resolved_outcome'] ?? row['status'],
-        requestDigest: workflowDigest(row['input']),
-        hasResult: row['result'] !== null,
-        attemptNumber: row['attempt_count'],
-        version: row['attempt_count'],
-        failureCode: row['error']?.code,
-        createdAt: row['created_at'].toISOString(),
-        updatedAt: row['updated_at'].toISOString()
+        id: row.id,
+        nodeRunId: row.id,
+        effectKey: row.id,
+        class: row.side_effect,
+        status: row.resolved_outcome ?? row.status,
+        requestDigest: workflowDigest(row.input),
+        hasResult: row.result !== null,
+        attemptNumber: row.attempt_count,
+        version: row.attempt_count,
+        failureCode: row.error?.code,
+        createdAt: row.created_at.toISOString(),
+        updatedAt: row.updated_at.toISOString()
       }))
     };
+  }
+}
+
+/** Existing PostgreSQL composition entry; the domain behavior above is storage-neutral. */
+export class WorkflowInteractions extends StoredWorkflowInteractions {
+  constructor(pool: Pool, now?: () => Date) {
+    super(new PgWorkflowInteractionStore(pool), now);
   }
 }

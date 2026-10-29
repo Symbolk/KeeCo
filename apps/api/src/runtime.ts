@@ -31,7 +31,7 @@ export interface PlatformRuntime {
   readonly compositionProfile: ResolvedProfile;
   readonly compositionRevisionId: string;
   /**
-   * Unified DSH host owner for the API role (B01). The bootstrap is created
+   * Unified execution host owner for the API role. The bootstrap is created
    * FIRST and closed LAST: business compositions consume its generation, so
    * it outlives their disposal.
    */
@@ -253,19 +253,11 @@ export async function createLocalPlatformRuntime(
         ]
       }
     ],
-    extraModules: registrations.map((registration) => ({
-      name: registration.name,
-      plugin: registration.plugin
-    })),
-    extraFiberIds: registrations.map((registration) =>
-      registration.name === '@keeco/storage-sqlite'
-        ? 'personal-local-storage'
-        : registration.name === '@keeco/personal-local-sessions'
-          ? 'personal-local-sessions'
-          : registration.name === '@keeco/personal-local-runs'
-            ? 'personal-local-runs'
-            : 'personal-local-model-catalog'
-    ),
+    extraModules: registrations,
+    extraFiberIds: registrations.map((registration) => {
+      if (!registration.id) throw new Error(`Missing Cordis fiber id: ${registration.name}`);
+      return registration.id;
+    }),
     monitorCapacity: options.monitorCapacity,
     contextConfig: options.contextConfig ?? {},
     patches: options.patches ?? [],

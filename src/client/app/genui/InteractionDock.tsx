@@ -1,9 +1,15 @@
+import { ReviewContent } from '@keeco/components/basic/ReviewContent';
+import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { PersistentPermissionAction } from '../permissions/PersistentPermissionAction';
+import {
+  PersistentPermissionAction,
+  approvalOptionsKey,
+  type PermissionOptions
+} from '../permissions/PersistentPermissionAction';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
-import { Radio } from '@keeco/components/basic';
+import { Radio, ChoiceInput } from '@keeco/components/basic';
 import './InteractionCards.css';
 /**
  * 统一 Session — InteractionDock: everything waiting on the user, attached to
@@ -17,20 +23,21 @@ import './InteractionCards.css';
 
 import type { JSX } from 'react';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, X, ChevronLeft, ChevronRight, MessageCircleQuestion } from 'lucide-react';
 import type { SessionItemView } from '../session/types';
 import { approvalModeLabels, type ApprovalRequest } from './approvalPresentation';
 import { toolIcon } from '../session/tool-presentation/ToolSummaryRow';
 
 interface InteractionDockProps {
+  presentation?: 'attached' | 'inline';
   allowPersistentPermission?: boolean;
   questions: SessionItemView[];
   approvals: ApprovalRequest[];
   onAnswer: (answers: { item: SessionItemView; answer: string }[]) => void | Promise<void>;
   onDecideApproval: (
     request: ApprovalRequest,
-    decision: 'approved' | 'rejected' | 'remember',
+    decision: 'approved' | 'rejected' | 'remember' | 'task',
     offerDigest?: string
   ) => void | Promise<void>;
 }
@@ -118,9 +125,16 @@ function ApprovalPage({
   pager: JSX.Element | null;
   busy: boolean;
   error?: string;
-  onDecide: (decision: 'approved' | 'rejected' | 'remember', offerDigest?: string) => void;
+  onDecide: (decision: 'approved' | 'rejected' | 'remember' | 'task', offerDigest?: string) => void;
 }): JSX.Element {
   const Icon = toolIcon(request.category);
+  const [permissionOptions, setPermissionOptions] = useState<PermissionOptions | null>(null);
+  const allowOnce =
+    !allowPersistentPermission ||
+    (permissionOptions?.requestKey ===
+      approvalOptionsKey(request.runId, request.callId, request.requestDigest) &&
+      permissionOptions.ready &&
+      !permissionOptions.delegationOnly);
   return (
     <article
       className="sess-dock-page"
@@ -132,16 +146,13 @@ function ApprovalPage({
           <Icon size={15} />
         </span>
         <div className="sess-dock-title">
-          <span className="sess-dock-kicker">
-            {interfaceCopy('需要你的确认')}
-            {request.mode ? (
-              <span className="sess-dock-mode">
-                {interfaceCopy('本次任务 · {{mode}}', {
-                  mode: interfaceCopy(approvalModeLabels[request.mode])
-                })}
-              </span>
-            ) : null}
-          </span>
+          {request.mode ? (
+            <span className="sess-dock-kicker">
+              {interfaceCopy('本次任务 · {{mode}}', {
+                mode: interfaceCopy(approvalModeLabels[request.mode])
+              })}
+            </span>
+          ) : null}
           <strong>
             {request.action}
             {request.target ? <span className="sess-dock-target"> · {request.target}</span> : null}
@@ -163,26 +174,22 @@ function ApprovalPage({
         </ul>
       ) : null}
       {request.fileChange ? (
-        <details className="sess-dock-file-change" open>
-          <summary>{interfaceCopy('查看完整修改内容')}</summary>
-          <section aria-label={interfaceCopy('修改前')}>
-            <strong>
-              {interfaceCopy('修改前')}
-              {request.fileChange.before === null ? interfaceCopy('（文件尚不存在）') : ''}
-            </strong>
-            <pre tabIndex={0}>{request.fileChange.before ?? '—'}</pre>
-          </section>
-          <section aria-label={interfaceCopy('修改后')}>
-            <strong>{interfaceCopy('修改后')}</strong>
-            <pre tabIndex={0}>{request.fileChange.after}</pre>
-          </section>
-        </details>
+        <ReviewContent
+          label={interfaceCopy('修改内容')}
+          sections={[
+            {
+              label: interfaceCopy('修改前'),
+              content: request.fileChange.before ?? interfaceCopy('文件尚不存在')
+            },
+            { label: interfaceCopy('修改后'), content: request.fileChange.after }
+          ]}
+        />
       ) : null}
       {request.fileContent !== undefined ? (
-        <details className="sess-dock-file-change">
-          <summary>{interfaceCopy('查看完整写入内容')}</summary>
-          <pre tabIndex={0}>{request.fileContent}</pre>
-        </details>
+        <ReviewContent
+          label={request.contentLabel ?? interfaceCopy('写入内容')}
+          sections={[{ content: request.fileContent }]}
+        />
       ) : null}
       {error ? (
         <p className="sess-dock-error" role="alert">
@@ -199,16 +206,18 @@ function ApprovalPage({
         >
           {interfaceCopy('拒绝')}
         </ControlButton>
-        <ControlButton
-          htmlType="button"
-          className="sess-dock-button"
-          color="primary"
-          icon={<Check size={15} aria-hidden />}
-          disabled={busy}
-          onClick={() => onDecide('approved')}
-        >
-          {interfaceCopy('仅本次允许')}
-        </ControlButton>
+        {allowOnce && (
+          <ControlButton
+            htmlType="button"
+            className="sess-dock-button"
+            color="primary"
+            icon={<Check size={15} aria-hidden />}
+            disabled={busy}
+            onClick={() => onDecide('approved')}
+          >
+            {interfaceCopy('仅本次允许')}
+          </ControlButton>
+        )}
       </footer>
       {allowPersistentPermission && (
         <PersistentPermissionAction
@@ -217,6 +226,8 @@ function ApprovalPage({
           digest={request.requestDigest}
           busy={busy}
           onAllow={(offerDigest) => onDecide('remember', offerDigest)}
+          onAllowTask={(offerDigest) => onDecide('task', offerDigest)}
+          onOptions={setPermissionOptions}
         />
       )}
     </article>
@@ -252,6 +263,7 @@ function QuestionPage({
   onNextUnanswered: () => void;
   submitted: boolean;
 }): JSX.Element {
+  const answerId = useId();
   const payload = (
     question.payload && typeof question.payload === 'object' ? question.payload : {}
   ) as {
@@ -275,12 +287,11 @@ function QuestionPage({
           <MessageCircleQuestion size={15} />
         </span>
         <div className="sess-dock-title">
-          <span className="sess-dock-kicker">
-            {options.length ? interfaceCopy('选择回答') : interfaceCopy('填写回答')}
-            {total > 1
-              ? interfaceCopy(' · 已完成 {{v0}}/{{v1}}', { v0: completed, v1: total })
-              : ''}
-          </span>
+          {total > 1 ? (
+            <span className="sess-dock-kicker">
+              {interfaceCopy('已完成 {{v0}}/{{v1}}', { v0: completed, v1: total })}
+            </span>
+          ) : null}
           <strong>{payload.question ?? interfaceCopy('需要你的补充')}</strong>
         </div>
         {pager}
@@ -299,28 +310,27 @@ function QuestionPage({
           }}
         >
           {options.map((option, index) => (
-            <Radio
+            <ChoiceInput
+              type="radio"
+              presentation="card"
               key={option}
               value={index}
               className="sess-dock-option"
               data-selected={draft === option && !other}
             >
-              <span className="sess-dock-option-index" aria-hidden>
-                {index < 26 ? String.fromCharCode(65 + index) : index + 1}.
-              </span>
               {option}
-            </Radio>
+            </ChoiceInput>
           ))}
         </Radio.Group>
       ) : null}
       <div className="sess-dock-reply">
+        <label htmlFor={answerId}>
+          {options.length ? interfaceCopy('其他回答') : interfaceCopy('回答')}
+        </label>
         <MultilineInput
+          id={answerId}
           aria-label={options.length ? interfaceCopy('其他回答') : interfaceCopy('回答')}
-          placeholder={
-            options.length
-              ? interfaceCopy('可以输入其他答案…')
-              : interfaceCopy('输入回答，可换行补充说明…')
-          }
+          placeholder={options.length ? interfaceCopy('输入其他回答') : interfaceCopy('输入回答')}
           value={options.length && !other ? customAnswer : draft}
           disabled={busy || submitted}
           autoSize={{ minRows: options.length ? 1 : 3, maxRows: 8 }}
@@ -393,7 +403,8 @@ export default function InteractionDock({
   approvals,
   onAnswer,
   onDecideApproval,
-  allowPersistentPermission = true
+  allowPersistentPermission = true,
+  presentation = 'attached'
 }: InteractionDockProps): JSX.Element | null {
   useTranslation();
   const { pending, errors, run } = useOnce();
@@ -413,8 +424,22 @@ export default function InteractionDock({
   useEffect(() => {
     lastIndex.current = index;
   }, [index]);
+  const current = entries[index];
+  const observationKey =
+    current?.kind === 'approval'
+      ? `${current.request.runId}:${current.request.callId}:${current.request.requestDigest}`
+      : current?.kind === 'question'
+        ? (current.item.payload as { questionId?: string } | null)?.questionId
+        : undefined;
+  useEffect(() => {
+    if (current && observationKey) {
+      const runId = current.kind === 'approval' ? current.request.runId
+        : (current.item.payload as { askedByRun?: string } | null)?.askedByRun;
+      productMeasurements.begin(current.kind, observationKey, runId);
+    }
+  }, [current?.kind, observationKey]);
   if (!entries.length) return null;
-  const current = entries[index]!;
+  if (!current) return null;
   const move = (delta: -1 | 1) => {
     const next = entries[index + delta];
     if (!next) return;
@@ -452,6 +477,7 @@ export default function InteractionDock({
   return (
     <section
       className="sess-dock"
+      data-presentation={presentation}
       aria-label={interfaceCopy('待你处理')}
       data-direction={direction}
     >
@@ -466,10 +492,13 @@ export default function InteractionDock({
           onDecide={(decision, offerDigest) =>
             void run(
               current.key,
-              () =>
-                offerDigest
+              async () => {
+                await (offerDigest
                   ? onDecideApproval(current.request, decision, offerDigest)
-                  : onDecideApproval(current.request, decision),
+                  : onDecideApproval(current.request, decision));
+                if (observationKey) productMeasurements.handled('approval', observationKey);
+                productMeasurements.handled('attention', current.key);
+              },
               interfaceCopy('确认未送达，请重试。')
             )
           }
@@ -504,6 +533,7 @@ export default function InteractionDock({
                     answer: '这次先跳过，不用追问，也不要把跳过当成我的长期偏好。'
                   }
                 ]);
+                productMeasurements.handled('attention', current.key);
                 setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
               },
               interfaceCopy('回应未发送，请重试。')
@@ -517,6 +547,9 @@ export default function InteractionDock({
                 await onAnswer(
                   questionGroup.map((item) => ({ item, answer: drafts[item.itemId]!.trim() }))
                 );
+                for (const item of questionGroup) {
+                  productMeasurements.handled('attention', item.itemId);
+                }
                 setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
               },
               interfaceCopy('回应未发送，请重试。')

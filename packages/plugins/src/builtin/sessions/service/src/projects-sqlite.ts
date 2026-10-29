@@ -1,6 +1,8 @@
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectView, ProjectRepositoryLink } from '@keeco/contracts';
+import { projectAppearanceSchema, projectSessionBatchSchema, type ProjectSessionQuery } from '@keeco/contracts';
+import { projectSessionPages, projectSessionPageSize, type ProjectSessionBatchRow } from './project-session-pages.js';
 import type { SessionAdmissionProjectPort } from './admission-sqlite.js';
 // ProjectError comes from its own Node-free module: importing it from
 // projects-pg.js would pull node:crypto and pg into every SQLite-only
@@ -12,13 +14,16 @@ import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from
 
 export type ProjectRepository = Pick<
   PgProjects,
-  'list' | 'get' | 'create' | 'update' | 'sessionProjects' | 'sessions' | 'assign' | 'setRepository'
+  'list' | 'get' | 'create' | 'update' | 'sessionProjects' | 'sessions' | 'sessionPages' | 'assign' | 'setRepository'
 >;
 type Row = Record<string, SessionSqlValue>;
 const view = (r: Row): ProjectView => ({
   id: String(r.id),
   name: String(r.name),
   description: String(r.description),
+  ...(r.appearance
+    ? { appearance: projectAppearanceSchema.parse(JSON.parse(String(r.appearance))) }
+    : {}),
   lifecycle: r.lifecycle as ProjectView['lifecycle'],
   revision: Number(r.revision),
   folderRevision: Number(r.folder_revision ?? 0),
@@ -82,6 +87,11 @@ export class SqliteProjects implements ProjectRepository {
     ]);
     await database.migrate('project-folder-binding', 1, [
       { sql: 'ALTER TABLE projects ADD COLUMN folder_revision INTEGER NOT NULL DEFAULT 0' }
+    ]);
+    await database.migrate('project-appearance', 1, [
+      {
+        sql: 'ALTER TABLE projects ADD COLUMN appearance TEXT CHECK(appearance IS NULL OR json_valid(appearance))'
+      }
     ]);
     return new SqliteProjects(database);
   }
@@ -158,7 +168,8 @@ export class SqliteProjects implements ProjectRepository {
             input.name,
             input.description,
             ...(folder ? [folder] : []),
-            ...(publication ? [publication.repository] : [])
+            ...(publication ? [publication.repository] : []),
+            ...(input.appearance ? [projectAppearanceSchema.parse(input.appearance)] : [])
           ])
         );
         const prior = (
@@ -209,7 +220,7 @@ export class SqliteProjects implements ProjectRepository {
             expectRows: 1
           },
           {
-            sql: 'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?)',
+            sql: 'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?)',
             params: [
               id,
               actor.tenantId,
@@ -222,7 +233,10 @@ export class SqliteProjects implements ProjectRepository {
               folder?.path ?? null,
               folder?.device ?? null,
               folder?.inode ?? null,
-              publication ? JSON.stringify(publication.repository) : null
+              publication ? JSON.stringify(publication.repository) : null,
+              input.appearance
+                ? JSON.stringify(projectAppearanceSchema.parse(input.appearance))
+                : null
             ]
           },
           {
@@ -386,12 +400,13 @@ export class SqliteProjects implements ProjectRepository {
   async update(actor: ProjectActor, id: string, input: Parameters<PgProjects['update']>[2]) {
     await this.get(actor, id);
     const result = await this.database.query(
-      `UPDATE projects SET name=?,description=?,lifecycle=?,revision=revision+1,updated_at=?
+      `UPDATE projects SET name=?,description=?,lifecycle=?,appearance=COALESCE(?,appearance),revision=revision+1,updated_at=?
       WHERE id=? AND tenant_id=? AND owner_user_id=? AND revision=? RETURNING *`,
       [
         input.name,
         input.description,
         input.lifecycle,
+        input.appearance ? JSON.stringify(projectAppearanceSchema.parse(input.appearance)) : null,
         Date.now(),
         id,
         actor.tenantId,
@@ -414,6 +429,39 @@ export class SqliteProjects implements ProjectRepository {
       )
     ).rows;
     return Object.fromEntries(rows.map((r) => [String(r.session_id), String(r.project_id)]));
+  }
+  async sessionPages(actor: ProjectActor, queries: readonly ProjectSessionQuery[]) {
+    const request = projectSessionBatchSchema.parse({ queries });
+    const account = await this.account(actor);
+    const rows = (await this.database.query(`
+      WITH requested AS (
+        SELECT CAST(j.key AS INTEGER) AS group_index,j.value AS request,e.value AS project_id
+        FROM json_each(?) j JOIN json_each(j.value,'$.projectIds') e
+      ), owned AS (
+        SELECT r.* FROM requested r JOIN projects p ON p.id=r.project_id
+        WHERE p.tenant_id=? AND p.owner_user_id=? AND p.owner_account_id IN (${claimedOwners})
+      ), allowed AS (
+        SELECT r.group_index FROM requested r LEFT JOIN owned o ON o.group_index=r.group_index AND o.project_id=r.project_id
+        GROUP BY r.group_index HAVING COUNT(r.project_id)=COUNT(o.project_id)
+      ), ranked AS (
+        SELECT o.group_index,ps.project_id,s.id,s.title,s.lifecycle,s.revision,s.updated_at,
+          ROW_NUMBER() OVER(PARTITION BY o.group_index ORDER BY s.updated_at DESC,s.id DESC) AS position
+        FROM owned o JOIN allowed a ON a.group_index=o.group_index
+        JOIN project_sessions ps ON ps.project_id=o.project_id AND ps.tenant_id=?
+        JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+        JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
+          AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
+        WHERE s.lifecycle<>'tombstoned' AND (json_extract(o.request,'$.beforeMillis') IS NULL OR
+          s.updated_at<json_extract(o.request,'$.beforeMillis') OR
+          (s.updated_at=json_extract(o.request,'$.beforeMillis') AND s.id<json_extract(o.request,'$.before.id')))
+      ) SELECT q.group_index,a.group_index AS allowed,r.id,r.project_id,r.title,r.lifecycle,r.revision,r.updated_at
+        FROM (SELECT DISTINCT group_index FROM requested) q LEFT JOIN allowed a ON a.group_index=q.group_index
+        LEFT JOIN ranked r ON r.group_index=q.group_index AND r.position<=?
+        ORDER BY q.group_index,r.position`,
+      [JSON.stringify(request.queries.map(query => ({ ...query, ...(query.before ? { beforeMillis: Date.parse(query.before.updatedAt) } : {}) }))),
+        actor.tenantId, actor.userId, account, actor.tenantId, actor.userId, projectSessionPageSize + 1]
+    )).rows;
+    return projectSessionPages(rows as unknown as ProjectSessionBatchRow[], request.queries.length);
   }
   async sessions(actor: ProjectActor, id: string) {
     await this.get(actor, id);

@@ -91,6 +91,15 @@
   display: flex;
   gap: 8px;
 }
+.memory-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block: 8px;
+}
+.memory-more > summary {
+  min-height: 44px;
+}
 .memory-form {
   display: flex;
   flex-direction: column;
@@ -106,4 +115,16 @@
 .memory-muted {
   color: var(--tlaic-color-text-secondary);
   font-size: 12px;
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .scoped-memory .memory-heading {
+    padding-top: 0;
+  }
+  .memory-document .memory-actions {
+    gap: 4px;
+  }
+  .memory-document .memory-actions > button {
+    min-height: 44px;
+    padding-inline: 8px;
+  }
 }

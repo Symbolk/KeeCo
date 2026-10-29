@@ -11,6 +11,7 @@ export interface MemoryUIHost {
     children: ReactNode;
     footer?: ReactNode;
     compact?: boolean;
+    showNavigation?: boolean;
   }>;
   QueryMessage: ComponentType<{
     signedIn: boolean;

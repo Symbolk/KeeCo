@@ -1,5 +1,6 @@
 import {
   projectEnvironmentQuerySchema,
+  projectSessionBatchSchema,
   projectEnvironmentStartSchema,
   projectRecoveryResolveSchema,
   projectExecutionQuerySchema,
@@ -312,6 +313,14 @@ export function registerProjectRoutes(
       project: await projects.update(actor, idOf(request), projectUpdateSchema.parse(request.body))
     }))
   );
+  app.post('/api/v1/projects/session-pages', use(async (actor, request) => {
+    const input = projectSessionBatchSchema.parse(request.body);
+    const pages = await projects.sessionPages(actor, input.queries);
+    const sources = await nativeSources?.sources(actor, 'session', pages.flatMap(page => page.ok ? page.sessions.map(session => session.id) : []));
+    return { pages: pages.map(page => page.ok ? { ...page, sessions: page.sessions.map(session => ({
+      ...session, ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
+    })) } : page) };
+  }));
   app.get(
     '/api/v1/projects/:projectId/sessions',
     use(async (actor, request) => {

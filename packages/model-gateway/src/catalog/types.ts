@@ -129,7 +129,10 @@ export interface DiscoveredModel {
  * pulling the Node implementation into a portable closure.
  */
 export interface ProviderProbePort {
-  discoverModels(provider: ProviderRecord): Promise<DiscoveredModel[]>;
+  discoverModels(
+    provider: ProviderRecord,
+    protocol?: 'openai.chat' | 'anthropic.messages'
+  ): Promise<DiscoveredModel[]>;
   checkProtocol(
     actor: CatalogActor,
     provider: ProviderRecord,

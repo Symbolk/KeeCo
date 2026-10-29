@@ -4,8 +4,11 @@ import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { createPool, migrate } from '@keeco/storage';
 import { registerWorkflowRoutes } from '../apps/api/src/workflows.js';
+import { pgWorkflowHost } from '../apps/api/src/workflow-host-pg.js';
 import {
   InMemoryAgentPlatformStore,
   WorkflowAuthoringService,
@@ -26,30 +29,50 @@ afterEach(async () => {
       const config = await loadConfig('.local/test-database.yaml');
       if (!config.database) throw new Error('Test database required');
       const schema = `wf_approvers_${randomBytes(8).toString('hex')}`;
-      const pool = createPool({ ...config.database, schema }, () => {});
+      const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
       cleanup.push(async () => {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
         await pool.end();
       });
       await migrate(pool, resolve('migrations'), schema);
+      const ownTenant = newEntityId(),
+        foreignTenant = newEntityId(),
+        caller = newEntityId();
+      const users = new Map<string, string>();
       await pool.query(
-        "INSERT INTO identity_tenants(id,name,status) VALUES ('own','Own','active'),('foreign','Foreign','active')"
+        "INSERT INTO identity_tenants(id,name,status) VALUES ($1,'Own','active'),($2,'Foreign','active')",
+        [ownTenant, foreignTenant]
       );
-      for (const id of ['allowed', 'denied', 'suspended', 'left', 'disabled', 'foreign']) {
-        const tenant = id === 'foreign' ? 'foreign' : 'own';
+      for (const alias of ['allowed', 'denied', 'suspended', 'left', 'disabled', 'foreign']) {
+        const id = newEntityId(),
+          accountId = newEntityId();
+        users.set(alias, id);
+        const tenant = alias === 'foreign' ? foreignTenant : ownTenant;
         await pool.query(
           `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
-        VALUES ($1,$2,$3,$1,$4,'[]','unused',now(),now())`,
-          [id, tenant, `${id}@example.test`, id === 'suspended' ? 'suspended' : 'active']
+        VALUES ($1,$2,$3,$5,$4,'[]','unused',now(),now())`,
+          [
+            id,
+            tenant,
+            `${alias}@example.test`,
+            alias === 'suspended' ? 'suspended' : 'active',
+            alias
+          ]
         );
         await pool.query('INSERT INTO identity_accounts(id,status) VALUES ($1,$2)', [
-          id,
-          id === 'disabled' ? 'disabled' : 'active'
+          accountId,
+          alias === 'disabled' ? 'disabled' : 'active'
         ]);
         await pool.query(
           `INSERT INTO identity_account_memberships(user_id,account_id,tenant_id,status,left_at)
-        VALUES ($1,$1,$2,$3,$4) ON CONFLICT (user_id) DO UPDATE SET account_id=excluded.account_id,status=excluded.status,left_at=excluded.left_at`,
-          [id, tenant, id === 'left' ? 'left' : 'linked', id === 'left' ? new Date() : null]
+        VALUES ($1,$5,$2,$3,$4) ON CONFLICT (user_id) DO UPDATE SET account_id=excluded.account_id,status=excluded.status,left_at=excluded.left_at`,
+          [
+            id,
+            tenant,
+            alias === 'left' ? 'left' : 'linked',
+            alias === 'left' ? new Date() : null,
+            accountId
+          ]
         );
       }
       let callerAllowed = true;
@@ -57,23 +80,30 @@ afterEach(async () => {
       cleanup.push(() => app.close());
       const store = new InMemoryAgentPlatformStore();
       registerWorkflowRoutes(app, {
-        pool,
+        ...pgWorkflowHost({ pool }),
         service: new WorkflowAuthoringService(store),
         lifecycle: new WorkflowLifecycleService(store),
         debug: new WorkflowDebugService(store),
         authorizationMode: new WorkflowAuthorizationModeController(),
-        resolveActor: () => ({ tenantId: 'own', userId: 'caller', admin: false }),
+        resolveActor: () => ({ tenantId: ownTenant, userId: caller, admin: false }),
         authorize: async (actor, permission) => {
-          expect(actor.tenantId).toBe('own');
-          expect(permission).toBe(actor.userId === 'caller' ? 'agent.manage' : 'workspace.access');
-          return actor.userId === 'caller' ? callerAllowed : actor.userId !== 'denied';
+          expect(actor.tenantId).toBe(ownTenant);
+          expect(permission).toBe(actor.userId === caller ? 'agent.manage' : 'workspace.access');
+          return actor.userId === caller ? callerAllowed : actor.userId !== users.get('denied');
         }
       });
-      const response = await app.inject({ url: '/api/v1/workflows/approvers?tenantId=foreign' });
+      const response = await app.inject({
+        url: '/api/v1/workflows/approvers?tenantId=' + foreignTenant
+      });
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({
         members: [
-          { id: 'allowed', email: 'allowed@example.test', displayName: 'allowed', status: 'active' }
+          {
+            id: users.get('allowed'),
+            email: 'allowed@example.test',
+            displayName: 'allowed',
+            status: 'active'
+          }
         ]
       });
       callerAllowed = false;

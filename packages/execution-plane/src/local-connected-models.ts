@@ -55,6 +55,7 @@ export const connectedResourceSchema = z.object({
   maxOutputTokens: z.number().nullable().optional(),
   inferenceBudgetProtocol: z.string().optional(),
   reasoningReplayProtocol: z.string().optional(),
+  outputContinuationProtocol: z.string().optional(),
   modelTypes: z.array(z.string()).optional(),
   modelFeatures: z.array(z.string()).optional(),
   protocolCapabilities: z.unknown().optional()
@@ -347,6 +348,7 @@ export class LocalConnectedModels {
                 response: z.object({
                   content: z.string().nullable(),
                   reasoning: z.string().optional(),
+                  termination: z.literal('max-tokens').optional(),
                   toolCalls: z.array(
                     z.object({ id: z.string(), name: z.string(), arguments: z.string() })
                   ),
@@ -369,6 +371,10 @@ export class LocalConnectedModels {
                     transcript,
                     tools: request.tools,
                     instructions: request.instructions ?? [],
+                    ...(request.acceptTruncatedOutput &&
+                    model.resource.outputContinuationProtocol === 'durable-output-v1'
+                      ? { outputContinuationProtocol: 'durable-output-v1' }
+                      : {}),
                     ...(request.responseFormat ? { responseFormat: request.responseFormat } : {}),
                     ...(request.callBudget
                       ? {
@@ -389,6 +395,7 @@ export class LocalConnectedModels {
             // No parallel temporary result pane or alternative conversation store.
             return {
               content: result.response.content,
+              ...(result.response.termination ? { termination: result.response.termination } : {}),
               ...(result.response.reasoning !== undefined
                 ? { reasoning: result.response.reasoning }
                 : {}),
@@ -467,6 +474,7 @@ export class LocalConnectedModels {
     void operation;
     return (await this.list(principal)).map(({ connection, resource: model, identifier }) => ({
       enterpriseProvided: model.source.kind === 'organization',
+      modelAccessSource: model.source.kind === 'organization' ? 'enterprise' : 'account-authorized',
       modelOrigin: model.source.kind === 'organization' ? 'cloud-enterprise' : 'cloud-personal',
       id: model.id,
       tenantId: model.source.id,
@@ -517,6 +525,10 @@ export class LocalConnectedModels {
       displayName: chosen ? chosen.resource.name : local.displayName,
       ...(chosen
         ? {
+            modelAccessSource:
+              chosen.resource.source.kind === 'organization'
+                ? ('enterprise' as const)
+                : ('account-authorized' as const),
             modelOrigin:
               chosen.resource.source.kind === 'organization'
                 ? ('cloud-enterprise' as const)

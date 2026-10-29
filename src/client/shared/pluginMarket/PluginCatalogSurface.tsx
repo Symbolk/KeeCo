@@ -251,10 +251,7 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
             <strong>{visibleItems.length}</strong>
             {hasPaging ? <small>{interfaceCopy('本页')}</small> : null}
           </span>
-          <span>
-            {interfaceCopy('名称与用途')}
-            <span className="plugin-catalog-result-hint"> {interfaceCopy(' · 点击查看详情')}</span>
-          </span>
+          <span>{interfaceCopy('名称与用途')}</span>
         </div>
       ) : null}
 

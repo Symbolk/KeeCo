@@ -210,11 +210,14 @@ export function createAdHocModelCall(deps: {
     readonly signal?: AbortSignal;
     readonly callBudget?: ModelGenerateRequest['callBudget'];
     readonly responseFormat?: ModelGenerateRequest['responseFormat'];
+    readonly acceptTruncatedOutput?: ModelGenerateRequest['acceptTruncatedOutput'];
     readonly auditRequestId?: string;
     readonly beforeDispatch?: ModelGenerateRequest['beforeDispatch'];
     readonly beforeInferenceDispatch?: ModelGenerateRequest['beforeInferenceDispatch'];
   };
 }) => Promise<{
+  termination?: 'max-tokens';
+  reasoning?: string;
   toolCalls?: import('@keeco/agent-protocol').ModelToolCall[];
   content?: string | null;
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };

@@ -60,16 +60,21 @@ export function outputText(output: unknown, depth = 0): string {
  * local conversation, files or memory implicitly. The cloud owns execution. */
 function ResourceConnection({
   connection,
-  kind
+  kind,
+  keyword,
+  active
 }: {
   connection: AccountConnectionView['connections'][number];
   kind: 'models' | 'agents';
+  keyword?: string;
+  active: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [selected, setSelected] = useState<Resource | null>(null);
   const [prompt, setPrompt] = useState('');
   const [search, setSearch] = useState('');
+  const effectiveSearch = keyword ?? search;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
@@ -79,7 +84,7 @@ function ResourceConnection({
   const catalog = useQuery({
     queryKey: ['account-resources', connection.id],
     queryFn: () => requestResource<Catalog>(connection.id, 'catalog'),
-    enabled: connected,
+    enabled: connected && active,
     retry: false,
     refetchInterval: 30_000
   });
@@ -154,7 +159,7 @@ function ResourceConnection({
   };
   const resources = (catalog.data?.[kind] ?? []).filter((resource) =>
     [resource.name, resource.source.name, resource.providerName].some((value) =>
-      value?.toLowerCase().includes(search.trim().toLowerCase())
+      value?.toLowerCase().includes(effectiveSearch.trim().toLowerCase())
     )
   );
   return (
@@ -170,7 +175,7 @@ function ResourceConnection({
           onClick={() => void catalog.refetch()}
         />
       </header>
-      {connected && (
+      {connected && keyword === undefined && (
         <Input
           type="search"
           prefix={<Search size={15} aria-hidden />}
@@ -230,7 +235,7 @@ function ResourceConnection({
           ))}
           {!resources.length && (
             <p className="connected-resources-empty">
-              {search.trim()
+              {effectiveSearch.trim()
                 ? interfaceCopy('没有找到匹配的授权资源。')
                 : interfaceCopy('当前账号暂无获授权的{{v0}}。', {
                     v0: kind === 'models' ? interfaceCopy('模型') : interfaceCopy('智能体')
@@ -246,7 +251,7 @@ function ResourceConnection({
             <span>{selected?.name ?? interfaceCopy('使用资源')}</span>
           </span>
         }
-        open={selected !== null}
+        open={active && selected !== null}
         overlaySize="wide"
         footer={null}
         onCancel={() => {
@@ -415,7 +420,7 @@ function ResourceConnection({
     </section>
   );
 }
-export function ConnectedResources({ kind }: { kind: 'models' | 'agents' }) {
+export function ConnectedResources({ kind, keyword, active = true }: { kind: 'models' | 'agents'; keyword?: string; active?: boolean }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const query = useAccountConnection();
@@ -423,7 +428,7 @@ export function ConnectedResources({ kind }: { kind: 'models' | 'agents' }) {
   return (
     <>
       {query.data.connections.map((connection) => (
-        <ResourceConnection key={`${connection.id}:${kind}`} connection={connection} kind={kind} />
+        <ResourceConnection key={`${connection.id}:${kind}`} connection={connection} kind={kind} keyword={keyword} active={active} />
       ))}
     </>
   );

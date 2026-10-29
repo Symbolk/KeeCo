@@ -98,6 +98,7 @@ export interface CallApproval {
   mode?: ToolApprovalMode;
   /** Explicit capability delegation cannot be waived by a session mode. */
   requiresAuthorization?: boolean;
+  reason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
 }
 
 export interface ApprovalDecisionInput {
@@ -163,7 +164,11 @@ export function approvalDigest(run: RunRecord, call: CallRecord): string {
  */
 // Legacy port name retained; authorization-required is a mandatory ask, never a waiver.
 export type ApprovalWaiver =
-  'session-owned' | 'persistent-grant' | 'authorization-required' | 'authorization-denied';
+  | 'session-owned'
+  | 'persistent-grant'
+  | 'authorization-required'
+  | 'authorization-denied'
+  | 'confirmation-required';
 
 export const APPROVAL_POLICY_PREFIX = 'policy:';
 
@@ -188,7 +193,7 @@ export function createCallApproval(
   waiver?: ApprovalWaiver | null
 ): CallApproval | null {
   const mode = effectiveApprovalMode(run) ?? 'on_demand';
-  const required = waiver === 'authorization-required';
+  const required = waiver === 'authorization-required' || waiver === 'confirmation-required';
   const requestedAt = call.createdAt.toISOString();
   if (waiver === 'authorization-denied')
     return {
@@ -215,11 +220,23 @@ export function createCallApproval(
     requestDigest: approvalDigest(run, call),
     status: 'pending',
     ...(required ? { requiresAuthorization: true } : {}),
+    reason: waiver === 'confirmation-required' ? 'mandatory-confirmation' : waiver === 'authorization-required' ? 'delegation-required' : 'operation-confirmation',
     requestedAt,
     decidedAt: null,
     decidedBy: null,
     mode
   };
+}
+
+/** Recheck the live host policy; a mode change alone is never a delegation proof. */
+export function reconcilePendingCallApproval(run: RunRecord, call: CallRecord, waiver: ApprovalWaiver | null, now: Date): boolean {
+  if (call.approval?.status !== 'pending' || call.kind !== 'tool' || call.status !== 'intended' ||
+    call.generation !== run.leaseGeneration || run.status !== 'running' || run.barrier.active || runDeadlineExceeded(run,now)) return false;
+  const next = createCallApproval(run,{...call,approval: null},waiver);
+  if (next?.status === 'pending') return false;
+  call.approval = { ...call.approval,status: next?.status ?? 'approved',mode: effectiveApprovalMode(run) ?? 'on_demand',
+    decidedAt: now.toISOString(),decidedBy: next?.decidedBy ?? `${APPROVAL_POLICY_PREFIX}recheck:${run.approvalPolicy?.revision ?? 0}` };
+  return true;
 }
 
 /** Called with the run locked. Ownership precedes all state disclosure. */

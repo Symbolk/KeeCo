@@ -24,6 +24,7 @@ export function PluginDetailLayout({
   sections,
   management,
   showcase,
+  status,
   resourceKind = 'plugin',
   children
 }: {
@@ -38,6 +39,7 @@ export function PluginDetailLayout({
   sections: PluginDetailSection[];
   management?: ReactNode;
   showcase?: ReactNode;
+  status?: ReactNode;
   resourceKind?: 'plugin' | 'skill';
   children?: ReactNode;
 }) {
@@ -99,6 +101,7 @@ export function PluginDetailLayout({
             {name}
           </h1>
           <span>{publisher}</span>
+          {status && <div className="plugin-detail-status">{status}</div>}
         </div>
         <div className="plugin-detail-actions">
           {management && !managing && (

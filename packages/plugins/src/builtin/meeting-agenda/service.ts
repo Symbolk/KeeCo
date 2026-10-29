@@ -25,6 +25,7 @@ import { groupAgendaOccurrences } from './occurrences.js';
 import { discoverCalendars, calendarReferenceKey } from './discovery.js';
 import type { AgendaCalendarReference, AgendaBatchConnection } from '@keeco/contracts';
 import { agendaTextDraftSchema, agendaTextPrompt, parseAgendaTextOutput } from './text-parser.js';
+import { agendaSyncFailure } from './sync-failure.js';
 
 const instant = z.iso
   .datetime({ offset: true })
@@ -57,7 +58,7 @@ const sourceInput = z
   .object({ provider: z.enum(supportedAgendaProviders), label: z.string().trim().min(1).max(100) })
   .strict();
 const fail = (statusCode: number, message: string) =>
-  Object.assign(new Error(message), { statusCode });
+  Object.assign(new Error(message), { statusCode, agendaPublicMessage: message });
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
   if (!parsed.success) throw fail(400, '日程参数无效，请检查标题和带时区的起止时间。');
@@ -313,6 +314,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
           }
           current.lastSyncedAt = now();
           delete current.syncError;
+          delete current.syncErrorKind;
           await options.store.saveSource(accountId, current);
         });
       } catch (cause) {
@@ -320,7 +322,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
           const current = await sourceFor(accountId, sourceId);
           if (current.revision !== source.revision || !current.enabled) return;
           current.connection = 'error';
-          current.syncError = '同步失败，请检查日历授权后重试';
+          Object.assign(current, agendaSyncFailure(cause));
           await options.store.saveSource(accountId, current);
         }).catch(() => {});
         throw cause;
@@ -376,6 +378,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
         } catch {
           source.connection = 'disconnected';
           source.syncError = '日历授权已失效，请重新连接';
+          source.syncErrorKind = 'authorization';
         }
       }
     return sources;

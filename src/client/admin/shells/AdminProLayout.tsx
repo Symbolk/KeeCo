@@ -74,13 +74,13 @@ export function AdminProLayout({
   const navigate = useNavigate();
   const location = useLocation();
   const { profile: branding } = useBranding();
-  const { themePackageId, resolvedThemeMode } = useAdminSitePreferences();
+  const { themePackageId, resolvedThemeMode, customThemeColor } = useAdminSitePreferences();
   const [collapsed, setCollapsed] = useState(false);
   const searchInputRef = useRef<ComponentRef<typeof SearchAutocomplete>>(null);
   const [searchValue, setSearchValue] = useState('');
   const proLayoutToken = useMemo(
-    () => createAdminProLayoutToken(themePackageId, resolvedThemeMode),
-    [resolvedThemeMode, themePackageId]
+    () => createAdminProLayoutToken(themePackageId, resolvedThemeMode, customThemeColor),
+    [resolvedThemeMode, themePackageId, customThemeColor]
   );
 
   const visibleItems = useMemo(

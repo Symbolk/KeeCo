@@ -271,6 +271,7 @@ export class SqlitePeerAuthorizationStore {
       version: 1 as const,
       token,
       expiresAt,
+      lifetimeMs: Date.parse(expiresAt) - Date.parse(now),
       grantId,
       resourceId: grant.resourceId,
       action: grant.action

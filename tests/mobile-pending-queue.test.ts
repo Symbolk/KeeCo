@@ -98,7 +98,7 @@ const enqueue = (queue: ReturnType<typeof harness>['queue'], id: string, created
   queue.enqueue({ id, key: `key-${id}`, target: 'sessions', body: `body-${id}`, createdAt });
 
 describe('data: mobile pending queue engine', () => {
-  it('sends strictly FIFO by (createdAt, id) and never at enqueue time', async () => {
+  it('sends strictly FIFO by append order despite a clock reversal and never at enqueue time', async () => {
     const { queue, sent, store } = harness();
     await enqueue(queue, 'b', 2);
     await enqueue(queue, 'a', 1);
@@ -108,8 +108,8 @@ describe('data: mobile pending queue engine', () => {
 
     const outcome = await queue.drain();
     expect(outcome).toEqual({ state: 'drained', sent: 3, remaining: 0, quarantined: 0 });
-    expect(sent.map((record) => record.id)).toEqual(['a', 'b', 'c']);
-    expect(sent.map((record) => record.key)).toEqual(['key-a', 'key-b', 'key-c']);
+    expect(sent.map((record) => record.id)).toEqual(['b', 'a', 'c']);
+    expect(sent.map((record) => record.key)).toEqual(['key-b', 'key-a', 'key-c']);
     expect(store.entries).toEqual([]);
   });
 
@@ -235,7 +235,7 @@ describe('data: mobile pending queue engine', () => {
     expect(store.entries[0]?.quarantine).toEqual({ reason: 'mobile_write_forbidden', at: 1000 });
   });
 
-  it('skips an already-quarantined entry on the next drain and sends what follows', async () => {
+  it('keeps an already-quarantined head as a barrier until explicitly resolved', async () => {
     const { queue, store, sent } = harness({
       a: new MobileSendFailure('terminal', 'mobile_write_forbidden')
     });
@@ -245,9 +245,9 @@ describe('data: mobile pending queue engine', () => {
 
     // The sender would now accept everything, but 'a' must still not be sent.
     const outcome = await queue.drain();
-    expect(outcome).toEqual({ state: 'drained', sent: 1, remaining: 0, quarantined: 1 });
-    expect(sent.map((record) => record.id)).toEqual(['b']);
-    expect(store.entries).toEqual([expect.objectContaining({ id: 'a', state: 'quarantined' })]);
+    expect(outcome).toEqual({ state: 'quarantined', sent: 0, remaining: 1, quarantined: 1, code: 'mobile_write_forbidden', id: 'a' });
+    expect(sent).toEqual([]);
+    expect(store.entries.map(entry => entry.id)).toEqual(['a', 'b']);
   });
 
   it('resolves a quarantine only on an explicit host decision', async () => {
@@ -260,8 +260,8 @@ describe('data: mobile pending queue engine', () => {
     expect(await queue.resolve('missing', 'retry')).toBeUndefined();
 
     const retried = await queue.resolve('a', 'retry');
-    expect(retried).toMatchObject({ id: 'a', state: 'pending', quarantine: null, attempts: 1 });
-    expect(store.entries[0]).toMatchObject({ state: 'pending', attempts: 1 });
+    expect(retried).toMatchObject({ id: 'a', state: 'pending', quarantine: null, attempts: 0 });
+    expect(store.entries[0]).toMatchObject({ state: 'pending', attempts: 0 });
 
     expect(await queue.resolve('a', 'discard')).toMatchObject({ id: 'a' });
     expect(store.entries).toEqual([]);
@@ -411,11 +411,11 @@ describe('data: mobile pending queue sqlite store', () => {
       await queue.enqueue({ id: 'a', key: 'k-a', target: 't', body: 'A', createdAt: 30 });
       await queue.enqueue({ id: 'b', key: 'k-b', target: 't', body: 'B', createdAt: 10 });
       await queue.enqueue({ id: 'c', key: 'k-c', target: 't', body: 'C', createdAt: 20 });
-      // 'a' would sort last; 'b' fails terminally first, so nothing else sends.
+      // Append order is authoritative even though b's wall clock is earlier.
       expect(await queue.drain()).toEqual({
         state: 'quarantined',
-        sent: 0,
-        remaining: 2,
+        sent: 1,
+        remaining: 1,
         quarantined: 1,
         code: 'mobile_write_forbidden',
         id: 'b'
@@ -423,7 +423,7 @@ describe('data: mobile pending queue sqlite store', () => {
 
       const reopened = await handle.reopen();
       const rows = await reopened.list();
-      expect(rows.map((entry) => entry.id)).toEqual(['b', 'c', 'a']);
+      expect(rows.map((entry) => entry.id)).toEqual(['b', 'c']);
       expect(rows[0]).toMatchObject({
         id: 'b',
         state: 'quarantined',
@@ -431,7 +431,6 @@ describe('data: mobile pending queue sqlite store', () => {
         quarantine: { reason: 'mobile_write_forbidden', at: 5000 }
       });
       expect(rows[1]).toMatchObject({ id: 'c', state: 'pending', attempts: 0, quarantine: null });
-      expect(rows[2]).toMatchObject({ id: 'a', body: 'A', createdAt: 30 });
 
       // Resuming after restart: the quarantine still blocks, nothing is resent.
       const resumed = createMobilePendingQueue({
@@ -445,13 +444,14 @@ describe('data: mobile pending queue sqlite store', () => {
         }
       });
       expect(await resumed.drain()).toEqual({
-        state: 'halted',
+        state: 'quarantined',
         sent: 0,
-        remaining: 2,
+        remaining: 1,
         quarantined: 1,
-        code: 'mobile_offline'
+        code: 'mobile_write_forbidden',
+        id: 'b'
       });
-      expect((await reopened.list()).map((entry) => entry.id)).toEqual(['b', 'c', 'a']);
+      expect((await reopened.list()).map((entry) => entry.id)).toEqual(['b', 'c']);
     } finally {
       await handle.cleanup();
     }
@@ -513,4 +513,14 @@ describe('data: mobile pending queue sqlite store', () => {
       await handle.cleanup();
     }
   });
+});
+
+it('bounds transient retries and serializes concurrent capacity reservations', async () => {
+  const { queue, store } = harness({ a: new MobileSendFailure('transient', 'offline') }, { maxEntries: 1 });
+  const accepted = await Promise.all([enqueue(queue, 'a', 2), enqueue(queue, 'b', 1)]);
+  expect(accepted.filter(result => result.ok)).toHaveLength(1);
+  expect(store.entries).toHaveLength(1);
+  for (let attempt = 0; attempt < 4; attempt++) expect((await queue.drain()).state).toBe('halted');
+  expect(await queue.drain()).toMatchObject({ state: 'quarantined', code: 'mobile_queue_retry_exhausted', id: 'a' });
+  expect(await queue.drain()).toMatchObject({ state: 'quarantined', sent: 0 });
 });

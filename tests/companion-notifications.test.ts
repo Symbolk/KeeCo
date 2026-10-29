@@ -240,3 +240,74 @@ it('records a failed host call and does not retry each sweep', async () => {
   await f.publisher(new Date('2026-10-25T12:05:01Z'), host).pump();
   expect(sync.mock.calls[3]?.[0]?.notifications[0]?.announce).toBe(false);
 });
+
+it('imports legacy desktop pause once, preserves execution and other accounts, and resumes after restart', async () => {
+  const f = await fixture();
+  await f
+    .db()
+    .query('ALTER TABLE companion_settings ADD COLUMN revision INTEGER NOT NULL DEFAULT 7');
+  await f
+    .db()
+    .query(
+      'ALTER TABLE companion_settings ADD COLUMN execution_revision INTEGER NOT NULL DEFAULT 3'
+    );
+  await f
+    .db()
+    .query(
+      "ALTER TABLE companion_settings ADD COLUMN updated_at TEXT NOT NULL DEFAULT '2026-10-28T00:00:00Z'"
+    );
+  const otherAccount = newEntityId();
+  await f
+    .db()
+    .query('INSERT INTO companion_settings(account_id,settings) VALUES(?,?)', [
+      otherAccount,
+      JSON.stringify(f.settings)
+    ]);
+  let legacyQuiet = true;
+  const { CompanionSystemNotifications } =
+    await import('../apps/desktop/src/companion-notifications.js');
+  const host = new CompanionSystemNotifications({
+    supported: () => false,
+    legacyQuiet: () => legacyQuiet,
+    consumeLegacyQuiet: async () => {
+      legacyQuiet = false;
+    },
+    create: () => {
+      throw new Error('OS channel unavailable');
+    },
+    open: () => {}
+  });
+  const system = { available: async () => false, sync: host.sync.bind(host) };
+  await f.publisher(undefined, system).pump();
+  const row = (
+    await f.db().query('SELECT * FROM companion_settings WHERE account_id=?', [f.accountId])
+  ).rows[0]!;
+  expect(JSON.parse(String(row.settings)).notifications.paused).toBe(true);
+  expect(row.revision).toBe(8);
+  expect(row.execution_revision).toBe(3);
+  expect(legacyQuiet).toBe(true); // Host clears only after a later persisted policy acknowledgement.
+  const other = (
+    await f.db().query('SELECT * FROM companion_settings WHERE account_id=?', [otherAccount])
+  ).rows[0]!;
+  expect(JSON.parse(String(other.settings)).notifications.paused).toBe(false);
+  expect(other.revision).toBe(7);
+  await f.reopen();
+  await f.publisher(undefined, system).pump();
+  expect(legacyQuiet).toBe(false);
+  // Clear the first pre-migration notification, then exercise actual paused production.
+  await f.db().query('DELETE FROM app_notifications');
+  await f.publisher(undefined, system).pump();
+  expect((await f.list()).data).toHaveLength(0);
+  f.settings.notifications.paused = false;
+  await f.save();
+  await f.publisher(undefined, system).pump();
+  expect((await f.list()).data).toHaveLength(1);
+  expect(
+    (
+      await f
+        .db()
+        .query('SELECT revision FROM companion_settings WHERE account_id=?', [f.accountId])
+    ).rows[0]!.revision
+  ).toBe(8);
+  host.dispose();
+});

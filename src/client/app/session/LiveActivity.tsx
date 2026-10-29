@@ -2,6 +2,7 @@ import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
+import { ProductStatus } from '@keeco/components/basic/ProductStatus';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useMemo, useState, type JSX } from 'react';
@@ -14,7 +15,6 @@ import { toolIcon } from './tool-presentation/ToolSummaryRow';
 
 const TAIL_LINES = 12;
 const TAIL_LINE_WIDTH = 240;
-const REPLY_STALL_MS = 4000;
 
 function draftView(
   state: SessionViewState,
@@ -97,27 +97,15 @@ function useNow(intervalMs: number): number {
   return now;
 }
 
-export function liveLabel(live: LiveActivity): { label: string } {
-  switch (live.kind) {
-    case 'decision':
-      return {
-        label: interfaceCopy(
-          record(record(live.item.payload)?.decision)?.status === 'answered'
-            ? '正在继续任务'
-            : '等待你的决策'
-        )
-      };
-    case 'approval':
-      return { label: interfaceCopy('等待确认') };
-    case 'draft':
-      return { label: interfaceCopy('正在准备') };
-    case 'call':
-      return { label: interfaceCopy('正在执行') };
-    case 'reply':
-      return { label: interfaceCopy('正在回复') };
-    case 'thinking':
-      return { label: interfaceCopy('正在思考') };
-  }
+/** Live activity is selected from durable events by the timeline projection.
+ * Elapsed silence cannot prove that another step or a model thought occurred. */
+export function liveTaskStatus(live: LiveActivity): 'running' | 'waiting' {
+  if (live.kind === 'approval' || live.kind === 'question') return 'waiting';
+  if (live.kind === 'decision')
+    return record(record(live.item.payload)?.decision)?.status === 'answered'
+      ? 'running'
+      : 'waiting';
+  return 'running';
 }
 
 export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: readonly string[]) {
@@ -216,25 +204,20 @@ export function TurnLiveStatus({
   void interfaceLanguage;
   const [mountedAt] = useState(() => Date.now());
   const now = useNow(1000);
-  // A reply that stopped growing has moved on, usually to a tool call whose
-  // arguments are not streamed; do not keep claiming it is replying.
-  const progress =
-    live.kind === 'reply' ? `${live.itemId}:${previewText(state, live.itemId).length}` : live.kind;
-  const [changedAt, setChangedAt] = useState(() => Date.now());
-  useEffect(() => setChangedAt(Date.now()), [progress]);
-  const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
-  const { label } = stalled ? { label: interfaceCopy('正在准备下一步') } : liveLabel(live);
+  const status = liveTaskStatus(live);
   const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
   );
   return (
-    <div className="sess-live" data-kind={live.kind}>
+    <div className="sess-live" data-kind={live.kind} data-task-status={status}>
       <span className="sess-live-dot" aria-hidden />
       <span role="status" className="sess-live-text">
-        <span className="sess-live-label">{label}</span>
+        <span className="sess-live-label">
+          <ProductStatus domain="task" value={status} />
+        </span>
       </span>
-      {live.kind !== 'approval' && live.kind !== 'decision' && (
+      {status !== 'waiting' && (
         <span className="sess-live-elapsed">
           {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
         </span>

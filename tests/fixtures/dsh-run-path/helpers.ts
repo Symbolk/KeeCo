@@ -156,6 +156,7 @@ export async function preparedGeneration(publicationId: string): Promise<{
  * contract, not a happy-path stub.
  */
 export interface CorrelationRow {
+  runtimeCallId?: string;
   runId: string;
   callId: string;
   attemptId: string;
@@ -514,6 +515,20 @@ export class MemoryRunLedger implements RunLedgerPort {
     return true;
   }
 
+  async isRunCancellationRequested(
+    record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId' | 'writerFence'>
+  ): Promise<boolean> {
+    const claim = this.claims.get(record.runtimeSessionId);
+    const status = this.runStatusOf?.(record.runId) ?? this.runs.get(record.runId)?.status;
+    return (
+      !!claim &&
+      !claim.released &&
+      claim.ownership.runId === record.runId &&
+      claim.ownership.writerFence === record.writerFence &&
+      (status === 'canceling' || status === 'canceled')
+    );
+  }
+
   async releaseWriter(
     record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId'> & {
       readonly writerFence: string;
@@ -784,10 +799,14 @@ export class MemoryRunLedger implements RunLedgerPort {
     correlation.receipt = receipt;
     correlation.receiptRecordedAt = new Date().toISOString();
     correlation.receiptAttemptId = record.attemptId;
+    if (record.runtimeCallId !== undefined) correlation.runtimeCallId = record.runtimeCallId;
     this.events.push(`receipt:${record.callId}`);
   }
 
-  async loadCorrelations(runId: string, callIds?: readonly string[]): Promise<readonly CallCorrelationRecord[]> {
+  async loadCorrelations(
+    runId: string,
+    callIds?: readonly string[]
+  ): Promise<readonly CallCorrelationRecord[]> {
     return this.correlationsOf(runId).filter((call) => !callIds || callIds.includes(call.callId));
   }
 

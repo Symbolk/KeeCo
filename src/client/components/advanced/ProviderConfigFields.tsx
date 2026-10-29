@@ -14,6 +14,8 @@ export interface ProviderFormValues {
 }
 
 export interface ProviderConfigFieldsProps {
+  /** Trusted saved aliases do not need to be edited in personal settings. */
+  hideProviderKey?: boolean;
   /** When true, providerKey is disabled and status can be shown. */
   editing?: boolean;
   showStatus?: boolean;
@@ -79,6 +81,7 @@ export function buildProviderMutation(values: ProviderFormValues): {
  */
 export function ProviderConfigFields({
   editing = false,
+  hideProviderKey = false,
   showStatus = false,
   requireApiKey = !editing,
   limitsOptional = true,
@@ -100,6 +103,7 @@ export function ProviderConfigFields({
         <Form.Item
           label={interfaceCopy('供应商标识')}
           name="providerKey"
+          hidden={hideProviderKey}
           rules={[
             { required: true, message: '请输入供应商标识' },
             {
@@ -168,7 +172,7 @@ export function ProviderConfigFields({
 
       <FormSection title={interfaceCopy('限流')}>
         <Form.Item
-          label="RPM"
+          label={interfaceCopy('每分钟请求上限')}
           name="rpmLimit"
           rules={limitsOptional ? [] : [{ required: true, message: '请输入 RPM' }]}
         >
@@ -180,7 +184,7 @@ export function ProviderConfigFields({
           />
         </Form.Item>
         <Form.Item
-          label="TPM"
+          label={interfaceCopy('每分钟用量上限（Token）')}
           name="tpmLimit"
           rules={limitsOptional ? [] : [{ required: true, message: '请输入 TPM' }]}
         >

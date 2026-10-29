@@ -221,6 +221,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     }
     const mapped = mapNativeModelRequest(options);
     const request: ModelGenerateRequest = {
+      acceptTruncatedOutput: true,
       transcript: mapped.transcript,
       tools: mapped.tools,
       ...(mapped.instructions.length ? { instructions: mapped.instructions } : {}),
@@ -536,9 +537,11 @@ class StreamingBlocks {
     }
     chunks.push({
       type: 'finish',
-      reason: (response.toolCalls.length > 0
-        ? { kind: 'tool-calls' }
-        : { kind: 'stop' }) as FinishReason
+      reason: (response.termination === 'max-tokens'
+        ? { kind: 'max-tokens' }
+        : response.toolCalls.length > 0
+          ? { kind: 'tool-calls' }
+          : { kind: 'stop' }) as FinishReason
     });
     return chunks;
   }

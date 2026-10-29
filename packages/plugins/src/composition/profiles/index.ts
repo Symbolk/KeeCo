@@ -23,6 +23,7 @@ export const platformProfile = [
 export const apiProfile = [
   { id: 'keeco-coding', name: '@keeco/plugins/builtin/coding' },
   { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
+  { id: 'keeco-model-routing', name: '@keeco/plugins/builtin/model-routing' },
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/builtin/meeting-agenda' },
   { id: 'keeco-benchmark-registry', name: '@keeco/evaluation/registry' },
   { id: 'keeco-evaluation', name: '@keeco/evaluation' },
@@ -175,12 +176,14 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  { id: 'keeco-automation', name: '@keeco/automation' },
   { id: 'keeco-automation-skills', name: '@keeco/automation/skills' },
   { id: 'keeco-whiteboard', name: '@keeco/plugins/builtin/whiteboard' },
   { id: 'keeco-coding', name: '@keeco/plugins/builtin/coding' },
   { id: 'KeeCoMem', name: '@keeco/plugins/builtin/memory' },
   { id: 'keeco-speech', name: '@keeco/plugins/builtin/speech' },
   { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
+  { id: 'keeco-model-routing', name: '@keeco/plugins/builtin/model-routing' },
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/builtin/meeting-agenda' },
   { id: 'keeco-connector-feishu', name: '@keeco/plugins/builtin/connections/feishu' },
   { id: 'keeco-connector-tencent-meeting', name: '@keeco/plugins/builtin/connections/tencent-meeting' },
@@ -204,3 +207,8 @@ export const personalLocalBundle = {
   entries: personalLocalProfile,
   peers: cordisHost
 } as const;
+
+/** Native hosts select the same business entries; host facilities remain separate adapters. */
+export const mobileProfile = personalLocalProfile.filter((entry) =>
+  ['KeeCoMem', 'keeco-meeting'].includes(entry.id)
+);

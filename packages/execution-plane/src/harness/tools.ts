@@ -109,7 +109,7 @@ export function defineOperationTool(
   const name = options.name ?? `${executor.pluginKey}.${operation.name}`;
   const properties: Record<string, unknown> = {
     ...((executor.inputSchema?.properties as Record<string, unknown> | undefined) ?? {}),
-    operation: { const: operation.name }
+    operation: { type: 'string', const: operation.name }
   };
   const definition: ToolDefinition = {
     name,

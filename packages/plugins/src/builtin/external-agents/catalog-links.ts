@@ -25,6 +25,9 @@ export class NativeAgentCatalogLinks {
     string,
     { expires: number; value: Promise<NativeAgentHistory> }
   >();
+  // One collector per owned session: a slow old snapshot cannot overtake a new read.
+  private readonly collecting = new Map<string, Promise<NativeAgentHistory>>();
+  private readonly previous = new Map<string, NativeAgentHistory>();
   constructor(
     private readonly db: SessionSqliteDatabase,
     private readonly projects: ProjectRepository,
@@ -51,9 +54,13 @@ export class NativeAgentCatalogLinks {
     // Never accepts a client-supplied native ID. Caller has also checked session readership.
     const source = (await this.sources(actor, 'session', [sessionId]))[sessionId];
     if (!source?.sessionRef) return undefined;
-    const replaySnapshot = ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
-      source.provider
-    );
+    const replaySnapshot = [
+      'workbuddy',
+      'deepseek-harness',
+      'hermes-agent',
+      'openclaw',
+      'cursor'
+    ].includes(source.provider);
     if (replaySnapshot) {
       const saved = (
         await this.db.query(
@@ -66,6 +73,9 @@ export class NativeAgentCatalogLinks {
     const omitTurns =
       (await this.ownedTurns?.(source.provider, sessionId, source.sessionRef)) ?? [];
     const key = JSON.stringify([actor.tenantId, actor.userId, sessionId, omitTurns]);
+    const collectorKey = JSON.stringify([actor.tenantId, actor.userId, sessionId]);
+    const inFlight = this.collecting.get(collectorKey);
+    if (inFlight) return inFlight;
     const cached = this.histories.get(key);
     if (!refresh && cached && cached.expires > Date.now()) return cached.value;
     for (const [key, entry] of this.histories)
@@ -74,16 +84,56 @@ export class NativeAgentCatalogLinks {
     const value = this.library
       .history(source.provider, source.sessionRef, omitTurns)
       .then(async (history) => {
+        const nowOwned = new Set(
+          (await this.ownedTurns?.(source.provider, sessionId, source.sessionRef!)) ?? []
+        );
+        if (history.activities)
+          history = {
+            ...history,
+            activities: history.activities.filter((item) => !nowOwned.has(item.turnId))
+          };
+        if (history.state !== 'ready') {
+          let prior = this.previous.get(key);
+          if (!prior) {
+            const saved = (
+              await this.db.query(
+                'SELECT value FROM native_agent_history WHERE tenant_id=? AND owner_user_id=? AND session_id=?',
+                [actor.tenantId, actor.userId, sessionId]
+              )
+            ).rows[0];
+            if (saved) prior = JSON.parse(String(saved.value)) as NativeAgentHistory;
+          }
+          if (prior?.observation) {
+            history = {
+              ...prior,
+              state: history.state,
+              observation: { ...prior.observation, state: 'unavailable', refreshAfterMs: 10000 },
+              activities: (prior.activities ?? [])
+                .filter((activity) => !nowOwned.has(activity.turnId))
+                .map((activity) =>
+                  activity.kind === 'turn' ? { ...activity, observation: 'unavailable' } : activity
+                )
+            };
+            await this.projectHistory?.(actor, sessionId, history);
+          }
+        } else {
+          if (this.previous.size >= 8) this.previous.delete(this.previous.keys().next().value!);
+          this.previous.set(key, history);
+          // Preserve the last successful observation across host restart. A failed
+          // read must retain content while marking freshness unknown, even before
+          // this plugin instance has observed a successful protocol response.
+          await this.db.query(
+            `INSERT INTO native_agent_history (tenant_id,owner_user_id,session_id,value)
+           VALUES(?,?,?,?) ON CONFLICT(tenant_id,owner_user_id,session_id)
+           DO UPDATE SET value=excluded.value WHERE native_agent_history.frozen=0
+           AND native_agent_history.value<>excluded.value`,
+            [actor.tenantId, actor.userId, sessionId, JSON.stringify(history)]
+          );
+        }
         // ACP replay has no durable per-message IDs. Keep the imported prefix in
         // the session owner's database before KeeCo dispatches a continuation;
         // subsequent native replay must not duplicate KeeCo's own run messages.
         if (replaySnapshot && history.state === 'ready') {
-          await this.db.query(
-            `INSERT INTO native_agent_history (tenant_id,owner_user_id,session_id,value)
-           VALUES(?,?,?,?) ON CONFLICT(tenant_id,owner_user_id,session_id)
-           DO UPDATE SET value=excluded.value WHERE native_agent_history.frozen=0`,
-            [actor.tenantId, actor.userId, sessionId, JSON.stringify(history)]
-          );
           const saved = (
             await this.db.query(
               'SELECT value FROM native_agent_history WHERE tenant_id=? AND owner_user_id=? AND session_id=?',
@@ -99,8 +149,20 @@ export class NativeAgentCatalogLinks {
         )
           return { ...history, projected: true };
         return history;
-      });
-    this.histories.set(key, { expires: Date.now() + 15_000, value });
+      })
+      .finally(() => this.collecting.delete(collectorKey));
+    this.collecting.set(collectorKey, value);
+    this.histories.set(key, { expires: Number.POSITIVE_INFINITY, value });
+    void value.then(
+      (history) => {
+        if (this.histories.get(key)?.value === value)
+          this.histories.set(key, {
+            expires: Date.now() + (history.observation?.refreshAfterMs ?? 15000),
+            value
+          });
+      },
+      () => this.histories.delete(key)
+    );
     return value;
   }
 
@@ -163,9 +225,14 @@ export class NativeAgentCatalogLinks {
         {
           provider: String(row.provider) as ExternalAgentProvider,
           resumeSupported:
-            ['workbuddy', 'codex', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
-              String(row.provider)
-            ) &&
+            [
+              'workbuddy',
+              'codex',
+              'deepseek-harness',
+              'hermes-agent',
+              'openclaw',
+              'cursor'
+            ].includes(String(row.provider)) &&
             process.platform === 'darwin' &&
             !!row.project_path,
           projectPath: row.project_path === null ? null : String(row.project_path),
@@ -224,9 +291,20 @@ export class NativeAgentCatalogLinks {
     session: { externalRef: string; title: string; projectPath: string | null }
   ): Promise<string> {
     await this.projects.list(actor);
-    return this.db.coordinate(`native-catalog:${actor.tenantId}:${actor.userId}:${provider}`, async () => {
-      return this.link(actor, provider, 'session', session.externalRef, session.title, session.projectPath, null);
-    });
+    return this.db.coordinate(
+      `native-catalog:${actor.tenantId}:${actor.userId}:${provider}`,
+      async () => {
+        return this.link(
+          actor,
+          provider,
+          'session',
+          session.externalRef,
+          session.title,
+          session.projectPath,
+          null
+        );
+      }
+    );
   }
 
   private async link(

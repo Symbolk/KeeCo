@@ -155,7 +155,7 @@ export class LocalCompanionGoalMigration {
         throw new CompanionResidencyError('companion_goal_not_migratable');
       await this.deps.assertIdle(actor, input.sessionId);
       const settings = await this.deps.settings.read(actor.accountId);
-      if (goal.authorization?.companionPolicy?.revision !== settings.revision)
+      if (goal.authorization?.companionPolicy?.revision !== (settings.executionRevision ?? settings.revision))
         throw new CompanionResidencyError('companion_goal_policy_changed');
       const wakes = Number(
         (

@@ -7,8 +7,7 @@ import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 /** A process disposal is not user cancellation. Only a settled model cancellation
  * with no tool requests may continue. Every preceding effect must have a known
  * receipt; the new model attempt still passes current binding and run budgets. */
-export function resumeHostInterruptedModel(agent: Agent, ownership: SessionOwnershipRecord, inputs: readonly RunInputRecord[], calls: readonly CallCorrelationRecord[]): ReadonlySet<string> | undefined {
-  const events = agent.session.workingEvents();
+export function resumeHostInterruptedModel(agent: Agent, ownership: SessionOwnershipRecord, inputs: readonly RunInputRecord[], calls: readonly CallCorrelationRecord[], events: readonly SessionEvent[]): ReadonlySet<string> | undefined {
   const end = events.findLast(event => event.type === 'turn/end');
   if (end?.type !== 'turn/end' || end.data.reason.kind !== 'aborted' || end.data.reason.reason?.kind !== 'disposed' || !nativeRecoveryCallsSettled(ownership.runId, calls)) return;
   const boundary = nativeModelBoundary(events);

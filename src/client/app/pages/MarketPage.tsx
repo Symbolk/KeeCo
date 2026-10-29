@@ -55,6 +55,8 @@ import {
 } from './marketRoutes';
 import type { CatalogBrowseOption } from '@keeco/components/basic';
 import MaasPage from './MaasPage';
+import { PersonalModelSettings } from './PersonalModelSettings';
+import { Tabs } from '@keeco/components/basic';
 import SkillsHubPage from './SkillsHubPage';
 import { MarketPanel, marketPanelHref } from '../workspace/WorkspaceAppPanels';
 import './MarketPage.css';
@@ -166,7 +168,7 @@ function MarketPageContent() {
       key: 'model',
       label: interfaceCopy('新建模型'),
       icon: <Server size={14} />,
-      onClick: () => navigate('/profile/model-access')
+      onClick: () => navigate('/market/models?tab=connected')
     },
     {
       key: 'skill',
@@ -254,7 +256,7 @@ function MarketPageContent() {
                     </Button>
                   </>
                 )
-              ) : (
+              ) : activeTab === 'models' && searchParams.get('tab') !== 'browse' ? null : (
                 <CreateActionsDropdown
                   actions={createActions}
                   buttonClassName="market-create-button"
@@ -264,11 +266,24 @@ function MarketPageContent() {
           )
         }
       >
-        {!localAgentsView && (activeTab === 'models' || activeTab === 'agents') && (
-          <ConnectedResources kind={activeTab} />
-        )}
         {activeTab === 'models' ? (
-          <MaasPage embedded localCatalog={localCatalog} />
+          <>
+            <Tabs
+              activeKey={searchParams.get('tab') === 'browse' ? 'browse' : 'connected'}
+              items={[
+                { key: 'connected', label: interfaceCopy('已连接') },
+                { key: 'browse', label: interfaceCopy('浏览') }
+              ]}
+              onChange={(tab) => setSearchParams((previous) => {
+                const next = new URLSearchParams(previous);
+                next.set('tab', tab);
+                return next;
+              })}
+            />
+            {searchParams.get('tab') === 'browse'
+              ? <MaasPage embedded localCatalog={localCatalog} />
+              : <PersonalModelSettings />}
+          </>
         ) : activeTab === 'plugins' ? (
           <PluginLibraryPanel />
         ) : activeTab === 'skills' ? (
@@ -337,7 +352,7 @@ function PluginLibraryPanel() {
           source: params.get('source') ?? 'all',
           sort: sort === 'name' || sort === 'recent' ? sort : 'default',
           layout: params.get('layout') === 'list' ? 'list' : 'grid',
-          view: params.get('view') === 'installed' ? 'installed' : 'catalog'
+          view: params.get('view') === 'catalog' ? 'catalog' : 'installed'
         }}
         onBrowseChange={(browse) => {
           const next = new URLSearchParams(params);
@@ -346,7 +361,7 @@ function PluginLibraryPanel() {
             ['source', browse.source, 'all'],
             ['sort', browse.sort, 'default'],
             ['layout', browse.layout, 'grid'],
-            ['view', browse.view ?? 'catalog', 'catalog']
+            ['view', browse.view ?? 'installed', 'installed']
           ]) {
             if (value === fallback) next.delete(key);
             else next.set(key, value);
@@ -370,7 +385,8 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
-  const localAvailable = localCatalog || readHostBridge() !== null;
+  const externalAgentsAvailable = useHostFeature('externalAgents');
+  const localAvailable = externalAgentsAvailable && (localCatalog || readHostBridge() !== null);
   const location = useLocation();
   const {
     tag,
@@ -384,10 +400,14 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
       ? tag
       : 'all';
   const activeListTag =
-    localAvailable && searchParams.get('tab') === 'local' ? 'local' : catalogTag;
+    localAvailable && (searchParams.get('tab') === 'local' || tag === 'local') ? 'local' : catalogTag;
+  const catalogView = searchParams.get('view') === 'catalog' || searchParams.get('tab') === 'local' ? 'catalog' : 'installed';
   const setActiveListTag = (value: string) => {
     const next = new URLSearchParams(searchParams);
-    if (value === 'local') next.set('tab', 'local');
+    if (value === 'local') {
+      next.delete('tab');
+      next.set('tag', 'local');
+    }
     else {
       next.delete('tab');
       if (value === 'all') next.delete('tag');
@@ -452,6 +472,14 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
 
   return (
     <Flex vertical gap={20} className="market-workspace">
+      <Tabs aria-label={interfaceCopy('智能体视图')} activeKey={catalogView}
+        items={[{ key: 'installed', label: interfaceCopy('已安装') }, { key: 'catalog', label: interfaceCopy('浏览') }]}
+        onChange={view => {
+          const next = new URLSearchParams(searchParams);
+          next.set('view', view);
+          next.delete('tab');
+          setSearchParams(next, { replace: true, state: location.state });
+        }} />
       <CatalogBrowseControls
         searchLabel={interfaceCopy('搜索智能体')}
         searchPlaceholder={interfaceCopy('搜索智能体名称、描述或标签')}
@@ -492,12 +520,18 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
         }
       />
 
+      <div hidden={activeListTag === 'local' || catalogView !== 'catalog'}>
+        <ConnectedResources kind="agents" keyword={deferredSearch} active={activeListTag !== 'local' && catalogView === 'catalog'} />
+      </div>
       {activeListTag === 'local' ? (
-        <ExternalAgentManager keyword={deferredSearch} />
+        <ExternalAgentManager keyword={deferredSearch} installedOnly={catalogView === 'installed'} />
       ) : (
+        <>
+        <section aria-label={interfaceCopy('原生智能体')}>
+        {localAvailable && signedIn && <h2>{interfaceCopy('原生智能体')}</h2>}
         <Spin spinning={signedIn && agentsQuery.isFetching && !agentsQuery.isLoading}>
           <QueryState
-            layout="fill"
+            layout="section"
             isLoading={signedIn && agentsQuery.isLoading}
             error={signedIn ? agentsQuery.error : null}
             data={signedIn ? catalogAgents : []}
@@ -509,7 +543,7 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
               deferredSearch || activeListTag !== 'all'
                 ? interfaceCopy('没有找到匹配的智能体')
                 : localCatalog
-                  ? interfaceCopy('本机暂无已安装的智能体')
+                  ? interfaceCopy('暂无可用的原生智能体')
                   : interfaceCopy('暂无可使用的智能体')
             }
             onRetry={() => void agentsQuery.refetch()}
@@ -527,6 +561,9 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
             )}
           </QueryState>
         </Spin>
+        </section>
+        {localAvailable && signedIn && activeListTag === 'all' && <ExternalAgentManager keyword={deferredSearch} installedOnly={catalogView === 'installed'} grouped />}
+        </>
       )}
     </Flex>
   );
@@ -740,6 +777,7 @@ function workflowReleaseStatusView(status: Workflow['releaseStatus']): {
   label: string;
   tone: 'ready' | 'pending' | 'revoked';
 } {
+  if (status === 'revoked') return { label: interfaceCopy('已撤销'), tone: 'revoked' };
   if (status === 'stable') return { label: interfaceCopy('已发布'), tone: 'ready' };
   if (status === 'beta' || status === 'canary')
     return { label: interfaceCopy('灰度中'), tone: 'pending' };

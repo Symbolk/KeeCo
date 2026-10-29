@@ -103,7 +103,7 @@ describe('Community visual baselines', () => {
     expect(screen.getAllByText('DSH 持久记忆').length).toBeGreaterThan(0);
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByLabelText('资源信息')).toBeTruthy();
-    expect(screen.getAllByText('已安装').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('可用').length).toBeGreaterThan(0);
   });
 
   it('renders the narrow catalog and stacked detail surfaces', () => {

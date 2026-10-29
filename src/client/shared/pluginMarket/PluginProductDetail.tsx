@@ -7,8 +7,10 @@ import { PluginBundledContents } from './PluginBundledContents';
 import { PluginScenarioShowcase } from './PluginScenarioShowcase';
 import { pluginScenarios } from './pluginScenarios';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
+import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { PluginDocumentation } from './PluginDocumentation';
+import { DataSettings } from './DataSettings';
 import type { ProductDetailProps } from './localizedProductProps';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
@@ -119,6 +121,7 @@ export function PluginProductDetail({
     <PluginDetailLayout
       name={product.name}
       publisher={product.publisher}
+      status={<PluginAvailabilityStatus document={document} details />}
       description={product.summary}
       icon={<PluginIdentityIcon product={product} />}
       onBack={onBack}
@@ -188,6 +191,9 @@ export function PluginProductDetail({
                 />
               ) : null
           },
+          ...(product.sourceNamespace === 'keeco-data' && product.packageKey === 'keeco-data'
+            ? [{ key: 'data-settings', label: interfaceCopy('设置'), children: <DataSettings /> }]
+            : []),
           {
             key: 'capabilities',
             label: interfaceCopy('能力与权限'),

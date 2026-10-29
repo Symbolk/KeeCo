@@ -1,4 +1,9 @@
 export { createBusinessToolContributions } from './business-tools.js';
+export {
+  runtimeManagementEntries,
+  type RuntimePluginProjection,
+  type RuntimePluginSnapshot
+} from './projection.js';
 export { createCoreToolContributions, mountBuiltinToolOwners } from './agent-tools.js';
 export { composeProfile } from './compose.js';
 export { mountBusinessCapabilities } from './business-capabilities.js';

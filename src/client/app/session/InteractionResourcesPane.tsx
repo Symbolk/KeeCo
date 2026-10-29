@@ -1,3 +1,4 @@
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ArrowRight, Search, Globe, Monitor } from 'lucide-react';
@@ -100,7 +101,7 @@ export function InteractionResourcesPane({
           <Globe size={32} strokeWidth={1.5} aria-hidden />
           <h2>{interfaceCopy('浏览器')}</h2>
           <div className="ix-start-address">
-            <input
+            <TextInput
               aria-label={interfaceCopy('网址')}
               placeholder={interfaceCopy('输入网址')}
               value={url}
@@ -125,7 +126,7 @@ export function InteractionResourcesPane({
           <h2>{interfaceCopy('打开应用')}</h2>
           <label className="ix-app-search">
             <Search size={16} aria-hidden />
-            <input
+            <TextInput
               aria-label={interfaceCopy('搜索本机应用')}
               placeholder={interfaceCopy('搜索本机应用')}
               value={appSearch}

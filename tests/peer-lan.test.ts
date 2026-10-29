@@ -215,6 +215,29 @@ async function wire(from: Host, to: Host, path: string, body: unknown, token?: s
 }
 
 describe('isolated cloud-free peer pairing and authorization over real TLS', () => {
+  it('renews the certificate without reallocating identity and requires a new verified pairing', async () => {
+    const a = await host('renew-owner');
+    const b = await host('renew-peer');
+    const old = await connected(a, b);
+    const permission = await grant(a, old.pairingId);
+    const before = (await a.status()).device!;
+    expect(before.certificate?.state).toBe('valid');
+    await expect(a.command('renew-certificate', { fingerprint: before.fingerprint })).rejects.toThrow('peer_request_invalid');
+    const after = await a.command<PeerConnectionsStatus>('renew-certificate', { fingerprint: before.fingerprint, confirmRePair: true });
+    expect(after.device!.deviceId).toBe(before.deviceId);
+    expect(after.device!.fingerprint).not.toBe(before.fingerprint);
+    expect(after.listener).toBe('listening');
+    expect(after.pairs.find((item) => item.id === old.pairingId)?.state).toBe('revoked');
+    expect((await a.db.query('SELECT revoked_at FROM identity_peer_grants WHERE id=?', [permission.id])).rows[0]?.revoked_at).toBeTruthy();
+    await expect(b.command('inspect', { pairingId: old.pairingId })).rejects.toThrow();
+    await expect(a.command('renew-certificate', { fingerprint: before.fingerprint, confirmRePair: true })).rejects.toThrow('peer_certificate_changed');
+    await b.command('revoke', { pairingId: old.pairingId });
+    const repaired = await connected(a, b);
+    await grant(a, repaired.pairingId);
+    await expect(b.command('inspect', { pairingId: repaired.pairingId })).resolves.toBeTruthy();
+    await a.restart();
+    expect((await a.status()).device?.fingerprint).toBe(after.device!.fingerprint);
+  });
   it('requires local confirmation, preserves independent accounts, and grants one direction only', async () => {
     const a = await host('电脑');
     const b = await host('另一设备');
@@ -425,7 +448,7 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
         path: '/v1/pair/receipt',
         body: { version: 1, pairingId }
       })
-    ).rejects.toThrow('peer_tls_connection_failed');
+    ).rejects.toThrow('peer_tls_identity_failed');
   });
 
   it('exposes no local API and rejects clients without a certificate', async () => {
@@ -503,6 +526,11 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     await a.command('configure', { ...before.settings, label: 'A', enabled: true, port: 0 });
     const after = await a.status();
     expect(after.endpoint).not.toBe(before.endpoint);
+    const other = await unrelated.status();
+    await unrelated.command('configure', { ...other.settings, label: 'unrelated', enabled: true, port: Number(new URL(before.endpoint!).port) });
+    expect((await unrelated.status()).endpoint).toBe(before.endpoint);
+    // A stale address can now belong to another device. Discovery may recover
+    // the original pin without first requiring that unrelated listener to stop.
     b.discover([(await unrelated.status()).endpoint!, after.endpoint!]);
     expect(await b.command('inspect', { pairingId })).toMatchObject({
       deviceId: after.device!.deviceId
@@ -608,6 +636,20 @@ it('prepares a first-use network and pairs over real TLS without UI network conf
   await computer.command('prepare');
   expect((await computer.status()).endpoint).toBe(first.endpoint);
   expect((await computer.status()).device?.deviceId).toBe(first.device?.deviceId);
+  await computer.command('prepare', { label: 'Mac Studio' });
+  const renamed = await computer.status();
+  expect(renamed.device?.label).toBe('Mac Studio');
+  expect(renamed.device?.deviceId).toBe(first.device?.deviceId);
+  expect(renamed.device?.fingerprint).toBe(first.device?.fingerprint);
+  expect(renamed.endpoint).toBe(first.endpoint);
+  expect(renamed.pairs.find(pair => pair.id === pairingId)?.state).toBe('paired');
+  await phone.command('sync', { pairingId });
+  const namedInvitation = await computer.command<{ code: string }>('invite');
+  expect(JSON.parse(Buffer.from(namedInvitation.code, 'base64url').toString()).label).toBe('Mac Studio');
+  await computer.restart();
+  expect((await computer.status()).device?.label).toBe('Mac Studio');
+  expect((await computer.status()).device?.deviceId).toBe(first.device?.deviceId);
+  await phone.command('sync', { pairingId });
   const remote = JSON.parse(Buffer.from(invitation.code, 'base64url').toString());
   remote.endpoint = 'https://203.0.113.5:9000';
   await expect(phone.command('prepare', { code: Buffer.from(JSON.stringify(remote)).toString('base64url') })).rejects.toMatchObject({ code: 'peer_same_network_required' });

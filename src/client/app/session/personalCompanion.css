@@ -1,4 +1,8 @@
 .personal-companion-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
   box-sizing: border-box;
   width: min(100% - 32px, 920px);
   margin: 8px auto 0;

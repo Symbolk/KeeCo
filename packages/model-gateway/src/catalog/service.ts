@@ -120,6 +120,7 @@ export interface ProviderView {
 }
 
 export interface ModelView extends AssetLocalization {
+  readonly modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
   readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   readonly tenantId: string;
   readonly enterpriseProvided?: boolean;
@@ -286,9 +287,13 @@ export class ModelCatalogService {
     this.onProvidersChanged?.();
   }
 
-  async discoverModels(actor: CatalogActor, providerId: string): Promise<DiscoveredModel[]> {
+  async discoverModels(
+    actor: CatalogActor,
+    providerId: string,
+    protocol?: 'openai.chat' | 'anthropic.messages'
+  ): Promise<DiscoveredModel[]> {
     const provider = await this.mustSeeProvider(actor, providerId);
-    return this.probe.discoverModels(provider);
+    return this.probe.discoverModels(provider, protocol);
   }
 
   async checkProtocol(
@@ -540,6 +545,14 @@ export class ModelCatalogService {
         visible.push({
           ...this.modelView(row),
           enterpriseProvided,
+          modelAccessSource: enterpriseProvided
+            ? 'enterprise'
+            : subjects.some(
+                  (subject) =>
+                    subject.tenantId === row.tenantId && subject.userId === row.ownerUserId
+                )
+              ? 'self-connected'
+              : 'account-authorized',
           modelOrigin: enterpriseProvided ? 'cloud-enterprise' : this.policy.personalModelOrigin,
           nativeProtocols
         });
@@ -761,6 +774,7 @@ export class ModelCatalogService {
   }
 
   async defaultPreferenceView(actor: CatalogActor): Promise<{
+    modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
     modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
     defaultModelId: string;
     effectiveModelId: string | null;
@@ -781,14 +795,22 @@ export class ModelCatalogService {
       return { defaultModelId, effectiveModelId: null, displayName: null, available: false };
     try {
       const resolved = await resolveAuthorizedModel(this.store, this.policy, principal, identifier);
+      const enterprise = (await this.policy.isEnterpriseResource?.(resolved.model)) === true;
+      const subjects = (await this.policy.subjects?.(principal)) ?? [principal];
       return {
         defaultModelId,
+        modelAccessSource: enterprise
+          ? 'enterprise'
+          : subjects.some(
+                (subject) =>
+                  subject.tenantId === resolved.model.tenantId &&
+                  subject.userId === resolved.model.ownerUserId
+              )
+            ? 'self-connected'
+            : 'account-authorized',
         effectiveModelId: identifier,
         displayName: resolved.model.name ?? resolved.model.modelId,
-        modelOrigin:
-          (await this.policy.isEnterpriseResource?.(resolved.model)) === true
-            ? 'cloud-enterprise'
-            : this.policy.personalModelOrigin,
+        modelOrigin: enterprise ? 'cloud-enterprise' : this.policy.personalModelOrigin,
         i18n: resolved.model.i18n,
         available: true
       };

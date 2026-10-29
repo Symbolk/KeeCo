@@ -55,8 +55,37 @@ it.each(['local-personal', 'cloud-personal', 'cloud-enterprise'] as const)(
     const rows = await service.listModelsForUser(actor, 'execution');
     expect(rows.find((row) => row.id === model.id)).toMatchObject({
       modelOrigin: origin,
-      enterpriseProvided: origin === 'cloud-enterprise'
+      enterpriseProvided: origin === 'cloud-enterprise',
+      modelAccessSource: origin === 'cloud-enterprise' ? 'enterprise' : 'self-connected'
     });
+    await service.savePreference(actor, { modelScope: 'personal', defaultModelId: model.id });
+    expect((await service.defaultPreferenceView(actor)).modelAccessSource).toBe(
+      origin === 'cloud-enterprise' ? 'enterprise' : 'self-connected'
+    );
+    if (origin !== 'cloud-enterprise') {
+      const sharedActor = { ...actor, managementScope: 'platform' as const };
+      const sharedProvider = await service.createProvider(sharedActor, {
+        providerKey: 'shared',
+        name: 'Granted',
+        baseUrl: 'https://provider.example/v1',
+        apiKey: 'metadata-only'
+      });
+      const shared = await service.createModel(sharedActor, {
+        providerId: sharedProvider.id,
+        modelId: 'shared',
+        upstreamModelId: 'shared',
+        name: 'Granted',
+        protocol: 'openai.chat'
+      });
+      expect(
+        (await service.listModelsForUser(actor, 'execution')).find((row) => row.id === shared.id)
+          ?.modelAccessSource
+      ).toBe('account-authorized');
+      await service.savePreference(actor, { modelScope: 'personal', defaultModelId: shared.id });
+      expect((await service.defaultPreferenceView(actor)).modelAccessSource).toBe(
+        'account-authorized'
+      );
+    }
     const resolved = await modelAuthorityOf(store, policy, credentials).resolveAuthorized(
       actor,
       model.id

@@ -701,6 +701,8 @@ export interface TenantAgentAdminView extends AgentCatalogView {
 }
 
 export interface TenantSkillView extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
+  /** Effective management permission evaluated by the skill owner. */
+  canManage?: boolean;
   enterpriseProvided?: boolean;
   id: string;
   tenantId: string;
@@ -2135,6 +2137,7 @@ export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
 }
 
 export interface AuthorizedModel extends AssetDisplayMetadata {
+  modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   /** Catalog entity ID returned by the local model projection. */
   id?: string;
@@ -3744,6 +3747,8 @@ export interface DecideWorkflowHumanTaskRequest {
 
 export interface WorkflowExecutionView {
   id: string;
+  workflowId?: string;
+  runtimeAuthority?: 'debug' | 'production';
   /** The actual runtime Session, when readable by the current actor. */
   sessionId?: string;
   tenantId: string;

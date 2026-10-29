@@ -11,6 +11,7 @@ export type SkillStatus = 'active' | 'archived';
 export type RevisionStatus = 'ready' | 'needs_resolution';
 
 export type SkillErrorCode =
+  | 'skill_forbidden'
   | 'skill_unavailable'
   | 'skill_not_found'
   | 'skill_key_conflict'

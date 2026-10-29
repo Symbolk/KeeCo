@@ -18,13 +18,27 @@ export function publicMeeting(
 export interface MeetingStore {
   /** Serialize a session's mutations. The callback receives the locked transaction. */
   coordinate<T>(sessionId: string, action: (store: MeetingStore) => Promise<T>): Promise<T>;
-  read(sessionId: string): Promise<{ accountId: string; meeting: SessionMeeting } | null>;
+  read(
+    sessionId: string,
+    options?: { history?: boolean }
+  ): Promise<{ accountId: string; meeting: SessionMeeting } | null>;
+  revisionForCall(
+    sessionId: string,
+    runId: string,
+    callId: string
+  ): Promise<NonNullable<SessionMeeting['revisions']>[number] | null>;
   save(
     accountId: string,
     record: SessionMeeting,
     delivery?: MeetingResearchDelivery | null
   ): Promise<void>;
-  list(accountId: string, after: string | undefined, limit: number): Promise<SessionMeeting[]>;
+  list(
+    accountId: string,
+    after: string | undefined,
+    limit: number,
+    all?: boolean,
+    time?: { from?: string; until?: string }
+  ): Promise<SessionMeeting[]>;
   pendingResearch(now: string, limit: number): Promise<string[]>;
   delivery(sessionId: string): Promise<MeetingResearchDelivery | null>;
   saveDelivery(sessionId: string, delivery: MeetingResearchDelivery | null): Promise<void>;

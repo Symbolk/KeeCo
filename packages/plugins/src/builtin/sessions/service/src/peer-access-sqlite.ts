@@ -1,10 +1,26 @@
-import type { SessionSqliteDatabase } from './sqlite.js';
+import type { SessionSqliteDatabase, SessionSqlStatement } from './sqlite.js';
 export interface SessionPeerBinding {
   pairingId: string; grantId: string; revision: number; deviceId: string; sessionId: string;
 }
 /** Scope an original draft credential, not a second submission/retry ledger. */
 export class SqliteSessionPeerAccess {
   constructor(private readonly db: SessionSqliteDatabase) {}
+  static commitGuard(binding: SessionPeerBinding, action: string): SessionSqlStatement {
+    return {
+      sql: `SELECT g.id FROM identity_peer_grants g JOIN identity_peer_pairings p ON p.id=g.pairing_id
+        WHERE g.id=? AND g.revision=? AND p.id=? AND p.peer_device_id=? AND p.state='paired'
+          AND g.revoked_at IS NULL AND g.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          AND g.action='session.access'
+          AND EXISTS(SELECT 1 FROM json_each(g.scope_json,'$.session.sessionIds') WHERE value=?)
+          AND EXISTS(SELECT 1 FROM json_each(g.scope_json,'$.session.actions') WHERE value=?)`,
+      params: [binding.grantId,binding.revision,binding.pairingId,binding.deviceId,binding.sessionId,action],
+      expectRows: 1
+    };
+  }
+  async guard<T>(binding: SessionPeerBinding, action: string, work: () => Promise<T>): Promise<T> {
+    if (!this.db.withCommitGuard) throw new Error('peer_commit_guard_unavailable');
+    return this.db.withCommitGuard([SqliteSessionPeerAccess.commitGuard(binding, action)], work);
+  }
   async initialize() {
     await this.db.migrate('session-peer-draft-binding', 1, [
       { sql: 'ALTER TABLE session_drafts ADD COLUMN peer_binding TEXT CHECK(peer_binding IS NULL OR json_valid(peer_binding))' }

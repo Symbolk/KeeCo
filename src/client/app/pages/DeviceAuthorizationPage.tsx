@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
@@ -191,10 +192,10 @@ function DeviceAuthorizationPage() {
               <li>{interfaceCopy('按实际使用的资源计算额度与费用')}</li>
               <li>{interfaceCopy('不授予管理权限，不自动上传本机资料')}</li>
             </ul>
-            <details className="device-authorization-details">
-              <summary>{interfaceCopy('账号详情')}</summary>
+            <Disclosure className="device-authorization-details">
+              <Disclosure.Summary>{interfaceCopy('账号详情')}</Disclosure.Summary>
               <code>{preview.accountId}</code>
-            </details>
+            </Disclosure>
             <div className="device-authorization-action">
               <Button type="primary" loading={busy} onClick={() => void perform(true)}>
                 {interfaceCopy('确认授权此设备')}

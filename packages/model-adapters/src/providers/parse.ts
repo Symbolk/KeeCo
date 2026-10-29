@@ -1,6 +1,13 @@
 import { providerError } from './errors.js';
 import type { ProviderFinishReason, ProviderTurn, ProviderUsage } from './types.js';
 
+// Keep partial provider content out of serialized/public errors. Only the
+// trusted adapter boundary may promote it to a governed, metered response.
+const truncatedTurns = new WeakMap<object, ProviderTurn>();
+export function truncatedTurn(error: unknown): ProviderTurn | undefined {
+  return error instanceof Error ? truncatedTurns.get(error) : undefined;
+}
+
 export function numberField(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim()) {
@@ -209,13 +216,16 @@ export function settleTurn(
   };
   const merged = mergeUsage(turn.usage, usage);
   if (merged) next.usage = merged;
-  if (next.finishReason === 'length')
-    throw providerError(
+  if (next.finishReason === 'length') {
+    const error = providerError(
       'provider_truncated',
       200,
       'model provider truncated the completion',
       next.usage
     );
+    truncatedTurns.set(error, { ...next, termination: 'max-tokens' });
+    throw error;
+  }
   if (next.finishReason === 'refused')
     throw providerError(
       'provider_refused',

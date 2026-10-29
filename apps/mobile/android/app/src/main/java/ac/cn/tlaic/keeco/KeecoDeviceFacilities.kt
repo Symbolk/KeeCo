@@ -1,0 +1,296 @@
+package ac.cn.tlaic.keeco
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.ContactsContract
+import android.provider.CalendarContract
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.lang.ref.WeakReference
+
+/** Only the trusted JS realm owns an instance. No renderer JS interface or file URL. */
+class KeecoDeviceFacilities {
+    companion object {
+        private const val LIMIT = 16 * 1024 * 1024
+        private val main = Handler(Looper.getMainLooper())
+        private var activity = WeakReference<MainActivity>(null)
+        private var picker: androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest>? = null
+        private var systemPicker: androidx.activity.result.ActivityResultLauncher<Intent>? = null
+        private var permissionLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+        private var permissionResult: ((Boolean) -> Unit)? = null
+        private var pickResult: ((Uri?) -> Unit)? = null
+        private var uiOwner: Job? = null
+        @JvmStatic fun attach(host: MainActivity) {
+            activity = WeakReference(host)
+            systemPicker = host.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val callback = pickResult; pickResult = null
+                callback?.invoke(if (result.resultCode == Activity.RESULT_OK) result.data?.data else null)
+            }
+            permissionLauncher = host.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                val callback = permissionResult; permissionResult = null; callback?.invoke(granted)
+            }
+            picker = host.registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { result ->
+                val callback = pickResult; pickResult = null
+                callback?.invoke(result)
+            }
+        }
+        @JvmStatic fun detach(host: MainActivity) {
+            if (activity.get() !== host) return
+            pickResult?.invoke(null); pickResult = null; picker = null; systemPicker = null
+            permissionResult?.invoke(false); permissionResult = null; permissionLauncher = null
+            uiOwner?.let { it.alive = false; it.dialog?.dismiss() }; uiOwner = null
+            activity.clear()
+        }
+    }
+    private class Job(val action: String, val input: JSONObject) {
+        @Volatile var alive = true
+        @Volatile var result = JSONObject().put("status", "pending")
+        var bytes = ByteArrayOutputStream()
+        var dialog: AlertDialog? = null
+        var presented = false
+    }
+    private val jobs = mutableMapOf<Int, Job>()
+    private var sequence = 0
+    private var closed = false
+    private fun finish(job: Job, status: String, code: String? = null) {
+        if (!job.alive) return
+        job.result = JSONObject().put("status", status).apply { if (code != null) put("code", code) }
+        main.post { if (uiOwner === job) uiOwner = null }
+    }
+    @Synchronized fun call(operation: String, raw: String): String = try {
+        require(raw.length <= 100000)
+        val input = JSONObject(raw)
+        val value: Any? = when (operation) {
+            "describe" -> JSONObject().put("actions", org.json.JSONArray(listOf("media.pick", "file.pick", "file.export", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open") + if (Build.VERSION.SDK_INT >= 29) listOf("photo.save") else emptyList<String>()))
+            "close" -> { closed = true; jobs.values.toList().forEach { release(it) }; jobs.clear(); null }
+            "start" -> {
+                check(!closed && jobs.size < 4)
+                val action = input.getString("action")
+                require(action in setOf("media.pick", "photo.save", "file.pick", "file.export", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"))
+                val job = Job(action, input.getJSONObject("input")); val id = ++sequence; jobs[id] = job
+                main.postDelayed({ synchronized(this) { if (jobs[id] === job) { jobs.remove(id); release(job) } } }, 300000)
+                if (action != "photo.save" && action != "file.export") main.post { present(job) }
+                id
+            }
+            "release" -> { jobs.remove(input.getInt("id"))?.let { release(it) }; null }
+            else -> {
+                val job = jobs[input.getInt("id")] ?: error("expired")
+                check(job.alive && !closed)
+                when (operation) {
+                    "poll" -> job.result
+                    "append" -> {
+                        check(job.action in setOf("photo.save", "file.export") && !job.presented)
+                        val data = android.util.Base64.decode(input.getString("data"), android.util.Base64.DEFAULT)
+                        synchronized(job) { require(input.getInt("offset") == job.bytes.size() && data.size <= 65536 && job.bytes.size() + data.size <= LIMIT); job.bytes.write(data) }; null
+                    }
+                    "read" -> synchronized(job) {
+                        check(job.action in setOf("media.pick", "file.pick") && job.result.optString("status") == "completed")
+                        val bytes = job.bytes.toByteArray(); val offset = input.getInt("offset")
+                        require(offset >= 0 && offset < bytes.size)
+                        android.util.Base64.encodeToString(bytes.copyOfRange(offset, minOf(offset + 65536, bytes.size)), android.util.Base64.NO_WRAP)
+                    }
+                    "present" -> {
+                        check(job.action in setOf("photo.save", "file.export") && !job.presented && job.bytes.size() > 0)
+                        val type = input.getString("mediaType"); require(type.length <= 128 && Regex("^[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+$").matches(type))
+                        if (job.action == "photo.save") require(type in setOf("image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"))
+                        job.input.put("mediaType", type); job.input.put("name", input.optString("name", "file").map { if (it == '/' || it == '\\' || it.code < 32) '_' else it }.joinToString("").take(180)); job.presented = true; main.post { present(job) }; null
+                    }
+                    else -> error("invalid")
+                }
+            }
+        }
+        JSONObject().put("value", value ?: JSONObject.NULL).toString()
+    } catch (_: Exception) { "{\"error\":\"device_unavailable\"}" }
+
+    private fun release(job: Job) {
+        job.alive = false
+        synchronized(job) { job.bytes.reset() }
+        main.post { job.dialog?.dismiss(); if (uiOwner === job) uiOwner = null }
+    }
+    private fun present(job: Job) {
+        if (!job.alive) return
+        val host = activity.get()
+        if (host == null || !host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) { finish(job, "failed", "foreground_required"); return }
+        if (uiOwner != null || pickResult != null || permissionResult != null) { finish(job, "failed", "device_busy"); return }
+        uiOwner = job
+        try {
+            when (job.action) {
+                "media.pick", "file.pick" -> {
+                    pickResult = { uri ->
+                        if (uri == null) finish(job, "cancelled")
+                        else if (job.alive) Thread {
+                            try {
+                                require(uri.scheme == "content")
+                                val type = host.contentResolver.getType(uri) ?: "application/octet-stream"
+                                val name = host.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0)?.take(180) else null } ?: "file"
+                                require(job.action == "file.pick" || type.startsWith("image/") || type.startsWith("video/"))
+                                val bytes = host.contentResolver.openInputStream(uri)?.use { stream ->
+                                    val output = ByteArrayOutputStream(); val buffer = ByteArray(65536)
+                                    while (true) { val count = stream.read(buffer); if (count < 0) break; check(job.alive); require(output.size() + count <= LIMIT); output.write(buffer, 0, count) }; output.toByteArray()
+                                } ?: error("read")
+                                require(bytes.isNotEmpty())
+                                synchronized(job) {
+                                    if (job.alive) {
+                                        job.bytes.write(bytes)
+                                        job.result = JSONObject().put("status", "completed").put("mediaType", type).put("name", name).put("sizeBytes", bytes.size)
+                                    }
+                                }
+                                main.post { if (uiOwner === job) uiOwner = null }
+                            } catch (_: Exception) { finish(job, "failed", "media_unavailable_or_too_large") }
+                        }.start()
+                    }
+                    if (job.action == "media.pick") picker?.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) ?: error("picker")
+                    else systemPicker?.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)) ?: error("picker")
+                }
+                "file.export" -> {
+                    pickResult = { uri ->
+                        if (uri == null) finish(job, "cancelled")
+                        else if (job.alive) Thread {
+                            try {
+                                require(uri.scheme == "content")
+                                val bytes = synchronized(job) { job.bytes.toByteArray() }; check(job.alive)
+                                host.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes); it.flush() } ?: error("write")
+                                finish(job, "completed")
+                            } catch (_: Exception) { finish(job, "failed", "file_export_failed") }
+                        }.start()
+                    }
+                    systemPicker?.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(job.input.getString("mediaType")).putExtra(Intent.EXTRA_TITLE, job.input.optString("name", "file"))) ?: error("picker")
+                }
+                "contact.pick" -> {
+                    pickResult = { uri ->
+                        if (uri == null) finish(job, "cancelled")
+                        else if (job.alive) Thread {
+                            try {
+                                require(uri.scheme == "content")
+                                val contact = host.contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use { cursor ->
+                                    check(cursor.moveToFirst())
+                                    JSONObject().put("name", cursor.getString(0).orEmpty().take(500)).put("phoneNumber", cursor.getString(1).orEmpty().take(100))
+                                } ?: error("contact")
+                                completeData(job, JSONObject().put("status", "completed").put("contact", contact))
+                            } catch (_: Exception) { finish(job, "failed", "contact_unavailable") }
+                        }.start()
+                    }
+                    systemPicker?.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) ?: error("picker")
+                }
+                "calendar.create" -> {
+                    val start = job.input.getLong("startMs"); val end = job.input.getLong("endMs"); interval(start, end)
+                    val title = job.input.getString("title"); require(title.length in 1..500)
+                    host.startActivity(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.Events.TITLE, title).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+                        .putExtra(CalendarContract.Events.DESCRIPTION, job.input.optString("notes").take(8000)).putExtra(CalendarContract.Events.EVENT_LOCATION, job.input.optString("location").take(500)))
+                    finish(job, "opened")
+                }
+                "calendar.list" -> {
+                    val start = job.input.getLong("startMs"); val end = job.input.getLong("endMs"); interval(start, end)
+                    val format = java.text.DateFormat.getDateTimeInstance()
+                    confirm(host, job, "查询手机日历", format.format(java.util.Date(start)) + " — " + format.format(java.util.Date(end))) {
+                        if (host.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) readCalendar(host, job, start, end)
+                        else {
+                            permissionResult = { granted -> if (granted && job.alive) readCalendar(host, job, start, end) else finish(job, "failed", "permission_denied") }
+                            permissionLauncher?.launch(android.Manifest.permission.READ_CALENDAR) ?: error("permission")
+                        }
+                    }
+                }
+                "sms.compose" -> {
+                    val recipients = job.input.getJSONArray("recipients")
+                    require(recipients.length() in 1..10)
+                    val numbers = (0 until recipients.length()).map { recipients.getString(it).also(::phone) }
+                    val body = job.input.getString("body"); require(body.length in 1..8000)
+                    host.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + numbers.joinToString(";"))).putExtra("sms_body", body))
+                    finish(job, "opened")
+                }
+                "share.text" -> {
+                    val text = job.input.getString("text"); require(text.length in 1..8000)
+                    host.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "分享"))
+                    finish(job, "opened")
+                }
+                "clipboard.write" -> {
+                    val text = job.input.getString("text"); require(text.length in 1..8000)
+                    confirm(host, job, "复制文本", text) {
+                        (host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("KeeCo", text)); finish(job, "completed")
+                    }
+                }
+                "phone.dial" -> {
+                    val number = job.input.getString("number"); phone(number)
+                    confirm(host, job, "打开拨号", number) { host.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))); finish(job, "opened") }
+                }
+                "browser.open" -> {
+                    val url = job.input.getString("url"); val uri = Uri.parse(url)
+                    require(url.length <= 2048 && uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null)
+                    confirm(host, job, "打开网页", url) { host.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); finish(job, "opened") }
+                }
+                "photo.save" -> {
+                    if (Build.VERSION.SDK_INT < 29) { finish(job, "failed", "unsupported_os"); return }
+                    confirm(host, job, "保存到相册", "将这张图片保存到手机相册。") {
+                        Thread {
+                            var uri: Uri? = null
+                            try {
+                                val type = job.input.getString("mediaType")
+                                val bytes = synchronized(job) { job.bytes.toByteArray() }; check(job.alive)
+                                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                require(bounds.outWidth > 0 && bounds.outHeight > 0)
+                                val values = ContentValues().apply {
+                                    put(MediaStore.Images.Media.DISPLAY_NAME, "KeeCo." + (android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "jpg"))
+                                    put(MediaStore.Images.Media.MIME_TYPE, type); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/KeeCo"); put(MediaStore.Images.Media.IS_PENDING, 1)
+                                }
+                                uri = host.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("save")
+                                host.contentResolver.openOutputStream(uri!!)?.use { it.write(bytes) } ?: error("save")
+                                check(job.alive)
+                                check(host.contentResolver.update(uri!!, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) == 1)
+                                finish(job, "completed")
+                            } catch (_: Exception) { uri?.let { runCatching { host.contentResolver.delete(it, null, null) } }; finish(job, "failed", "photo_save_failed") }
+                        }.start()
+                    }
+                }
+            }
+        } catch (_: Exception) { if (job.action in setOf("media.pick", "file.pick", "file.export", "contact.pick")) pickResult = null; finish(job, "failed", "handler_unavailable") }
+    }
+    private fun completeData(job: Job, result: JSONObject) {
+        if (job.alive) job.result = result
+        main.post { if (uiOwner === job) uiOwner = null }
+    }
+    private fun interval(start: Long, end: Long) { require(start >= 0 && end <= 4102444800000L && end > start && end - start <= 31L * 86400000) }
+    private fun readCalendar(host: MainActivity, job: Job, start: Long, end: Long) {
+        Thread {
+            try {
+                check(job.alive)
+                val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, start); ContentUris.appendId(it, end) }.build()
+                val events = org.json.JSONArray(); var truncated = false
+                host.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION), null, null, CalendarContract.Instances.BEGIN + " ASC")?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        check(job.alive)
+                        if (events.length() == 100) { truncated = true; break }
+                        events.put(JSONObject().put("title", cursor.getString(0).orEmpty().take(200)).put("startMs", cursor.getLong(1)).put("endMs", cursor.getLong(2)).put("allDay", cursor.getInt(3) != 0).put("location", cursor.getString(4).orEmpty().take(200)))
+                    }
+                } ?: error("calendar")
+                completeData(job, JSONObject().put("status", "completed").put("events", events).put("truncated", truncated))
+            } catch (_: Exception) { finish(job, "failed", "calendar_unavailable") }
+        }.start()
+    }
+    private fun phone(value: String) { require(Regex("^\\+?[0-9][0-9 ()-]{0,31}$").matches(value)) }
+    private fun confirm(host: MainActivity, job: Job, title: String, message: String, perform: () -> Unit) {
+        job.dialog = AlertDialog.Builder(host).setTitle(title).setMessage(message)
+            .setNegativeButton("取消") { _, _ -> finish(job, "cancelled") }
+            .setOnCancelListener { finish(job, "cancelled") }
+            .setPositiveButton("继续") { _, _ ->
+                if (job.alive && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    try { perform() } catch (_: Exception) { finish(job, "failed", "device_operation_failed") }
+                } else finish(job, "failed", "foreground_required")
+            }.show()
+    }
+}

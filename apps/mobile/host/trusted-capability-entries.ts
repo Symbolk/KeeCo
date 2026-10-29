@@ -28,13 +28,21 @@ export function buildTrustedCapabilityEntries(
         try {
           const source = await actor();
           if (operation === 'capability.authorizations.list')
-            return await permissions.snapshot(source);
+            return await permissions.snapshot(
+              source,
+              mobileCapabilityPayloads['capability.authorizations.list'].parse(raw).executorKey
+            );
           if (operation === 'capability.settings.batch') {
             const input = mobileCapabilityPayloads['capability.settings.batch'].parse(raw);
-            return await permissions.setEnabledBatch(source, input.items, input.enabled);
+            return await permissions.setEnabledBatch(
+              source,
+              input.items,
+              input.enabled,
+              input.executorKey
+            );
           }
           const input = mobileCapabilityPayloads['capability.mode.set'].parse(raw);
-          return await permissions.setMode(source, input, input.mode);
+          return await permissions.setMode(source, input, input.mode, input.executorKey);
         } catch (error) {
           const auth =
             error instanceof Error && error.message === 'account_authentication_required';

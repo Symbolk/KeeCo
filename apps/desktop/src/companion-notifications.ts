@@ -21,7 +21,9 @@ export class CompanionSystemNotifications {
   constructor(
     private readonly options: {
       supported(): boolean;
-      quiet?(): boolean;
+      legacyQuiet?(): boolean;
+      consumeLegacyQuiet?(): Promise<void>;
+      policyChanged?(quiet: boolean): void;
       create(options: { title: string; body: string }): NativeAgendaNotification;
       open(route: string): void;
       now?: () => number;
@@ -48,18 +50,30 @@ export class CompanionSystemNotifications {
     this.disposed = true;
     this.clear();
   }
-  sync(value: CompanionNotificationBatch): CompanionNotificationReceipt {
+  async sync(value: CompanionNotificationBatch): Promise<CompanionNotificationReceipt> {
     const batch = companionNotificationBatchSchema.parse(value);
     this.expire();
     this.heartbeat = this.now();
-    if (this.disposed || !this.options.supported()) {
+    if (this.disposed) {
       this.clear();
       return { supported: false, shown: [], failed: [] };
     }
-    if (this.options.quiet?.()) {
+    if (this.options.legacyQuiet?.()) {
       this.clear();
-      // Suppressed presentation is neither a delivery nor an unsupported channel.
-      return { supported: true, shown: [], failed: [] };
+      this.options.policyChanged?.(true);
+      if (batch.accountId && batch.policy?.paused && this.options.consumeLegacyQuiet) {
+        // Account persistence is acknowledged before removing the old host preference.
+        await this.options.consumeLegacyQuiet();
+      } else {
+        return { supported: this.options.supported(), legacyQuiet: true, shown: [], failed: [] };
+      }
+    }
+    // Missing account policy cannot resume notifications after backend disconnect/upgrade.
+    const quiet = !batch.accountId || batch.policy?.quiet !== false;
+    this.options.policyChanged?.(quiet);
+    if (quiet || !this.options.supported()) {
+      this.clear();
+      return { supported: this.options.supported(), shown: [], failed: [] };
     }
     if (batch.accountId !== this.accountId) this.clear();
     this.accountId = batch.accountId;

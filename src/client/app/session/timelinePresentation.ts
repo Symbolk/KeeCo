@@ -10,6 +10,7 @@ import {
 } from './callPresentation';
 import {
   previewText,
+  openQuestions,
   settlementAnswer,
   timelineEntries,
   type SessionViewState
@@ -26,12 +27,16 @@ export interface ProcessEntry {
   running: boolean;
   attention: boolean;
   outcome?: string | undefined;
+  observation?: 'partial' | 'unavailable' | undefined;
   duration?: string | undefined;
+  /** For background continuations, historical failures do not reopen the process. */
+  currentRunId?: string | undefined;
 }
 /** What a running turn is doing at this moment, latest step first. */
 export type LiveActivity =
   | { kind: 'approval'; item: SessionItemView }
   | { kind: 'decision'; item: SessionItemView }
+  | { kind: 'question'; item: SessionItemView }
   /** A tool call whose arguments (often a whole file) are still being written. */
   | { kind: 'draft'; itemId: string }
   | { kind: 'call'; item: SessionItemView }
@@ -45,7 +50,9 @@ export type LiveActivity =
 export interface TurnEntry {
   kind: 'turn';
   key: string;
-  /** Present when the turn used at least one real tool. */
+  /** Trusted background service work, kept in the shared process disclosure. */
+  background?: boolean;
+  /** Recorded tool work or the steps of a background operation. */
   process?: ProcessEntry;
   /** Intermediate prose, plans and notes of a turn without tools. */
   inline: TimelineEntry[];
@@ -144,6 +151,17 @@ function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): Timelin
 
 export function presentationEntries(state: SessionViewState): PresentationEntry[] {
   const all = Object.values(state.items);
+  const unresolvedQuestions = openQuestions(state);
+  // A session has one meeting. Admission's service origin identifies its
+  // organizing inputs; neither message text nor use of a meeting tool does.
+  const isMeetingOperation = (item: SessionItemView) =>
+    item.kind === 'notice' && record(item.payload)?.origin === 'meeting-organizer';
+  const meetingInputs = new Set(
+    all.filter(isMeetingOperation).flatMap((item) => {
+      const seq = inputSeqOf(record(item.payload)?.inputSeq);
+      return seq === undefined ? [] : [seq];
+    })
+  );
   const artifactKey = (payload: unknown): string | undefined => {
     const value = record(payload);
     return typeof value?.resourceId === 'string' &&
@@ -213,6 +231,17 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     // Link and mirror receipts remain in the ledger. A visible file already
     // represents these updates; repeating them splits a single execution.
     const payload = record(entry.item.payload);
+    // Empty public reasoning (including old imports) is not an empty answer.
+    if (
+      entry.item.kind === 'agent_message' &&
+      payload?.externalActivity &&
+      !String(payload.text ?? '').trim() &&
+      !String(payload.reasoning ?? '').trim()
+    )
+      return false;
+    // Recording controls already show queued/running state. Keep rejected
+    // admission visible, but do not emit another chat line for each retry.
+    if (isMeetingOperation(entry.item) && !payload?.rejected) return false;
     // The dispatch envelope remains in the ledger; its peer activities form the process.
     if (
       entry.item.kind === 'call' &&
@@ -288,6 +317,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       continuationOfInput.set(seq, p.continuationRunId);
   }
   const inputKey = (seq: string): string => {
+    if (meetingInputs.has(seq)) return 'operation:meeting-organizer';
     const seen = new Set<string>();
     let current = seq;
     while (!seen.has(current)) {
@@ -322,7 +352,10 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     if (kind === 'call' || kind === 'agent_message') return true;
     if (['artifact_version', 'plan', 'surface', 'question'].includes(kind))
       return turnKey(entry) !== undefined;
-    return kind === 'notice' && runOf(entry) !== undefined;
+    return (
+      kind === 'notice' &&
+      (runOf(entry) !== undefined || record(entry.item.payload)?.externalTurn === true)
+    );
   };
   // File links and delivery rows are recorded by the session, not the run.
   // They join a turn already open for the same input but never start one.
@@ -351,13 +384,31 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     });
 
   /** `askedAt`: when the user message this turn answers was sent. */
-  const buildTurn = (entries: TimelineEntry[], key: string, askedAt?: number): TurnEntry => {
+  const buildTurn = (
+    entries: TimelineEntry[],
+    key: string,
+    askedAt?: number,
+    respondingToHuman = false
+  ): TurnEntry => {
+    const background = key.startsWith('operation:meeting-organizer:') && !respondingToHuman;
     const runIds = [...new Set(entries.map(runOf).filter((id): id is string => !!id))];
     const isSettlement = (entry: TimelineEntry): boolean =>
       entry.kind === 'item' && record(entry.item.payload)?.lastEventType === 'run.settled';
+    const externalTurn = entries.findLast(
+      (entry) => entry.kind === 'item' && record(entry.item.payload)?.externalTurn === true
+    );
+    const externalState =
+      externalTurn?.kind === 'item' ? record(externalTurn.item.payload) : undefined;
+    const externalHistory = entries.some(
+      (entry) =>
+        entry.kind === 'item' &&
+        record(entry.item.payload)?.historical === true &&
+        record(entry.item.payload)?.externalActivity
+    );
     const notices = entries.filter(
       (entry) =>
         isSettlement(entry) &&
+        (!background || runOf(entry) === runIds.at(-1)) &&
         (entry.kind !== 'item' ||
           entry.item.kind !== 'agent_message' ||
           ['failed', 'canceled', 'cancelled'].includes(String(record(entry.item.payload)?.status)))
@@ -384,6 +435,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     const flow = entries.filter(
       (entry) =>
         !notices.includes(entry) &&
+        entry !== externalTurn &&
         !surfaces.includes(entry) &&
         !fileNotices.includes(entry) &&
         !(entry.kind === 'item' && entry.item.kind === 'artifact_version')
@@ -414,16 +466,17 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         entry.item.kind === 'agent_message' &&
         record(entry.item.payload)?.phase === 'final_answer'
     );
-    const answer =
-      explicitFinal ??
-      (last &&
-      ((last.kind === 'preview' && !isDraft(last)) ||
-        (last.kind === 'item' &&
-          last.item.kind === 'agent_message' &&
-          record(last.item.payload)?.phase !== 'commentary' &&
-          !(record(last.item.payload)?.reasoning && !record(last.item.payload)?.text)))
-        ? last
-        : confirmedAnswer);
+    const answer = background
+      ? undefined
+      : (explicitFinal ??
+        (last &&
+        ((last.kind === 'preview' && !isDraft(last)) ||
+          (last.kind === 'item' &&
+            last.item.kind === 'agent_message' &&
+            record(last.item.payload)?.phase !== 'commentary' &&
+            !(record(last.item.payload)?.reasoning && !record(last.item.payload)?.text)))
+          ? last
+          : confirmedAnswer));
     const isPlan = (entry: TimelineEntry) =>
       entry.kind === 'item' && entry.item.kind === 'plan' && !record(entry.item.payload)?.goalId;
     // Question answers and resumed runs can belong to the same task turn.
@@ -451,12 +504,14 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       runIds.length === 0 &&
       !!answer &&
       family.every((i) =>
-        ['succeeded', 'failed', 'cancelled'].includes(presentCall(i.payload).status)
+        ['succeeded', 'completed', 'failed', 'cancelled'].includes(presentCall(i.payload).status)
       );
     const settled =
       terminal ||
-      legacySettled ||
+      (!externalHistory && legacySettled) ||
+      (externalHistory && TERMINAL.includes(String(externalState?.status))) ||
       (runIds.length === 0 &&
+        !externalHistory &&
         entries.every(
           (entry) => entry.kind === 'item' && record(entry.item.payload)?.historical === true
         ));
@@ -471,14 +526,22 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         ['pending', 'answered'].includes(String(decision.status))
       );
     });
+    const pendingQuestion = unresolvedQuestions.findLast((item) => {
+      const payload = record(item.payload);
+      return payload?.blocking === 'run' && runIds.includes(String(runOf({ kind: 'item', item })));
+    });
+    // A durable blocking question can outlive its asking run. The turn remains
+    // waiting, without claiming that the model is still executing.
     const running =
-      !settled &&
-      (!!pendingDecision ||
-        runningCalls.length > 0 ||
-        entries.some((e) => e.kind === 'preview') ||
-        (!!state.session?.mainRunId &&
-          runIds.includes(state.session.mainRunId) &&
-          !!state.liveRun));
+      !!pendingQuestion ||
+      (!settled &&
+        ((externalState?.status === 'running' && externalState.observation !== 'unavailable') ||
+          !!pendingDecision ||
+          runningCalls.length > 0 ||
+          entries.some((e) => e.kind === 'preview') ||
+          (!!state.session?.mainRunId &&
+            runIds.includes(state.session.mainRunId) &&
+            !!state.liveRun)));
     // Continuation runs can share an input group. Only the active run owns the
     // live plan; without an update, the prior checklist remains historical.
     const activeRunId =
@@ -491,7 +554,8 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       ? allSteps.findLast((entry) => isPlan(entry) && runOf(entry) === activeRunId)
       : undefined;
     const steps = allSteps.filter((entry) => entry !== plan);
-    const attention = !!pendingDecision || family.some((i) => hasPendingApproval(i.payload));
+    const attention =
+      !!pendingDecision || !!pendingQuestion || family.some((i) => hasPendingApproval(i.payload));
     let live: LiveActivity | undefined;
     if (running) {
       const isRunningCall = (entry: TimelineEntry) =>
@@ -514,19 +578,21 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         const child = runningCalls.findLast((candidate) => candidate.parentItemId === item.itemId);
         return child ? deepest(child) : item;
       };
-      live = pendingDecision
-        ? { kind: 'decision', item: pendingDecision }
-        : pending
-          ? { kind: 'approval', item: pending }
-          : latest?.kind === 'preview' && isDraft(latest)
-            ? { kind: 'draft', itemId: latest.itemId }
-            : latest?.kind === 'item'
-              ? latest.item.kind === 'agent_message'
-                ? { kind: 'reply', itemId: latest.item.itemId }
-                : { kind: 'call', item: deepest(latest.item) }
-              : latest?.kind === 'preview' && previewText(state, latest.itemId)
-                ? { kind: 'reply', itemId: latest.itemId }
-                : { kind: 'thinking' };
+      live = pendingQuestion
+        ? { kind: 'question', item: pendingQuestion }
+        : pendingDecision
+          ? { kind: 'decision', item: pendingDecision }
+          : pending
+            ? { kind: 'approval', item: pending }
+            : latest?.kind === 'preview' && isDraft(latest)
+              ? { kind: 'draft', itemId: latest.itemId }
+              : latest?.kind === 'item'
+                ? latest.item.kind === 'agent_message'
+                  ? { kind: 'reply', itemId: latest.item.itemId }
+                  : { kind: 'call', item: deepest(latest.item) }
+                : latest?.kind === 'preview' && previewText(state, latest.itemId)
+                  ? { kind: 'reply', itemId: latest.itemId }
+                  : { kind: 'thinking' };
     }
     const recordedAt = entries.flatMap((entry) => {
       const at = entry.kind === 'item' ? timeOf(entry.item) : undefined;
@@ -553,6 +619,8 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     if (
       calls.length ||
       drafts.length ||
+      (background && steps.length) ||
+      externalHistory ||
       steps.some((entry) => entry.kind === 'item' && record(entry.item.payload)?.externalActivity)
     ) {
       // Hidden model dispatches still contribute their real start timestamps.
@@ -586,7 +654,21 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         settled,
         running,
         attention,
-        outcome: typeof outcome === 'string' ? outcome : undefined,
+        ...(background ? { currentRunId: runIds.at(-1) } : {}),
+        outcome:
+          typeof outcome === 'string'
+            ? outcome
+            : externalHistory && typeof externalState?.status === 'string'
+              ? externalState.status
+              : undefined,
+        ...(externalHistory && (!externalState || externalState.observation !== 'current')
+          ? {
+              observation:
+                externalState?.observation === 'partial'
+                  ? ('partial' as const)
+                  : ('unavailable' as const)
+            }
+          : {}),
         duration:
           terminal && starts.length
             ? runIds.length > 1
@@ -602,6 +684,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     return {
       kind: 'turn',
       key,
+      ...(background ? { background: true } : {}),
       runIds,
       ...(Number.isSafeInteger(inputSeq) && inputSeq > 0 ? { inputSeq } : {}),
       ...(inputSequences.length ? { throughInputSeq: Math.max(...inputSequences) } : {}),
@@ -623,14 +706,18 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
   const result: PresentationEntry[] = [];
   let turn: { key: string | undefined; entries: TimelineEntry[] } | undefined;
   let askedAt: number | undefined;
+  let respondingToHuman = false;
   const close = () => {
     if (!turn) return;
     const first = turn.entries[0]!;
     // A steer message can split one input's work into two visible turns.
     const firstId = first.kind === 'item' ? first.item.itemId : `preview:${first.itemId}`;
-    result.push(buildTurn(turn.entries, `${turn.key ?? 'turn'}:${firstId}`, askedAt));
+    result.push(
+      buildTurn(turn.entries, `${turn.key ?? 'turn'}:${firstId}`, askedAt, respondingToHuman)
+    );
     turn = undefined;
     askedAt = undefined;
+    respondingToHuman = false;
   };
   for (const entry of raw) {
     // A delayed projection may arrive after the next run has started. Attach
@@ -654,7 +741,10 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     if (!member(entry)) {
       close();
       result.push(entry);
-      if (entry.kind === 'item' && entry.item.kind === 'user_message') askedAt = timeOf(entry.item);
+      if (entry.kind === 'item' && entry.item.kind === 'user_message') {
+        askedAt = timeOf(entry.item);
+        respondingToHuman = true;
+      }
       continue;
     }
     const key = turnKey(entry);

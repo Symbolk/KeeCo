@@ -62,12 +62,15 @@ afterEach(() => {
   state.status = 'authenticated';
   state.native = false;
 });
-it('keeps native navigation limited to usable mobile destinations', () => {
+it('keeps native navigation aligned with the shared application groups', () => {
   state.native = true;
   show();
   expect(screen.getByRole('link', { name: '会话' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '记忆', '自动化', '应用商店', '考拉']) {
+  for (const name of ['资料', '能力', '自动化', '授权']) {
+    expect(screen.getAllByRole('link', { name })).toHaveLength(1);
+  }
+  for (const name of ['应用商店', '考拉']) {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });
@@ -92,17 +95,17 @@ it('honors a refused draft guard', () => {
   expect(state.activate).not.toHaveBeenCalled();
   expect(screen.getByLabelText('地址').textContent).toBe('/files');
 });
-it('opens skills directly when the retained market surface belongs to plugins', () => {
+it('opens the requested destination when no matching surface is retained', () => {
   show();
-  fireEvent.click(screen.getByRole('link', { name: '技能' }));
+  fireEvent.click(screen.getByRole('link', { name: '授权' }));
   expect(state.activate).not.toHaveBeenCalled();
-  expect(screen.getByLabelText('地址').textContent).toBe('/market/skills');
+  expect(screen.getByLabelText('地址').textContent).toBe('/authorizations');
 });
 
 it('restores the matching plugin surface through the host', () => {
   show();
-  fireEvent.click(screen.getByRole('link', { name: '插件' }));
-  expect(state.activate).toHaveBeenCalledWith('market', '/market/plugins');
+  fireEvent.click(screen.getByRole('link', { name: '能力' }));
+  expect(state.activate).toHaveBeenCalledWith('market', '/market/agents');
 });
 it('opens settings directly and gives guests the real login action', () => {
   show();

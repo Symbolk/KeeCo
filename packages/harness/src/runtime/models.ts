@@ -2521,8 +2521,8 @@ export class LlmRuntime extends Service {
           'REGISTRATION_DISPOSED'
         );
       const candidate = this.prepareRoutes(next, replacement, owned);
-      adapter = replacement;
       this.commitRoutes(owned, candidate);
+      adapter = replacement;
     };
     return handle;
   }
@@ -2579,13 +2579,24 @@ export class LlmRuntime extends Service {
    * exactly like a first registration.
    */
   private commitRoutes(owned: Set<string>, registrations: AdapterRegistration[]): void {
+    const previous = new Map([...owned].map((provider) => [provider, this.adapters.get(provider)!]));
     for (const provider of owned) this.adapters.delete(provider);
     owned.clear();
     for (const registration of registrations) {
       this.adapters.set(registration.provider.id, registration);
       owned.add(registration.provider.id);
     }
-    this.emitAdaptersUpdated();
+    try {
+      this.emitAdaptersUpdated();
+    } catch (error) {
+      for (const provider of owned) this.adapters.delete(provider);
+      owned.clear();
+      for (const [provider, registration] of previous) {
+        this.adapters.set(provider, registration);
+        owned.add(provider);
+      }
+      throw error;
+    }
   }
 
   /**

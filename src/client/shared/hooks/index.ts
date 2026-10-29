@@ -10,6 +10,7 @@ import { useAssetDisplay } from '../assetLocalization';
  */
 import {
   useMutation,
+  useInfiniteQuery,
   useQueries,
   useQuery,
   useQueryClient,
@@ -574,6 +575,36 @@ export function useRuntimeExecutions(
     refetchInterval: 5_000,
     ...options
   });
+}
+
+/** Explicitly paged history; keep first-page query cache separate from infinite data. */
+export function useRuntimeExecutionPages(params?: {
+  runtimeRevisionId?: string;
+  status?: string;
+  limit?: number;
+}) {
+  const query = useInfiniteQuery({
+    queryKey: [...queryKeys.runtimeExecutions.list(params), 'pages'],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => runtimeExecutionsApi.list({ ...params, cursor: pageParam }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    // History grows on explicit request; do not poll every previously loaded page.
+    refetchInterval: (current) =>
+      current.state.status === 'error' || (current.state.data?.pages.length ?? 0) > 1
+        ? false
+        : 5_000
+  });
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    return (
+      query.data?.pages.flatMap((page) => page.items).filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      }) ?? []
+    );
+  }, [query.data]);
+  return { ...query, items };
 }
 
 export function useRuntimeExecution(

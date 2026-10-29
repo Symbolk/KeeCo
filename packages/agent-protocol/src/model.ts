@@ -34,6 +34,8 @@ export interface ModelStreamDelta {
 }
 
 export interface ModelGenerateRequest {
+  /** Trusted durable harness owns continuation of a confirmed truncated response. */
+  acceptTruncatedOutput?: boolean;
   /** Host-injected attachment reader, resolved under the already authorized principal. */
   resolveMedia?: (
     source: Extract<import('./messages.js').ModelMediaSource, { kind: 'attachment' }>,

@@ -45,6 +45,8 @@ export const companionSettingsSchema = z.strictObject({
     pollIntervalSeconds: z.number().int().min(60).max(86400)
   }),
   notifications: z.strictObject({
+    /** Account-wide pause; execution and retained results are unaffected. */
+    paused: z.boolean().optional(),
     channels: z
       .array(z.enum(['in-app', 'system']))
       .max(2)
@@ -99,6 +101,8 @@ export type CompanionSettingsUpdate = z.infer<typeof companionSettingsUpdateSche
 export interface CompanionSettingsRecord {
   accountId: string;
   revision: number;
+  /** Execution policy epoch; notification-only edits do not invalidate running work. */
+  executionRevision?: number;
   updatedAt: string | null;
   settings: CompanionSettings;
 }
@@ -113,7 +117,7 @@ export function defaultCompanionSettings(): CompanionSettings {
     delegatedTools: [],
     model: { mode: 'account-default' },
     observation: { mode: 'manual', pollIntervalSeconds: 900 },
-    notifications: { channels: [], quietHours: null },
+    notifications: { channels: [], quietHours: null, paused: false },
     information: [],
     home: { enabled: false, skill: null }
   };

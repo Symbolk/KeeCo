@@ -11,7 +11,7 @@
  *
  * Rules encoded here, each with a reason:
  *
- * - Strict FIFO by `(createdAt, id)`. An entry that cannot be sent halts the
+ * - Strict FIFO by durable append order. An entry that cannot be sent halts the
  *   drain; later writes are never sent around it, because later writes may
  *   depend on it and the host cannot know that it is safe.
  * - Every entry carries a stable idempotency `key`. The queue removes an entry
@@ -56,8 +56,9 @@ export interface MobilePendingWrite {
   quarantine: MobilePendingQuarantine | null;
 }
 
-/** Durable storage the engine writes through; `list` must be insertion-safe. */
+/** Durable storage the engine writes through; `list` must return durable append order. */
 export interface MobilePendingWriteStore {
+  coordinate?<T>(work: () => Promise<T>): Promise<T>;
   list(): Promise<readonly MobilePendingWrite[]>;
   append(entry: MobilePendingWrite): Promise<void>;
   update(entry: MobilePendingWrite): Promise<void>;
@@ -145,7 +146,7 @@ export interface MobilePendingQueue {
   list(): Promise<readonly MobilePendingWrite[]>;
   /**
    * The host's explicit decision on a quarantined entry: `retry` clears the
-   * quarantine (attempts stay as a cumulative count), `discard` removes the
+   * quarantine and resets the retry budget, `discard` removes the
    * entry. An unknown id returns `undefined`; a no-op decision on a pending
    * entry returns it unchanged.
    */
@@ -159,11 +160,7 @@ const MAX_TARGET_LENGTH = 200;
 
 const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
 
-const sortEntries = (entries: readonly MobilePendingWrite[]): MobilePendingWrite[] =>
-  [...entries].sort((left, right) => {
-    if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
-    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-  });
+const enqueueLocks = new WeakMap<MobilePendingWriteStore, Promise<unknown>>();
 
 const countPending = (entries: readonly MobilePendingWrite[]): number =>
   entries.filter((entry) => entry.state === 'pending').length;
@@ -261,7 +258,7 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
   };
 
   const drainOnce = async (): Promise<MobileDrainOutcome> => {
-    const entries = sortEntries(await store.list());
+    const entries = await store.list();
     if (!online()) {
       return {
         state: 'offline',
@@ -271,14 +268,14 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
     }
     let sent = 0;
     for (const entry of entries) {
-      if (entry.state === 'quarantined') continue;
+      if (entry.state === 'quarantined') return { state: 'quarantined', sent, remaining: countPending(entries) - sent, quarantined: countQuarantined(entries), code: entry.quarantine!.reason, id: entry.id };
       try {
         await writer.send(entry);
       } catch (error) {
         const failure = classifySendFailure(error);
         const attempts = entry.attempts + 1;
         const attempted = { ...entry, attempts };
-        if (failure.kind === 'transient') {
+        if (failure.kind === 'transient' && attempts < 5) {
           await store.update(attempted);
           const remaining = await store.list();
           return {
@@ -292,7 +289,7 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
         const quarantined = {
           ...attempted,
           state: 'quarantined' as const,
-          quarantine: { reason: failure.code, at: now() }
+          quarantine: { reason: failure.kind === 'transient' ? 'mobile_queue_retry_exhausted' : failure.code, at: now() }
         };
         await store.update(quarantined);
         const remaining = await store.list();
@@ -301,7 +298,7 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
           sent,
           remaining: countPending(remaining),
           quarantined: countQuarantined(remaining),
-          code: failure.code,
+          code: quarantined.quarantine.reason,
           id: entry.id
         };
       }
@@ -328,7 +325,12 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
   };
 
   return {
-    enqueue,
+    enqueue(input) {
+      if (store.coordinate) return store.coordinate(() => enqueue(input));
+      const next = (enqueueLocks.get(store) ?? Promise.resolve()).catch(() => {}).then(() => enqueue(input));
+      enqueueLocks.set(store, next);
+      return next;
+    },
     drain() {
       drainRun ??= drainOnce().finally(() => {
         drainRun = undefined;
@@ -346,7 +348,7 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
         return entry;
       }
       if (entry.state !== 'quarantined') return entry;
-      const retried = { ...entry, state: 'pending' as const, quarantine: null };
+      const retried = { ...entry, attempts: 0, state: 'pending' as const, quarantine: null };
       await store.update(retried);
       return retried;
     }

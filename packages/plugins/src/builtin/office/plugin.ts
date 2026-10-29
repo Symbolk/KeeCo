@@ -11,6 +11,7 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { DocumentError, type DocumentActor } from '@keeco/document';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { OfficeExtractionCache } from './extraction-cache.js';
 import '@keeco/document';
 import {
   ComputeHost,
@@ -30,6 +31,18 @@ export interface OfficePluginOptions extends Omit<OfficeServiceOptions, 'compute
   computeOptions?: ComputeHostOptions;
 }
 
+const TEXT_PARSER_VERSION = 'office-inspect-v2';
+function extractionFormat(name: string): OfficeFormat {
+  const extension = name.split('.').at(-1)?.toLowerCase();
+  if (
+    !extension ||
+    !Object.hasOwn(FORMATS, extension) ||
+    !['pdf', 'docx', 'xlsx', 'pptx'].includes(extension)
+  )
+    throw new Error('该文件格式暂不支持文本提取。');
+  return extension as OfficeFormat;
+}
+
 declare module '@keeco/cordis' {
   interface Context {
     office: OfficeHost;
@@ -46,7 +59,7 @@ export class OfficeHost extends Service {
   private readonly service: OfficeService;
   private readonly inFlight = new Set<Promise<unknown>>();
   private closing = false;
-  private readonly extractionMemo = new Map<string, AttachmentTextExtraction>();
+  private readonly extractionMemo = new OfficeExtractionCache();
   private closePromise: Promise<void> | null = null;
   released = false;
 
@@ -194,6 +207,9 @@ export class OfficeHost extends Service {
     return this.enter(async () => {
       const attachment = await this.options.attachments.read(actor, attachmentId);
       const contentDigest = `sha256:${createHash('sha256').update(attachment.content).digest('hex')}`;
+      const format = extractionFormat(attachment.name);
+      const memo = this.extractionMemo.get(format, contentDigest, TEXT_PARSER_VERSION);
+      if (memo) return memo;
       const cacheId = `parsed_${createHash('sha256')
         .update(
           JSON.stringify([
@@ -201,12 +217,10 @@ export class OfficeHost extends Service {
             actor.userId,
             attachmentId,
             contentDigest,
-            'office-inspect-v2'
+            TEXT_PARSER_VERSION
           ])
         )
         .digest('hex')}`;
-      const memo = this.extractionMemo.get(cacheId);
-      if (memo) return structuredClone(memo);
       // Historical hash aliases are read-only compatibility records. New results
       // stay in this bounded memo; derived artifacts use backend-assigned UUID v7.
       try {
@@ -220,24 +234,24 @@ export class OfficeHost extends Service {
           'truncated' in parsed &&
           typeof parsed.truncated === 'boolean' &&
           'parserVersion' in parsed &&
-          parsed.parserVersion === 'office-inspect-v2' &&
+          parsed.parserVersion === TEXT_PARSER_VERSION &&
+          (!/\.xlsx$/i.test(attachment.name) || 'sheets' in parsed) &&
           'contentDigest' in parsed &&
           parsed.contentDigest === contentDigest &&
           'parseDigest' in parsed &&
           parsed.parseDigest === `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
-        )
+        ) {
+          // Legacy artifacts remain owner-scoped; only actual parser output may
+          // populate the shared content cache, never a stored compatibility record.
           return parsed as AttachmentTextExtraction;
+        }
+        if (/\.xlsx$/i.test(attachment.name))
+          return this.parseFileText(attachment.name, attachment.content);
         throw new Error('附件解析缓存与来源不一致。');
       } catch (error) {
         if (!(error instanceof DocumentError) || error.code !== 'document_not_found') throw error;
       }
-      const extracted = await this.parseFileText(attachment.name, attachment.content);
-      if (extracted.text.length <= 262_144) {
-        if (this.extractionMemo.size >= 32)
-          this.extractionMemo.delete(this.extractionMemo.keys().next().value!);
-        this.extractionMemo.set(cacheId, structuredClone(extracted));
-      }
-      return extracted;
+      return this.parseFileText(attachment.name, attachment.content);
     });
   }
 
@@ -251,26 +265,31 @@ export class OfficeHost extends Service {
     content: Uint8Array,
     signal?: AbortSignal
   ): Promise<AttachmentTextExtraction> {
-    const extension = name.split('.').at(-1)?.toLowerCase();
-    const format =
-      extension && Object.hasOwn(FORMATS, extension) ? (extension as OfficeFormat) : null;
-    if (!format || !['pdf', 'docx', 'xlsx', 'pptx'].includes(format))
-      throw new Error('该文件格式暂不支持文本提取。');
+    signal?.throwIfAborted();
+    const format = extractionFormat(name);
+    const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
+    const memo = this.extractionMemo.get(format, contentDigest, TEXT_PARSER_VERSION);
+    if (memo) return memo;
+    // Pin the bytes used to derive the cache key before yielding to the worker.
+    const snapshot = Uint8Array.from(content);
     const result = await this.compute.run<{ metadata: unknown }>(
       {
         operation: 'inspect',
         format,
-        content
+        content: snapshot
       },
       signal
     );
     const parsed = attachmentTextFromInspection(format, result.metadata);
-    return {
+    signal?.throwIfAborted();
+    const extracted: AttachmentTextExtraction = {
       ...parsed,
-      parserVersion: 'office-inspect-v2',
-      contentDigest: `sha256:${createHash('sha256').update(content).digest('hex')}`,
+      parserVersion: TEXT_PARSER_VERSION,
+      contentDigest,
       parseDigest: `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
     };
+    this.extractionMemo.remember(format, extracted);
+    return extracted;
   }
 
   close(): Promise<void> {
@@ -280,6 +299,7 @@ export class OfficeHost extends Service {
       // authorization or a Document transaction. Keep it alive until they end.
       await Promise.allSettled([...this.inFlight]);
       await this.compute.dispose();
+      this.extractionMemo.clear();
       this.released = true;
     })();
     return this.closePromise;

@@ -26,6 +26,8 @@ import {
 
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
+  /** Real inference through the composition's authorized, metered gateway. */
+  checkModel?: (actor: CatalogActor, identifier: string, signal: AbortSignal) => Promise<void>;
   validateGrantSubject?: (
     actor: CatalogActor,
     scope: 'tenant' | 'team' | 'user',
@@ -412,7 +414,7 @@ export function registerModelCatalogRoutes(
     const body = parseBody(discoverModelsSchema, request, reply);
     if (!body) return reply;
     return handle(request, reply, async () => {
-      const models = await service.discoverModels(who, body.providerId);
+      const models = await service.discoverModels(who, body.providerId, body.protocol);
       return discoveryPayload(models);
     });
   };
@@ -782,6 +784,52 @@ export function registerModelCatalogRoutes(
   app.get('/api/self/v1/models/detail', { preValidation: mapCatalogQuery() }, onGETModelsDetail);
 
   // Account default; legacy runtime preference routes below are compatibility aliases.
+  const checking = new Map<string, Promise<boolean>>();
+  app.post('/api/v1/models/check', async (request, reply) => {
+    const who = await actor(request);
+    const body = request.body as { modelId?: unknown } | null;
+    if (body?.modelId !== undefined && (typeof body.modelId !== 'string' || !body.modelId.trim()))
+      return invalidBody(request, reply);
+    reply.header('cache-control', 'private, no-store');
+    return handle(request, reply, async () => {
+      const defaults = options.connected
+        ? await options.connected.defaultView(who)
+        : await service.defaultPreferenceView(who);
+      const identifier =
+        typeof body?.modelId === 'string' ? body.modelId : defaults.effectiveModelId;
+      if (!identifier) {
+        const configured = defaults.defaultModelId && defaults.defaultModelId !== 'auto';
+        return { ...defaults, status: configured ? 'unavailable' : 'empty' };
+      }
+      if (!options.checkModel)
+        return reply.code(503).send({
+          error: { code: 'model_check_unavailable', message: '模型检查暂不可用，请重试。' }
+        });
+      const key = JSON.stringify([
+        who.tenantId,
+        who.userId,
+        who.accountAuthentication ?? null,
+        identifier
+      ]);
+      let pending = checking.get(key);
+      if (!pending) {
+        pending = options
+          .checkModel(who, identifier, AbortSignal.timeout(30_000))
+          .then(
+            () => true,
+            () => false
+          )
+          .finally(() => checking.delete(key));
+        checking.set(key, pending);
+      }
+      const passed = await pending;
+      return {
+        ...defaults,
+        checkedModelId: identifier,
+        status: passed ? 'available' : 'unavailable'
+      };
+    });
+  });
   app.get('/api/self/v1/models/default', async (request, reply) => {
     const who = await actor(request);
     return handle(request, reply, () =>

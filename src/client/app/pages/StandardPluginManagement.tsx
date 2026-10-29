@@ -1,3 +1,4 @@
+import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -400,11 +401,8 @@ function McpApprovalForm({
           <dd>{approval?.tools.join('、') || interfaceCopy('尚未授权')}</dd>
         </div>
       </dl>
-      <details
-        className="plugin-connection-editor"
-        open={approval?.status !== 'approved' || undefined}
-      >
-        <summary>{interfaceCopy('配置连接授权')}</summary>
+      <section className="plugin-connection-editor" aria-label={interfaceCopy('配置连接授权')}>
+        <h3>{interfaceCopy('连接授权')}</h3>
         <fieldset disabled={busy || active}>
           {!stdio && (
             <>
@@ -420,15 +418,14 @@ function McpApprovalForm({
               <Button type="text" disabled={busy} onClick={() => void run('resolve')}>
                 {interfaceCopy('解析地址')}
               </Button>
-              <label className="mcp-network-toggle">
-                <input
-                  type="checkbox"
-                  checked={privateNetwork}
-                  disabled={busy}
-                  onChange={(e) => setPrivateNetwork(e.target.checked)}
-                />
+              <ChoiceInput
+                className="mcp-network-toggle"
+                checked={privateNetwork}
+                disabled={busy || active}
+                onChange={(event) => setPrivateNetwork(event.target.checked)}
+              >
                 {interfaceCopy('允许访问私有网络')}
-              </label>
+              </ChoiceInput>
             </>
           )}
           <label>
@@ -533,7 +530,7 @@ function McpApprovalForm({
             {interfaceCopy('撤销连接授权')}
           </Button>
         </div>
-      </details>
+      </section>
     </section>
   );
 }

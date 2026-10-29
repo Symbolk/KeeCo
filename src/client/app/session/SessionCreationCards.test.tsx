@@ -391,15 +391,18 @@ it('shows native benchmark and no-Skill results separately from requirement exam
   expect(screen.getByLabelText('开放基准评价').textContent).toContain('server-evidence');
 });
 
-it('shows the saved sandbox selection and sends a versioned change without optimistic success', () => {
+it('shows the saved sandbox selection and sends a versioned change without optimistic success', async () => {
   const onExecution = vi.fn();
   const selected = { ...job, artifacts: [{ ...job.artifacts[1]!, sandbox: true }] };
   render(
     <SessionCreationCards creations={[selected]} onExecution={onExecution} onDecision={vi.fn()} />
   );
-  const choice = screen.getByLabelText('智能体运行方式') as HTMLSelectElement;
-  expect(choice.value).toBe('sandbox');
-  fireEvent.change(choice, { target: { value: 'host' } });
+  const choice = screen.getByRole('combobox', { name: '智能体运行方式' });
+  expect(choice.closest('.ant-select')?.textContent).toContain('沙箱运行');
+  fireEvent.mouseDown(choice);
+  fireEvent.click(
+    await screen.findByText('受控本机运行', { selector: '.ant-select-item-option-content' })
+  );
   expect(onExecution).toHaveBeenCalledWith(selected, false);
-  expect(choice.value).toBe('sandbox');
+  expect(choice.closest('.ant-select')?.textContent).toContain('沙箱运行');
 });

@@ -1,4 +1,5 @@
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
+import { operationRisk } from '../operation-risk.js';
 import { requiresToolApproval, effectiveApprovalMode } from '@keeco/agent-runtime/portable';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import type { PreToolDecision } from '@keeco/harness/runtime/tools';
@@ -8,6 +9,7 @@ import { permissionSource, permissionDigest } from '@keeco/plugins/builtin/permi
 export type RunToolApprovalPolicy = (input: {
   runId: string;
   tenantId: string;
+  callId?: string;
   capabilityId?: string;
   toolName?: string;
   toolArguments?: Record<string, unknown>;
@@ -24,7 +26,12 @@ export function createRunToolApprovalPolicyCore(
   store: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   waivers: ToolApprovalPolicy,
   permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'> &
-    Partial<Pick<CapabilityPermissions, 'definition' | 'refreshAvailability'>>,
+    Partial<
+      Pick<
+        CapabilityPermissions,
+        'definition' | 'refreshAvailability' | 'recordDelegation' | 'denialReason'
+      >
+    >,
   definitionFor?: typeof capabilityDefinition
 ): RunToolApprovalPolicy {
   return async (input) => {
@@ -44,6 +51,14 @@ export function createRunToolApprovalPolicyCore(
       : input.capabilityId
         ? definitionFor?.(input.capabilityId)
         : undefined;
+    const risk = operationRisk({
+      id: input.toolName ?? input.capabilityId ?? '',
+      ...(definition && 'operation' in definition && definition.operation
+        ? { operation: definition.operation }
+        : {}),
+      sideEffect:
+        definition && 'sideEffect' in definition ? definition.sideEffect : input.sideEffect
+    });
     if (permissions?.definition && input.toolName && input.capabilityId && !definition)
       return { kind: 'deny', reason: 'capability_unavailable' };
     if (
@@ -58,7 +73,24 @@ export function createRunToolApprovalPolicyCore(
     if (definition && 'capability' in definition && definition.capability !== input.capabilityId)
       return { kind: 'deny', reason: 'capability_registration_changed' };
     if (definition && 'registered' in definition && !definition.registered)
-      return { kind: 'deny', reason: `capability_unavailable${'unavailableReason' in definition && definition.unavailableReason ? `: ${definition.unavailableReason}` : ''}` };
+      return {
+        kind: 'deny',
+        reason: `capability_unavailable${'unavailableReason' in definition && definition.unavailableReason ? `: ${definition.unavailableReason}` : ''}`
+      };
+    const waiver = input.capabilityId
+      ? await waivers
+          .waiver({
+            runId: run.id,
+            tenantId: run.tenantId,
+            mode,
+            capabilityId: input.capabilityId,
+            arguments: input.arguments
+          })
+          .catch(() => null)
+      : null;
+    if (waiver === 'authorization-denied')
+      return { kind: 'deny', reason: 'capability_permission_denied' };
+    let mandatory = waiver === 'confirmation-required';
     if (permissions && definition && run.input.principal) {
       const offer = await permissions.offer(
         run,
@@ -74,12 +106,18 @@ export function createRunToolApprovalPolicyCore(
             kind: 'deny',
             reason: `capability_unavailable${'unavailableReason' in current && current.unavailableReason ? `: ${current.unavailableReason}` : ''}`
           };
+        const denial = await permissions.denialReason?.(
+          run,
+          definition.id,
+          input.toolArguments ?? input.arguments
+        );
         return {
           kind: 'deny',
-          reason: '此能力已被停用，或当前资源及企业策略禁止使用。',
-          info: { name: 'CapabilityPolicyError', code: 'CAPABILITY_POLICY_DENIED' }
+          reason: denial?.message ?? '当前授权或资源策略不允许此操作。',
+          info: { name: 'CapabilityPolicyError', code: denial?.code ?? 'CAPABILITY_POLICY_DENIED' }
         };
       }
+      mandatory ||= offer.requiresConfirmation === true;
       if (
         !(await permissions.allows(
           permissionSource(run.input.principal),
@@ -90,41 +128,38 @@ export function createRunToolApprovalPolicyCore(
       )
         return {
           kind: 'ask',
+          operationRisk: risk,
           requiresAuthorization: true,
+          approvalReason: mandatory ? 'mandatory-confirmation' : 'delegation-required',
           approvalRevision: run.approvalPolicy?.revision ?? 0,
-          reason: `允许本次使用「${offer.title}」？`
+          reason: `「${offer.title}」尚未授权给当前智能体。`
         };
+      if (input.callId) await permissions.recordDelegation?.(run, offer, input.callId);
     }
-    if (isOfficeMetadataDiscovery(input.capabilityId ?? '', input.toolArguments ?? input.arguments))
-      return { kind: 'allow', approvalRevision: run.approvalPolicy?.revision ?? 0 };
-    if (!requiresToolApproval(mode, { kind: 'tool', sideEffect: input.sideEffect }))
-      return { kind: 'allow', approvalRevision: run.approvalPolicy?.revision ?? 0 };
-    // Only the host's pinned capability can receive a session-owned waiver.
-    // A tool borrowing a bookkeeping tool's display name is not that tool.
-    const waiver = input.capabilityId
-      ? await waivers
-          .waiver({
-            runId: run.id,
-            tenantId: run.tenantId,
-            mode,
-            capabilityId: input.capabilityId,
-            arguments: input.arguments
-          })
-          .catch(() => null)
-      : null;
     input.signal.throwIfAborted();
-    if (waiver === 'authorization-denied')
-      return { kind: 'deny', reason: 'capability_permission_denied' };
-    return waiver && waiver !== 'authorization-required'
-      ? { kind: 'allow', approvalRevision: run.approvalPolicy?.revision ?? 0 }
-      : {
-          kind: 'ask',
-          ...(waiver === 'authorization-required' ? { requiresAuthorization: true } : {}),
-          approvalRevision: run.approvalPolicy?.revision ?? 0,
-          reason:
-            mode === 'always_ask'
-              ? '你选择了「请求批准」，此工具操作需要你的同意。'
-              : '此操作会修改数据或产生外部影响，需要你的同意。'
-        };
+    if (mandatory)
+      return {
+        kind: 'ask',
+        operationRisk: risk,
+        approvalReason: 'mandatory-confirmation',
+        approvalRevision: run.approvalPolicy?.revision ?? 0,
+        reason: '此操作必须由你逐次确认。'
+      };
+    if (
+      isOfficeMetadataDiscovery(input.capabilityId ?? '', input.toolArguments ?? input.arguments) ||
+      waiver === 'session-owned' ||
+      !requiresToolApproval(mode, { kind: 'tool', sideEffect: input.sideEffect })
+    )
+      return { kind: 'allow', approvalRevision: run.approvalPolicy?.revision ?? 0 };
+    return {
+      kind: 'ask',
+      operationRisk: risk,
+      approvalReason: 'operation-confirmation',
+      approvalRevision: run.approvalPolicy?.revision ?? 0,
+      reason:
+        mode === 'always_ask'
+          ? '你选择了「请求批准」，此工具操作需要你的同意。'
+          : '此操作会新建、修改数据或产生外部影响，需要你的同意。'
+    };
   };
 }

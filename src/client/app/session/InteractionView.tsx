@@ -1,3 +1,5 @@
+import { TextInput } from '@keeco/components/basic/TextFields';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -751,7 +753,7 @@ export function InteractionView({
               }}
             >
               <Globe size={15} aria-hidden />
-              <input
+              <TextInput
                 aria-label={interfaceCopy('浏览器地址')}
                 placeholder={interfaceCopy('输入网址')}
                 value={address}
@@ -981,8 +983,8 @@ export function InteractionView({
                   });
               }}
             />
-            <details className="sess-ix-diagnostics">
-              <summary>{interfaceCopy('连接详情')}</summary>
+            <Disclosure className="sess-ix-diagnostics">
+              <Disclosure.Summary>{interfaceCopy('连接详情')}</Disclosure.Summary>
               <dl>
                 <dt>{interfaceCopy('最新帧')}</dt>
                 <dd>
@@ -1002,7 +1004,7 @@ export function InteractionView({
                   {interfaceCopy(' 帧')}
                 </dd>
               </dl>
-            </details>
+            </Disclosure>
           </>
         ) : (
           <p className="sess-ix-empty">
@@ -1010,8 +1012,8 @@ export function InteractionView({
           </p>
         )}
       </div>
-      <details className="sess-ix-tools" open={layout === 'panel'}>
-        <summary>{interfaceCopy('目标操作与标注')}</summary>
+      <Disclosure className="sess-ix-tools" open={layout === 'panel'}>
+        <Disclosure.Summary>{interfaceCopy('目标操作与标注')}</Disclosure.Summary>
         <InteractionTargetPicker
           dom={observation?.dom ?? null}
           controllerToken={controllerToken ?? ''}
@@ -1034,7 +1036,7 @@ export function InteractionView({
             onAnnotate ? (point, note) => void handleAnnotateImage(point, note) : undefined
           }
         />
-      </details>
+      </Disclosure>
       <section className="sess-ix-deliveries" aria-label={interfaceCopy('已交付文件')}>
         <p className="sess-ix-status">{interfaceCopy('已交付文件')}</p>
         {deliveries === null ? (

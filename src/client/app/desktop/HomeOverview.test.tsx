@@ -29,7 +29,7 @@ vi.mock('./homeDashboardData', async (original) => ({
   loadHomeTodos: api.pending
 }));
 let client: QueryClient;
-function setup(entry = '/') {
+function setup(entry = '/', props: { compact?: boolean; active?: boolean } = {}) {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
@@ -37,7 +37,7 @@ function setup(entry = '/') {
     <ConfigProvider theme={{ token: { motion: false } }}>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[entry]}>
-          <HomeOverview composer={<textarea aria-label="原有输入框" />} />
+          <HomeOverview {...props} composer={<textarea aria-label="原有输入框" />} />
         </MemoryRouter>
       </QueryClientProvider>
     </ConfigProvider>
@@ -55,17 +55,15 @@ beforeEach(() => {
   );
   api.pending.mockResolvedValue({ todos: [], failed: 0, truncated: false });
 });
-it('keeps unknown older todos reachable instead of showing an empty list', async () => {
+it('automatically reads older todos instead of stopping at the first page', async () => {
   api.pending.mockResolvedValueOnce({ todos: [], failed: 0, nextCursor: 'older' });
   api.pending.mockResolvedValueOnce({
     todos: [{ itemId: 'q', sessionId: 's', title: '较早的待答复', kind: 'question' }],
     failed: 0
   });
   setup('/?homeTab=todos');
-  const more = await screen.findByRole('button', { name: '读取更早会话的待办' });
-  expect(screen.queryByText('暂无待办')).toBeNull();
-  fireEvent.click(more);
-  expect(await screen.findByRole('link', { name: /较早的待答复/ })).toBeTruthy();
+  expect(screen.queryByText('暂时没有需要你处理的事项')).toBeNull();
+  expect(await screen.findByRole('article', { name: '较早的待答复' })).toBeTruthy();
 });
 it('restores date selection, avoids duplicate undated events, and navigates seven-day ranges', async () => {
   const now = new Date();
@@ -112,8 +110,8 @@ it('restores date selection, avoids duplicate undated events, and navigates seve
   expect(screen.queryByRole('article', { name: '本周会议' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '今天' }));
   await screen.findByRole('article', { name: '本周会议' });
-  fireEvent.click(screen.getByRole('tab', { name: /^待办/ }));
-  expect(screen.queryByRole('article', { name: '本周会议' })).toBeNull();
+  // Calendar selection never hides the independent attention column.
+  expect(screen.getByRole('region', { name: /等你处理/ })).toBeTruthy();
 });
 afterEach(() => {
   cleanup();
@@ -189,7 +187,7 @@ it('opens real conversation targets while keeping the composer on refresh', asyn
   });
   setup();
 
-  expect((await screen.findByRole('link', { name: /是否发布/ })).getAttribute('href')).toBe(
+  expect((await screen.findByRole('link', { name: /来源：发布检查/ })).getAttribute('href')).toBe(
     '/session/session?highlightItem=question'
   );
   const composer = screen.getByRole('textbox', { name: '原有输入框' }) as HTMLTextAreaElement;
@@ -253,4 +251,81 @@ it('keeps independent sections usable when agenda fails and retries it', async (
     within(screen.getByText('日程读取失败').closest('p')!).getByRole('button', { name: '重试' })
   );
   await waitFor(() => expect(screen.queryByText('日程读取失败')).toBeNull());
+});
+it('keeps the draft and restores focus when closing live processing records', async () => {
+  const fallback = api.get.getMockImplementation()!;
+  api.get.mockImplementation((path: string) =>
+    path.endsWith('/running-agents')
+      ? Promise.resolve({
+          agents: [
+            {
+              key: 'keeco',
+              name: 'KeeCo',
+              taskCount: 1,
+              scope: 'keeco',
+              sessions: [{ sessionId: 'active', title: '正在处理的会话', taskCount: 1 }]
+            }
+          ],
+          originalApps: []
+        })
+      : fallback(path)
+  );
+  setup();
+  const draft = screen.getByRole('textbox', { name: '原有输入框' }) as HTMLTextAreaElement;
+  fireEvent.change(draft, { target: { value: '保留草稿' } });
+  const trigger = await screen.findByRole('button', { name: '查看进度' });
+  fireEvent.click(trigger);
+  const records = await screen.findByRole('dialog', { name: '处理记录' });
+  const link = within(records).getByRole('link', { name: '正在处理的会话' });
+  expect(link.getAttribute('href')).toBe('/session/active');
+  link.focus();
+  fireEvent.keyDown(link, { key: 'Escape', keyCode: 27 });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(draft.value).toBe('保留草稿');
+});
+it('keeps attention independent of agenda failures and shows stale source recovery', async () => {
+  const fallback = api.get.getMockImplementation()!;
+  api.get.mockImplementation((path: string) =>
+    path.endsWith('/meeting-agenda')
+      ? Promise.resolve({
+          events: [],
+          sources: [
+            {
+              id: 'source',
+              provider: 'feishu',
+              label: '飞书日历',
+              enabled: true,
+              connection: 'error',
+              syncError: '授权已过期',
+              lastSyncedAt: new Date().toISOString()
+            }
+          ]
+        })
+      : fallback(path)
+  );
+  setup();
+  expect(await screen.findByText(/授权已过期/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '重新连接' })).toBeTruthy();
+  expect(await screen.findByText('暂时没有需要你处理的事项')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
+});
+
+it('puts actionable tasks before the agenda in compact reading and keyboard order', async () => {
+  api.pending.mockResolvedValue({
+    todos: [{ itemId: 'q', sessionId: 's', title: '待答复问题', kind: 'question' }],
+    failed: 0
+  });
+  const { container } = setup('/', { compact: true });
+  await screen.findByRole('article', { name: '待答复问题' });
+  const attention = container.querySelector('.home-attention')!;
+  const agenda = container.querySelector('.home-planner')!;
+  expect(attention.compareDocumentPosition(agenda) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByLabelText('原有输入框')).toHaveLength(1);
+});
+
+it('does not request hidden home data while search or another device is selected', () => {
+  setup('/', { compact: true, active: false });
+  expect(api.get).not.toHaveBeenCalled();
+  expect(api.pending).not.toHaveBeenCalled();
 });

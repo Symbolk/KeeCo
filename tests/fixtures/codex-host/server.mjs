@@ -1,3 +1,4 @@
+import { memoryPeer } from '../external-memory-peer.mjs';
 import { createInterface } from 'node:readline';
 const lines = createInterface({ input: process.stdin });
 let initialized = false;
@@ -22,7 +23,16 @@ function complete(status = 'completed') {
     params: { threadId, turn: { id: turnId, status, items: [] } }
   });
 }
-lines.on('line', (line) => {
+const overrides = Object.fromEntries(
+  process.argv
+    .slice(2)
+    .filter((x) => x.startsWith('mcp_servers.keeco_workspace.'))
+    .map((x) => {
+      const at = x.indexOf('=');
+      return [x.slice(0, at), JSON.parse(x.slice(at + 1))];
+    })
+);
+lines.on('line', async (line) => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') {
     initialized = true;
@@ -33,6 +43,23 @@ lines.on('line', (line) => {
     write({ id: m.id, error: { code: -32600, message: 'handshake required' } });
   } else if (m.method === 'account/read') {
     reply(m.id, { account: { type: 'chatgpt' } });
+  } else if (m.method === 'config/read') {
+    reply(m.id, { config: {} });
+  } else if (m.method === 'mcpServerStatus/list') {
+    reply(m.id, {
+      data: [
+        {
+          name: 'keeco_workspace',
+          runtimeStatus: 'ready',
+          tools: Object.fromEntries(
+            (overrides['mcp_servers.keeco_workspace.enabled_tools'] ?? []).map((name) => [
+              name,
+              { name }
+            ])
+          )
+        }
+      ]
+    });
   } else if (m.method === 'model/list') {
     reply(m.id, {
       data: [
@@ -57,6 +84,32 @@ lines.on('line', (line) => {
     });
   } else if (m.method === 'turn/start') {
     turnId = `external-turn-${++turnCounter}`;
+    if (process.env.KEECO_TEST_SCENARIO === 'memory') {
+      reply(m.id, { turn: { id: turnId, status: 'inProgress' } });
+      try {
+        const text = await memoryPeer(
+          overrides['mcp_servers.keeco_workspace.url'],
+          process.env.KEECO_WORKSPACE_TOKEN,
+          JSON.stringify(m.params.input)
+        );
+        write({
+          method: 'item/completed',
+          params: {
+            threadId,
+            turnId,
+            item: { id: 'memory-result', type: 'agentMessage', phase: 'final_answer', text }
+          }
+        });
+        write({
+          method: 'turn/completed',
+          params: { threadId, turn: { id: turnId, status: 'completed', items: [] } }
+        });
+      } catch (error) {
+        process.stderr.write(String(error));
+        process.exit(1);
+      }
+      return;
+    }
     if (scenario.startsWith('presentation')) {
       turnId = `presentation-${Date.now()}`;
       const turn = turnId;

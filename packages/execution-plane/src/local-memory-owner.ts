@@ -163,7 +163,37 @@ export async function openLocalMemoryOwner(options: {
     const scopes = await boundScopes(request, actor, await core.scopes(source), write, inspection);
     return { source, scopes, privateTask: scopes.some((s) => s.kind === 'personal') };
   };
-  const provider: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource = {
+  const provider: ResourceMemoryProvider &
+    MemoryCommands &
+    MemoryWritePolicySource & {
+      readDocument(
+        request: ResourceMemoryRequest,
+        kind: 'personal' | 'project'
+      ): Promise<{
+        scope: MemoryScopeRef;
+        text: string;
+        revision: number;
+        enabled: boolean;
+      }>;
+    } = {
+    async readDocument(request, kind) {
+      const { source, scopes, privateTask } = await destination(request, false);
+      const matches = scopes.filter((s) => s.kind === kind);
+      if (matches.length !== 1) throw new CoreMemoryError('memory_denied');
+      const scope = { kind: matches[0]!.kind, id: matches[0]!.id };
+      const document = await core.document(source, scope);
+      if (!document.enabled || (document.private && !privateTask))
+        throw new CoreMemoryError('memory_denied');
+      const fresh = await destination(request, false);
+      if (!fresh.scopes.some((s) => s.kind === scope.kind && s.id === scope.id))
+        throw new CoreMemoryError('memory_denied');
+      return {
+        scope,
+        text: document.memory.text,
+        revision: document.revision,
+        enabled: document.enabled
+      };
+    },
     async readMaterials(request) {
       const { source, scopes, privateTask } = await destination(request, false);
       const records = await core.currentMany(source, scopes);
@@ -232,6 +262,9 @@ export async function openLocalMemoryOwner(options: {
       return core.saveDocument(source, {
         scope,
         commandId,
+        ...(input.expectedRevision !== undefined
+          ? { expectedRevision: input.expectedRevision }
+          : {}),
         memory: { text: input.text },
         enabled: true,
         private: current.private

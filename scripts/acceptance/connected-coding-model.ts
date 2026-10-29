@@ -41,7 +41,8 @@ const resourceSchema = z.object({
   contextLength: z.number().nonnegative().nullable().optional(),
   maxOutputTokens: z.number().positive().nullable().optional(),
   inferenceBudgetProtocol: z.string().optional(),
-  reasoningReplayProtocol: z.string().optional()
+  reasoningReplayProtocol: z.string().optional(),
+  outputContinuationProtocol: z.string().optional()
 });
 const catalogSchema = z.object({
   accountId: z.string(),
@@ -49,9 +50,11 @@ const catalogSchema = z.object({
   speechModels: z.array(resourceSchema).default([])
 });
 const responseSchema = z.object({
+  receipts: z.array(z.object({ requestId: z.string() })).optional(),
   response: z.object({
     content: z.string().nullable(),
     reasoning: z.string().optional(),
+    termination: z.literal('max-tokens').optional(),
     toolCalls: z.array(z.object({ id: z.string(), name: z.string(), arguments: z.string() })),
     usage: z
       .object({ promptTokens: z.number(), completionTokens: z.number(), totalTokens: z.number() })
@@ -92,7 +95,7 @@ const wireSchema = z.object({
     .optional()
 });
 
-// Safe diagnostics for isolated runs: sizes/timings only, never request bodies,
+// Safe diagnostics for isolated runs: sizes/timings and tool identifiers, never request bodies,
 // credentials, source code or generated reasoning.
 export interface CodingModelCall {
   tools: boolean;
@@ -104,6 +107,7 @@ export interface CodingModelCall {
   messageReasoningBytes?: number;
   replayedReasoningBytes?: number;
   toolSchemaBytes?: number;
+  offeredTools?: string[];
   firstDeltaMs?: number;
   lastDeltaMs?: number;
   firstToolDeltaMs?: number;
@@ -113,6 +117,8 @@ export interface CodingModelCall {
   promptTokens?: number;
   completionTokens?: number;
   returnedTools?: string[];
+  termination?: 'max-tokens';
+  billingReceipts?: number;
   maxDurationMs?: number;
   credentialFailure?: { phase: string; code: string };
 }
@@ -120,7 +126,7 @@ export interface CodingModelCall {
 export async function openConnectedCodingModel(
   dataRoot: string,
   modelId?: string,
-  options: { maxOutputTokens?: number } = {}
+  options: { maxOutputTokens?: number; requireOutputContinuation?: boolean } = {}
 ) {
   const outputLimit = options.maxOutputTokens ?? 4096;
   if (!Number.isSafeInteger(outputLimit) || outputLimit < 1 || outputLimit > 8192)
@@ -340,6 +346,11 @@ export async function openConnectedCodingModel(
           candidates.map((item) => `${item.model.modelId} (${item.model.name})`).join(', ')
       );
     if (!selected.model.contextLength) throw new Error('acceptance_model_context_unknown');
+    if (
+      options.requireOutputContinuation &&
+      selected.model.outputContinuationProtocol !== 'durable-output-v1'
+    )
+      throw new Error('acceptance_peer_output_continuation_unsupported');
     const controller = new AbortController();
     const key = randomBytes(32).toString('hex');
     const calls: CodingModelCall[] = [];
@@ -350,6 +361,22 @@ export async function openConnectedCodingModel(
         const expected = Buffer.from(`Bearer ${key}`);
         if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
           res.writeHead(401).end();
+          return;
+        }
+        // Discovery exposes the real authorized resource selected from the host's
+        // catalog. It does not manufacture a model or an inference response.
+        if (req.method === 'GET' && req.url === '/v1/models') {
+          res.writeHead(200, { 'content-type': 'application/json' }).end(
+            JSON.stringify({
+              data: [
+                {
+                  id: selected.model.modelId,
+                  context_length: selected.model.contextLength,
+                  max_output_tokens: selected.model.maxOutputTokens
+                }
+              ]
+            })
+          );
           return;
         }
         if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
@@ -399,6 +426,7 @@ export async function openConnectedCodingModel(
                 )
               : 0;
           record.toolSchemaBytes = Buffer.byteLength(JSON.stringify(body.tools ?? []));
+          record.offeredTools = body.tools?.map((tool) => tool.function.name) ?? [];
           const signal = AbortSignal.any([controller.signal, disconnected.signal]);
           const relay = body.stream
             ? codingStreamRelay((chunk) => {
@@ -407,12 +435,15 @@ export async function openConnectedCodingModel(
                 res.write(chunk);
               })
             : undefined;
-          const result = responseSchema.parse(
+          const envelope = responseSchema.parse(
             await selected.read(
               'conversation',
               {
                 tenantId: selected.model.source.id,
                 resourceId: selected.model.id,
+                ...(selected.model.outputContinuationProtocol === 'durable-output-v1'
+                  ? { outputContinuationProtocol: 'durable-output-v1' }
+                  : {}),
                 instructions: body.messages
                   .filter((message) => ['system', 'developer'].includes(message.role))
                   .map((message) => message.content ?? ''),
@@ -473,7 +504,9 @@ export async function openConnectedCodingModel(
                 relay?.delta(delta);
               }
             )
-          ).response;
+          );
+          const result = envelope.response;
+          if (envelope.receipts) record.billingReceipts = envelope.receipts.length;
           const message = {
             role: 'assistant',
             content: result.content,
@@ -497,6 +530,7 @@ export async function openConnectedCodingModel(
               }
             : undefined;
           record.status = 'succeeded';
+          if (result.termination) record.termination = result.termination;
           record.tokens = result.usage?.totalTokens ?? null;
           if (result.usage) {
             record.promptTokens = result.usage.promptTokens;
@@ -505,7 +539,12 @@ export async function openConnectedCodingModel(
           record.returnedTools = result.toolCalls.map((tool) =>
             /^[a-zA-Z0-9_.:-]{1,150}$/.test(tool.name) ? tool.name : 'unrecognized-tool-name'
           );
-          const finish_reason = result.toolCalls.length ? 'tool_calls' : 'stop';
+          const finish_reason =
+            result.termination === 'max-tokens'
+              ? 'length'
+              : result.toolCalls.length
+                ? 'tool_calls'
+                : 'stop';
           if (body.stream) {
             relay!.finish(result, usage);
             res.end();

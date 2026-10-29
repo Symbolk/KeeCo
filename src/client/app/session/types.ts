@@ -59,7 +59,7 @@ export interface SessionRecoveryView {
 }
 
 export interface SessionView {
-  remoteAccess?: { deviceId: string; label?: string; actions: ('read' | 'input.submit' | 'control.stop' | 'approval.respond')[] };
+  remoteAccess?: { deviceId: string; label?: string; actions: ('read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit')[] };
   lastTaskMode?: import('@keeco/contracts').SessionTaskMode;
   nativeHistory?: import('@keeco/contracts').NativeAgentHistory;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
@@ -116,6 +116,7 @@ export type SessionInputStatus =
   | 'rejected';
 
 export interface SessionInputView {
+  remoteWithdrawAllowed?: boolean;
   taskMode?: import('@keeco/contracts').SessionTaskMode;
   id: string;
   inputSeq: number;
@@ -242,6 +243,7 @@ export interface SessionPreviewFrameView {
 }
 
 export type SessionStreamEnvelope =
+  | { kind: 'preview_reset' }
   | { kind: 'events'; page: SessionEventsPageView }
   | { kind: 'preview'; frame: SessionPreviewFrameView }
   | {

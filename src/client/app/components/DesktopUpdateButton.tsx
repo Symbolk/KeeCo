@@ -68,7 +68,9 @@ export function DesktopUpdateButton({
         </p>
       )}
       {state.phase === 'disabled' ? (
-        state.error === 'update_development_build' ? null : (
+        state.error === 'update_managed_by_apple' ? (
+          <p role="status">{interfaceCopy('请通过 TestFlight 或 App Store 更新此应用。')}</p>
+        ) : state.error === 'update_development_build' ? null : (
           <p role="status">{interfaceCopy('此安装包尚未配置更新通道，请下载新版安装包。')}</p>
         )
       ) : (

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export * from './model-origin.js';
+export * from './product-rum.js';
 export * from './session-commands.js';
 export * from './research.js';
 export * from './authoring-execution.js';
@@ -537,6 +538,7 @@ export * from './project-environments.js';
 export * from './host-network.js';
 export * from './device-discovery.js';
 export * from './peer-connections.js';
+export * from './peer-session-attachments.js';
 
 export * from './system-calendar.js';
 

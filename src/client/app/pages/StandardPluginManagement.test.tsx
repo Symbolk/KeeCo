@@ -106,7 +106,7 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
   show();
   await screen.findByText('连接已授权');
   expect(screen.queryByDisplayValue('isolated-secret')).toBeNull();
-  fireEvent.click(screen.getByText('配置连接授权'));
+  expect(screen.getByRole('heading', { name: '连接授权' })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Calendar 允许的工具名'), {
     target: { value: 'read, search' }
   });

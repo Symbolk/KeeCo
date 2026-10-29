@@ -402,11 +402,17 @@ export const adminThemeTokens: Record<ResolvedThemeMode, ThemeSurfaceTokens> = {
   dark: defaultDarkSurfaces
 };
 
+const defaultPrimaryScale = deriveSemanticScale(
+  defaultSemanticBases.primary,
+  'light',
+  defaultLightSurfaces
+);
+
 export const adminSemanticColors = {
-  primaryHover: '#6d28d9',
-  primaryMuted: '#8b5cf6',
-  primaryBorder: '#ddd6fe',
-  primarySoft: '#f3e8ff',
+  primaryHover: defaultPrimaryScale.hover,
+  primaryMuted: defaultPrimaryScale.muted,
+  primaryBorder: defaultPrimaryScale.border,
+  primarySoft: defaultPrimaryScale.soft,
   model: defaultSemanticBases.model,
   runtime: defaultSemanticBases.runtime
 };
@@ -652,8 +658,7 @@ export function createThemePackageCssVars(
   packageId: string | null | undefined,
   resolvedMode: ResolvedThemeMode
 ): ThemeCssVars {
-  const themePackage = resolveThemePackage(packageId);
-  const halfTokens = themePackage[resolvedMode];
+  const halfTokens = getThemeHalf(packageId, resolvedMode);
   return buildCssVars(halfTokens.surfaces, halfTokens.semanticBases, resolvedMode);
 }
 

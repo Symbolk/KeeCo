@@ -18,6 +18,33 @@ const context = {
 };
 afterEach(() => vi.useRealTimers());
 
+it('records a returned partial response as truncated rather than completed successfully', async () => {
+  const records: GatewayTraceRecord[] = [];
+  const client = createTracedModelClient(
+    {
+      id: 'partial',
+      generate: async () => ({
+        content: 'prefix',
+        termination: 'max-tokens',
+        toolCalls: [],
+        usage: { promptTokens: 10, completionTokens: 256000, totalTokens: 256010 }
+      })
+    },
+    context,
+    {
+      sink: {
+        write: async (record) => {
+          records.push(record);
+        }
+      }
+    }
+  );
+  await expect(client.generate({ transcript: [], tools: [] })).resolves.toMatchObject({
+    termination: 'max-tokens'
+  });
+  expect(records.map((record) => record.status)).toEqual(['started', 'truncated']);
+});
+
 it('keeps monthly budget refusal status and code in non-native traces', async () => {
   const records: GatewayTraceRecord[] = [];
   const client = createTracedModelClient(

@@ -12,6 +12,7 @@ import { HOST_IPC } from './protocol.js';
 export class CompanionWindow {
   window: BrowserWindow | null = null;
   private disposed = false;
+  private quiet = true;
   private placementRevision = 0;
   private moved?: ReturnType<typeof setTimeout>;
   private writes = Promise.resolve();
@@ -32,7 +33,15 @@ export class CompanionWindow {
     screen.on('display-metrics-changed', this.reposition);
   }
   snapshot(): DesktopCompanionState {
-    return { enabled: this.prefs.enabled, quiet: this.prefs.quiet };
+    return { enabled: this.prefs.enabled, quiet: this.quiet };
+  }
+  applyNotificationPolicy(quiet: boolean) {
+    if (this.quiet === quiet) return;
+    this.quiet = quiet;
+    this.publish();
+  }
+  async consumeLegacyQuiet() {
+    if (this.prefs.quiet) await this.persist({ quiet: false });
   }
   showMenu(): Promise<DesktopCompanionMenuAction | null> {
     const window = this.window;
@@ -43,10 +52,6 @@ export class CompanionWindow {
     return new Promise((resolve) => {
       const items: { id: DesktopCompanionMenuAction; label: string }[] = [
         { id: 'open', label: '打开会话' },
-        {
-          id: this.prefs.quiet ? 'quiet-off' : 'quiet-on',
-          label: this.prefs.quiet ? '关闭免打扰' : '开启免打扰'
-        },
         { id: 'settings', label: '考拉设置' },
         { id: 'hide', label: '隐藏考拉' }
       ];
@@ -146,8 +151,8 @@ export class CompanionWindow {
           nodeIntegrationInWorker: false,
           webviewTag: false,
           spellcheck: false,
-          // Keep status polling and lights responsive while the main app has focus.
-          backgroundThrottling: false,
+          // Hidden windows do not need animation or status polling.
+          backgroundThrottling: true,
           webSecurity: true,
           allowRunningInsecureContent: false
         }
@@ -257,9 +262,6 @@ export class CompanionWindow {
         await this.persist({ enabled: false });
         this.window?.hide();
         this.reposition();
-        break;
-      case 'quiet':
-        await this.persist({ quiet: command.value });
         break;
       case 'open':
         this.options.open(command.route);

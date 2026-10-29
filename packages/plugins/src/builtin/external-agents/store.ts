@@ -136,6 +136,17 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
             params
           )
         ).rows[0];
+        if (prior) {
+          const saved = JSON.parse(String(prior.value)) as ExternalAgentActivity;
+          // A live owner wins over catalog imports, and late starts cannot reopen
+          // terminal items. Unknown observations remain recoverable by a snapshot.
+          if (
+            (externalCallId === null && prior.external_call_id !== null) ||
+            (['succeeded', 'failed', 'canceled'].includes(saved.status) &&
+              ['running', 'unknown'].includes(value.status))
+          )
+            value = saved;
+        }
         const encoded = JSON.stringify(value);
         const id = prior ? String(prior.id) : newEntityId();
         const revision = prior ? Number(prior.revision) + (prior.value === encoded ? 0 : 1) : 1;

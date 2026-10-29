@@ -1,17 +1,12 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
-  Bot,
-  Boxes,
-  Brain,
   CalendarClock,
   Folder,
   LayoutGrid,
   MessageSquare,
-  Puzzle,
   Shield,
   Sparkles,
   UserRound,
-  Workflow,
   type LucideIcon
 } from 'lucide-react';
 
@@ -53,59 +48,19 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('资料');
     },
     get title() {
-      return interfaceCopy('文件与资料');
+      return interfaceCopy('资料');
     },
     href: '/files',
     Icon: Folder,
-    matches: (path: string) => /^\/(files|highlights)(\/|$)/.test(path)
+    matches: (path: string) => /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path)
   },
   {
-    key: 'memory',
-    get label() {
-      return interfaceCopy('记忆');
-    },
-    get title() {
-      return interfaceCopy('记忆');
-    },
-    href: '/memory/personal',
-    Icon: Brain,
-    matches: (path: string) => path.startsWith('/memory')
-  },
-  {
-    key: 'agents',
-    get label() {
-      return interfaceCopy('智能体');
-    },
-    get title() {
-      return interfaceCopy('智能体中心');
-    },
+    key: 'capabilities',
+    get label() { return interfaceCopy('能力'); },
+    get title() { return interfaceCopy('能力'); },
     href: '/market/agents',
-    Icon: Bot,
-    matches: (path: string) => /^\/(market\/agents?|workspace)(\/|$)/.test(path)
-  },
-  {
-    key: 'skills',
-    get label() {
-      return interfaceCopy('技能');
-    },
-    get title() {
-      return interfaceCopy('技能');
-    },
-    href: '/market/skills',
     Icon: Sparkles,
-    matches: (path: string) => /^\/(market\/skills?|skills)(\/|$)/.test(path)
-  },
-  {
-    key: 'plugins',
-    get label() {
-      return interfaceCopy('插件');
-    },
-    get title() {
-      return interfaceCopy('插件');
-    },
-    href: '/market/plugins',
-    Icon: Puzzle,
-    matches: (path: string) => /^\/(market\/plugins?|plugins)(\/|$)/.test(path)
+    matches: (path: string) => /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
   },
   {
     key: 'automation',
@@ -125,7 +80,7 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('授权');
     },
     get title() {
-      return interfaceCopy('能力与授权');
+      return interfaceCopy('授权');
     },
     href: '/authorizations',
     Icon: Shield,
@@ -133,36 +88,14 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
   }
 ];
 
-export const workspaceNavEntries = workspaceCatalogEntries.filter((entry) =>
-  ['home', 'resources', 'plugins', 'skills', 'automation', 'authorizations'].includes(entry.key)
-);
+export const workspaceNavEntries = workspaceCatalogEntries;
 
-export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [
-  {
-    key: 'models',
-    get label() {
-      return interfaceCopy('模型');
-    },
-    get title() {
-      return interfaceCopy('模型');
-    },
-    href: '/market/models',
-    Icon: Boxes,
-    matches: (path: string) => /^\/(market\/models|maas)(\/|$)/.test(path)
-  },
-  {
-    key: 'workflows',
-    get label() {
-      return interfaceCopy('工作流');
-    },
-    get title() {
-      return interfaceCopy('工作流');
-    },
-    href: '/market/workflows',
-    Icon: Workflow,
-    matches: (path: string) => /^\/market\/workflows?(\/|$)/.test(path)
-  }
-];
+/** Hosts share destinations; each destination reports actual capability availability. */
+export function workspaceEntriesForHost(_native: boolean): readonly WorkspaceNavEntry[] {
+  return workspaceNavEntries;
+}
+
+export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [];
 
 /** Phone bottom bar display aliases; identity still comes from the catalog. */
 export const workspaceMobileNav = {

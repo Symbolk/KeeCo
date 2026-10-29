@@ -2360,52 +2360,12 @@
   opacity: 0.92;
 }
 
-.agent-home-voice-hold .agent-home-voice-hold-meeting {
+.agent-home-voice-hold .agent-home-voice-hold-action {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   color: var(--agent-home-violet);
   border-color: color-mix(in srgb, var(--agent-home-violet) 45%, transparent);
-}
-
-.agent-home-meeting-preparation {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 4px 0 12px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--app-surface-muted, #f6f2fb);
-}
-.agent-home-meeting-preparation > div {
-  flex: 1;
-}
-.agent-home-meeting-preparation p {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: var(--app-text-secondary, #777083);
-}
-
-.agent-home-meeting-preparation button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 7px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.agent-home-meeting-preparation .agent-home-meeting-start {
-  padding: 8px 12px;
-  background: var(--agent-home-blue, var(--app-primary, #7957bf));
-  color: white;
-}
-@media (max-width: 600px) {
-  .agent-home-meeting-preparation {
-    flex-wrap: wrap;
-  }
 }
 
 /* Portalled mobile preferences stay inside the viewport. Desktop cascading

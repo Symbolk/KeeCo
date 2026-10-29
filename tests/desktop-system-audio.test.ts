@@ -87,6 +87,30 @@ describe('desktop system audio boundary', () => {
       isMainFrame: true
     } as never);
     expect(callback).toHaveBeenLastCalledWith(true);
+    request!(contents, 'media', callback, {
+      requestingUrl: origin,
+      isMainFrame: true,
+      mediaTypes: []
+    } as never);
+    expect(callback).toHaveBeenLastCalledWith(true);
+    for (const details of [
+      { requestingUrl: origin, isMainFrame: false, mediaTypes: [] },
+      { requestingUrl: 'https://outside.test', isMainFrame: true, mediaTypes: [] },
+      { requestingUrl: origin, isMainFrame: true, mediaTypes: ['video'] },
+      { requestingUrl: origin, isMainFrame: true, mediaTypes: ['audio', 'video'] },
+      { requestingUrl: origin, isMainFrame: true }
+    ]) {
+      request!(contents, 'media', callback, details as never);
+      expect(callback).toHaveBeenLastCalledWith(false);
+    }
+    enabled = false;
+    request!(contents, 'media', callback, {
+      requestingUrl: origin,
+      isMainFrame: true,
+      mediaTypes: []
+    } as never);
+    expect(callback).toHaveBeenLastCalledWith(false);
+    enabled = true;
     request!(contents, 'display-capture', callback, {
       requestingUrl: origin,
       isMainFrame: false

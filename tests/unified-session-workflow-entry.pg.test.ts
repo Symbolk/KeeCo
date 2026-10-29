@@ -105,7 +105,7 @@ async function harness(): Promise<Harness> {
     pool,
     store,
     admission,
-    projection: new SessionWorkflowProjection({ store, admission, pool })
+    projection: new SessionWorkflowProjection({ store, admission, workflows: new PgAgentPlatformStore(pool) })
   };
 }
 
@@ -466,7 +466,7 @@ async function glueFixture(): Promise<GlueFixture> {
       targets,
       scope: graphPrincipal
     },
-    new WorkflowAgentPinAuthority({ pool, models: catalog })
+    new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
   );
   const store = new PgRunStore(pool);
   const sessionStore = new PgSessionStore(pool);
@@ -474,7 +474,7 @@ async function glueFixture(): Promise<GlueFixture> {
   const projection = new SessionWorkflowProjection({
     store: sessionStore,
     admission: sessionAdmission,
-    pool
+    workflows: new PgAgentPlatformStore(pool)
   });
   const projectionMode = { fail: false };
   const runtime = new PgWorkflowRuntime({

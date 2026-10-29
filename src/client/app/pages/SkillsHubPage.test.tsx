@@ -892,8 +892,11 @@ describe('SkillsHubPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/market/skills?tab=installed');
     expect(screen.queryByText(/srev_a/)).toBeNull();
     expect(screen.getByText(`linkee.community.${HUB_ASSET_ID}`)).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '浏览技能' }));
-    expect(await screen.findByText('周报摘要技能')).toBeTruthy();
+    expect(screen.getByText('周报摘要技能')).toBeTruthy();
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
+    expect(await screen.findByPlaceholderText('搜索远程技能')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/market/skills?tab=browse');
   });
 
   it('does not label a missing local skill as usable or expose its remote identifier', async () => {
@@ -942,7 +945,71 @@ describe('SkillsHubPage', () => {
   });
 
   it('installed: explains the empty state and points to discover', async () => {
+    sharedMock.useSelfSkills.mockReturnValue({ data: [], isLoading: false, error: null });
     renderSkillsHub('/skills?tab=installed');
-    expect(await screen.findByText('尚未从技能来源安装任何技能；到「发现」获取。')).toBeTruthy();
+    expect(await screen.findByText('暂无已安装技能')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '浏览技能' }));
+    expect(await screen.findByPlaceholderText('搜索远程技能')).toBeTruthy();
+  });
+  it('merges local skills with source receipts by authoritative ID while keeping same-name skills', async () => {
+    hub.installed = hubInstalledFixture();
+    const acquired = hub.installed[0]!.skill!;
+    sharedMock.useSelfSkills.mockReturnValue({
+      data: [
+        acquired,
+        skillFixture({ name: acquired.name }),
+        skillFixture({ id: 'archived', name: '已归档技能', status: 'archived' })
+      ],
+      isLoading: false,
+      error: null
+    });
+    renderSkillsHub('/market/skills', true);
+    await screen.findByRole('button', { name: '卸载' });
+    expect(screen.getAllByText('文档整理')).toHaveLength(2);
+    expect(screen.queryByText('已归档技能')).toBeNull();
+    expect(screen.queryByText('暂无已安装技能')).toBeNull();
+  });
+
+  it('filters local and acquired entries together and preserves search across browse', async () => {
+    hub.installed = hubInstalledFixture();
+    renderSkillsHub('/market/skills?keyword=文档', true);
+    await screen.findByText('文档整理');
+    expect(screen.queryByText('周报摘要技能')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
+    fireEvent.click(screen.getByRole('tab', { name: '已安装' }));
+    expect(await screen.findByText('文档整理')).toBeTruthy();
+    expect(screen.queryByText('周报摘要技能')).toBeNull();
+    expect(screen.getByTestId('location').textContent).toContain('keyword=%E6%96%87%E6%A1%A3');
+  });
+  it('sorts local and acquired skills in one list', async () => {
+    hub.installed = [hubInstalledFixture()[0]!];
+    hub.installed[0]!.skill!.name = 'Alpha';
+    sharedMock.useSelfSkills.mockReturnValue({
+      data: [skillFixture({ name: 'Zulu' })],
+      isLoading: false,
+      error: null
+    });
+    const { container } = renderSkillsHub('/market/skills?sort=name&layout=list', true);
+    await screen.findByRole('button', { name: '卸载' });
+    const cards = container.querySelectorAll('.skills-hub-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[0]!.textContent).toContain('Alpha');
+    expect(cards[1]!.textContent).toContain('Zulu');
+    expect(container.querySelectorAll('.skills-hub-grid')).toHaveLength(1);
+    expect(container.querySelector('.skills-hub-grid')?.getAttribute('data-layout')).toBe('list');
+  });
+
+  it('keeps acquired skills visible when the local catalog fails', async () => {
+    hub.installed = hubInstalledFixture();
+    sharedMock.useSelfSkills.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: new ApiError(503, 'local catalog unavailable'),
+      refetch: vi.fn()
+    });
+    renderSkillsHub('/market/skills', true);
+    expect(await screen.findByText('文档整理')).toBeTruthy();
+    expect(screen.queryByText('暂无已安装技能')).toBeNull();
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
   });
 });

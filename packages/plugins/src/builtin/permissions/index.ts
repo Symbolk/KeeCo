@@ -11,6 +11,8 @@ import type { IdentityAuthentication } from '@keeco/identity';
 
 export interface PermissionResourceScope {
   readonly kind: 'resources';
+  readonly contractDigests?: readonly string[] | undefined;
+  readonly definitionDigest?: string | undefined;
   readonly contextIds: readonly string[];
 }
 

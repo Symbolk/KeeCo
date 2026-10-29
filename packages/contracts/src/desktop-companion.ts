@@ -3,6 +3,7 @@ import { z } from 'zod';
 /** Local presentation preferences, never an account, grant or execution state. */
 export const desktopCompanionPreferencesSchema = z.object({
   enabled: z.boolean().default(true),
+  /** Read only legacy preference, consumed after the account pause is persisted. */
   quiet: z.boolean().default(false),
   anchor: z
     .object({
@@ -16,14 +17,13 @@ export interface DesktopCompanionState {
   enabled: boolean;
   quiet: boolean;
 }
-export type DesktopCompanionMenuAction = 'open' | 'quiet-on' | 'quiet-off' | 'settings' | 'hide';
+export type DesktopCompanionMenuAction = 'open' | 'settings' | 'hide';
 const sessionRoute =
-  /^\/session\/(?:companion|[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\?highlightItem=[A-Za-z0-9%:_-]{1,180})?$/;
+  /^\/session\/(?:companion|[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\?(?:highlightItem=[A-Za-z0-9%:_-]{1,180}|meeting=1))?$/;
 const agendaRoute =
   /^\/session\/agenda(?:\?event=[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/;
 export const desktopCompanionCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.enum(['show', 'hide']) }).strict(),
-  z.object({ action: z.literal('quiet'), value: z.boolean() }).strict(),
   z
     .object({
       action: z.literal('drag'),

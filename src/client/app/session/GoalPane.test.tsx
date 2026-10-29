@@ -77,7 +77,8 @@ it('uses bounded companion defaults, preserves the draft on refresh and keeps st
   expect((screen.getByLabelText('目标内容') as HTMLTextAreaElement).value).toBe('持续检查项目');
   fireEvent.click(screen.getByRole('button',{name:'开启目标'}));
   await waitFor(()=>expect(api.createSessionGoal).toHaveBeenCalledTimes(1));
-  expect(api.createSessionGoal.mock.calls[0][1]).toMatchObject({quota:{maxWakes:96,maxElapsedMs:86400000,maxTokens:100000},continuationPolicy:{intervalMs:300000,maxWakes:96}});
+  expect(api.createSessionGoal.mock.calls[0][1]).toMatchObject({quota:{maxWakes:3,maxElapsedMs:3600000},continuationPolicy:{intervalMs:600000,maxWakes:3}});
+  expect(api.createSessionGoal.mock.calls[0][1].quota.maxTokens).toBeUndefined();
   api.listSessionGoals.mockResolvedValue({goals:[goal]});
   view.rerender(<GoalPane {...props} companion paused revision={2} />);
   await screen.findByText(goal.objective);

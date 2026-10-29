@@ -34,5 +34,6 @@ export async function authorizeMeetingResearch(
   const meeting = (
     typeof row['body'] === 'string' ? JSON.parse(row['body']) : row['body']
   ) as SessionMeeting;
-  return meetingResearchCurrent(basis.data, String(row['account_id']), meeting);
+  const count = (await query('SELECT count(*) AS source_count FROM session_meeting_sources WHERE session_id=?', [sessionId]))[0];
+  return meetingResearchCurrent(basis.data, String(row['account_id']), meeting, Number(count?.['source_count'] ?? 0));
 }

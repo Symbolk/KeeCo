@@ -34,7 +34,9 @@ export function AgentInputRequestCard({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const optionGroupId = useId();
-  const [lastNote, setLastNote] = useState('');
+  const [note, setNote] = useState({ interactionId: request.interactionId, value: '' });
+  const lastNote = note.interactionId === request.interactionId ? note.value : '';
+  const noteId = useId();
   const multiple = request.selectionMode === 'multiple';
   const selected = multiple
     ? new Set(
@@ -146,13 +148,17 @@ export function AgentInputRequestCard({
               </div>
             );
           })}
+          <label htmlFor={noteId}>{interfaceCopy('补充说明（选填）')}</label>
           <TextInput
+            id={noteId}
             className="agent-input-request-option-note"
             aria-label={interfaceCopy('补充说明')}
             value={lastNote}
-            placeholder={interfaceCopy('可以补充对内容的指导备注（如可删减的内容、重点等）')}
+            placeholder={interfaceCopy('输入补充说明')}
             disabled={pending}
-            onChange={(event) => setLastNote(event.target.value)}
+            onChange={(event) =>
+              setNote({ interactionId: request.interactionId, value: event.target.value })
+            }
           />
         </div>
       ) : (

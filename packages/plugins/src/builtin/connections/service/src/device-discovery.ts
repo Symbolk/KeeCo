@@ -2,10 +2,14 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import {
   DeviceDiscoveryScanSchema,
   type DeviceDiscoveryScan,
-  type DeviceDiscoveryResult,
-  type HostNetworkAddress
+  type DeviceDiscoveryResult
 } from '@keeco/contracts';
-import type { HostNetworkPort } from './host-network.js';
+import type {
+  DeviceDiscoveryDriver,
+  DeviceDiscoveryPort,
+  HostNetworkPort
+} from './network-facilities.js';
+export type { DeviceDiscoveryDriver } from './network-facilities.js';
 
 export class DeviceDiscoveryError extends Error {
   constructor(
@@ -22,12 +26,8 @@ export class DeviceDiscoveryError extends Error {
   }
 }
 
-export interface DeviceDiscoveryDriver {
-  scan(address: HostNetworkAddress, signal: AbortSignal): Promise<DeviceDiscoveryResult>;
-}
-
 /** No durable records: the identity owner must verify each selected candidate later. */
-export class DeviceDiscoveryService {
+export class DeviceDiscoveryService implements DeviceDiscoveryPort {
   private closed = false;
   private active: { controller: AbortController; done: Promise<DeviceDiscoveryResult> } | undefined;
 

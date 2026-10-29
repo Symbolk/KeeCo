@@ -1,4 +1,5 @@
 import { SettingsCenter } from './settings/SettingsCenter';
+import { ResourcesCenter } from './workspace/ResourcesCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -71,6 +72,8 @@ const MemoryPage = lazy(() => import('./pages/memory/MemoryPage'));
 const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
+const MeetingRecordsPage = lazy(() => import('./pages/MeetingRecordsPage'));
+const ConnectedDataPage = lazy(() => import('./pages/ConnectedDataPage'));
 const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
 const DeviceAuthorizationPage = lazy(() => import('./pages/DeviceAuthorizationPage'));
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
@@ -97,7 +100,6 @@ const applicationPageRoutes: RouteObject[] = [
       { index: true, element: <SessionPage /> },
       { path: 'agenda', element: <MeetingAgendaPage /> },
       { path: 'companion', element: <PersonalCompanionEntry /> },
-      { path: 'heart-to-heart', element: <PersonalCompanionEntry /> },
       { path: ':sessionId', element: <SessionPage /> }
     ]
   },
@@ -145,11 +147,13 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/plugins', element: <Navigate to={marketPluginsPath} replace /> },
   { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
   { path: '/knowledge', element: <KnowledgeHubPage /> },
-  { path: '/files', element: <FilesPage /> },
+  { path: '/files', element: <ResourcesCenter><FilesPage /></ResourcesCenter> },
+  { path: '/files/meetings', element: <ResourcesCenter><MeetingRecordsPage /></ResourcesCenter> },
+  { path: '/files/sources', element: <ResourcesCenter><ConnectedDataPage /></ResourcesCenter> },
   { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
   {
     path: '/memory/personal',
-    element: <MemoryPage />
+    element: <ResourcesCenter><MemoryPage /></ResourcesCenter>
   },
   {
     path: '/memory/team',
@@ -160,7 +164,7 @@ const applicationPageRoutes: RouteObject[] = [
     path: '/memory/global',
     element: <Navigate to="/memory/personal?section=global" replace />
   },
-  { path: '/highlights', element: <HighlightsPage /> },
+  { path: '/highlights', element: <ResourcesCenter><HighlightsPage /></ResourcesCenter> },
   { path: '/asset-conversion', element: <AssetConversionPage /> },
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
   { path: '/notifications', element: <NotificationsPage /> },

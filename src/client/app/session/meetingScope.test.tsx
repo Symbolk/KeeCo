@@ -10,8 +10,10 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   release: vi.fn(),
   lock: vi.fn(),
+  speechModels: vi.fn(),
   captures: [] as Array<{
     handlers: MeetingTranscriptionHandlers;
+    modelId?: string;
     dispose: ReturnType<typeof vi.fn>;
   }>
 }));
@@ -23,16 +25,15 @@ vi.mock('@keeco/shared/api', () => ({
 }));
 vi.mock('@keeco/shared/api/asrStream', () => ({
   fetchAsrPreference: async () => ({ mode: 'stream', configured: true }),
-  fetchSpeechModels: async () => []
+  fetchSpeechModels: mocks.speechModels
 }));
 vi.mock('../../../../packages/plugins/src/builtin/meeting/client/useSpeechConfiguration', () => ({
   useSpeechConfiguration: () => 'configured'
 }));
-vi.mock('../../../../packages/plugins/src/builtin/meeting/client/runtime', () => ({
-  getMeetingUIRuntime: async () => ({
-    registry: { resolve: () => ({ assertActive() {}, acquire: () => () => {} }) }
-  })
-}));
+vi.mock('../../../../packages/plugins/src/builtin/meeting/client/runtime', () => {
+  const binding = { assertActive() {}, acquire: () => () => {} };
+  return { useMeetingUIBinding: () => binding };
+});
 vi.mock('../../../../packages/plugins/src/builtin/meeting/client/audioJournal', () => ({
   openMeetingAudioStore: async () => ({}),
   lockMeetingAudio: () => mocks.lock(),
@@ -49,7 +50,10 @@ vi.mock('../../../../packages/plugins/src/builtin/meeting/client/transcription',
       return { startedAt: Date.now() };
     }
     dispose = vi.fn(async () => {});
-    constructor(readonly handlers: MeetingTranscriptionHandlers) {
+    constructor(
+      readonly handlers: MeetingTranscriptionHandlers,
+      readonly modelId?: string
+    ) {
       mocks.captures.push(this);
     }
     start = () => mocks.start();
@@ -63,6 +67,14 @@ vi.mock('../../../../packages/plugins/src/builtin/meeting/client/transcription',
   }
 }));
 import { useUnifiedMeeting } from '../../../../packages/plugins/src/builtin/meeting/client/useUnifiedMeeting';
+import { MeetingRuntimeProvider, useResidentMeeting } from './MeetingRuntime';
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { accountId: 'owner', tenantId: 'tenant', id: 'member' } })
+}));
+vi.mock('react-router-dom', () => ({
+  useLocation: () => ({ pathname: '/session/B' }),
+  useNavigate: () => vi.fn()
+}));
 
 function record(sessionId: string): SessionMeeting {
   return {
@@ -83,6 +95,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mocks.captures = [];
+  mocks.acquire.mockReset().mockResolvedValue({ dispose: vi.fn(), tracks: [] });
+  mocks.speechModels.mockResolvedValue([]);
   mocks.start.mockResolvedValue(undefined);
   mocks.lock.mockResolvedValue(mocks.release);
   mocks.query.mockImplementation(async (path: string) => ({
@@ -467,4 +481,186 @@ it('disposes transferred audio when the pre-capture authorization check fails', 
   expect(mocks.start).not.toHaveBeenCalled();
   expect(result.current.recording).toBe(false);
   expect(result.current.startError).toBe('来源已停用');
+});
+
+it('recovers a stale server recording under the audio lock before starting a new capture', async () => {
+  mocks.query.mockResolvedValue({ meeting: { ...record('A'), status: 'recording' } });
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.status).toBe('recording'));
+  await act(() => result.current.start());
+  expect(mocks.command.mock.calls.map(([, body]) => body.action)).toEqual(['state', 'start']);
+  expect(mocks.command.mock.calls[0]?.[1]).toMatchObject({
+    captureId: 'capture-A',
+    status: 'interrupted'
+  });
+  expect(result.current.recording).toBe(true);
+});
+
+it('does not recover a stale-looking capture while another window holds its lock', async () => {
+  mocks.query.mockResolvedValue({ meeting: { ...record('A'), status: 'recording' } });
+  mocks.lock.mockRejectedValueOnce(new Error('此会议正在另一个窗口录音或恢复。'));
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record).not.toBeNull());
+  await act(() => result.current.start());
+  expect(mocks.command).not.toHaveBeenCalled();
+  expect(result.current.startError).toContain('另一个窗口');
+});
+
+it('retries an initially failed meeting read and clears only its read error', async () => {
+  mocks.query.mockRejectedValueOnce(new Error('offline'));
+  const { result } = hook();
+  await waitFor(() => expect(result.current.error).toBe('offline'));
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'), { timeout: 2500 });
+  expect(result.current.error).toBe('');
+});
+
+it('keeps the original owner recording and writing to A while the page switches to B and returns', async () => {
+  const { result, rerender, unmount } = renderHook(
+    ({ session }) => useResidentMeeting(session, 'owner', true),
+    {
+      initialProps: { session: 'A' },
+      wrapper: ({ children }) => <MeetingRuntimeProvider>{children}</MeetingRuntimeProvider>
+    }
+  );
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  await act(() => result.current.start());
+  const capture = mocks.captures[0]!;
+  rerender({ session: 'B' });
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('B'));
+  expect(capture.dispose).not.toHaveBeenCalled();
+  expect(result.current.recording).toBe(false);
+  await act(async () => capture.handlers.onStable?.('后台会议的原文', 5000));
+  expect(mocks.command).toHaveBeenCalledWith(
+    '/api/v1/sessions/A/meeting',
+    expect.objectContaining({ text: '后台会议的原文' })
+  );
+  rerender({ session: 'A' });
+  await waitFor(() => expect(result.current.recording).toBe(true));
+  expect(mocks.captures).toHaveLength(1);
+  expect(result.current.background).toBe(true);
+  unmount();
+  await waitFor(() => expect(capture.dispose).toHaveBeenCalledOnce());
+});
+
+it('keeps capture when its page leaves entirely, and releases the owner after background pause saves', async () => {
+  const { result, rerender } = renderHook(
+    ({ session }) => useResidentMeeting(session, 'owner', true),
+    {
+      initialProps: { session: 'A' as string | undefined },
+      wrapper: ({ children }) => <MeetingRuntimeProvider>{children}</MeetingRuntimeProvider>
+    }
+  );
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  await act(() => result.current.start());
+  const owner = result.current;
+  const capture = mocks.captures[0]!;
+  rerender({ session: undefined });
+  expect(capture.dispose).not.toHaveBeenCalled();
+  await act(() => owner.stop('paused'));
+  await waitFor(() => expect(capture.dispose).toHaveBeenCalledOnce());
+  const count = mocks.command.mock.calls.length;
+  await act(async () => capture.handlers.onStable?.('旧采集的迟到文字', 5000));
+  expect(mocks.command).toHaveBeenCalledTimes(count);
+});
+
+it.each(['system-and-microphone', 'microphone'] as const)(
+  'cancels pending %s permission without allocating a capture and permits another start',
+  async (source) => {
+    desktopAudio();
+    mocks.acquire.mockImplementationOnce(
+      (signal: AbortSignal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('录音启动已取消')), {
+            once: true
+          });
+        })
+    );
+    const { result, unmount } = hook();
+    await waitFor(() => expect(result.current.audioSource).toBe('system-and-microphone'));
+    act(() => result.current.setAudioSource(source));
+    await waitFor(() => expect(result.current.record).not.toBeNull());
+    mocks.command.mockClear();
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.start();
+    });
+    await waitFor(() => expect(result.current.awaitingAudioPermission).toBe(true));
+    await act(async () => {
+      result.current.cancelAudioRequest();
+      await pending;
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.startError).toBe('');
+    expect(mocks.command).not.toHaveBeenCalled();
+    mocks.acquire.mockResolvedValueOnce({ dispose: vi.fn(), tracks: [] });
+    await act(() => result.current.start());
+    expect(result.current.recording).toBe(true);
+    unmount();
+  }
+);
+
+it('remembers new-meeting defaults after remount and preserves session and account boundaries', async () => {
+  desktopAudio();
+  localStorage.setItem('keeco.meeting.audio-source.owner.B', 'system-and-microphone');
+  localStorage.setItem('keeco.meeting.speech.owner.B', 'existing-model');
+  const first = hook();
+  await waitFor(() => expect(first.result.current.audioSource).toBe('system-and-microphone'));
+  act(() => {
+    first.result.current.setAudioSource('microphone');
+    first.result.current.setTranscriptionModel('preferred-model');
+  });
+  first.unmount();
+  const second = hook();
+  await waitFor(() => expect(second.result.current.systemAudioAvailable).toBe(true));
+  expect(second.result.current.audioSource).toBe('microphone');
+  expect(second.result.current.transcriptionModel).toBe('preferred-model');
+  second.rerender({ session: 'new-meeting', account: 'owner' });
+  expect(second.result.current.audioSource).toBe('microphone');
+  expect(second.result.current.transcriptionModel).toBe('preferred-model');
+  mocks.speechModels.mockResolvedValue([{ modelId: 'preferred-model', name: 'Preferred' }]);
+  await waitFor(() => expect(second.result.current.record?.sessionId).toBe('new-meeting'));
+  await act(() => second.result.current.start());
+  expect(second.result.current.recording).toBe(true);
+  expect(mocks.captures.at(-1)?.modelId).toBe('preferred-model');
+  await act(() => second.result.current.stop('paused'));
+  second.rerender({ session: 'B', account: 'owner' });
+  await waitFor(() => expect(second.result.current.audioSource).toBe('system-and-microphone'));
+  expect(second.result.current.transcriptionModel).toBe('existing-model');
+  second.rerender({ session: 'A', account: 'another-owner' });
+  expect(second.result.current.audioSource).toBe('system-and-microphone');
+  expect(second.result.current.transcriptionModel).toBe('');
+  second.unmount();
+});
+
+it('keeps a failed preference choice usable, reports failure and saves on retry', async () => {
+  localStorage.setItem('keeco.meeting.audio-default.owner', 'system-and-microphone');
+  const { result, unmount } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('quota');
+  });
+  act(() => result.current.setTranscriptionModel('preferred-model'));
+  expect(result.current.transcriptionModel).toBe('preferred-model');
+  expect(result.current.settingsError).toContain('未能完整保存');
+  write.mockRestore();
+  act(() => result.current.retrySettings());
+  expect(result.current.settingsError).toBe('');
+  expect(localStorage.getItem('keeco.meeting.speech-default.owner')).toBe('preferred-model');
+  expect(localStorage.getItem('keeco.meeting.audio-default.owner')).toBe('system-and-microphone');
+  // Choosing the personal speech configuration (empty value) is also persistent.
+  act(() => result.current.setTranscriptionModel(''));
+  expect(localStorage.getItem('keeco.meeting.speech.owner.A')).toBe('');
+  expect(localStorage.getItem('keeco.meeting.speech-default.owner')).toBe('');
+  unmount();
+});
+
+it('loads the catalog for a resident meeting whose visible pane is owned by the session', async () => {
+  mocks.speechModels.mockResolvedValue([{ modelId: 'preferred-model', name: 'Preferred' }]);
+  localStorage.setItem('keeco.meeting.speech-default.owner', 'preferred-model');
+  const { result, unmount } = renderHook(() => useUnifiedMeeting('A', 'owner', false));
+  await waitFor(() => expect(result.current.speechModels).toHaveLength(1));
+  expect(result.current.open).toBe(false);
+  expect(result.current.transcriptionModel).toBe('preferred-model');
+  expect(result.current.speechModels[0]?.modelId).toBe(result.current.transcriptionModel);
+  unmount();
 });

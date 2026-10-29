@@ -71,6 +71,7 @@ function world() {
       failed: vi.fn()
     }
   );
+  controller.applyNotificationPolicy(false);
   controllers.push(controller);
   return { controller, save, open };
 }
@@ -113,10 +114,13 @@ it('does not claim a preference was saved when persistence fails', async () => {
   const { controller, save } = world();
   await controller.start();
   save.mockRejectedValueOnce(new Error('disk_full'));
-  await expect(controller.command({ action: 'quiet', value: true })).rejects.toThrow('disk_full');
-  expect(controller.snapshot().quiet).toBe(false);
-  await controller.command({ action: 'quiet', value: true });
-  expect(controller.snapshot().quiet).toBe(true);
+  await expect(controller.command({ action: 'hide' })).rejects.toThrow('disk_full');
+  expect(controller.snapshot().enabled).toBe(true);
+  await controller.command({ action: 'hide' });
+  expect(controller.snapshot().enabled).toBe(false);
+  expect(desktopCompanionCommandSchema.safeParse({ action: 'quiet', value: true }).success).toBe(
+    false
+  );
 });
 it('refuses generic URLs, traversal, extra properties and invalid commands', async () => {
   const { controller, open } = world();
@@ -125,6 +129,8 @@ it('refuses generic URLs, traversal, extra properties and invalid commands', asy
     '//example.org',
     '/settings/../admin',
     '/session/not-an-id',
+    '/session/019a1440-0000-7000-8000-000000000001?meeting=1&redirect=https://example.org',
+    '/session/019a1440-0000-7000-8000-000000000001?meeting=0',
     'file:///etc/passwd'
   ]) {
     await expect(controller.command({ action: 'open', route })).rejects.toThrow();
@@ -137,7 +143,8 @@ it('refuses generic URLs, traversal, extra properties and invalid commands', asy
   await controller.command({ action: 'open', route: '/session/companion' });
   for (const route of [
     '/session/agenda?event=019a1440-0000-7000-8000-000000000001',
-    '/?homeTab=todos'
+    '/?homeTab=todos',
+    '/session/019a1440-0000-7000-8000-000000000001?meeting=1'
   ]) {
     await controller.command({ action: 'open', route });
     expect(open).toHaveBeenLastCalledWith(route);
@@ -256,10 +263,9 @@ it('uses a native menu outside renderer bounds and returns only the selected act
   await controller.start();
   const original = controller.window!.getBounds();
   const choice = controller.showMenu();
-  const menu = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
+  const menu: Menu = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
   expect(menu.items.map((item) => [item.id, item.label])).toEqual([
     ['open', '打开会话'],
-    ['quiet-on', '开启免打扰'],
     ['settings', '考拉设置'],
     ['hide', '隐藏考拉']
   ]);
@@ -270,14 +276,14 @@ it('uses a native menu outside renderer bounds and returns only the selected act
   await Promise.resolve();
   expect(settled).not.toHaveBeenCalled();
   vi.mocked(menu.popup).mock.calls[0]![0]!.callback?.();
-  expect(await choice).toBe('quiet-on');
+  expect(await choice).toBe('settings');
   expect(save).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();
   expect(controller.window!.getBounds()).toEqual(original);
-  await controller.command({ action: 'quiet', value: true });
+  controller.applyNotificationPolicy(true);
   const cancelled = controller.showMenu();
   const second = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
-  expect(second.items[1]!.id).toBe('quiet-off');
+  expect(second.items[1]!.id).toBe('settings');
   vi.mocked(second.popup).mock.calls[0]![0]!.callback?.();
   expect(await cancelled).toBeNull();
 });

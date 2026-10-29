@@ -1,5 +1,9 @@
-import { useContext, useEffect, useId, useRef } from 'react';
-import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
+import { useCallback, useContext, useEffect, useId, useRef } from 'react';
+import {
+  UNSAFE_DataRouterContext,
+  UNSAFE_DataRouterStateContext,
+  type BlockerFunction
+} from 'react-router-dom';
 import { App } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
@@ -18,25 +22,40 @@ export function DocumentNavigationGuard(props: Props) {
 function NavigationBlocker({ active, canLeave, flush }: Props) {
   const { message } = App.useApp();
   const messageKey = useId();
+  const blockerKey = useId();
+  const routerContext = useContext(UNSAFE_DataRouterContext);
+  const routerState = useContext(UNSAFE_DataRouterStateContext);
+  const router = routerContext?.router;
   const actions = useRef({ canLeave, flush });
   actions.current = { canLeave, flush };
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (!active) return false;
-    if (currentLocation.pathname !== nextLocation.pathname) return true;
-    const current = new URLSearchParams(currentLocation.search);
-    const next = new URLSearchParams(nextLocation.search);
-    return [
-      'project',
-      'fileId',
-      'fileKind',
-      'folderId',
-      'section',
-      'documentId',
-      'attachmentId'
-    ].some((key) => current.get(key) !== next.get(key));
-  });
+  const shouldBlock = useCallback<BlockerFunction>(
+    ({ currentLocation, nextLocation }) => {
+      if (!active) return false;
+      if (currentLocation.pathname !== nextLocation.pathname) return true;
+      const current = new URLSearchParams(currentLocation.search);
+      const next = new URLSearchParams(nextLocation.search);
+      return [
+        'project',
+        'fileId',
+        'fileKind',
+        'folderId',
+        'section',
+        'documentId',
+        'attachmentId'
+      ].some((key) => current.get(key) !== next.get(key));
+    },
+    [active]
+  );
+  // Activity reconnects effects while preserving state. Register and remove the
+  // same stable key together so a hidden/resumed page cannot orphan a blocker.
   useEffect(() => {
-    if (blocker.state !== 'blocked') return;
+    if (!router) return;
+    router.getBlocker(blockerKey, shouldBlock);
+    return () => router.deleteBlocker(blockerKey);
+  }, [router, blockerKey, shouldBlock]);
+  const blocker = routerState?.blockers.get(blockerKey);
+  useEffect(() => {
+    if (blocker?.state !== 'blocked') return;
     let active = true;
     void Promise.resolve()
       .then(() => actions.current.canLeave())

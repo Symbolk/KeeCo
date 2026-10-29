@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ConnectionQRCode } from '../../shared/connections/ConnectionQRCode';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
@@ -123,10 +124,10 @@ export function AccountConnectionCode() {
                 {interfaceCopy('账号：')}
                 {issued.displayName}
               </p>
-              <details>
-                <summary>{interfaceCopy('账号详情')}</summary>
+              <Disclosure>
+                <Disclosure.Summary>{interfaceCopy('账号详情')}</Disclosure.Summary>
                 <p>{issued.accountId}</p>
-              </details>
+              </Disclosure>
               <p>{interfaceCopy('仅供你自己的设备连接；扫码后可使用该账号已有的企业资源。')}</p>
               {retired ? (
                 <p role="status">

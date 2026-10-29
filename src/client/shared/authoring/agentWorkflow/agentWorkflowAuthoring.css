@@ -1345,10 +1345,22 @@
 
 .agent-workbench-canvas-meta-title {
   display: flex;
+  flex-wrap: wrap;
   flex: 1;
   min-width: 0;
   align-items: center;
   gap: 6px;
+}
+
+.agent-workbench-canvas-name {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 0;
+}
+
+.agent-workbench-canvas-meta-title > button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .agent-workbench-canvas-conflict {

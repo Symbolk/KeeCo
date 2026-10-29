@@ -1,3 +1,4 @@
+import { Select } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Button, Popover } from '@keeco/components/basic';
@@ -167,25 +168,21 @@ export function SessionDocumentReferences({
                     <span>{selection.label}</span>
                     <label>
                       {interfaceCopy('处理方式')}
-                      <select
+                      <Select
                         aria-label={interfaceCopy('处理方式 {{v0}}', { v0: selection.label })}
                         value={intent}
                         disabled={disabled || sourceOnly}
-                        onChange={(event) =>
-                          onIntentChange(
-                            reference,
-                            event.currentTarget.value as keyof typeof intents
-                          )
+                        onChange={(value) => onIntentChange(reference, value)}
+                        options={
+                          sourceOnly
+                            ? [{ value: 'analyze', label: interfaceCopy('仅分析') }]
+                            : [
+                                { value: 'suggest', label: interfaceCopy('先看建议') },
+                                { value: 'analyze', label: interfaceCopy('仅分析') },
+                                { value: 'edit', label: interfaceCopy('直接修改并保存') }
+                              ]
                         }
-                      >
-                        {!sourceOnly && (
-                          <option value="suggest">{interfaceCopy('先看建议')}</option>
-                        )}
-                        <option value="analyze">{interfaceCopy('仅分析')}</option>
-                        {!sourceOnly && (
-                          <option value="edit">{interfaceCopy('直接修改并保存')}</option>
-                        )}
-                      </select>
+                      />
                     </label>
                     <small>
                       {intent === 'edit'

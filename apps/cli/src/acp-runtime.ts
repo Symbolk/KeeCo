@@ -3,7 +3,6 @@ import type { AppConfig } from '@keeco/config';
 import {
   AgentRunService,
   AnthropicMessagesModelAdapter,
-  EchoModelAdapter,
   InMemoryRunStore,
   IsolatedProcessTarget,
   OpenAIChatModelAdapter,
@@ -98,25 +97,10 @@ export function acpAuthorizationPort(): AcpAuthorizationPort {
 }
 
 export function modelClientFromConfig(config: AppConfig): ModelClient {
-  const provider = config.models?.default ?? null;
-  if (!provider) return new EchoModelAdapter();
-  return provider.protocol === 'anthropic.messages'
-    ? new AnthropicMessagesModelAdapter({
-        baseUrl: provider.baseUrl,
-        model: provider.model,
-        apiKey: provider.apiKey,
-        timeoutMs: provider.timeoutMs,
-        maxTokens: provider.maxTokens,
-        id: `provider:${provider.protocol}`
-      })
-    : new OpenAIChatModelAdapter({
-        baseUrl: provider.baseUrl,
-        model: provider.model,
-        apiKey: provider.apiKey,
-        timeoutMs: provider.timeoutMs,
-        maxTokens: provider.maxTokens,
-        id: `provider:${provider.protocol}`
-      });
+  return assembleModelClient({ governed: null, configuredProvider: config.models?.default ?? null }, {
+    anthropic: AnthropicMessagesModelAdapter,
+    openai: OpenAIChatModelAdapter
+  });
 }
 
 function yamlCredentialInjector(values: Readonly<Record<string, string>>): CredentialInjector {
@@ -434,8 +418,7 @@ export async function createAcpCliRuntime(
     },
     {
       anthropic: AnthropicMessagesModelAdapter,
-      openai: OpenAIChatModelAdapter,
-      echo: EchoModelAdapter
+      openai: OpenAIChatModelAdapter
     }
   );
   // B04/C08: the tenant's catalog providers ride the harness generation's

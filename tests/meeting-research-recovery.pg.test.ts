@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
@@ -22,6 +23,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await pool.query(
         'CREATE TABLE session_meetings(session_id text PRIMARY KEY,account_id text NOT NULL,body jsonb NOT NULL)'
       );
+      await pool.query(await readFile('migrations/0330_meeting_append_parts.sql', 'utf8'));
       await pool.query(
         'CREATE TABLE session_meeting_calls(session_id text,status text,finished_at timestamptz,created_at timestamptz)'
       );

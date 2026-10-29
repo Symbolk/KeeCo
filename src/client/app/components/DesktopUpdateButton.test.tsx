@@ -89,6 +89,19 @@ it('hides background check failures while allowing manual checks from details', 
   expect(screen.getByRole('alert').textContent).toContain('检查更新失败');
 });
 
+it('keeps Apple-managed installations out of the DMG download and install flow', async () => {
+  const { emit, bridge } = setup('idle');
+  const view = render(<DesktopUpdateButton details />);
+  await screen.findByRole('button', { name: '检查更新' });
+  emit({ phase: 'disabled', error: 'update_managed_by_apple', version: null });
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('TestFlight');
+  view.rerender(<DesktopUpdateButton />);
+  expect(view.container.textContent).toBe('');
+  expect(bridge.downloadUpdate).not.toHaveBeenCalled();
+  expect(bridge.installUpdate).not.toHaveBeenCalled();
+});
+
 it('explains older installed hosts without throwing or pretending to check', () => {
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   render(<DesktopUpdateButton details />);

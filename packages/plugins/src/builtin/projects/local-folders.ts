@@ -96,7 +96,14 @@ export class LocalProjectFolders {
     try {
       for (const [token, entry] of this.selections)
         if (entry.expiresAt < Date.now()) this.selections.delete(token);
-      const path = await this.pick();
+      const path = await this.pick().catch((error: unknown) => {
+        if (error instanceof Error && 'code' in error && error.code === 'host_control_timeout')
+          throw new ProjectError(
+            'project_unavailable',
+            '文件夹选择已超时，请关闭系统选择窗口后重试。'
+          );
+        throw error;
+      });
       if (!path) return null;
       const folder = await this.identify(path);
       // An opaque, short-lived selection capability, never an entity ID.

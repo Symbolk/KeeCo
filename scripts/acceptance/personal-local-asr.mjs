@@ -1505,7 +1505,7 @@ try {
         surfaces: Array.from(document.querySelectorAll('.unified-surface')).map((el) => ({
           hidden: el.hasAttribute('hidden'),
           label: el.getAttribute('aria-label'),
-          meeting: !!el.querySelector('[data-meeting-active="true"]')
+          meeting: !!el.querySelector('.sess-meeting-strip')
         }))
       }))
       .catch(() => null);

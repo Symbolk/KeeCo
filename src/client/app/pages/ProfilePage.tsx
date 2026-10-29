@@ -1,3 +1,4 @@
+import { PersonalModelSettings } from './PersonalModelSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -8,7 +9,7 @@ import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileDeviceConnections from './ProfileDeviceConnections';
 import ConnectionCardPage from './ConnectionCardPage';
 import { useAccountConnection } from './ProfileUnifiedConnection';
-import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
+import { Alert, App, Button, Progress, Skeleton } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import {
   Bot,
@@ -24,7 +25,7 @@ import {
   Users,
   WalletCards
 } from 'lucide-react';
-import { Suspense, lazy, useCallback, useMemo, type ComponentType, type ReactNode } from 'react';
+import { useCallback, useMemo, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import {
@@ -70,8 +71,6 @@ import ProfileAPIKeysSection from './ProfileAPIKeysSection';
 import DesktopDownloadsPage from './DesktopDownloadsPage';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-
-const MaasPage = lazy(() => import('./MaasPage'));
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
 type ProfileSection =
@@ -140,7 +139,7 @@ const sideNavItems: NavItem[] = [
   {
     key: 'model-access',
     get label() {
-      return interfaceCopy('模型接入');
+      return interfaceCopy('模型服务');
     },
     icon: Server,
     to: '/profile/model-access'
@@ -218,6 +217,18 @@ export default function ProfilePage() {
   if (section === 'connections') return <Navigate to="/market/plugins" replace />;
   if (section === 'downloads')
     return <ProfilePageLayout currentSection={section} sectionContent={<DesktopDownloadsPage />} />;
+  if (signedIn && section === 'devices')
+    return (
+      <ProfilePageLayout
+        currentSection={section}
+        sectionContent={
+          <>
+            <ProfileDeviceConnections />
+            <ProfileDevicesSection collapsible />
+          </>
+        }
+      />
+    );
   if (signedIn && !connection.data)
     return (
       <ProfilePageLayout
@@ -244,14 +255,7 @@ export default function ProfilePage() {
       return <Navigate to="/profile" replace />;
     if (section === 'model-access')
       return (
-        <ProfilePageLayout
-          currentSection={section}
-          sectionContent={
-            <Suspense fallback={<Spin />}>
-              <MaasPage view="personal" />
-            </Suspense>
-          }
-        />
+        <ProfilePageLayout currentSection={section} sectionContent={<PersonalModelSettings />} />
       );
     if (section === 'api-keys')
       return (
@@ -275,17 +279,6 @@ export default function ProfilePage() {
         />
       );
   }
-  // These pages own their queries. Unrelated billing/profile endpoints must
-  // not prevent local connections and device management from rendering.
-  const independent =
-    section === 'devices' ? (
-      <>
-        <ProfileDeviceConnections />
-        <ProfileDevicesSection />
-      </>
-    ) : null;
-  if (signedIn && independent)
-    return <ProfilePageLayout currentSection={section} sectionContent={independent} />;
   return <ProfileAccountPage />;
 }
 
@@ -865,26 +858,14 @@ function ProfileAccountPage() {
       case 'model-access':
         return (
           <section className="profile-single-page profile-model-access-page">
-            <ProfileSectionIntro
-              title={interfaceCopy('模型接入')}
-              description={interfaceCopy('管理仅当前账号可用的供应商连接与个人模型。')}
-              action={
-                <Link className="profile-link" to="/profile/model-access?setup=model">
-                  {interfaceCopy('配置引导 ')}
-                  <ChevronRight size={14} aria-hidden />
-                </Link>
-              }
-            />
-            <Suspense fallback={<Spin />}>
-              <MaasPage view="personal" />
-            </Suspense>
+            <PersonalModelSettings />
           </section>
         );
       case 'devices':
         return (
           <>
             <ProfileDeviceConnections />
-            <ProfileDevicesSection />
+            <ProfileDevicesSection collapsible />
           </>
         );
       case 'connections':

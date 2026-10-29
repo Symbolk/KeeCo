@@ -53,6 +53,8 @@ interface DebugDrawerProps {
   open: boolean;
   presentation?: 'drawer' | 'panel';
   workflowId: string;
+  resumeExecutionId?: string;
+  onExecutionChange?: (executionId: string | undefined) => void;
   /** Increments for behavior changes; layout-only edits may keep the same compiled revision. */
   authoringRevision?: number;
   nodes: WorkflowNodeSpec[];
@@ -168,6 +170,8 @@ export function DebugDrawer({
   open,
   presentation = 'drawer',
   workflowId,
+  resumeExecutionId,
+  onExecutionChange,
   authoringRevision,
   nodes,
   entryNodeId,
@@ -189,7 +193,11 @@ export function DebugDrawer({
   const [revision, setRevision] = useState<WorkflowDebugRuntimeRevision>();
   const [compiledAuthoringRevision, setCompiledAuthoringRevision] = useState<number>();
   const [compiledNodesKey, setCompiledNodesKey] = useState<string>();
-  const [execution, setExecution] = useState<WorkflowDebugExecutionAdmission>();
+  const [execution, setExecution] = useState<
+    Pick<WorkflowDebugExecutionAdmission, 'executionId'> | undefined
+  >(resumeExecutionId ? { executionId: resumeExecutionId } : undefined);
+  const [restoredExecution, setRestoredExecution] = useState(Boolean(resumeExecutionId));
+  const restoredInitialized = useRef<string | undefined>(undefined);
   const [executionNodes, setExecutionNodes] = useState<WorkflowNodeSpec[]>();
   const [stage, setStage] = useState<DebugStage>('idle');
   const [conversationInput, setConversationInput] = useState('');
@@ -227,9 +235,14 @@ export function DebugDrawer({
     }
   });
   const runtimeExecution = runtimeExecutionQuery.data;
-  const executionStatus = runtimeExecution?.status;
+  const restoredScopeMatches =
+    !restoredExecution ||
+    (runtimeExecution?.workflowId === workflowId && runtimeExecution.runtimeAuthority === 'debug');
+  const restoredScopeMismatch =
+    restoredExecution && Boolean(runtimeExecution) && !restoredScopeMatches;
+  const executionStatus = restoredScopeMatches ? runtimeExecution?.status : undefined;
   const executionResultQuery = useRuntimeExecutionResult(execution?.executionId, {
-    enabled: executionStatus === 'succeeded',
+    enabled: restoredScopeMatches && executionStatus === 'succeeded',
     // A terminal execution can become visible before its result transaction
     // commits. Retry only the bounded, expected consistency window.
     retry: (failureCount, error) =>
@@ -239,9 +252,12 @@ export function DebugDrawer({
     retryDelay: (attempt) => Math.min(250 * 2 ** attempt, 2_000)
   });
   const executionResult = executionResultQuery.data;
-  const executionObservationQuery = useRuntimeExecutionObservation(execution?.executionId, {
-    refetchInterval: workflowDebugRefetchInterval(executionStatus)
-  });
+  const executionObservationQuery = useRuntimeExecutionObservation(
+    restoredScopeMatches ? execution?.executionId : undefined,
+    {
+      refetchInterval: workflowDebugRefetchInterval(executionStatus)
+    }
+  );
   const executionObservation = executionObservationQuery.data;
   const hasPendingRuntimeActions = Boolean(
     executionObservation?.waits.some(({ status }) => status === 'pending') ||
@@ -250,7 +266,7 @@ export function DebugDrawer({
   const runtimeNodes = executionNodes ?? nodes;
   const runtimeSnapshot = useMemo(
     () =>
-      execution && executionObservation
+      !restoredExecution && execution && executionObservation
         ? buildWorkflowRuntimeSnapshot({
             executionId: execution.executionId,
             executionStatus,
@@ -262,10 +278,19 @@ export function DebugDrawer({
             outputs: executionResult?.outputs ?? []
           })
         : undefined,
-    [execution, executionObservation, executionResult, executionStatus, runtimeNodes]
+    [
+      restoredExecution,
+      execution,
+      executionObservation,
+      executionResult,
+      executionStatus,
+      runtimeNodes
+    ]
   );
   const executionActive = Boolean(
-    execution && (!executionStatus || !TERMINAL_EXECUTION_STATUSES.has(executionStatus))
+    execution &&
+    !restoredScopeMismatch &&
+    (!executionStatus || !TERMINAL_EXECUTION_STATUSES.has(executionStatus))
   );
   const busy =
     Boolean(pending) ||
@@ -284,6 +309,20 @@ export function DebugDrawer({
   useEffect(() => {
     onRuntimeSnapshotChange?.(runtimeSnapshot);
   }, [onRuntimeSnapshotChange, runtimeSnapshot]);
+
+  useEffect(() => {
+    if (
+      !restoredExecution ||
+      !restoredScopeMatches ||
+      !execution ||
+      restoredInitialized.current === execution.executionId
+    )
+      return;
+    restoredInitialized.current = execution.executionId;
+    const turnId = `restored:${execution.executionId}`;
+    pendingConversationTurnRef.current = turnId;
+    setConversationTurns([{ id: turnId, role: 'agent', content: '', status: 'running' }]);
+  }, [restoredExecution, restoredScopeMatches, execution]);
 
   useEffect(() => {
     const executionId = execution?.executionId;
@@ -428,6 +467,7 @@ export function DebugDrawer({
       const currentNodes = structuredClone(nodes);
       setExecutionNodes(currentNodes);
       setExecution(undefined);
+      setRestoredExecution(false);
       terminalObservationSyncRef.current = undefined;
       onRuntimeSnapshotChange?.(undefined);
 
@@ -458,6 +498,7 @@ export function DebugDrawer({
         triggerExecution.mutateAsync
       );
       setExecution(nextExecution);
+      onExecutionChange?.(nextExecution.executionId);
       moveTo('polling');
       return nextExecution;
     } catch (error) {
@@ -541,15 +582,17 @@ export function DebugDrawer({
     setConversationInput('');
     setExecution(undefined);
     setExecutionNodes(undefined);
+    setRestoredExecution(false);
+    onExecutionChange?.(undefined);
     terminalObservationSyncRef.current = undefined;
     pendingConversationTurnRef.current = undefined;
     onRuntimeSnapshotChange?.(undefined);
   }
 
   const toolbar =
-    conversationTurns.length > 0 ? (
+    conversationTurns.length > 0 || execution ? (
       <>
-        {runtimeExecution?.sessionId ? (
+        {restoredScopeMatches && runtimeExecution?.sessionId ? (
           <Link to={`/session/${encodeURIComponent(runtimeExecution.sessionId)}`}>
             {interfaceCopy('查看会话')}
           </Link>
@@ -616,6 +659,27 @@ export function DebugDrawer({
       toolbar={toolbar}
       footer={footer}
     >
+      {runtimeExecutionQuery.isError || restoredScopeMismatch ? (
+        <div role="alert">
+          <Text type="danger">
+            {interfaceCopy(
+              restoredScopeMismatch
+                ? '此记录不是当前工作流的调试执行。'
+                : '无法读取执行记录，请重试。'
+            )}
+          </Text>
+          {!restoredScopeMismatch ? (
+            <Button type="text" onClick={() => void runtimeExecutionQuery.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          ) : null}
+          {restoredScopeMismatch ? (
+            <Button type="text" onClick={clearConversation}>
+              {interfaceCopy('重新开始')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {execution && executionObservation && hasPendingRuntimeActions ? (
         <div style={{ marginBottom: 12 }}>
           <WorkflowPendingActions

@@ -263,6 +263,7 @@
       case 'initialize':
         return engine.initialize({
           facilities: {
+            device: { call: function (operation, payload) { return __keecoDevice(operation, payload); } },
             files: { call: function (operation, payload) { return __keecoFiles(operation, payload); } },
             socket: { call: function (operation, payload) { return __keecoSocket(operation, payload); } },
             peer: { call: function (operation, payload) { return __keecoPeer(operation, payload); } },

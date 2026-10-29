@@ -124,6 +124,36 @@ it('materializes only after read authorization and withholds results if access i
     const visible = await app.inject('/api/v1/skill');
     expect(visible.statusCode).toBe(200);
     expect(visible.json().data).toHaveLength(4);
+    expect(visible.json().data.every((item: { canManage: boolean }) => !item.canManage)).toBe(true);
+    const builtin = visible.json().data[0];
+    expect((await app.inject(`/api/v1/skill/detail?id=${builtin.id}`)).json().canManage).toBe(
+      false
+    );
+    for (const [path, payload] of [
+      [`profile?id=${builtin.id}`, { name: '不可覆盖' }],
+      [`delete?id=${builtin.id}`, {}],
+      [`revisions?id=${builtin.id}`, { manifest: {} }],
+      [`revisions/revocations?id=${builtin.latestRevisionId}`, { reasonCode: 'withdraw' }]
+    ] as const) {
+      expect(
+        (await app.inject({ method: 'POST', url: `/api/v1/skill/${path}`, payload })).statusCode
+      ).toBe(403);
+    }
+    const owned = await service.createFromInstruction({
+      tenantId: actor.tenantId,
+      actor: actor.userId,
+      key: 'user-owned',
+      name: '我的技能',
+      instruction: '用户指令'
+    });
+    expect((await app.inject(`/api/v1/skill/detail?id=${owned.id}`)).json().canManage).toBe(true);
+    const saved = await app.inject({
+      method: 'POST',
+      url: `/api/v1/skill/profile?id=${owned.id}`,
+      payload: { name: '已保存' }
+    });
+    expect(saved.statusCode).toBe(200);
+    expect((await service.getSkill(actor.tenantId, { id: owned.id })).name).toBe('已保存');
   } finally {
     await app.close();
     await fiber.dispose();

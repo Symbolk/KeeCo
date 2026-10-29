@@ -2,7 +2,11 @@ import { agentContextConfigSchema, agentContextPlugin } from '@keeco/agent-conte
 import { createDirectoryPlugin } from '../builtin/directory/index.js';
 import { createKnowledgePlugin, type KnowledgePluginOptions } from '../builtin/knowledge/index.js';
 import { createSkillsPlugin, type AkoServiceOptions } from '@keeco/skills';
-import { createAutomationPlugin, type AutomationPluginOptions } from '@keeco/automation';
+import {
+  createAutomationPlugin,
+  automationProjection,
+  type AutomationPluginOptions
+} from '@keeco/automation';
 import {
   conversionConfigSchema,
   createConversionPlugin,
@@ -17,6 +21,7 @@ import {
   createMemoryPlugin,
   KEECO_MEM_PLUGIN_NAME,
   memoryConfigSchema,
+  memoryProjection,
   type MemoryPluginDeps
 } from '../builtin/memory/index.js';
 import { GovernedGatewayKeyServiceHost } from '@keeco/model-gateway';
@@ -68,13 +73,18 @@ export function officeRegistration(options: OfficePluginOptions): PluginRegistra
 export function memoryRegistration(deps: MemoryPluginDeps): PluginRegistration {
   return {
     name: '@keeco/plugins/builtin/memory',
+    projection: memoryProjection,
     plugin: createMemoryPlugin(deps),
     config: memoryConfigSchema.parse({})
   };
 }
 
 export function automationRegistration(options: AutomationPluginOptions): PluginRegistration {
-  return { name: '@keeco/automation', plugin: createAutomationPlugin(options) };
+  return {
+    name: '@keeco/automation',
+    plugin: createAutomationPlugin(options),
+    projection: automationProjection
+  };
 }
 
 /** Builtin knowledge module: service ownership and lifecycle polling. */

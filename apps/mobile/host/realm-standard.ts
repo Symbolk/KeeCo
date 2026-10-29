@@ -1,3 +1,4 @@
+import { cloneRealmValue } from './realm-clone.js';
 /**
  * Realm standard facilities (phase 5d, 2026-10-23).
  *
@@ -30,8 +31,8 @@
  * arrayBuffer reads; clone THROWS — a same-stream clone would be a lie),
  * no WebSocket, no multipart (a FormData request body is REFUSED — never
  * silently re-encoded as urlencoded), and structuredClone is a FAITHFUL deep
- * clone over the clonable domain (primitives including undefined/NaN, Arrays,
- * plain objects, Date) — everything else throws instead of silently changing
+ * clone over primitives, arrays, object records, dates, maps, sets, regular
+ * expressions, buffers and views — opaque values throw instead of silently changing
  * values the way a JSON round-trip would.
  */
 import { createUtf8StreamDecoder } from '@keeco/contracts/utf8';
@@ -61,8 +62,6 @@ const MAX_HEADERS = 64;
 const MAX_HEADER_NAME = 256;
 const MAX_HEADER_VALUE = 8_192;
 const MAX_TEXT_BYTES = 16 * 1024 * 1024;
-const MAX_CLONE_DEPTH = 128;
-const MAX_CLONE_NODES = 200_000;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -348,88 +347,7 @@ export function installRealmStandardFacilities(
   }
   realm.FormData = RealmFormData;
 
-  // -- structuredClone: faithful deep clone over the clonable domain ----------
-  //
-  // A JSON round-trip silently CHANGES values — Date becomes a string,
-  // undefined properties vanish, NaN becomes null — which is a lie, not a
-  // clone (the run store clones its commands BEFORE the iso() serialization,
-  // so a Date→string swap corrupts every ledger timestamp). This clone
-  // reproduces real structuredClone semantics over exactly the domain it can
-  // clone faithfully — primitives (including undefined and NaN), Arrays
-  // (nested to any depth), plain objects and Date — and THROWS on everything
-  // else (functions, symbols, bigint, Map/Set, typed arrays, RegExp, class
-  // instances, beyond the depth/node bounds) instead of silently replacing
-  // the value.
-  //
-  // Reference semantics are REAL, cycles INCLUDED (same contract as the
-  // platform structuredClone): one memoized clone per source object, so a
-  // repeated reference yields the SAME clone (`{a:x, b:x}.a === .b`) and a
-  // genuine cycle (`a.self = a`) resolves to the clone referencing itself —
-  // memoization happens BEFORE recursion, so the in-progress clone is what a
-  // back-reference sees. The node bound counts the WHOLE traversal (every
-  // edge, so an explosively-shared DAG cannot outrun it), and copy properties
-  // are defined with defineProperty so a `__proto__` key in parsed-JSON input
-  // becomes an own data property, never a prototype setter the way plain
-  // assignment would treat it.
-
-  realm.structuredClone = (value: unknown): unknown => {
-    const clones = new Map<object, unknown>();
-    let nodes = 0;
-    const cloneValue = (value: unknown, depth: number): unknown => {
-      if (value === null) return null;
-      const type = typeof value;
-      if (type === 'undefined' || type === 'boolean' || type === 'number' || type === 'string') {
-        return value;
-      }
-      if (type !== 'object') {
-        throw new TypeError(`structuredClone: ${type} is outside the clonable domain`);
-      }
-      if (depth > MAX_CLONE_DEPTH) {
-        throw new TypeError('structuredClone: value exceeds the depth bound');
-      }
-      nodes += 1;
-      if (nodes > MAX_CLONE_NODES) {
-        throw new TypeError('structuredClone: value exceeds the node bound');
-      }
-      const record = value as object;
-      // Memoized BEFORE any recursion: repeated references AND cycle
-      // back-edges resolve to the one clone of this object.
-      const memo = clones.get(record);
-      if (memo !== undefined) return memo;
-      if (record instanceof Date) {
-        const copy = new Date(record.getTime());
-        clones.set(record, copy);
-        return copy;
-      }
-      if (Array.isArray(record)) {
-        const copy: unknown[] = [];
-        clones.set(record, copy);
-        for (let index = 0; index < record.length; index += 1) {
-          copy[index] = cloneValue(record[index], depth + 1);
-        }
-        return copy;
-      }
-      const prototype = Object.getPrototypeOf(record);
-      if (prototype !== Object.prototype && prototype !== null) {
-        // Map/Set/typed arrays/RegExp/class instances would be silently
-        // flattened by any structural copy — refused instead.
-        throw new TypeError('structuredClone: value is outside the clonable domain');
-      }
-      const source = record as Record<string, unknown>;
-      const copy: Record<string, unknown> = Object.create(Object.prototype);
-      clones.set(record, copy);
-      for (const key of Object.keys(source)) {
-        Object.defineProperty(copy, key, {
-          value: cloneValue(source[key], depth + 1),
-          writable: true,
-          enumerable: true,
-          configurable: true
-        });
-      }
-      return copy;
-    };
-    return cloneValue(value, 0);
-  };
+  realm.structuredClone = cloneRealmValue;
 
   // -- AbortController / AbortSignal ------------------------------------------
 
@@ -488,14 +406,17 @@ export function installRealmStandardFacilities(
     if (!Array.isArray(sources)) {
       throw new TypeError('AbortSignal.any expects an array of signals');
     }
+    for (const source of sources) {
+      if (!(source instanceof RealmAbortSignal)) throw new TypeError('AbortSignal.any expects AbortSignal members');
+    }
     const composite = new RealmAbortSignal();
     const detach: (() => void)[] = [];
     for (const source of sources) {
       if (!(source instanceof RealmAbortSignal)) {
-        if (source === null || source === undefined) continue;
         throw new TypeError('AbortSignal.any expects AbortSignal members');
       }
       if (source.aborted) {
+        for (const remove of detach) remove();
         composite.abortInternal(source.reason);
         break;
       }

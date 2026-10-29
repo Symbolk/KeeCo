@@ -1,3 +1,4 @@
+import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Dropdown } from '@keeco/components/basic';
 import { drawingHistory } from './history';
@@ -659,7 +660,7 @@ export default function WhiteboardEditor({
             });
           }}
         >
-          <input
+          <TextInput
             autoFocus
             aria-label="白板名称"
             value={titleDraft}
@@ -750,7 +751,7 @@ export default function WhiteboardEditor({
             </Button>
           </div>
           <div className="wb-note-content">
-            <textarea
+            <MultilineInput
               aria-label="笔记正文"
               value={noteText}
               onChange={(e) => {
@@ -950,7 +951,7 @@ export default function WhiteboardEditor({
           {editing && (
             <div className="wb-text-edit">
               <label htmlFor="wb-edit-text">编辑文字</label>
-              <textarea
+              <MultilineInput
                 id="wb-edit-text"
                 autoFocus
                 value={editText}

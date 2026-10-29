@@ -1,4 +1,7 @@
 export * from './native-running.js';
+export * from './memory-port.js';
+export { workspaceMcp } from './workspace-mcp.js';
+import type { ExternalAgentMemoryFactory } from './memory-port.js';
 import { isNativeAcpProvider, nativeAcpDefinitions } from './native-acp-config.js';
 export * from './native-acp-config.js';
 export * from './native-acp.js';
@@ -56,8 +59,17 @@ import {
 } from './opencode.js';
 
 export interface ExternalAgentAuthority {
+  memory?(
+    run: RunRecord,
+    provider: 'codex' | 'claude-code',
+    accountId: string,
+    authorize: () => Promise<void>
+  ): ExternalAgentMemoryFactory;
   present?(run: RunRecord, activity: import('./store.js').StoredExternalActivity): Promise<void>;
-  modelAccess?(run: RunRecord, identifier: string): Promise<import('./model-relay.js').ExternalModelAccess>;
+  modelAccess?(
+    run: RunRecord,
+    identifier: string
+  ): Promise<import('./model-relay.js').ExternalModelAccess>;
   nativeSession?(
     run: RunRecord,
     provider: string,
@@ -82,10 +94,22 @@ export interface ExternalAgentAuthority {
 }
 declare module '@keeco/cordis' {
   interface Context {
-    deepseekHarnessConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
-    openClawConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
-    cursorConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
-    hermesAgentConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
+    deepseekHarnessConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: DesktopAgentConnection;
+    };
+    openClawConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: DesktopAgentConnection;
+    };
+    cursorConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: DesktopAgentConnection;
+    };
+    hermesAgentConnection: {
+      tools: readonly BuiltinToolContribution[];
+      connection: DesktopAgentConnection;
+    };
     zcodeConnection: {
       tools: readonly BuiltinToolContribution[];
       connection: DesktopAgentConnection;
@@ -146,7 +170,7 @@ export function createCodexCordisPlugin(
         input.environment
       ),
     runDescription:
-      '通过 Codex App Server 委托任务；已关联的原生会话由 Codex 恢复上下文。访问已有项目须经 KeeCo 目录授权，文件修改通过受控 MCP 执行并逐次审批；不自动共享 KeeCo 的其他记忆或会话。',
+      '通过 Codex App Server 委托任务；已关联的原生会话由 Codex 恢复上下文。访问已有项目须经 KeeCo 目录授权，文件修改通过受控 MCP 执行并逐次审批；可申请读取或更新当前授权范围内的 KeeCo 记忆，每次披露和修改须单独批准；不自动共享其他会话。',
     reconcileDescription:
       '核对本会话中结果未知的 Codex 任务，只查询已绑定的外部任务，不重试、不重新执行。无法确认时继续保留未知状态。'
   });
@@ -182,7 +206,7 @@ export function createClaudeCordisPlugin(
     },
     create: () => new ClaudeConnection(input.config, input.store, input.runner, input.environment),
     runDescription:
-      '通过桌面 Claude Code 连接委托任务，只发送 prompt 中的材料。仅允许本会话任务目录的读取及配置许可的文件编辑，命令执行和权限提升关闭。不自动同步记忆或其他应用历史。',
+      '通过桌面 Claude Code 连接委托任务。仅允许本会话任务目录的读取及配置许可的文件编辑，命令执行和权限提升关闭。API Key 连接可申请逐次批准的 KeeCo 记忆读写；OAuth 连接仍只使用明确提供的任务材料。不自动同步其他应用历史。',
     reconcileDescription:
       '检查本会话 Claude Code 的未知任务记录，不重试、不恢复执行。当前接口不能查询丢失的终态，无法确认的任务继续保留未知状态。'
   });
@@ -232,8 +256,21 @@ export function createDesktopAgentCordisPlugin(
   const provider = input.config.provider;
   return createConnectionPlugin({
     ...input,
-    provider: isNativeAcpProvider(provider) ? nativeAcpDefinitions[provider].name : provider === 'zcode' ? 'ZCode' : 'WorkBuddy',
-    service: ({ cursor: 'cursorConnection', zcode: 'zcodeConnection', workbuddy: 'workbuddyConnection', 'deepseek-harness': 'deepseekHarnessConnection', openclaw: 'openClawConnection', 'hermes-agent': 'hermesAgentConnection' } as const)[provider],
+    provider: isNativeAcpProvider(provider)
+      ? nativeAcpDefinitions[provider].name
+      : provider === 'zcode'
+        ? 'ZCode'
+        : 'WorkBuddy',
+    service: (
+      {
+        cursor: 'cursorConnection',
+        zcode: 'zcodeConnection',
+        workbuddy: 'workbuddyConnection',
+        'deepseek-harness': 'deepseekHarnessConnection',
+        openclaw: 'openClawConnection',
+        'hermes-agent': 'hermesAgentConnection'
+      } as const
+    )[provider],
     name: `keeco-${provider}-connection`,
     capabilities: {
       run: `external.${provider}.run`,
@@ -258,7 +295,10 @@ function createConnectionPlugin(
     config: { timeoutMs: number };
     provider: string;
     service:
-      | 'deepseekHarnessConnection' | 'openClawConnection' | 'hermesAgentConnection' | 'cursorConnection'
+      | 'deepseekHarnessConnection'
+      | 'openClawConnection'
+      | 'hermesAgentConnection'
+      | 'cursorConnection'
       | 'codexConnection'
       | 'claudeConnection'
       | 'openCodeConnection'
@@ -395,7 +435,8 @@ function createConnectionPlugin(
                   connection instanceof CodexConnection) &&
                 (selectedProvider === 'codex' ||
                   selectedProvider === 'zcode' ||
-                  selectedProvider === 'workbuddy' || (selectedProvider && isNativeAcpProvider(selectedProvider)))
+                  selectedProvider === 'workbuddy' ||
+                  (selectedProvider && isNativeAcpProvider(selectedProvider)))
                   ? await input.authority.projectAccess?.(run, selectedProvider)
                   : undefined;
               if (run.input.sessionContext?.externalProjectGrantId && !project)
@@ -405,10 +446,37 @@ function createConnectionPlugin(
                 selectedProvider ?? '',
                 project
               );
+              const reauthorize = async () => {
+                if (
+                  (await authorize(run, input.capabilities.run, args, context.callId)) !== accountId
+                )
+                  throw new Error('external_agent_account_changed');
+              };
               return connection.run({
+                ...((connection instanceof CodexConnection ||
+                  connection instanceof ClaudeConnection) &&
+                input.authority.memory
+                  ? {
+                      memory: input.authority.memory(
+                        run,
+                        connection instanceof CodexConnection ? 'codex' : 'claude-code',
+                        accountId,
+                        reauthorize
+                      )
+                    }
+                  : {}),
                 ...(input.authority.present
-                  ? { present: (activity: import('./store.js').StoredExternalActivity) => input.authority.present!(run, activity) } : {}),
-                ...(connection instanceof DesktopAgentConnection && input.authority.modelAccess ? { modelAccess: (identifier: string) => input.authority.modelAccess!(run, identifier) } : {}),
+                  ? {
+                      present: (activity: import('./store.js').StoredExternalActivity) =>
+                        input.authority.present!(run, activity)
+                    }
+                  : {}),
+                ...(connection instanceof DesktopAgentConnection && input.authority.modelAccess
+                  ? {
+                      modelAccess: (identifier: string) =>
+                        input.authority.modelAccess!(run, identifier)
+                    }
+                  : {}),
                 ...(nativeSessionRef ? { nativeSessionRef } : {}),
                 ...(project ? { project } : {}),
                 accountId,
@@ -428,13 +496,7 @@ function createConnectionPlugin(
                         input.authority.approveFile!(run, request, active)
                     }
                   : {}),
-                async authorize() {
-                  if (
-                    (await authorize(run, input.capabilities.run, args, context.callId)) !==
-                    accountId
-                  )
-                    throw new Error('external_agent_account_changed');
-                }
+                authorize: reauthorize
               });
             });
             return { modelContentPolicy: EXTERNAL_AGENT_MODEL_CONTENT_POLICY, ...result };

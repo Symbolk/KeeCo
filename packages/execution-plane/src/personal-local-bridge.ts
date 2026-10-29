@@ -224,9 +224,9 @@ export function createPersonalLocalBridgedRunRouter(
     });
     if (!verdict.settled) {
       if (verdict.blocked === 'run-not-running') return;
-      throw new Error(
+      throw Object.assign(new Error(
         `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-      );
+      ), { code: verdict.blocked });
     }
   };
 
@@ -463,10 +463,13 @@ export function createPersonalLocalBridgedRunRouter(
       const ids = await options.scanRecoverable(limit);
       let routed = 0;
       for (const runId of ids) {
-        const run = await options.runs.getRun(runId);
-        if (!run || run.executionKind !== 'harness') continue;
-        await this.route(runId);
-        routed += 1;
+        try {
+          const run = await options.runs.getRun(runId);
+          if (!run || run.executionKind !== 'harness') continue;
+          if (await this.route(runId) === 'bridge') routed += 1;
+        } catch (error) {
+          note(runId, 'unrouted', error instanceof Error ? error.message : String(error));
+        }
       }
       return routed;
     }

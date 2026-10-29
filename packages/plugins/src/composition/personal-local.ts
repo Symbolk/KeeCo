@@ -258,13 +258,14 @@ export interface PersonalLocalPluginOptions {
 export function personalLocalRegistrations(
   filename: string,
   options: PersonalLocalPluginOptions = {}
-): PluginRegistration[] {
-  const registrations: PluginRegistration[] = [
-    sqliteOwnerRegistration(filename),
+): (PluginRegistration & { readonly id: string })[] {
+  const registrations: (PluginRegistration & { readonly id: string })[] = [
+    { ...sqliteOwnerRegistration(filename), id: 'personal-local-storage' },
     ...(options.admissionRuns === true
       ? ([
           {
             name: '@keeco/personal-local-runs',
+            id: 'personal-local-runs',
             plugin: {
               name: 'keeco-personal-local-runs',
               inject: ['sqliteDatabase', 'agentContext'],
@@ -391,6 +392,7 @@ export function personalLocalRegistrations(
       : []),
     {
       name: '@keeco/personal-local-sessions',
+      id: 'personal-local-sessions',
       plugin: {
         name: 'keeco-personal-local-sessions',
         inject: ['sqliteDatabase'],
@@ -434,6 +436,7 @@ export function personalLocalRegistrations(
   if (options.modelCatalog === true) {
     registrations.push({
       name: '@keeco/personal-local-model-catalog',
+      id: 'personal-local-model-catalog',
       plugin: {
         name: 'keeco-personal-local-model-catalog',
         inject: ['sqliteDatabase'],

@@ -18,6 +18,29 @@ export class PersonalSkillOwner<Request> {
       throw new SkillError('skill_not_found', 'Personal method is not accessible');
     return actor;
   }
+  async search(request: Request, input: { query: string; offset: number; limit: number }) {
+    const actor = await this.actor(request, false);
+    const query = input.query.toLocaleLowerCase();
+    const skills = (await this.service.listSkills(actor.tenantId)).filter(
+      (skill) =>
+        skill.createdBy === actor.accountId &&
+        skill.status === 'active' &&
+        JSON.stringify([skill.name, skill.description]).toLocaleLowerCase().includes(query)
+    );
+    const current = await this.actor(request, false);
+    if (current.accountId !== actor.accountId || current.tenantId !== actor.tenantId)
+      throw new SkillError('skill_not_found', 'Personal method is not accessible');
+    return {
+      items: skills.slice(input.offset, input.offset + input.limit).map((skill) => ({
+        skillId: skill.id,
+        name: skill.name,
+        description: skill.description,
+        revisionId: skill.latestRevisionId
+      })),
+      total: skills.length,
+      nextOffset: input.offset + input.limit < skills.length ? input.offset + input.limit : null
+    };
+  }
   async create(request: Request, input: { name: string; instruction: string; key?: string }) {
     const actor = await this.actor(request, true);
     return this.service.createFromInstruction({

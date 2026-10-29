@@ -230,7 +230,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
             themeModeDisplay="cards"
             sections={
               section === 'appearance'
-                ? ['themeMode', 'themePackage', 'fontFamily', 'fontSize']
+                ? ['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']
                 : section === 'preferences'
                   ? []
                   : ['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']

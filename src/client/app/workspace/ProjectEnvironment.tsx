@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ProjectEnvironmentCache, ProjectEnvironmentReview } from '@keeco/contracts';
@@ -227,8 +228,8 @@ function EnvironmentView({ projectId }: { projectId: string }) {
                 ? interfaceCopy('更新依赖')
                 : interfaceCopy('准备依赖')}
           </Button>
-          <details>
-            <summary>{interfaceCopy('准备方式')}</summary>
+          <Disclosure>
+            <Disclosure.Summary>{interfaceCopy('准备方式')}</Disclosure.Summary>
             <p>
               {interfaceCopy(
                 '从公共 npm 仓库下载并校验软件包，随后在隔离环境中离线安装；安装时不会运行生命周期脚本。需要安装脚本的依赖可能无法使用。'
@@ -238,7 +239,7 @@ function EnvironmentView({ projectId }: { projectId: string }) {
               {interfaceCopy('依赖摘要：')}
               <code>{review.digest}</code>
             </p>
-          </details>
+          </Disclosure>
         </div>
       )}
       {pending.map((record) => (

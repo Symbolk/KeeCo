@@ -262,7 +262,7 @@ export function CapabilityDirectory<T extends CapabilityItem>({
                   onClick={() => setDomain(d)}
                 >
                   <CapabilityIcon domain={d} size={17} />
-                  <span>{d}</span>
+                  <span>{d?.trim() || interfaceCopy('其他能力')}</span>
                   <small>{count(navigationItems.filter((c) => c.domain === d))}</small>
                 </button>
               ))}
@@ -300,14 +300,14 @@ export function CapabilityDirectory<T extends CapabilityItem>({
           tabIndex={0}
         >
           {groups.map((d) => (
-            <section className="cap-group" key={d} aria-label={d}>
+            <section className="cap-group" key={d} aria-label={d?.trim() || interfaceCopy('其他能力')}>
               <div className="cap-group-heading">
                 <span className="cap-group-icon">
                   <CapabilityIcon domain={d} size={21} />
                 </span>
                 <div>
                   <h3>
-                    {d}
+                    {d?.trim() || interfaceCopy('其他能力')}
                     <small>{filtered.filter((c) => c.domain === d).length}</small>
                   </h3>
                   <p>

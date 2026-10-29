@@ -1,4 +1,5 @@
 import { apiCommand, apiGet, apiResponse, apiErrorFromResponse } from '@keeco/shared/api';
+import { productMeasurements } from '@keeco/shared/telemetry/product';
 import type {
   SessionAnswerResult,
   SessionSurfaceView,
@@ -41,27 +42,33 @@ export async function actOnSurface(
   return ((await response.json()) as { result: SurfaceActionResult }).result;
 }
 
-export function answerSessionQuestions(
+export async function answerSessionQuestions(
   sessionId: string,
   answers: { questionId: string; answer: string }[]
 ): Promise<SessionAnswerResult> {
-  return apiCommand<SessionAnswerResult>(
+  const result = await apiCommand<SessionAnswerResult>(
     `/api/v1/genui/sessions/${encodeURIComponent(sessionId)}/questions/answers`,
     { answers }
   );
+  if (result.outcome === 'answered' || result.outcome === 'replay')
+    for (const { questionId } of answers) productMeasurements.handled('question', questionId);
+  return result;
 }
 
-export function answerSessionQuestion(
+export async function answerSessionQuestion(
   sessionId: string,
   questionId: string,
   input: { answer: unknown; followUp?: boolean }
 ): Promise<SessionAnswerResult> {
-  return apiCommand<SessionAnswerResult>(
+  const result = await apiCommand<SessionAnswerResult>(
     `/api/v1/genui/sessions/${encodeURIComponent(sessionId)}/questions/${encodeURIComponent(
       questionId
     )}/answers`,
     input
   );
+  if (result.outcome === 'answered' || result.outcome === 'replay')
+    productMeasurements.handled('question', questionId);
+  return result;
 }
 
 /**
@@ -76,14 +83,19 @@ export async function decideRunApproval(
   callId: string,
   input: {
     requestDigest: string;
-    decision: 'approved' | 'rejected' | 'remember';
+    decision: 'approved' | 'rejected' | 'remember' | 'task';
     offerDigest?: string;
   }
 ): Promise<{ outcome: string }> {
-  if (input.decision === 'remember') {
+  if (input.decision === 'remember' || input.decision === 'task') {
     const result = await apiCommand<{ outcome: string }>(
       `/api/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(callId)}/remember`,
-      { requestDigest: input.requestDigest, decision: 'approved', offerDigest: input.offerDigest }
+      {
+        requestDigest: input.requestDigest,
+        decision: 'approved',
+        offerDigest: input.offerDigest,
+        taskOnly: input.decision === 'task'
+      }
     );
     window.dispatchEvent(new Event('keeco:authorizations-changed'));
     return result;

@@ -52,7 +52,7 @@ export class CompanionExecution {
     return {
       stamp: {
         accountId,
-        revision: record.revision,
+        revision: record.executionRevision ?? record.revision,
         ...(continuous ? { continuous: true as const } : {})
       },
       continuous: record.settings.continuous,
@@ -130,7 +130,7 @@ export function companionPolicyReader(
     async read(accountId) {
       const row = (
         await query(
-          'SELECT revision,settings,updated_at FROM companion_settings WHERE account_id=?',
+          'SELECT revision,execution_revision,settings,updated_at FROM companion_settings WHERE account_id=?',
           [accountId]
         )
       )[0];
@@ -138,6 +138,7 @@ export function companionPolicyReader(
         ? {
             accountId,
             revision: Number(row['revision']),
+            executionRevision: Number(row['execution_revision'] ?? row['revision']),
             updatedAt: String(row['updated_at']),
             settings: companionSettingsSchema.parse(JSON.parse(String(row['settings'])))
           }

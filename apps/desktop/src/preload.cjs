@@ -19,6 +19,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({
+  acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
+  releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
   getCompanion: 'keeco-host:get-companion',
   controlCompanion: 'keeco-host:control-companion',
   showCompanionMenu: 'keeco-host:show-companion-menu',
@@ -96,6 +98,11 @@ const api = {
   getPerformance: () => ipcRenderer.invoke(CHANNELS.getPerformance),
   getCacheStorage: () => ipcRenderer.invoke(CHANNELS.getCacheStorage),
   clearCaches: () => ipcRenderer.invoke(CHANNELS.clearCaches),
+  acquireCaptureWakeLock: () => ipcRenderer.invoke(CHANNELS.acquireCaptureWakeLock),
+  releaseCaptureWakeLock: (id) => {
+    if (!Number.isSafeInteger(id) || id < 0) return Promise.reject(new Error('invalid_capture_lock'));
+    return ipcRenderer.invoke(CHANNELS.releaseCaptureWakeLock, id);
+  },
   getStatus: () => ipcRenderer.invoke(CHANNELS.getStatus),
   onStatus: (listener) => {
     if (typeof listener !== 'function') return () => {};

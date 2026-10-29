@@ -1,3 +1,5 @@
+import { Select } from '@keeco/components/basic';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import type { BusinessWorkflowView } from '@keeco/contracts';
 import { Button } from '@keeco/components/basic/Controls';
@@ -112,17 +114,15 @@ export default function BusinessWorkflowPanel({
             {data.revisions.length > 0 && (
               <label>
                 {interfaceCopy('版本')}{' '}
-                <select
+                <Select
                   aria-label={interfaceCopy('版本')}
                   value={current?.revision}
-                  onChange={(event) => setRevision(Number(event.target.value))}
-                >
-                  {data.revisions.map((item) => (
-                    <option key={item.revision} value={item.revision}>
-                      {item.revision}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setRevision}
+                  options={data.revisions.map((item) => ({
+                    value: item.revision,
+                    label: String(item.revision)
+                  }))}
+                />
               </label>
             )}
             {onAsk && (
@@ -233,10 +233,10 @@ export default function BusinessWorkflowPanel({
           <h3>{interfaceCopy('分析依据')}</h3>
           {!data.analyses.length && <p>{interfaceCopy('等待页面观察')}</p>}
           {data.analyses.map((analysis, index) => (
-            <details key={analysis.id}>
-              <summary>
+            <Disclosure key={analysis.id}>
+              <Disclosure.Summary>
                 {interfaceCopy('页面观察')} {index + 1} · {analysis.origin}
-              </summary>
+              </Disclosure.Summary>
               <ul>
                 {analysis.controls.map((control, n) => (
                   <li key={n}>
@@ -257,7 +257,7 @@ export default function BusinessWorkflowPanel({
                   {source.diagnostics.length > 0 && <p>{interfaceCopy('此文件的分析不完整')}</p>}
                 </div>
               ))}
-            </details>
+            </Disclosure>
           ))}
         </>
       )}

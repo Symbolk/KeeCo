@@ -1,4 +1,7 @@
+import type { Composition } from '@keeco/plugins/composition/portable';
+import { meetingProjection } from '@keeco/plugins/builtin/meeting/portable';
 import { mobileMeetingPayloads } from '@keeco/contracts/mobile-native-bridge';
+import { meetingSnapshot } from '@keeco/contracts';
 import {
   createMeetingService,
   createSqliteMeetingStore,
@@ -13,6 +16,28 @@ import type { TrustedSessionStores } from './trusted-session-entries.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 
 export async function openTrustedMeetings(
+  composition: Pick<Composition, 'mount'>,
+  ...args: Parameters<typeof openMeetingEntries>
+): Promise<Awaited<ReturnType<typeof openMeetingEntries>>> {
+  let result!: Awaited<ReturnType<typeof openMeetingEntries>>;
+  await composition.mount({
+    name: '@keeco/plugins/builtin/meeting',
+    projection: meetingProjection,
+    plugin: {
+      name: 'keeco-mobile-meeting',
+      provide: ['meeting'],
+      async apply(ctx) {
+        const owner = await openMeetingEntries(...args);
+        ctx.effect(() => () => owner.service.dispose());
+        ctx.provide('meeting', owner.service);
+        result = owner;
+      }
+    }
+  });
+  return result;
+}
+
+async function openMeetingEntries(
   driver: MobileSqliteDriver,
   stores: TrustedSessionStores,
   chat: TrustedChatServices,
@@ -35,6 +60,7 @@ export async function openTrustedMeetings(
   const service = await createMeetingService({
     store: await createSqliteMeetingStore(driver),
     sessions: stores.sessions,
+    sessionProjects: (actor, ids) => stores.projects.sessionProjects(actor, ids),
     validateActor: async (expected) => {
       const current = await actor();
       if (
@@ -74,21 +100,21 @@ export async function openTrustedMeetings(
         throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid meeting request');
       try {
         const current = await actor();
-        const result =
-          operation === 'meeting.get'
-            ? await service.get(current, parsed.data.sessionId)
-            : await service.command(
-                current,
-                parsed.data.sessionId,
-                mobileMeetingPayloads['meeting.command'].parse(raw).command
-              );
-        if (
-          !result.meeting ||
-          (operation === 'meeting.get' && mobileMeetingPayloads['meeting.get'].parse(raw).history)
-        )
-          return result;
-        const { revisions: _revisions, ...meeting } = result.meeting;
-        return { meeting };
+        if (operation === 'meeting.list')
+          return service.catalog(current, mobileMeetingPayloads['meeting.list'].parse(raw));
+        if (operation === 'meeting.get') {
+          const input = mobileMeetingPayloads['meeting.get'].parse(raw);
+          return meetingSnapshot(
+            await service.get(current, input.sessionId, input.history),
+            input,
+            input.history
+          );
+        }
+        const input = mobileMeetingPayloads['meeting.command'].parse(raw);
+        return meetingSnapshot(
+          await service.command(current, input.sessionId, input.command),
+          input
+        );
       } catch (error) {
         if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number')
           return {

@@ -1,3 +1,4 @@
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef } from 'react';
 
@@ -31,7 +32,7 @@ export function DeviceAuthorizationCode({
           {[0, 1, 2, 3].map((offset) => {
             const index = group * 4 + offset;
             return (
-              <input
+              <TextInput
                 key={index}
                 ref={(node) => {
                   inputs.current[index] = node;

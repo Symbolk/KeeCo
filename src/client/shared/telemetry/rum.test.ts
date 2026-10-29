@@ -8,7 +8,11 @@ vi.mock('web-vitals', () => ({
   onTTFB: vi.fn()
 }));
 
-import { reportFrontendError, setRumLocationProtocolReaderForTest } from './rum';
+import {
+  reportFrontendError,
+  reportProductMetric,
+  setRumLocationProtocolReaderForTest
+} from './rum';
 
 describe('frontend RUM privacy boundary', () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
@@ -41,13 +45,29 @@ describe('frontend RUM privacy boundary', () => {
     expect(body).not.toContain('tenant-secret');
     expect(JSON.parse(body).fingerprint).toMatch(/^[a-f0-9]{8}$/);
   });
+  it('sends only the closed product schema and rejects invalid samples before transport', () => {
+    reportProductMetric('question_wait_ms', 1500);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      app: 'app',
+      kind: 'product_metric',
+      name: 'question_wait_ms',
+      value: 1500,
+      release: ''
+    });
+    reportProductMetric('approval_shown', 2);
+    reportProductMetric('first_message_ms', Number.NaN);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
 });
 
 describe('frontend RUM can never mask the error it reports', () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
 
   function stubBeacon(implementation: (endpoint: string, blob: Blob) => boolean) {
-    Object.defineProperty(window.navigator, 'sendBeacon', { configurable: true, value: implementation });
+    Object.defineProperty(window.navigator, 'sendBeacon', {
+      configurable: true,
+      value: implementation
+    });
   }
 
   beforeEach(() => {

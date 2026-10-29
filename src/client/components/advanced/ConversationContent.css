@@ -72,13 +72,13 @@ button.keeco-conversation-content[data-content-kind='file'][data-compact]:hover 
   display: none;
 }
 .keeco-conversation-disclosure[data-presentation='reasoning'] > .keeco-disclosure-summary {
-  min-height: 28px;
-  padding: 3px 8px;
+  min-height: 44px;
+  padding: 11px 36px 11px 8px;
   border-radius: 7px;
 }
 .keeco-conversation-disclosure[data-presentation='creation'] > .keeco-disclosure-summary {
   min-height: 62px;
-  padding: 10px 4px;
+  padding: 10px 36px 10px 8px;
   border-radius: 6px;
 }
 .keeco-conversation-disclosure > .keeco-disclosure-summary:hover {

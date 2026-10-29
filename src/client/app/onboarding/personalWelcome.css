@@ -1,131 +1,288 @@
-@import '@keeco/components/advanced/styles/presets/app/onboarding/personalWelcome.css';
 .personal-welcome {
-  min-height: 100svh;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 24px;
-  color: var(--welcome-text);
-  background: var(--welcome-background);
-  box-sizing: border-box;
-}
-.personal-welcome-shell {
+  position: relative;
   width: 100%;
-  max-width: 640px;
+  min-height: 600px;
+  margin-inline: auto;
+  padding: 56px 48px 28px;
+  box-sizing: border-box;
+  color: var(--welcome-text);
 }
-.personal-welcome-brand {
+.personal-welcome-heading {
+  margin: 0 0 42px;
+  text-align: center;
+}
+.personal-welcome-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.personal-welcome-heading h1 {
+  margin: 0 0 10px;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.4;
+  outline: none;
+}
+.personal-welcome-heading > p {
+  margin: 0;
+  color: var(--welcome-muted);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.personal-welcome-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.personal-welcome-choice {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-bottom: 20px;
+  min-width: 0;
+  min-height: 320px;
+  padding: 40px 20px 34px;
+  border: 1px solid var(--welcome-line);
+  border-radius: 10px;
+  color: var(--welcome-text);
+  background: var(--welcome-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.personal-welcome-choice-icon {
+  color: var(--welcome-accent);
+  flex-shrink: 0;
+  margin-bottom: 18px;
+}
+.personal-welcome-choice strong {
   font-size: 24px;
   font-weight: 650;
-  letter-spacing: -0.7px;
+  line-height: 1.4;
 }
-.personal-welcome-brand img {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-}
-.personal-welcome-card {
-  padding: 26px 32px;
-}
-.personal-welcome-intro {
-  padding-bottom: 18px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--welcome-line);
-}
-.personal-welcome-intro h1,
-.personal-welcome-ready h1 {
-  font-size: var(--tlaic-page-title-size, 24px);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.025em;
-  margin: 8px 0 10px;
-}
-.personal-welcome .model-setup-form {
-  margin-top: 0;
-}
-.personal-welcome .model-setup-actions {
-  justify-content: flex-end;
-  margin-top: 24px;
-  margin-bottom: 0;
-}
-.personal-welcome-help {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--welcome-line);
+.personal-welcome-choice-description {
+  margin-top: 12px;
   color: var(--welcome-muted);
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 1.9;
+}
+.personal-welcome-choice-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 28px;
+  color: var(--welcome-accent);
+  font-size: 18px;
+  font-weight: 600;
+}
+.personal-welcome-choice:hover {
+  background: var(--welcome-hover);
+  border-color: var(--welcome-accent);
+}
+.personal-welcome-choice:focus-visible {
+  outline: 2px solid var(--welcome-accent);
+  outline-offset: -3px;
+}
+.personal-welcome-connect {
+  display: grid;
+  gap: 20px;
+  max-width: 35rem;
+  margin-inline: auto;
+  padding-top: 4px;
+}
+.personal-welcome-connect > p {
+  color: var(--welcome-muted);
   line-height: 1.8;
 }
-.personal-welcome-help summary {
-  width: fit-content;
-}
-.personal-welcome-help p {
-  margin-bottom: 0;
+.personal-welcome-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .personal-welcome-footer {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+.personal-welcome-footer {
+  color: var(--welcome-muted);
+}
+.personal-welcome-success {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 24px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--welcome-success);
+}
+.personal-welcome-ready {
+  display: grid;
+  gap: 30px;
+  max-width: 35rem;
+  margin-inline: auto;
+}
+.personal-welcome-result {
+  margin: 0;
+  border-top: 1px solid var(--welcome-line);
+}
+.personal-welcome-result > div {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 20px 4px 0;
-  color: var(--welcome-muted);
-  font-size: 12px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--welcome-line);
+  padding-inline: 16px;
 }
-.personal-welcome-login {
+.personal-welcome-result dt {
+  font-weight: 500;
+}
+.personal-welcome-result dd {
+  margin: 0;
+  color: var(--welcome-muted);
+}
+.personal-welcome-connected {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-  padding: 8px 0;
-  color: var(--welcome-text);
-  font-size: 12px;
-  margin-bottom: 24px;
+  gap: 8px;
 }
-.personal-welcome-login svg {
-  color: var(--welcome-accent);
-  flex-shrink: 0;
+.personal-welcome-connected i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--welcome-success);
 }
-.personal-welcome-status {
-  color: var(--welcome-muted);
-  font-size: 13px;
+.personal-welcome .model-setup-form {
+  margin: 0 auto;
+  max-width: 35rem;
 }
-.personal-welcome-ready {
+.personal-welcome[data-step='model'] .personal-welcome-heading {
+  margin-bottom: 26px;
+}
+.personal-welcome[data-step='ready'] {
+  padding-top: 54px;
+}
+.personal-welcome-connect-form {
   display: grid;
-  justify-items: center;
-  padding: 16px 0 8px;
+  gap: 10px;
+}
+.personal-welcome-connect-form > button {
+  margin-top: 12px;
+}
+.personal-welcome-connect-form label {
+  font-weight: 500;
+}
+.personal-welcome-connect .personal-welcome-connection-note {
+  margin: 0;
+  font-size: 13px;
   text-align: center;
 }
-.personal-welcome-ready > svg {
-  color: var(--welcome-accent);
+.personal-welcome-connection-error {
+  margin: 0;
+  color: var(--welcome-error);
 }
-.personal-welcome-ready p {
+.personal-welcome-resource-facts {
+  padding: 12px 8px;
+  border-block: 1px solid var(--welcome-line);
   color: var(--welcome-muted);
-  font-size: 13px;
-  line-height: 1.8;
-  margin-bottom: 30px;
 }
-.personal-welcome-dialog .personal-welcome {
-  min-height: 0;
-  padding: 28px;
+.personal-welcome-resource-facts p {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
 }
-.personal-welcome-dialog .personal-welcome-card {
+.personal-welcome-instructions {
+  list-style: none;
+  counter-reset: connect-step;
   padding: 0;
+  margin: 0 0 12px;
 }
-.personal-welcome-dialog .personal-welcome-brand {
-  margin-bottom: 20px;
+.personal-welcome-instructions li {
+  counter-increment: connect-step;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-block: 16px;
 }
+.personal-welcome-instructions li::before {
+  content: counter(connect-step);
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--welcome-hover);
+  color: var(--welcome-accent);
+  font-weight: 600;
+}
+.personal-welcome-ready {
+  gap: 24px;
+}
+.personal-welcome-ready > button:last-child {
+  margin-top: -12px;
+}
+
 @media (max-width: 600px) {
   .personal-welcome {
-    padding: 24px 16px;
+    padding: 40px 0 0;
+    min-height: 0;
   }
-  .personal-welcome-card {
-    padding: 24px 20px;
+  .personal-welcome[data-step='ready'] {
+    padding-top: 36px;
   }
-  .personal-welcome-dialog .personal-welcome {
-    padding: 20px 12px;
+  .personal-welcome-heading {
+    margin-bottom: 26px;
+  }
+  .personal-welcome-heading h1 {
+    font-size: 25px;
+  }
+  .personal-welcome-heading > p {
+    font-size: 14px;
+  }
+  .personal-welcome-choices {
+    gap: 12px;
+  }
+  .personal-welcome-choice {
+    min-height: 265px;
+    padding: 26px 10px 24px;
+  }
+  .personal-welcome-choice-icon {
+    width: 44px;
+    height: 44px;
+  }
+  .personal-welcome-choice strong {
+    font-size: 19px;
+  }
+  .personal-welcome-choice-description {
+    font-size: 13px;
+  }
+  .personal-welcome-choice-action {
+    font-size: 16px;
+    padding-top: 22px;
+  }
+  .personal-welcome-footer {
+    margin-top: 18px;
+  }
+}
+@media (max-width: 360px) {
+  .personal-welcome-choices {
+    grid-template-columns: 1fr;
+  }
+  .personal-welcome-choice {
+    min-height: 210px;
+    padding: 20px 16px;
+  }
+  .personal-welcome-choice-icon {
+    margin-bottom: 12px;
+  }
+  .personal-welcome-choice-description {
+    margin-top: 8px;
+  }
+  .personal-welcome-choice-action {
+    padding-top: 18px;
   }
 }

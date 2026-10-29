@@ -533,6 +533,7 @@ export type ContextFormed =
 export interface MessageSourceMap {
   /** Trusted process-recovery notice; its model receipt remains in the run ledger. */
   'host-recovery': { kind: 'host-recovery'; callId: string; requestDigest: string };
+  'output-continuation': { kind: 'output-continuation'; afterMessageId: MessageId };
   /** Host-produced historical summary; never a user input or an authorization. */
   'run-summary': {
     kind: 'run-summary';

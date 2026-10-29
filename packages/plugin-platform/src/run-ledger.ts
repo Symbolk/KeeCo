@@ -1050,6 +1050,18 @@ export class PgRunLedgerPort implements RunLedgerPort {
     return updated.rowCount === 1;
   }
 
+  async isRunCancellationRequested(
+    record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId' | 'writerFence'>
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM agent_runs r JOIN agent_session_mappings m ON m.run_id = r.id
+       WHERE r.id = $1 AND m.runtime_session_id = $2 AND m.writer_fence = $3
+         AND m.released_at IS NULL AND r.status IN ('canceling', 'canceled')`,
+      [record.runId, record.runtimeSessionId, record.writerFence]
+    );
+    return result.rows.length > 0;
+  }
+
   async releaseWriter(
     record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId'> & {
       readonly writerFence: string;
@@ -1530,6 +1542,18 @@ export class PgRunLedgerPort implements RunLedgerPort {
    * write additionally verifies that hold is still live — a fenced-out
    * holder can never project a terminal status over the new owner.
    */
+  async failUnrecoverableRun(ownership: SessionOwnershipRecord, reason: string): Promise<boolean> {
+    const result = await this.settleBridgedRun(ownership.runId, {
+      output: null,
+      failureCode: 'recovery_unavailable',
+      failureMessage: reason,
+      forceFailure: true,
+      abandonUnresolved: true,
+      writerFence: ownership.writerFence
+    });
+    return result.settled || result.blocked === 'run-not-running' || result.blocked === 'writer-lost';
+  }
+
   async settleBridgedRun(
     runId: string,
     fallback: {
@@ -1537,6 +1561,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       readonly failureCode?: string;
       readonly failureMessage?: string;
       readonly forceFailure?: boolean;
+      readonly abandonUnresolved?: boolean;
       readonly writerFence?: string;
     }
   ): Promise<BridgeRunSettlement> {
@@ -1563,8 +1588,9 @@ export class PgRunLedgerPort implements RunLedgerPort {
           released_at: Date | null;
           lease_expires_at: Date | null;
         }>(
-          'SELECT released_at, lease_expires_at FROM agent_session_mappings WHERE writer_fence = $1',
-          [fallback.writerFence]
+          `SELECT released_at, lease_expires_at FROM agent_session_mappings
+           WHERE run_id = $1 AND writer_fence = $2 FOR UPDATE`,
+          [runId, fallback.writerFence]
         );
         const holdRow = hold.rows[0];
         if (
@@ -1582,15 +1608,16 @@ export class PgRunLedgerPort implements RunLedgerPort {
       // knowable, however many earlier receipts succeeded.
       const unsettled = await client.query<{ dispatch_state: string }>(
         `SELECT dispatch_state FROM agent_call_correlations
-         WHERE run_id = $1 AND receipt_recorded_at IS NULL
+         WHERE run_id = $1
            AND provider_or_tool <> 'bridge-settlement'
            AND dispatch_state IN ('in-flight', 'external-unknown')
-         LIMIT 1`,
+         ORDER BY CASE WHEN dispatch_state = 'in-flight' THEN 0 ELSE 1 END LIMIT 1`,
         [runId]
       );
       const blocking = unsettled.rows[0]?.dispatch_state as
         'in-flight' | 'external-unknown' | undefined;
-      if (blocking) {
+      const abandoning = fallback.forceFailure === true && fallback.abandonUnresolved === true && fallback.writerFence !== undefined;
+      if (blocking && (!abandoning || blocking === 'in-flight')) {
         await client.query('COMMIT');
         return { settled: false, outcome: 'failed', blocked: blocking };
       }
@@ -1601,7 +1628,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
         LIMIT 1`,
         [runId]
       );
-      if (pendingInputs.rowCount) {
+      if (pendingInputs.rowCount && !abandoning) {
         await client.query('COMMIT');
         return { settled: false, outcome: 'failed', blocked: 'input-pending' };
       }
@@ -1615,7 +1642,12 @@ export class PgRunLedgerPort implements RunLedgerPort {
         [runId]
       );
       const receipt = last.rows[0]?.receipt as
-        { outcome?: string; reason?: string; result?: { text?: unknown } | null } | undefined;
+        | {
+            outcome?: string;
+            reason?: string;
+            result?: { text?: unknown; outputText?: unknown; finish?: { kind?: string } } | null;
+          }
+        | undefined;
       // No durable receipts at all → the loop never produced a settled
       // external result; idle quiescence is NOT success (R01.4, R04.8).
       const finalization = last.rows[0] ? readNativeFinalization(last.rows[0]) : null;
@@ -1623,13 +1655,16 @@ export class PgRunLedgerPort implements RunLedgerPort {
         fallback.forceFailure === true ||
         !receipt ||
         receipt.outcome !== 'succeeded' ||
+        receipt.result?.finish?.kind === 'max-tokens' ||
         finalization?.status === 'blocked';
       const output =
         !failed && finalization
           ? finalization.summary
-          : !failed && typeof receipt?.result?.text === 'string'
-            ? receipt.result.text
-            : (fallback.output ?? '');
+          : !failed && typeof receipt?.result?.outputText === 'string'
+            ? receipt.result.outputText
+            : !failed && typeof receipt?.result?.text === 'string'
+              ? receipt.result.text
+              : (fallback.output ?? '');
       await client.query(
         failed
           ? `UPDATE agent_runs SET status='failed', failure=$2::jsonb, updated_at=now() WHERE id=$1`

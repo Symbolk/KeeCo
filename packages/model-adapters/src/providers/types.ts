@@ -96,8 +96,8 @@ export interface ResolvedProviderOptions {
 }
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
-/** No application-selected output ceiling. */
-export const DEFAULT_MAX_TOKENS = undefined;
+/** Per-call fallback when the trusted catalog has no model capacity. */
+export const DEFAULT_MAX_TOKENS = 256_000;
 export const DEFAULT_MAX_RESPONSE_BYTES = Infinity;
 
 export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {

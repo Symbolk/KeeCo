@@ -1,6 +1,8 @@
+import { renderWithApplicationUI } from '../../shared/test/applicationUI';
+const render = renderWithApplicationUI(['keeco.automation']);
 import { selectOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';

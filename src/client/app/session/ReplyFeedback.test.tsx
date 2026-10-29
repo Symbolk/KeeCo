@@ -2,6 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReplyFeedback from './ReplyFeedback';
 const api = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
+const measured = vi.hoisted(() => vi.fn());
+vi.mock('../../shared/telemetry/product', () => ({
+  productMeasurements: { taskProblemReported: measured }
+}));
 vi.mock('./sessionApi', () => ({ getReplyFeedback: api.get, saveReplyFeedback: api.save }));
 beforeEach(() => {
   api.get.mockResolvedValue({ feedback: null });
@@ -29,7 +33,7 @@ async function open(rating = '点赞') {
 }
 describe('reply feedback', () => {
   it('selects multiple positive reasons, submits details and restores the saved draft', async () => {
-    render(<ReplyFeedback sessionId="s1" itemId="reply1" />);
+    render(<ReplyFeedback sessionId="s1" itemId="reply1" completedRunId="completed" />);
     await open();
     expect((screen.getByRole('button', { name: '提交' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '解决了我的问题' }));
@@ -49,6 +53,7 @@ describe('reply feedback', () => {
       expect(screen.getByRole('button', { name: '点赞' }).getAttribute('aria-pressed')).toBe('true')
     );
     expect(screen.getByRole('button', { name: '点踩' }).getAttribute('aria-pressed')).toBe('false');
+    expect(measured).not.toHaveBeenCalled();
     api.get.mockResolvedValue({
       feedback: { rating: 'up', reasons: ['快速高效'], details: '已保存' }
     });
@@ -60,12 +65,13 @@ describe('reply feedback', () => {
   });
   it('keeps negative feedback on failure and prevents duplicate submissions', async () => {
     api.save.mockRejectedValueOnce(new Error('offline'));
-    render(<ReplyFeedback sessionId="s1" itemId="reply1" />);
+    render(<ReplyFeedback sessionId="s1" itemId="reply1" completedRunId="completed" />);
     await open('点踩');
     expect(screen.queryByRole('button', { name: '解决了我的问题' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '代码/输出有误' }));
     fireEvent.click(screen.getByRole('button', { name: '提交' }));
     await screen.findByRole('alert');
+    expect(measured).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: '提交' }).classList.contains('ant-btn-loading')
@@ -88,6 +94,7 @@ describe('reply feedback', () => {
       expect(screen.getByRole('button', { name: '点踩' }).getAttribute('aria-pressed')).toBe('true')
     );
     expect(screen.getByRole('button', { name: '点赞' }).getAttribute('aria-pressed')).toBe('false');
+    expect(measured).toHaveBeenCalledExactlyOnceWith('completed');
   });
   it('does not submit on cancel, and blocks overwriting feedback when reading fails', async () => {
     api.get.mockRejectedValueOnce(new Error('offline'));

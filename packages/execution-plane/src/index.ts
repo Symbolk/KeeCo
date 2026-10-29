@@ -150,3 +150,13 @@ export * from "./authoring-plugins.js";
 export * from './memory-call-records.js';
 export { createMeetingTaskPort } from './meeting-task.js';
 export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
+
+export * from './harness/workflow-execution-store.js';
+export * from './harness/workflow-execution-pg.js';
+export * from './harness/workflow-execution-sqlite.js';
+
+export * from './harness/workflow-graph-artifacts.js';
+export * from './harness/workflow-interaction-store.js';
+export * from './harness/workflow-interactions-pg.js';
+export * from './harness/workflow-interactions-sqlite.js';
+export { StoredWorkflowInteractions } from './harness/workflow-interactions.js';

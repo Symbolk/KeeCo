@@ -59,6 +59,7 @@ import {
   MobileNativeBridgeError,
   createMobileNativeBridge,
   readNativeBridgeCarrier,
+  mobileSessionCreateSchema,
   type MobileNativeBridge,
   type MobileNativeBridgeCarrier
 } from '@keeco/contracts/mobile-native-bridge';
@@ -720,6 +721,8 @@ function notFoundSessionResponse(): Response {
  *  - GET  /api/center/v1/me | /api/v1/me → trusted `account.current`
  *  - GET  /api/v1/sessions              → trusted `session.list` (durable rows
  *    from the SAME SqliteSessionStore the desktop composition owns)
+ *  - POST /api/v1/sessions              → trusted `session.create` (authorized,
+ *    idempotent creation including optional project membership)
  *  - GET  /api/v1/sessions/:id          → trusted `session.detail` (the
  *    authoritative page useSessionView loads first: owner role, live run,
  *    pending inputs, event head — the SAME store/admission owners)
@@ -815,8 +818,11 @@ export async function handleMobileNativeApiRequest(
   const query = new URLSearchParams(querySeparator >= 0 ? path.slice(querySeparator + 1) : '');
   const route = `${method} ${barePath}`;
   if (route === 'GET /api/v1/ui-plugins') {
-    try { return jsonResponse(200, await bridge.request('runtime.ui.snapshot', null, options)); }
-    catch (error) { return bridgeFailureResponse(error, path); }
+    try {
+      return jsonResponse(200, await bridge.request('runtime.ui.snapshot', null, options));
+    } catch (error) {
+      return bridgeFailureResponse(error, path);
+    }
   }
   const controlResponse = await mobileNativeControlResponse(
     bridge,
@@ -884,7 +890,9 @@ export async function handleMobileNativeApiRequest(
   try {
     const projectRoute = barePath.match(/^\/api\/v1\/projects\/([^/]+)(\/sessions)?$/u);
     const navigationOperation =
-      route === 'GET /api/v1/projects'
+      route === 'POST /api/v1/projects/session-pages'
+        ? 'project.sessionPages'
+        : route === 'GET /api/v1/projects'
         ? 'project.list'
         : route === 'POST /api/v1/projects'
           ? 'project.create'
@@ -901,7 +909,7 @@ export async function handleMobileNativeApiRequest(
       const payload =
         navigationOperation === 'project.list'
           ? null
-          : navigationOperation === 'project.create'
+          : navigationOperation === 'project.create' || navigationOperation === 'project.sessionPages'
             ? body
             : navigationOperation === 'session.search' && isObject(body)
               ? { query: body['query'], offset: body['offset'] ?? 0 }
@@ -938,6 +946,19 @@ export async function handleMobileNativeApiRequest(
       if (view === null) return transportFailureResponse(path);
       const me = meResponseFromAccount(view);
       return me ?? runtimeNotReadyResponse(path);
+    }
+    if (route === 'POST /api/v1/sessions') {
+      const parsed = mobileSessionCreateSchema.safeParse(body);
+      if (!parsed.success || !parsed.data.commandKey)
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '会话创建参数无效。' }
+        });
+      const result = await bridge.request('session.create', parsed.data, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(result);
+      if (refusal) return refusal;
+      if (typeof result['sessionId'] !== 'string') return transportFailureResponse(path);
+      return jsonResponse(201, { sessionId: result['sessionId'] });
     }
     if (route === 'GET /api/v1/sessions') {
       // Durable session rows from the trusted store, mapped to the shared
@@ -1009,6 +1030,12 @@ export async function handleMobileNativeApiRequest(
     // → sessionApi): detail page, item timeline, the events stream, controls,
     // drafts, canonical submit and submission recovery.
     const segments = barePath.split('/').filter((segment) => segment.length > 0);
+    if (barePath === '/api/v1/meetings' && method === 'GET') {
+      const payload = Object.fromEntries(['after', 'projectId', 'from', 'until'].filter((key) => query.has(key)).map((key) => [key, query.get(key)]));
+      const result = await bridge.request('meeting.list', payload, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+    }
     if (
       segments.length === 5 &&
       segments[0] === 'api' &&
@@ -1023,7 +1050,9 @@ export async function handleMobileNativeApiRequest(
         method === 'GET' ? 'meeting.get' : 'meeting.command',
         {
           sessionId: segments[3]!,
-          ...(method === 'GET' ? { history: query.get('history') === 'true' } : { command: body })
+          ...(query.has('afterSource') ? { afterSource: query.get('afterSource') } : {}),
+          ...(query.has('meetingId') ? { meetingId: query.get('meetingId') } : {}),
+          ...(method === 'GET' ? { history: ['1', 'true'].includes(query.get('history') ?? '') } : { command: body })
         },
         options
       );
@@ -1396,6 +1425,36 @@ export async function handleMobileNativeApiRequest(
       }
       return jsonResponse(200, { data: rows });
     }
+    if (route === 'POST /api/v1/models/check') {
+      if (
+        body != null &&
+        (!isObject(body) ||
+          Object.keys(body).some((key) => key !== 'modelId') ||
+          (body['modelId'] !== undefined &&
+            (typeof body['modelId'] !== 'string' ||
+              !body['modelId'].trim() ||
+              body['modelId'].length > 256)))
+      ) {
+        return jsonResponse(400, { error: { code: 'model_id_invalid', message: '模型 ID 无效' } });
+      }
+      const modelId =
+        isObject(body) && typeof body['modelId'] === 'string' ? body['modelId'] : undefined;
+      const view = await bridge.request('model.check', modelId ? { modelId } : {}, {
+        ...options,
+        timeoutMs: 35_000
+      });
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (
+        !isObject(view) ||
+        !['empty', 'available', 'unavailable'].includes(String(view['status']))
+      ) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, view);
+    }
     if (route === 'GET /api/self/v1/models/default') {
       // The chat composition's OWN default-model view — the SAME
       // defaultPreferenceView / LocalConnectedModels.defaultView answer the
@@ -1497,7 +1556,39 @@ export async function handleMobileNativeApiRequest(
       }
       return jsonResponse(200, { data: updated['provider'] });
     }
-    if (route === 'POST /api/self/v1/maas/models') {
+    if (route === 'POST /api/self/v1/maas/providers/discover-models') {
+      if (
+        !isObject(body) ||
+        typeof body['providerId'] !== 'string' ||
+        !body['providerId'] ||
+        (body['protocol'] !== undefined &&
+          body['protocol'] !== 'openai.chat' &&
+          body['protocol'] !== 'anthropic.messages')
+      ) {
+        return jsonResponse(400, {
+          error: { code: 'provider_invalid', message: '模型连接参数无效' }
+        });
+      }
+      const result = await bridge.request(
+        'model.provider.discover',
+        {
+          providerId: body['providerId'],
+          ...(typeof body['protocol'] === 'string' ? { protocol: body['protocol'] } : {})
+        },
+        { ...options, timeoutMs: 35_000 }
+      );
+      if (isObject(result)) {
+        const refusal = entryRefusalResponse(result);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(result) || !Array.isArray(result['data']))
+        return transportFailureResponse(path);
+      return jsonResponse(200, result);
+    }
+    if (
+      route === 'POST /api/self/v1/maas/models' ||
+      route === 'POST /api/self/v1/maas/models/update'
+    ) {
       if (!isObject(body)) {
         return jsonResponse(400, {
           error: { code: 'model_invalid', message: '缺少模型配置' }
@@ -1510,6 +1601,8 @@ export async function handleMobileNativeApiRequest(
       for (const field of [
         'providerId',
         'modelId',
+        'upstreamModelId',
+        'protocol',
         'displayName',
         'contextLength',
         'maxOutputTokens'
@@ -1518,11 +1611,19 @@ export async function handleMobileNativeApiRequest(
         if (value !== undefined && value !== null) payload[field] = value;
       }
       if (body['name'] !== undefined) payload['displayName'] = body['name'];
+      const updating = route.endsWith('/update');
+      if (updating) {
+        if (!query.get('id'))
+          return jsonResponse(400, {
+            error: { code: 'model_id_required', message: '缺少模型 id' }
+          });
+        payload['id'] = query.get('id');
+      }
       const created = await bridge.request('model.model.save', payload, options);
       if (!isObject(created) || !isObject(created['model'])) {
         return transportFailureResponse(path);
       }
-      return jsonResponse(201, { data: created['model'] });
+      return jsonResponse(updating ? 200 : 201, { data: created['model'] });
     }
     if (route === 'GET /api/self/v1/agent-center/agents') {
       const catalog = await bridge.request('agent.catalog', null, options);

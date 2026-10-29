@@ -146,31 +146,42 @@ describe('StreamingSpeechCapture', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['ended', 'suspended'])('uses one prepared mix for ASR and recording and detects source %s', async (failure) => {
-    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
-    const input = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
-    const mixer = Object.assign(new EventTarget(), { state: 'running' });
-    const stream = { getTracks: () => [track] } as unknown as MediaStream;
-    const dispose = vi.fn();
-    const onError = vi.fn();
-    const capture = new StreamingSpeechCapture(
-      { onFinal: vi.fn(), onPartial: vi.fn(), onError },
-      { recordAudio: true, preparedAudio: {
-        stream, tracks: [input as unknown as MediaStreamTrack],
-        context: mixer as unknown as AudioContext, dispose
-      } }
-    );
-    await capture.start();
-    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
-    expect(FakeMediaRecorder.instances).toHaveLength(1);
-    expect(FakeMediaRecorder.instances[0]!.stream).toBe(stream);
-    expect(FakeAudioContext.instances[0]!.input).toBe(stream);
-    if (failure === 'ended') input.dispatchEvent(new Event('ended'));
-    else { mixer.state = 'suspended'; mixer.dispatchEvent(new Event('statechange')); }
-    expect(onError).toHaveBeenCalledWith(expect.stringContaining('音频设备已断开'));
-    expect(dispose).toHaveBeenCalledOnce();
-    expect((await capture.stop()).interruption).toBe('device');
-  });
+  it.each(['ended', 'suspended'])(
+    'uses one prepared mix for ASR and recording and detects source %s',
+    async (failure) => {
+      vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+      const input = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
+      const mixer = Object.assign(new EventTarget(), { state: 'running' });
+      const stream = { getTracks: () => [track] } as unknown as MediaStream;
+      const dispose = vi.fn();
+      const onError = vi.fn();
+      const capture = new StreamingSpeechCapture(
+        { onFinal: vi.fn(), onPartial: vi.fn(), onError },
+        {
+          recordAudio: true,
+          preparedAudio: {
+            stream,
+            tracks: [input as unknown as MediaStreamTrack],
+            context: mixer as unknown as AudioContext,
+            dispose
+          }
+        }
+      );
+      await capture.start();
+      expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+      expect(FakeMediaRecorder.instances).toHaveLength(1);
+      expect(FakeMediaRecorder.instances[0]!.stream).toBe(stream);
+      expect(FakeAudioContext.instances[0]!.input).toBe(stream);
+      if (failure === 'ended') input.dispatchEvent(new Event('ended'));
+      else {
+        mixer.state = 'suspended';
+        mixer.dispatchEvent(new Event('statechange'));
+      }
+      expect(onError).toHaveBeenCalledWith(expect.stringContaining('音频设备已断开'));
+      expect(dispose).toHaveBeenCalledOnce();
+      expect((await capture.stop()).interruption).toBe('device');
+    }
+  );
 
   it('reports desktop OS permissions and closes ASR when microphone access is denied', async () => {
     vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
@@ -367,6 +378,66 @@ describe('StreamingSpeechCapture', () => {
     const result = await capture.stop();
     expect(result.audioBlob?.size).toBe(9);
     expect(result.audioLimitExceeded).toBe(false);
+  });
+
+  it('reconnects meeting speech without stopping its recorder, buffers PCM and ignores old events', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    const onFinal = vi.fn(),
+      onError = vi.fn(),
+      onSpeechStatus = vi.fn();
+    const capture = new StreamingSpeechCapture(
+      { onFinal, onError, onSpeechStatus, onPartial: vi.fn() },
+      { recordAudio: true, reconnectSpeech: true }
+    );
+    try {
+      await capture.start();
+      const first = asr.instances[0]!;
+      first.emit({ type: 'error', message: 'offline', retryable: true });
+      FakeMediaRecorder.instances[0]!.emitData(new Blob(['continuous audio']));
+      const frame = new Int16Array([5, 6]);
+      FakeWorkletNode.instances[0]!.port.onmessage?.({ data: frame } as MessageEvent);
+      expect(track.stop).not.toHaveBeenCalled();
+      expect(FakeMediaRecorder.instances[0]!.state).toBe('recording');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(asr.instances).toHaveLength(2);
+      expect(asr.instances[1]!.sendAudio).toHaveBeenCalledWith(frame.buffer);
+      first.emit({ type: 'final', text: 'stale' });
+      asr.instances[1]!.emit({ type: 'final', text: 'recovered' });
+      expect(onFinal).toHaveBeenCalledExactlyOnceWith('recovered');
+      expect(onError).not.toHaveBeenCalled();
+      expect(onSpeechStatus).toHaveBeenLastCalledWith('');
+      expect((await capture.stop()).audioBlob?.size).toBe(16);
+    } finally {
+      await capture.cancel();
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops recovery on permission failure and cancels a pending reconnect on stop', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    const onError = vi.fn();
+    const capture = new StreamingSpeechCapture(
+      { onFinal: vi.fn(), onPartial: vi.fn(), onError },
+      { recordAudio: true, reconnectSpeech: true }
+    );
+    try {
+      await capture.start();
+      asr.instances[0]!.emit({ type: 'error', message: '权限失效' });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(asr.instances).toHaveLength(1);
+      expect(onError).toHaveBeenCalledWith('权限失效');
+      await capture.cancel();
+      await capture.start();
+      asr.instances[1]!.emit({ type: 'error', message: 'offline', retryable: true });
+      await capture.stop();
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(asr.instances).toHaveLength(2);
+    } finally {
+      await capture.cancel();
+      vi.useRealTimers();
+    }
   });
 
   it('bounds the optional local recording without interrupting ASR capture', async () => {

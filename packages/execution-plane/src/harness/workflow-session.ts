@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import {
   SessionRunProjection,
   type SessionAdmissionStore,
@@ -61,20 +61,19 @@ export function workflowConversationSourceId(executionId: string): string {
 export class SessionWorkflowProjection implements WorkflowSessionProjection {
   private readonly store: SessionStore;
   private readonly runs: SessionRunProjection;
-  private readonly pool: Pool | null;
+  private readonly workflows: Pick<AgentPlatformStore, 'getWorkflow'> | null;
   private readonly now: () => Date;
 
   constructor(options: {
     store: SessionStore;
     admission: SessionAdmissionStore;
-    /** Both production compositions pass the pool (title lookup); a
-     * memory-twin composition without one gets the honest fallback title. */
-    pool?: Pool | null;
+    /** Authored resource identity is owned by the platform store on every host. */
+    workflows?: Pick<AgentPlatformStore, 'getWorkflow'> | null;
     now?: () => Date;
   }) {
     this.store = options.store;
     this.runs = new SessionRunProjection({ store: options.store, admission: options.admission });
-    this.pool = options.pool ?? null;
+    this.workflows = options.workflows ?? null;
     this.now = options.now ?? (() => new Date());
   }
 
@@ -204,12 +203,7 @@ export class SessionWorkflowProjection implements WorkflowSessionProjection {
    * title is presentation, never identity (the alias is).
    */
   private async workflowTitle(tenantId: string, workflowId: string): Promise<string> {
-    if (!this.pool) return 'Workflow execution';
-    const result = await this.pool.query<{ readonly name: string | null }>(
-      'SELECT name FROM workflows WHERE id = $1 AND tenant_id = $2',
-      [workflowId, tenantId]
-    );
-    const name = result.rows[0]?.name?.trim();
+    const name = (await this.workflows?.getWorkflow(tenantId, workflowId))?.name.trim();
     if (!name) return 'Workflow execution';
     const runes = [...name];
     if (runes.length > TITLE_MAX_RUNES) {

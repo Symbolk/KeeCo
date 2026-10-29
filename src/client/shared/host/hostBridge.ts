@@ -41,6 +41,8 @@ export interface HostStatusSnapshot {
 }
 
 export interface HostBridge {
+  acquireCaptureWakeLock?(): Promise<number>;
+  releaseCaptureWakeLock?(id: number): Promise<void>;
   getCompanion?(): Promise<DesktopCompanionState>;
   controlCompanion?(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
   showCompanionMenu?(): Promise<DesktopCompanionMenuAction | null>;

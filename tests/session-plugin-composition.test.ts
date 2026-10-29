@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { AgentRunBridge, HarnessBootstrap, sessionPluginComposition } from '@keeco/execution-plane';
 import type { ExecutionBinding, ExecutionTarget } from '@keeco/agent-runtime';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
+import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import {
   FixtureSessionTable,
   MemoryRunLedger,
@@ -38,11 +39,16 @@ it('mounts original composed plugins in one Agent Cordis scope and releases them
     id: 'fixture',
     kind: 'local-trusted',
     trusted: true,
-    canExecute: (id: string) => id === capability.id,
+    canExecute: (id: string) => [capability.id, 'agent.capabilities'].includes(id),
     execute: async () => {
       throw Error('not invoked');
     },
-    describeCapability: (id: string) => (id === capability.id ? capability : null)
+    describeCapability: (id: string) =>
+      id === capability.id
+        ? capability
+        : id === 'agent.capabilities'
+          ? { ...capability, id, inputSchema: { type: 'object', properties: {} } }
+          : null
   } as ExecutionTarget;
   const binding = {
     bindingId: 'run-composition',
@@ -59,6 +65,7 @@ it('mounts original composed plugins in one Agent Cordis scope and releases them
       }
     ],
     tools: [
+      { capability: 'agent.capabilities', capabilityVersion: '1', plugin: null, operations: [] },
       {
         capability: capability.id,
         capabilityVersion: capability.version,
@@ -88,9 +95,13 @@ it('mounts original composed plugins in one Agent Cordis scope and releases them
           apply(ctx) {
             (
               ctx.get('sessionCapabilities') as {
-                register(ctx: import('@keeco/cordis').Context, ids: string[]): void;
+                register(
+                  ctx: import('@keeco/cordis').Context,
+                  ids: string[],
+                  options?: { initiallyVisible: readonly string[] }
+                ): void;
               }
-            ).register(ctx, [capability.id]);
+            ).register(ctx, [capability.id], { initiallyVisible: [capability.id] });
           }
         }
       })
@@ -109,7 +120,18 @@ it('mounts original composed plugins in one Agent Cordis scope and releases them
       },
       agentOptions: { provider: 'unused', model: 'unused' },
       resume: false,
-      ...(selected ? { executionBinding: binding } : {})
+      ...(selected
+        ? {
+            sessionContext: {
+              sessionId: id,
+              policyRevision: 0,
+              digest: id,
+              sourceInputSeq: 0,
+              sections: []
+            },
+            executionBinding: binding
+          }
+        : {})
     });
   try {
     const selected = await start('selected', true);
@@ -120,6 +142,14 @@ it('mounts original composed plugins in one Agent Cordis scope and releases them
     expect(
       tools.schemas(selected.agent).find((tool) => tool.name === capability.id)?.parameters
     ).toMatchObject({ properties: { operation: { enum: ['read'] } } });
+    const selectedPrompt = await selected.agent.ctx.systemPrompt.assemble(
+      assembleContextFor(selected.agent)
+    );
+    expect(selectedPrompt.tools.map((tool) => tool.name)).toContain(capability.id);
+    const otherPrompt = await other.agent.ctx.systemPrompt.assemble(
+      assembleContextFor(other.agent)
+    );
+    expect(otherPrompt.tools.map((tool) => tool.name)).not.toContain(capability.id);
     await bridge.dispose();
     expect(tools.schemas(selected.agent).map((tool) => tool.name)).not.toContain(capability.id);
   } finally {

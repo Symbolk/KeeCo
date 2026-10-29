@@ -83,6 +83,7 @@ export async function mobileNativeControlResponse(
     };
   } else if (path === '/api/v1/account/capability-authorizations' && method === 'GET') {
     operation = 'capability.authorizations.list';
+    payload = query?.get('executorKey') ? { executorKey: query.get('executorKey') } : {};
   } else if (path === '/api/v1/account/capability-settings/mode' && method === 'POST') {
     operation = 'capability.mode.set';
     payload = object;

@@ -14,7 +14,7 @@ import { createRunToolApprovalPolicyCore } from './approval-core.js';
 export function createRunToolApprovalPolicy(
   store: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   waivers: ToolApprovalPolicy,
-  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'> & Partial<Pick<CapabilityPermissions, 'definition' | 'refreshAvailability'>>
+  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'> & Partial<Pick<CapabilityPermissions, 'definition' | 'refreshAvailability' | 'recordDelegation' | 'denialReason'>>
 ) {
   return createRunToolApprovalPolicyCore(store, waivers, permissions, capabilityDefinition);
 }

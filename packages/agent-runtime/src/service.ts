@@ -1903,6 +1903,10 @@ export class AgentRunService {
           claim = await this.store.claimDispatch({
             skipUnserviceable: this.skipUnserviceable,
             canServeRun: (run) => this.canClaimRun(run),
+            ...(this.approvalPolicy ? {recheckApproval: async (run: RunRecord,call: CallRecord) => {
+              if (run.input.sessionContext && !(await this.store.revalidateSessionRun?.(run.id))?.ok) return 'authorization-denied' as const;
+              return this.approvalWaiverOf(run,call.capabilityId,call.input);
+            }} : {}),
             workerId: this.workerId,
             leaseTtlMs: this.leaseTtlMs,
             now: this.now(),

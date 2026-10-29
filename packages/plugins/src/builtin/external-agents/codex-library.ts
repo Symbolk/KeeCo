@@ -7,6 +7,13 @@ import { CodexPresentation } from './codex-presentation.js';
 
 type CatalogRpc = Pick<AgentRpc, 'request' | 'notify' | 'close'>;
 const LIMIT = 500;
+/** An independent App Server rewrites unloaded in-progress turns to interrupted.
+ * Without a completion timestamp this is not confirmation from the executing owner. */
+export function codexObservedTurnStatus(turn: RpcObject): string {
+  return turn.status === 'interrupted' && !Number.isFinite(turn.completedAt)
+    ? 'unknown'
+    : String(turn.status);
+}
 // eslint-disable-next-line no-control-regex -- Native display fields must not contain control characters.
 const DISPLAY_CONTROL = /[\u0000-\u001f\u007f]/g;
 // eslint-disable-next-line no-control-regex -- Reject control characters in resource paths.
@@ -75,21 +82,42 @@ export class CodexNativeLibrary {
       rpc.notify('initialized');
       // No resume call: observing history never starts execution or restores permissions.
       await rpc.request('thread/read', { threadId, includeTurns: false });
-      const page = await rpc.request('thread/items/list', {
+      // Read lifecycle independently of items. A failed command is not a failed turn.
+      const turnPage = await rpc.request('thread/turns/list', {
         threadId,
         limit: 100,
-        sortDirection: 'desc'
+        sortDirection: 'desc',
+        itemsView: 'summary'
       });
-      if (!Array.isArray(page.data)) throw new Error('native_history_invalid');
+      if (!Array.isArray(turnPage.data)) throw new Error('native_history_invalid');
+      const entries: unknown[] = [];
+      const cursors = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const page = await rpc.request('thread/items/list', {
+          threadId,
+          limit: 100,
+          sortDirection: 'desc',
+          ...(cursor ? { cursor } : {})
+        });
+        if (!Array.isArray(page.data)) throw new Error('native_history_invalid');
+        entries.push(...page.data.slice(0, 100));
+        cursor =
+          typeof page.nextCursor === 'string' && page.nextCursor ? page.nextCursor : undefined;
+        if (cursor && cursors.has(cursor)) throw new Error('native_catalog_repeated_cursor');
+        if (cursor) cursors.add(cursor);
+      } while (cursor && entries.length < 500);
       const omitted = new Set(omitTurns);
       const messages: NativeAgentHistory['messages'] = [];
       const activities: NonNullable<NativeAgentHistory['activities']> = [];
       const turns = new Map<string, CodexPresentation>();
-      let truncated = !!page.nextCursor;
+      let truncated = !!cursor || !!turnPage.nextCursor;
       let remaining = 200_000;
       let remainingText = 200_000;
       let fullyStructured = true;
-      for (const entry of page.data.slice(0, 100).reverse()) {
+      // Spend the bounded payload budget on the newest facts first. Old large
+      // output must never starve the current turn's final answer on every poll.
+      for (const entry of entries) {
         if (omitted.has(String(object(entry).turnId))) continue;
         const item = object(object(entry).item);
         const turnId = object(entry).turnId;
@@ -103,9 +131,7 @@ export class CodexNativeLibrary {
               truncated = true;
               continue;
             }
-            activities.push(
-              change.status === 'running' ? { ...change, status: 'unknown' } : change
-            );
+            activities.unshift(change);
             remaining -= bytes;
           }
         }
@@ -123,9 +149,7 @@ export class CodexNativeLibrary {
                   .join('\n')
               : '';
         if (typeof value !== 'string' || !value) continue;
-        if (
-          !activities.some((activity) => activity.turnId === turnId && activity.itemRef === item.id)
-        )
+        if (typeof turnId !== 'string' || typeof item.id !== 'string' || !item.id)
           fullyStructured = false;
         if (remainingText <= 0) {
           truncated = true;
@@ -134,13 +158,30 @@ export class CodexNativeLibrary {
         const text = value.slice(0, Math.min(remainingText, 40_000));
         truncated ||= text.length < value.length;
         remainingText -= text.length;
-        messages.push({ role, text, index: 0 });
+        messages.unshift({ role, text, index: 0 });
       }
       messages.forEach((message, index) => {
         message.index = index;
       });
+      for (const raw of turnPage.data) {
+        const source = object(raw);
+        if (typeof source.id !== 'string' || omitted.has(source.id)) continue;
+        const turn = turns.get(source.id) ?? new CodexPresentation(threadId, source.id);
+        activities.push(
+          ...turn.turn(codexObservedTurnStatus(source), truncated ? 'partial' : 'current')
+        );
+      }
       return {
         state: 'ready',
+        observation: {
+          mode: 'snapshot',
+          state: truncated ? 'partial' : 'current',
+          refreshAfterMs: turnPage.data.some((raw) =>
+            ['inProgress', 'unknown'].includes(codexObservedTurnStatus(object(raw)))
+          )
+            ? 2000
+            : 5000
+        },
         messages,
         ...(activities.length && fullyStructured ? { activities } : {}),
         truncated

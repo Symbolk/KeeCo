@@ -1,12 +1,16 @@
 import { settingsSectionFor } from '../settings/settingsNavigation';
 import { Navigate, useLocation } from 'react-router-dom';
 import { UserTaskDefaultsSettingsPage } from '../shells/UserTaskDefaultsSettings';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 
 export default function SettingsPage() {
   const location = useLocation();
+  const compact = useCompactViewport();
   const migratedHref = migratedSettingsHref(location.search);
   if (migratedHref) return <Navigate to={migratedHref} replace />;
-  const requested = settingsSectionFor(location.pathname, location.search, location.hash);
+  const requested = compact
+    ? new URLSearchParams(location.search).get('section') || 'general'
+    : settingsSectionFor(location.pathname, location.search, location.hash);
   const section = [
     'general',
     'appearance',

@@ -1,0 +1,64 @@
+.keeco-review-content {
+  min-width: 0;
+  margin-block: 8px;
+  color: var(--ant-color-text);
+}
+.keeco-review-sections {
+  display: grid;
+  gap: 4px;
+}
+.keeco-review-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.6;
+  text-align: start;
+  cursor: pointer;
+}
+.keeco-review-label {
+  flex: none;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+.keeco-review-text {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.keeco-review-preview:hover {
+  background: var(--ant-control-item-bg-hover);
+}
+.keeco-review-preview:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+.keeco-review-full {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(360px, 50dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  color: var(--ant-color-text);
+  font: inherit;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+.keeco-review-full:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}

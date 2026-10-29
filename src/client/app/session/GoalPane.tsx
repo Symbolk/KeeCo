@@ -75,10 +75,10 @@ function GoalPaneContent({
   void interfaceLanguage;
   const [goals, setGoals] = useState<SessionGoalView[]>([]);
   const [objective, setObjective] = useState('');
-  const [maxWakes, setMaxWakes] = useState(companion ? 96 : 3);
-  const [intervalMinutes, setIntervalMinutes] = useState(companion ? 5 : 10);
-  const [validMinutes, setValidMinutes] = useState(companion ? 1440 : 60);
-  const [maxTokens, setMaxTokens] = useState(companion ? '100000' : '');
+  const [maxWakes, setMaxWakes] = useState(3);
+  const [intervalMinutes, setIntervalMinutes] = useState(10);
+  const [validMinutes, setValidMinutes] = useState(60);
+  const [maxTokens, setMaxTokens] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();

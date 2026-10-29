@@ -10,6 +10,10 @@ function meetingFailureMessage(
   failure: { code: string; message: string } | null
 ): string | undefined {
   if (!failure) return;
+  if (failure.code === 'budget_exhausted')
+    return '会议整理已达到本次任务的时长或调用上限。原始转写已保存，可重试整理。';
+  if (failure.code === 'recovery_unavailable' || failure.code === 'history_unavailable')
+    return '会议整理任务未能恢复。原始转写与已有纪要保留，可重试整理。';
   const providerStatus = /^model provider HTTP (\d{3})$/i.exec(failure.message)?.[1];
   const code = `${failure.code} ${failure.message}`;
   if (
@@ -142,7 +146,10 @@ export function createMeetingTaskPort(options: {
         return Number.isSafeInteger(seq) ? Math.max(through, seq!) : through;
       }, -1);
     },
-    async pendingInput(_actor, _sessionId, runId, modelBoundary = -1) {
+    async pendingInput(actor, sessionId, runId, modelBoundary = -1) {
+      const queued = await options.admission.listInputs({ tenantId: actor.tenantId }, sessionId, { pendingOnly: true, limit: 1000 });
+      if (queued.some(input => ['advance', 'queue'].includes(input.kind) &&
+        ['queued', 'accepted', 'attached'].includes(input.status) && input.actorType === 'human')) return true;
       // Adoption happens before tool execution; the model may not have seen that
       // input yet. Wake until a later ordinary model request includes its event.
       return (await options.ledger().loadRunInputs(runId)).some(
@@ -157,8 +164,11 @@ export function createMeetingTaskPort(options: {
     },
     async submit(actor, sessionId, task) {
       const request = meetingOrganizationRequestSchema.parse(task.request);
-      if (request.sessionId !== sessionId || request.requestedBy.accountId !== actor.accountId ||
-          request.requestedBy.userId !== actor.userId)
+      if (
+        request.sessionId !== sessionId ||
+        request.requestedBy.accountId !== actor.accountId ||
+        request.requestedBy.userId !== actor.userId
+      )
         throw new Error('meeting_operation_identity_mismatch');
       const result = await options
         .service()
@@ -187,7 +197,11 @@ export function createMeetingTaskPort(options: {
     async status(actor, sessionId, task) {
       const submission = await options
         .service()
-        .submissionStatus(actor.tenantId, task.request ? 'meeting-organizer' : actor.userId, task.submissionToken);
+        .submissionStatus(
+          actor.tenantId,
+          task.request ? 'meeting-organizer' : actor.userId,
+          task.submissionToken
+        );
       if (submission.status === 'not_found' || submission.status === 'not_accepted')
         return { state: 'failed' };
       const inputId = task.inputId ?? ('inputId' in submission ? submission.inputId : undefined);
@@ -205,7 +219,14 @@ export function createMeetingTaskPort(options: {
           `session-input:${inputId}`
         );
       if (!run) return { state: 'active', inputId };
-      const error = run.status === 'failed' ? meetingFailureMessage(run.failure) : undefined;
+      const error =
+        run.status === 'failed'
+          ? meetingFailureMessage(run.failure)
+          : run.status === 'canceled' || run.status === 'canceling'
+            ? '会议整理已被停止。原始转写已保存，可重试整理。'
+            : run.status === 'succeeded'
+              ? '本轮整理已结束，后续转写到达时将继续；也可重试整理。'
+              : undefined;
       return {
         state: ['pending', 'running'].includes(run.status)
           ? 'active'

@@ -1,0 +1,59 @@
+import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import type { SessionComposerContribution } from './composer';
+import type { SessionWorkspaceContribution } from './workspace';
+
+export interface SessionUIAction {
+  key: string;
+  label: string;
+  icon?: LucideIcon;
+  expanded?: boolean;
+  disabledReason?: string;
+  onExecute: () => void;
+}
+
+export interface SessionTimelineEntry {
+  key: string;
+  at: string;
+  node: ReactNode;
+}
+
+/** Trusted, current session bindings. This projection is not a plugin inventory or authorization. */
+export interface SessionUIContribution {
+  key: string;
+  actions?: readonly SessionUIAction[];
+  timelineEntries?: readonly SessionTimelineEntry[];
+  /** Existing authoritative run IDs; affects presentation only. */
+  backgroundRunIds?: readonly string[];
+  composer?: SessionComposerContribution;
+  workspace?: readonly SessionWorkspaceContribution[];
+  overlay?: ReactNode;
+}
+
+export function composeSessionUI(contributions: readonly SessionUIContribution[]) {
+  const counts = new Map<string, number>();
+  for (const entry of contributions) counts.set(entry.key, (counts.get(entry.key) ?? 0) + 1);
+  // Ambiguous owners must not supply controls for another binding.
+  const current = contributions.filter((entry) => counts.get(entry.key) === 1);
+  const scopedKey = (owner: string, key: string) => `plugin:${JSON.stringify([owner, key])}`;
+  return {
+    actions: current.flatMap((entry) =>
+      (entry.actions ?? [])
+        .filter(
+          (action, _, actions) => actions.filter((other) => other.key === action.key).length === 1
+        )
+        .map((action) => ({ ...action, key: scopedKey(entry.key, action.key) }))
+    ),
+    timelineEntries: current.flatMap((entry) =>
+      (entry.timelineEntries ?? [])
+        .filter((item, _, items) => items.filter((other) => other.key === item.key).length === 1)
+        .map((item) => ({ ...item, key: scopedKey(entry.key, item.key) }))
+    ),
+    backgroundRunIds: [...new Set(current.flatMap((entry) => entry.backgroundRunIds ?? []))],
+    composer: current.flatMap((entry) => (entry.composer ? [entry.composer] : [])),
+    workspace: current.flatMap((entry) => entry.workspace ?? []),
+    overlays: current.flatMap((entry) =>
+      entry.overlay ? [{ key: entry.key, node: entry.overlay }] : []
+    )
+  };
+}

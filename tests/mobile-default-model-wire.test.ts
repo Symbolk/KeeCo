@@ -10,6 +10,7 @@ describe('native default model wire projection', () => {
       effectiveModelId: 'local/model',
       displayName: 'Local model',
       modelOrigin: 'local-personal' as const,
+      modelAccessSource: 'self-connected' as const,
       i18n: undefined,
       available: true
     },
@@ -18,6 +19,7 @@ describe('native default model wire projection', () => {
       effectiveModelId: 'connected/model',
       displayName: 'Connected model',
       modelOrigin: 'cloud-personal' as const,
+      modelAccessSource: 'account-authorized' as const,
       i18n: undefined,
       available: true
     }
@@ -32,6 +34,9 @@ describe('native default model wire projection', () => {
       ).toBe(true);
       expect(result.defaultModelId).toBe(view.defaultModelId);
       expect(result.modelOrigin).toBe('modelOrigin' in view ? view.modelOrigin : undefined);
+      expect(result.modelAccessSource).toBe(
+        'modelAccessSource' in view ? view.modelAccessSource : undefined
+      );
       expect(result.effectiveModelId).toBe(view.effectiveModelId);
     }
   );

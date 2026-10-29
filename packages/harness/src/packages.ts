@@ -11,6 +11,8 @@
  */
 
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -110,10 +112,45 @@ function encodeName(name: string): string {
  * when no publication or live usage reference remains.
  */
 export class PackageStore {
+  private readonly verifiedContent = new Map<string, string>();
   constructor(
     private readonly root: string,
     private readonly limits: InstallLimits = defaultInstallLimits
   ) {}
+
+  private async exclusive<T>(work: () => Promise<T>): Promise<T> {
+    await mkdir(this.root, { recursive: true });
+    // SQLite's OS lock releases on process death. A mkdir lock can strand every
+    // future install/sweep after a crash; a timed stale lock can evict a live owner.
+    const lock = new DatabaseSync(join(this.root, '.maintenance.sqlite'));
+    const deadline = Date.now() + 15000;
+    try {
+      for (;;) {
+        try { lock.exec('BEGIN IMMEDIATE'); break; }
+        catch (error) {
+          if ((error as { errcode?: number }).errcode !== 5) throw error;
+          if (Date.now() >= deadline) throw new Error('package_store_busy', { cause: error });
+          await delay(25);
+        }
+      }
+      try { return await work(); }
+      finally { lock.exec('ROLLBACK'); }
+    } finally { lock.close(); }
+  }
+
+  /** A live process pin survives publication removal; stale pins are conservative. */
+  async retain(packages: readonly PackageDescriptor[]): Promise<() => Promise<void>> {
+    const pin = await this.exclusive(async () => {
+      for (const descriptor of packages)
+        if (!(await this.hasContent(descriptor))) throw new Error('package_content_missing');
+      const root = join(this.root, 'usage');
+      await mkdir(root, { recursive: true });
+      const path = await mkdtemp(join(root, `${process.pid}-`));
+      await writeFile(join(path, 'pin.json'), JSON.stringify({ pid: process.pid, directories: packages.map((item) => this.contentDir(item)) }));
+      return path;
+    });
+    return () => this.exclusive(() => rm(pin, { recursive: true, force: true }));
+  }
 
   contentDir(descriptor: Pick<PackageDescriptor, 'name' | 'version' | 'contentDigest'>): string {
     return join(
@@ -134,12 +171,15 @@ export class PackageStore {
   ): Promise<boolean> {
     try {
       const manifest = await this.contentManifest(descriptor);
-      return (
-        manifest.name === descriptor.name &&
-        manifest.version === descriptor.version &&
-        manifest.contentDigest === descriptor.contentDigest &&
-        (await digestTree(this.contentDir(descriptor))) === descriptor.contentDigest
-      );
+      if (manifest.name !== descriptor.name || manifest.version !== descriptor.version || manifest.contentDigest !== descriptor.contentDigest) return false;
+      const directory = this.contentDir(descriptor);
+      const fingerprint = await contentFingerprint(directory);
+      const key = directory + ':' + descriptor.contentDigest;
+      if (this.verifiedContent.get(key) === fingerprint) return true;
+      if ((await digestTree(directory)) !== descriptor.contentDigest) return false;
+      if (await contentFingerprint(directory) !== fingerprint) return false;
+      this.verifiedContent.set(key, fingerprint);
+      return true;
     } catch {
       return false;
     }
@@ -178,6 +218,13 @@ export class PackageStore {
    * content (C03.4). No install scripts run at any point (C03.10).
    */
   async install(
+    descriptor: Omit<PackageDescriptor, 'contentDigest' | 'nativeAddon'>,
+    archive: ArchiveReader
+  ): Promise<InstalledContent> {
+    return this.exclusive(() => this.installLocked(descriptor, archive));
+  }
+
+  private async installLocked(
     descriptor: Omit<PackageDescriptor, 'contentDigest' | 'nativeAddon'>,
     archive: ArchiveReader
   ): Promise<InstalledContent> {
@@ -307,6 +354,10 @@ export class PackageStore {
    * non-reclaimable (C03.11).
    */
   async pinClosure(publicationId: string, packages: readonly PackageDescriptor[]): Promise<void> {
+    return this.exclusive(() => this.pinClosureLocked(publicationId, packages));
+  }
+
+  private async pinClosureLocked(publicationId: string, packages: readonly PackageDescriptor[]): Promise<void> {
     const dir = this.publicationDir(publicationId);
     await mkdir(dir, { recursive: true });
     const record = {
@@ -395,7 +446,7 @@ export class PackageStore {
 
   /** Release a publication's references so its content becomes sweepable. */
   async releasePublication(publicationId: string): Promise<void> {
-    await rm(this.publicationDir(publicationId), { recursive: true, force: true });
+    await this.exclusive(() => rm(this.publicationDir(publicationId), { recursive: true, force: true }));
   }
 
   /**
@@ -404,7 +455,23 @@ export class PackageStore {
    * removed wholesale — it was never visible (C03.4).
    */
   async sweep(): Promise<{ removed: string[]; retained: string[] }> {
+    return this.exclusive(() => this.sweepLocked());
+  }
+
+  private async sweepLocked(): Promise<{ removed: string[]; retained: string[] }> {
     const referenced = new Set<string>();
+    const usageRoot = join(this.root, 'usage');
+    await mkdir(usageRoot, { recursive: true });
+    for (const entry of await readdir(usageRoot)) {
+      const pin = JSON.parse(await readFile(join(usageRoot, entry, 'pin.json'), 'utf8')) as { pid: number; directories: string[] };
+      if (!Number.isSafeInteger(pin.pid) || pin.pid <= 0 || !Array.isArray(pin.directories)) throw new Error('package_usage_pin_invalid');
+      try { process.kill(pin.pid, 0); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ESRCH') { await rm(join(usageRoot, entry), { recursive: true, force: true }); continue; }
+        throw error;
+      }
+      for (const directory of pin.directories) referenced.add(resolve(directory));
+    }
     const publicationsRoot = join(this.root, 'publications');
     let publications: string[];
     try {
@@ -459,6 +526,22 @@ export class PackageStore {
     }
     return { removed, retained };
   }
+}
+
+/** Immutable trees are rehashed only when inode/ctime/mtime/size changes. */
+async function contentFingerprint(root: string): Promise<string> {
+  const hash = createHash('sha256');
+  const visit = async (directory: string): Promise<void> => {
+    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(directory, entry.name);
+      if (entry.isSymbolicLink()) throw new Error('package_content_symlink');
+      const facts = await stat(path, { bigint: true });
+      hash.update(`${relative(root, path)}:${facts.ino}:${facts.ctimeNs}:${facts.mtimeNs}:${facts.size}\n`);
+      if (entry.isDirectory()) await visit(path);
+    }
+  };
+  await visit(root);
+  return hash.digest('hex');
 }
 
 /** Deterministic digest of an extracted tree: sorted relative paths + bytes. */
@@ -516,6 +599,7 @@ export interface ResolvedModule {
 export interface ModuleResolverOptions {
   /** `release` refuses dev-sourced packages; `development` allows them. */
   readonly mode: 'release' | 'development';
+  readonly packageStore?: PackageStore;
   readonly hostPeers?: readonly HostPeerRequirement[];
   readonly expectedPlatform?: string;
   /** Node module ABI the process expects for native addons (R07.5). */
@@ -534,11 +618,17 @@ export class ModuleResolver {
   private readonly expectedPlatform: string;
   private readonly expectedAbi: string;
 
-  constructor(options: ModuleResolverOptions) {
+  constructor(private readonly options: ModuleResolverOptions) {
     this.mode = options.mode;
     this.hostPeers = options.hostPeers ?? harnessHostPeers;
     this.expectedPlatform = options.expectedPlatform ?? `${process.platform}-${process.arch}`;
     this.expectedAbi = options.expectedAbi ?? String(process.versions.modules);
+  }
+
+  async retain(): Promise<() => Promise<void>> {
+    return this.options.packageStore
+      ? this.options.packageStore.retain(this.list().map((module) => module.descriptor))
+      : async () => {};
   }
 
   /**
@@ -797,8 +887,29 @@ export async function buildClosure(
     // Traverse the CONTENT manifest's frozen dependency map — not the
     // caller's summary — so transitive edges cannot hide.
     const manifest = await store.contentManifest(descriptor);
+    const inspect = async (directory: string): Promise<void> => {
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const child = join(directory, entry.name);
+        if (entry.name === 'node_modules')
+          for (const peer of harnessHostPeers)
+            if (await stat(join(child, ...peer.name.split('/'), 'package.json')).then(() => true, () => false))
+              throw new Error(`package ${descriptor.name} bundles host peer ${peer.name}`);
+        await inspect(child);
+      }
+    };
+    await inspect(store.contentDir(descriptor));
     for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
-      if (await store.hasNestedDependency(descriptor, name)) continue;
+      if (await store.hasNestedDependency(descriptor, name)) {
+        if (harnessHostPeers.some((peer) => peer.name === name))
+          throw new HarnessOperationError({
+            code: HarnessErrorCode.dependencyConflict,
+            phase: 'validate',
+            reason: `package ${descriptor.name} bundles host peer ${name}`,
+            retryable: false
+          });
+        continue;
+      }
       if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version))
         throw new HarnessOperationError({
           code: HarnessErrorCode.dependencyMissing,

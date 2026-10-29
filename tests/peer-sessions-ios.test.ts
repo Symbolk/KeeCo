@@ -1,6 +1,8 @@
 import { it, expect } from 'vitest';
-import { mkdtemp, rm, readdir, writeFile } from 'node:fs/promises';
-import { tmpdir, networkInterfaces } from 'node:os';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { openConnectedCodingModel } from '../scripts/acceptance/connected-coding-model.js';
+import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir, networkInterfaces, homedir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -9,54 +11,53 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
 
-it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR)(
+it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_DEVICE)(
   'iOS trusted runtime continues the independent desktop session over pinned TLS',
   async () => {
+    const physicalDevice = process.env.KEECO_IOS_PEER_DEVICE;
+    const controlToken = randomBytes(32).toString('hex');
     const root = await mkdtemp(join(tmpdir(), 'keeco-peer-ios-'));
-    const native = Object.entries(networkInterfaces()).flatMap(([interfaceName, addresses]) =>
-      (addresses ?? [])
-        .filter((address) => address.family === 'IPv4' && !address.internal && address.cidr)
-        .map((address) => ({
-          interfaceName,
-          address: address.address,
-          family: 'IPv4' as const,
-          cidr: address.cidr!,
-          internal: false,
-          discoveryAvailable: false
-        }))
-    )[0];
+    const native = Object.entries(networkInterfaces())
+      .flatMap(([interfaceName, addresses]) =>
+        (addresses ?? [])
+          .filter((address) => address.family === 'IPv4' && !address.internal && address.cidr)
+          .map((address) => ({
+            interfaceName,
+            address: address.address,
+            family: 'IPv4' as const,
+            cidr: address.cidr!,
+            internal: false,
+            discoveryAvailable: false
+          }))
+      )
+      .find(
+        (address) =>
+          address.address === process.env.KEECO_PEER_ADDRESS ||
+          (!process.env.KEECO_PEER_ADDRESS && address.interfaceName === 'en0')
+      );
     if (!native)
       throw new Error('A real IPv4 interface is required for the isolated simulator LAN test');
     const b = await createIsolatedPeerHost(root, 'desktop', native);
-    let calls = 0;
-    const model = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString());
-      if (!body.stream) {
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: { role: 'assistant', content: 'Native remote session' },
-                finish_reason: 'stop'
-              }
-            ]
-          })
-        );
-        return;
-      }
-      calls++;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.end(
-        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: 'Native remote answer' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
-      );
-    });
+    let realModel: Awaited<ReturnType<typeof openConnectedCodingModel>> | undefined;
     let grantId: string | undefined;
-    const sessionId = newEntityId();
+    let sessionId = newEntityId();
+    const execution = process.env.KEECO_IOS_PEER_EXECUTION === '1';
+    const attachmentMode = process.env.KEECO_IOS_PEER_ATTACHMENTS === '1';
+    if (execution && attachmentMode) throw new Error('Select one native acceptance mode');
+    const values = [randomInt(100, 999), randomInt(100, 999), randomInt(100, 999)];
+    const expectedSum = values.reduce((a, b) => a + b, 0);
+    const taskText =
+      '请实际调用项目文件工具读取 numbers.json，将数组中的三个整数相加，在项目根目录创建 result.json，内容为合法 JSON 对象，只有 sum 字段，其值为计算结果。不要修改 numbers.json，不要只在回答里给出文件内容。允许本次读取和创建该文件。';
     const target = (await b.status()).device!.deviceId;
     const fixture = createServer(async (req, res) => {
       try {
+        const supplied = Buffer.from(req.headers.authorization ?? '');
+        const expected = Buffer.from(`Bearer ${controlToken}`);
+        if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+          res.writeHead(401);
+          res.end('{}');
+          return;
+        }
         const url = new URL(req.url!, 'http://127.0.0.1');
         res.setHeader('content-type', 'application/json');
         if (url.pathname === '/network') {
@@ -77,12 +78,43 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR)(
             pairingId,
             resourceId: target,
             action: 'session.access',
-            session: { sessionIds: [sessionId], actions: ['read', 'input.submit'] },
+            session: {
+              sessionIds: [sessionId],
+              actions: execution
+                ? ['read', 'input.submit', 'approval.respond']
+                : attachmentMode
+                  ? ['read', 'input.submit', 'attachment.submit']
+                  : ['read', 'input.submit']
+            },
             purpose: 'native session access',
             ttlSeconds: 3600
           });
           grantId = grant.id;
           res.end(JSON.stringify({ sessionId, grantId, deviceId: target }));
+        } else if (url.pathname === '/attachment-fixture' && attachmentMode) {
+          res.end(
+            JSON.stringify({
+              imageBase64: (
+                await readFile(join(process.cwd(), 'src/client/shared/assets/login-dawn-photo.png'))
+              ).toString('base64'),
+              text: values.join(' + '),
+              expectedSum,
+              prompt:
+                '请直接根据上下文中的 numbers.txt 附件内容，回答其中三个整数的和，并简短说明计算过程。只需回答，不要调用工具，也不要导入数据。'
+            })
+          );
+        } else if (url.pathname === '/execution-state' && (execution || attachmentMode)) {
+          const runs = await b.runtime.runtime.context.sqliteDatabase.query(
+            'SELECT status FROM agent_runs WHERE session_id=?',
+            [sessionId]
+          );
+          res.end(
+            JSON.stringify({
+              expectedSum,
+              taskText,
+              finished: runs.rows.some((row) => row.status === 'succeeded')
+            })
+          );
         } else if (url.pathname === '/revoke') {
           if (url.searchParams.get('grantId') !== grantId)
             throw new Error('fixture grant mismatch');
@@ -101,19 +133,22 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR)(
       }
     });
     try {
-      await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
+      realModel = await openConnectedCodingModel(
+        process.env.KEECO_ACCEPTANCE_DATA_ROOT ?? join(homedir(), '.keeco-dev'),
+        process.env.KEECO_ACCEPTANCE_MODEL ?? 'sophnet/qwen3.7-max'
+      );
       const provider = await b.post('/api/v1/model-providers?scope=own', {
         providerKey: 'native-peer-model',
         name: 'Native isolated model',
-        baseUrl: `http://127.0.0.1:${(model.address() as { port: number }).port}/v1`,
-        apiKey: 'isolated'
+        baseUrl: realModel.baseUrl,
+        apiKey: realModel.apiKey
       });
       expect(provider.statusCode).toBe(201);
       const catalog = await b.post('/api/v1/models?scope=own', {
         providerId: provider.json().data.id,
         modelId: 'native-peer-model',
         name: 'Native isolated model',
-        upstreamModelId: 'fixture',
+        upstreamModelId: realModel.model.modelId,
         protocol: 'openai.chat'
       });
       expect(catalog.statusCode).toBe(201);
@@ -124,17 +159,67 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR)(
           [b.accountId]
         )
       ).rows[0]!;
-      await b.runtime.runtime.context.personalLocalSessions.store.createSession({
-        sessionId,
-        tenantId: String(row.tenant_id),
-        workspaceId: configSchema.parse({}).runtime.workspaceId,
-        ownerType: 'human',
-        ownerId: String(row.owner_user_id),
-        title: 'Native remote session',
-        now: new Date()
-      });
-      await new Promise<void>((resolve) => fixture.listen(0, '127.0.0.1', resolve));
-      const products = join(process.cwd(), '.local/peer-ios-derived/Build/Products');
+      if (execution) {
+        await writeFile(join(b.directory, 'project', 'numbers.json'), JSON.stringify(values));
+        const capabilities = (
+          await b.runtime.app.inject({
+            method: 'GET',
+            url: '/api/v1/account/capability-authorizations',
+            headers: b.headers
+          })
+        ).json().capabilities;
+        const ids = [
+          'agent.capabilities',
+          'agent.result',
+          'agent.plan',
+          'agent.finish',
+          'project.files.list',
+          'project.files.read',
+          'project.files.edit'
+        ];
+        const selected = capabilities.filter((item: { id: string }) => ids.includes(item.id));
+        expect(selected).toHaveLength(ids.length);
+        expect(
+          (
+            await b.post('/api/v1/account/capability-settings/batch', {
+              enabled: true,
+              items: selected.map(
+                (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+                  capability: item.id,
+                  revision: item.settingsRevision,
+                  definitionDigest: item.definitionDigest
+                })
+              )
+            })
+          ).statusCode
+        ).toBe(200);
+        const draft = await b.post('/api/v1/session-drafts', {});
+        const source = await b.post('/api/v1/session-inputs', {
+          submissionToken: draft.json().submissionToken,
+          projectId: b.projectId,
+          kind: 'context',
+          text: '隔离设备执行验收项目。'
+        });
+        expect(source.statusCode, source.body).toBeLessThan(300);
+        sessionId = source.json().sessionId;
+      } else
+        await b.runtime.runtime.context.personalLocalSessions.store.createSession({
+          sessionId,
+          tenantId: String(row.tenant_id),
+          workspaceId: configSchema.parse({}).runtime.workspaceId,
+          ownerType: 'human',
+          ownerId: String(row.owner_user_id),
+          title: 'Native remote session',
+          now: new Date()
+        });
+      await new Promise<void>((resolve) =>
+        fixture.listen(0, physicalDevice ? native.address : '127.0.0.1', resolve)
+      );
+      const products = join(
+        process.cwd(),
+        process.env.KEECO_IOS_PEER_DERIVED ?? '.local/peer-ios-derived',
+        'Build/Products'
+      );
       const original = (await readdir(products)).find(
         (name) => name.startsWith('App_') && name.endsWith('.xctestrun')
       );
@@ -155,11 +240,12 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR)(
         if (target && typeof target === 'object' && target.TestBundlePath) {
           target.EnvironmentVariables = {
             ...(target.EnvironmentVariables as object),
-            KEECO_PEER_FIXTURE_ORIGIN: `http://127.0.0.1:${(fixture.address() as { port: number }).port}`
+            KEECO_PEER_FIXTURE_ORIGIN: `http://${physicalDevice ? native.address : '127.0.0.1'}:${(fixture.address() as { port: number }).port}`,
+            KEECO_PEER_CONTROL_TOKEN: controlToken
           };
         }
       }
-      await writeFile(testPlan, JSON.stringify(plan));
+      await writeFile(testPlan, JSON.stringify(plan), { mode: 0o600 });
       try {
         await promisify(execFile)('plutil', ['-convert', 'xml1', testPlan]);
         const result = await promisify(execFile)(
@@ -169,11 +255,19 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR)(
             '-xctestrun',
             testPlan,
             '-destination',
-            `platform=iOS Simulator,id=${process.env.KEECO_IOS_PEER_SIMULATOR}`,
-            '-only-testing:AppTests/KeePeerSessionTests'
+            physicalDevice
+              ? `platform=iOS,id=${physicalDevice}`
+              : `platform=iOS Simulator,id=${process.env.KEECO_IOS_PEER_SIMULATOR}`,
+            execution
+              ? '-only-testing:AppTests/KeeNativeBridgeIntegrationTests/testRemoteSessionApprovesComputerFileTask'
+              : attachmentMode
+                ? '-only-testing:AppTests/KeeNativeBridgeIntegrationTests/testRemoteSessionUploadsAttachmentThroughPage'
+                : process.env.KEECO_IOS_PEER_UI === '1'
+                  ? '-only-testing:AppTests/KeeNativeBridgeIntegrationTests/testRemoteSessionPaintsBeforeRealModelCompletes'
+                  : '-only-testing:AppTests/KeePeerSessionTests'
           ],
           {
-            timeout: 150000,
+            timeout: 300000,
             maxBuffer: 4 * 1024 * 1024,
             env: { ...process.env, DEVELOPER_DIR: '/Applications/Xcode.app/Contents/Developer' }
           }
@@ -196,25 +290,68 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR)(
       } finally {
         await rm(testPlan, { force: true });
       }
-      expect(calls).toBe(1);
+      if (execution) {
+        expect(
+          JSON.parse(await readFile(join(b.directory, 'project', 'result.json'), 'utf8'))
+        ).toEqual({ sum: expectedSum });
+        expect(
+          JSON.parse(await readFile(join(b.directory, 'project', 'numbers.json'), 'utf8'))
+        ).toEqual(values);
+        expect(realModel.calls.length).toBeGreaterThan(1);
+        expect(
+          realModel.calls.every((call) => call.status === 'succeeded' && call.billingReceipts === 1)
+        ).toBe(true);
+      } else if (attachmentMode) {
+        expect(realModel.calls.length).toBeGreaterThan(0);
+        expect(
+          realModel.calls.every((call) => call.status === 'succeeded' && call.billingReceipts === 1)
+        ).toBe(true);
+      } else {
+        expect(realModel.calls).toHaveLength(1);
+        expect(realModel.calls[0]?.status).toBe('succeeded');
+        expect(realModel.calls[0]?.billingReceipts).toBe(1);
+      }
+      console.info('Actual upstream stream diagnostics:', JSON.stringify(realModel.calls));
+      if (!execution && !attachmentMode)
+        expect(realModel.calls[0]?.streamedTextCharacters).toBeGreaterThan(0);
       const inputs = (
         await b.runtime.runtime.context.sqliteDatabase.query(
-          'SELECT session_id,authority_ceiling FROM session_inputs'
+          'SELECT session_id,authority_ceiling,attachment_version_ids FROM session_inputs'
         )
       ).rows;
-      expect(inputs).toHaveLength(1);
-      expect(inputs[0]?.session_id).toBe(sessionId);
-      expect(JSON.parse(String(inputs[0]?.authority_ceiling)).peerAccess.grantId).toBe(grantId);
+      expect(inputs).toHaveLength(execution ? 2 : 1);
+      const remoteInputs = inputs.filter(
+        (input) => (JSON.parse(String(input.authority_ceiling)) ?? {}).peerAccess
+      );
+      expect(remoteInputs).toHaveLength(1);
+      expect(remoteInputs[0]?.session_id).toBe(sessionId);
+      expect(JSON.parse(String(remoteInputs[0]?.authority_ceiling)).peerAccess.grantId).toBe(
+        grantId
+      );
+      if (attachmentMode) {
+        const ids = JSON.parse(String(remoteInputs[0]?.attachment_version_ids));
+        expect(ids).toHaveLength(1);
+        const download = await b.runtime.app.inject({
+          method: 'GET',
+          url: `/api/self/v1/agent-attachments/download?attachmentId=${ids[0]}`,
+          headers: b.headers
+        });
+        expect(download.statusCode).toBe(200);
+        expect(download.body).toBe(values.join(' + '));
+        const runs = await b.runtime.runtime.context.sqliteDatabase.query(
+          'SELECT status FROM agent_runs WHERE session_id=?',
+          [sessionId]
+        );
+        expect(runs.rows.some((row) => row.status === 'succeeded')).toBe(true);
+      }
     } finally {
       fixture.closeAllConnections();
-      model.closeAllConnections();
-      await Promise.all([
-        new Promise<void>((resolve) => fixture.close(() => resolve())),
-        new Promise<void>((resolve) => model.close(() => resolve()))
-      ]);
+
+      await Promise.all([new Promise<void>((resolve) => fixture.close(() => resolve()))]);
       await b.close();
+      await realModel?.close();
       await rm(root, { recursive: true, force: true });
     }
   },
-  180000
+  360000
 );

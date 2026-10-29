@@ -167,6 +167,7 @@ public final class KeeTrustedAbiEngine {
   private var facilities: JSValue?
   private var privateFiles: KeeTrustedFiles?
   private let socketTrustAnchor: Data?
+  private let device = KeeDeviceFacilities()
   private var sockets: KeeTrustedSocket?
   private var network: KeeTrustedNetwork?
   private let networkConfiguration: URLSessionConfiguration
@@ -966,6 +967,7 @@ public final class KeeTrustedAbiEngine {
       let timers = self.timers
       self.timers = [:]
       for (_, work) in timers { work.cancel() }
+      _ = self.device.call("close", "{}")
       self.peers?.close()
       self.peers = nil
       try? self.privateFiles?.close(); self.privateFiles = nil
@@ -999,6 +1001,7 @@ public final class KeeTrustedAbiEngine {
   private func failAsyncLaneLocked() {
     guard !asyncFailed else { return }
     asyncFailed = true
+    _ = device.call("close", "{}")
     network?.close(); sockets?.close(); peers?.close()
     let pending = invokeWaiters; invokeWaiters = [:]
     for (token, waiter) in pending {
@@ -1043,6 +1046,12 @@ public final class KeeTrustedAbiEngine {
     }
     peer.setObject(peerCall, forKeyedSubscript: "call" as NSString)
     facilities?.setObject(peer, forKeyedSubscript: "peer" as NSString)
+    let deviceObject = JSValue(newObjectIn: context)!
+    let deviceCall: @convention(block) (String, String) -> String = { [weak self] operation, input in
+      self?.device.call(operation, input) ?? "{\"error\":\"device_unavailable\"}"
+    }
+    deviceObject.setObject(deviceCall, forKeyedSubscript: "call" as NSString)
+    facilities?.setObject(deviceObject, forKeyedSubscript: "device" as NSString)
     let files = JSValue(newObjectIn: context)!
     let filesCall: @convention(block) (String, String) -> String = { [weak self] operation, input in
       guard let self else { return "{\"error\":\"private_file_unavailable\"}" }

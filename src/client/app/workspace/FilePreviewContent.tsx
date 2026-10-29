@@ -22,8 +22,10 @@ export function FilePreviewContent({
   onClose,
   onFailure,
   registerCloseGuard,
-  actionsContainer
+  actionsContainer,
+  readBlob
 }: {
+  readBlob?: (signal: AbortSignal) => Promise<Blob>;
   entry: FileEntry;
   onClose: () => void;
   onFailure: (message: string) => void;
@@ -33,12 +35,14 @@ export function FilePreviewContent({
   const { inlineSource, office } = filePreviewPresentation(entry);
   const loadBlob = useCallback(
     (signal: AbortSignal) =>
-      inlineSource
-        ? Promise.resolve(new Blob([entry.preview!], { type: entry.mediaType }))
-        : readAgentAttachmentBlob(entry.id, signal, 100 * 1024 * 1024),
-    [entry.id, entry.mediaType, entry.preview, inlineSource]
+      readBlob
+        ? readBlob(signal)
+        : inlineSource
+          ? Promise.resolve(new Blob([entry.preview!], { type: entry.mediaType }))
+          : readAgentAttachmentBlob(entry.id, signal, 100 * 1024 * 1024),
+    [entry.id, entry.mediaType, entry.preview, inlineSource, readBlob]
   );
-  return office ? (
+  return office && !readBlob ? (
     <OfficePreviewSurface
       documentId={entry.kind === 'document' ? entry.id : undefined}
       attachmentId={entry.kind === 'attachment' ? entry.id : undefined}

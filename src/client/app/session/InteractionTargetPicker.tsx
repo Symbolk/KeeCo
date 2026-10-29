@@ -1,3 +1,5 @@
+import { TextInput } from '@keeco/components/basic/TextFields';
+import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useMemo, useState } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -83,17 +85,17 @@ export function InteractionTargetPicker({
         <ul className="ix-targets">
           {nodes.map((node) => (
             <li key={node.ref}>
-              <label>
-                <input
-                  type="radio"
-                  name={`ix-target-${dom?.observationId ?? 'none'}`}
-                  value={node.ref}
-                  checked={selectedRef === node.ref}
-                  onChange={() => setSelectedRef(node.ref)}
-                />
+              <ChoiceInput
+                type="radio"
+                presentation="card"
+                name={`ix-target-${dom?.observationId ?? 'none'}`}
+                value={node.ref}
+                checked={selectedRef === node.ref}
+                onChange={() => setSelectedRef(node.ref)}
+              >
                 <span className="ix-target-name">{node.name || node.role}</span>
                 <span className="ix-target-role">{node.role}</span>
-              </label>
+              </ChoiceInput>
             </li>
           ))}
         </ul>
@@ -125,7 +127,7 @@ export function InteractionTargetPicker({
       {selected || imageMode ? (
         <div className="ix-settext">
           {selected ? (
-            <input
+            <TextInput
               type="text"
               value={text}
               placeholder={interfaceCopy('要输入的文本（可留空，仅点击）')}
@@ -134,7 +136,7 @@ export function InteractionTargetPicker({
             />
           ) : null}
           {canAnnotate ? (
-            <input
+            <TextInput
               type="text"
               value={annotationNote}
               placeholder={interfaceCopy('标注说明（可留空）：告诉智能体这个目标是什么')}

@@ -22,7 +22,11 @@ class SessionCapabilities extends Service {
   ) {
     super(ctx, 'sessionCapabilities');
   }
-  register(ctx: Context, capabilities: readonly string[]) {
+  register(
+    ctx: Context,
+    capabilities: readonly string[],
+    options: { initiallyVisible?: readonly string[] } = {}
+  ) {
     const runtime = this.modelTools;
     if (!runtime && capabilities.length) throw new Error('session_tools_unavailable');
     for (const id of capabilities) {
@@ -39,6 +43,7 @@ class SessionCapabilities extends Service {
       }))
         runtime!.register({
           ...definition,
+          ...(options.initiallyVisible?.includes(id) ? { initiallyVisible: true as const } : {}),
           parameters: modelFacingToolSchema(definition.parameters, tool)
         });
     }

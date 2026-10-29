@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { ComputeHost } from '@keeco/office';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -178,6 +179,27 @@ it('discovers a nested real PPTX and parses it without creating or uploading an 
   );
   await expect(data.fromSource(result.source)).rejects.toThrow('data_source_changed');
   expect((await data.read('交流材料/首开.pptx')).text).toContain('新的内容');
+});
+
+it('reuses parsed project bytes while enforcing the current grant on every read', async () => {
+  const name = '交流材料/缓存验收.pptx';
+  await writeFile(join(folder, name), pptxEngine.create('相同内容只解析一次', '').document);
+  // Counts the actual Office worker; it keeps its original implementation.
+  const dispatches = vi.spyOn(ComputeHost.prototype, 'run');
+  try {
+    const data = readSource();
+    const first = await data.read(name);
+    expect(first.text).toContain('相同内容只解析一次');
+    expect(await data.fromSource(first.source)).toEqual(first);
+    expect(await readSource().read(name)).toEqual(first);
+    expect(dispatches).toHaveBeenCalledTimes(1);
+    permit = false;
+    await expect(data.fromSource(first.source)).rejects.toThrow('capability_permission_denied');
+    expect(dispatches).toHaveBeenCalledTimes(1);
+  } finally {
+    permit = true;
+    dispatches.mockRestore();
+  }
 });
 
 it('refuses path traversal, symlinks, missing files and a replaced folder binding', async () => {

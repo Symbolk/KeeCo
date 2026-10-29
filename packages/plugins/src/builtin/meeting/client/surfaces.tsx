@@ -1,5 +1,7 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
-import { localizedAssetField } from '@keeco/contracts';
+import { ProductStatus } from '@keeco/components/basic/ProductStatus';
+import { localizedAssetField, meetingStatusLabel } from '@keeco/contracts';
 
 import { useTranslation } from 'react-i18next';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -29,11 +31,12 @@ import {
   Settings2
 } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Modal, Select, Switch } from '@keeco/components/basic';
 import { meetingCaptureIssueLabel, type MeetingPoint } from '@keeco/contracts';
 import { formatMeetingClock } from './transcription';
 import { meetingMarkdown } from './markdown';
-import { meetingTopicGroups } from './digest';
+import { meetingDetailSections, meetingTopicGroups } from './digest';
 import { nearbyMeetingAudio } from './audioEvidence';
 import { MeetingEvidence } from './MeetingEvidence';
 import type { MeetingSource, MeetingDigest, SessionMeeting } from '@keeco/contracts';
@@ -50,6 +53,7 @@ export function MeetingControls({
 }) {
   const { i18n } = useTranslation();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ending, setEnding] = useState(false);
   if (!m.open && !m.record) return null;
   const modelOptions = [
     { value: '', label: '个人语音配置', source: '' },
@@ -81,9 +85,11 @@ export function MeetingControls({
           <strong role={m.startError ? 'alert' : 'status'}>
             {m.startError ||
               (m.busy
-                ? m.starting
-                  ? '正在启动录音…'
-                  : '正在保存录音…'
+                ? m.awaitingAudioPermission
+                  ? '等待音频授权…'
+                  : m.starting
+                    ? '正在启动录音…'
+                    : '正在保存录音…'
                 : m.recording
                   ? '录音中'
                   : m.record?.status === 'ended'
@@ -107,7 +113,11 @@ export function MeetingControls({
           >
             <Settings2 size={15} aria-hidden />
           </Button>
-          {m.recording ? (
+          {m.awaitingAudioPermission ? (
+            <Button size="small" onClick={m.cancelAudioRequest}>
+              取消启动
+            </Button>
+          ) : m.recording ? (
             <Button
               size="small"
               aria-label="暂停"
@@ -121,28 +131,42 @@ export function MeetingControls({
             <Button
               size="small"
               type="primary"
-              disabled={
-                m.busy || !!m.pendingAudio || m.pendingState || m.record?.status === 'recording'
-              }
+              disabled={m.busy || !!m.pendingAudio || m.pendingState}
               onClick={() => void m.start()}
             >
               <Play size={14} />
               {m.startError ? '重试录音' : m.record ? '继续录音' : '开始录音并整理'}
             </Button>
           )}
+          {m.startError &&
+            m.audioSource === 'system-and-microphone' &&
+            /系统声音|系统音频|系统音轨/.test(m.startError) && (
+              <Button
+                size="small"
+                disabled={m.busy}
+                onClick={() => void m.start({ audioSource: 'microphone' })}
+              >
+                仅录麦克风
+              </Button>
+            )}
           {m.record && m.record.status !== 'ended' ? (
             <Button
               size="small"
               aria-label="结束会议"
               title="结束会议"
               disabled={m.busy}
-              onClick={() => void m.stop('ended')}
+              onClick={() => setEnding(true)}
             >
               <Square size={13} />
             </Button>
           ) : null}
         </div>
       </div>
+      {m.speechStatus && (
+        <div className="sess-meeting-strip-notice" role="status">
+          {m.speechStatus}
+        </div>
+      )}
       {m.recording ? (
         <p className="sess-meeting-live-caption" aria-label="当前转写">
           <AudioLines size={15} aria-hidden="true" />
@@ -181,7 +205,11 @@ export function MeetingControls({
       {m.record?.analysis === 'failed' || m.analysisError ? (
         <div className="sess-meeting-strip-notice" role="alert">
           <span>
-            {m.analysisError || m.record?.error}
+            <ProductStatus
+              domain="meeting"
+              value="整理失败"
+              description={m.analysisError || m.record?.error}
+            />
             {m.recording ? ' 录音仍在继续。' : ''}
           </span>
           <Button
@@ -194,15 +222,22 @@ export function MeetingControls({
         </div>
       ) : m.record && !m.record.finalized ? (
         <small role="status">
-          {m.analysisBusy
-            ? '正在启动整理…'
-            : m.record.analysis === 'running'
-              ? '整理中'
-              : !m.analysisModel
-                ? '请在输入框选择整理模型'
-                : '等待转写'}
+          {m.analysisBusy ? (
+            '正在启动整理…'
+          ) : m.record.analysis === 'running' ? (
+            <ProductStatus domain="meeting" value="整理中" />
+          ) : m.record.status === 'ended' && !m.record.sources.length ? (
+            <ProductStatus domain="meeting" value={meetingStatusLabel(m.record)} />
+          ) : !m.analysisModel ? (
+            '请在输入框选择整理模型'
+          ) : (
+            <ProductStatus domain="meeting" value={meetingStatusLabel(m.record)} />
+          )}
         </small>
       ) : null}
+      {m.record?.status === 'ended' && !m.record.sources.length && (
+        <p role="status">没有可整理的转写。可以继续录音，或在会议设置中检查语音服务。</p>
+      )}
       {m.audioError || (!m.recording && m.audioPending > 0) ? (
         <div className="sess-meeting-strip-notice" role="alert">
           <span>{m.audioError || `${m.audioPending} 段录音待恢复保存`}</span>
@@ -212,7 +247,7 @@ export function MeetingControls({
         </div>
       ) : null}
       {m.record?.status === 'recording' && !m.recording && !m.busy ? (
-        <small>录音未在此窗口运行；结束本段后可重新录音，已保存内容仍会保留。</small>
+        <small>录音未在此窗口运行，已保存内容仍保留。</small>
       ) : null}
       {m.error && m.error !== m.startError && m.error !== m.audioError ? (
         <div className="sess-meeting-strip-notice" role="alert">
@@ -224,6 +259,44 @@ export function MeetingControls({
           ) : null}
         </div>
       ) : null}
+      {m.unsavedTranscript.length > 0 && (
+        <div role="alert" className="sess-meeting-strip-notice">
+          <span>部分转写未保存</span>
+          <Button onClick={m.exportUnsavedTranscript}>导出</Button>
+          <ConfirmActionButton onConfirm={m.discardUnsavedTranscript}>丢弃</ConfirmActionButton>
+        </div>
+      )}
+      {m.unsavedAudio.map((audio) => (
+        <div key={audio.key} role="alert" className="sess-meeting-strip-notice">
+          <span>录音片段未保存：{audio.blockedReason}</span>
+          <Button onClick={() => m.exportUnsavedAudio(audio.key)}>导出</Button>
+          <ConfirmActionButton onConfirm={() => m.discardUnsavedAudio(audio.key)}>
+            丢弃
+          </ConfirmActionButton>
+        </div>
+      ))}
+      <Modal
+        title="结束会议？"
+        open={ending}
+        overlaySize="compact"
+        onCancel={() => setEnding(false)}
+        footer={
+          <>
+            <Button onClick={() => setEnding(false)}>继续录音</Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                setEnding(false);
+                void m.stop('ended');
+              }}
+            >
+              确认结束
+            </Button>
+          </>
+        }
+      >
+        <p>将停止录音并保存已记录的内容。</p>
+      </Modal>
       <Modal
         title="会议设置"
         open={settingsOpen}
@@ -306,6 +379,17 @@ export function MeetingControls({
               ]}
             />
           )}
+          <small>选择自动保存为此设备新会议的默认值，已有会议的单独设置保留。</small>
+          {m.settingsError ? (
+            <div role="alert">
+              <small>{m.settingsError}</small>
+              {m.settingsSavePending && (
+                <Button size="small" onClick={m.retrySettings}>
+                  重试保存设置
+                </Button>
+              )}
+            </div>
+          ) : null}
           {onConfigureSpeech ? (
             <Button
               aria-label="会议语音设置"
@@ -346,7 +430,7 @@ export function MeetingControls({
 export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
   const [expanded, setExpanded] = useState(false);
   if (!m.record || (!m.record.sources.length && !m.recording)) return null;
-  const sources = expanded ? m.record.sources : [];
+  const sources = expanded ? m.record.sources : m.recording ? m.record.sources.slice(-3) : [];
   return (
     <div className="sess-meeting-transcript-group">
       <div className="sess-meeting-start">
@@ -378,7 +462,7 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
             <span>{source.text}</span>
           </p>
         ))}
-        {expanded && m.recording ? (
+        {m.recording ? (
           <p className="sess-meeting-interim">
             <AudioLines size={24} />
             <span>{m.interim || '正在识别…'}</span>
@@ -409,7 +493,10 @@ function MeetingRecordContent({
 }) {
   const tabId = useId();
   const [tab, setTab] = useState<'notes' | 'transcript' | 'history'>('notes');
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+  const [actionOwner, setActionOwner] = useState<string>();
   const [selected, setSelected] = useState<number>();
+  const locatePending = useRef(false);
   const [historyRevision, setHistoryRevision] = useState<number>();
   const [history, setHistory] = useState<SessionMeeting>();
   const [historyError, setHistoryError] = useState('');
@@ -419,6 +506,7 @@ function MeetingRecordContent({
   const [exportError, setExportError] = useState('');
   const exportAbort = useRef<AbortController | null>(null);
   const [returnTab, setReturnTab] = useState<'notes' | 'history'>();
+  const returnPoint = useRef<string | undefined>(undefined);
   const [playbackError, setPlaybackError] = useState('');
   const playbackRequest = useRef<{ id: string; seconds: number } | null>(null);
   const [selectedAudio, setSelectedAudio] = useState<string>();
@@ -477,11 +565,13 @@ function MeetingRecordContent({
     if (tab !== 'transcript') {
       setReturnTab(tab);
     }
+    locatePending.current = true;
     setTab('transcript');
     setSelected(source.position);
   }
   useEffect(() => {
-    if (tab !== 'transcript' || selected === undefined) return;
+    if (tab !== 'transcript' || selected === undefined || !locatePending.current) return;
+    locatePending.current = false;
     const node = document.getElementById(`${tabId}-source-${selected}`);
     node?.scrollIntoView?.({ block: 'nearest' });
     node?.focus({ preventScroll: true });
@@ -522,7 +612,15 @@ function MeetingRecordContent({
   }, [audioId]);
   function reference(point: MeetingPoint) {
     return value ? (
-      <MeetingEvidence meeting={value} point={point} onLocate={locate} onListen={listen} />
+      <MeetingEvidence
+        meeting={value}
+        point={point}
+        onLocate={(source) => {
+          returnPoint.current = JSON.stringify(point);
+          locate(source);
+        }}
+        onListen={listen}
+      />
     ) : null;
   }
   const archived =
@@ -531,6 +629,8 @@ function MeetingRecordContent({
       : revisions?.find((entry) => entry.revision === historyRevision);
   const shownDigest: MeetingDigest | undefined =
     tab === 'history' ? archived?.digest : value?.digest;
+  const actionOwners = [...new Set((shownDigest?.actions ?? []).map((point) => point.owner))];
+  const selectedOwner = actionOwner && actionOwners.includes(actionOwner) ? actionOwner : undefined;
   function pointBody(point: MeetingPoint) {
     return (
       <>
@@ -557,7 +657,8 @@ function MeetingRecordContent({
   function section(
     kind: 'notes' | 'decisions' | 'actions' | 'requirements' | 'issues' | 'risks' | 'questions',
     title: string,
-    points: MeetingPoint[]
+    points: MeetingPoint[],
+    options: { core?: boolean; topic?: boolean; controls?: React.ReactNode } = {}
   ) {
     if (!points.length) return null;
     const Icon = {
@@ -570,17 +671,37 @@ function MeetingRecordContent({
       questions: CircleHelp
     }[kind];
     return (
-      <section className="sess-meeting-note-section" data-kind={kind}>
+      <section className="sess-meeting-note-section" data-kind={kind} data-core={options.core}>
         <h3>
           <Icon size={17} aria-hidden="true" />
           {title}
         </h3>
+        {options.controls}
         {points.length ? (
           <ul>
-            {points.map((point, index) => (
-              <li key={index}>{pointBody(point)}</li>
-            ))}
+            {(options.core && !expandedSections[title] ? points.slice(0, 3) : points).map(
+              (point, index) => (
+                <li key={index}>
+                  {options.topic && point.topic ? (
+                    <span className="sess-meeting-point-label">{point.topic}</span>
+                  ) : null}
+                  {pointBody(point)}
+                </li>
+              )
+            )}
           </ul>
+        ) : null}
+        {options.core && points.length > 3 ? (
+          <Button
+            className="sess-meeting-expand"
+            aria-expanded={!!expandedSections[title]}
+            aria-label={`${expandedSections[title] ? '收起' : '展开全部'}${title}`}
+            onClick={() =>
+              setExpandedSections((previous) => ({ ...previous, [title]: !previous[title] }))
+            }
+          >
+            {expandedSections[title] ? '收起' : `展开其余 ${points.length - 3} 项`}
+          </Button>
         ) : null}
       </section>
     );
@@ -696,8 +817,10 @@ function MeetingRecordContent({
           <p role="alert">{m.analysisError || value?.error}</p>
         ) : null}
         {value?.captureIssues?.length ? (
-          <details className="sess-meeting-capture-issues">
-            <summary>{value.captureIssues.length} 次采集中断 · 请核对缺失内容</summary>
+          <Disclosure className="sess-meeting-capture-issues">
+            <Disclosure.Summary>
+              {value.captureIssues.length} 次采集中断 · 请核对中断处
+            </Disclosure.Summary>
             <ul>
               {value.captureIssues.map((issue) => (
                 <li key={issue.captureId}>
@@ -705,7 +828,7 @@ function MeetingRecordContent({
                 </li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
         ) : null}
         {tab === 'history' ? (
           <div className="sess-meeting-history">
@@ -741,8 +864,43 @@ function MeetingRecordContent({
                 {value?.sources.length ? '等待整理结果' : '暂无会议内容'}
               </p>
             ) : null}
-            {section('notes', '会议概览', shownDigest?.overview ?? [])}
-            {meetingTopicGroups(shownDigest).map(({ title, items }) => (
+            {section('notes', '核心内容', shownDigest?.overview ?? [], { core: true })}
+            {section('decisions', '已定事项', shownDigest?.decisions ?? [], {
+              core: true,
+              topic: true
+            })}
+            {section(
+              'actions',
+              '下一步',
+              (shownDigest?.actions ?? []).filter(
+                (point) => !selectedOwner || point.owner === selectedOwner
+              ),
+              {
+                core: true,
+                topic: true,
+                controls:
+                  actionOwners.length > 1 ? (
+                    <Select
+                      className="sess-meeting-owner-filter"
+                      aria-label="按负责人筛选待办"
+                      variant="borderless"
+                      value={selectedOwner ?? ''}
+                      onChange={(owner) => setActionOwner(owner || undefined)}
+                      options={[
+                        { value: '', label: '全部负责人' },
+                        ...actionOwners
+                          .filter(Boolean)
+                          .map((owner) => ({ value: owner, label: owner }))
+                      ]}
+                    />
+                  ) : null
+              }
+            )}
+            {section('questions', '待确认', shownDigest?.questions ?? [], {
+              core: true,
+              topic: true
+            })}
+            {meetingTopicGroups(shownDigest, meetingDetailSections).map(({ title, items }) => (
               <section className="sess-meeting-note-section sess-meeting-topic" key={title}>
                 <h3>{title}</h3>
                 <ul>
@@ -763,12 +921,9 @@ function MeetingRecordContent({
                   !point.topic && !shownDigest?.overview.some((item) => item.text === point.text)
               )
             )}
-            {section('decisions', '决定', ungrouped(shownDigest?.decisions))}
             {section('requirements', '需求', ungrouped(shownDigest?.requirements))}
             {section('issues', '问题', ungrouped(shownDigest?.issues))}
             {section('risks', '风险', ungrouped(shownDigest?.risks))}
-            {section('actions', '待办', ungrouped(shownDigest?.actions))}
-            {section('questions', '待确认', ungrouped(shownDigest?.questions))}
             {tab === 'notes' &&
             value?.status === 'recording' &&
             shownDigest?.currentDiscussion?.length ? (
@@ -784,9 +939,13 @@ function MeetingRecordContent({
                 onClick={() => {
                   setTab(returnTab);
                   requestAnimationFrame(() => {
-                    const button = document
-                      .getElementById(`${tabId}-panel`)
-                      ?.querySelector<HTMLButtonElement>(`[data-meeting-reference="${selected}"]`);
+                    const panel = document.getElementById(`${tabId}-panel`);
+                    const origin = Array.from(
+                      panel?.querySelectorAll<HTMLElement>('[data-meeting-point]') ?? []
+                    ).find((node) => node.dataset.meetingPoint === returnPoint.current);
+                    const button = (origin ?? panel)?.querySelector<HTMLButtonElement>(
+                      `[data-meeting-reference="${selected}"]`
+                    );
                     const details = button?.closest('details');
                     if (details) details.open = true;
                     button?.focus();

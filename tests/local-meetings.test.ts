@@ -83,6 +83,7 @@ async function world() {
     allowAudio: (id: string) => audio.add(id),
     sessionId,
     unload: () => unload(),
+    available: () => service.available,
     calls: async () => (await db.query('SELECT * FROM session_meeting_calls', [])).rows,
     tasks,
     recover: () => service.recoverResearch(),
@@ -250,6 +251,31 @@ it('durably binds transcript to the same session, rejects conflicts and protects
   w.lifecycle('tombstoned');
   expect((await w.get()).statusCode).toBe(404);
 });
+it('returns evidence beyond the durable digest checkpoint instead of waiting past unsaved speech', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '第一段原文' });
+  const reread = await w.next(1, AbortSignal.timeout(1000));
+  expect(reread).toMatchObject({ pendingUpdate: true, processedThrough: 0, readThrough: 1 });
+  expect(reread.items).toHaveLength(1);
+  expect((await w.get()).json().meeting).toMatchObject({ revision: 0, processedThrough: 0 });
+  await w.update({ expectedRevision: 0, through: 1, digest: JSON.parse(digest('首段已保存')) });
+  await w.post({ action: 'append', position: 2, elapsedMs: 2000, text: '尚未写入纪要的第二段' });
+  const second = await w.next(2, AbortSignal.timeout(1000));
+  expect(second).toMatchObject({ pendingUpdate: true, processedThrough: 1, readThrough: 2 });
+  expect(second.items).toHaveLength(1);
+  await expect(w.next(3)).rejects.toThrow('转写位置无效');
+  await w.update({ expectedRevision: 1, through: 2, digest: JSON.parse(digest('两段已保存')) });
+  const abort = new AbortController();
+  let received = false;
+  const waiting = w.next(2, abort.signal).then(() => { received = true; }).catch((error) => error);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(received).toBe(false);
+  abort.abort(new Error('test wait complete'));
+  expect(await waiting).toBeInstanceOf(Error);
+  expect(await w.calls()).toEqual([]);
+});
+
 it('keeps one ordinary task across transcript batches and records source-linked snapshots', async () => {
   const w = await world();
   await w.post({ action: 'start' });
@@ -310,6 +336,60 @@ it('validates citations and revision conflicts and replays one committed tool wr
   });
 });
 
+it('preserves action changes atomically and records explicit corrections and withdrawals after restart', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({
+    action: 'append',
+    position: 1,
+    elapsedMs: 1000,
+    text: '小林检查播放器，周五交付。'
+  });
+  const original = {
+    ...JSON.parse(digest('播放器验收')),
+    actions: [{ text: '检查播放器', owner: '小林', due: '周五', sources: [1] }]
+  };
+  await w.update({ expectedRevision: 0, through: 1, digest: original });
+  await w.post({ action: 'append', position: 2, elapsedMs: 2000, text: '交付改到下周一。' });
+  const revised = {
+    ...original,
+    actions: [{ ...original.actions[0], due: '下周一', sources: [1, 2] }]
+  };
+  for (const replacement of [{ ...original, actions: [] }, revised])
+    await expect(
+      w.update({ expectedRevision: 1, through: 2, digest: replacement })
+    ).rejects.toMatchObject({ statusCode: 400 });
+  expect((await w.get()).json().meeting).toMatchObject({ revision: 1, digest: original });
+  const changes = [{ previousIndex: 0, nextIndex: 0, reason: '明确更正期限', sources: [2] }];
+  const update = { expectedRevision: 1, through: 2, digest: revised, actionChanges: changes };
+  const callId = newEntityId();
+  await w.update(update, callId);
+  await w.update(update, callId);
+  await expect(w.update(update)).rejects.toMatchObject({ statusCode: 409 });
+  await w.post({
+    action: 'append',
+    position: 3,
+    elapsedMs: 3000,
+    text: '取消小林检查播放器的安排。'
+  });
+  const withdrawal = [
+    { previousIndex: 0, nextIndex: null, reason: '后续发言明确取消安排', sources: [3] }
+  ];
+  await w.update({
+    expectedRevision: 2,
+    through: 3,
+    digest: { ...revised, actions: [] },
+    actionChanges: withdrawal
+  });
+  const stored = (await w.get()).json().meeting;
+  expect(stored.revisions).toHaveLength(3);
+  expect(stored.revisions[1].actionChanges).toEqual({ previousRevision: 1, items: changes });
+  expect(stored.revisions[2].actionChanges).toEqual({ previousRevision: 2, items: withdrawal });
+  await w.restart();
+  expect((await w.get()).json().meeting.revisions).toEqual(stored.revisions);
+  expect(await w.calls()).toHaveLength(0);
+});
+
 it('reuses the committed submission token after admission response loss and retries failed tasks explicitly', async () => {
   const w = await world();
   await w.post({ action: 'start' });
@@ -325,6 +405,81 @@ it('reuses the committed submission token after admission response loss and retr
   expect(w.tasks.prepare).toHaveBeenCalledTimes(1);
   await w.post({ action: 'analyze', modelId: 'test-model', refresh: true });
   expect(w.tasks.prepare).toHaveBeenCalledTimes(2);
+});
+
+it('continues a naturally finished organizer only at a new transcript or end boundary', async () => {
+  const w = await world();
+  const started = (await w.post({ action: 'start' })).json().meeting;
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '第一段' });
+  await w.post({ action: 'analyze', modelId: 'original-model' });
+  const original = (await w.get()).json().meeting.task.submissionToken;
+  w.taskState('finished');
+  await w.get();
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '第一段' });
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(1);
+  const next = { action: 'append', position: 2, elapsedMs: 1260000, text: '二十一分钟后仍在讨论' };
+  const resumed = (await w.post(next)).json().meeting;
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(2);
+  expect(w.tasks.submit).toHaveBeenCalledTimes(2);
+  expect(resumed.task.submissionToken).not.toBe(original);
+  expect(resumed.task.modelId).toBe('original-model');
+  expect(resumed.captureId).toBe(started.captureId);
+  expect(resumed.sources).toHaveLength(2);
+  await w.post(next);
+  await w.get();
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(2);
+  await w.post({ action: 'state', status: 'ended', durationMs: 1261000 });
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(3);
+  await w.post({ action: 'state', status: 'ended', durationMs: 1261000 });
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(3);
+});
+
+it('shows waiting rather than failure when a finished organizer has saved all current evidence', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '第一段' });
+  await w.post({ action: 'analyze', modelId: 'original-model' });
+  await w.update({ expectedRevision: 0, through: 1, digest: JSON.parse(digest('已整理')) });
+  w.taskState('finished');
+  expect((await w.get()).json().meeting).toMatchObject({
+    analysis: 'idle',
+    error: '',
+    status: 'recording',
+    finalized: false
+  });
+  w.taskState('failed');
+  expect((await w.get()).json().meeting.analysis).toBe('failed');
+});
+
+it('retains new transcript when continuation preparation or submission is refused', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '第一段' });
+  await w.post({ action: 'analyze', modelId: 'original-model' });
+  w.taskState('finished');
+  w.tasks.prepare.mockRejectedValueOnce(new Error('authorization refused'));
+  expect(
+    (await w.post({ action: 'append', position: 2, elapsedMs: 2000, text: '仍保存' })).statusCode
+  ).toBe(200);
+  expect((await w.get()).json().meeting.sources).toHaveLength(2);
+  w.tasks.submit.mockRejectedValueOnce(new Error('admission refused'));
+  expect(
+    (await w.post({ action: 'append', position: 3, elapsedMs: 3000, text: '继续保留' })).statusCode
+  ).toBe(200);
+  expect((await w.get()).json().meeting.sources).toHaveLength(3);
+});
+
+it('never automatically restarts a failed or canceled organizer on new speech or meeting end', async () => {
+  const w = await world();
+  await w.post({ action: 'start' });
+  await w.post({ action: 'append', position: 1, elapsedMs: 1000, text: '第一段' });
+  await w.post({ action: 'analyze', modelId: 'original-model' });
+  w.taskState('failed'); // The task port maps both failure and user cancellation here.
+  await w.post({ action: 'append', position: 2, elapsedMs: 1260000, text: '持续保存原文' });
+  await w.post({ action: 'state', status: 'ended', durationMs: 1261000 });
+  expect(w.tasks.prepare).toHaveBeenCalledTimes(1);
+  expect(w.tasks.submit).toHaveBeenCalledTimes(1);
+  expect((await w.get()).json().meeting.sources).toHaveLength(2);
 });
 
 it('bounds large transcript pages and finalizes only through all saved sources', async () => {
@@ -366,11 +521,14 @@ it('unloading stops waiting tools without deleting transcript or ordinary task h
   const w = await world();
   await w.post({ action: 'start' });
   const waiting = w.next(0).catch((error) => error);
+  expect(w.available()).toBe(true);
   await w.unload();
+  expect(w.available()).toBe(false);
   expect(await waiting).toBeInstanceOf(Error);
   expect((await w.get()).statusCode).toBe(503);
   expect(await w.context()).toEqual([]);
   await w.restart();
+  expect(w.available()).toBe(true);
   expect((await w.get()).json().meeting.status).toBe('interrupted');
 });
 

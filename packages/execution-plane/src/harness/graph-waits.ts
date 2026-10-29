@@ -63,8 +63,9 @@ export class GraphWaitInteractions {
     if (!config) return null;
     let persistedConfig: Record<string, unknown> = {
       ...config,
+      runGeneration: run.leaseGeneration,
       ...(node.displayName ? { nodeDisplayName: node.displayName } : {}),
-      ...(node.i18n ? {nodeI18n:node.i18n} : {})
+      ...(node.i18n ? { nodeI18n: node.i18n } : {})
     };
     if (node.kind === 'Question') {
       try {

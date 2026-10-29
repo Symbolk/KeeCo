@@ -20,7 +20,7 @@ export async function externalAgentAuthorized(
   provider: ExternalAgentProvider
 ) {
   const id = `external.${provider}.run`;
-  const snapshot = await permissions.contextsFor(userId, [id]);
+  const snapshot = await permissions.contextsFor(userId, [id], `external:${provider}`);
   const current = snapshot.capabilities.get(id);
   const definition = permissions
     .definitionsFor(snapshot.identity.contexts)

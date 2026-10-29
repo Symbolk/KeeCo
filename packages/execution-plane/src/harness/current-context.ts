@@ -34,10 +34,13 @@ export function nativeCurrentRunContext(
           run.workspaceId !== invocation.principal.workspaceId ||
           run.input.principal?.subject.id !== invocation.principal.subjectId ||
           run.input.principal?.subject.kind !== invocation.principal.subjectKind ||
-          !isDeepStrictEqual(run.input.principal, run.binding.principal) ||
-          (run.input.sessionContext && !(await runs.revalidateSessionRun?.(run.id))?.ok)
+          !isDeepStrictEqual(run.input.principal, run.binding.principal)
         )
           throw new Error('native_current_context_unauthorized');
+        if (run.input.sessionContext) {
+          const access = await runs.revalidateSessionRun?.(run.id);
+          if (!access?.ok) throw new Error(access?.reason ?? 'native_current_context_authorization_unavailable');
+        }
         signal?.throwIfAborted();
         return {
           facts: referenceRequestFacts({

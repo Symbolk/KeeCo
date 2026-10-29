@@ -444,6 +444,7 @@
 }
 .cap-remember {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
@@ -452,7 +453,7 @@
   padding: 16px 18px;
   margin-top: 18px;
 }
-.cap-remember h4 {
+.cap-remember strong {
   font-size: 13px;
   margin: 0 0 6px;
   font-weight: 550;
@@ -466,6 +467,13 @@
 .cap-remember > button {
   flex: none;
 }
+.cap-remember-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.cap-remember > p { flex-basis: 100%; }
 @container capability-page (min-width: 1600px) {
   .cap-directory {
     grid-template-columns: 210px minmax(0, 1fr);

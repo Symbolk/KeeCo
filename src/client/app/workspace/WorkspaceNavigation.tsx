@@ -11,7 +11,8 @@ import { useSharedSessionLayout } from '../session/SessionLayout';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
-import { workspaceNavEntries as entries } from './workspaceNavEntries';
+import { workspaceEntriesForHost } from './workspaceNavEntries';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 
 export function WorkspaceNavigation({
   surfaces,
@@ -25,6 +26,7 @@ export function WorkspaceNavigation({
   useInterfaceLanguage();
   const location = useLocation();
   const mobile = useCompactViewport();
+  const entries = workspaceEntriesForHost(hasMobileNativeCarrier());
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();

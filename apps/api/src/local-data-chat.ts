@@ -6,6 +6,7 @@ import { newEntityId } from '@keeco/ids';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
+import { PersonalSkillOwner, type SkillService } from '@keeco/skills';
 import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifacts';
 import type { DocumentStore, DocumentAttachments } from '@keeco/document';
 import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
@@ -27,10 +28,34 @@ import type {
 import { trustedServiceArtifactRetainer } from '@keeco/plugin-platform';
 import {
   UnifiedDataStore,
+  DataAnswerLedger,
   SqliteDataModelBudget,
   createDataModels,
   documentResources,
   analyzeData,
+  exploreData,
+  queryDataSql,
+  dataGraphSchemas,
+  mutateDataGraph,
+  type DataGraphTool,
+  type DataExplorationTool,
+  DataPublications,
+  dataMethods,
+  dataMethodSchemas,
+  type DataMethodTool,
+  syncDataDirectory,
+  dataCollections,
+  dataCollectionSchemas,
+  resolveDataCollection,
+  type DataCollectionTool,
+  dataArchiveLimit,
+  dataPublicationSchemas,
+  type DataPublicationTool,
+  DataSettingsStore,
+  dataSettingsSchema,
+  DataSemanticIndex,
+  dataSemanticSchemas,
+  textDigest,
   parseTable,
   dataChatCapabilities,
   dataChatSchemas,
@@ -40,7 +65,11 @@ import {
   type DataInvocation,
   type DataChatTool
 } from '@keeco/plugins/builtin/data';
-import type { ModelCatalogStore, ProviderCredentialResolver } from '@keeco/model-gateway';
+import {
+  PersonalLocalModelAccessPolicy,
+  type ModelCatalogStore,
+  type ProviderCredentialResolver
+} from '@keeco/model-gateway';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { openLocalDataPluginHost } from './local-data-plugin.js';
 import { localDataGateway, dataGenerationBody } from './local-data-models.js';
@@ -75,6 +104,20 @@ export function localDataArtifactRetainer(db: SqliteDatabase): ArtifactReference
   return {
     retained: async (fact) => {
       if (await owner.retained(fact)) return true;
+      if (
+        (
+          await db.query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='data_publication_exports'"
+          )
+        ).rows.length &&
+        (
+          await db.query(
+            'SELECT 1 FROM data_publication_exports WHERE artifact_id=? OR digest=? LIMIT 1',
+            [fact.artifactId, fact.digest ?? '']
+          )
+        ).rows.length
+      )
+        return true;
       const rows = await db.query(
         `SELECT 1 FROM agent_runs r,json_each(r.binding,'$.pluginComposition') p,json_each(p.value,'$.entry.config.context.assets') a
       WHERE r.status NOT IN ('succeeded','failed','canceled') AND json_extract(p.value,'$.selection.cordis.sourceNamespace')='keeco-data'
@@ -90,6 +133,7 @@ export async function mountLocalDataChat(options: {
   app: FastifyInstance;
   db: SqliteDatabase;
   artifacts: ArtifactService;
+  skills?: SkillService;
   documents: DocumentStore;
   attachments: DocumentAttachments;
   projectFiles?: DataProjectFilesPort;
@@ -189,18 +233,136 @@ export async function mountLocalDataChat(options: {
     })
   });
   const budget = await SqliteDataModelBudget.open(db);
+  const settings = await DataSettingsStore.open(db);
+  const answerLedger = await DataAnswerLedger.open(db);
+  // This account-management view has no resource reader or model adapter.
+  // It cannot broaden the sources a conversation may query.
+  const sourceManagement = async (request: import('fastify').FastifyRequest) => {
+    const local = request.localActor;
+    if (!local) throw Object.assign(new Error('请先验证账号身份。'), { statusCode: 401 });
+    const actor: StandardActor = { tenantId: local.tenantId, subjectId: local.userId, subjectKind: 'user' };
+    const who = await validActor(actor);
+    if (!who) throw Object.assign(new Error('账号暂不可用。'), { statusCode: 403 });
+    const inv: DataInvocation = {
+      accountId: who.accountId, operationId: newEntityId(), installationId: '',
+      releaseDigest: '', signal: new AbortController().signal
+    };
+    const data = await UnifiedDataStore.open(db, {
+      read: async () => { throw new Error('data_management_content_read_denied'); }
+    }, {}, { authorize: async () => {
+      if ((await validActor(actor))?.accountId !== who.accountId)
+        throw Object.assign(new Error('账号授权已变化，请重新读取。'), { statusCode: 403 });
+    } });
+    return { data, inv };
+  };
+  app.get('/api/v1/data/sources', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const query = z.object({ after: z.uuidv7().optional(), search: z.string().max(200).optional() }).safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: { code: 'invalid_cursor' } });
+    const { data, inv } = await sourceManagement(request);
+    return data.ownedSources(inv, query.data.after, query.data.search);
+  });
+  app.post('/api/v1/data/sources/remove', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const body = z.strictObject({ generationId: z.uuidv7() }).safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: { code: 'invalid_source' } });
+    const { data, inv } = await sourceManagement(request);
+    try { return await data.forgetSource(inv, body.data.generationId); }
+    catch (error) {
+      if (error instanceof Error && error.message === 'data_source_unavailable')
+        return reply.code(409).send({ error: { code: 'data_source_unavailable', message: '资料已移除或发生变化，请刷新后核对。' } });
+      throw error;
+    }
+  });
+  const availableEmbeddings = async (actor: StandardActor) => {
+    const deps = await options.gateway();
+    if (!deps) return [];
+    const policy = new PersonalLocalModelAccessPolicy(deps.catalog);
+    const result = [];
+    for (const model of await deps.catalog.listModels(actor.tenantId, { status: 'enabled' })) {
+      if (
+        !model.modelTypes.includes('embedding') ||
+        !(await policy.canUse({ tenantId: actor.tenantId, userId: actor.subjectId }, model))
+      )
+        continue;
+      const routes = await deps.catalog.listRoutes(actor.tenantId, model.id);
+      let configured = false;
+      for (const route of routes) {
+        if (route.status !== 'enabled' || route.protocol !== 'openai.embeddings') continue;
+        const provider = await deps.catalog.getProvider(actor.tenantId, route.providerId);
+        if (provider?.status === 'active' && provider.credentialRef) configured = true;
+      }
+      if (!configured) continue;
+      result.push(model);
+    }
+    return result;
+  };
+  app.get('/api/v1/data/settings', async (request, reply) => {
+    const local = request.localActor;
+    if (!local) return reply.code(401).send({ error: { code: 'unauthenticated' } });
+    const actor: StandardActor = {
+      tenantId: local.tenantId,
+      subjectId: local.userId,
+      subjectKind: 'user'
+    };
+    const who = await validActor(actor);
+    if (!who) return reply.code(403).send({ error: { code: 'data_account_unavailable' } });
+    const value = await settings.read(who.accountId);
+    const models = (await availableEmbeddings(actor)).map((model) => ({
+      id: model.id,
+      name: model.name
+    }));
+    return {
+      ...value,
+      models,
+      status: !value.embeddingModelId
+        ? 'unconfigured'
+        : models.some((model) => model.id === value.embeddingModelId)
+          ? 'configured'
+          : 'unavailable'
+    };
+  });
+  app.post('/api/v1/data/settings', async (request, reply) => {
+    const local = request.localActor;
+    if (!local) return reply.code(401).send({ error: { code: 'unauthenticated' } });
+    const actor: StandardActor = {
+      tenantId: local.tenantId,
+      subjectId: local.userId,
+      subjectKind: 'user'
+    };
+    const who = await validActor(actor);
+    if (!who) return reply.code(403).send({ error: { code: 'data_account_unavailable' } });
+    const value = dataSettingsSchema.safeParse(request.body);
+    if (!value.success) return reply.code(400).send({ error: { code: 'data_settings_invalid' } });
+    if (
+      value.data.embeddingModelId &&
+      !(await availableEmbeddings(actor)).some((model) => model.id === value.data.embeddingModelId)
+    )
+      return reply.code(400).send({ error: { code: 'data_embedding_model_unavailable' } });
+    try {
+      return await settings.save(who.accountId, value.data);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'data_settings_conflict')
+        return reply.code(409).send({ error: { code: error.message } });
+      throw error;
+    }
+  });
   const perform = async (pin: TrustedServicePin, raw: unknown, signal: AbortSignal) => {
     const input = z
       .strictObject({
-        tool: z.enum(['data.status', 'data.ingest', 'data.query']),
+        tool: z.enum(Object.keys(dataChatSchemas) as [DataChatTool, ...DataChatTool[]]),
         args: z.unknown()
       })
       .parse(raw);
     const args = dataChatSchemas[input.tool].parse(input.args);
     const who = await validActor(pin.actor);
     if (!who) throw new Error('data_account_unavailable');
+    const sourceRun = await runFor(pin.actor, pin.runId);
+    const projectSessionId = sourceRun.input.sessionContext?.sessionId;
+    if (!projectSessionId) throw new Error('data_session_scope_required');
     const inv: DataInvocation = {
       accountId: who.accountId,
+      sessionId: projectSessionId,
       operationId: pin.runId,
       installationId: pin.context.installationId,
       releaseDigest: pin.context.revisionDigest,
@@ -231,21 +393,52 @@ export async function mountLocalDataChat(options: {
       if (!deps) throw new Error('data_model_gateway_unavailable');
       const run = await runFor(pin.actor, pin.runId);
       const generation = run.binding!.model?.identifier;
-      const embeddings = (
-        await deps.catalog.listModels(actor.tenantId, {
-          status: 'enabled',
-          page: { limit: 100, offset: 0 }
-        })
-      ).filter(
-        (m) =>
-          m.modelTypes.includes('embedding') &&
-          (m.ownerUserId === null || m.ownerUserId === actor.userId)
+      const entry = run.binding!.pluginComposition?.find((item) => isDataSelection(item.selection));
+      const selectedSettings = dataSettingsSchema.parse(
+        (entry?.entry.config as { dataSettings?: unknown } | undefined)?.dataSettings ?? {}
       );
+      const semantic = Object.hasOwn(dataSemanticSchemas, input.tool);
+      const embedding =
+        semantic && selectedSettings.embeddingModelId
+          ? (await availableEmbeddings(pin.actor)).find(
+              (model) => model.id === selectedSettings.embeddingModelId
+            )
+          : undefined;
+      if (semantic && selectedSettings.embeddingModelId && !embedding)
+        throw new Error('data_embedding_model_unavailable');
+      const embeddingProfile = embedding
+        ? textDigest(
+            JSON.stringify({
+              model: embedding,
+              routes: await deps.catalog.listRoutes(actor.tenantId, embedding.id)
+            })
+          )
+        : undefined;
       if (!generation) throw new Error('data_generation_model_unavailable');
       models = createDataModels({
         governedNative: await localDataGateway(db, deps.catalog, deps.credentials),
         principal: async () => actor,
         validate,
+        ...(embedding && embeddingProfile
+          ? {
+              validateEmbedding: async () => {
+                await validate();
+                const current = (await availableEmbeddings(pin.actor)).find(
+                  (model) => model.id === embedding.id
+                );
+                if (
+                  !current ||
+                  textDigest(
+                    JSON.stringify({
+                      model: current,
+                      routes: await deps.catalog.listRoutes(actor.tenantId, current.id)
+                    })
+                  ) !== embeddingProfile
+                )
+                  throw new Error('data_embedding_configuration_changed');
+              }
+            }
+          : {}),
         reserve: (ctx, kind) => budget.reserve(ctx, kind),
         prepareGeneration: async (body) => {
           const current = await runFor(pin.actor, pin.runId);
@@ -267,7 +460,7 @@ export async function mountLocalDataChat(options: {
         models: {
           generation,
           generationProtocol: run.binding!.model?.routeProtocol ?? 'openai.chat',
-          ...(embeddings.length === 1 ? { embedding: embeddings[0]!.modelId } : {})
+          ...(embedding && embeddingProfile ? { embedding: embedding.id, embeddingProfile } : {})
         }
       });
       return models;
@@ -282,8 +475,16 @@ export async function mountLocalDataChat(options: {
       actor: resolveActor,
       extract: options.extractAttachmentText
     });
-    const sourceRun = await runFor(pin.actor, pin.runId);
-    const projectSessionId = sourceRun.input.sessionContext?.sessionId;
+    let publicationInvocation: DataInvocation = {
+      ...inv,
+      ...(projectSessionId ? { sessionId: projectSessionId } : {})
+    };
+    if ('collectionId' in args && typeof args.collectionId === 'string')
+      publicationInvocation = await resolveDataCollection(
+        db,
+        publicationInvocation,
+        args.collectionId
+      );
     const projectFiles =
       options.projectFiles && projectSessionId
         ? localDataProjectFiles({
@@ -291,16 +492,27 @@ export async function mountLocalDataChat(options: {
             actor,
             sessionId: projectSessionId,
             signal,
-            authorize: async (path) => {
+            authorize: async (path, operation = 'read') => {
               await validate();
               const run = await runFor(pin.actor, pin.runId);
-              await options.permissions.assertCall(run, 'project.files.read', { path });
+              await options.permissions.assertCall(
+                run,
+                operation === 'list' ? 'project.files.list' : 'project.files.read',
+                operation === 'list' ? { prefix: path } : { path }
+              );
             }
           })
         : undefined;
     const data = await UnifiedDataStore.open(
       db,
       {
+        authorizeRead: (ctx, source) =>
+          source.resource.kind === 'keeco' && source.resource.owner === 'project-file'
+            ? (projectFiles?.resources.authorizeRead?.(ctx, source) ??
+              Promise.reject(new Error('data_project_files_unavailable')))
+            : source.resource.kind === 'keeco' && source.resource.owner === 'artifact'
+              ? attachments.resources.authorizeRead!(ctx, source)
+              : documents.authorizeRead!(ctx, source),
         visible: async (_ctx, source) =>
           source.resource.kind === 'keeco' && source.resource.owner === 'project-file'
             ? ((await projectFiles?.visible(source)) ?? false)
@@ -314,17 +526,28 @@ export async function mountLocalDataChat(options: {
               ? attachments.resources.read(ctx, source)
               : documents.read(ctx, source)
       },
-      input.tool === 'data.status'
-        ? {
-            plan: async () => {
-              throw new Error('data_status_has_no_model');
-            }
-          }
+      input.tool !== 'data.query' && !['data.index', 'data.search.semantic'].includes(input.tool)
+        ? {}
         : await getModels(),
       { authorize: validate }
     );
+    if (Object.hasOwn(dataMethodSchemas, input.tool)) {
+      if (!options.skills) throw new Error('data_skill_owner_unavailable');
+      const owner = new PersonalSkillOwner<DataInvocation>(options.skills, async () => {
+        await validate();
+        const current = await validActor(pin.actor);
+        return current && current.accountId === inv.accountId ? current : null;
+      });
+      return dataMethods(owner, inv, input.tool as DataMethodTool, args);
+    }
+    if (Object.hasOwn(dataCollectionSchemas, input.tool))
+      return dataCollections(db, data.authority, inv, input.tool as DataCollectionTool, args);
+    if (input.tool === 'data.directory.sync') {
+      if (!projectFiles) throw new Error('data_project_files_unavailable');
+      return syncDataDirectory(db, data, projectFiles, publicationInvocation, args);
+    }
     if (input.tool === 'data.status') {
-      const rows = await data.list(inv);
+      const rows = await data.catalog(inv);
       // Reauthorize original resources before revealing their metadata.
       const sources = [];
       for (const row of rows) {
@@ -352,6 +575,37 @@ export async function mountLocalDataChat(options: {
         sources
       };
     }
+    if (input.tool === 'data.addText' || input.tool === 'data.import.records') {
+      const value = dataChatSchemas[input.tool].parse(args);
+      const structured = input.tool === 'data.import.records';
+      const name = value.name.replace(/[\\/]/g, '_') + (structured ? '.json' : '.md');
+      const text = 'text' in value ? value.text : JSON.stringify(value.records);
+      const file = await options.attachments.publish(await resolveActor(), {
+        id: newEntityId(),
+        importKey: textDigest(
+          JSON.stringify([
+            'data-source',
+            inv.accountId,
+            inv.operationId,
+            callAuthority.getStore()?.callId,
+            input.tool,
+            textDigest(text)
+          ])
+        ),
+        name,
+        mediaType: structured ? 'application/json' : 'text/markdown',
+        content: Buffer.from(text)
+      });
+      const original = await attachments.read(file.artifactId ?? file.id);
+      const current = (await data.forResource(inv, original.source)).find(
+        (r) => !r.table && !r.graphEvidence && isDeepStrictEqual(r.source, original.source)
+      );
+      if (current) return { generationId: current.id, source: original.source, replayed: true };
+      const saved = structured
+        ? await data.storeStructured(inv, original.source, original.name, null)
+        : await data.store(inv, original.source, 'document', null, original.name);
+      return { ...saved, replayed: false, attachmentId: file.id };
+    }
     if (input.tool === 'data.ingest') {
       const value = dataChatSchemas['data.ingest'].parse(args);
       if ([value.projectPath, value.filename, value.documentId].filter(Boolean).length > 1)
@@ -367,22 +621,34 @@ export async function mountLocalDataChat(options: {
               ? 'graph'
               : 'table'
             : 'document');
-        const current = (await data.list(inv)).find((row) =>
-          isDeepStrictEqual(row.source.resource, file.source.resource)
+        const current = (await data.forResource(inv, file.source)).find(
+          (row) =>
+            !row.graphEvidence &&
+            !row.table &&
+            isDeepStrictEqual(row.source.resource, file.source.resource)
         );
         const replayed =
           !!current && current.kind === surface && isDeepStrictEqual(current.source, file.source);
         const stored = replayed
           ? { generationId: current.id, source: current.source }
-          : await data.store(
-              inv,
-              file.source,
-              surface,
-              value.expectedGeneration === undefined
-                ? (current?.id ?? null)
-                : value.expectedGeneration,
-              file.name
-            );
+          : /\.(json|jsonl|ndjson|xlsx)$/i.test(file.name) && !value.surface
+            ? await data.storeStructured(
+                inv,
+                file.source,
+                file.name,
+                value.expectedGeneration === undefined
+                  ? (current?.id ?? null)
+                  : value.expectedGeneration
+              )
+            : await data.store(
+                inv,
+                file.source,
+                surface,
+                value.expectedGeneration === undefined
+                  ? (current?.id ?? null)
+                  : value.expectedGeneration,
+                file.name
+              );
         return { status: 'ready', files: [{ name: file.name, surface, ...stored, replayed }] };
       }
       if (!value.documentId) {
@@ -434,14 +700,19 @@ export async function mountLocalDataChat(options: {
                 ? 'graph'
                 : 'table'
               : 'document');
-          const current = (await data.list(inv)).find((row) =>
-            isDeepStrictEqual(row.source.resource, file.source.resource)
+          const current = (await data.forResource(inv, file.source)).find(
+            (row) =>
+              !row.graphEvidence &&
+              !row.table &&
+              isDeepStrictEqual(row.source.resource, file.source.resource)
           );
           const replayed =
             !!current && current.kind === surface && isDeepStrictEqual(current.source, file.source);
           const stored = replayed
             ? { generationId: current.id, source: current.source }
-            : await data.store(inv, file.source, surface, current?.id ?? null, file.name);
+            : /\.(json|jsonl|ndjson|xlsx)$/i.test(file.name) && !value.surface
+              ? await data.storeStructured(inv, file.source, file.name, current?.id ?? null)
+              : await data.store(inv, file.source, surface, current?.id ?? null, file.name);
           results.push({ name: file.name, surface, ...stored, replayed });
         }
         return { status: 'ready', files: results };
@@ -454,8 +725,12 @@ export async function mountLocalDataChat(options: {
         digest: `sha256:${doc.digest.replace(/^sha256:/, '')}`,
         readMode: 'conditional' as const
       };
-      const current = (await data.list(inv)).find(
-        (row) => row.source.resource.kind === 'keeco' && row.source.resource.entityId === doc.id
+      const current = (await data.forResource(inv, source)).find(
+        (row) =>
+          !row.graphEvidence &&
+          !row.table &&
+          row.source.resource.kind === 'keeco' &&
+          row.source.resource.entityId === doc.id
       );
       const surface = value.surface ?? 'document';
       if (current && current.kind === surface && isDeepStrictEqual(current.source, source))
@@ -471,7 +746,95 @@ export async function mountLocalDataChat(options: {
         replayed: false
       };
     }
-    return analyzeData(data, inv, args);
+    if (input.tool === 'data.remove')
+      return data.forgetSource(inv, dataChatSchemas['data.remove'].parse(args).generationId);
+    if (Object.hasOwn(dataGraphSchemas, input.tool))
+      return mutateDataGraph(data, inv, input.tool as DataGraphTool, args);
+    if (['data.index', 'data.index.status', 'data.index.remove'].includes(input.tool))
+      return (await DataSemanticIndex.open(db)).call(
+        data,
+        data.models,
+        inv,
+        input.tool as 'data.index' | 'data.index.status' | 'data.index.remove',
+        args
+      );
+    if (Object.hasOwn(dataPublicationSchemas, input.tool)) {
+      const publications = await DataPublications.open(db, data, {
+        put: async (content, name, idempotencyKey) => {
+          await validate();
+          const saved = await options.artifacts.put({
+            tenantId: actor.tenantId,
+            createdBy: actor.userId,
+            name,
+            mediaType: 'application/json',
+            idempotencyKey,
+            content: (async function* () {
+              yield Buffer.from(content);
+            })(),
+            expectedDigest: textDigest(content)
+          });
+          return { artifactId: saved.record.id, digest: saved.record.digest! };
+        },
+        read: async (artifactId, expectedDigest) => {
+          await validate();
+          const { record, stream } = await options.artifacts.open(actor.tenantId, artifactId);
+          if (record.createdBy !== actor.userId || record.digest !== expectedDigest)
+            throw new Error('data_archive_unavailable');
+          if (record.sizeBytes > dataArchiveLimit) throw new Error('data_archive_limit');
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of stream) {
+            signal.throwIfAborted();
+            size += chunk.length;
+            if (size > dataArchiveLimit) throw new Error('data_archive_limit');
+            chunks.push(Buffer.from(chunk));
+          }
+          await validate();
+          const current = await options.artifacts.get(actor.tenantId, artifactId);
+          if (
+            current.status !== 'available' ||
+            current.createdBy !== actor.userId ||
+            current.digest !== expectedDigest
+          )
+            throw new Error('data_archive_unavailable');
+          return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+        }
+      });
+      return publications.call(publicationInvocation, input.tool as DataPublicationTool, args);
+    }
+    if ('readId' in args && typeof args.readId === 'string') {
+      const publications = await DataPublications.open(db, data);
+      const reader = await publications.reader(publicationInvocation, args.readId);
+      return {
+        readId: args.readId,
+        revisionId: reader.revisionId,
+        result:
+          input.tool === 'data.query'
+            ? await analyzeData(
+                { ...reader.view, models: data.models },
+                publicationInvocation,
+                args
+              )
+            : input.tool === 'data.search.semantic'
+              ? await (
+                  await DataSemanticIndex.open(db)
+                ).call(reader.view, data.models, publicationInvocation, input.tool, args)
+              : input.tool === 'data.sql'
+                ? await queryDataSql(reader.view, publicationInvocation, args)
+                : await exploreData(
+                    reader.view,
+                    publicationInvocation,
+                    input.tool as DataExplorationTool,
+                    args
+                  )
+      };
+    }
+    await (await DataPublications.open(db, data)).assertLiveReadAllowed(publicationInvocation);
+    if (input.tool === 'data.query') return analyzeData(data, inv, args);
+    if (input.tool === 'data.sql') return queryDataSql(data, inv, args);
+    if (input.tool === 'data.search.semantic')
+      return (await DataSemanticIndex.open(db)).call(data, data.models, inv, input.tool, args);
+    return exploreData(data, inv, input.tool as DataExplorationTool, args);
   };
   const current = async (actor: StandardActor) => {
     const installed = (await host.service.listInstallations(actor)).filter(
@@ -517,7 +880,9 @@ export async function mountLocalDataChat(options: {
       item.revision.digest
     );
     publish(true);
-    return dataChatEntry(context, [...selection.operations]);
+    const who = await validActor(actor);
+    if (!who) throw new Error('data_account_unavailable');
+    return dataChatEntry(context, [...selection.operations], await settings.read(who.accountId));
   };
   const target: ExecutionTarget = {
     id: 'keeco-data-chat',
@@ -529,7 +894,8 @@ export async function mountLocalDataChat(options: {
       const receipt = { attemptId: command.attemptId, leaseGeneration: command.leaseGeneration };
       const signal = runtime?.signal ?? AbortSignal.timeout(30000);
       const sideEffect =
-        command.capabilityId === 'data.ingest' ? ('idempotent' as const) : ('none' as const);
+        dataChatCapabilities.find((capability) => capability.id === command.capabilityId)
+          ?.sideEffect ?? 'none';
       try {
         signal.throwIfAborted();
         const invocation = z
@@ -568,6 +934,11 @@ export async function mountLocalDataChat(options: {
         const output = await callAuthority.run({ runId: run.id, callId: command.callId }, () =>
           host.owner.invoke(actor, run.id, { tool: command.capabilityId, args }, signal)
         );
+        if (command.capabilityId === 'data.query') {
+          const who = await validActor(actor);
+          if (!who) throw new Error('data_account_unavailable');
+          await answerLedger.record(who.accountId, run.id, run.binding.bindingId, output);
+        }
         return {
           ...receipt,
           outcome: 'succeeded',
@@ -752,7 +1123,7 @@ export async function mountLocalDataChat(options: {
             }
           }),
           documentation:
-            'DataMind 已内置于普通会话。上传资料后直接提问，无需加入插件组合。支持文档与 CSV 的跨文件查询、表格计算和原文证据核验。\n\n使用会话所选的生成模型；有可用的向量模型时可用于文档检索。仅处理你提供或明确指定的资料，不自动扫描全部文件。查看资料、接入资料和查询的权限可在账号能力授权中分别管理。',
+            'DataMind 默认供普通会话使用，支持文档与表格的跨文件查询、计算和原文证据核验。停用后不能发起新的数据操作，已接入的资料不会被删除；可在“资料 → 已接入资料”中查看和移除。\n\n使用会话所选的生成模型；语义检索需要另行选择可用的 embedding 模型，未配置时仍可使用明确标记的词法检索。仅处理本会话或明确指定的资料，不自动扫描全部文件。查看、接入和查询的授权仍分别校验。',
           publisher: 'KeeCo',
           publisherOrigin: 'first-party',
           distributionSource: 'bundled',
@@ -840,6 +1211,20 @@ export async function mountLocalDataChat(options: {
       const pin = JSON.parse(String(row.pin)) as TrustedServicePin;
       await host.owner.finish(pin.actor, String(row.run_id));
     }
+    if (
+      (
+        await db.query(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='data_publication_readers'"
+        )
+      ).rows.length
+    ) {
+      await db.transaction([
+        {
+          sql: "DELETE FROM data_publication_readers WHERE expires_at<=? OR run_id IN (SELECT id FROM agent_runs WHERE status IN ('succeeded','failed','canceled'))",
+          params: [Date.now()]
+        }
+      ]);
+    }
     await host.service.reconcileTransitions();
   };
   await sweep();
@@ -862,7 +1247,11 @@ export async function mountLocalDataChat(options: {
     compose,
     catalog,
     defaultSessionPlugins,
-    registration: dataChatRegistration,
+    registration: (entry: import('@keeco/agent-runtime').BoundSessionPlugin, binding: import('@keeco/agent-runtime').ExecutionBinding) => dataChatRegistration(entry, async () => {
+      const who = await validActor(actorOf(binding.principal));
+      if (!who) throw new Error('data_account_unavailable');
+      return answerLedger.references(who.accountId, binding.bindingId);
+    }),
     sweep
   };
 }

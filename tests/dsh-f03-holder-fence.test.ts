@@ -157,7 +157,10 @@ describe('F03 — immutable holder fence and lease-loss convergence (bridge path
     } catch (error) {
       rejected = error;
     }
-    expect(rejected).toBeInstanceOf(LateWriteError);
+    expect(rejected).toMatchObject({
+      message: 'native_model_receipt_unconfirmed',
+      cause: expect.any(LateWriteError)
+    });
     // The hold NEVER re-read the database: its ownership keeps the claim-time
     // fence, and the lease-loss convergence has not (yet) fired either — a
     // takeover is not a renewal refusal.

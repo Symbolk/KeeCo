@@ -507,8 +507,7 @@ function EditableProjectFile({
         </p>
       )}
       {conflict && remote && (
-        <details className="workspace-file-conflict" open>
-          <summary>{interfaceCopy('对照最新文件内容')}</summary>
+        <section className="workspace-file-conflict" aria-label={interfaceCopy('对照最新文件内容')}>
           <Suspense fallback={<p role="status">{interfaceCopy('加载差异视图…')}</p>}>
             <FileContentDiff
               path={path}
@@ -518,7 +517,7 @@ function EditableProjectFile({
               modifiedLabel={interfaceCopy('未保存草稿')}
             />
           </Suspense>
-        </details>
+        </section>
       )}
       {conflict && (
         <Button

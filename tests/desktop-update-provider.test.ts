@@ -4,10 +4,28 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import updaterModule from 'electron-updater';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SignedUpdateProvider } from '../apps/desktop/src/updates.js';
+import { createDesktopUpdates, SignedUpdateProvider } from '../apps/desktop/src/updates.js';
 import type { DesktopUpdateConfig } from '../apps/desktop/src/update-feed.js';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('never polls or downloads the DMG channel for an Apple-distributed desktop app', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const download = vi.fn();
+  const controller = await createDesktopUpdates({
+    currentVersion: '0.0.17', packaged: true, acceptance: false, appleStore: true,
+    resources: '/unused', changed: vi.fn(), prepareInstall: vi.fn(), recoverInstall: vi.fn(), openDownload: download
+  });
+  controller.start();
+  await controller.check();
+  await controller.download();
+  await controller.install();
+  expect(controller.snapshot()).toMatchObject({ phase: 'disabled', error: 'update_managed_by_apple' });
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
+  controller.stop();
+});
 
 it.each([
   ['0.1.0-beta.2', '0.1.0-beta.3', '0.1.0-beta.1'],

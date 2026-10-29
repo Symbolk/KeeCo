@@ -2,10 +2,11 @@ import type { Pool } from 'pg';
 import type { NotificationService } from '@keeco/notifications';
 import {
   companionSettingsSchema,
+  defaultCompanionSettings,
   sessionGoalAttentionSchema,
   type CompanionNotificationHost
 } from '@keeco/contracts';
-import { companionNotificationAllowed } from './settings.js';
+import { companionNotificationAllowed, companionNotificationsQuiet } from './settings.js';
 import type { CompanionActor } from '@keeco/session';
 
 type Row = Record<string, unknown>;
@@ -96,6 +97,44 @@ export class CompanionNotifications {
       this.running = false;
     }
   }
+  private async migrateLegacyPause(accountId: string) {
+    // Compare-and-swap preserves concurrent edits and the execution policy epoch.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const [row] = await this.options.query(
+        'SELECT revision,settings FROM companion_settings WHERE account_id=?',
+        [accountId]
+      );
+      const settings = row
+        ? companionSettingsSchema.parse(json(row.settings))
+        : defaultCompanionSettings();
+      if (settings.notifications.paused) return;
+      const revision = Number(row?.revision ?? 0);
+      if (
+        !Number.isSafeInteger(revision) ||
+        revision < (row ? 1 : 0) ||
+        revision >= Number.MAX_SAFE_INTEGER
+      )
+        throw new Error('companion_pause_migration_invalid_revision');
+      settings.notifications.paused = true;
+      const now = (this.options.now?.() ?? new Date()).toISOString();
+      const saved = row
+        ? await this.options.query(
+            'UPDATE companion_settings SET settings=?,revision=revision+1,updated_at=? WHERE account_id=? AND revision=? RETURNING revision',
+            [JSON.stringify(settings), now, accountId, revision]
+          )
+        : await this.options.query(
+            'INSERT INTO companion_settings(account_id,revision,settings,updated_at) VALUES(?,1,?,?) ON CONFLICT(account_id) DO NOTHING RETURNING revision',
+            [accountId, JSON.stringify(settings), now]
+          );
+      if (saved.length) return;
+    }
+    throw new Error('companion_pause_migration_conflict');
+  }
+  private async syncSystem(batch: import('@keeco/contracts').CompanionNotificationBatch) {
+    const receipt = await this.options.system!.sync(batch);
+    if (batch.accountId && receipt.legacyQuiet) await this.migrateLegacyPause(batch.accountId);
+    return receipt;
+  }
   private async deliverSystem() {
     const host = this.options.system;
     if (!host) return;
@@ -107,8 +146,12 @@ export class CompanionNotifications {
         ])
       : [];
     const settings = record ? companionSettingsSchema.parse(json(record.settings)) : null;
+    const policy = {
+      quiet: !actor || companionNotificationsQuiet(settings ?? defaultCompanionSettings(), now),
+      paused: settings?.notifications.paused === true
+    };
     if (!actor || !settings || !companionNotificationAllowed(settings, 'system', now)) {
-      await host.sync({ accountId: actor?.accountId ?? null, notifications: [] });
+      await this.syncSystem({ accountId: actor?.accountId ?? null, policy, notifications: [] });
       return;
     }
     const rows = await this.options.query(
@@ -120,6 +163,7 @@ export class CompanionNotifications {
     );
     const batch: import('@keeco/contracts').CompanionNotificationBatch = {
       accountId: actor.accountId,
+      policy,
       notifications: []
     };
     for (const row of rows) {
@@ -137,7 +181,7 @@ export class CompanionNotifications {
           (!row.attempted_at || now.getTime() - Date.parse(String(row.attempted_at)) >= 300_000)
       });
     }
-    const receipt = await host.sync(batch).catch((error) => {
+    const receipt = await this.syncSystem(batch).catch((error) => {
       this.options.onError(error);
       return {
         supported: false,
@@ -146,7 +190,9 @@ export class CompanionNotifications {
       };
     });
     const allowed = new Set(batch.notifications.map((item) => item.id));
-    const announced = new Set(batch.notifications.filter((item) => item.announce).map((item) => item.id));
+    const announced = new Set(
+      batch.notifications.filter((item) => item.announce).map((item) => item.id)
+    );
     for (const status of ['failed', 'shown'] as const)
       for (const id of receipt[status]) {
         if (!allowed.has(id) || (status === 'failed' && !announced.has(id))) continue;

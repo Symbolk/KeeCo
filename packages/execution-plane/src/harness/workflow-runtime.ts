@@ -1,11 +1,24 @@
+import {
+  StoredWorkflowGraphArtifacts,
+  type WorkflowGraphArtifactPort,
+  type WorkflowGraphReference
+} from './workflow-graph-artifacts.js';
+import { PgWorkflowExecutionStore } from './workflow-execution-pg.js';
+import type {
+  WorkflowExecutionRecord,
+  WorkflowExecutionStore
+} from './workflow-execution-store.js';
 import { GraphDriver, SandboxedGraphRuntime } from '@keeco/agent-runtime/graph';
 import { createHash } from 'node:crypto';
 import { researchCapabilities } from '@keeco/contracts';
-import { newEntityId } from '@keeco/ids';
 import { workflowNodeRuns, workflowRunEvents } from './workflow-node-runs.js';
-import { WorkflowInteractions, projectNodeOutputs } from './workflow-interactions.js';
+import {
+  WorkflowInteractions,
+  StoredWorkflowInteractions,
+  projectNodeOutputs
+} from './workflow-interactions.js';
 import type { WorkflowSessionProjection } from './workflow-session.js';
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool } from 'pg';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
@@ -49,7 +62,9 @@ import {
 import {
   graphWorkflowSpecSchema,
   canonicalizeWorkflowSpec,
-  decodeWorkflowPluginResolutionSnapshot,
+  PgAgentPlatformStore,
+  type AgentPlatformStore,
+  type WorkflowRuntimeRevisionRecord,
   isGraphAgentSpec,
   type WorkflowSpec
 } from '@keeco/plugins/builtin/agents';
@@ -234,6 +249,16 @@ export function graphRuntimeRequirements(
  * Legacy (non-graph) specs fail closed — there is no graph execution path for
  * them, and none may be invented here.
  */
+function parseExecutableWorkflowSpec(canonicalSpec: unknown) {
+  const parsed = graphWorkflowSpecSchema.safeParse(canonicalSpec);
+  if (!parsed.success)
+    throw new WorkflowAuthorityError(
+      'agent_graph_unsupported',
+      '工作流定义不受当前运行器支持，请在编排中检查并更新。'
+    );
+  return parsed.data;
+}
+
 export function compileSealedPlan(canonicalSpec: unknown): GraphPlan {
   const parsed = graphWorkflowSpecSchema.safeParse(canonicalSpec);
   const definition: GraphPlan['definition'] | null = parsed.success
@@ -351,28 +376,14 @@ function releaseSpecView(spec: WorkflowSpec): InstalledReleaseView['spec'] {
 }
 
 async function workflowPluginPins(
-  pool: Pool,
+  store: AgentPlatformStore,
   tenantId: string,
   spec: WorkflowSpec,
   candidateId: string,
   expectedDigests: readonly string[]
 ): Promise<NonNullable<InstalledReleaseView['configuration']>['plugins']> {
   if (!spec.pluginBindings.length) return [];
-  const rows = (
-    await pool.query<QueryResultRow>(
-      `SELECT * FROM workflow_plugin_resolutions
-    WHERE tenant_id = $1 AND candidate_id = $2`,
-      [tenantId, candidateId]
-    )
-  ).rows;
-  const resolutions = rows.map((row) =>
-    decodeWorkflowPluginResolutionSnapshot(row['snapshot'], {
-      id: row['id'],
-      resolutionDigest: row['resolution_digest'],
-      createdBy: row['created_by'],
-      createdAt: row['created_at']
-    })
-  );
+  const resolutions = await store.listWorkflowPluginResolutions(tenantId, candidateId);
   return spec.pluginBindings.map((binding) => {
     const pin = resolutions.find((pin) => pin.bindingId === binding.id);
     if (!pin || !expectedDigests.includes(pin.resolutionDigest))
@@ -406,47 +417,18 @@ async function workflowPluginPins(
 // WorkflowAgentPinAuthority — the workflow lifecycle tables as release pins
 // ---------------------------------------------------------------------------
 
-interface DebugRuntimeRow {
-  readonly id: string;
-  readonly tenant_id: string;
-  readonly workflow_id: string;
-  readonly snapshot_id: string;
-  readonly behavior_digest: string;
-  readonly revision_digest: string;
-  readonly expires_at: Date;
-  readonly candidate_id: string | null;
-  readonly plugin_resolution_digests: string[];
-}
-
-interface ProductionRuntimeRow {
-  readonly id: string;
-  readonly tenant_id: string;
-  readonly workflow_id: string;
-  readonly release_id: string;
-  readonly revision_id: string;
-  readonly revision_digest: string;
-  readonly revision_digest_value: string;
-}
-
 /**
- * The workflow lanes as an AgentPinAuthority.
- *
- * agentId semantics (stable execution identity, never a transport detail):
- * - production lane: agentId = workflow_id. Resolution = the newest runtime
- *   revision whose release is not revoked. A re-published workflow resolves a
- *   different chain and dispatch revalidation refuses the older sealed runs
- *   with agent_pin_drift — different content is refused, not routed.
- * - debug lane: agentId = the workflow_debug_runtime_revisions row id. Row
- *   lookup disambiguates the lanes; debug ids cannot reference workflow rows.
+ * Resolves immutable workflow runtime revisions through the shared domain store.
+ * The same chain proof is used with PostgreSQL and SQLite. A workflow ID selects
+ * the latest release only at admission; execution always uses the sealed revision.
  */
 export class WorkflowAgentPinAuthority implements AgentPinAuthority {
   constructor(
     private readonly deps: {
-      pool: Pool;
+      store: AgentPlatformStore;
       models: ModelCatalogStore;
       now?: () => Date;
       installedAgents?: AgentPinAuthority | null;
-      /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
       sandbox?: SandboxLaneResolver | null;
     }
   ) {}
@@ -455,84 +437,66 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     tenantId: string;
     agentId: string;
   }): Promise<InstalledReleaseView> {
-    if (this.deps.installedAgents) {
-      const installed = await this.deps.pool.query(
-        'SELECT 1 FROM agent_installations WHERE tenant_id = $1 AND agent_id = $2',
-        [input.tenantId, input.agentId]
-      );
-      if (installed.rowCount) return this.deps.installedAgents.resolveInstalledRelease(input);
-    }
-    const debugView = await this.resolveDebug(input).catch((error) => {
-      if ((error as { code?: unknown }).code === 'workflow_debug_not_found') return null;
-      throw error;
-    });
-    if (debugView) return debugView;
-    return this.resolveProductionByRevision(input);
-  }
-
-  private async resolveDebug(input: {
-    tenantId: string;
-    agentId: string;
-  }): Promise<InstalledReleaseView> {
-    const runtime = (
-      await this.deps.pool.query<DebugRuntimeRow>(
-        `SELECT id, tenant_id, workflow_id, snapshot_id, behavior_digest,
-                revision_digest, expires_at, candidate_id, plugin_resolution_digests
-         FROM workflow_debug_runtime_revisions
-         WHERE tenant_id = $1 AND id = $2`,
-        [input.tenantId, input.agentId]
-      )
-    ).rows[0];
+    if (
+      this.deps.installedAgents &&
+      (await this.deps.store.getInstallation(input.tenantId, input.agentId))
+    )
+      return this.deps.installedAgents.resolveInstalledRelease(input);
+    const debug = await this.deps.store.getWorkflowDebugRevision(input.tenantId, input.agentId);
+    if (debug) return this.resolveDebug(debug);
+    const runtime = await this.deps.store.getWorkflowRuntimeRevision(input.tenantId, input.agentId);
     if (!runtime)
-      throw new WorkflowAuthorityError('workflow_debug_not_found', 'debug revision not found');
-    const snapshot = (
-      await this.deps.pool.query<{
-        id: string;
-        view_digest: string;
-        canonical_spec: unknown;
-      }>(
-        `SELECT id, view_digest, canonical_spec FROM workflow_authoring_snapshots
-         WHERE tenant_id = $1 AND id = $2`,
-        [input.tenantId, runtime.snapshot_id]
-      )
-    ).rows[0];
-    if (!snapshot || snapshot.canonical_spec === null)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
-        'debug snapshot or its canonical spec is missing'
+        'The sealed workflow runtime revision is unavailable'
       );
-    const parsed = graphWorkflowSpecSchema.parse(snapshot.canonical_spec);
-    const plan = compileSealedPlan(parsed);
-    if ((this.deps.now?.() ?? new Date()).getTime() >= runtime.expires_at.getTime())
+    return this.productionView(runtime);
+  }
+
+  private async resolveDebug(
+    runtime: import('@keeco/plugins/builtin/agents').WorkflowDebugRuntimeRevisionRecord
+  ): Promise<InstalledReleaseView> {
+    const { store } = this.deps;
+    const snapshot = await store.getWorkflowSnapshot(runtime.tenantId, runtime.snapshotId);
+    if (
+      !snapshot ||
+      snapshot.workflowId !== runtime.workflowId ||
+      snapshot.purpose !== 'debug' ||
+      snapshot.canonicalSpec === null ||
+      snapshot.canonicalSpec === undefined
+    )
+      throw new WorkflowAuthorityError(
+        'agent_installation_not_found',
+        'The sealed debug snapshot is unavailable'
+      );
+    if ((this.deps.now?.() ?? new Date()).getTime() >= runtime.expiresAt.getTime())
       throw new WorkflowAuthorityError(
         'agent_release_revoked',
         'debug runtime revision TTL has passed; recompile before executing'
       );
+    const parsed = parseExecutableWorkflowSpec(snapshot.canonicalSpec);
+    if (
+      canonicalizeWorkflowSpec(parsed).digest !== runtime.behaviorDigest ||
+      snapshot.behaviorDigest !== runtime.behaviorDigest
+    )
+      throw new WorkflowAuthorityError(
+        'agent_pin_drift',
+        'Debug snapshot differs from the sealed behavior'
+      );
     let candidate = {
       id: snapshot.id,
-      candidate_digest: snapshot.view_digest,
-      behavior_digest: runtime.behavior_digest,
-      compiler_version: WORKFLOW_GRAPH_COMPILER_VERSION
+      candidateDigest: snapshot.viewDigest,
+      behaviorDigest: runtime.behaviorDigest,
+      compilerVersion: WORKFLOW_GRAPH_COMPILER_VERSION
     };
-    if (runtime.candidate_id) {
-      const pinned = (
-        await this.deps.pool.query<{
-          id: string;
-          candidate_digest: string;
-          behavior_digest: string;
-          compiler_version: string;
-          canonical_spec: unknown;
-        }>(
-          `SELECT id, candidate_digest, behavior_digest, compiler_version, canonical_spec
-          FROM workflow_candidates WHERE tenant_id = $1 AND workflow_id = $2 AND id = $3`,
-          [input.tenantId, runtime.workflow_id, runtime.candidate_id]
-        )
-      ).rows[0];
+    if (runtime.candidateId) {
+      const pinned = await store.getWorkflowCandidate(runtime.tenantId, runtime.candidateId);
       if (
         !pinned ||
-        pinned.behavior_digest !== runtime.behavior_digest ||
-        canonicalizeWorkflowSpec(graphWorkflowSpecSchema.parse(pinned.canonical_spec)).digest !==
-          runtime.behavior_digest
+        pinned.workflowId !== runtime.workflowId ||
+        pinned.behaviorDigest !== runtime.behaviorDigest ||
+        canonicalizeWorkflowSpec(parseExecutableWorkflowSpec(pinned.canonicalSpec)).digest !==
+          runtime.behaviorDigest
       )
         throw new WorkflowAuthorityError(
           'agent_pin_drift',
@@ -540,201 +504,166 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
         );
       candidate = pinned;
     }
-    // Deviation (recorded in ADOPTION-MAP P14): the debug compile record is
-    // its own admission — no workflow_admission_decisions row exists for it,
-    // so the decision/candidate slots carry the debug chain's stable row ids.
-    const view: InstalledReleaseView = {
+    return {
       graph: {
-        plan,
-        artifactRevisionDigest: runtime.revision_digest,
+        plan: compileSealedPlan(parsed),
+        artifactRevisionDigest: runtime.revisionDigest,
         runtimeRequirements: graphRuntimeRequirements(
           parsed.executionRequirements,
           this.deps.sandbox
         )
       },
       installation: { id: snapshot.id, version: 1, releaseId: runtime.id },
-      release: { id: runtime.id, revisionId: snapshot.id, revisionDigest: runtime.revision_digest },
+      release: { id: runtime.id, revisionId: snapshot.id, revisionDigest: runtime.revisionDigest },
       revision: {
         id: snapshot.id,
-        revisionDigest: runtime.revision_digest,
+        revisionDigest: runtime.revisionDigest,
         candidateId: candidate.id
       },
       candidate: {
         id: candidate.id,
-        candidateDigest: candidate.candidate_digest,
-        behaviorDigest: candidate.behavior_digest,
-        compilerVersion: candidate.compiler_version
+        candidateDigest: candidate.candidateDigest,
+        behaviorDigest: candidate.behaviorDigest,
+        compilerVersion: candidate.compilerVersion
       },
+      // Debug compile is its own admission; it does not create a production decision.
       decision: { id: runtime.id },
       spec: releaseSpecView(parsed),
-      configuration: null
-    };
-    return {
-      ...view,
       configuration: {
-        ...(await workflowModelPins(this.deps.models, input.tenantId, parsed))!,
+        ...(await workflowModelPins(this.deps.models, runtime.tenantId, parsed))!,
         plugins: await workflowPluginPins(
-          this.deps.pool,
-          input.tenantId,
+          store,
+          runtime.tenantId,
           parsed,
           candidate.id,
-          runtime.plugin_resolution_digests ?? []
+          runtime.pluginResolutionDigests ?? []
         )
       }
     };
   }
 
-  /**
-   * Production resolution by SEALED runtime revision id — the id a
-   * submission carries as its stable execution identity. Revocation check,
-   * chain proof and pin sealing are identical to admission; only the lookup
-   * key differs, so a republication between admission and claim can never
-   * swap the executed content.
-   */
-  private async resolveProductionByRevision(input: {
-    tenantId: string;
-    agentId: string;
-  }): Promise<InstalledReleaseView> {
-    const runtime = (
-      await this.deps.pool.query<ProductionRuntimeRow>(
-        `SELECT r.id, r.tenant_id, r.workflow_id, r.release_id, r.revision_id,
-                r.revision_digest, r.revision_digest_value
-         FROM workflow_runtime_revisions r
-         LEFT JOIN workflow_release_revocations v ON v.release_id = r.release_id
-         WHERE r.tenant_id = $1 AND r.id = $2 AND v.id IS NULL`,
-        [input.tenantId, input.agentId]
-      )
-    ).rows[0];
-    if (!runtime)
-      throw new WorkflowAuthorityError(
-        'agent_installation_not_found',
-        'the sealed runtime revision is not an executable production revision for this tenant'
-      );
-    return this.productionView(input.tenantId, runtime);
-  }
-
-  /**
-   * Production ADMISSION: resolves the workflow's newest unrevoked runtime
-   * revision and seals its identity. The returned view is what the caller
-   * persists (runtime revision id + digests + plan); execution later resolves
-   * by that sealed id, never by "latest" again.
-   */
   async admitLatestProduction(input: {
     tenantId: string;
     workflowId: string;
   }): Promise<InstalledReleaseView> {
-    const runtime = (
-      await this.deps.pool.query<ProductionRuntimeRow>(
-        `SELECT r.id, r.tenant_id, r.workflow_id, r.release_id, r.revision_id,
-                r.revision_digest, r.revision_digest_value
-         FROM workflow_runtime_revisions r
-         LEFT JOIN workflow_release_revocations v ON v.release_id = r.release_id
-         WHERE r.tenant_id = $1 AND r.workflow_id = $2 AND v.id IS NULL
-         ORDER BY r.created_at DESC LIMIT 1`,
-        [input.tenantId, input.workflowId]
-      )
-    ).rows[0];
-    if (!runtime)
+    const { store } = this.deps;
+    const releases = await store.listWorkflowReleases(input.tenantId, input.workflowId);
+    const runtimes: WorkflowRuntimeRevisionRecord[] = [];
+    for (const release of releases) {
+      if (await store.getWorkflowReleaseRevocationForRelease(input.tenantId, release.id)) continue;
+      const runtime = await store.getWorkflowRuntimeRevisionForRelease(input.tenantId, release.id);
+      if (runtime) runtimes.push(runtime);
+    }
+    runtimes.sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)
+    );
+    const latest = runtimes[0];
+    if (!latest)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
         'no published runtime revision is currently executable for this workflow'
       );
-    return this.productionView(input.tenantId, runtime);
+    return this.productionView(latest);
   }
 
   private async productionView(
-    tenantId: string,
-    runtime: ProductionRuntimeRow
+    runtime: WorkflowRuntimeRevisionRecord
   ): Promise<InstalledReleaseView> {
-    const chain = (
-      await this.deps.pool.query<{
-        release_id: string;
-        revision_id: string;
-        revision_digest: string;
-        candidate_id: string | null;
-        decision_id: string | null;
-      }>(
-        `SELECT p.id AS release_id, w.id AS revision_id, w.revision_digest,
-                w.candidate_id, w.decision_id
-         FROM workflow_production_releases p
-         JOIN workflow_revisions w ON w.id = p.revision_id AND w.tenant_id = p.tenant_id
-         WHERE p.tenant_id = $1 AND p.id = $2`,
-        [tenantId, runtime.release_id]
-      )
-    ).rows[0];
-    if (!chain || chain.candidate_id === null || chain.decision_id === null)
+    const { store } = this.deps;
+    const tenantId = runtime.tenantId;
+    if (await store.getWorkflowReleaseRevocationForRelease(tenantId, runtime.releaseId))
+      throw new WorkflowAuthorityError('agent_release_revoked', 'The workflow release was revoked');
+    const release = await store.getWorkflowRelease(tenantId, runtime.releaseId);
+    const revision = await store.getWorkflowRevision(tenantId, runtime.revisionId);
+    if (!release || !revision || !revision.candidateId || !revision.decisionId)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
-        'published release does not carry a complete candidate/decision chain'
+        'Published workflow chain is incomplete'
       );
-    const candidate = (
-      await this.deps.pool.query<{
-        id: string;
-        candidate_digest: string;
-        behavior_digest: string;
-        compiler_version: string;
-      }>(
-        `SELECT id, candidate_digest, behavior_digest, compiler_version
-         FROM workflow_candidates WHERE tenant_id = $1 AND id = $2`,
-        [tenantId, chain.candidate_id]
-      )
-    ).rows[0];
-    const revisionSpec = (
-      await this.deps.pool.query<{ canonical_spec: unknown }>(
-        `SELECT canonical_spec FROM workflow_revisions WHERE tenant_id = $1 AND id = $2`,
-        [tenantId, runtime.revision_id]
-      )
-    ).rows[0];
-    if (!candidate || !revisionSpec)
+    if (
+      release.workflowId !== runtime.workflowId ||
+      revision.workflowId !== runtime.workflowId ||
+      release.revisionId !== revision.id ||
+      release.revisionDigest !== runtime.revisionDigest ||
+      revision.revisionDigest !== runtime.revisionDigest
+    )
+      throw new WorkflowAuthorityError(
+        'agent_pin_drift',
+        'Published workflow references differ from the sealed runtime'
+      );
+    const candidate = await store.getWorkflowCandidate(tenantId, revision.candidateId);
+    const decision = await store.getWorkflowDecision(tenantId, revision.decisionId);
+    if (!candidate || !decision)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
-        'published revision chain is incomplete'
+        'Published workflow admission chain is incomplete'
       );
-    const parsed = graphWorkflowSpecSchema.parse(revisionSpec.canonical_spec);
-    const plan = compileSealedPlan(parsed);
-    const view: InstalledReleaseView = {
+    if (
+      candidate.workflowId !== runtime.workflowId ||
+      decision.workflowId !== runtime.workflowId ||
+      decision.candidateId !== candidate.id ||
+      decision.candidateDigest !== candidate.candidateDigest ||
+      revision.revisionDigest !== candidate.candidateDigest ||
+      revision.behaviorDigest !== candidate.behaviorDigest
+    )
+      throw new WorkflowAuthorityError(
+        'agent_pin_drift',
+        'Published workflow admission pins no longer match'
+      );
+    const decisions = await store.listWorkflowDecisionsForCandidate(tenantId, candidate.id);
+    if (
+      decision.outcome !== 'approved' ||
+      decisions.some(
+        (item) => item.outcome === 'revoked' && item.supersedesDecisionId === decision.id
+      )
+    )
+      throw new WorkflowAuthorityError(
+        'agent_release_revoked',
+        'The workflow approving decision is no longer valid'
+      );
+    const parsed = parseExecutableWorkflowSpec(revision.canonicalSpec);
+    if (
+      canonicalizeWorkflowSpec(parsed).digest !== revision.behaviorDigest ||
+      canonicalizeWorkflowSpec(parseExecutableWorkflowSpec(candidate.canonicalSpec)).digest !==
+        revision.behaviorDigest
+    )
+      throw new WorkflowAuthorityError(
+        'agent_pin_drift',
+        'Published workflow canonical content differs from its sealed digest'
+      );
+    return {
       graph: {
-        plan,
-        artifactRevisionDigest: runtime.revision_digest_value,
+        plan: compileSealedPlan(parsed),
+        artifactRevisionDigest: runtime.runtimeRevisionDigest,
         runtimeRequirements: graphRuntimeRequirements(
           parsed.executionRequirements,
           this.deps.sandbox
         )
       },
-      installation: { id: chain.release_id, version: 1, releaseId: chain.release_id },
-      release: {
-        id: runtime.id,
-        revisionId: chain.revision_id,
-        revisionDigest: chain.revision_digest
-      },
+      installation: { id: release.id, version: 1, releaseId: release.id },
+      release: { id: runtime.id, revisionId: revision.id, revisionDigest: revision.revisionDigest },
       revision: {
-        id: chain.revision_id,
-        revisionDigest: chain.revision_digest,
-        candidateId: chain.candidate_id
+        id: revision.id,
+        revisionDigest: revision.revisionDigest,
+        candidateId: candidate.id
       },
       candidate: {
         id: candidate.id,
-        candidateDigest: candidate.candidate_digest,
-        behaviorDigest: candidate.behavior_digest,
-        compilerVersion: candidate.compiler_version
+        candidateDigest: candidate.candidateDigest,
+        behaviorDigest: candidate.behaviorDigest,
+        compilerVersion: candidate.compilerVersion
       },
-      decision: { id: chain.decision_id },
+      decision: { id: decision.id },
       spec: releaseSpecView(parsed),
-      configuration: null
-    };
-    const digests =
-      (
-        await this.deps.pool.query<{ plugin_resolution_digests: string[] }>(
-          'SELECT plugin_resolution_digests FROM workflow_runtime_revisions WHERE tenant_id = $1 AND id = $2',
-          [tenantId, runtime.id]
-        )
-      ).rows[0]?.plugin_resolution_digests ?? [];
-    const configuration = await workflowModelPins(this.deps.models, tenantId, parsed);
-    return {
-      ...view,
       configuration: {
-        ...configuration!,
-        plugins: await workflowPluginPins(this.deps.pool, tenantId, parsed, candidate.id, digests)
+        ...(await workflowModelPins(this.deps.models, tenantId, parsed))!,
+        plugins: await workflowPluginPins(
+          store,
+          tenantId,
+          parsed,
+          candidate.id,
+          runtime.pluginResolutionDigests
+        )
       }
     };
   }
@@ -743,15 +672,6 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
 // ---------------------------------------------------------------------------
 // WorkflowGraphExecutionPort — GraphExecutionPort over the same run ledger
 // ---------------------------------------------------------------------------
-
-interface WorkflowExecutionRow {
-  readonly id: string;
-  readonly tenant_id: string;
-  readonly workflow_id: string;
-  readonly runtime_authority: string;
-  readonly runtime_revision_id: string;
-  readonly input: unknown;
-}
 
 const MODEL_CAPABILITY = 'model.generate';
 const MODEL_CAPABILITY_VERSION = '1.0.0';
@@ -832,8 +752,8 @@ export interface WorkflowGraphPortOptions {
     run: RunRecord
   ) => import('@keeco/agent-runtime/graph').GraphDriverPort;
   readonly sessionComposition?: GraphSessionCompositionPort;
-  readonly pool?: Pool;
-  readonly interactions?: Pick<WorkflowInteractions, 'poll'>;
+  readonly artifacts?: WorkflowGraphArtifactPort;
+  readonly interactions: Pick<WorkflowInteractions, 'poll'>;
   /** Release pins for the installed graph-AGENT lane (adapters' authority). */
   readonly agentPins: AgentPinAuthority | null;
   readonly agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority;
@@ -847,8 +767,8 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     return (this.defaultSandbox ??= new SandboxedGraphRuntime());
   }
   private readonly interactionPoll: Pick<WorkflowInteractions, 'poll'>;
-  constructor(private readonly options: WorkflowGraphPortOptions) {
-    this.interactionPoll = options.interactions ?? new WorkflowInteractions(this.pool, options.now);
+  constructor(private options: WorkflowGraphPortOptions) {
+    this.interactionPoll = options.interactions;
   }
 
   driver(plan: import('@keeco/agent-runtime/graph').GraphPlan, run: RunRecord) {
@@ -858,13 +778,24 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     return new GraphDriver(plan);
   }
 
-  private get pool(): Pool {
-    if (!this.options.pool)
+  private get artifacts(): WorkflowGraphArtifactPort {
+    if (!this.options.artifacts)
       throw new WorkflowAuthorityError(
         'workflow_storage_unavailable',
-        'Workflow execution storage is not assembled.'
+        'Graph artifact storage is unavailable'
       );
-    return this.options.pool;
+    return this.options.artifacts;
+  }
+
+  bindAgentModel(prepareAgentModel: AgentRunService['prepareGraphAgentModel']): void {
+    this.options = { ...this.options, prepareAgentModel };
+  }
+
+  withAgentPins(
+    agentPins: AgentPinAuthority | null,
+    agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority
+  ): void {
+    this.options = { ...this.options, agentPins, ...(agentDebug ? { agentDebug } : {}) };
   }
 
   async advance(
@@ -1196,14 +1127,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     run: RunRecord
   ): Promise<{ plan: GraphPlan; input: GraphValue } | null> {
     const executionId = run.idempotencyKey.slice(WORKFLOW_IDEMPOTENCY_PREFIX.length);
-    const row = (
-      await this.pool.query<WorkflowExecutionRow>(
-        `SELECT id, tenant_id, workflow_id, runtime_authority, runtime_revision_id, input
-         FROM workflow_executions
-         WHERE id = $1 AND tenant_id = $2 AND agent_run_id = $3`,
-        [executionId, run.tenantId, run.id]
-      )
-    ).rows[0];
+    const row = await this.artifacts.execution(run.tenantId, executionId, run.id);
     if (!row) return null;
     const plan = await this.sealedPlan(row);
     if (!plan) return null;
@@ -1271,38 +1195,9 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
   }
 
   /** Sealed plan for an execution row (both lanes); null = not provable. */
-  async sealedPlan(row: WorkflowExecutionRow): Promise<GraphPlan | null> {
-    if (row.runtime_authority === 'debug') {
-      const debug = (
-        await this.pool.query<{ snapshot_id: string }>(
-          `SELECT snapshot_id FROM workflow_debug_runtime_revisions
-           WHERE tenant_id = $1 AND id = $2`,
-          [row.tenant_id, row.runtime_revision_id]
-        )
-      ).rows[0];
-      if (!debug) return null;
-      const snapshot = (
-        await this.pool.query<{ canonical_spec: unknown }>(
-          `SELECT canonical_spec FROM workflow_authoring_snapshots
-           WHERE tenant_id = $1 AND id = $2`,
-          [row.tenant_id, debug.snapshot_id]
-        )
-      ).rows[0];
-      if (!snapshot) return null;
-      return compileSealedPlan(snapshot.canonical_spec);
-    }
-    const revision = (
-      await this.pool.query<{ canonical_spec: unknown }>(
-        `SELECT canonical_spec FROM workflow_revisions
-         WHERE tenant_id = $1 AND id = (
-           SELECT revision_id FROM workflow_runtime_revisions
-           WHERE tenant_id = $1 AND id = $2
-         )`,
-        [row.tenant_id, row.runtime_revision_id]
-      )
-    ).rows[0];
-    if (!revision) return null;
-    return compileSealedPlan(revision.canonical_spec);
+  async sealedPlan(reference: WorkflowGraphReference): Promise<GraphPlan | null> {
+    const spec = await this.artifacts.sealedSpec(reference);
+    return spec === null ? null : compileSealedPlan(spec);
   }
 
   private async resolveNodeTool(run: RunRecord, pluginBindingId: string, operation: string) {
@@ -1312,51 +1207,35 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     );
     let resolutionDigest: string | undefined;
     if (binding && run.idempotencyKey.startsWith(WORKFLOW_IDEMPOTENCY_PREFIX)) {
-      const pin = (
-        await this.pool.query<QueryResultRow>(
-          `SELECT p.snapshot,p.resolution_digest
-        FROM workflow_executions e
-        JOIN workflow_runtime_revisions r ON r.id = e.runtime_revision_id AND r.tenant_id = e.tenant_id
-        JOIN workflow_revisions v ON v.id = r.revision_id AND v.tenant_id = r.tenant_id
-        JOIN workflow_plugin_resolutions p ON p.candidate_id = v.candidate_id AND p.tenant_id = v.tenant_id
-        WHERE e.agent_run_id = $1 AND e.tenant_id = $2
-          AND p.binding_id = $3 AND r.plugin_resolution_digests ? p.resolution_digest
-        UNION ALL
-        SELECT p.snapshot,p.resolution_digest
-        FROM workflow_executions e
-        JOIN workflow_debug_runtime_revisions r ON r.id = e.runtime_revision_id AND r.tenant_id = e.tenant_id
-        JOIN workflow_plugin_resolutions p ON p.candidate_id = r.candidate_id AND p.tenant_id = r.tenant_id
-        WHERE e.agent_run_id = $1 AND e.tenant_id = $2
-          AND p.binding_id = $3 AND r.plugin_resolution_digests ? p.resolution_digest`,
-          [run.id, run.tenantId, binding.id]
-        )
-      ).rows[0];
-      resolutionDigest = pin?.['resolution_digest'];
+      const execution = await this.artifacts.execution(
+        run.tenantId,
+        run.idempotencyKey.slice(WORKFLOW_IDEMPOTENCY_PREFIX.length),
+        run.id
+      );
+      if (execution) resolutionDigest = await this.artifacts.pluginDigest(execution, binding.id);
     } else if (binding && run.binding?.agent && this.options.agentPins) {
       const view = await this.options.agentPins.resolveInstalledRelease({
         tenantId: run.tenantId,
         agentId: run.binding.agent.agentId,
         workflowPins: run.binding.tools.flatMap((tool) => (tool.workflow ? [tool.workflow] : []))
       });
-      resolutionDigest = view.configuration?.plugins.find(
-        (item) => item.dependencyId === binding.pluginDependencyId
-      )?.resolutionDigest;
+      resolutionDigest = await this.artifacts.agentPluginDigest({
+        tenantId: run.tenantId,
+        agentId: run.binding.agent.agentId,
+        candidateId: view.candidate.id,
+        bindingId: binding.id,
+        resolutionDigests:
+          view.configuration?.plugins.flatMap((item) =>
+            typeof item.resolutionDigest === 'string' ? [item.resolutionDigest] : []
+          ) ?? []
+      });
     } else if (binding && run.binding?.agentDebug) {
-      // Debug runs resolve node tools from the snapshot's sealed capability
-      // evidence: the snapshot row is immutable, so the stored seal digest is
-      // the resolution identity for this binding (T2 — the same matching
-      // contract as the installed-agent lane above).
-      const pin = (
-        await this.pool.query<QueryResultRow>(
-          `SELECT seal->>'sealDigest' AS resolution_digest
-        FROM agent_authoring_snapshots s
-        CROSS JOIN LATERAL jsonb_array_elements(s.capability_resolutions) seal
-        WHERE s.tenant_id = $1 AND s.id = $2
-          AND seal->>'bindingId' = $3 AND seal->>'snapshotId' = s.id`,
-          [run.tenantId, run.binding.agentDebug.snapshotId, binding.id]
-        )
-      ).rows[0];
-      resolutionDigest = pin?.['resolution_digest'];
+      resolutionDigest = await this.artifacts.agentDebugPluginDigest({
+        tenantId: run.tenantId,
+        agentId: run.binding.agentDebug.agentId,
+        snapshotId: run.binding.agentDebug.snapshotId,
+        bindingId: binding.id
+      });
     }
     const tool = run.binding?.tools.find(
       (item) =>
@@ -1521,18 +1400,38 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
 }
 
 // ---------------------------------------------------------------------------
-// PgWorkflowRuntime — claim, submit, reconcile, cancel, project
+// Shared workflow runtime — claim, submit, reconcile, cancel, project
 // ---------------------------------------------------------------------------
 
 /** Port kinds this runtime executes; everything else fails closed at claim. */
 /** Workflow administration keeps its full domain service; native Session graphs
  * need only the same driver's interaction polling port. */
-export class WorkflowGraphExecutionPort extends NativeGraphExecutionPort {
-  readonly interactions: WorkflowInteractions;
-  constructor(options: WorkflowGraphPortOptions & { pool: Pool }) {
+export class StoredWorkflowGraphExecutionPort extends NativeGraphExecutionPort {
+  readonly interactions: StoredWorkflowInteractions;
+  constructor(
+    options: WorkflowGraphPortOptions & {
+      interactions: StoredWorkflowInteractions;
+      artifacts: WorkflowGraphArtifactPort;
+    }
+  ) {
+    super(options);
+    this.interactions = options.interactions;
+  }
+}
+
+export class WorkflowGraphExecutionPort extends StoredWorkflowGraphExecutionPort {
+  constructor(options: Omit<WorkflowGraphPortOptions, 'interactions'> & { pool: Pool }) {
     const interactions = new WorkflowInteractions(options.pool, options.now);
-    super({ ...options, interactions });
-    this.interactions = interactions;
+    super({
+      ...options,
+      interactions,
+      artifacts:
+        options.artifacts ??
+        new StoredWorkflowGraphArtifacts(
+          new PgAgentPlatformStore(options.pool),
+          new PgWorkflowExecutionStore(options.pool)
+        )
+    });
   }
 }
 
@@ -1585,6 +1484,9 @@ export function assertExecutableGraphPlan(plan: GraphPlan): void {
 }
 
 export interface WorkflowClaimedExecution {
+  readonly claimedAt: string | null;
+  readonly claimedBy: string;
+  readonly cancelRequestedAt: string | null;
   readonly id: string;
   readonly tenantId: string;
   readonly workflowId: string;
@@ -1609,6 +1511,7 @@ interface WorkflowExecutionFullRow {
   readonly status: string;
   readonly agentRunId: string;
   readonly cancelRequestedAt: string | null;
+  readonly deadline: string | null;
   readonly failureCode: string;
   readonly output: unknown;
   readonly version: number;
@@ -1616,93 +1519,86 @@ interface WorkflowExecutionFullRow {
   readonly updatedAt: string;
 }
 
-function rowOf(row: Record<string, unknown>): WorkflowExecutionFullRow {
-  const iso = (value: unknown): string =>
-    value instanceof Date ? value.toISOString() : String(value ?? '');
+function executionView(row: WorkflowExecutionRecord): WorkflowExecutionFullRow {
   return {
-    id: String(row['id'] ?? ''),
-    tenantId: String(row['tenant_id'] ?? ''),
-    workflowId: String(row['workflow_id'] ?? ''),
-    runtimeAuthority: String(row['runtime_authority'] ?? 'production'),
-    runtimeRevisionId: String(row['runtime_revision_id'] ?? ''),
-    runtimeRevisionDigest: String(row['runtime_revision_digest'] ?? ''),
-    workflowPlanDigest: String(row['workflow_plan_digest'] ?? ''),
-    triggerId: String(row['trigger_id'] ?? ''),
-    triggerKind: String(row['trigger_kind'] ?? 'manual'),
-    createdBy: String(row['created_by'] ?? ''),
-    status: String(row['status'] ?? 'pending'),
-    agentRunId: String(row['agent_run_id'] ?? ''),
-    cancelRequestedAt: row['cancel_requested_at'] != null ? iso(row['cancel_requested_at']) : null,
-    failureCode: String(row['failure_code'] ?? ''),
-    output: row['output'] ?? null,
-    version: Number(row['version'] ?? 1),
-    createdAt: iso(row['created_at']),
-    updatedAt: iso(row['updated_at'])
+    id: row.id,
+    tenantId: row.tenantId,
+    workflowId: row.workflowId,
+    runtimeAuthority: row.runtimeAuthority,
+    runtimeRevisionId: row.runtimeRevisionId,
+    runtimeRevisionDigest: row.runtimeRevisionDigest,
+    workflowPlanDigest: row.workflowPlanDigest,
+    triggerId: row.triggerId,
+    triggerKind: row.triggerKind,
+    createdBy: row.createdBy,
+    status: row.status,
+    agentRunId: row.agentRunId,
+    cancelRequestedAt: row.cancelRequestedAt,
+    deadline: row.deadline,
+    failureCode: row.failureCode,
+    output: row.output,
+    version: row.version,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
   };
 }
 
-/** T4 sub-task projection: the columns a parent attempt polls (see 0224). */
-function subtaskRowOf(row: Record<string, unknown>): WorkflowSubtaskRow {
-  const status = String(row['status'] ?? 'pending');
+function subtaskRowOf(row: WorkflowExecutionRecord): WorkflowSubtaskRow {
   return {
-    executionId: String(row['id'] ?? ''),
-    workflowId: String(row['workflow_id'] ?? ''),
-    status:
-      status === 'running' ||
-      status === 'succeeded' ||
-      status === 'failed' ||
-      status === 'cancelled'
-        ? status
-        : 'pending',
-    failureCode: String(row['failure_code'] ?? ''),
-    output: row['output'] ?? null,
-    agentRunId: String(row['agent_run_id'] ?? '')
+    executionId: row.id,
+    workflowId: row.workflowId,
+    status: row.status,
+    failureCode: row.failureCode,
+    output: row.output,
+    agentRunId: row.agentRunId
   };
 }
 
-export class PgWorkflowRuntime {
+export interface WorkflowRuntimeOptions {
+  platform: AgentPlatformStore;
+  executions: WorkflowExecutionStore;
+  graph: StoredWorkflowGraphExecutionPort;
+  /** Additional host conformance gates; unsupported nodes must refuse admission. */
+  assertPlan?: (plan: GraphPlan) => void;
+  models: ModelCatalogStore;
+  runs: RunStore;
+  /** The graph-capable AgentRunService over the same ledger (or bindService). */
+  service?: AgentRunService;
+  workspaceId: string;
+  workerId: string;
+  /** Crash window after a claim without a run; then the row is re-claimable. */
+  staleClaimMs?: number;
+  claimBatch?: number;
+  now?: () => Date;
+  /**
+   * US11 workflow entry: projects each submitted graph run into the
+   * unified Session (root, sealed 'graph'). Called BEFORE the claim CAS
+   * records the run mapping — see submitClaimed for the failure
+   * discipline. Absent/null keeps the lane session-free (tests, or a
+   * composition without unified-session surfaces).
+   */
+  sessionProjection?: WorkflowSessionProjection | null;
+  /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
+  sandbox?: SandboxLaneResolver | null;
+  sessionComposition?: GraphSessionCompositionPort;
+}
+
+export class WorkflowRuntime {
   private readonly workflowAuthority: WorkflowAgentPinAuthority;
-  readonly graph: WorkflowGraphExecutionPort;
+  private readonly executions: WorkflowExecutionStore;
+  private readonly platform: AgentPlatformStore;
+  readonly graph: StoredWorkflowGraphExecutionPort;
   private service: AgentRunService | null;
-
-  constructor(
-    private readonly options: {
-      pool: Pool;
-      models: ModelCatalogStore;
-      runs: RunStore;
-      /** The graph-capable AgentRunService over the same ledger (or bindService). */
-      service?: AgentRunService;
-      workspaceId: string;
-      workerId: string;
-      /** Crash window after a claim without a run; then the row is re-claimable. */
-      staleClaimMs?: number;
-      claimBatch?: number;
-      now?: () => Date;
-      /**
-       * US11 workflow entry: projects each submitted graph run into the
-       * unified Session (root, sealed 'graph'). Called BEFORE the claim CAS
-       * records the run mapping — see submitClaimed for the failure
-       * discipline. Absent/null keeps the lane session-free (tests, or a
-       * composition without unified-session surfaces).
-       */
-      sessionProjection?: WorkflowSessionProjection | null;
-      /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
-      sandbox?: SandboxLaneResolver | null;
-      sessionComposition?: GraphSessionCompositionPort;
-    }
-  ) {
+  constructor(private readonly options: WorkflowRuntimeOptions) {
     this.service = options.service ?? null;
+    this.executions = options.executions;
+    this.platform = options.platform;
+    this.graph = options.graph;
     this.workflowAuthority = new WorkflowAgentPinAuthority({
-      pool: options.pool,
+      store: this.platform,
       models: options.models,
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox })
-    });
-    this.graph = new WorkflowGraphExecutionPort({
-      pool: options.pool,
-      agentPins: null,
-      ...(options.sessionComposition ? { sessionComposition: options.sessionComposition } : {}),
-      ...(options.now === undefined ? {} : { now: options.now })
     });
   }
 
@@ -1713,10 +1609,7 @@ export class PgWorkflowRuntime {
    */
   bindService(service: AgentRunService): this {
     this.service = service;
-    (this.graph as unknown as { options: WorkflowGraphPortOptions }).options = {
-      ...this.graph['options'],
-      prepareAgentModel: (...args) => service.prepareGraphAgentModel(...args)
-    };
+    this.graph.bindAgentModel((...args) => service.prepareGraphAgentModel(...args));
     return this;
   }
 
@@ -1730,11 +1623,7 @@ export class PgWorkflowRuntime {
     agentPins: AgentPinAuthority | null,
     agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority
   ): this {
-    (this.graph as unknown as { options: WorkflowGraphPortOptions }).options = {
-      ...this.graph['options'],
-      ...(agentDebug ? { agentDebug } : {}),
-      agentPins
-    };
+    this.graph.withAgentPins(agentPins, agentDebug);
     return this;
   }
 
@@ -1753,38 +1642,11 @@ export class PgWorkflowRuntime {
 
   /** CAS claim guarded by the predicate itself, never by the scan index. */
   private async claimPending(): Promise<WorkflowClaimedExecution[]> {
-    const staleMs = this.options.staleClaimMs ?? 300_000;
-    const batch = this.options.claimBatch ?? 8;
-    const result = await this.options.pool.query<QueryResultRow>(
-      `WITH candidate AS (
-         SELECT id FROM workflow_executions
-         WHERE keeco_owns_execution(execution_scope) AND ((status = 'pending' AND agent_run_id = '')
-            OR (status = 'running' AND agent_run_id = ''
-                AND claimed_at IS NOT NULL
-                AND claimed_at < now() - make_interval(secs => $1::double precision)))
-         ORDER BY created_at
-         LIMIT $2
-         FOR UPDATE SKIP LOCKED
-       )
-       UPDATE workflow_executions e
-       SET status = 'running', claimed_at = now(), claimed_by = $3,
-           version = version + 1, updated_at = now()
-       FROM candidate WHERE e.id = candidate.id
-       RETURNING e.*`,
-      [staleMs / 1000, batch, this.options.workerId]
-    );
-    return result.rows.map((row) => {
-      const full = rowOf(row);
-      return {
-        id: full.id,
-        tenantId: full.tenantId,
-        workflowId: full.workflowId,
-        runtimeAuthority: full.runtimeAuthority,
-        runtimeRevisionId: full.runtimeRevisionId,
-        createdBy: full.createdBy,
-        triggerKind: full.triggerKind,
-        input: row['input'] ?? null
-      };
+    return this.executions.claimPending({
+      workerId: this.options.workerId,
+      ...(this.options.now ? { now: this.options.now() } : {}),
+      staleClaimMs: this.options.staleClaimMs ?? 300_000,
+      limit: this.options.claimBatch ?? 8
     });
   }
 
@@ -1799,7 +1661,8 @@ export class PgWorkflowRuntime {
    */
   async admitProduction(
     tenantId: string,
-    workflowId: string
+    workflowId: string,
+    request?: { input: unknown }
   ): Promise<{
     workflowId: string;
     runtimeRevisionId: string;
@@ -1807,7 +1670,8 @@ export class PgWorkflowRuntime {
     workflowPlanDigest: string;
   }> {
     const sealed = this.sealProductionView(
-      await this.workflowAuthority.admitLatestProduction({ tenantId, workflowId })
+      await this.workflowAuthority.admitLatestProduction({ tenantId, workflowId }),
+      request
     );
     return this.withWorkflowId(tenantId, sealed);
   }
@@ -1815,7 +1679,8 @@ export class PgWorkflowRuntime {
   /** Production admission pinned to an exact (client-supplied) revision id. */
   async admitProductionRevision(
     tenantId: string,
-    runtimeRevisionId: string
+    runtimeRevisionId: string,
+    request?: { input: unknown }
   ): Promise<{
     workflowId: string;
     runtimeRevisionId: string;
@@ -1826,7 +1691,8 @@ export class PgWorkflowRuntime {
       await this.workflowAuthority.resolveInstalledRelease({
         tenantId,
         agentId: runtimeRevisionId
-      })
+      }),
+      request
     );
     return this.withWorkflowId(tenantId, sealed);
   }
@@ -1836,22 +1702,35 @@ export class PgWorkflowRuntime {
     tenantId: string,
     sealed: T
   ): Promise<T & { workflowId: string }> {
-    const row = (
-      await this.options.pool.query<{ workflow_id: string }>(
-        `SELECT workflow_id FROM workflow_runtime_revisions
-         WHERE tenant_id = $1 AND id = $2`,
-        [tenantId, sealed.runtimeRevisionId]
-      )
-    ).rows[0];
+    const row = await this.platform.getWorkflowRuntimeRevision(tenantId, sealed.runtimeRevisionId);
     if (!row)
       throw new WorkflowAuthorityError(
         'workflow_runtime_revision_not_found',
         'sealed runtime revision no longer exists'
       );
-    return { ...sealed, workflowId: row.workflow_id };
+    return { ...sealed, workflowId: row.workflowId };
   }
 
-  private sealProductionView(view: InstalledReleaseView): {
+  private assertInput(plan: GraphPlan, value: unknown): void {
+    try {
+      validateGraphValue(
+        parseGraphValue(JSON.stringify(value ?? null)),
+        graphSchemaRegistry(plan.definition.graph.schemas).get(
+          plan.definition.interface.inputSchemaRef
+        )!
+      );
+    } catch {
+      throw new WorkflowAuthorityError(
+        'workflow_input_invalid',
+        '工作流输入不符合已发布的输入格式'
+      );
+    }
+  }
+
+  private sealProductionView(
+    view: InstalledReleaseView,
+    request?: { input: unknown }
+  ): {
     runtimeRevisionId: string;
     runtimeRevisionDigest: string;
     workflowPlanDigest: string;
@@ -1859,6 +1738,7 @@ export class PgWorkflowRuntime {
     if (!view.graph)
       throw new WorkflowAuthorityError('agent_graph_unsupported', 'no graph artifact');
     this.assertAdmissible(view.graph.plan);
+    if (request) this.assertInput(view.graph.plan, request.input);
     return {
       runtimeRevisionId: view.release.id,
       runtimeRevisionDigest: view.release.revisionDigest,
@@ -1874,7 +1754,8 @@ export class PgWorkflowRuntime {
    */
   async admitDebug(
     tenantId: string,
-    debugRevisionId: string
+    debugRevisionId: string,
+    request?: { input: unknown }
   ): Promise<{ workflowPlanDigest: string }> {
     const view = await this.workflowAuthority.resolveInstalledRelease({
       tenantId,
@@ -1883,6 +1764,7 @@ export class PgWorkflowRuntime {
     if (!view.graph)
       throw new WorkflowAuthorityError('agent_graph_unsupported', 'no graph artifact');
     this.assertAdmissible(view.graph.plan);
+    if (request) this.assertInput(view.graph.plan, request.input);
     return { workflowPlanDigest: view.graph.plan.digest };
   }
 
@@ -1893,6 +1775,10 @@ export class PgWorkflowRuntime {
    * terminal failure of the execution, never a silent reset to pending.
    */
   async submitClaimed(row: WorkflowClaimedExecution): Promise<void> {
+    if (row.cancelRequestedAt !== null) {
+      await this.executions.finishClaim(row, { status: 'cancelled' });
+      return;
+    }
     const principal: ExecutionPrincipal = {
       tenantId: row.tenantId,
       workspaceId: this.options.workspaceId,
@@ -1917,6 +1803,7 @@ export class PgWorkflowRuntime {
       if (!view.graph)
         throw new WorkflowAuthorityError('agent_graph_unsupported', 'no graph artifact');
       this.assertAdmissible(view.graph.plan);
+      this.assertInput(view.graph.plan, row.input);
       const outcome = await this.requireService().submit(
         {
           idempotencyKey: `${WORKFLOW_IDEMPOTENCY_PREFIX}${row.id}`,
@@ -1936,12 +1823,12 @@ export class PgWorkflowRuntime {
         }
       );
       if (outcome.outcome === 'refused') {
-        await this.failExecution(row.id, outcome.reason, outcome.message);
+        await this.failClaim(row, outcome.reason, outcome.message);
         return;
       }
       if (outcome.outcome === 'conflict') {
-        await this.failExecution(
-          row.id,
+        await this.failClaim(
+          row,
           'workflow_idempotency_conflict',
           'the durable workflow run key resolved to a different submission'
         );
@@ -1950,8 +1837,8 @@ export class PgWorkflowRuntime {
       runId = outcome.run.id;
     } catch (error) {
       const code = (error as { code?: unknown }).code;
-      await this.failExecution(
-        row.id,
+      await this.failClaim(
+        row,
         typeof code === 'string' && code !== '' ? code : 'workflow_admission_failed',
         error instanceof Error ? error.message : 'workflow admission failed'
       );
@@ -1980,12 +1867,7 @@ export class PgWorkflowRuntime {
     // CAS: only a process that still owns the un-submitted claim records
     // the mapping. The idempotency key means any late double-submit
     // resolves to the same run id anyway.
-    await this.options.pool.query(
-      `UPDATE workflow_executions
-       SET agent_run_id = $2, updated_at = now(), version = version + 1
-       WHERE id = $1 AND agent_run_id = '' AND status = 'running'`,
-      [row.id, runId]
-    );
+    await this.executions.attachRun(row, runId);
   }
 
   /** Session projection seam; a no-op when the composition has none. */
@@ -2019,91 +1901,63 @@ export class PgWorkflowRuntime {
 
   /**
    * Fail-closed admission scan over the driver's own node classification:
-   * this port executes ModelCall/IntentDetector; every other port kind is
-   * refused BEFORE a run exists. Pure data and control kinds are settled by
+   * only assembled node kinds are admitted before a Run exists. Additional
+   * host gates can narrow that set. Pure data and control kinds are settled by
    * the deterministic reducer/driver. A placeholder model revision digest
    * (64 identical hex chars) is a create-time artifact and never executable.
    */
   private assertAdmissible(plan: GraphPlan): void {
+    this.options.assertPlan?.(plan);
     assertExecutableGraphPlan(plan);
   }
 
   /** Projects terminal ledger state onto executions; never composes output. */
   async reconcileTerminal(limit = 32): Promise<void> {
-    const rows = (
-      await this.options.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_executions
-         WHERE keeco_owns_execution(execution_scope) AND agent_run_id <> '' AND status IN ('pending', 'running')
-         ORDER BY updated_at LIMIT $1`,
-        [limit]
-      )
-    ).rows.map(rowOf);
+    const rows = await this.executions.listActive(limit);
     for (const row of rows) {
       const run = await this.options.runs.getRun(row.agentRunId);
       if (!run) continue;
       if (run.status === 'succeeded') {
-        const output = run.output === null ? null : JSON.parse(run.output);
-        await this.options.pool.query(
-          `UPDATE workflow_executions
-           SET status = 'succeeded', output = $2,
-               output_digest = $3, version = version + 1, updated_at = now()
-           WHERE id = $1 AND status IN ('pending', 'running') AND version = $4`,
-          [
-            row.id,
-            JSON.stringify(output ?? null),
-            `sha256:${createHash('sha256')
-              .update(run.output ?? '', 'utf8')
-              .digest('hex')}`,
-            row.version
-          ]
-        );
+        await this.executions.settle({
+          tenantId: row.tenantId,
+          id: row.id,
+          expectedVersion: row.version,
+          status: 'succeeded',
+          output: run.output === null ? null : JSON.parse(run.output),
+          outputDigest: `sha256:${createHash('sha256')
+            .update(run.output ?? '', 'utf8')
+            .digest('hex')}`
+        });
       } else if (run.status === 'failed') {
-        await this.failExecution(
-          row.id,
-          run.failure?.code ?? 'internal_error',
-          run.failure?.message ?? ''
-        );
+        await this.executions.settle({
+          tenantId: row.tenantId,
+          id: row.id,
+          expectedVersion: row.version,
+          status: 'failed',
+          failureCode:
+            `${run.failure?.code ?? 'internal_error'}:${run.failure?.message ?? ''}`.slice(0, 512)
+        });
       } else if (run.status === 'canceled') {
-        await this.options.pool.query(
-          `UPDATE workflow_executions
-           SET status = 'cancelled', version = version + 1, updated_at = now()
-           WHERE id = $1 AND status IN ('pending', 'running') AND version = $2`,
-          [row.id, row.version]
-        );
+        await this.executions.settle({
+          tenantId: row.tenantId,
+          id: row.id,
+          expectedVersion: row.version,
+          status: 'cancelled'
+        });
       }
     }
   }
 
   /** Cancel markers converge through the ledger's own cancel path. */
   async propagateCancels(limit = 16): Promise<void> {
-    const rows = (
-      await this.options.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_executions
-         WHERE keeco_owns_execution(execution_scope) AND agent_run_id <> '' AND status IN ('pending', 'running')
-           AND cancel_requested_at IS NOT NULL
-         ORDER BY cancel_requested_at LIMIT $1`,
-        [limit]
-      )
-    ).rows.map(rowOf);
-    for (const row of rows) {
+    for (const row of await this.executions.listCancellationRequests(limit))
       await this.requireService().cancel(row.agentRunId);
-    }
   }
 
-  /** Idempotent cancel request; the ledger run converges on its own. */
   async requestCancel(tenantId: string, executionId: string): Promise<boolean> {
-    const updated = (
-      await this.options.pool.query<QueryResultRow>(
-        `UPDATE workflow_executions
-         SET cancel_requested_at = now(), version = version + 1, updated_at = now()
-         WHERE id = $1 AND tenant_id = $2 AND status IN ('pending', 'running')
-         RETURNING *`,
-        [executionId, tenantId]
-      )
-    ).rows[0];
-    if (!updated) return false;
-    const agentRunId = String(updated['agent_run_id'] ?? '');
-    if (agentRunId !== '') await this.requireService().cancel(agentRunId);
+    const row = await this.executions.requestCancel(tenantId, executionId);
+    if (!row) return false;
+    if (row.agentRunId !== '') await this.requireService().cancel(row.agentRunId);
     return true;
   }
 
@@ -2119,13 +1973,10 @@ export class PgWorkflowRuntime {
     parentRunId: string,
     callId: string
   ): Promise<WorkflowSubtaskRow | null> {
-    const row = (
-      await this.options.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_executions
-         WHERE tenant_id = $1 AND delivery_key = $2`,
-        [tenantId, subtaskDeliveryKey(parentRunId, callId)]
-      )
-    ).rows[0];
+    const row = await this.executions.findDelivery(
+      tenantId,
+      subtaskDeliveryKey(parentRunId, callId)
+    );
     return row ? subtaskRowOf(row) : null;
   }
 
@@ -2161,88 +2012,42 @@ export class PgWorkflowRuntime {
       admitted.workflowPlanDigest !== input.pin.workflowPlanDigest
     )
       throw new WorkflowAuthorityError('workflow_task_pin_invalid', '工作流版本与固定配置不一致');
-    try {
-      validateGraphValue(
-        parseGraphValue(JSON.stringify(input.payload ?? null)),
-        graphSchemaRegistry(plan.definition.graph.schemas).get(
-          plan.definition.interface.inputSchemaRef
-        )!
-      );
-    } catch {
-      throw new WorkflowAuthorityError(
-        'workflow_input_invalid',
-        '工作流输入不符合已发布的输入格式'
-      );
-    }
-    const deliveryKey = subtaskDeliveryKey(input.parentRunId, input.callId);
-    const inserted = (
-      await this.options.pool.query<QueryResultRow>(
-        `INSERT INTO workflow_executions
-           (id, tenant_id, workflow_id, runtime_authority, runtime_revision_id,
-            runtime_revision_digest, workflow_plan_digest, trigger_id, trigger_kind,
-            created_by, input, delivery_key, parent_run_id)
-         VALUES ($1,$2,$3,'production',$4,$5,$6,$7,'manual',$8,$9,$10,$11)
-         ON CONFLICT DO NOTHING
-         RETURNING *`,
-        [
-          newEntityId(),
-          input.tenantId,
-          input.pin.workflowId,
-          input.pin.runtimeRevisionId,
-          input.pin.runtimeRevisionDigest,
-          input.pin.workflowPlanDigest,
-          input.callId,
-          input.createdBy,
-          JSON.stringify(input.payload ?? null),
-          deliveryKey,
-          input.parentRunId
-        ]
-      )
-    ).rows[0];
-    if (inserted) return subtaskRowOf(inserted);
-    const raced = (
-      await this.options.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_executions WHERE tenant_id = $1 AND delivery_key = $2`,
-        [input.tenantId, deliveryKey]
-      )
-    ).rows[0];
-    if (raced) return subtaskRowOf(raced);
-    throw new WorkflowAuthorityError(
-      'workflow_task_idempotency_conflict',
-      'workflow sub-task delivery key conflicts with a different execution'
-    );
+    this.assertInput(plan, input.payload);
+    const { execution } = await this.executions.create({
+      tenantId: input.tenantId,
+      createdBy: input.createdBy,
+      workflowId: input.pin.workflowId,
+      runtimeAuthority: 'production',
+      runtimeRevisionId: input.pin.runtimeRevisionId,
+      runtimeRevisionDigest: input.pin.runtimeRevisionDigest,
+      workflowPlanDigest: input.pin.workflowPlanDigest,
+      triggerId: input.callId,
+      triggerKind: 'manual',
+      input: input.payload ?? null,
+      deliveryKey: subtaskDeliveryKey(input.parentRunId, input.callId),
+      parentRunId: input.parentRunId
+    });
+    return subtaskRowOf(execution);
   }
 
-  /** Tenant-scoped status read for a parent attempt's poll loop. */
   async subtaskStatus(tenantId: string, executionId: string): Promise<WorkflowSubtaskRow | null> {
-    const row = (
-      await this.options.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
-        [executionId, tenantId]
-      )
-    ).rows[0];
+    const row = await this.executions.get(tenantId, executionId);
     return row ? subtaskRowOf(row) : null;
   }
 
-  /** Existing sub-tasks of one parent run (the per-run fan-out bound). */
   async countSubtasks(tenantId: string, parentRunId: string): Promise<number> {
-    const row = (
-      await this.options.pool.query<{ count: string }>(
-        `SELECT count(*) AS count FROM workflow_executions
-         WHERE tenant_id = $1 AND parent_run_id = $2`,
-        [tenantId, parentRunId]
-      )
-    ).rows[0];
-    return Number(row?.count ?? 0);
+    return this.executions.countSubtasks(tenantId, parentRunId);
   }
 
-  private async failExecution(id: string, code: string, message: string): Promise<void> {
-    await this.options.pool.query(
-      `UPDATE workflow_executions
-       SET status = 'failed', failure_code = $2, version = version + 1, updated_at = now()
-       WHERE id = $1 AND status IN ('pending', 'running')`,
-      [id, `${code}:${message}`.slice(0, 512)]
-    );
+  private async failClaim(
+    row: WorkflowClaimedExecution,
+    code: string,
+    message: string
+  ): Promise<void> {
+    await this.executions.finishClaim(row, {
+      status: 'failed',
+      failureCode: `${code}:${message}`.slice(0, 512)
+    });
   }
 
   /** Observation projection for B09 — real ledger facts only. */
@@ -2259,14 +2064,9 @@ export class PgWorkflowRuntime {
     effects: Record<string, unknown>[];
     summary: Record<string, unknown>;
   } | null> {
-    const raw = (
-      await this.options.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
-        [executionId, tenantId]
-      )
-    ).rows[0];
+    const raw = await this.executions.get(tenantId, executionId);
     if (!raw) return null;
-    const row = rowOf(raw);
+    const row = executionView(raw);
     if (row.agentRunId === '')
       return {
         execution: row,
@@ -2293,14 +2093,7 @@ export class PgWorkflowRuntime {
     const calls = await this.options.runs.listCalls(row.agentRunId);
     const events = await workflowRunEvents(this.options.runs, row.agentRunId);
     const checkpoints = await this.options.runs.listCheckpoints(row.agentRunId, 50);
-    const plan = await this.graph.sealedPlan({
-      id: raw['id'],
-      tenant_id: raw['tenant_id'],
-      workflow_id: raw['workflow_id'],
-      runtime_authority: raw['runtime_authority'] ?? 'production',
-      runtime_revision_id: raw['runtime_revision_id'] ?? '',
-      input: null
-    });
+    const plan = await this.graph.sealedPlan(raw);
     const nodeRuns = workflowNodeRuns(run, calls, events, plan);
     const timeline = events.map((event) => ({
       kind: 'execution',
@@ -2361,14 +2154,9 @@ export class PgWorkflowRuntime {
     status: string;
     outputs: { nodeId: string; nodeKind: string; payload: unknown }[];
   } | null> {
-    const raw = (
-      await this.options.pool.query<QueryResultRow>(
-        `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
-        [executionId, tenantId]
-      )
-    ).rows[0];
+    const raw = await this.executions.get(tenantId, executionId);
     if (!raw) return null;
-    const row = rowOf(raw);
+    const row = executionView(raw);
     if (row.status !== 'succeeded' || row.output === null)
       return { executionId: row.id, status: row.status, outputs: [] };
     return {
@@ -2376,6 +2164,28 @@ export class PgWorkflowRuntime {
       status: row.status,
       outputs: [{ nodeId: 'end', nodeKind: 'End', payload: row.output }]
     };
+  }
+}
+
+/** PostgreSQL composition over the shared runtime; keeps existing API/worker entrypoints. */
+export class PgWorkflowRuntime extends WorkflowRuntime {
+  constructor(
+    options: Omit<WorkflowRuntimeOptions, 'platform' | 'executions' | 'graph'> & { pool: Pool }
+  ) {
+    const platform = new PgAgentPlatformStore(options.pool);
+    const executions = new PgWorkflowExecutionStore(options.pool);
+    super({
+      ...options,
+      platform,
+      executions,
+      graph: new WorkflowGraphExecutionPort({
+        pool: options.pool,
+        agentPins: null,
+        artifacts: new StoredWorkflowGraphArtifacts(platform, executions),
+        ...(options.sessionComposition ? { sessionComposition: options.sessionComposition } : {}),
+        ...(options.now ? { now: options.now } : {})
+      })
+    });
   }
 }
 

@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderWithApplicationUI } from '../../shared/test/applicationUI';
+const render = renderWithApplicationUI(['keeco.memory']);
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectMemoryView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
@@ -106,6 +108,7 @@ it('does not show a late document from a previous project', async () => {
     )
     .mockResolvedValue({ ...document, memory: { text: '' } });
   const view = render(<ProjectMemory key="a" projectId="project-a" active />);
+  await waitFor(() => expect(api.read).toHaveBeenCalledWith('project-a', { signal: expect.any(AbortSignal) }));
   view.rerender(<ProjectMemory key="b" projectId="project-b" active />);
   await screen.findByText(/还没有项目记忆/);
   finish(document);

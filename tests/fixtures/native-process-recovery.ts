@@ -22,6 +22,16 @@ import { createNativeRunCompaction } from '../../packages/execution-plane/src/ha
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 
 export type CrashBoundary =
+  | 'input-recorded'
+  | 'input-accepted'
+  | 'input-processed'
+  | 'settled'
+  | 'input-unconfirmed'
+  | 'model-unconfirmed'
+  | 'tool-unconfirmed'
+  | 'model-prepared-unconfirmed'
+  | 'model-entered-unconfirmed'
+  | 'tool-intent-unconfirmed'
   | 'compaction-written'
   | 'none'
   | 'prepared'
@@ -49,6 +59,7 @@ export interface NativeProcessScenario {
   planCompaction?: boolean;
   coordinateResponse?: boolean;
   partialToolArguments?: boolean;
+  queuedFollowup?: boolean;
   references: boolean;
   denyReferenceAdoption?: boolean;
   toolBehavior?: 'context-conclude' | 'context' | 'conclude' | 'fail' | 'deny' | 'schema' | 'post';
@@ -93,6 +104,28 @@ const bootstrap = new HarnessBootstrap({
   sessionPersistence: createPgSessionPersistencePlugin({ pool })
 });
 const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+const lostCommit = () => {
+  throw Object.assign(new Error('fixture lost commit acknowledgement'), { code: 'ECONNRESET' });
+};
+const recordInput = ledger.recordRunInput.bind(ledger);
+ledger.recordRunInput = async (input) => {
+  const result = await recordInput(input);
+  if (!scenario.resume && scenario.boundary === 'input-recorded') await pause('input-recorded');
+  return result;
+};
+const acceptInput = ledger.acceptRunInput.bind(ledger);
+ledger.acceptRunInput = async (input) => {
+  const result = await acceptInput(input);
+  if (!scenario.resume && scenario.boundary === 'input-accepted') await pause('input-accepted');
+  if (!scenario.resume && scenario.boundary === 'input-unconfirmed') lostCommit();
+  return result;
+};
+const processedInput = ledger.acknowledgeInputProcessed.bind(ledger);
+ledger.acknowledgeInputProcessed = async (input) => {
+  const result = await processedInput(input);
+  if (!scenario.resume && scenario.boundary === 'input-processed') await pause('input-processed');
+  return result;
+};
 const effects = async (kind: string) =>
   Number(
     (
@@ -117,8 +150,19 @@ ledger.beginDispatch = async (input) => {
   if (scenario.boundary === 'before-successor' && input.continuedFrom)
     await pause('before-successor', input.callId);
   const result = await begin(input);
+  if (
+    !scenario.resume &&
+    ((scenario.boundary === 'model-prepared-unconfirmed' && input.kind === 'model') ||
+      (scenario.boundary === 'tool-intent-unconfirmed' && input.kind === 'tool'))
+  )
+    lostCommit();
   if (result.state === 'new' && input.deferModelEntry) {
-    if (scenario.boundary === 'prepared' && (!scenario.hasTool || (await effects('tool')) > 0))
+    if (
+      scenario.boundary === 'prepared' &&
+      (scenario.queuedFollowup
+        ? (await effects('model')) === 1
+        : !scenario.hasTool || (await effects('tool')) > 0)
+    )
       await pause('prepared', input.callId);
     if (scenario.boundary === 'successor' && input.continuedFrom)
       await pause('successor', input.callId);
@@ -128,6 +172,8 @@ ledger.beginDispatch = async (input) => {
 const enter = ledger.enterModelDispatch.bind(ledger);
 ledger.enterModelDispatch = async (input) => {
   const entered = await enter(input);
+  if (entered && !scenario.resume && scenario.boundary === 'model-entered-unconfirmed')
+    lostCommit();
   if (entered && scenario.boundary === 'entered') await pause('entered', input.callId);
   return entered;
 };
@@ -141,11 +187,13 @@ ledger.replacePreparedModelInput = async (input) => {
 const receipt = ledger.recordReceipt.bind(ledger);
 ledger.recordReceipt = async (record, result) => {
   await receipt(record, result);
+  if (!scenario.resume && scenario.boundary === `${record.kind}-unconfirmed`) lostCommit();
   if (record.kind === 'tool' && scenario.boundary === 'tool-receipt')
     await pause('tool-receipt', record.callId);
   if (
     record.kind === 'model' &&
-    ['model-receipt', 'failed-model-receipt'].includes(scenario.boundary)
+    ['model-receipt', 'failed-model-receipt'].includes(scenario.boundary) &&
+    (!scenario.queuedFollowup || (await effects('model')) === 3)
   )
     await pause(scenario.boundary, record.callId);
 };
@@ -297,6 +345,16 @@ try {
           })
         );
     });
+  // Output limits now continue inside the turn, so crash after the consumed
+  // partial response at the next pre-step instead of waiting for turn stopping.
+  if (scenario.boundary === 'model-consumed' && scenario.modelBehavior === 'max-tokens')
+    generation.internalContext().on('agent/pre-step', async ({ agent }, next) => {
+      if ((await effects('model')) === 1) {
+        await generation.internalContext().sessions.flush(agent.session);
+        await pause('model-consumed');
+      }
+      return next();
+    });
   if (scenario.boundary === 'tool-consumed' || scenario.boundary === 'model-consumed')
     generation.internalContext().on('agent/turn-stopping', async () => {
       if (scenario.modelBehavior === 'max-tokens-first' && (await effects('tool')) === 0) return;
@@ -379,6 +437,16 @@ try {
     id: 'native-process-provider',
     generate: async (request) => {
       await effect('model', { transcript: request.transcript });
+      if (scenario.queuedFollowup && (await effects('model')) === 1) {
+        if (
+          !(await orchestrator.deliver(
+            scenario.runId,
+            'queued-correction',
+            'Use only the corrected answer'
+          ))
+        )
+          throw new Error('Queued followup was not accepted');
+      }
       if (scenario.planCompaction) {
         const count = await effects('model');
         if (count === 1)
@@ -458,7 +526,10 @@ try {
                 {
                   id: 'confirmed-tool',
                   name: 'durable_probe',
-                  arguments: scenario.partialToolArguments ? '{"partial":' : '{}'
+                  arguments:
+                    scenario.partialToolArguments && (await effects('model')) === 1
+                      ? '{"partial":'
+                      : '{}'
                 }
               ]
             : [],
@@ -563,7 +634,8 @@ try {
         if (
           chunk.type === 'finish' &&
           (scenario.modelBehavior === 'max-tokens' ||
-            (scenario.modelBehavior === 'max-tokens-first' && (await effects('model')) === 1))
+            scenario.modelBehavior === 'max-tokens-first') &&
+          (await effects('model')) === 1
         )
           yield { ...chunk, reason: { kind: 'max-tokens' } };
         else {
@@ -585,17 +657,25 @@ try {
         }
       }
     });
-  if (!scenario.resume)
-    await orchestrator.deliver(
-      scenario.runId,
-      'original',
-      'Keep the original goal; preserve the source; do not publish'
-    );
+  if (!scenario.resume) {
+    try {
+      await orchestrator.deliver(
+        scenario.runId,
+        'original',
+        'Keep the original goal; preserve the source; do not publish'
+      );
+    } catch (error) {
+      if (scenario.boundary !== 'input-unconfirmed') throw error;
+    }
+  }
   await selection.run.whenIdle();
+  if (!scenario.resume && scenario.boundary.endsWith('-unconfirmed'))
+    await pause(scenario.boundary);
   const settlement = await ledger.settleBridgedRun(scenario.runId, {
     output: null,
     writerFence: selection.run.ownership.writerFence
   });
+  if (!scenario.resume && scenario.boundary === 'settled') await pause('settled');
   await send({ kind: 'done', settlement });
 } catch (error) {
   const causes: string[] = [];

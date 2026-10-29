@@ -1,3 +1,4 @@
+import { ensureOutputContinuation } from './output-continuation.js';
 /**
  * Agent loop (C10): the concrete driver factory — creates scoped loop agents,
  * publishes them through the agent/session registries, and owns their ordered
@@ -967,6 +968,9 @@ export class ReactLoopInbox implements InboxContract {
 
   /** Durably cancel all pending input, clearing next-step before next-turn. */
   clear(): void {
+    const continuations = [...this.nextStep, ...this.nextTurn].filter((message) => message.source.kind === 'output-continuation');
+    if (continuations.length)
+      this.session.append('surface/discarded', { messageIds: continuations.map((message) => message.id) });
     this.splice('next-step', 0, this.nextStep.length, []);
     this.splice('next-turn', 0, this.nextTurn.length, []);
   }
@@ -1127,7 +1131,14 @@ type Phase =
       lastTurn: number;
       wakeRequested: boolean;
     }
-  | { kind: 'running'; abort: AbortController; turn: number; step: number; wakeRequested: boolean };
+  | {
+      kind: 'running';
+      abort: AbortController;
+      turn: number;
+      step: number;
+      wakeRequested: boolean;
+      initialTarget?: InboxTarget;
+    };
 
 type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>;
 
@@ -1203,6 +1214,69 @@ export class ReactLoopAgent implements Agent {
   private readonly systemPrompt: SystemPromptProjection;
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>();
+  private handoffWindow = false;
+  private handoffTail: Promise<void> = Promise.resolve();
+  private handoffActive = false;
+  private readonly handoffWaiters = new Set<() => void>();
+  private clearInboxAfterHandoff = false;
+
+  async handoffInput<T>(task: () => Promise<T>, options?: { atBoundary: boolean; signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+    const deadline = Date.now() + (options?.timeoutMs ?? 10_000);
+    while (
+      this.handoffActive ||
+      (!options?.atBoundary && this.phase.kind !== 'idle' && !this.handoffWindow)
+    ) {
+      options?.signal?.throwIfAborted();
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('input_handoff_timeout');
+      await new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+          clearTimeout(timer);
+          this.handoffWaiters.delete(wake);
+          options?.signal?.removeEventListener('abort', abort);
+        };
+        const wake = () => { cleanup(); resolve(); };
+        const abort = () => { cleanup(); reject(options?.signal?.reason); };
+        const timer = setTimeout(() => {
+          cleanup(); reject(new Error('input_handoff_timeout'));
+        }, remaining);
+        this.handoffWaiters.add(wake);
+        options?.signal?.addEventListener('abort', abort, { once: true });
+        if (options?.signal?.aborted) abort();
+      });
+    }
+    options?.signal?.throwIfAborted();
+    this.handoffActive = true;
+    const operation = Promise.resolve().then(task);
+    const settled = (this.handoffTail = operation
+      .then(
+        () => undefined,
+        () => undefined
+      )
+      .finally(() => {
+        this.handoffActive = false;
+        if (this.clearInboxAfterHandoff) {
+          this.clearInboxAfterHandoff = false;
+          if (!this.session.writesBlocked) this.inbox.clear();
+        }
+        this.notifyHandoffs();
+      }));
+    try {
+      return await operation;
+    } finally {
+      await settled;
+    }
+  }
+
+  private notifyHandoffs(): void {
+    for (const wake of this.handoffWaiters) wake();
+    this.handoffWaiters.clear();
+  }
+
+  private async closeHandoffWindow(): Promise<void> {
+    this.handoffWindow = false;
+    await this.handoffTail;
+  }
 
   constructor(
     private loopCtx: Context,
@@ -1231,6 +1305,7 @@ export class ReactLoopAgent implements Agent {
   private setPhase(next: Phase): void {
     const previousStatus = this.status;
     this.phase = next;
+    if (next.kind === 'idle') this.notifyHandoffs();
     const status = this.status;
     if (status !== previousStatus) {
       this.dispatch.emit('agent/status', { status });
@@ -1260,8 +1335,11 @@ export class ReactLoopAgent implements Agent {
   }
 
   cancel(cause: AgentCancelCauseLike, options: CancelOptions = {}): void {
-    if (!options.keepInbox) {
-      this.inbox.clear();
+    if (!options.keepInbox && !this.session.writesBlocked) {
+      // Abort inference immediately, but do not race its durable closers or
+      // queue deletion against an external accept transaction's reserved seq.
+      if (this.handoffActive) this.clearInboxAfterHandoff = true;
+      else this.inbox.clear();
       if (this.phase.kind !== 'idle') this.phase.wakeRequested = false;
     }
     if (this.phase.kind !== 'idle') this.phase.abort.abort(cause);
@@ -1307,18 +1385,23 @@ export class ReactLoopAgent implements Agent {
    * @param wakeAfterAbort - the `send` classification, captured before
    *   the inbox insertion so a reentrant cancel cannot reclassify it.
    */
-  resumePending(options?: { recoveringInputs?: boolean }): void {
+  resumePending(options?: { recoveringInputs?: boolean; nextStepOnly?: boolean }): void {
     if (options?.recoveringInputs) this.recoveringInputs = true;
-    if (this.inbox.hasPending) this.wakeDriver();
+    if (this.inbox.hasPending)
+      this.wakeDriver(false, options?.nextStepOnly ? 'next-step' : 'next-turn');
   }
 
-  private wakeDriver(wakeAfterAbort = false): void {
+  private wakeDriver(wakeAfterAbort = false, initialTarget: InboxTarget = 'next-turn'): void {
     if (this.phase.kind !== 'idle') {
-      // Maintenance and aborted drivers cannot deliver the wake: latch it for
-      // replay at convergence. Live drivers claim queued work themselves;
-      // disposal never latches, so teardown waits on no model turn.
+      // Latch live wakes too: turn() may already have checked an empty inbox
+      // while kick() is still awaiting its final promise. At convergence only
+      // a still-pending message can restart the driver, so work claimed by the
+      // live driver cannot be executed twice. Disposal never latches.
       const reason = abortedCancelCause(this.phase.abort.signal);
-      if (reason?.kind !== 'disposed' && (this.phase.kind === 'maintenance' || wakeAfterAbort)) {
+      if (
+        reason?.kind !== 'disposed' &&
+        (reason === undefined || this.phase.kind === 'maintenance' || wakeAfterAbort)
+      ) {
         this.phase.wakeRequested = true;
       }
       return;
@@ -1330,6 +1413,7 @@ export class ReactLoopAgent implements Agent {
       abort: new AbortController(),
       turn: this.phase.lastTurn,
       step: 0,
+      initialTarget,
       wakeRequested: false
     });
     this.loopCtx.agents.withInitiator(this, () => this.kick()).then(driver.resolve, driver.reject);
@@ -1337,9 +1421,11 @@ export class ReactLoopAgent implements Agent {
 
   async whenIdle(): Promise<void> {
     let activity: Promise<void>;
+    let handoff: Promise<void>;
     do {
       await (activity = this.activityDone);
-    } while (activity !== this.activityDone);
+      await (handoff = this.handoffTail);
+    } while (activity !== this.activityDone || handoff !== this.handoffTail);
   }
 
   /** Report one failure at its live boundary, then preserve it for driver containment. */
@@ -1361,8 +1447,9 @@ export class ReactLoopAgent implements Agent {
       /* v8 ignore next -- kick owns a running phase until this driver boundary */
       if (this.phase.kind === 'running') {
         const { turn, wakeRequested } = this.phase;
+        const disposed = abortedCancelCause(this.phase.abort.signal)?.kind === 'disposed';
         this.setPhase({ kind: 'idle', lastTurn: turn });
-        if (wakeRequested && this.inbox.hasPending) this.wakeDriver();
+        if (!disposed && wakeRequested && this.inbox.hasPending) this.wakeDriver();
       }
     }
   }
@@ -1411,6 +1498,7 @@ export class ReactLoopAgent implements Agent {
 
   /** Open one turn before claiming its first proposed step. */
   private async turn(): Promise<boolean> {
+    await this.closeHandoffWindow();
     if (this.phase.kind !== 'running') {
       this.throwError(new Error(`agent "${this.id}": turn without driver reservation`));
     }
@@ -1425,7 +1513,8 @@ export class ReactLoopAgent implements Agent {
     }
     phase.turn = turn;
     let turnEnds: TurnEndReason | null = null;
-    let target: InboxTarget = 'next-turn';
+    let target: InboxTarget = phase.initialTarget ?? 'next-turn';
+    delete phase.initialTarget;
     try {
       try {
         await this.loopCtx.get('decision')?.pin(this.session);
@@ -1451,10 +1540,7 @@ export class ReactLoopAgent implements Agent {
         this.session.append('step/start', { turn, step });
         phase.step = step;
         try {
-          // max-tokens is sticky: once any step hits the ceiling, later steps
-          // that complete normally must not downgrade the turn outcome.
-          const stepEnd = await this.step(decision);
-          if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd;
+          turnEnds = await this.step(decision);
         } finally {
           this.session.append('step/end', { turn, step });
         }
@@ -1482,7 +1568,7 @@ export class ReactLoopAgent implements Agent {
         error instanceof DecisionWaitingError
           ? { kind: 'waiting-decision', decisionId: error.decisionId! }
           : error instanceof LlmDispatchBlockedError
-            ? { kind: 'blocked' }
+            ? { kind: 'blocked', reason: error.message }
             : {
                 kind: 'error',
                 error:
@@ -1492,6 +1578,9 @@ export class ReactLoopAgent implements Agent {
               };
       this.throwError(error);
     } finally {
+      // Only a normal completion may consume a wake latched while running.
+      // Decisions and failures must not be bypassed by previously queued work.
+      if (turnEnds?.kind !== 'completed') phase.wakeRequested = false;
       try {
         this.session.append('turn/end', { turn, reason: turnEnds! });
       } catch (error: unknown) {
@@ -1540,6 +1629,12 @@ export class ReactLoopAgent implements Agent {
         this.session.append('system/message', { turn, step, message }, intent);
       }
       if (firstAttempt) {
+        const durableMessages = decision.messages.filter((message) =>
+          (message.source.kind === 'user' && message.source.inputId !== undefined) ||
+          message.source.kind === 'host-recovery' || message.source.kind === 'output-continuation'
+        );
+        if (durableMessages.length)
+          this.session.append('surface/claimed', { messageIds: durableMessages.map((message) => message.id) });
         for (const message of decision.messages) {
           // P06 inputId-carrying inputs: the acceptRunInput transaction
           // already committed this message's `user/message` event (and the
@@ -1549,7 +1644,8 @@ export class ReactLoopAgent implements Agent {
           // append-at-step-commit shape.
           if (
             (message.source.kind === 'user' && message.source.inputId !== undefined) ||
-            message.source.kind === 'host-recovery'
+            message.source.kind === 'host-recovery' ||
+            message.source.kind === 'output-continuation'
           )
             continue;
           this.session.append('user/message', message, { surfaceOp: 'append' });
@@ -1579,6 +1675,8 @@ export class ReactLoopAgent implements Agent {
       );
       let started = false;
       try {
+        this.handoffWindow = true;
+        this.notifyHandoffs();
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request);
         signal.throwIfAborted();
         live.start();
@@ -1587,8 +1685,10 @@ export class ReactLoopAgent implements Agent {
           signal.throwIfAborted();
           live.push(chunk);
         }
+        await this.closeHandoffWindow();
         signal.throwIfAborted();
       } catch (error: unknown) {
+        await this.closeHandoffWindow();
         if (!started) throw error;
         try {
           if (signal.aborted) {
@@ -1746,7 +1846,11 @@ export class ReactLoopAgent implements Agent {
               { surfaceOp: 'append' }
             ).seq
         );
-        if (finish.kind === 'max-tokens') return { kind: 'max-tokens' };
+        if (finish.kind === 'max-tokens') {
+          signal.throwIfAborted();
+          ensureOutputContinuation(this, signal);
+          return null;
+        }
 
         const toolCalls = message.content.filter((block) => block.type === 'tool-call');
         if (toolCalls.length === 0) return { kind: 'completed' };
@@ -1918,7 +2022,12 @@ export class ReactLoopAgent implements Agent {
 
     // canonicalHeader is shallow; append logs a detached snapshot, not these local values.
     deepFreeze(header);
-    const boundaryMessages = session.deriveMessages();
+    // Accepted durable messages enter the surface before their inbox claim.
+    // A queued followup must not be executed by this step and again next turn.
+    const pending = new Set(
+      [...this.inbox.nextTurn, ...this.inbox.nextStep].map((message) => message.id)
+    );
+    const boundaryMessages = session.deriveMessages().filter((message) => !pending.has(message.id));
     for (const message of boundaryMessages) {
       if (this.frozenMessages.has(message)) continue;
       deepFreeze(message);
@@ -2881,14 +2990,16 @@ export class AgentLoop extends Service implements AgentFactory {
             fused,
             id
           );
-          if (checkpoint && this.runtime.ctx.sessions.messageProjections.length === 0) {
+          if (checkpoint) {
             try {
               restored = Session.fromCheckpoint(
                 id,
                 checkpoint.data,
                 handle.header,
                 handle.inheritedEventCount,
-                this.runtime.ctx.sessionProjections
+                this.runtime.ctx.sessionProjections,
+                [],
+                this.runtime.ctx.sessions.messageProjections
               );
               // Constructor end-seed is an in-process suffix, not persisted yet.
               if (restored.firstLiveSeq !== checkpoint.seq)
@@ -2900,7 +3011,7 @@ export class AgentLoop extends Service implements AgentFactory {
           }
           const persisted: SessionEvent[] = [];
           const replay =
-            restored || this.runtime.ctx.sessions.messageProjections.length > 0
+            restored
               ? undefined
               : Session.beginRestore(
                   id,
@@ -2942,7 +3053,9 @@ export class AgentLoop extends Service implements AgentFactory {
               ),
               handle.header,
               handle.inheritedEventCount,
-              this.runtime.ctx.sessionProjections
+              this.runtime.ctx.sessionProjections,
+              [],
+              this.runtime.ctx.sessions.messageProjections
             );
           }
           if (!replay && restored && persisted.length) {
@@ -2953,7 +3066,8 @@ export class AgentLoop extends Service implements AgentFactory {
               handle.header,
               handle.inheritedEventCount,
               this.runtime.ctx.sessionProjections,
-              persisted
+              persisted,
+              this.runtime.ctx.sessions.messageProjections
             );
           }
           const history = restored?.workingEvents() ?? persisted;

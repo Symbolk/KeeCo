@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { SessionPreviewPoll } from './session-preview-poll.js';
 import type { SessionEventsPage, SessionStreamEnvelope } from '@keeco/contracts';
 import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane';
 import {
@@ -32,6 +33,11 @@ interface RouteFailure {
 }
 
 export interface SessionEventRouteOptions {
+  /** Read-only observation owned by a mounted adapter; never starts external work. */
+  observeActivity?: (
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ) => Promise<unknown>;
   memoryCalls?: () => MemoryCallReader | undefined;
   /** Reconcile existing execution receipts into rebuildable Session events. */
   reconcileMessages?: (scope: SessionTenantScope, sessionId: string) => Promise<void>;
@@ -93,6 +99,8 @@ export function registerSessionEventRoutes(
   const pollIntervalMs = options.pollIntervalMs ?? 1_000;
   const heartbeatMs = options.heartbeatMs ?? 15_000;
   const streams = new Set<() => void>();
+  const previewPoll = new SessionPreviewPoll(hub);
+  app.addHook('onClose', async () => previewPoll.close());
   // Message reconciliation is recovery for receipts the live path missed. It
   // scans the session's runs, so concurrent readers share one pass and a pass
   // finished in the last few seconds stands for the next read.
@@ -127,7 +135,7 @@ export function registerSessionEventRoutes(
     scope: SessionTenantScope,
     userId: string,
     sessionId: string
-  ): Promise<{ ok: true; access: SessionEventAccess; policyRevision: number } | RouteFailure> => {
+  ): Promise<{ ok: true; access: SessionEventAccess; policyRevision: number; head: number } | RouteFailure> => {
     const session = await store.getSession(scope, sessionId);
     if (!session || session.lifecycle === 'tombstoned') {
       return { status: 404, code: 'session_not_found', message: '会话不存在。' };
@@ -137,7 +145,8 @@ export function registerSessionEventRoutes(
     if (!position) {
       return { status: 403, code: 'permission_denied', message: '无权访问该会话。' };
     }
-    return { ok: true, access: position, policyRevision: session.policyRevision };
+    // Event zero is a real event. An empty log must subscribe before it.
+    return { ok: true, access: position, policyRevision: session.policyRevision, head: session.nextEventSeq - 1 };
   };
 
   // ---- Durable tail: JSON pages + SSE stream on one path -----------------------------
@@ -156,6 +165,10 @@ export function registerSessionEventRoutes(
     const probed = await accessFor(scope, principal.userId, sessionId);
     if (!('ok' in probed)) return failure(request, reply, probed);
     const query = request.query as Record<string, string | undefined>;
+    const previewSeq = query['previewSeq'] === undefined ? undefined : Number(query['previewSeq']);
+    if (previewSeq !== undefined && (!Number.isSafeInteger(previewSeq) || previewSeq < 0))
+      return failure(request, reply, { status: 400, code: 'invalid_preview_cursor', message: '预览游标无效。' });
+    if (previewSeq !== undefined) previewPoll.capture(sessionId);
     const accept = String(request.headers.accept ?? '');
     if (query['stream'] === '1' || accept.includes('text/event-stream')) {
       // A reader that loads its item snapshot after subscribing asks for the
@@ -167,7 +180,7 @@ export function registerSessionEventRoutes(
               scope,
               sessionId,
               probed.access,
-              await store.eventHead(scope, sessionId)
+              probed.head
             )
           : undefined);
       return streamTail(
@@ -181,10 +194,19 @@ export function registerSessionEventRoutes(
       );
     }
     const limit = Number(query['limit']);
+    const startCursor = query['cursor'] ?? (query['from'] === 'head'
+      ? await reader.cursorAt(scope, sessionId, probed.access, probed.head)
+      : undefined);
     const { page } = await reader.pageWithReason(scope, sessionId, probed.access, {
-      ...(query['cursor'] !== undefined ? { cursor: query['cursor'] } : {}),
+      ...(startCursor !== undefined ? { cursor: startCursor } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
+    const previews = previewSeq === undefined ? undefined : await previewPoll.read(
+      sessionId, query['from'] === 'head' ? previewPoll.capture(sessionId).seq : previewSeq, Math.max(0, 56 * 1024 - Buffer.byteLength(JSON.stringify(page))),
+      frame => options.previewVisible
+        ? deadline(options.previewVisible(scope, sessionId, frame, probed.access))
+        : Promise.resolve(probed.access.historyFromInputSeq === 0 && probed.access.audience === 'owner')
+    );
     const current = await accessFor(scope, principal.userId, sessionId);
     if (!('ok' in current)) return failure(request, reply, current);
     if (
@@ -196,7 +218,7 @@ export function registerSessionEventRoutes(
         code: 'policy_changed',
         message: '会话权限已变化，请重新读取。'
       });
-    return reply.send(page satisfies SessionEventsPage);
+    return reply.send(previews ? { ...page, ...previews } : page satisfies SessionEventsPage);
   });
 
   // ---- Items: the semantic timeline (rebuildable projection) --------------------------
@@ -316,6 +338,7 @@ export function registerSessionEventRoutes(
     let pollTimer: ReturnType<typeof setInterval> | undefined = undefined;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined = undefined;
     let unsubscribe: () => void = () => {};
+    let observing = false;
     const pendingPreviews = new Map<
       string,
       { frame: import('@keeco/contracts').SessionPreviewFrame; bytes: number }
@@ -368,18 +391,34 @@ export function registerSessionEventRoutes(
       const accessChanged =
         rederived.access.audience !== access.audience ||
         rederived.access.historyFromInputSeq !== access.historyFromInputSeq;
-      if (accessChanged)
-        previewRuns.clear();
+      if (accessChanged) previewRuns.clear();
       access = rederived.access;
+      if (!observing && options.observeActivity) {
+        observing = true;
+        // Collection can exceed an SSE heartbeat. The plugin coalesces readers;
+        // a later tail poll picks up persisted facts, with access checked again.
+        void options
+          .observeActivity({ ...scope, userId }, sessionId)
+          .catch(() => {})
+          .finally(() => {
+            observing = false;
+          });
+      }
       const now = Date.now();
       if (now - lastActivityRefresh >= (now < previewActiveUntil ? pollIntervalMs : 5_000)) {
         await options.refreshActivity?.(scope, sessionId);
         lastActivityRefresh = now;
       }
-      const head = await store.eventHead(scope, sessionId);
+      const head = rederived.head;
       // Revocation is still checked every beat. Skip expensive projection reads
       // only when the durable head and access are unchanged; periodic repair remains.
-      if (!accessChanged && rederived.policyRevision === lastPolicyRevision && head === lastHead && now - lastDataRead < 15_000) return;
+      if (
+        !accessChanged &&
+        rederived.policyRevision === lastPolicyRevision &&
+        head === lastHead &&
+        now - lastDataRead < 15_000
+      )
+        return;
       lastHead = head;
       lastPolicyRevision = rederived.policyRevision;
       lastDataRead = now;

@@ -62,6 +62,14 @@ import type {
  * service computes, the store guarantees. Revisions are append-only: this
  * port deliberately exposes no revision mutation.
  */
+export interface WorkflowListOptions {
+  limit?: number;
+  /** Stable resource order for paged catalogs; existing authoring lists retain updated order. */
+  order?: 'id';
+  beforeId?: string;
+  createdBy?: string;
+}
+
 export interface AgentPlatformStore {
   /** Atomic trio: agent + initial draft + initial editor document. */
   createAgent(
@@ -187,7 +195,7 @@ export interface AgentPlatformStore {
   ): Promise<void>;
   getWorkflow(tenantId: string, id: string): Promise<WorkflowRecord | null>;
   findWorkflowByIdempotencyKey(tenantId: string, key: string): Promise<WorkflowRecord | null>;
-  listWorkflows(tenantId: string, options?: { limit?: number }): Promise<WorkflowRecord[]>;
+  listWorkflows(tenantId: string, options?: WorkflowListOptions): Promise<WorkflowRecord[]>;
   saveWorkflow(workflow: WorkflowRecord, expectedVersion: number): Promise<void>;
 
   getWorkflowDraft(

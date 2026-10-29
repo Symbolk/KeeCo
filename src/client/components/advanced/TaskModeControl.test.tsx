@@ -2,8 +2,22 @@ import { ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TaskModeControl, TaskModeMenu } from './TaskModeControl';
+import { Activity } from 'react';
 
 afterEach(cleanup);
+it('closes retained task menus on hide and allows reopening after return', async () => {
+  const control = { value: 'execute' as const, onChange: vi.fn() };
+  const content = <TaskModeControl control={control} />;
+  const view = render(<Activity mode="visible">{content}</Activity>);
+  fireEvent.click(screen.getByRole('button'));
+  await screen.findByRole('menu');
+  view.rerender(<Activity mode="hidden">{content}</Activity>);
+  expect(screen.queryByRole('menu')).toBeNull();
+  view.rerender(<Activity mode="visible">{content}</Activity>);
+  expect(screen.queryByRole('menu')).toBeNull();
+  fireEvent.click(screen.getByRole('button'));
+  expect(await screen.findByRole('menu')).toBeTruthy();
+});
 it('keeps all task actions disabled in the embedded menu while showing the reason', () => {
   const onChange = vi.fn(),
     onGoal = vi.fn(),

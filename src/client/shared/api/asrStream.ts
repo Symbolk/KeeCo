@@ -11,7 +11,7 @@ export type ASRStreamEvent =
   | { type: 'ready' }
   | { type: 'partial'; text: string }
   | { type: 'final'; text: string }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; retryable?: boolean }
   | { type: 'ended' };
 
 /**
@@ -69,7 +69,11 @@ export class ASRStreamClient {
         if (parsed.type === 'ended') this.ended = true;
         if (parsed.type === 'error' && !settled) {
           settled = true;
-          reject(new Error(parsed.message || '语音识别服务不可用'));
+          reject(
+            Object.assign(new Error(parsed.message || '语音识别服务不可用'), {
+              retryable: parsed.retryable === true
+            })
+          );
           return;
         }
         this.onEvent(parsed);
@@ -77,19 +81,21 @@ export class ASRStreamClient {
       socket.onerror = () => {
         if (settled) return;
         settled = true;
-        reject(new Error('无法连接语音识别服务，请检查网络后重试'));
+        reject(
+          Object.assign(new Error('无法连接语音识别服务，请检查网络后重试'), { retryable: true })
+        );
       };
       socket.onclose = () => {
         if (this.socket !== socket) return;
         this.socket = undefined;
         if (!settled) {
           settled = true;
-          reject(new Error('语音识别连接已关闭'));
+          reject(Object.assign(new Error('语音识别连接已关闭'), { retryable: true }));
           return;
         }
         // 会话中途意外断开（未 stop 也未收到 ended）按错误上报。
         if (!this.stopped && !this.ended) {
-          this.onEvent({ type: 'error', message: '语音识别连接已中断' });
+          this.onEvent({ type: 'error', message: '语音识别连接已中断', retryable: true });
         }
       };
     });
@@ -199,7 +205,11 @@ function parseASRStreamEvent(data: unknown): ASRStreamEvent | undefined {
     case 'final':
       return typeof event.text === 'string' ? { type: event.type, text: event.text } : undefined;
     case 'error':
-      return { type: 'error', message: String(event.message ?? '语音识别失败') };
+      return {
+        type: 'error',
+        message: String(event.message ?? '语音识别失败'),
+        ...(event.retryable === true ? { retryable: true } : {})
+      };
     case 'ended':
       return { type: 'ended' };
     default:

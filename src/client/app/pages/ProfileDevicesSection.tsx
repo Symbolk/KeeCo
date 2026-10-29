@@ -22,7 +22,9 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import './ProfileDevicesSection.css';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 
 type Device = {
   id: string;
@@ -64,7 +66,22 @@ function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }
           : Monitor;
   return <Icon size={size} strokeWidth={1.5} aria-hidden />;
 }
-export default function ProfileDevicesSection() {
+export default function ProfileDevicesSection({ collapsible = false }: { collapsible?: boolean }) {
+  useInterfaceLanguage();
+  const [params] = useSearchParams();
+  // Login sessions belong to the Web account service, not native peer pairing.
+  // Do not mount its query or mutation controls on a host without that service.
+  if (hasMobileNativeCarrier()) return null;
+  if (!collapsible) return <AccountLoginDevices />;
+  return (
+    <Disclosure open={params.get('deviceStatus') === 'blocked' ? true : undefined}>
+      <Disclosure.Summary>{interfaceCopy('登录设备管理')}</Disclosure.Summary>
+      <AccountLoginDevices hideHeading />
+    </Disclosure>
+  );
+}
+
+function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   useTranslation();
@@ -185,7 +202,7 @@ export default function ProfileDevicesSection() {
   return (
     <section className="login-devices" aria-label={interfaceCopy('登录设备管理')}>
       <header className="devices-heading">
-        <h2>{interfaceCopy('登录设备')}</h2>
+        {!hideHeading && <h2>{interfaceCopy('登录设备')}</h2>}
         <Button
           type="text"
           icon={<RefreshCw size={16} />}

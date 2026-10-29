@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { decodeBase64Text } from './base64.js';
 import { decodeUtf8Bytes } from './utf8.js';
-import { PeerInvitationSchema } from './peer-connections.js';
+import { PeerAnyInvitationSchema } from './peer-connections.js';
 
 export const CONNECTION_CODE_LIMIT = 16000;
 export type ConnectionCode =
@@ -12,6 +12,7 @@ export type ConnectionCode =
       deviceId: string;
       label: string;
       expiresAt: string;
+      remote?: boolean;
       serviceOrigin?: string;
     }
   | { kind: 'service'; origin: string }
@@ -62,13 +63,14 @@ export function readConnectionCode(input: string): ConnectionCode {
       })
       .parse(JSON.parse(value.slice('keeco-card:'.length)));
     // No recursive cards or embedded account bearer credentials.
-    const invitation = PeerInvitationSchema.parse(decode(card.device));
+    const invitation = PeerAnyInvitationSchema.parse(decode(card.device));
     return {
       kind: 'device',
       code: card.device,
       deviceId: invitation.deviceId,
       label: invitation.label,
       expiresAt: invitation.expiresAt,
+      ...(invitation.version === 2 ? { remote: true } : {}),
       ...(card.serviceOrigin ? { serviceOrigin: serviceOrigin(card.serviceOrigin) } : {})
     };
   }
@@ -95,13 +97,14 @@ export function readConnectionCode(input: string): ConnectionCode {
   }
   const code = value.startsWith('keeco-peer:') ? value.slice('keeco-peer:'.length) : value;
   try {
-    const parsed = PeerInvitationSchema.parse(decode(code));
+    const parsed = PeerAnyInvitationSchema.parse(decode(code));
     return {
       kind: 'device',
       code,
       deviceId: parsed.deviceId,
       label: parsed.label,
-      expiresAt: parsed.expiresAt
+      expiresAt: parsed.expiresAt,
+      ...(parsed.version === 2 ? { remote: true } : {})
     };
   } catch {
     throw new Error('这不是有效的 KeeCo 企业或设备连接码。');
@@ -110,7 +113,7 @@ export function readConnectionCode(input: string): ConnectionCode {
 
 /** UI encoding only: entity identifiers and invitation secrets come from the trusted owner. */
 export function deviceConnectionCard(code: string, origin?: string): string {
-  PeerInvitationSchema.parse(decode(code));
+  PeerAnyInvitationSchema.parse(decode(code));
   const card = {
     version: 1,
     device: code,

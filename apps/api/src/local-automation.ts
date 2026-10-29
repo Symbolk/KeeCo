@@ -1,4 +1,4 @@
-import type { RuntimePluginControls } from '@keeco/plugins/composition';
+import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -6,6 +6,7 @@ import type { AgentRunService, ExecutionBindingAuthority, RunStore } from '@keec
 import {
   SqliteAutomationStore,
   createAutomationPlugin,
+  automationProjection,
   createAutomationAccess,
   createSessionAutomationTools,
   type AutomationExecutionPort
@@ -26,6 +27,7 @@ import { registerAutomationRoutes } from './automations.js';
 
 export async function openLocalAutomation(options: {
   controls?: RuntimePluginControls;
+  composition: Pick<Composition, 'mount'>;
   app: FastifyInstance;
   context: Context;
   db: SqliteDatabase;
@@ -117,10 +119,11 @@ export async function openLocalAutomation(options: {
         'automation pass failed; persisted work remains recoverable'
       )
   });
-  const fiber = options.context.plugin(
-    options.controls?.wrap('keeco.automation', plugin) ?? plugin
-  );
-  await fiber;
+  const fiber = await options.composition.mount({
+    name: '@keeco/automation',
+    plugin: options.controls?.wrap('keeco.automation', plugin) ?? plugin,
+    projection: automationProjection
+  });
   const service = options.context.automation;
   options.app.addHook('onClose', () => fiber.dispose());
   registerAutomationRoutes(options.app, {

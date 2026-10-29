@@ -116,7 +116,6 @@ export function ConnectionConfirmation({
       setWaiting(existing.id);
       return;
     }
-    await preparePeerConnection(parsed.code);
     const value = await peer<DevicePreview>('preview', { code: parsed.code });
     const missing = parsed.serviceOrigin
       ? !connectedService(await accounts(), parsed.serviceOrigin)
@@ -146,6 +145,7 @@ export function ConnectionConfirmation({
       setResult('设备已配对');
       return;
     }
+    if (!existing) await preparePeerConnection(parsed.code);
     const pair = existing || (await peer<{ pairingId: string }>('join', { code: parsed.code }));
     setWaiting('id' in pair ? pair.id : pair.pairingId);
     setPreview(null);
@@ -303,24 +303,7 @@ export function ConnectionConfirmation({
                       : '请在对方设备确认，文件和会话需另行授权。'
                   )}
                 </p>
-                <details>
-                  <summary>{interfaceCopy('连接详情')}</summary>
-                  <dl className="connection-scan-facts">
-                    {'accountId' in preview ? (
-                      <>
-                        <dt>{interfaceCopy('账号 ID')}</dt>
-                        <dd>{preview.accountId}</dd>
-                      </>
-                    ) : (
-                      <>
-                        <dt>{interfaceCopy('证书指纹')}</dt>
-                        <dd>{preview.fingerprint}</dd>
-                      </>
-                    )}
-                    <dt>{interfaceCopy('有效至')}</dt>
-                    <dd>{new Date(preview.expiresAt).toLocaleString()}</dd>
-                  </dl>
-                </details>
+                <p>{interfaceCopy('有效至')} {new Date(preview.expiresAt).toLocaleString()}</p>
                 <Button
                   type="text"
                   loading={busy}

@@ -1,3 +1,4 @@
+import { SqliteSessionPeerAccess } from './peer-access-sqlite.js';
 import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
 /**
@@ -22,6 +23,8 @@ import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './a
 import { newEntityId } from '@keeco/ids';
 import {
   answerContinuationOf,
+  inputQuotaOwner,
+  deliveryFailureEvidence,
   debugAgentOf,
   inputExcerptOf,
   sameControlIntent,
@@ -52,6 +55,7 @@ import type { SessionSqlStatement, SessionSqlValue, SessionSqliteDatabase } from
 // ---- Ports owned by A04 ---------------------------------------------------------
 
 export interface SessionAdmissionRunPort {
+  scanLiveSessionIds?(afterSessionId: string, limit: number): Promise<readonly string[]>;
   /** `keeco_owns_execution(execution_scope)` semantics for this node. */
   ownsExecution(tenantId: string, sessionId: string): Promise<boolean>;
   /**
@@ -119,8 +123,6 @@ const PENDING_STATUSES = [
   'queued',
   'accepted',
   'attached',
-  'runtime_received',
-  'applied',
   'blocked'
 ] as const;
 
@@ -244,6 +246,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
 
   /** Runs with the session key held; performs the decision and its effects. */
   private async applyControlLocked(input: SessionControlIntent): Promise<SessionControlReceipt> {
+    const writes: import('./sqlite.js').SessionSqlStatement[] = [];
+    const transact = async (statements: import('./sqlite.js').SessionSqlStatement[]) => { writes.push(...statements); };
     const sessionRow = (
       await this.database.query(
         `SELECT control_revision,stop_epoch,dispatch_paused,lifecycle
@@ -300,7 +304,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       receipt.outcome =
         !row || !readable
           ? 'not_found'
-          : text(row['status']) !== 'queued'
+          : !(text(row['status']) === 'queued' || (input.action === 'cancel_queued' && ['accepted','attached'].includes(text(row['status'])) && !(await this.runs.inputRun(input.tenantId, input.sessionId, input.inputId!))))
             ? 'not_queued'
             : 'withdrawn';
       if (receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
@@ -311,7 +315,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           receipt.outcome = 'permission_denied';
         else if (!input.text?.trim()) receipt.outcome = 'invalid_request';
         else {
-          await this.database.transaction([
+          await transact([
             {
               sql: `UPDATE session_inputs
                 SET content = CASE WHEN json_type(content)='object' THEN json_set(content,'$.text',?)
@@ -331,7 +335,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         }
       }
       if (receipt.outcome === 'withdrawn')
-        await this.database.transaction([
+        await transact([
           {
             sql: `UPDATE session_inputs SET status='withdrawn', updated_at=?
               WHERE id=? AND session_id=? AND tenant_id=?`,
@@ -345,7 +349,6 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       }
       if (input.action === 'stop') {
         receipt.runIds = await this.runs.liveRunIds(input.tenantId, input.sessionId, input.scope);
-        await this.runs.clearAnswerEffects?.(input.tenantId, input.sessionId, receipt.runIds);
         const liveMainline = await this.runs.liveRunIds(input.tenantId, input.sessionId, 'run');
         receipt.runId = liveMainline[0] ?? null;
         const mainline =
@@ -365,7 +368,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       )
     ) {
       receipt.controlRevision += 1;
-      await this.database.transaction([
+      await transact([
         {
           sql: `UPDATE sessions SET control_revision=?, stop_epoch=?, dispatch_paused=?, updated_at=?
             WHERE id=? AND tenant_id=?`,
@@ -380,12 +383,23 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         }
       ]);
     }
-    await this.database.transaction([
+    await transact([
       {
         sql: 'UPDATE session_controls SET result=? WHERE control_token=?',
         params: [JSON.stringify(receipt), input.controlToken]
       }
     ]);
+    const guard = input.peerAccess ? [SqliteSessionPeerAccess.commitGuard(input.peerAccess, ['stop','continue'].includes(input.action) ? 'control.stop' : 'input.submit')] : [];
+    if (input.peerAccess && ['cancel_queued','edit_queued'].includes(input.action)) guard.push({
+      sql: `SELECT 1 FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?
+        AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
+        AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
+        AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
+      params: [input.inputId,input.sessionId,input.tenantId,input.peerAccess.deviceId,input.peerAccess.pairingId,input.peerAccess.grantId], expectRows: 1
+    });
+    await this.database.transaction([...guard, ...writes]);
+    if (input.action === 'stop' && ['stopped','stopping','target_settled'].includes(receipt.outcome))
+      await this.runs.clearAnswerEffects?.(input.tenantId, input.sessionId, receipt.runIds);
     return receipt;
   }
 
@@ -526,10 +540,10 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       await this.database.query(
         `SELECT COUNT(*) AS count,
           COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes,
-          COALESCE(SUM(CASE WHEN actor_type=? AND actor_id=? THEN 1 ELSE 0 END),0) AS owner_count,
-          COALESCE(SUM(CASE WHEN actor_type=? AND actor_id=? THEN length(CAST(content AS BLOB)) ELSE 0 END),0) AS owner_bytes
-         FROM session_inputs WHERE status IN (${PENDING_STATUSES.map(() => '?').join(',')})`,
-        [input.actor.type, input.actor.id, input.actor.type, input.actor.id, ...PENDING_STATUSES]
+          COALESCE(SUM(CASE WHEN actor_type=? AND (CASE WHEN actor_type='service' THEN COALESCE(json_extract(authority_ceiling,'$.onBehalfOf.userId'),tenant_id) ELSE actor_id END)=? THEN 1 ELSE 0 END),0) AS owner_count,
+          COALESCE(SUM(CASE WHEN actor_type=? AND (CASE WHEN actor_type='service' THEN COALESCE(json_extract(authority_ceiling,'$.onBehalfOf.userId'),tenant_id) ELSE actor_id END)=? THEN length(CAST(content AS BLOB)) ELSE 0 END),0) AS owner_bytes
+         FROM session_inputs WHERE tenant_id=? AND status IN (${PENDING_STATUSES.map(() => '?').join(',')})`,
+        [input.actor.type, inputQuotaOwner(input.actor, input.tenantId), input.actor.type, inputQuotaOwner(input.actor, input.tenantId), input.tenantId, ...PENDING_STATUSES]
       )
     ).rows[0]!;
     // UTF-8 byte size via TextEncoder — the exact number Buffer.byteLength
@@ -763,6 +777,9 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       return { outcome: 'permission_denied' };
     }
 
+    const resumeOnInput = dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
+    if (resumeOnInput) dispatchPaused = false;
+
     if (input.kind === 'steer' && dispatchPaused) return { outcome: 'target_settled' };
     if (input.kind === 'steer') {
       if (!input.targetRunId) return { outcome: 'target_settled' };
@@ -863,6 +880,18 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND next_input_seq=? AND revision=? AND control_revision=? AND policy_revision=?`,
       params: [sessionId, input.tenantId, nextInputSeq, revision, controlRevision, policyRevision], expectRows: 1
     });
+    if (resumeOnInput) {
+      controlRevision += 1;
+      preStatements.push({
+        sql: 'UPDATE sessions SET dispatch_paused=0,stop_epoch=stop_epoch+1,control_revision=? WHERE id=? AND tenant_id=?',
+        params: [controlRevision, sessionId, input.tenantId]
+      }, {
+        sql: `INSERT INTO session_events (session_id,seq,event_id,schema_version,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+          VALUES (?,?,?,1,'session',?,?,?,?,'control.acknowledged',?,?)`,
+        params: [sessionId, nextEventSeq++, 'resume:' + inputId, sessionId, 'resume:' + inputId, input.actor.type, input.actor.id,
+          JSON.stringify({ action: 'continue', outcome: 'continued', controlRevision, dispatchPaused: false, sourceInputId: inputId }), input.now.getTime()]
+      });
+    }
     const inputSeq = nextInputSeq;
     const eventSeq = nextEventSeq;
     const receipt: SubmissionReceipt = {
@@ -980,8 +1009,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     return Boolean(
       (
         await this.database.query(
-          `SELECT 1 FROM session_questions WHERE session_id=? AND tenant_id=? AND status='answered'
-            AND follow_up_requested=1 AND answer_effects_pending=1 AND follow_up_input_id IS NULL LIMIT 1`,
+          `SELECT 1 FROM session_questions WHERE session_id=? AND tenant_id=? AND (status='asked' OR (status='answered'
+            AND follow_up_requested=1 AND answer_effects_pending=1 AND follow_up_input_id IS NULL)) LIMIT 1`,
           [sessionId, tenantId]
         )
       ).rows[0]
@@ -1211,16 +1240,19 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     scope: { tenantId: string },
     sessionId: string,
     inputId: string,
-    now: Date
+    now: Date,
+    failureReason?: string
   ): Promise<boolean> {
     return this.database.coordinate(this.lockKey(scope.tenantId, sessionId), async () => {
       const run = await this.runs.inputRun(scope.tenantId, sessionId, inputId);
       if (run) return false;
+      const previous = await this.getInput(scope, sessionId, inputId);
+      const failure = failureReason ? deliveryFailureEvidence(previous?.blockedReason ?? null, failureReason) : undefined;
       const changed = await this.database.query(
-        `UPDATE session_inputs SET status='queued',claim=NULL,updated_at=?
+        `UPDATE session_inputs SET status=?,blocked_reason=COALESCE(?,blocked_reason),claim=NULL,updated_at=?
          WHERE id=? AND session_id=? AND tenant_id=?
            AND kind IN ('advance','queue') AND status IN ('accepted','attached') RETURNING id`,
-        [now.getTime(), inputId, sessionId, scope.tenantId]
+        [failure?.status ?? 'queued', failure?.blockedReason ?? null, now.getTime(), inputId, sessionId, scope.tenantId]
       );
       return changed.rows.length === 1;
     });
@@ -1230,32 +1262,43 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     limit: number,
     afterSessionId?: string
   ): Promise<readonly { sessionId: string; tenantId: string }[]> {
+    const liveSessionIds = await this.runs.scanLiveSessionIds?.(afterSessionId ?? '', limit) ?? [];
     // Over-inclusion is only work, never error: the advance step re-derives
     // every fact. Candidate rows are filtered by own-table evidence; run and
     // delegation liveness are asked of A04 rather than guessed.
     const candidates = (
       await this.database.query(
-        `SELECT s.id AS session_id, s.tenant_id, s.dispatch_paused
+        `SELECT s.id AS session_id, s.tenant_id, s.dispatch_paused,
+           (s.lifecycle='open' AND s.main_run_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=s.id
+               AND e.event_id='run:'||s.main_run_id||':settled' AND e.type='run.settled')) AS unsettled_main,
+           EXISTS (SELECT 1 FROM session_controls c WHERE c.session_id=s.id AND c.tenant_id=s.tenant_id
+             AND c.intent IS NOT NULL AND c.result IS NOT NULL AND c.settled_at IS NULL) AS pending_control,
+           EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
+             AND (i.status IN ('runtime_received','applied') OR (s.dispatch_paused=0 AND i.status IN ('queued','accepted','attached')))) AS pending_input
          FROM sessions s
          WHERE s.id > ? AND (
+           (s.lifecycle='open' AND s.main_run_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=s.id
+               AND e.event_id='run:'||s.main_run_id||':settled' AND e.type='run.settled')) OR
            EXISTS (SELECT 1 FROM session_controls c WHERE c.session_id=s.id AND c.tenant_id=s.tenant_id
              AND c.intent IS NOT NULL AND c.result IS NOT NULL AND c.settled_at IS NULL)
            OR EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
-             AND (i.status IN ('queued','accepted','attached','runtime_received','applied')
-               OR (i.status='accepted' AND i.claim IS NULL)))
-           OR (s.lifecycle='open' AND s.dispatch_paused=1)
-           OR s.main_run_id IS NOT NULL
+             AND (i.status IN ('runtime_received','applied') OR (s.dispatch_paused=0 AND i.status IN ('queued','accepted','attached'))))
+           OR s.id IN (SELECT value FROM json_each(?))
          )
          ORDER BY s.id LIMIT ?`,
-        [afterSessionId ?? '', Math.min(Math.max(limit * 4, limit), 1000)]
+        [afterSessionId ?? '', JSON.stringify(liveSessionIds), limit]
       )
     ).rows;
     const found: Array<{ sessionId: string; tenantId: string }> = [];
     for (const row of candidates) {
       const sessionId = text(row['session_id']);
       const tenantId = text(row['tenant_id']);
-      // Over-inclusion only: a candidate whose last run settled has no
-      // schedulable work, and the advance step re-derives that cheaply.
+      if (!Number(row['unsettled_main']) &&
+          !Number(row['pending_control']) &&
+          !Number(row['pending_input']) &&
+          !(await this.runs.liveRuns(tenantId, sessionId)).length) continue;
       found.push({ sessionId, tenantId });
       if (found.length >= limit) break;
     }

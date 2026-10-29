@@ -40,7 +40,7 @@ function document(name: string, community = false, packageKey = name): PluginDis
       publishedAt: '2026-09-16T00:00:00Z',
       catalogOnly: false
     },
-    context: { kind: 'public' },
+    context: { kind: 'public', installation: 'installed' },
     actions: community ? [{ code: 'import', executable: true, blockers: [] }] : []
   };
 }
@@ -416,11 +416,58 @@ it('filters installed plugins without hiding failed installations that need reco
     nextCursor: ''
   });
   render(<EnterpriseCatalogSurface mode="browse" tenantId="tenant" />, { wrapper: wrapper() });
-  await screen.findByText('待安装');
-  fireEvent.click(screen.getByRole('tab', { name: '已安装' }));
+  await screen.findByText('日历');
+  expect(screen.getByRole('tab', { name: '已安装' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByText('日历')).toBeTruthy();
   expect(screen.getByText('待恢复')).toBeTruthy();
   expect(screen.queryByText('待安装')).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: '浏览插件' }));
+  fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
   expect(screen.getByText('待安装')).toBeTruthy();
+});
+
+it('reads later catalog pages before reporting no installed plugins', async () => {
+  const available = document('尚未安装');
+  available.context.installation = 'not-installed';
+  const installed = document('第二页插件');
+  vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockImplementation(async (query) =>
+    query?.cursor
+      ? { items: [installed], nextCursor: '' }
+      : { items: [available], nextCursor: 'page-2' }
+  );
+  render(<EnterpriseCatalogSurface mode="browse" tenantId="tenant" />, { wrapper: wrapper() });
+  expect(await screen.findByText('第二页插件')).toBeTruthy();
+  expect(screen.queryByText('暂无匹配的已安装插件')).toBeNull();
+  expect(screen.queryByText('尚未安装')).toBeNull();
+  expect(pluginMarketApi.listEnterpriseCatalog).toHaveBeenCalledTimes(2);
+});
+
+it('keeps loaded installed rows when a later page fails and retries that cursor', async () => {
+  let fail = true;
+  vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockImplementation(async (query) => {
+    if (!query?.cursor) return { items: [document('第一页插件')], nextCursor: 'page-2' };
+    if (fail) throw new Error('catalog continuation unavailable');
+    return { items: [document('第二页插件')], nextCursor: '' };
+  });
+  render(<EnterpriseCatalogSurface mode="browse" tenantId="tenant" />, { wrapper: wrapper() });
+  await screen.findByText('部分插件尚未读取');
+  expect(screen.getByText('第一页插件')).toBeTruthy();
+  fail = false;
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByText('第二页插件')).toBeTruthy();
+  expect(screen.queryByText('部分插件尚未读取')).toBeNull();
+});
+
+it('does not replace failed installation authority with an offers-only catalog', async () => {
+  vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockRejectedValue(new Error('unavailable'));
+  const offers = vi.spyOn(pluginMarketApi, 'listOffers');
+  render(<EnterpriseCatalogSurface mode="browse" tenantId="tenant" />, { wrapper: wrapper() });
+  expect(await screen.findByText('目录加载失败')).toBeTruthy();
+  expect(screen.queryByText('暂无匹配的已安装插件')).toBeNull();
+  expect(offers).not.toHaveBeenCalled();
+});
+
+it('does not describe an empty personal installation list as an enterprise publication failure', async () => {
+  render(<EnterpriseCatalogSurface mode="browse" tenantId="tenant" />, { wrapper: wrapper() });
+  expect(await screen.findByText('暂无匹配的已安装插件')).toBeTruthy();
+  expect(screen.queryByText('企业目录还没有上架产品。')).toBeNull();
 });

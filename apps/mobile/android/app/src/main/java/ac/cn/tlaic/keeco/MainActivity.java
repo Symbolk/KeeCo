@@ -75,6 +75,7 @@ public class MainActivity extends BridgeActivity {
         webViewCapable = hasRequiredWebViewFeatures();
         registerPlugin(KeecoBridgePlugin.class);
         super.onCreate(savedInstanceState);
+        KeecoDeviceFacilities.attach(this);
         if (!webViewCapable || bridge == null) {
             // load() normally swaps in the notice during super.onCreate(),
             // but the superclass can also return from its layout-failure
@@ -221,6 +222,11 @@ public class MainActivity extends BridgeActivity {
         // Instance-scoped — a paused OLD host behind a recreation changes
         // nothing for the new one.
         KeecoBackNavigation.INSTANCE.onHostPaused(this);
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
         TrustedHostHolder.requestPause();
     }
 
@@ -233,6 +239,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        KeecoDeviceFacilities.detach(this);
         codeScanner.close();
         if (isFinishing()) {
             TrustedHostHolder.requestFinish(this);

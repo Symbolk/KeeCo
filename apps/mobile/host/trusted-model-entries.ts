@@ -62,7 +62,13 @@ import type { AssetText, AssetI18n } from '@keeco/contracts';
  */
 import { ModelAuthorityError } from '@keeco/agent-runtime/portable';
 import { isConnectedModel } from '@keeco/execution-plane/portable';
-import { CatalogError, type CatalogActor, type ModelView } from '@keeco/model-gateway/portable';
+import {
+  CatalogError,
+  createAdHocModelCall,
+  PersonalLocalModelAccessPolicy,
+  type CatalogActor,
+  type ModelView
+} from '@keeco/model-gateway/portable';
 import { buildRuntimeModeCatalog, nativeRuntimeModeReadiness } from '@keeco/plugins/builtin/agents';
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
@@ -71,6 +77,7 @@ import type { TrustedAccountView } from './trusted-entries.js';
 
 /** The UserDefaultModel wire shape both default reads answer (desktop parity). */
 interface DefaultModelView {
+  modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
   modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   defaultModelId: string;
   effectiveModelId: string | null;
@@ -82,6 +89,7 @@ interface DefaultModelView {
 /** Match the HTTP JSON projection without carrying optional undefined values into the native ABI. */
 export function nativeDefaultModelView(view: DefaultModelView): DefaultModelView {
   return {
+    ...(view.modelAccessSource ? { modelAccessSource: view.modelAccessSource } : {}),
     ...(view.modelOrigin ? { modelOrigin: view.modelOrigin } : {}),
     defaultModelId: view.defaultModelId,
     effectiveModelId: view.effectiveModelId,
@@ -319,6 +327,75 @@ export function buildTrustedModelEntries(
     }
   };
 
+  const checking = new Map<string, Promise<boolean>>();
+  const modelCheck: TrustedEntryHandler = async (payload) => {
+    if (
+      payload != null &&
+      (!isObject(payload) ||
+        Object.keys(payload).some((key) => key !== 'modelId') ||
+        (payload['modelId'] !== undefined &&
+          (typeof payload['modelId'] !== 'string' ||
+            !payload['modelId'].trim() ||
+            payload['modelId'].length > 256)))
+    ) {
+      failInvalid('model.check accepts only an optional modelId');
+    }
+    const owner = await requireOwner();
+    const chat = services();
+    const defaults = await modelDefaultGet(null);
+    if (isModelRefusal(defaults)) return defaults;
+    const view = defaults as DefaultModelView;
+    const identifier =
+      isObject(payload) && typeof payload['modelId'] === 'string'
+        ? payload['modelId']
+        : view.effectiveModelId;
+    if (!identifier)
+      return {
+        ...view,
+        status: view.defaultModelId && view.defaultModelId !== 'auto' ? 'unavailable' : 'empty'
+      };
+    const key = JSON.stringify([owner.accountId, owner.tenantId, owner.userId, identifier]);
+    let pending = checking.get(key);
+    if (!pending) {
+      pending = (async () => {
+        const signal = AbortSignal.timeout(30_000);
+        const principal = { tenantId: owner.tenantId, userId: owner.userId };
+        if (isConnectedModel(identifier) && chat.connectedModels) {
+          await chat.connectedModels.completeText(principal, identifier, {
+            instruction: 'Reply with OK only.',
+            prompt: 'Check model availability.',
+            signal
+          });
+        } else {
+          const invoke = createAdHocModelCall({
+            store: chat.stores.catalog,
+            policy: new PersonalLocalModelAccessPolicy(chat.stores.catalog, async (who) => [who]),
+            credentials: chat.stores.credentials
+          });
+          await invoke({
+            ...principal,
+            modelIdentifier: identifier,
+            generate: {
+              transcript: [{ role: 'user', content: 'Reply with OK only.' }],
+              tools: [],
+              stream: false,
+              signal
+            }
+          });
+        }
+        return true;
+      })()
+        .catch(() => false)
+        .finally(() => checking.delete(key));
+      checking.set(key, pending);
+    }
+    return {
+      ...view,
+      checkedModelId: identifier,
+      status: (await pending) ? 'available' : 'unavailable'
+    };
+  };
+
   /** POST /api/self/v1/models/default semantics: save, then reload the view. */
   const modelDefaultSave: TrustedEntryHandler = async (payload) => {
     if (!isObject(payload)) failInvalid('model.default.save requires { defaultModelId }');
@@ -417,6 +494,7 @@ export function buildTrustedModelEntries(
 
   return new Map<string, TrustedEntryHandler>([
     ['model.catalog', modelCatalog],
+    ['model.check', modelCheck],
     ['model.default.get', modelDefaultGet],
     ['model.default.save', modelDefaultSave],
     ['runtime.modes', runtimeModes],

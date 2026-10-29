@@ -14,6 +14,11 @@ export function registerPeerConnectionRoutes(
 ) {
   for (const action of [
     'status',
+    'renew-certificate',
+    'remote-services',
+    'remote-invite',
+    'remote-join',
+    'remote-configure',
     'sessions-list',
     'sessions-request',
     'relay',
@@ -30,14 +35,21 @@ export function registerPeerConnectionRoutes(
     'revoke',
     'grant',
     'revoke-grant',
-    'inspect',
+    'inspect', 'check-connection',
     'files-projects',
     'files-local-list'
   ]) {
     app.post(
       `/api/v1/connectors/devices/lan/${action}`,
-      { bodyLimit: 20000 },
+      {
+        bodyLimit: action === 'sessions-request' ? 393216 : 20000,
+        onRequest: async (request, reply) => {
+          if (!deps.actor(request)?.accountId) return reply.code(401).send();
+          if (request.headers.origin !== `${request.protocol}://${request.host}`) return reply.code(403).send();
+        }
+      },
       async (request, reply) => {
+        if (action === 'sessions-request' && !/^\/api\/v1\/sessions\/[a-f0-9-]{36}\/attachments\/[a-z]+$/.test(String((request.body as { path?: unknown })?.path ?? '')) && Buffer.byteLength(JSON.stringify(request.body ?? {})) > 20000) return reply.code(413).send({ error: { code: 'peer_request_too_large', message: '请求过大' } });
         if (!deps.actor(request)?.accountId) return reply.code(401).send();
         if (request.headers.origin !== `${request.protocol}://${request.host}`)
           return reply.code(403).send();
@@ -78,6 +90,9 @@ export function registerPeerConnectionRoutes(
 
 function peerErrorMessage(code: string): string {
   const messages: Record<string, string> = {
+    peer_certificate_busy: '设备连接正在处理其他操作，请稍后重新签发。',
+    peer_certificate_changed: '设备证书已变化，请刷新后核对。',
+    peer_certificate_invalid: '设备证书无效或已到期，请在设备设置中重新签发并重新配对。',
     peer_local_auth_required: '请重新打开本机应用',
     peer_transfer_busy: '已有两个传输正在进行，请稍后重试',
     peer_transfer_conflict: '源文件版本不一致，请重新选择文件',
@@ -93,9 +108,21 @@ function peerErrorMessage(code: string): string {
     peer_interface_unavailable: '网络已变化，请重试',
     peer_listener_required: '请先开启局域网连接',
     peer_listener_unavailable: '监听端口不可用',
-    peer_tls_connection_failed: '安全连接失败，请核对地址和设备证书',
-    peer_certificate_invalid: '设备证书无效或已过期',
-    peer_certificate_mismatch: '设备身份不匹配',
+    peer_tls_connection_failed: '暂时连不上这台设备，请确认对方已打开 KeeCo 后重试',
+    peer_audit_unavailable: '连接记录暂时无法保存，请检查本机存储',
+    peer_result_unknown: '连接中断，操作结果待确认。请重新查看当前任务或文件状态，勿重复提交',
+    peer_ice_candidate_denied: '对方提供了不允许访问的网络地址，连接已停止',
+    peer_ice_server_invalid: '连接服务的直连配置不可用，请联系服务管理员',
+    peer_ice_negotiation_expired: '连接设置已改变，请重新连接',
+    peer_webrtc_not_approved: '尚未允许直连，请在两台设备的连接方式中设置',
+    peer_relay_reconnecting: '连接服务正在恢复，请稍后重试',
+    peer_tls_identity_failed: '无法确认对方身份，连接已停止。请重新核对设备',
+    peer_remote_upgrade_required: '连接服务需要升级后才能连接不同网络的设备',
+    peer_remote_service_required: '请先连接一个双方都能使用的服务',
+    peer_remote_service_mismatch: '两台设备需要选择同一个连接服务',
+    peer_relay_unavailable: '连接服务暂不可用，请稍后重试',
+    peer_invitation_invalid: '连接码无法识别，请重新复制完整内容',
+    peer_certificate_mismatch: '设备身份与连接码不一致，连接已停止',
     peer_invitation_unavailable: '配对邀请无效或已使用',
     peer_invitation_expired: '配对邀请已过期',
     peer_grant_unavailable: '对方未授权或授权已到期',

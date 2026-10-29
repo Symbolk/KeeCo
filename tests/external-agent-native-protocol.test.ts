@@ -1,12 +1,64 @@
 import { expect, it, vi } from 'vitest';
-import { CodexNativeLibrary } from '../packages/plugins/src/builtin/external-agents/codex-library.js';
+import {
+  CodexNativeLibrary,
+  codexObservedTurnStatus
+} from '../packages/plugins/src/builtin/external-agents/codex-library.js';
 import { DesktopExternalAgentLibrary } from '../packages/plugins/src/builtin/external-agents/library.js';
+
+it('requires completion evidence before treating unloaded Codex history as canceled', () => {
+  expect(codexObservedTurnStatus({ status: 'interrupted', completedAt: null })).toBe('unknown');
+  expect(codexObservedTurnStatus({ status: 'interrupted' })).toBe('unknown');
+  expect(codexObservedTurnStatus({ status: 'interrupted', completedAt: 1793186704 })).toBe(
+    'interrupted'
+  );
+  expect(codexObservedTurnStatus({ status: 'completed', completedAt: 1793186704 })).toBe(
+    'completed'
+  );
+});
+
+it('pages past one hundred items and preserves newest results when old output exhausts the budget', async () => {
+  const rpc = peer((method, params) => {
+    if (method !== 'thread/items/list') return {};
+    if (params.cursor)
+      return {
+        data: [{ turnId: 'turn', item: { id: 'older', type: 'agentMessage', text: 'older' } }]
+      };
+    return {
+      nextCursor: 'older',
+      data: [
+        {
+          turnId: 'turn',
+          item: { id: 'final', type: 'agentMessage', text: 'newest final', phase: 'final_answer' }
+        },
+        ...Array.from({ length: 99 }, (_, i) => ({
+          turnId: 'turn',
+          item: {
+            id: `tool-${i}`,
+            type: 'commandExecution',
+            status: 'completed',
+            exitCode: 0,
+            aggregatedOutput: 'x'.repeat(24000)
+          }
+        }))
+      ]
+    };
+  });
+  const result = await new CodexNativeLibrary(async () => rpc).history('thread');
+  expect(rpc.request.mock.calls.filter((call) => call[0] === 'thread/items/list')).toHaveLength(2);
+  expect(result.truncated).toBe(true);
+  expect(
+    result.activities?.some((item) => item.phase === 'final_answer' && item.text === 'newest final')
+  ).toBe(true);
+  expect(result.messages.at(-1)?.text).toBe('newest final');
+});
 
 function peer(
   handler: (method: string, params: Record<string, unknown>) => Record<string, unknown>
 ) {
   return {
-    request: vi.fn(async (method, params) => handler(method, params)),
+    request: vi.fn(async (method, params) =>
+      method === 'thread/turns/list' ? { data: [] } : handler(method, params)
+    ),
     notify: vi.fn(),
     close: vi.fn(async () => {})
   };
@@ -51,30 +103,33 @@ it('fails closed on a repeated native cursor and does not silently switch to a m
   expect(rpc.close).toHaveBeenCalledOnce();
 });
 it('projects user and assistant history only, in chronological order, with a visible partial marker', async () => {
-  const rpc = peer((method) =>
+  const rpc = peer((method, params) =>
     method === 'thread/items/list'
-      ? {
-          nextCursor: 'earlier',
-          data: [
-            { item: { type: 'agentMessage', text: 'Answer' } },
-            { item: { type: 'commandExecution', aggregatedOutput: 'private-tool-output' } },
-            {
-              item: {
-                type: 'userMessage',
-                content: [
-                  { type: 'text', text: 'Question' },
-                  { type: 'image', url: 'private-url' }
-                ]
+      ? params.cursor
+        ? { data: [] }
+        : {
+            nextCursor: 'earlier',
+            data: [
+              { item: { type: 'agentMessage', text: 'Answer' } },
+              { item: { type: 'commandExecution', aggregatedOutput: 'private-tool-output' } },
+              {
+                item: {
+                  type: 'userMessage',
+                  content: [
+                    { type: 'text', text: 'Question' },
+                    { type: 'image', url: 'private-url' }
+                  ]
+                }
               }
-            }
-          ]
-        }
+            ]
+          }
       : {}
   );
   const history = await new CodexNativeLibrary(async () => rpc).history('native-ref');
   expect(history).toEqual({
     state: 'ready',
-    truncated: true,
+    truncated: false,
+    observation: { mode: 'snapshot', state: 'current', refreshAfterMs: 5000 },
     messages: [
       { role: 'input', text: 'Question', index: 0 },
       { role: 'agent', text: 'Answer', index: 1 }
@@ -83,6 +138,8 @@ it('projects user and assistant history only, in chronological order, with a vis
   expect(rpc.request.mock.calls.map((call) => call[0])).toEqual([
     'initialize',
     'thread/read',
+    'thread/turns/list',
+    'thread/items/list',
     'thread/items/list'
   ]);
   expect(rpc.close).toHaveBeenCalledOnce();
@@ -151,6 +208,7 @@ it('retains structured peer phases and tool output while importing history throu
   expect(rpc.request.mock.calls.map((x) => x[0])).toEqual([
     'initialize',
     'thread/read',
+    'thread/turns/list',
     'thread/items/list'
   ]);
 });

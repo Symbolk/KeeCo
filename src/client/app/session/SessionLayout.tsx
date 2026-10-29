@@ -8,6 +8,8 @@ import {
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { isDesktopHome } from '../desktop/isDesktopHome';
+import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNavigation';
+import { useHostFeature } from '../../shared/host/useHostFeature';
 import '../workspace/MobileNavigation.css';
 import { MeetingAgendaNavigation } from '@keeco/plugins/builtin/meeting-agenda/client';
 /**
@@ -47,8 +49,12 @@ export interface SessionLayoutContext {
   setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
   openProjectFiles?: (id: string, name: string) => void;
   mobileHistory?: ReactNode;
+  recentHistory?: {
+    sessions: SessionSummary[];
+    loading: boolean;
+    error?: string | undefined;
+  };
   mobileSidebarHistory?: ReactNode;
-  mobileRecentSessions?: SessionSummary[];
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
   historyOpen: boolean;
@@ -91,6 +97,7 @@ function SessionLayoutHost({
   routeBackRefusal
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
+  const companionAvailable = useHostFeature('personalCompanion');
   const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
   const setProjectFilesOpener = useCallback(
     (open: ((id: string, name: string) => void) | undefined) => {
@@ -141,8 +148,26 @@ function SessionLayoutHost({
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyVisible = (mobile || historyAvailable) && historyOpen;
   const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
+  const settingsSurface = isSettingsManagedPath(location.pathname);
   const settingsDetail =
-    location.pathname === '/settings' && Boolean(location.search || location.hash);
+    settingsSurface &&
+    (location.pathname !== '/settings' || Boolean(location.search || location.hash));
+  const settingsReturnTo = location.state?.settingsReturnTo;
+  const lastContentLocation = useRef('/');
+  useEffect(() => {
+    if (!settingsSurface) lastContentLocation.current = location.pathname + location.search;
+  }, [settingsSurface, location.pathname, location.search]);
+  const closeSettings = () => {
+    if (!context.beforeNavigate?.()) return;
+    navigate(
+      typeof settingsReturnTo === 'string' &&
+        settingsReturnTo.startsWith('/') &&
+        !settingsReturnTo.startsWith('//') &&
+        !isSettingsManagedPath(settingsReturnTo.split('?')[0])
+        ? settingsReturnTo
+        : lastContentLocation.current
+    );
+  };
   const sidebarRef = useRef<HTMLElement>(null);
   useNativeOverlayBackClaim(mobile && historyVisible, () => setHistoryOpen(false));
   useEffect(() => {
@@ -237,11 +262,13 @@ function SessionLayoutHost({
       document.removeEventListener('visibilitychange', resumed);
     };
   }, [status]);
-  const awaitingTitle = sessions.some((entry) => entry.title === '新的会话');
+  const awaitingTitle = sessions.some(
+    (entry) => entry.title === '新的会话' && entry.id !== activeSession?.id
+  );
   useEffect(() => {
     if (status !== 'authenticated' || !(historyVisible || mobileHome) || !awaitingTitle) return;
-    // A title can finish after its page released the event stream. Reconcile
-    // from the same authoritative list while placeholders remain visible.
+    // The mounted session reports title changes from its durable stream.
+    // Reconcile only placeholders whose page has released that stream.
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') setReload((value) => value + 1);
     }, 15_000);
@@ -321,7 +348,13 @@ function SessionLayoutHost({
   // Other mobile pages expose it inside the push navigation.
   const historyContent = (
     <div className="sess-history-content">
-      {status === 'authenticated' && <RemoteSessionNavigation identity={identity} refresh={reload} beforeNavigate={() => navigationGuard.current?.() ?? true} />}
+      {status === 'authenticated' && (
+        <RemoteSessionNavigation
+          identity={identity}
+          refresh={reload}
+          beforeNavigate={() => navigationGuard.current?.() ?? true}
+        />
+      )}
       <div className="sess-history-tools">
         <SidebarLink
           kind="shortcut"
@@ -356,23 +389,25 @@ function SessionLayoutHost({
           <PanelLeft size={16} />
         </SidebarIconButton>
       </div>
-      <SidebarLink
-        kind="shortcut"
-        to="/session/companion"
-        className="sess-new-session sess-companion-session"
-        aria-current={
-          activeId === 'companion' || activeId === 'heart-to-heart' ||
-          sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
-            ? 'page'
-            : undefined
-        }
-        onClick={() => {
-          if (mobile) setHistoryOpen(false);
-        }}
-      >
-        <Heart size={15} aria-hidden />
-        {interfaceCopy('考拉')}
-      </SidebarLink>
+      {companionAvailable && (!mobile || !navigation) && (
+        <SidebarLink
+          kind="shortcut"
+          to="/session/companion"
+          className="sess-new-session sess-companion-session"
+          aria-current={
+            activeId === 'companion' ||
+            sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
+              ? 'page'
+              : undefined
+          }
+          onClick={() => {
+            if (mobile) setHistoryOpen(false);
+          }}
+        >
+          <Heart size={15} aria-hidden />
+          {interfaceCopy('考拉')}
+        </SidebarLink>
+      )}
       <MeetingAgendaNavigation />
       <div className="sess-history-scroll">
         {status === 'authenticated' ? (
@@ -390,7 +425,8 @@ function SessionLayoutHost({
         {status === 'authenticated' ? (
           <ProjectNavigation
             key={identity}
-            compactEmpty={Boolean(navigation) && !mobile}
+            compactEmpty={Boolean(navigation)}
+            onSearch={navigation && !mobile ? () => setSearchOpen(true) : undefined}
             activeId={activeId}
             activeProjectId={
               activeSession?.id === activeId
@@ -496,12 +532,12 @@ function SessionLayoutHost({
       value={{
         ...context,
         mobileHistory: mobileHome ? historyContent : undefined,
-        mobileSidebarHistory: mobile && !mobileHome ? historyContent : undefined,
-        mobileRecentSessions: mobileHome
-          ? loadedIdentity === identity
-            ? sessions.filter((entry) => !entry.personalCompanion).slice(0, 8)
-            : []
-          : undefined
+        recentHistory: {
+          sessions: loadedIdentity === identity ? sessions : [],
+          loading: loading || (status === 'authenticated' && loadedIdentity !== identity && !error),
+          error
+        },
+        mobileSidebarHistory: mobile ? historyContent : undefined
       }}
     >
       <div
@@ -550,7 +586,7 @@ function SessionLayoutHost({
           </nav>
         )}
         <WorkspaceSearch
-          open={(!navigation || mobile) && historyAvailable && searchOpen}
+          open={historyAvailable && searchOpen}
           signedIn={status === 'authenticated'}
           initialCategory="sessions"
           onClose={() => setSearchOpen(false)}
@@ -576,7 +612,11 @@ function SessionLayoutHost({
                 aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
                 className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
                 aria-expanded={settingsDetail ? undefined : historyVisible}
-                onClick={() => (settingsDetail ? navigate('/settings') : context.toggleHistory())}
+                onClick={() => {
+                  if (!settingsDetail) context.toggleHistory();
+                  else if (context.beforeNavigate?.())
+                    navigate('/settings', { state: location.state });
+                }}
               >
                 {settingsDetail ? (
                   <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
@@ -584,11 +624,19 @@ function SessionLayoutHost({
                   <NavigationMenuIcon />
                 )}
               </button>
-              <span>{location.pathname === '/settings' ? interfaceCopy('设置') : 'KeeCo'}</span>
+              <h1>
+                {settingsSurface
+                  ? settingsPageTitle(location.pathname, location.search, location.hash)
+                  : 'KeeCo'}
+              </h1>
               <button
                 type="button"
-                aria-label={interfaceCopy('返回首页')}
+                aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
                 onClick={() => {
+                  if (settingsSurface) {
+                    closeSettings();
+                    return;
+                  }
                   if (context.beforeNavigate?.()) navigate('/');
                 }}
               >

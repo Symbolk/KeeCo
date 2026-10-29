@@ -60,7 +60,7 @@ export interface Workflow extends Omit<AssetDisplayMetadata, 'name' | 'descripti
   updatedBy?: string;
   updatedAt?: string;
   graph?: WorkflowGraphSummary;
-  releaseStatus?: 'not_released' | 'stable' | 'beta' | 'canary';
+  releaseStatus?: 'not_released' | 'stable' | 'beta' | 'canary' | 'revoked';
   attention?: 'empty' | 'issues' | 'blocked' | 'ready';
   issueCount?: number;
   usage?: WorkflowUsageSummary;
@@ -318,8 +318,31 @@ export const workflowApi = {
   listApprovers: () => apiQuery<{ members: WorkflowApprover[] }>('/api/v1/workflows/approvers'),
   listWorkflows: async () => readWorkflowList(await apiQuery<unknown>('/api/v1/workflows')),
   /** Marketplace surface: member-scoped read of the tenant workflow catalog. */
-  listSelfWorkflows: async () =>
-    readWorkflowList(await apiQuery<unknown>('/api/self/v1/workflows')),
+  listSelfWorkflows: async (signal?: AbortSignal): Promise<Workflow[]> => {
+    const rows = new Map<string, Workflow>();
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const payload = await apiQuery<unknown>('/api/self/v1/workflows', {
+        query: { cursor },
+        signal
+      });
+      for (const item of readWorkflowList(payload)) rows.set(item.id, item);
+      const next =
+        payload && typeof payload === 'object' && 'nextCursor' in payload
+          ? payload.nextCursor
+          : undefined;
+      if (
+        next !== undefined &&
+        next !== null &&
+        (typeof next !== 'string' || next.length === 0 || cursors.has(next))
+      )
+        throw new ApiError(502, '工作流目录分页响应无效，请重试', payload);
+      cursor = typeof next === 'string' ? next : undefined;
+      if (cursor) cursors.add(cursor);
+    } while (cursor);
+    return [...rows.values()];
+  },
   getAuthorizationMode: () =>
     apiQuery<WorkflowAuthorizationModeStatus>('/api/v1/workflows/authorization-mode'),
   updateAuthorizationMode: (mode: WorkflowAuthorizationMode) =>

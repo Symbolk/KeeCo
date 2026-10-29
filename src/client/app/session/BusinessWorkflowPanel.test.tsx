@@ -52,7 +52,8 @@ it('recovers failed reads, keeps the selected revision and returns exact draft c
   expect((await screen.findByRole('alert')).textContent).toContain('offline');
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText('查询新字段')).toBeTruthy();
-  fireEvent.change(screen.getByRole('combobox', { name: '版本' }), { target: { value: '1' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '版本' }));
+  fireEvent.click(await screen.findByText('1', { selector: '.ant-select-item-option-content' }));
   expect(screen.getByText('查询旧字段')).toBeTruthy();
   expect(screen.getByText('原版本目标')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '在会话中修改' }));

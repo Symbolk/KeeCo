@@ -5,6 +5,7 @@ import {
   type SessionOwnershipRecord
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
+import type { UserMessage } from '@keeco/harness/runtime/types';
 
 /** Recovered responses retain the original request boundary even when a
  * correction was accepted into the session before the response was consumed. */
@@ -15,7 +16,25 @@ export function nativeAssistantBoundary(
   assistant: Extract<SessionEvent, { type: 'assistant/message' }>
 ) {
   const proof = assistant.data.receiptRecovery;
-  if (!proof) return nativeModelBoundary(events.filter((event) => event.seq < assistant.seq));
+  if (!proof) {
+    const before = events.filter((event) => event.seq < assistant.seq);
+    const queues: Record<string, UserMessage[]> = { 'next-turn': [], 'next-step': [] };
+    for (const event of before) {
+      if (event.type !== 'agent/inbox/spliced') continue;
+      const { target, start, removedCount, inserted } = event.data;
+      queues[target]!.splice(start, removedCount ?? 0, ...inserted);
+    }
+    // Acceptance during inference is not the boundary of that inference.
+    // Match the same pending-input exclusion used by the live request builder.
+    const pending = new Set(
+      Object.values(queues)
+        .flat()
+        .map((message) => message.id)
+    );
+    return nativeModelBoundary(
+      before.filter((event) => event.type !== 'user/message' || !pending.has(event.data.id))
+    );
+  }
   const call = calls.find((entry) => entry.callId === proof.callId);
   if (
     !call ||

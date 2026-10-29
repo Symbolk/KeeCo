@@ -1,9 +1,10 @@
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { catalogCategories } from '@keeco/shared/catalogPresentation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from '@keeco/components/basic';
 import { Workflow as WorkflowIcon } from 'lucide-react';
 import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelfWorkflows } from '@keeco/shared/hooks';
 import { QueryState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -16,8 +17,10 @@ import { MarketDetailLayout } from './MarketDetailLayout';
 export default function MarketWorkflowDetailPage() {
   useInterfaceLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params] = useSearchParams();
   const signedIn = useSignedIn();
+  const authoringAvailable = useHostFeature('workflowCatalog');
   const query = useSelfWorkflows({ enabled: signedIn });
   const workflow = query.data?.find((item) => item.id === params.get('id'));
   return (
@@ -48,16 +51,25 @@ export default function MarketWorkflowDetailPage() {
               onBack={() => navigate('/market/workflows', { replace: true })}
               backLabel={interfaceCopy('返回工作流目录')}
               status={
-                item.releaseStatus === 'stable'
-                  ? interfaceCopy('已发布')
-                  : item.releaseStatus === 'beta' || item.releaseStatus === 'canary'
-                    ? interfaceCopy('灰度中')
-                    : interfaceCopy('未发布')
+                item.releaseStatus === 'revoked'
+                  ? interfaceCopy('已撤销')
+                  : item.releaseStatus === 'stable'
+                    ? interfaceCopy('已发布')
+                    : item.releaseStatus === 'beta' || item.releaseStatus === 'canary'
+                      ? interfaceCopy('灰度中')
+                      : interfaceCopy('未发布')
               }
               actions={
-                <Button type="primary" onClick={() => navigate(marketWorkflowEditorHref(item.id))}>
-                  {interfaceCopy('打开编排')}
-                </Button>
+                authoringAvailable ? (
+                  <Button
+                    type="primary"
+                    onClick={() =>
+                      navigate(marketWorkflowEditorHref(item.id), { state: location.state })
+                    }
+                  >
+                    {interfaceCopy('打开编排')}
+                  </Button>
+                ) : undefined
               }
               facts={[
                 { label: interfaceCopy('版本'), value: `v${item.version}` },

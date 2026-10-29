@@ -55,6 +55,29 @@ function metered(inner: ModelClient, store: InMemoryUsageStore, requestId: strin
 }
 
 describe('metered model client', () => {
+  it('meters each continued segment once while retaining confirmed truncation status', async () => {
+    const store = new InMemoryUsageStore();
+    for (const index of [0, 1]) {
+      const client = metered(
+        {
+          id: 'continued',
+          generate: async () => ({
+            content: index === 0 ? 'prefix ' : 'tail',
+            toolCalls: [],
+            ...(index === 0 ? { termination: 'max-tokens' as const } : {}),
+            usage: { promptTokens: 10, completionTokens: 256000, totalTokens: 256010 }
+          })
+        },
+        store,
+        `segment-${index}`
+      );
+      await client.generate(REQUEST);
+    }
+    const rows = await store.list('t1');
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.status).sort()).toEqual(['succeeded', 'truncated']);
+    expect(rows.reduce((sum, row) => sum + row.usage.completionTokens, 0)).toBe(512000);
+  });
   it('records a succeeded call with usage and exact cost', async () => {
     const store = new InMemoryUsageStore();
     const inner = scriptedClient({

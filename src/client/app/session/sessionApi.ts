@@ -645,6 +645,43 @@ async function streamSessionEvents(
   handlers: SessionStreamHandlers,
   signal: AbortSignal
 ): Promise<void> {
+  const connection = new AbortController();
+  const abort = () => connection.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) connection.abort();
+  let timer: ReturnType<typeof setTimeout>;
+  const touch = () => {
+    clearTimeout(timer);
+    // The server emits a heartbeat every 15 seconds, even without new messages.
+    timer = setTimeout(() => connection.abort(), 45_000);
+  };
+  touch();
+  try {
+    await readSessionEventStream(
+      sessionId,
+      cursor,
+      {
+        ...handlers,
+        onEnvelope: (envelope) => {
+          touch();
+          handlers.onEnvelope(envelope);
+        }
+      },
+      connection.signal
+    );
+  } finally {
+    clearTimeout(timer!);
+    signal.removeEventListener('abort', abort);
+    connection.abort();
+  }
+}
+
+async function readSessionEventStream(
+  sessionId: string,
+  cursor: string | undefined,
+  handlers: SessionStreamHandlers,
+  signal: AbortSignal
+): Promise<void> {
   const response = await apiResponse(`${BASE}/sessions/${encodeURIComponent(sessionId)}/events`, {
     method: 'GET',
     // Without a cursor the item snapshot (read after subscribing) covers the
@@ -669,10 +706,7 @@ async function streamSessionEvents(
       const failureCode = await response
         .clone()
         .json()
-        .then(
-          (body: unknown) =>
-            (body as { error?: { code?: string } } | null)?.error?.code
-        )
+        .then((body: unknown) => (body as { error?: { code?: string } } | null)?.error?.code)
         .catch(() => undefined);
       if (failureCode === 'session_not_found') {
         handlers.onServerError?.('session_not_found');
@@ -700,9 +734,11 @@ async function streamSessionEvents(
   } catch {
     if (signal.aborted) return;
     handlers.onServerError?.('STREAM_DISCONNECTED');
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
 }
-
 
 /** Download delivery content through an authenticated blob fetch. */
 async function downloadDeliveryContent(

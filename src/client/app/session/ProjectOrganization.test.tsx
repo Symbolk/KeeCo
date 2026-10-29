@@ -17,6 +17,7 @@ vi.mock('../../shared/hooks/useCompactViewport', () => ({
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   sessions: vi.fn(),
+  pages: vi.fn(),
   detail: vi.fn(),
   assign: vi.fn(),
   changed: vi.fn()
@@ -30,6 +31,15 @@ vi.mock('./projectApi', () => ({
   assignSessionProject: api.assign,
   announceProjectsChanged: api.changed,
   projectHref: (id: string) => '/session?project=' + id
+}));
+vi.mock('./projectSessionQueries', async original => ({
+  ...(await original<typeof import('./projectSessionQueries')>()),
+  readProjectSessionPage: async (query: { projectIds: string[] }) => {
+    const supplied = await api.pages(query);
+    if (supplied) return supplied;
+    const pages = await Promise.all(query.projectIds.map(async projectId => ({ projectId, ...(await api.sessions(projectId)) })));
+    return { ok: true, sessions: pages.flatMap(page => page.sessions.map((session: object) => ({ ...session, projectId: page.projectId }))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+  }
 }));
 vi.mock('./sessionApi', () => ({ getSessionDetail: api.detail }));
 const projects = ['a', 'b'].map((id) => ({
@@ -91,8 +101,7 @@ it('unifies host-confirmed folder groups and lists every member session by activ
   expect(
     [...document.querySelectorAll('.sess-history-entry')].map((node) => node.textContent)
   ).toEqual(['会话b', '会话a']);
-  expect(api.sessions).toHaveBeenCalledWith('a');
-  expect(api.sessions).toHaveBeenCalledWith('b');
+  expect(api.pages).toHaveBeenCalledWith({ projectIds: ['a', 'b'] });
   expect(api.assign).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '项目a 的更多操作' }));
   const related = await screen.findByText('同目录的项目');
@@ -296,11 +305,29 @@ it('opens mobile projects in place and keeps the authoritative new-session desti
   expect(project.getAttribute('aria-expanded')).toBe('false');
   expect(api.sessions).not.toHaveBeenCalled();
   fireEvent.click(project);
-  await waitFor(() => expect(api.sessions).toHaveBeenCalledWith('a'));
+  await waitFor(() => expect(api.pages).toHaveBeenCalledWith({ projectIds: ['a'] }));
   expect(project.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByRole('link', { name: '在 项目a 中新建会话' }).getAttribute('href')).toBe(
     '/session?project=a&compose=1'
   );
   fireEvent.click(project);
   expect(project.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('keeps an incomplete page available for explicit retry and appends without losing earlier rows', async () => {
+  api.list.mockResolvedValue({ available: true, projects: [projects[0]] });
+  const cursor = { id: 'cursor', updatedAt: '2026-10-29T01:00:00Z' };
+  api.pages.mockResolvedValueOnce({ ok: true, sessions: [{ id: 'first', projectId: 'a', title: '第一条会话', lifecycle: 'open', revision: 1, updatedAt: cursor.updatedAt }], nextCursor: cursor });
+  api.pages.mockRejectedValueOnce(new Error('临时读取失败'));
+  api.pages.mockResolvedValueOnce({ ok: true, sessions: [{ id: 'last', projectId: 'a', title: '后续会话', lifecycle: 'open', revision: 1, updatedAt: cursor.updatedAt }] });
+  nav();
+  await screen.findByRole('link', { name: '第一条会话' });
+  fireEvent.click(screen.getByRole('button', { name: '显示更多会话' }));
+  await screen.findByText('临时读取失败');
+  expect(screen.getByRole('link', { name: '第一条会话' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByRole('link', { name: '后续会话' });
+  expect(screen.getByRole('link', { name: '第一条会话' })).toBeTruthy();
+  expect(api.pages.mock.calls.slice(1).map(call => call[0])).toEqual([{ projectIds: ['a'], before: cursor }, { projectIds: ['a'], before: cursor }]);
+  expect(screen.queryByRole('button', { name: '显示更多会话' })).toBeNull();
 });

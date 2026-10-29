@@ -11,13 +11,19 @@ import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
 import {
   isSettingsManagedPath,
+  settingsPageTitle,
   settingsSectionFor,
   translatedSettingsGroups
 } from './settingsNavigation';
 import { isMarketAuthoringPath } from '../pages/marketRoutes';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { MobileSettingsIndex } from '../pages/MobileSettingsIndex';
 
 export function SettingsCenter({ children }: { children: ReactNode }) {
   const location = useLocation();
+  const compact = useCompactViewport();
+  if (compact && location.pathname === '/settings' && !location.search && !location.hash)
+    return <MobileSettingsIndex />;
   if (!isSettingsManagedPath(location.pathname)) return <>{children}</>;
   return <SettingsCenterContent>{children}</SettingsCenterContent>;
 }
@@ -27,31 +33,28 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const location = useLocation();
   const host = useDesktopWindow();
   const nativeMobile = hasMobileNativeCarrier();
+  const compact = useCompactViewport();
   const { status } = useAuth();
   const connection = useAccountConnection({ enabled: status === 'authenticated' });
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
-  const groups = translatedSettingsGroups()
+  const groups = translatedSettingsGroups({ native: nativeMobile, local: connection.data?.mode === 'local' })
     .map((group) => ({
       label: group.label,
       items: group.items
-        .filter((item) => {
-          if (connection.data?.mode === 'local' && ['token', 'billing'].includes(item.id))
-            return false;
-          if (
-            nativeMobile &&
-            !['general', 'appearance', 'preferences', 'account', 'devices', 'about'].includes(
-              item.id
-            )
-          )
-            return false;
-          return true;
-        })
-        .map(({ Icon, ...item }) => ({ ...item, icon: <Icon size={17} /> }))
+        .map(({ Icon, ...item }) => ({
+          ...item,
+          label:
+            compact && item.id === activeId
+              ? settingsPageTitle(location.pathname, location.search, location.hash)
+              : item.label,
+          icon: <Icon size={17} />
+        }))
     }))
     .filter((group) => group.items.length > 0);
   return (
     <SettingsLayout
+      mobileDirectory
       title={interfaceCopy('设置')}
       navigationLabel={interfaceCopy('设置分类')}
       searchLabel={interfaceCopy('搜索设置')}

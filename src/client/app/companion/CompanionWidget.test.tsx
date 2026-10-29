@@ -28,6 +28,8 @@ vi.mock('./useCompanionWindow', () => ({
 }));
 vi.mock('./useCompanionSignals', () => ({
   useCompanionSignals: () => ({
+    visible: true,
+    sessionIds: ['original-meeting'],
     runningIds: mock.runningIds,
     runningReady: true,
     todosReady: true,
@@ -114,18 +116,15 @@ it('only reveals status from the character and retains it until leaving the whol
   expect(card.hasAttribute('hidden')).toBe(true);
 });
 
-it('delegates right click to a native menu and applies its explicit quiet selection', async () => {
-  mock.showMenu.mockResolvedValueOnce('quiet-on').mockResolvedValueOnce('quiet-off');
+it('opens the same account settings from the native menu', async () => {
+  mock.showMenu.mockResolvedValueOnce('settings');
   render(<CompanionWidget />);
-  const trigger = screen.getByRole('button', { name: '打开考拉会话' });
-  fireEvent.contextMenu(trigger);
-  await waitFor(() => expect(mock.command).toHaveBeenCalledWith({ action: 'quiet', value: true }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: '打开考拉会话' }));
+  await waitFor(() =>
+    expect(mock.command).toHaveBeenCalledWith({ action: 'open', route: '/settings/companion' })
+  );
   expect(mock.ensure).not.toHaveBeenCalled();
   expect(screen.queryByRole('menu')).toBeNull();
-  fireEvent.contextMenu(trigger);
-  await waitFor(() =>
-    expect(mock.command).toHaveBeenLastCalledWith({ action: 'quiet', value: false })
-  );
 });
 
 it('opens a native menu with the keyboard, restores focus on dismissal and handles its actions', async () => {
@@ -145,4 +144,28 @@ it('opens a native menu with the keyboard, restores focus on dismissal and handl
   fireEvent.contextMenu(trigger);
   await waitFor(() => expect(mock.command).toHaveBeenLastCalledWith({ action: 'hide' }));
   expect(container.querySelector('textarea')).toBeNull();
+});
+
+it('shows the resident meeting through Koala and opens its original session', async () => {
+  const { publishCompanionMeetings } = await import('./meetingActivity');
+  const publisher = publishCompanionMeetings('owner:tenant:member', () => [
+    { sessionId: 'original-meeting', captureId: 'trusted-capture', state: 'recording' }
+  ]);
+  try {
+    const { container } = render(<CompanionWidget />);
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '打开考拉会话' }), {
+      pointerType: 'mouse'
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '会议录音中' }));
+    expect(mock.command).toHaveBeenCalledWith({
+      action: 'open',
+      route: '/session/original-meeting?meeting=1'
+    });
+    expect(mock.ensure).not.toHaveBeenCalled();
+    expect(container.querySelector('.companion-character')?.getAttribute('data-working')).toBe(
+      'true'
+    );
+  } finally {
+    publisher.close();
+  }
 });

@@ -13,7 +13,7 @@ import {
   type SessionEventRouteOptions
 } from '../apps/api/src/session-events.js';
 
-async function fixture(overrides: Partial<SessionEventRouteOptions> = {}) {
+async function fixture(overrides: Partial<SessionEventRouteOptions> = {}, empty = false) {
   const store = new InMemorySessionStore(createMemorySessionCore());
   const scope = { tenantId: 'tenant-stream' };
   await store.createSession({
@@ -34,7 +34,7 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}) {
     historyGrant: true,
     now: new Date()
   });
-  await store.appendEvents(scope, 'stream-session', [
+  if (!empty) await store.appendEvents(scope, 'stream-session', [
     {
       eventId: 'hidden',
       type: 'private.notice',
@@ -61,6 +61,45 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}) {
 }
 
 describe('Session event route read boundaries', () => {
+  it('starts an empty JSON and SSE tail before event zero and delivers the first rename', async () => {
+    const { app, store, scope } = await fixture({ heartbeatMs: 20 }, true);
+    const abort = new AbortController();
+    let reading: Promise<void> | undefined;
+    let text = '';
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const path = `${address}/api/v1/sessions/stream-session/events`;
+      const initial = await (await fetch(`${path}?from=head`)).json() as { cursor: string; events: unknown[] };
+      expect(initial.events).toEqual([]);
+      expect(JSON.parse(Buffer.from(initial.cursor, 'base64url').toString()).q).toBe(-1);
+      const response = await fetch(`${path}?stream=1&from=head`, { signal: abort.signal });
+      const stream = response.body!.getReader();
+      reading = (async () => {
+        try {
+          for (;;) {
+            const next = await stream.read();
+            if (next.done) break;
+            text += new TextDecoder().decode(next.value);
+          }
+        } catch { /* canceled by test */ }
+      })();
+      await vi.waitFor(() => expect(text).toContain('"heartbeat"'));
+      await store.appendEvents(scope, 'stream-session', [{
+        eventId: 'first-title', type: 'session.renamed',
+        actor: { type: 'human', id: 'owner' },
+        source: { kind: 'session', id: 'stream-session', eventId: 'first-title' },
+        payload: { title: '首个事件标题', revision: 1 }, occurredAt: new Date()
+      }]);
+      await vi.waitFor(() => expect(text).toContain('首个事件标题'), { timeout: 2000 });
+      const next = await (await fetch(`${path}?cursor=${encodeURIComponent(initial.cursor)}`)).json() as { events: { seq: string; type: string }[] };
+      expect(next.events).toMatchObject([{ seq: '0', type: 'session.renamed' }]);
+    } finally {
+      abort.abort();
+      await reading;
+      await app.close();
+    }
+  });
+
   it('coalesces thousands of previews while permission checking is pending', async () => {
     const gate = deferred<boolean>();
     const { app, hub } = await fixture({ previewVisible: () => gate.promise });

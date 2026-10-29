@@ -750,7 +750,10 @@ export function encodeAgentDebugPluginSeal(
       'plugin_definition_mismatch',
       'Agent debug plugin seal digest does not match its content.'
     );
-  return JSON.parse(debugSealWireJson(seal)) as Record<string, unknown>;
+  return {
+    ...(JSON.parse(debugSealWireJson(seal)) as Record<string, unknown>),
+    sealDigest: seal.sealDigest
+  };
 }
 
 export function decodeAgentDebugPluginSeal(
@@ -774,7 +777,7 @@ export function decodeAgentDebugPluginSeal(
   }
   if (wire['schemaVersion'] !== DEBUG_PLUGIN_SEAL_SCHEMA_V1 || 'candidateId' in wire)
     pluginInvalid('agent debug plugin seal schema mismatch');
-  const seal: AgentDebugPluginSealRecord = {
+  const content: Omit<AgentDebugPluginSealRecord, 'sealDigest'> = {
     tenantId: readWireString(wire, 'tenantId'),
     agentId: readWireString(wire, 'agentId'),
     snapshotId: readWireString(wire, 'snapshotId'),
@@ -793,8 +796,18 @@ export function decodeAgentDebugPluginSeal(
     interfaceSchemaDigest: readWireString(wire, 'interfaceSchemaDigest'),
     policyDigest: readWireString(wire, 'policyDigest'),
     allowedOperations: readStringArray(wire['allowedOperations']),
-    mcp: readMcpWire(wire['mcp']),
-    sealDigest: readWireString(wire, 'sealDigest')
+    mcp: readMcpWire(wire['mcp'])
+  };
+  // The original v1 encoder omitted the digest from persisted JSON. Reconstruct
+  // that redundant field from the same canonical bytes without rewriting IDs or
+  // snapshot contents. Execution still verifies the snapshot authority digest and
+  // the run's pinned seal. A present but malformed/mismatched digest fails closed.
+  const seal: AgentDebugPluginSealRecord = {
+    ...content,
+    sealDigest:
+      wire['sealDigest'] === undefined
+        ? debugPluginSealDigest(content)
+        : readWireString(wire, 'sealDigest')
   };
   if (
     seal.tenantId !== persisted.tenantId ||

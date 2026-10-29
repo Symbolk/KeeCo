@@ -1,17 +1,29 @@
-import { runtimePluginEntries } from '../apps/api/src/runtime-plugin-entries.js';
+import { memoryProjection } from '@keeco/plugins/builtin/memory';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Context, type Plugin } from '@keeco/cordis';
+import { Context, Service, type Plugin } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { openComposition } from '@keeco/plugins/composition';
+import { openComposition, runtimeManagementEntries } from '@keeco/plugins/composition';
 import {
   openRuntimePluginControls,
   registerRuntimePluginManagement
 } from '../apps/api/src/runtime-plugin-management.js';
+
+declare module '@keeco/cordis' {
+  interface Context {
+    controlledProjectionProbe: ControlledProjectionProbe;
+  }
+}
+class ControlledProjectionProbe extends Service {
+  available = true;
+  constructor(ctx: Context) {
+    super(ctx, 'controlledProjectionProbe');
+  }
+}
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -35,25 +47,36 @@ async function fixture() {
     apply(ctx) {
       if (facts.fail) throw new Error('isolated failure');
       facts.starts++;
+      const owner = new ControlledProjectionProbe(ctx);
       ctx.effect(() => async () => {
+        owner.available = false;
         await facts.stopBarrier;
         facts.stops++;
       });
     }
   };
   const composition = openComposition(context, [{ id: 'test-entry', name: 'test-module' }]);
-  await composition.mount(controls.registration('keeco.memory', { name: 'test-module', plugin }));
+  await composition.mount(
+    controls.registration('keeco.memory', {
+      name: 'test-module',
+      plugin,
+      projection: { ...memoryProjection, uiService: 'controlledProjectionProbe' }
+    })
+  );
   cleanups.push(() => composition.dispose());
   return { db, controls, context, composition, facts, plugin, accountId: newEntityId() };
 }
 it('controls actual Cordis effects, projects disabled state, audits UUID v7 and rejects stale or altered replays', async () => {
   const f = await fixture();
   expect(f.facts.starts).toBe(1);
+  const generation = f.composition.snapshot()[0]?.runtime?.ui?.generation;
+  expect(generation).toEqual(expect.any(Number));
   expect((await f.controls.change('keeco.memory', 0, false, 'stop', f.accountId)).status).toBe(
     'disabled'
   );
   expect(f.facts.stops).toBe(1);
   expect(f.composition.snapshot()[0]?.active).toBe(false);
+  expect(f.composition.snapshot()[0]?.runtime?.ui).toEqual({ active: false, generation: null });
   await f.controls.change('keeco.memory', 0, false, 'stop', f.accountId);
   expect(f.facts.stops).toBe(1);
   await expect(
@@ -66,6 +89,7 @@ it('controls actual Cordis effects, projects disabled state, audits UUID v7 and 
     'enabled'
   );
   expect(f.facts.starts).toBe(2);
+  expect(f.composition.snapshot()[0]?.runtime?.ui?.generation).not.toBe(generation);
   expect(f.composition.snapshot()[0]?.active).toBe(true);
   const rows = (await f.db.query('SELECT * FROM runtime_plugin_control_events ORDER BY revision'))
     .rows;
@@ -128,7 +152,7 @@ it('uses server authorization for reads and writes, rechecks before execution, a
   let checks = 0;
   registerRuntimePluginManagement(app, {
     controls: f.controls,
-    entries: runtimePluginEntries,
+    entries: () => runtimeManagementEntries(f.composition.snapshot()),
     scopeLabel: 'isolated',
     actor: (r) => (r.headers['x-test-account'] === 'owner' ? { accountId: f.accountId } : null),
     authorize: async () => {

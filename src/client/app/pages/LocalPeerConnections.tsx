@@ -1,24 +1,37 @@
-import { useEffect, useState } from 'react';
-import { useQuery, useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
-import type { HostNetworkAddress, PeerConnectionsStatus } from '@keeco/contracts';
+import { useEffect, useRef, useState } from 'react';
+import {
+  useQuery,
+  useQueryClient,
+  useInfiniteQuery,
+  type InfiniteData
+} from '@tanstack/react-query';
+import type { PeerConnectionsStatus } from '@keeco/contracts';
 import {
   Alert,
   Button,
   Checkbox,
-  Input,
+  Dropdown,
   InputNumber,
   Modal,
-  QRCode,
-  Select,
-  copyTextToClipboard
+  ProductStatus,
+  Select
 } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './LocalPeerConnections.css';
 import { PeerContentGrant, type PeerContentGrantTarget } from './PeerContentGrant';
+import { PeerNetworkDialog } from './PeerNetworkDialog';
+import { PeerConnectDialog } from './PeerConnectDialog';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { PeerPairingStatus, PeerConnectionStatus } from './PeerPairingStatus';
 
-const handoffKindLabels = { document: '文档', artifact: '制品', memory: '记忆', session: '会话' };
+const handoffKindLabels = {
+  document: '文档',
+  artifact: '生成的文件',
+  memory: '记忆',
+  session: '会话'
+};
 
 const endpoint = '/api/v1/connectors/devices/lan/';
 const command = <T,>(action: string, body: unknown = {}) =>
@@ -28,74 +41,31 @@ type SyncResourcePage = {
   hasMore: boolean;
   nextCursor: string | null;
 };
-type Preview = { label: string; endpoint: string; fingerprint: string; expiresAt: string };
-const stateLabels = {
-  pending: '待确认',
-  paired: '已配对',
-  rejected: '已拒绝',
-  revoked: '已撤销',
-  expired: '已过期'
-};
 
 export function LocalPeerConnections() {
   useInterfaceLanguage();
+  const client = useQueryClient();
   const query = useQuery({
     queryKey: ['local-peer-connections'],
     queryFn: () => command<PeerConnectionsStatus>('status'),
     retry: false,
     refetchInterval: (q) => (q.state.data?.available ? 5000 : false)
   });
-  const [dialog, setDialog] = useState<'settings' | 'invite' | 'join' | 'grant' | 'revoke' | null>(
-    null
-  );
+  const [dialog, setDialog] = useState<'grant' | 'revoke' | 'certificate' | null>(null);
   const [fileTarget, setFileTarget] = useState<PeerContentGrantTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [label, setLabel] = useState('KeeCo');
-  const [addressKey, setAddressKey] = useState('');
-  const [port, setPort] = useState(0);
-  const [code, setCode] = useState('');
-  const [expiresAt, setExpiresAt] = useState('');
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (dialog !== 'invite') return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [dialog]);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const connectButton = useRef<HTMLButtonElement>(null);
+  const [networkPairId, setNetworkPairId] = useState<string>();
   const [pairingId, setPairingId] = useState('');
   const [grantAction, setGrantAction] = useState<
-    | 'device.status.read'
-    | 'task.execute'
-    | 'resource.sync'
-    | 'resource.handoff'
-    | 'session.access'
-    | 'connection.relay'
-    | 'connection.webrtc'
+    'device.status.read' | 'task.execute' | 'resource.sync' | 'resource.handoff' | 'session.access'
   >('device.status.read');
   const [sessionActions, setSessionActions] = useState<
-    ('read' | 'input.submit' | 'control.stop' | 'approval.respond')[]
+    ('read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit')[]
   >(['read']);
-  const [relayConnectionId, setRelayConnectionId] = useState('');
-  const [relayDeviceId, setRelayDeviceId] = useState('');
-  const relayConnections = useQuery({
-    queryKey: ['account-relay-connections'],
-    enabled: dialog === 'grant' && grantAction === 'connection.relay',
-    queryFn: () =>
-      apiRequest<{
-        connections: {
-          id: string;
-          instanceId?: string;
-          deviceId: string;
-          baseUrl: string;
-          state: string;
-          availability: string;
-        }[];
-      }>('/api/v1/account/connection'),
-    retry: false
-  });
   const [syncImport, setSyncImport] = useState(false);
   const [syncKind, setSyncKind] = useState<
     'session' | 'artifact' | 'model-config' | 'document' | 'memory'
@@ -143,23 +113,9 @@ export function LocalPeerConnections() {
     retry: false
   });
   const [ttl, setTtl] = useState(3600);
-  const interfaces = useQuery({
-    queryKey: ['local-peer-interfaces'],
-    enabled: dialog === 'settings',
-    retry: false,
-    queryFn: () =>
-      apiRequest<{ addresses: HostNetworkAddress[] }>(
-        '/api/v1/connectors/devices/discovery/interfaces',
-        { method: 'POST', body: {} }
-      )
-  });
-  const addresses =
-    interfaces.data?.addresses.filter((a) => a.family === 'IPv4' && !a.internal && !!a.cidr) ?? [];
   const close = () => {
     if (!busy) {
       setDialog(null);
-      setCode('');
-      setPreview(null);
       setError('');
     }
   };
@@ -174,6 +130,7 @@ export function LocalPeerConnections() {
     } finally {
       setBusy(false);
       await query.refetch();
+      await client.invalidateQueries({ queryKey: ['peer-session-navigation'] });
     }
   };
   const open = (next: typeof dialog, id = '') => {
@@ -181,18 +138,47 @@ export function LocalPeerConnections() {
     setPairingId(id);
     setError('');
     setNotice('');
-    setCode('');
-    setPreview(null);
   };
+  useEffect(() => {
+    const pending =
+      query.data?.pairs.filter(
+        (pair) =>
+          pair.direction === 'outgoing' &&
+          (pair.state === 'pending' || (pair.state === 'paired' && !pair.acknowledged))
+      ) ?? [];
+    if (!pending.length || connecting) return;
+    let active = true,
+      syncing = false;
+    const timer = window.setInterval(() => {
+      if (syncing || document.visibilityState === 'hidden') return;
+      syncing = true;
+      void command('sync', { pairingId: pending[0]!.id })
+        .then(() => {
+          if (active) {
+            void query.refetch();
+            void client.invalidateQueries({ queryKey: ['peer-session-navigation'] });
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          syncing = false;
+        });
+    }, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [query.data?.pairs, client, query.refetch, connecting]);
   const data = query.data;
   // Unsupported hosts contribute no route; a transient initial failure remains recoverable.
   if (!data) {
+    if (query.isPending) return <p role="status">{interfaceCopy('正在读取设备…')}</p>;
     if (!query.isError || (query.error instanceof ApiError && query.error.status === 404))
       return null;
     return (
-      <section className="local-peer" aria-label={interfaceCopy('局域网设备')}>
+      <section className="local-peer" aria-label={interfaceCopy('其他设备')}>
         <header className="local-peer-heading">
-          <h2>{interfaceCopy('局域网')}</h2>
+          <h2>{interfaceCopy('其他设备')}</h2>
         </header>
         <p role="status">{interfaceCopy('连接状态读取失败')}</p>
         <Button type="text" loading={query.isFetching} onClick={() => void query.refetch()}>
@@ -203,294 +189,334 @@ export function LocalPeerConnections() {
   }
   const listening = data.listener === 'listening';
   const stamp = (value: string) => new Date(value).toLocaleString();
-  const save = async () => {
-    const selected = addresses.find((a) => `${a.interfaceName}/${a.address}` === addressKey);
-    if (!selected) throw new Error('请选择可用网卡');
-    await command('configure', {
-      label,
-      interfaceName: selected.interfaceName,
-      address: selected.address,
-      port,
-      enabled: true
-    });
-    setDialog(null);
-  };
   const change = (action: string, body: unknown) =>
     void run(async () => {
       await command(action, body);
     });
   return (
-    <section className="local-peer" aria-label={interfaceCopy('局域网设备')}>
+    <section className="local-peer" aria-label={interfaceCopy('其他设备')}>
       <header className="local-peer-heading">
-        <h2>{interfaceCopy('局域网')}</h2>
-        <span>
-          {interfaceCopy(
-            listening ? '已开启' : data.listener === 'unavailable' ? '不可用' : '已关闭'
+        <h2>{interfaceCopy('其他设备')}</h2>
+        <div className="local-peer-actions">
+          {data.available && (
+            <>
+              <Button ref={connectButton} type="primary" onClick={() => setConnecting(true)}>
+                {interfaceCopy('连接设备')}
+              </Button>
+            </>
           )}
-        </span>
-        {data.available && (
-          <Button
-            type="text"
-            onClick={() => {
-              setLabel(data.device?.label ?? 'KeeCo');
-              setAddressKey(
-                data.settings ? `${data.settings.interfaceName}/${data.settings.address}` : ''
-              );
-              setPort(data.settings?.port ?? 0);
-              open('settings');
-            }}
-          >
-            {interfaceCopy('设置')}
-          </Button>
-        )}
+        </div>
       </header>
       {!data.available && <p role="status">{interfaceCopy('本机密钥库不可用')}</p>}
+      {data.device?.certificate && data.device.certificate.state !== 'valid' && (
+        <Alert
+          type="warning"
+          title={interfaceCopy(
+            data.device.certificate.state === 'expired' ? '设备证书已到期' : '设备证书即将到期'
+          )}
+          action={
+            <Button type="text" disabled={busy} onClick={() => open('certificate')}>
+              {interfaceCopy('重新签发')}
+            </Button>
+          }
+        />
+      )}
       {data.error && (
         <p role="status">
           {interfaceCopy(
             data.error === 'peer_discovery_unavailable'
               ? '附近设备发现不可用'
               : data.error === 'peer_interface_unavailable'
-                ? '所选网卡不可用'
+                ? '网络已断开，请重新连接网络'
                 : '安全连接不可用'
           )}
         </p>
       )}
-      {query.isError && <p role="status">{interfaceCopy('连接状态读取失败')}</p>}
+      {query.isError && (
+        <Alert
+          type="warning"
+          title={interfaceCopy('连接状态读取失败')}
+          action={
+            <Button type="text" loading={query.isFetching} onClick={() => void query.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+      )}
       {error && !dialog && <Alert type="error" title={error} />}
       {notice && <p role="status">{notice}</p>}
-      {listening && (
-        <>
-          <div className="local-peer-actions">
-            <span>{data.endpoint}</span>
-            <Button
-              type="text"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const invitation = await command<{ code: string; expiresAt: string }>('invite');
-                  open('invite');
-                  setCode(invitation.code);
-                  setExpiresAt(invitation.expiresAt);
-                })
-              }
-            >
-              {interfaceCopy('配对码')}
-            </Button>
-            <Button type="text" onClick={() => open('join')}>
-              {interfaceCopy('连接设备')}
-            </Button>
-            <Button
-              type="text"
-              disabled={busy}
-              onClick={() =>
-                change('configure', { ...data.settings, label: data.device!.label, enabled: false })
-              }
-            >
-              {interfaceCopy('关闭')}
-            </Button>
-          </div>
-        </>
+      {data.available && !data.pairs.some((pair) => ['pending', 'paired'].includes(pair.state)) && (
+        <p>{interfaceCopy('还没有连接其他设备')}</p>
+      )}
+      {networkPairId && data.pairs.find((pair) => pair.id === networkPairId) && (
+        <PeerNetworkDialog
+          pair={data.pairs.find((pair) => pair.id === networkPairId)!}
+          onClose={() => setNetworkPairId(undefined)}
+          onChanged={() => void query.refetch()}
+        />
+      )}
+      {connecting && (
+        <PeerConnectDialog
+          remoteAvailable={Boolean(data.remoteAvailable)}
+          name={data.device?.label ?? '我的电脑'}
+          onClose={() => {
+            setConnecting(false);
+            window.requestAnimationFrame(() => connectButton.current?.focus());
+          }}
+          onChanged={() => void query.refetch()}
+        />
       )}
       {data.pairs.map((pair) => (
         <article className="local-peer-device" key={pair.id} aria-label={pair.label}>
-          <div className="local-peer-heading">
-            <strong>{pair.label}</strong>
-            <span>{interfaceCopy(stateLabels[pair.state])}</span>
-            {pair.revocationPending && <span>{interfaceCopy('撤销待送达')}</span>}
-            {pair.state === 'paired' && !pair.acknowledged && (
-              <span>{interfaceCopy('等待对端回执')}</span>
-            )}
-          </div>
-          <dl>
-            <dt>{interfaceCopy('证书指纹')}</dt>
-            <dd className="local-peer-fingerprint">{pair.fingerprint}</dd>
-          </dl>
-          <div className="local-peer-actions">
-            {pair.state === 'pending' && pair.direction === 'incoming' && (
-              <>
-                <Button
-                  type="text"
-                  disabled={busy}
-                  onClick={() => change('decide', { pairingId: pair.id, approve: true })}
-                >
-                  {interfaceCopy('确认配对')}
-                </Button>
-                <Button
-                  type="text"
-                  disabled={busy}
-                  onClick={() => change('decide', { pairingId: pair.id, approve: false })}
-                >
-                  {interfaceCopy('拒绝')}
-                </Button>
-              </>
-            )}
-            {((pair.direction === 'outgoing' && ['pending', 'paired'].includes(pair.state)) ||
-              pair.revocationPending) && (
-              <Button
-                type="text"
-                disabled={busy}
-                onClick={() => change('sync', { pairingId: pair.id })}
-              >
-                {interfaceCopy('刷新')}
-              </Button>
-            )}
-            {pair.state === 'paired' && (
-              <>
-                <Button
-                  type="text"
-                  onClick={() =>
-                    setFileTarget({
-                      pairingId: pair.id,
-                      deviceId: data.device!.deviceId,
-                      label: pair.label
-                    })
-                  }
-                >
-                  {interfaceCopy('内容授权')}
-                </Button>
-                <Button
-                  type="text"
-                  onClick={() => {
-                    setTtl(3600);
-                    open('grant', pair.id);
-                  }}
-                >
-                  {interfaceCopy('授权')}
-                </Button>
-                <Button
-                  type="text"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      const result = await command<{ label: string; transport: string }>(
-                        'inspect',
-                        { pairingId: pair.id }
-                      );
-                      setNotice(
-                        `${result.label} · ${result.transport} · ${interfaceCopy('已连接')}`
-                      );
-                    })
-                  }
-                >
-                  {interfaceCopy('检查连接')}
-                </Button>
-              </>
-            )}
-            {['paired', 'pending'].includes(pair.state) && (
-              <Button type="text" onClick={() => open('revoke', pair.id)}>
-                {interfaceCopy('撤销配对')}
-              </Button>
-            )}
-          </div>
-          {(pair.relayRoutes ?? []).map((route) => (
-            <div className="local-peer-grant" key={route.connectionId}>
-              <span>
-                {interfaceCopy('云中继')} · {route.remoteDeviceId}
-              </span>
-              <span>
-                {Date.parse(route.expiresAt) <= Date.now()
-                  ? interfaceCopy('已过期')
-                  : `${interfaceCopy('到期')} ${stamp(route.expiresAt)}`}
-              </span>
-              {pair.state === 'paired' && (
-                <Button
-                  type="text"
-                  disabled={busy}
-                  onClick={() =>
-                    change('relay', {
-                      pairingId: pair.id,
-                      routes: (pair.relayRoutes ?? []).filter(
-                        (r) =>
-                          r.connectionId !== route.connectionId &&
-                          Date.parse(r.expiresAt) > Date.now()
-                      )
-                    })
-                  }
-                >
-                  {interfaceCopy('撤销')}
-                </Button>
-              )}
-            </div>
-          ))}
-          {pair.webRtcExpiresAt && (
-            <div className="local-peer-grant">
-              <span>WebRTC</span>
-              <span>
-                {Date.parse(pair.webRtcExpiresAt) <= Date.now()
-                  ? interfaceCopy('已过期')
-                  : `${interfaceCopy('到期')} ${stamp(pair.webRtcExpiresAt)}`}
-              </span>
-              {pair.state === 'paired' && (
-                <Button
-                  type="text"
-                  disabled={busy}
-                  onClick={() => change('webrtc', { pairingId: pair.id, expiresAt: null })}
-                >
-                  {interfaceCopy('撤销')}
-                </Button>
-              )}
-            </div>
-          )}
-          {pair.grants.map((grant) => (
-            <div className="local-peer-grant" key={grant.id}>
-              <span>
-                {grant.action === 'project.files.read'
-                  ? `${grant.purpose} / ${grant.scope?.pathPrefix || interfaceCopy('根目录')} · ${interfaceCopy('只读')}`
-                  : grant.action === 'task.execute'
-                    ? `${interfaceCopy('任务执行')} · ${grant.execution?.maxCalls ?? 0} ${interfaceCopy('次调用')} · ${Math.floor((grant.execution?.runDeadlineMs ?? 0) / 1000)} ${interfaceCopy('秒')}`
-                    : grant.action === 'resource.sync'
-                      ? `${interfaceCopy('内容同步')} · ${grant.sync?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
-                      : grant.action === 'session.access'
-                        ? `${interfaceCopy('会话访问')} · ${grant.session?.sessionIds.length ?? 0} ${interfaceCopy('项')}`
-                        : grant.action === 'resource.handoff'
-                          ? `${interfaceCopy('资源迁移')} · ${interfaceCopy(grant.handoff ? handoffKindLabels[grant.handoff.resourceKind] : '未知')} · ${grant.handoff?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
-                          : interfaceCopy('设备状态读取')}
-              </span>
-              {grant.execution && (
-                <span>
-                  {grant.execution.capabilities?.length
-                    ? grant.execution.capabilities
-                        .map((id) =>
-                          interfaceCopy(
-                            taskCapabilities.data?.capabilities.find((c) => c.capability === id)
-                              ?.title ?? id
-                          )
-                        )
-                        .join('、')
-                    : interfaceCopy('无工具授权')}
-                  {' · '}
+          <Disclosure open={pair.state === 'pending' ? true : undefined}>
+            <Disclosure.Summary className="local-peer-device-summary">
+              <strong>{pair.label}</strong>
+              <PeerConnectionStatus pair={pair} />
+            </Disclosure.Summary>
+            <div className="local-peer-device-details">
+              {pair.state === 'paired' && pair.connection && (
+                <p role="status">
                   {interfaceCopy(
-                    grant.execution.approvalMode === 'always_ask' ? '逐次批准' : '遵循本机策略'
+                    pair.connection.state === 'connecting'
+                      ? '正在连接…'
+                      : pair.connection.state === 'blocked'
+                        ? '连接已停止，请检查身份或访问权限'
+                        : pair.connection.state === 'unavailable'
+                          ? '暂时无法连接，可重试检查连接'
+                          : pair.connection.path === 'webrtc-direct'
+                            ? '最近通过直连访问'
+                            : pair.connection.path === 'wss-relay'
+                              ? '最近通过连接服务访问'
+                              : '最近通过附近网络访问'
                   )}
                   {' · '}
-                  {interfaceCopy(grant.execution.respond ? '允许此设备响应' : '仅本机')}
-                </span>
+                  {new Date(pair.connection.observedAt).toLocaleTimeString()}
+                </p>
               )}
-              <span>
-                {grant.revoked || pair.state === 'revoked'
-                  ? interfaceCopy('已撤销')
-                  : Date.parse(grant.expiresAt) <= Date.now()
-                    ? interfaceCopy('已过期')
-                    : `${interfaceCopy('到期')} ${stamp(grant.expiresAt)}`}
-              </span>
-              {!grant.revoked &&
-                Date.parse(grant.expiresAt) > Date.now() &&
-                pair.state === 'paired' && (
+              {pair.state === 'pending' && (
+                <PeerPairingStatus
+                  pair={pair}
+                  busy={busy}
+                  onDecide={(approve) => change('decide', { pairingId: pair.id, approve })}
+                />
+              )}
+              <div className="local-peer-actions">
+                {pair.revocationPending && (
                   <Button
                     type="text"
                     disabled={busy}
-                    onClick={() =>
-                      change('revoke-grant', { pairingId: pair.id, grantId: grant.id })
-                    }
+                    onClick={() => change('sync', { pairingId: pair.id })}
                   >
-                    {interfaceCopy('撤销授权')}
+                    {interfaceCopy('重试断开')}
                   </Button>
                 )}
+                {pair.state === 'paired' && (
+                  <>
+                    <Dropdown
+                      trigger={['click']}
+                      menu={{
+                        items: [
+                          { key: 'files', label: interfaceCopy('项目文件') },
+                          { key: 'session.access', label: interfaceCopy('会话访问') },
+                          { key: 'resource.sync', label: interfaceCopy('内容同步') },
+                          { key: 'task.execute', label: interfaceCopy('任务执行') },
+                          { key: 'resource.handoff', label: interfaceCopy('转移内容') },
+                          { key: 'device.status.read', label: interfaceCopy('查看设备状态') }
+                        ],
+                        onClick: ({ key }) => {
+                          if (key === 'files') {
+                            setFileTarget({
+                              pairingId: pair.id,
+                              deviceId: data.device!.deviceId,
+                              label: pair.label
+                            });
+                            return;
+                          }
+                          setGrantAction(key as typeof grantAction);
+                          setSyncKind(key === 'resource.handoff' ? 'document' : 'session');
+                          setSyncResources([]);
+                          setSyncImport(false);
+                          setSessionActions(['read']);
+                          setTaskTools([]);
+                          setTaskRespond(false);
+                          setTaskApproval('on_demand');
+                          setTaskCalls(4);
+                          setTaskSeconds(60);
+                          setTaskBudget(100);
+                          setTtl(3600);
+                          open('grant', pair.id);
+                        }
+                      }}
+                    >
+                      <Button type="primary" disabled={busy}>
+                        {interfaceCopy('允许访问')}
+                      </Button>
+                    </Dropdown>
+                    <Dropdown
+                      trigger={['click']}
+                      menu={{
+                        items: [
+                          ...(data.remoteAvailable
+                            ? [{ key: 'network', label: interfaceCopy('跨网络连接') }]
+                            : []),
+                          { key: 'check', label: interfaceCopy('检查连接') },
+                          { key: 'disconnect', label: interfaceCopy('断开设备'), danger: true }
+                        ],
+                        onClick: ({ key }) => {
+                          if (key === 'network') setNetworkPairId(pair.id);
+                          else if (key === 'disconnect') open('revoke', pair.id);
+                          else
+                            void run(async () => {
+                              const result = await command<{ label: string; transport: string }>(
+                                'check-connection',
+                                { pairingId: pair.id }
+                              );
+                              setNotice(result.label + ' · ' + interfaceCopy('连接正常'));
+                            });
+                        }
+                      }}
+                    >
+                      <Button type="text" disabled={busy}>
+                        {interfaceCopy('更多操作')}
+                      </Button>
+                    </Dropdown>
+                    {!pair.grants.some(
+                      (grant) => !grant.revoked && Date.parse(grant.expiresAt) > Date.now()
+                    ) && <p>{interfaceCopy('未允许此设备访问本机内容')}</p>}
+                  </>
+                )}
+                {pair.state === 'pending' && pair.direction === 'outgoing' && (
+                  <Button type="text" disabled={busy} onClick={() => open('revoke', pair.id)}>
+                    {interfaceCopy('取消连接')}
+                  </Button>
+                )}
+              </div>
+              {pair.state === 'paired' &&
+                pair.networkExpiresAt &&
+                pair.connectionMode !== 'lan-only' && (
+                  <div className="local-peer-grant">
+                    <span>
+                      {interfaceCopy(
+                        pair.connectionMode === 'direct-preferred'
+                          ? '跨网络 · 自动直连'
+                          : '跨网络 · 通过连接服务'
+                      )}
+                    </span>
+                    <span>
+                      {Date.parse(pair.networkExpiresAt) <= Date.now() ? (
+                        <ProductStatus domain="device" value="expired" />
+                      ) : (
+                        `${interfaceCopy('到期')} ${stamp(pair.networkExpiresAt)}`
+                      )}
+                    </span>
+                    {Date.parse(pair.networkExpiresAt) <= Date.now() && data.remoteAvailable && (
+                      <Button type="text" disabled={busy} onClick={() => setNetworkPairId(pair.id)}>
+                        {interfaceCopy('续期许可')}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              {pair.grants.map((grant) => (
+                <div className="local-peer-grant" key={grant.id}>
+                  <span>
+                    {grant.action === 'project.files.read'
+                      ? `${grant.purpose} / ${grant.scope?.pathPrefix || interfaceCopy('根目录')} · ${interfaceCopy('只读')}`
+                      : grant.action === 'task.execute'
+                        ? `${interfaceCopy('任务执行')} · ${grant.execution?.maxCalls ?? 0} ${interfaceCopy('次调用')} · ${Math.floor((grant.execution?.runDeadlineMs ?? 0) / 1000)} ${interfaceCopy('秒')}`
+                        : grant.action === 'resource.sync'
+                          ? `${interfaceCopy('内容同步')} · ${grant.sync?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
+                          : grant.action === 'session.access'
+                            ? `${interfaceCopy('会话访问')} · ${grant.session?.sessionIds.length ?? 0} ${interfaceCopy('项')}`
+                            : grant.action === 'resource.handoff'
+                              ? `${interfaceCopy('转移内容')} · ${interfaceCopy(grant.handoff ? handoffKindLabels[grant.handoff.resourceKind] : '未知')} · ${grant.handoff?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
+                              : interfaceCopy('查看设备状态')}
+                  </span>
+                  {grant.execution && (
+                    <span>
+                      {grant.execution.capabilities?.length
+                        ? grant.execution.capabilities
+                            .map((id) =>
+                              interfaceCopy(
+                                taskCapabilities.data?.capabilities.find((c) => c.capability === id)
+                                  ?.title ?? interfaceCopy('暂时无法读取工具名称')
+                              )
+                            )
+                            .join('、')
+                        : interfaceCopy('无工具授权')}
+                      {' · '}
+                      {interfaceCopy(
+                        grant.execution.approvalMode === 'always_ask' ? '逐次批准' : '遵循本机策略'
+                      )}
+                      {' · '}
+                      {interfaceCopy(grant.execution.respond ? '允许此设备响应' : '仅本机')}
+                    </span>
+                  )}
+                  <span>
+                    {grant.revoked || pair.state === 'revoked' ? (
+                      <ProductStatus domain="device" value="revoked" />
+                    ) : Date.parse(grant.expiresAt) <= Date.now() ? (
+                      <ProductStatus domain="device" value="expired" />
+                    ) : (
+                      `${interfaceCopy('到期')} ${stamp(grant.expiresAt)}`
+                    )}
+                  </span>
+                  {!grant.revoked &&
+                    Date.parse(grant.expiresAt) > Date.now() &&
+                    pair.state === 'paired' && (
+                      <Button
+                        type="text"
+                        disabled={busy}
+                        onClick={() =>
+                          change('revoke-grant', { pairingId: pair.id, grantId: grant.id })
+                        }
+                      >
+                        {interfaceCopy('撤销授权')}
+                      </Button>
+                    )}
+                </div>
+              ))}
             </div>
-          ))}
+          </Disclosure>
         </article>
       ))}
+      {data.device && (
+        <Disclosure className="local-peer-settings">
+          <Disclosure.Summary>{interfaceCopy('本机连接设置')}</Disclosure.Summary>
+          <div className="local-peer-device-details">
+            <strong>{data.device.label}</strong>
+            {data.device.certificate && (
+              <p>
+                {interfaceCopy('设备证书有效期至')}{' '}
+                {new Date(data.device.certificate.expiresAt).toLocaleDateString()}
+              </p>
+            )}
+            {data.remoteAvailable === false && <p>{interfaceCopy('仅局域网可用')}</p>}
+            {listening && (
+              <>
+                <p>{interfaceCopy('停止后，其他设备将无法通过局域网访问本机；已有授权保留。')}</p>
+                <Button
+                  type="text"
+                  disabled={busy}
+                  onClick={() =>
+                    change('configure', {
+                      ...data.settings,
+                      label: data.device!.label,
+                      enabled: false
+                    })
+                  }
+                >
+                  {interfaceCopy('停止附近设备连接')}
+                </Button>
+              </>
+            )}
+            {data.device.certificate?.state === 'valid' && (
+              <Button type="text" disabled={busy} onClick={() => open('certificate')}>
+                {interfaceCopy('重新签发设备证书')}
+              </Button>
+            )}
+          </div>
+        </Disclosure>
+      )}
       {fileTarget && (
         <PeerContentGrant
           target={fileTarget}
@@ -500,15 +526,11 @@ export function LocalPeerConnections() {
       )}
       <Modal
         title={interfaceCopy(
-          dialog === 'settings'
-            ? '局域网设置'
-            : dialog === 'invite'
-              ? '配对码'
-              : dialog === 'join'
-                ? '连接设备'
-                : dialog === 'grant'
-                  ? '授权'
-                  : '撤销配对'
+          dialog === 'grant'
+            ? '允许访问'
+            : dialog === 'certificate'
+              ? '重新签发设备证书'
+              : '断开设备'
         )}
         open={dialog !== null}
         overlaySize="compact"
@@ -517,136 +539,28 @@ export function LocalPeerConnections() {
       >
         <div className="local-peer-form">
           {error && <Alert type="error" title={error} />}
-          {dialog === 'settings' && (
+          {dialog === 'certificate' && data.device && (
             <>
-              <label>
-                {interfaceCopy('设备名称')}
-                <Input value={label} maxLength={64} onChange={(e) => setLabel(e.target.value)} />
-              </label>
-              <label>
-                {interfaceCopy('网卡')}
-                <Select
-                  aria-label={interfaceCopy('网卡')}
-                  value={addressKey || undefined}
-                  onChange={setAddressKey}
-                  loading={interfaces.isPending}
-                  options={addresses.map((a) => ({
-                    value: `${a.interfaceName}/${a.address}`,
-                    label: `${a.interfaceName} · ${a.address}`
-                  }))}
-                />
-              </label>
-              {interfaces.isError && <p role="alert">{interfaceCopy('网卡读取失败')}</p>}
-              <label>
-                {interfaceCopy('端口（0 为自动）')}
-                <InputNumber
-                  min={0}
-                  max={65535}
-                  precision={0}
-                  value={port}
-                  onChange={(n) => setPort(n ?? 0)}
-                />
-              </label>
-              {data.device && (
-                <dl>
-                  <dt>{interfaceCopy('证书指纹')}</dt>
-                  <dd className="local-peer-fingerprint">{data.device.fingerprint}</dd>
-                </dl>
-              )}
-              <Button type="text" loading={busy} onClick={() => void run(save)}>
-                {interfaceCopy('保存并开启')}
-              </Button>
-            </>
-          )}
-          {dialog === 'invite' && (
-            <>
-              {Date.parse(expiresAt) > now ? (
-                <QRCode value={`keeco-peer:${code}`} errorLevel="L" />
-              ) : (
-                <p role="status">{interfaceCopy('配对码已过期，请重新生成。')}</p>
-              )}
-              <p>{data.device?.label}</p>
-              <span>
-                {interfaceCopy('到期')} {stamp(expiresAt)}
-              </span>
-              <details>
-                <summary>{interfaceCopy('核对设备')}</summary>
-                <dl>
-                  <dt>{interfaceCopy('证书指纹')}</dt>
-                  <dd className="local-peer-fingerprint">{data.device?.fingerprint}</dd>
-                </dl>
-              </details>
+              <p>
+                {interfaceCopy(
+                  '设备 ID 保持不变。现有连接、配对和授权将失效；请在各设备上重新核对配对码并授权。本机文件与会话保留。'
+                )}
+              </p>
               <Button
                 type="text"
-                onClick={() =>
-                  void run(async () => {
-                    if (!(await copyTextToClipboard(code))) throw new Error('复制失败');
-                    setNotice('配对码已复制');
-                  })
-                }
-              >
-                {interfaceCopy('复制连接码')}
-              </Button>
-              <Button
-                type="text"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await command('cancel-invite');
-                    setDialog(null);
-                    setCode('');
-                  })
-                }
-              >
-                {interfaceCopy('撤销配对码')}
-              </Button>
-            </>
-          )}
-          {dialog === 'join' && (
-            <>
-              <label>
-                {interfaceCopy('配对码')}
-                <Input.TextArea
-                  aria-label={interfaceCopy('配对码')}
-                  value={code}
-                  maxLength={16000}
-                  rows={4}
-                  onChange={(e) => {
-                    setCode(e.target.value);
-                    setPreview(null);
-                  }}
-                />
-              </label>
-              {preview && (
-                <dl>
-                  <dt>{interfaceCopy('设备')}</dt>
-                  <dd>{preview.label}</dd>
-                  <dt>{interfaceCopy('地址')}</dt>
-                  <dd>{preview.endpoint}</dd>
-                  <dt>{interfaceCopy('证书指纹')}</dt>
-                  <dd className="local-peer-fingerprint">{preview.fingerprint}</dd>
-                  <dt>{interfaceCopy('到期')}</dt>
-                  <dd>{stamp(preview.expiresAt)}</dd>
-                </dl>
-              )}
-              <Button
-                type="text"
-                disabled={!code.trim()}
                 loading={busy}
                 onClick={() =>
                   void run(async () => {
-                    if (!preview) {
-                      setPreview(await command<Preview>('preview', { code: code.trim() }));
-                      return;
-                    }
-                    await command('join', { code: code.trim() });
+                    await command('renew-certificate', {
+                      fingerprint: data.device!.fingerprint,
+                      confirmRePair: true
+                    });
                     setDialog(null);
-                    setCode('');
-                    setPreview(null);
+                    setNotice(interfaceCopy('证书已重新签发，请重新连接设备。'));
                   })
                 }
               >
-                {interfaceCopy(preview ? '确认连接' : '核对设备')}
+                {interfaceCopy('确认重新签发')}
               </Button>
             </>
           )}
@@ -670,63 +584,14 @@ export function LocalPeerConnections() {
                     }
                   }}
                   options={[
-                    { value: 'device.status.read', label: interfaceCopy('设备状态读取') },
+                    { value: 'device.status.read', label: interfaceCopy('查看设备状态') },
                     { value: 'task.execute', label: interfaceCopy('任务执行') },
                     { value: 'resource.sync', label: interfaceCopy('内容同步') },
                     { value: 'session.access', label: interfaceCopy('会话访问') },
-                    { value: 'connection.relay', label: interfaceCopy('云中继') },
-                    { value: 'connection.webrtc', label: 'WebRTC' },
-                    { value: 'resource.handoff', label: interfaceCopy('资源迁移') }
+                    { value: 'resource.handoff', label: interfaceCopy('转移内容') }
                   ]}
                 />
               </label>
-              {grantAction === 'connection.relay' && (
-                <>
-                  <p>{interfaceCopy('仅允许此设备经所选云中继连接；任务和内容须另行授权。')}</p>
-                  <label>
-                    {interfaceCopy('云连接')}
-                    <Select
-                      aria-label={interfaceCopy('云连接')}
-                      value={relayConnectionId || undefined}
-                      onChange={setRelayConnectionId}
-                      loading={relayConnections.isLoading}
-                      options={(relayConnections.data?.connections ?? [])
-                        .filter(
-                          (c) =>
-                            c.state === 'connected' &&
-                            c.availability === 'available' &&
-                            c.instanceId
-                        )
-                        .map((c) => ({ value: c.id, label: c.baseUrl }))}
-                    />
-                  </label>
-                  {relayConnectionId && (
-                    <label>
-                      {interfaceCopy('本端云设备 ID')}
-                      <Input
-                        readOnly
-                        aria-label={interfaceCopy('本端云设备 ID')}
-                        value={
-                          relayConnections.data?.connections.find(
-                            (connection) => connection.id === relayConnectionId
-                          )?.deviceId ?? ''
-                        }
-                      />
-                    </label>
-                  )}
-                  {relayConnections.isError && (
-                    <Alert type="error" message={interfaceCopy('连接读取失败')} />
-                  )}
-                  <label>
-                    {interfaceCopy('对端云设备 ID')}
-                    <Input
-                      aria-label={interfaceCopy('对端云设备 ID')}
-                      value={relayDeviceId}
-                      onChange={(event) => setRelayDeviceId(event.target.value.trim())}
-                    />
-                  </label>
-                </>
-              )}
               {grantAction === 'session.access' && (
                 <label>
                   {interfaceCopy('会话权限')}
@@ -735,19 +600,29 @@ export function LocalPeerConnections() {
                     aria-label={interfaceCopy('会话权限')}
                     value={sessionActions}
                     onChange={(value) =>
-                      setSessionActions([...new Set(['read' as const, ...value])])
+                      setSessionActions([
+                        ...new Set([
+                          'read' as const,
+                          ...value.filter(
+                            (action) =>
+                              action !== 'attachment.submit' || value.includes('input.submit')
+                          )
+                        ])
+                      ])
                     }
                     options={[
                       { value: 'read', label: interfaceCopy('读取'), disabled: true },
                       { value: 'input.submit', label: interfaceCopy('继续对话') },
+                      {
+                        value: 'attachment.submit',
+                        label: interfaceCopy('发送附件'),
+                        disabled: !sessionActions.includes('input.submit')
+                      },
                       { value: 'control.stop', label: interfaceCopy('停止运行') },
                       { value: 'approval.respond', label: interfaceCopy('响应审批') }
                     ]}
                   />
                 </label>
-              )}
-              {grantAction === 'connection.webrtc' && (
-                <p>{interfaceCopy('允许与此设备建立 WebRTC 直连；任务和内容须另行授权。')}</p>
               )}
               {['resource.sync', 'resource.handoff', 'session.access'].includes(grantAction) && (
                 <>
@@ -756,10 +631,10 @@ export function LocalPeerConnections() {
                       grantAction === 'session.access'
                         ? '仅允许访问所选会话；附件和其他资源须另行授权。'
                         : grantAction === 'resource.handoff'
-                          ? '迁移后本机资源停止写入，对端保留原 ID；撤销授权不会恢复本机写入。'
+                          ? '转移后只能在另一台设备上修改内容。撤销授权不会自动转回本机。'
                           : ['document', 'artifact', 'memory'].includes(syncKind)
                             ? '允许智能体读取所选内容及正文。'
-                            : '仅同步元数据，不包含正文及附件。'
+                            : '只共享名称等基本信息，不包含正文和附件。'
                     )}
                   </p>
                   <label>
@@ -775,7 +650,7 @@ export function LocalPeerConnections() {
                       }}
                       options={[
                         { value: 'session', label: interfaceCopy('会话') },
-                        { value: 'artifact', label: interfaceCopy('制品') },
+                        { value: 'artifact', label: interfaceCopy('生成的文件') },
                         ...(grantAction === 'resource.handoff'
                           ? []
                           : [{ value: 'model-config' as const, label: interfaceCopy('模型配置') }]),
@@ -941,44 +816,6 @@ export function LocalPeerConnections() {
                 }
                 onClick={() =>
                   void run(async () => {
-                    if (grantAction === 'connection.webrtc') {
-                      await command('webrtc', {
-                        pairingId,
-                        expiresAt: new Date(Date.now() + ttl * 1000).toISOString()
-                      });
-                      setDialog(null);
-                      return;
-                    }
-                    if (grantAction === 'connection.relay') {
-                      const connection = relayConnections.data?.connections.find(
-                        (c) =>
-                          c.id === relayConnectionId &&
-                          c.state === 'connected' &&
-                          c.availability === 'available' &&
-                          c.instanceId
-                      );
-                      if (!connection) throw new Error(interfaceCopy('请选择可用云连接'));
-                      const routes = (
-                        data.pairs.find((p) => p.id === pairingId)?.relayRoutes ?? []
-                      ).filter(
-                        (r) =>
-                          r.connectionId !== connection.id && Date.parse(r.expiresAt) > Date.now()
-                      );
-                      await command('relay', {
-                        pairingId,
-                        routes: [
-                          ...routes,
-                          {
-                            connectionId: connection.id,
-                            instanceId: connection.instanceId,
-                            remoteDeviceId: relayDeviceId,
-                            expiresAt: new Date(Date.now() + ttl * 1000).toISOString()
-                          }
-                        ]
-                      });
-                      setDialog(null);
-                      return;
-                    }
                     if (grantAction === 'resource.handoff' && syncKind === 'model-config') return;
                     await command('grant', {
                       pairingId,
@@ -988,7 +825,7 @@ export function LocalPeerConnections() {
                         grantAction === 'session.access'
                           ? '会话访问'
                           : grantAction === 'resource.handoff'
-                            ? '资源迁移'
+                            ? '转移内容'
                             : grantAction === 'resource.sync'
                               ? '内容同步'
                               : grantAction === 'task.execute'

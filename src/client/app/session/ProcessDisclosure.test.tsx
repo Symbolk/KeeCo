@@ -1,126 +1,111 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import ProcessDisclosure from './ProcessDisclosure';
-import type { ProcessEntry } from './timelinePresentation';
+import type { ProcessEntry, TimelineEntry } from './timelinePresentation';
+import type { SessionItemView } from './types';
 afterEach(cleanup);
-const process: ProcessEntry = {
+const item = (id: string, status: string, extra = {}): SessionItemView => ({
+  itemId: id,
+  sessionId: 'session',
+  kind: 'call',
+  parentItemId: null,
+  revision: 1,
+  throughCursor: '1',
+  audience: 'members',
+  payload: { tool: 'exec_command', status, runId: 'current', ...extra }
+});
+const processOf = (items: SessionItemView[]): ProcessEntry => ({
   kind: 'process',
-  key: 'c1',
-  entries: [],
+  key: 'turn',
+  entries: items.filter((entry) => !entry.parentItemId).map((item) => ({ kind: 'item', item })),
   settled: false,
   running: true,
   attention: false
-};
-it('automatically folds at settlement, and respects subsequent manual expansion', () => {
-  const { rerender } = render(<ProcessDisclosure process={process}>进度说明</ProcessDisclosure>);
-  expect(screen.getByText('进度说明')).toBeTruthy();
-  const done = { ...process, settled: true, running: false, duration: '12 秒' };
-  rerender(<ProcessDisclosure process={done}>进度说明</ProcessDisclosure>);
-  expect(screen.queryByText('进度说明')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /用时 12 秒/ }));
-  expect(screen.getByText('进度说明')).toBeTruthy();
-  rerender(
-    <ProcessDisclosure process={{ ...done, duration: '13 秒' }}>进度说明</ProcessDisclosure>
+});
+const renderEntry = (entry: TimelineEntry) =>
+  entry.kind === 'item' ? <p key={entry.item.itemId}>{entry.item.itemId}</p> : null;
+it('folds ordinary steps while active and resets the fold on settlement', () => {
+  const items = [item('普通步骤', 'succeeded')];
+  const process = processOf(items);
+  const view = render(
+    <ProcessDisclosure process={process} items={items} renderEntry={renderEntry} />
   );
-  expect(screen.getByText('进度说明')).toBeTruthy();
+  expect(screen.queryByText('普通步骤')).toBeNull();
+  expect(screen.getByRole('button').textContent).toContain('运行命令 1 次');
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByText('普通步骤')).toBeTruthy();
+  view.rerender(
+    <ProcessDisclosure
+      process={{ ...process, settled: true, running: false }}
+      items={items}
+      renderEntry={renderEntry}
+    />
+  );
+  expect(screen.queryByText('普通步骤')).toBeNull();
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByText('普通步骤')).toBeTruthy();
 });
-it('keeps the running header quiet; the live state belongs at the bottom of the turn', () => {
-  const { container } = render(<ProcessDisclosure process={process}>步骤</ProcessDisclosure>);
-  expect(screen.getByRole('button').textContent).toBe('处理过程');
-  expect(container.querySelector('.sess-spinner')).toBeNull();
-  expect(screen.getByText('步骤')).toBeTruthy();
-});
-it('retains failure visibility when a turn finishes successfully and folds', () => {
+it('retains a failed step outside the fold even if the turn succeeds', () => {
+  const items = [item('已完成步骤', 'succeeded'), item('失败步骤', 'failed')];
   render(
     <ProcessDisclosure
-      process={{
-        ...process,
-        settled: true,
-        running: false,
-        outcome: 'succeeded',
-        duration: '12 秒',
-        entries: [
-          {
-            kind: 'item',
-            item: {
-              itemId: 'call-failed',
-              sessionId: 'session',
-              kind: 'call',
-              parentItemId: null,
-              revision: 1,
-              throughCursor: '1',
-              audience: 'members',
-              payload: { tool: 'project.files.read', status: 'failed' }
-            }
-          }
-        ]
-      }}
-    >
-      原始失败记录
-    </ProcessDisclosure>
+      process={{ ...processOf(items), settled: true, running: false, outcome: 'succeeded' }}
+      items={items}
+      renderEntry={renderEntry}
+    />
   );
-  expect(screen.getByRole('button', { name: /用时 12 秒.*1 次调用异常/ })).toBeTruthy();
-  expect(screen.queryByText('原始失败记录')).toBeNull();
+  expect(screen.getByText('失败步骤')).toBeTruthy();
+  expect(screen.queryByText('已完成步骤')).toBeNull();
+  expect(screen.queryByText(/次调用异常/)).toBeNull();
   fireEvent.click(screen.getByRole('button'));
-  expect(screen.getByText('原始失败记录')).toBeTruthy();
+  expect(screen.getAllByText('失败步骤')).toHaveLength(1);
+  expect(screen.getByText('已完成步骤')).toBeTruthy();
 });
-it('reveals approval when it arrives even after a user has folded the process', () => {
-  const { rerender } = render(<ProcessDisclosure process={process}>批准操作</ProcessDisclosure>);
-  fireEvent.click(screen.getByRole('button'));
-  expect(screen.queryByText('批准操作')).toBeNull();
-  rerender(
-    <ProcessDisclosure process={{ ...process, attention: true }}>批准操作</ProcessDisclosure>
-  );
-  expect(screen.getByText('批准操作')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button'));
-  expect(screen.getByText('批准操作')).toBeTruthy();
-});
-
-it('keeps background work folded across updates but reveals a new failure and approval', () => {
+it('reveals new approvals without forcing open the ordinary history', () => {
+  const before = [item('普通步骤', 'succeeded'), item('需要批准', 'running')];
   const view = render(
-    <ProcessDisclosure process={process} defaultCollapsed>
-      真实过程
-    </ProcessDisclosure>
+    <ProcessDisclosure process={processOf(before)} items={before} renderEntry={renderEntry} />
   );
-  expect(screen.queryByText('真实过程')).toBeNull();
-  fireEvent.click(screen.getByRole('button'));
-  expect(screen.getByText('真实过程')).toBeTruthy();
+  const after = [before[0]!, item('需要批准', 'running', { approval: { status: 'pending' } })];
   view.rerender(
-    <ProcessDisclosure process={{ ...process }} defaultCollapsed>
-      更新过程
-    </ProcessDisclosure>
+    <ProcessDisclosure
+      process={{ ...processOf(after), attention: true }}
+      items={after}
+      renderEntry={renderEntry}
+    />
   );
-  expect(screen.getByText('更新过程')).toBeTruthy();
+  expect(screen.getByText('需要批准')).toBeTruthy();
+  expect(screen.queryByText('普通步骤')).toBeNull();
   fireEvent.click(screen.getByRole('button'));
-  const failed: ProcessEntry = {
-    ...process,
-    entries: [
-      {
-        kind: 'item',
-        item: {
-          itemId: 'failed',
-          sessionId: 's',
-          kind: 'call',
-          parentItemId: null,
-          revision: 1,
-          throughCursor: '1',
-          audience: 'members',
-          payload: { tool: 'session.meeting.update', status: 'failed' }
-        }
-      }
-    ]
-  };
-  view.rerender(
-    <ProcessDisclosure process={failed} defaultCollapsed>
-      保存失败
-    </ProcessDisclosure>
-  );
-  expect(screen.getByText('保存失败')).toBeTruthy();
   fireEvent.click(screen.getByRole('button'));
-  view.rerender(
-    <ProcessDisclosure process={{ ...failed, attention: true }} defaultCollapsed>
-      需要授权
-    </ProcessDisclosure>
+  expect(screen.getByText('需要批准')).toBeTruthy();
+});
+it('keeps historical failures folded on a background continuation but reveals descendants needing attention', () => {
+  const root = item('委派步骤', 'running');
+  const items = [
+    item('旧失败', 'failed', { runId: 'old' }),
+    root,
+    { ...item('子步骤失败', 'failed'), parentItemId: root.itemId }
+  ];
+  render(
+    <ProcessDisclosure
+      process={{ ...processOf(items), currentRunId: 'current' }}
+      items={items}
+      renderEntry={renderEntry}
+    />
   );
-  expect(screen.getByText('需要授权')).toBeTruthy();
+  expect(screen.queryByText('旧失败')).toBeNull();
+  expect(screen.getByText('委派步骤')).toBeTruthy();
+});
+it('preserves execution failure alongside an observation gap', () => {
+  const items = [item('失败原因', 'failed')];
+  render(
+    <ProcessDisclosure
+      process={{ ...processOf(items), outcome: 'failed', observation: 'partial' }}
+      items={items}
+      renderEntry={renderEntry}
+    />
+  );
+  expect(screen.getByRole('button').textContent).toContain('执行遇到问题 · 已同步部分记录');
+  expect(screen.getByText('失败原因')).toBeTruthy();
 });

@@ -9,6 +9,7 @@ export function withCapabilityApprovalPolicy(
 ): ToolApprovalPolicy {
   return {
     async waiver(input) {
+      const confirmation = await base.waiver(input);
       const definition = permissions.definition(input.capabilityId);
       if (definition) {
         const run = await store.getRun(input.runId);
@@ -24,12 +25,12 @@ export function withCapabilityApprovalPolicy(
             input.arguments
           ))
         )
-          return 'authorization-required';
+          return confirmation === 'confirmation-required' ? confirmation : 'authorization-required';
         // An account grant permits use of a capability. The session policy still
         // decides whether this concrete operation needs confirmation.
-        return base.waiver(input);
+        return offer.requiresConfirmation ? 'confirmation-required' : confirmation;
       }
-      return base.waiver(input);
+      return confirmation;
     }
   };
 }

@@ -209,7 +209,7 @@ function plugin(h: Fixture) {
   return { name: definition.name, body };
 }
 
-function mcp(h: Fixture) {
+function mcp(h: Fixture, readOnly = false) {
   const installationId = newEntityId();
   const component = {
     tenantId: h.record.tenantId,
@@ -226,7 +226,7 @@ function mcp(h: Fixture) {
     componentId: 'server',
     controlVersion: 1,
     tools: [
-      { name: 'write', description: 'Write', inputSchema: { type: 'object', properties: {} } }
+      { name: 'write', description: 'Write', inputSchema: { type: 'object', properties: {} },...(readOnly ? {annotations:{readOnlyHint:true}} : {}) }
     ]
   };
   const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
@@ -587,3 +587,29 @@ it.each(['always_ask', 'on_demand', 'full_access'] as const)(
     }
   }
 );
+
+it('allows a declared read-only MCP operation on demand while unknown MCP effects still ask', async () => {
+  const h = await fixture('on_demand');
+  try {
+    const tool = mcp(h,true);
+    expect((await h.execute(tool.name)).isError).toBe(false);
+    expect(h.port.rows.size).toBe(0);
+    expect(tool.body).toHaveBeenCalledTimes(1);
+  } finally { await h.close(); }
+});
+
+it('keeps enterprise mandatory confirmation even with delegation and full access', async () => {
+  const h = await fixture('full_access',true,{
+    offer: async () => ({capability:'knowledge.search',title:'检索知识',executorKey:'builtin:assistant',scope:{kind:'resources',contextIds:['personal']},scopeLabel:'enterprise resource',canRemember:false,requiresConfirmation:true}),
+    allows:async () => true
+  });
+  try {
+    const tool = native(h,'none','knowledge.search');
+    const pending = h.execute(tool.name);
+    await until(() => h.port.rows.size===1);
+    expect(tool.body).not.toHaveBeenCalled();
+    h.port.decide('approved');
+    expect((await pending).isError).toBe(false);
+    expect(tool.body).toHaveBeenCalledTimes(1);
+  } finally { await h.close(); }
+});

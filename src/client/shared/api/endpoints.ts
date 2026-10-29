@@ -1001,9 +1001,10 @@ export const selfMaasProvidersApi = {
       )
     ).data,
   list: () => apiQuery<ListResponse<SelfMaasProviderView>>('/api/self/v1/maas/providers'),
-  discoverModels: (providerId: string) =>
+  discoverModels: (providerId: string, protocol?: 'openai.chat' | 'anthropic.messages') =>
     apiCommand<DiscoverProviderModelsResponse>('/api/self/v1/maas/providers/discover-models', {
-      providerId
+      providerId,
+      ...(protocol ? { protocol } : {})
     }),
   create: async (body: CreateProviderRequest) =>
     (await apiCommand<{ data: SelfMaasProviderView }>('/api/self/v1/maas/providers', body)).data,
@@ -1287,8 +1288,8 @@ export const sandboxApi = {
 };
 
 export const runtimeExecutionsApi = {
-  list: (params?: { runtimeRevisionId?: string; status?: string; limit?: number }) =>
-    apiQuery<{ items: WorkflowExecutionView[] }>('/api/runtime/v1/executions', {
+  list: (params?: { runtimeRevisionId?: string; status?: string; limit?: number; cursor?: string }) =>
+    apiQuery<{ items: WorkflowExecutionView[]; nextCursor: string | null }>('/api/runtime/v1/executions', {
       query: asQuery(params)
     }),
   getObservation: (executionId: string) =>

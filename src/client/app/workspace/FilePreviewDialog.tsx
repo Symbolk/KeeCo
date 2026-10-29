@@ -9,8 +9,13 @@ import { FileDownloadButton } from './FileDownloadButton';
 export function FilePreviewDialog({
   entry,
   onClose,
-  registerCloseGuard
+  registerCloseGuard,
+  source
 }: {
+  source?: {
+    read(signal: AbortSignal): Promise<Blob>;
+    download(signal?: AbortSignal): Promise<void>;
+  };
   entry: FileEntry;
   onClose: () => void;
   registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
@@ -18,7 +23,9 @@ export function FilePreviewDialog({
   useInterfaceLanguage();
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const { kind, office } = filePreviewPresentation(entry);
+  const presentation = filePreviewPresentation(entry);
+  const { kind } = presentation;
+  const office = presentation.office && !source;
   const unsupported = !office && kind === 'other';
   const failed = failure || (unsupported ? interfaceCopy('此文件格式目前无法渲染。') : '');
   return (
@@ -35,7 +42,7 @@ export function FilePreviewDialog({
       mask={{ closable: false }}
       destroyOnHidden
     >
-      {!office ? <FileDownloadButton entry={entry} /> : null}
+      {!office ? <FileDownloadButton entry={entry} download={source?.download} /> : null}
       {failed ? (
         <div>
           <p role="alert">
@@ -57,6 +64,7 @@ export function FilePreviewDialog({
           <FilePreviewContent
             key={attempt}
             entry={entry}
+            readBlob={source?.read}
             onClose={onClose}
             registerCloseGuard={registerCloseGuard}
             onFailure={setFailure}

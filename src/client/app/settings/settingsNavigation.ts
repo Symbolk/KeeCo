@@ -1,17 +1,12 @@
 import {
   UserRound,
   Bell,
-  BookOpen,
   Bot,
-  Brain,
   CircleHelp,
   Download,
   KeyRound,
   Monitor,
-  Plug,
-  Server,
   Settings2,
-  Workflow,
   ChartNoAxesCombined,
   ReceiptText
 } from 'lucide-react';
@@ -22,32 +17,16 @@ export const settingsGroups = [
   {
     label: '基础设置',
     items: [
-      { id: 'account', label: '我的 KeeCo', href: '/profile', Icon: UserRound },
       { id: 'general', label: '常规', href: '/settings', Icon: Settings2 },
       { id: 'companion', label: '考拉', href: '/settings/companion', Icon: Bot },
       { id: 'notifications', label: '通知', href: '/notifications', Icon: Bell }
     ]
   },
   {
-    label: '数据与记忆',
+    label: '账号与企业资源',
     items: [
-      { id: 'memory', label: '记忆', href: '/memory/personal', Icon: Brain },
-      { id: 'knowledge', label: '知识库', href: '/knowledge', Icon: BookOpen }
-    ]
-  },
-  {
-    label: '能力管理',
-    items: [
-      { id: 'model-access', label: '模型接入', href: '/profile/model-access', Icon: Plug },
-      { id: 'agents', label: '智能体', href: '/market/agents', Icon: Bot },
-      { id: 'models', label: '模型', href: '/market/models', Icon: Server },
-      { id: 'workflows', label: '工作流', href: '/market/workflows', Icon: Workflow }
-    ]
-  },
-  {
-    label: '账号与安全',
-    items: [
-      { id: 'devices', label: '设备', href: '/profile/devices', Icon: Monitor },
+      { id: 'account', label: '账号与企业资源', href: '/profile', Icon: UserRound },
+      { id: 'devices', label: '我的设备', href: '/profile/devices', Icon: Monitor },
       { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: KeyRound },
       { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: ChartNoAxesCombined },
       { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: ReceiptText }
@@ -64,13 +43,13 @@ export const settingsGroups = [
 
 export function isSettingsManagedPath(path: string): boolean {
   if (
-    path === '/market' ||
-    /^\/market\/(plugins?|skills?)(\/|$)/.test(path) ||
+    /^\/(market|memory|knowledge)(\/|$)/.test(path) ||
+    path === '/profile/model-access' ||
     path === '/profile/connections' ||
     path === '/authorizations'
   )
     return false;
-  return /^\/(settings|memory|knowledge|market|notifications|authorizations|profile)(\/|$)/.test(
+  return /^\/(settings|notifications|profile)(\/|$)/.test(
     path
   );
 }
@@ -90,9 +69,31 @@ export function settingsSectionFor(path: string, search = '', hash = ''): string
   return path.split('/')[1] || 'general';
 }
 
-export function translatedSettingsGroups() {
+export function translatedSettingsGroups(options?: { native?: boolean; local?: boolean }) {
   return settingsGroups.map((group) => ({
     label: interfaceCopy(group.label),
-    items: group.items.map((item) => ({ ...item, label: interfaceCopy(item.label) }))
-  }));
+    items: group.items
+      .filter((item) => !(options?.local && ['token', 'billing'].includes(item.id)))
+      .filter((item) => !options?.native || ['general', 'account', 'devices', 'about'].includes(item.id))
+      .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
+  })).filter((group) => group.items.length > 0);
+}
+
+/** The compact shell and settings content share one route-derived title. */
+export function settingsPageTitle(path: string, search = '', hash = ''): string {
+  const id = settingsSectionFor(path, search, hash);
+  const detail = new URLSearchParams(search).get('section');
+  const details: Record<string, string> = {
+    appearance: '语言与字体',
+    preferences: '会话偏好',
+    voice: '语音输入',
+    performance: '性能与存储'
+  };
+  if (path === '/settings' && detail && details[detail]) return interfaceCopy(details[detail]);
+  if (path === '/settings' && !search && !hash) return interfaceCopy('设置');
+  return (
+    translatedSettingsGroups()
+      .flatMap((group) => group.items)
+      .find((item) => item.id === id)?.label ?? interfaceCopy('设置')
+  );
 }

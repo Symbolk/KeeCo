@@ -145,7 +145,7 @@ function ResponsiveModal({
       keyboard={keyboard}
       confirmLoading={confirmLoading}
       onCancel={onCancel}
-      modalRender={node => <div onKeyDown={event => {
+      modalRender={node => <div style={{ display: 'contents' }} onKeyDown={event => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         // A nested overlay consumes its own key; it must never dismiss a parent too.
         event.stopPropagation();

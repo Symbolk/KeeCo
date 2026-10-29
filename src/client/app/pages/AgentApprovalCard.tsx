@@ -1,8 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { ChevronRight, LoaderCircle, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { LoaderCircle, ShieldCheck, ShieldAlert } from 'lucide-react';
 import type { AgentApprovalRequest, ApprovalDecisionAction } from './agentComposerContext';
 import {
   approvalFactDetails,
@@ -59,7 +59,6 @@ export function AgentApprovalCard({
         <div className="agent-approval-card-heading">
           <div className="agent-approval-card-eyebrow">
             <span>{interfaceCopy('操作授权')}</span>
-            <span>{interfaceCopy('等待你确认')}</span>
             {riskLevel ? (
               <span className="agent-approval-risk-level">
                 {riskLevel}
@@ -122,14 +121,11 @@ export function AgentApprovalCard({
         </p>
       ) : null}
       {request.review?.preview ? (
-        <Disclosure className="agent-approval-card-preview">
-          <Disclosure.Summary>
-            <ChevronRight size={14} aria-hidden />
-            {interfaceCopy('查看本次调用内容')}
-          </Disclosure.Summary>
-          {request.review.previewTruncated && <p>{interfaceCopy('预览已截断。')}</p>}
-          <pre>{request.review.preview}</pre>
-        </Disclosure>
+        <ReviewContent
+          label={interfaceCopy('调用内容')}
+          sections={[{ content: request.review.preview }]}
+          notice={request.review.previewTruncated ? interfaceCopy('预览已截断。') : undefined}
+        />
       ) : null}
       {reviewUnavailable ? (
         <p className="agent-approval-card-error" role="alert">

@@ -1,3 +1,5 @@
+import { createRemoteSessionAttachments } from './remoteSessionAttachments';
+import { useMobileMediaPicker } from './useMobileMediaPicker';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
@@ -17,6 +19,7 @@ import { externalAgentOptions } from '../permissions/externalAgentPresentation';
 import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDialog';
 import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
+import { VoiceInputSettings } from '../shells/VoiceInputSettings';
 import { useExternalAgents } from '../../shared/hooks/useExternalAgents';
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
@@ -56,7 +59,7 @@ import {
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
 import { Crosshair, FileText, Sparkles, X } from 'lucide-react';
-import type { UnifiedMeeting } from './useUnifiedMeeting';
+import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import { useNavigate } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
@@ -90,7 +93,7 @@ import {
   type SessionRuntimeModeSelection
 } from './sessionDraft';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import {
@@ -124,8 +127,7 @@ interface SessionComposerAdapterProps {
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
-  meeting?: UnifiedMeeting;
-  meetingControls?: ReactNode;
+  contributions?: readonly SessionComposerContribution[];
   commands?: readonly import('@keeco/contracts').SessionCreatorCommand[];
   onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
@@ -159,6 +161,7 @@ interface SessionComposerAdapterProps {
     resourceReference?: { resourceId: string; versionRef: string };
     /** Explicit user-requested visual references, uploaded through the normal attachment owner. */
     files?: File[];
+    attachmentIds?: string[];
     /** Skill Hub「使用」: selects the installed skill for the next turn. */
     skillReference?: { skillId: string; revisionId: string; name: string };
   };
@@ -177,8 +180,7 @@ interface SessionComposerAdapterProps {
 export default function SessionComposerAdapter({
   workspaceCommands = [],
   scope,
-  meeting,
-  meetingControls,
+  contributions = [],
   session,
   onSubmitted,
   locked,
@@ -216,6 +218,8 @@ export default function SessionComposerAdapter({
   const signedIn = status === 'authenticated';
   const compactViewport = useCompactViewport();
   const remoteSession = useRemoteSession();
+  const remoteAttachments = useMemo(() => remoteSession ? createRemoteSessionAttachments(remoteSession) : undefined, [remoteSession]);
+  const remoteAttachmentsAllowed = Boolean(remoteSession && session.state.session?.remoteAccess?.actions.includes('attachment.submit'));
   const { getRunApprovalMode, changeRunApprovalMode, createEmptySession } = useSessionApi();
   const defaultModel = useUserDefaultModel();
   const userId = user?.id;
@@ -250,6 +254,7 @@ export default function SessionComposerAdapter({
   // the hook: the settle flip re-runs the save effect below so the restored
   // draft converges.
   const attachmentsApi = useSessionAttachments({
+    transport: remoteAttachments,
     scope,
     userId,
     scopeKey: operationScope,
@@ -263,6 +268,10 @@ export default function SessionComposerAdapter({
           }))
         : loadSessionAttachmentRefs(userId, scope)
   });
+  const mobileMedia = useMobileMediaPicker(
+    attachmentsApi.importAttachment,
+    Boolean(locked) || !signedIn || Boolean(remoteSession && !remoteAttachmentsAllowed)
+  );
   const {
     attachments,
     restoreSettled: attachmentRestoreSettled,
@@ -405,50 +414,68 @@ export default function SessionComposerAdapter({
   const activeScope = useRef(operationScope);
   activeScope.current = operationScope;
   const [notice, setNotice] = useState<string>();
-  const [meetingCreating, setMeetingCreating] = useState(false);
-  const meetingCreation = useRef<
-    { scope: string; commandKey: string; pending: boolean } | undefined
+  const [contributionCreating, setContributionCreating] = useState(false);
+  const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
+  const contributionCreation = useRef<
+    { scope: string; owner: object; contributionKey: string; commandKey: string; pending: boolean } | undefined
   >(undefined);
-  const meetingBusy = meetingCreating || (meeting?.blocked ?? false);
-  const navigateMeeting = useNavigate();
-  async function openMeeting() {
-    if (session.state.session?.id || scope.startsWith('session:')) {
-      meeting?.setOpen(true);
+  const contributionScope = useMemo(() => ({}), [operationScope]);
+  const currentContributionScope = useRef(contributionScope);
+  const currentContributions = useRef(contributions);
+  currentContributions.current = contributions;
+  currentContributionScope.current = contributionScope;
+  useEffect(() => {
+    currentContributionScope.current = contributionScope;
+    contributionCreation.current = undefined;
+    setContributionCreating(false);
+    return () => { currentContributionScope.current = {}; };
+  }, [contributionScope]);
+  const navigate = useNavigate();
+  async function openContribution(contribution: SessionComposerContribution) {
+    const action = contribution.voiceAction;
+    if (!action || action.disabledReason || preparingFresh || locked) return;
+    if (!signedIn || !userId) {
+      requestLogin();
       return;
     }
-    if (meetingCreation.current?.pending) return;
-    if (meetingCreation.current?.scope !== operationScope)
-      meetingCreation.current = {
+    if (session.state.session?.id || scope.startsWith('session:')) {
+      if (action.onOpen) action.onOpen();
+      else if (session.state.session?.id)
+        navigate(`/session/${session.state.session.id}?${new URLSearchParams(action.newSession.query)}`);
+      return;
+    }
+    if (contributionCreation.current?.pending || projectSwitchBlocked) return;
+    if (contributionCreation.current?.scope !== operationScope || contributionCreation.current?.contributionKey !== contribution.key)
+      contributionCreation.current = {
         scope: operationScope,
-        commandKey: createClientIdempotencyKey('meeting-session'),
+        owner: contributionScope,
+        contributionKey: contribution.key,
+        commandKey: createClientIdempotencyKey('plugin-session'),
         pending: false
       };
-    const creation = meetingCreation.current;
+    const creation = contributionCreation.current;
     creation.pending = true;
-    setMeetingCreating(true);
+    setContributionCreating(true);
     try {
       const receipt = await createEmptySession({
         commandKey: creation.commandKey,
-        title: interfaceCopy('会议记录'),
+        title: action.newSession.title,
         ...(projectContext?.projectId ? { projectId: projectContext.projectId } : {})
       });
-      if (activeScope.current !== creation.scope) return;
-      saveSessionDraft(userId, `session:${receipt.sessionId}`, valueRef.current);
-      saveSessionCapabilities(userId, `session:${receipt.sessionId}`, {
-        ...initialCapabilities,
-        modelId
-      });
-      saveSessionAttachmentRefs(
-        userId,
-        `session:${receipt.sessionId}`,
-        attachmentsApi.uploadedRefs
-      );
-      navigateMeeting(`/session/${receipt.sessionId}?meeting=1`);
+      if (currentContributionScope.current !== creation.owner) return;
+      if (!currentContributions.current.some((entry) => entry.key === creation.contributionKey && entry.voiceAction)) return;
+      if (!canCarryDraftRef.current()) {
+        setNotice(interfaceCopy('请等待附件上传或恢复完成；失败的附件请先重试或移除。'));
+        return;
+      }
+      saveSessionDraftSnapshot(userId, `session:${receipt.sessionId}`, currentSnapshotRef.current());
+      navigate(`/session/${receipt.sessionId}?${new URLSearchParams(action.newSession.query)}`);
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : interfaceCopy('会议创建失败'));
+      if (currentContributionScope.current === creation.owner)
+        setNotice(cause instanceof Error ? cause.message : interfaceCopy('操作失败，请重试。'));
     } finally {
       creation.pending = false;
-      setMeetingCreating(false);
+      if (currentContributionScope.current === creation.owner) setContributionCreating(false);
     }
   }
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -466,12 +493,11 @@ export default function SessionComposerAdapter({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
     scopeKey: user?.accountId
   });
-  const meetingModelId =
+  const effectiveModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
-  const setMeetingAnalysisModel = meeting?.setAnalysisModel;
   useEffect(() => {
-    setMeetingAnalysisModel?.(meetingModelId);
-  }, [setMeetingAnalysisModel, meetingModelId]);
+    for (const contribution of contributions) contribution.onModelChange?.(effectiveModelId);
+  }, [contributions, effectiveModelId]);
   const agents = useAgentCatalog(undefined, { enabled: signedIn });
   const externalAgents = useExternalAgents(signedIn);
   const [agentAccessProvider, setAgentAccessProvider] =
@@ -608,6 +634,9 @@ export default function SessionComposerAdapter({
     if (prefill.plugins) setSelectedPlugins(prefill.plugins);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.files?.length) handleFiles(prefill.files);
+    if (prefill.attachmentIds?.length)
+      void Promise.all(prefill.attachmentIds.map((id) => attachmentsApi.importAttachment(id, true)))
+        .catch(() => setNotice(interfaceCopy('部分附件未能恢复，请检查附件后再发送。')));
     if (prefill.resourceReference) {
       const reference = prefill.resourceReference;
       setResourceReferences((prior) =>
@@ -804,22 +833,27 @@ export default function SessionComposerAdapter({
   const [preparedFreshKey, setPreparedFreshKey] = useState<string>();
   const freshPreparation = freshStartKey ? `${operationScope}:${freshStartKey}` : undefined;
   const preparingFresh = Boolean(freshPreparation && preparedFreshKey !== freshPreparation);
+  const contributionNavigationReason = contributions.find((entry) => entry.navigationDisabledReason)?.navigationDisabledReason;
   const projectSwitchBlocked =
-    meetingBusy ||
+    contributionCreating || Boolean(contributionNavigationReason) ||
     session.submitting ||
     !attachmentRestoreSettled ||
     attachments.some((item) => item.state === 'uploading' || !item.attachment);
-  const projectSwitchReason = meetingBusy
-    ? interfaceCopy('请先停止会议录音并等待附件保存完成。')
-    : session.submitting
-      ? interfaceCopy('请等待发送结果后切换项目。')
-      : interfaceCopy('请等待附件上传或恢复完成；失败的附件请先重试或移除。');
+  const projectSwitchReason =
+    contributionCreating
+      ? interfaceCopy('正在准备新会话…')
+      : contributionNavigationReason
+      ? contributionNavigationReason
+      : session.submitting
+        ? interfaceCopy('请等待发送结果后切换项目。')
+        : interfaceCopy('请等待附件上传或恢复完成；失败的附件请先重试或移除。');
   const currentSnapshot = () =>
     sessionDraftSnapshotFrom({
       text: value,
       attachments: uploadedRefs,
       capabilities: {
         modelId,
+        ...(goalOptions ? { goal: goalOptions } : {}),
         knowledgeBaseIds,
         plugins: selectedPlugins,
         executionOptions: executionOverrides,
@@ -831,6 +865,10 @@ export default function SessionComposerAdapter({
       agent: agentId ? { id: agentId, name: agentName ?? interfaceCopy('已选择智能体') } : undefined
     });
   const navigationGuardRef = useRef<() => boolean>(() => true);
+  const currentSnapshotRef = useRef(currentSnapshot);
+  currentSnapshotRef.current = currentSnapshot;
+  const canCarryDraftRef = useRef<() => boolean>(() => true);
+  canCarryDraftRef.current = () => attachmentRestoreSettled && !attachments.some((item) => item.state === 'uploading' || !item.attachment);
   navigationGuardRef.current = () => {
     if (!userId) return true;
     if (projectSwitchBlocked) {
@@ -908,8 +946,12 @@ export default function SessionComposerAdapter({
     if (!projectAssignmentBlocked) changeProject(project);
   }
   const projectChrome =
-    signedIn && projectContext && !existingSession && !compactViewport ? (
-      <div className="sess-project-context" aria-label={interfaceCopy('项目上下文')}>
+    signedIn && projectContext && !existingSession ? (
+      <div
+        className="sess-project-context"
+        hidden={compactViewport}
+        aria-label={interfaceCopy('项目上下文')}
+      >
         <ProjectPicker
           projectId={currentProjectId}
           disabled={projectAssignmentBlocked}
@@ -981,8 +1023,13 @@ export default function SessionComposerAdapter({
       if (preparingFresh) return;
       if (remoteSession) {
         if (locked || session.submitting || !valueRef.current.trim()) return;
+        if (attachments.length && (!remoteAttachmentsAllowed || attachments.some(item => item.state !== 'ready'))) {
+          setNotice(interfaceCopy(remoteAttachmentsAllowed ? '请先处理未就绪的附件。' : '此会话尚未授权发送附件。'));
+          return;
+        }
         const text = valueRef.current;
-        const result = await session.submit({ text, attachments: [], kind: sendMode });
+        const sentAttachments = attachments.map(item => item.localId);
+        const result = await session.submit({ text, attachments: submitRefs, kind: sendMode });
         if (!result.ok) {
           setNotice(result.error ?? interfaceCopy('发送未完成'));
           return;
@@ -991,6 +1038,7 @@ export default function SessionComposerAdapter({
           valueRef.current = '';
           setValue('');
           persist('');
+          removeMany(sentAttachments);
         }
         onSubmitted?.();
         return;
@@ -1200,12 +1248,10 @@ export default function SessionComposerAdapter({
           return;
         }
       }
-      try {
-        if (meeting?.record || meeting?.blocked) await meeting.flush();
-      } catch {
-        setNotice(interfaceCopy('会议转写尚未保存，请重试保存后发送。'));
-        return;
-      }
+      // Each owner presents its own persistence recovery; ordinary chat remains usable.
+      for (const contribution of contributions)
+        if (contribution.onSubmitBackground)
+          void Promise.resolve().then(contribution.onSubmitBackground).catch(() => undefined);
       const result = await session.submit({
         text,
         ...(!reviewedPlan && goalOptions ? { goal: goalOptions } : {}),
@@ -1293,8 +1339,7 @@ export default function SessionComposerAdapter({
     [
       preparingFresh,
       creatorDeciding,
-      meetingBusy,
-      meeting,
+      contributions,
       onCreatorHumanInput,
       compaction.pending,
       signedIn,
@@ -1310,6 +1355,7 @@ export default function SessionComposerAdapter({
       selectedPlugins,
       selectedSkills,
       attachments,
+      remoteAttachmentsAllowed,
       executionOptions,
       goalOptions,
       operationScope,
@@ -1483,6 +1529,16 @@ export default function SessionComposerAdapter({
 
   const composer = (
     <>
+      <Modal
+        open={voiceSettingsOpen}
+        title={interfaceCopy('语音设置')}
+        overlaySize="standard"
+        footer={null}
+        onCancel={() => setVoiceSettingsOpen(false)}
+        destroyOnHidden
+      >
+        <VoiceInputSettings showIntro={false} />
+      </Modal>
       {goalSettingsOpen && !preparingFresh ? (
         <SessionGoalSettings
           key={operationScope}
@@ -1763,6 +1819,7 @@ export default function SessionComposerAdapter({
           )}
           <SessionComposerInput
             remote={Boolean(remoteSession)}
+            remoteAttachments={remoteAttachmentsAllowed}
             features={{
               ...(preparingFresh
                 ? {
@@ -1770,29 +1827,35 @@ export default function SessionComposerAdapter({
                     extensions: false,
                     files: false,
                     agents: false,
-                    permission: false,
-                    voice: false
+                    permission: false
                   }
                 : {}),
               model: !preparingFresh && !externalProvider,
               runtimeModes: false,
-              ...(hasMobileNativeCarrier() ? { voice: false, files: false, agents: false } : {})
+              ...(hasMobileNativeCarrier() ? { files: false, agents: false } : {})
             }}
-            voiceDisabledReason={
-              meeting?.recording || meeting?.busy
-                ? interfaceCopy('会议正在使用麦克风，暂停录音后可使用语音输入')
-                : undefined
-            }
-            onMeetingMode={locked || preparingFresh ? undefined : () => void openMeeting()}
+            voiceDisabledReason={contributions.find((entry) => entry.voiceDisabledReason)?.voiceDisabledReason}
+            voiceActions={contributions.flatMap((entry) => entry.voiceAction ? [{
+              id: entry.key,
+              label: entry.voiceAction.label,
+              icon: entry.voiceAction.icon,
+              disabledReason: preparingFresh || contributionCreating ? interfaceCopy('正在准备新会话…')
+                : locked ? interfaceCopy('当前会话不可操作')
+                : !session.state.session?.id && !scope.startsWith('session:') && projectSwitchBlocked ? projectSwitchReason
+                : entry.voiceAction.disabledReason,
+              onExecute: () => void openContribution(entry)
+            }] : [])}
+            voiceMenuLabel={contributions.length === 1 ? contributions[0].voiceAction?.menuLabel : undefined}
+            onVoiceSettings={() => setVoiceSettingsOpen(true)}
             contextControls={attachedTop ? undefined : projectChrome}
             attachedTop={
-              modelSetupOpen || attachedTop || meetingControls ? (
+              modelSetupOpen || attachedTop || contributions.some((entry) => entry.controls) ? (
                 <>
                   {modelSetupOpen && !preparingFresh && (
                     <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />
                   )}
                   {attachedTop}
-                  {meetingControls}
+                  {contributions.map((entry) => <Fragment key={entry.key}>{entry.controls}</Fragment>)}
                 </>
               ) : undefined
             }
@@ -1859,6 +1922,12 @@ export default function SessionComposerAdapter({
             }
             leadingChrome={
               <>
+                {!preparingFresh && !externalProvider && modelId === 'auto' && defaultModel.errorMessage && (
+                  <div className="sess-model-recovery" role="status">
+                    <span>{defaultModel.errorMessage}</span>
+                    <ControlButton type="text" onClick={() => setModelSetupOpen(true)}>{interfaceCopy('连接模型')}</ControlButton>
+                  </div>
+                )}
                 {session.state.session?.nativeHistory?.state === 'unavailable' && (
                   <ControlButton
                     type="text"
@@ -1899,6 +1968,8 @@ export default function SessionComposerAdapter({
             onSubmit={async () => {
               await handleSubmit();
             }}
+            extensionActions={preparingFresh ? [] : mobileMedia.actions}
+            onSelectFiles={mobileMedia.selectFile}
             onFilesSelected={preparingFresh ? undefined : handleFiles}
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
@@ -2058,6 +2129,7 @@ export default function SessionComposerAdapter({
               }
             }}
           />
+          {mobileMedia.error ? <p role="alert">{mobileMedia.error}</p> : null}
           {previewAttachment ? (
             <SessionAttachmentPreview
               attachment={previewAttachment}

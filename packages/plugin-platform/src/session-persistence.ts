@@ -34,6 +34,7 @@
  */
 
 import type { Pool } from 'pg';
+import { uncommittedSessionSuffix } from './session-append-replay.js';
 import { createHash } from 'node:crypto';
 import { Session } from '@keeco/harness/runtime/session';
 import type { Context, Plugin } from '@keeco/cordis';
@@ -52,7 +53,6 @@ import {
   SessionPersistenceNotFoundError,
   SessionReadOnlyError,
   SessionPersistenceRevision,
-  assertContiguous,
   assertStoredId,
   assertVersion,
   materializeAppendBatch,
@@ -160,7 +160,7 @@ class PgSessionHandle implements SessionHandle {
     this.assertOpen('append');
     if (this.access !== 'write') throw new SessionReadOnlyError(this.id, 'append');
     const batch = materializeAppendBatch(events);
-    this.storedCount = await this.backend.appendUnderFence(this, batch);
+    this.storedCount = Math.max(this.storedCount, await this.backend.appendUnderFence(this, batch));
     this.materialized = true;
   }
 
@@ -606,10 +606,27 @@ export class PgSessionPersistence extends SessionPersistence {
           [key, this.leaseMs / 1000]
         );
       }
-      assertContiguous(handle.id, batch, row.event_count);
+      const stored =
+        batch.length && Number(batch[0]!.seq) < row.event_count
+          ? (
+              await client.query<{ event: SessionEvent }>(
+                'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 AND seq >= $2 AND seq < $3 ORDER BY seq',
+                [
+                  key,
+                  Number(batch[0]!.seq),
+                  Math.min(row.event_count, Number(batch.at(-1)!.seq) + 1)
+                ]
+              )
+            ).rows.map((row) => row.event)
+          : [];
+      const suffix = uncommittedSessionSuffix(handle.id, batch, row.event_count, stored);
+      if (!suffix.length) {
+        await client.query('COMMIT');
+        return row.event_count;
+      }
       const values: string[] = [];
       const params: unknown[] = [];
-      batch.forEach((event, index) => {
+      suffix.forEach((event, index) => {
         const base = index * 3;
         values.push(`($${base + 1}, $${base + 2}, $${base + 3})`);
         params.push(key, Number(event.seq), JSON.stringify(event));
@@ -619,7 +636,7 @@ export class PgSessionPersistence extends SessionPersistence {
          VALUES ${values.join(', ')} ON CONFLICT DO NOTHING`,
         params
       );
-      const next = row.event_count + batch.length;
+      const next = row.event_count + suffix.length;
       await client.query(
         `UPDATE agent_session_logs
          SET event_count = $2, revision = revision + 1, updated_at = now()
@@ -726,6 +743,7 @@ export function createPgSessionPersistencePlugin(options: PgSessionPersistenceOp
       const backend = new PgSessionPersistence(ctx, options);
       const buffered = new WeakMap<object, SessionEvent[]>();
       const checkpointed = new WeakMap<object, number>();
+      const flushing = new WeakMap<object, Promise<void>>();
       ctx.on('session/event', (session: { id: unknown }, event: SessionEvent) => {
         const handle = backend.activeWriteHandle(String(session.id));
         if (!handle) return;
@@ -734,7 +752,7 @@ export function createPgSessionPersistencePlugin(options: PgSessionPersistenceOp
         pending.push(event);
         buffered.set(session, pending);
       });
-      ctx.on('session/flush', async (session: Session) => {
+      const flushSession = async (session: Session) => {
         const handle = backend.activeWriteHandle(String(session.id));
         const pending = buffered.get(session);
         if (!handle || !pending || pending.length === 0) return;
@@ -747,7 +765,7 @@ export function createPgSessionPersistencePlugin(options: PgSessionPersistenceOp
         handle.markMaterialized();
         buffered.set(
           session,
-          pending.filter((event) => Number(event.seq) < next)
+          pending.filter((event) => Number(event.seq) >= handle.observedStoredCount())
         );
         // A cache failure never invalidates committed canonical events. Keep
         // bounded checkpoints at closed turns and every 512 newly stored facts.
@@ -769,6 +787,17 @@ export function createPgSessionPersistencePlugin(options: PgSessionPersistenceOp
             checkpointed.set(session, cut);
             console.warn('session_checkpoint_unavailable');
           }
+        }
+      };
+      ctx.on('session/flush', async (session: Session) => {
+        const pending = (flushing.get(session) ?? Promise.resolve())
+          .catch(() => {})
+          .then(() => flushSession(session));
+        flushing.set(session, pending);
+        try {
+          await pending;
+        } finally {
+          if (flushing.get(session) === pending) flushing.delete(session);
         }
       });
     }

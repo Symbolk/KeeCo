@@ -140,7 +140,7 @@ export function useSelfWorkflows(options?: QueryOptions<Workflow[]>) {
   const displayAsset = useAssetDisplay();
   return useQuery<Workflow[], ApiError>({
     queryKey: queryKeys.agentLifecycle.selfWorkflows,
-    queryFn: workflowApi.listSelfWorkflows,
+    queryFn: ({ signal }) => workflowApi.listSelfWorkflows(signal),
     select: (data) => data.map(displayAsset),
     ...options
   });

@@ -15,11 +15,12 @@ export const PeerSessionScopeSchema = z
   .strictObject({
     sessionIds: z.array(id).min(1).max(32),
     actions: z
-      .array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond']))
+      .array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit']))
       .min(1)
-      .max(4)
+      .max(5)
   })
-  .refine((scope) => scope.actions.includes('read'), 'Session access requires read');
+  .refine((scope) => scope.actions.includes('read'), 'Session access requires read')
+  .refine((scope) => !scope.actions.includes('attachment.submit') || scope.actions.includes('input.submit'), 'Sending attachments requires input permission');
 export const PeerSessionBindingSchema = z.strictObject({
   pairingId: id,
   grantId: id,
@@ -73,6 +74,37 @@ export const PeerInvitationSchema = z.strictObject({
   expiresAt: z.iso.datetime(),
   label
 });
+/** Remote invitations never turn an arbitrary URL into a LAN endpoint. */
+export const PeerRemoteInvitationSchema = PeerInvitationSchema.extend({
+  version: z.literal(2),
+  endpoint: z.null(),
+  relay: z.strictObject({
+    baseUrl: z.string().url().max(300),
+    instanceId: id,
+    deviceId: id,
+    ticket: secret
+  })
+});
+export const PeerAnyInvitationSchema = z.discriminatedUnion('version', [
+  PeerInvitationSchema,
+  PeerRemoteInvitationSchema
+]);
+export const PeerRemoteInviteSchema = z.strictObject({
+  connectionId: id,
+  ttlSeconds: z.number().int().min(60).max(86400),
+  label: label.optional()
+});
+export const PeerRemoteJoinSchema = z.strictObject({
+  code: z.string().min(100).max(16000),
+  connectionId: id,
+  ttlSeconds: z.number().int().min(60).max(86400)
+});
+export interface PeerNetworkService {
+  id: string;
+  name: string;
+  baseUrl: string;
+  instanceId: string;
+}
 export const PeerPairRequestSchema = z.strictObject({
   version: z.literal(1),
   pairingId: id,
@@ -98,7 +130,7 @@ export const PeerResourceRequestSchema = z.strictObject({
   resourceId: id,
   action: z.literal('device.status.read')
 });
-export const PeerPrepareSchema = z.strictObject({ code: z.string().min(1).max(16000).optional() });
+export const PeerPrepareSchema = z.strictObject({ code: z.string().min(1).max(16000).optional(), label: label.optional() });
 export const PeerConfigureSchema = z.strictObject({
   label,
   interfaceName: z.string().min(1).max(128),
@@ -140,6 +172,7 @@ export const PeerCredentialSchema = z.strictObject({
   version: z.literal(1),
   token: secret,
   expiresAt: z.iso.datetime(),
+  lifetimeMs: z.number().int().nonnegative().optional(),
   grantId: id,
   resourceId: id,
   action: fileAction
@@ -156,6 +189,13 @@ export interface PeerConnectionView {
   peerDeviceId: string;
   label: string;
   fingerprint: string;
+  verificationCode?: string;
+  remote?: boolean;
+  networkExpiresAt?: string | null;
+  networkServiceId?: string | null;
+  connectionMode?: 'lan-only' | 'direct-preferred' | 'relay-only';
+  connection?: { state: 'connecting' | 'connected' | 'unavailable' | 'blocked'; path: 'lan' | 'webrtc-direct' | 'wss-relay' | null; observedAt: string; error: string | null };
+
   endpoint: string | null;
   direction: 'incoming' | 'outgoing';
   state: 'pending' | 'paired' | 'rejected' | 'revoked' | 'expired';
@@ -172,10 +212,14 @@ export interface PeerConnectionView {
 }
 export interface PeerConnectionsStatus {
   available: boolean;
+  remoteAvailable?: boolean;
+  directAvailable?: boolean;
   listener: 'off' | 'listening' | 'unavailable';
   error: string | null;
   endpoint: string | null;
-  device: { deviceId: string; label: string; fingerprint: string } | null;
+  device: { deviceId: string; label: string; fingerprint: string;
+    certificate?: { expiresAt: string; state: 'valid' | 'expiring' | 'expired' };
+  } | null;
   settings: { interfaceName: string; address: string; port: number; enabled: boolean } | null;
   pairs: PeerConnectionView[];
 }
@@ -194,10 +238,11 @@ export const PeerHelloRequestSchema = z.strictObject({
         'task.continuation',
         'resource.sync',
         'resource.handoff',
-        'session.access'
+        'session.access',
+        'session.attachments'
       ])
     )
-    .max(11)
+    .max(12)
     .optional()
 });
 export const PeerHelloSchema = z.strictObject({
@@ -217,14 +262,16 @@ export const PeerHelloSchema = z.strictObject({
         'task.continuation',
         'resource.sync',
         'resource.handoff',
-        'session.access'
+        'session.access',
+        'session.attachments'
       ])
     )
-    .max(11),
+    .max(12),
   limits: z.strictObject({
     requestBytes: z.number().int().positive().max(32768),
     responseBytes: z.number().int().positive().max(65536),
     sessionResponseBytes: z.number().int().positive().max(1048576).optional(),
+    attachmentRequestBytes: z.number().int().positive().max(393216).optional(),
     concurrency: z.number().int().positive().max(32)
   })
 });

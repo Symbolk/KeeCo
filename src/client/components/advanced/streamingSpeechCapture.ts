@@ -1,6 +1,8 @@
 import type { SpeechAudioSource } from './meetingAudioSource';
 import { ASRStreamClient } from '../../shared/api/asrStream';
 import { readHostBridge } from '../../shared/host/hostBridge';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { audioRecordingMimeType } from './audioRecordingFormat';
 import { SegmentedAudioRecorder, type AudioCheckpoint } from './segmentedAudioRecorder';
 import type { CaptureInterruptionReason } from '@keeco/contracts';
 // Keep the worklet on the page origin under script-src 'self'. Small assets must
@@ -15,10 +17,13 @@ export interface StreamingSpeechCaptureHandlers {
   onError(message: string): void;
   onEnded?(): void;
   onRecordingLimit?(): void;
+  onSpeechStatus?(message: string): void;
 }
 
 export interface StreamingSpeechCaptureOptions {
   preparedAudio?: SpeechAudioSource;
+  /** Meetings keep recording while a transient speech transport reconnects. */
+  reconnectSpeech?: boolean;
   asrModelId?: string | undefined;
   /** Keep a local WebM/Opus copy while sending PCM frames to ASR. */
   recordAudio?: boolean;
@@ -34,6 +39,8 @@ export interface StreamingSpeechCaptureResult {
   audioBlob: Blob | null;
   audioLimitExceeded: boolean;
   interruption?: CaptureInterruptionReason;
+  /** Observed interruption time relative to capture start, not an ASR sample timestamp. */
+  interruptionAtMs?: number;
 }
 
 export function streamingSpeechCaptureSupported(): boolean {
@@ -57,7 +64,7 @@ export function streamingSpeechCaptureErrorMessage(cause: unknown): string {
   const name =
     typeof DOMException !== 'undefined' && cause instanceof DOMException ? cause.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') {
-    if (readHostBridge()) {
+    if (readHostBridge() || hasMobileNativeCarrier()) {
       return '无法访问麦克风，请在系统设置的隐私权限中允许 KeeCo 使用麦克风，然后重启应用重试';
     }
     return '麦克风权限被拒绝，请在浏览器设置中允许后重试';
@@ -97,7 +104,17 @@ export class StreamingSpeechCapture {
   private resolveWorkletFlush: (() => void) | null = null;
   private interruption: CaptureInterruptionReason | undefined;
   private releaseDeviceListeners: (() => void) | undefined;
+  private releaseCaptureLock: (() => void) | undefined;
   private startedPerf: number | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private connectDeadline: ReturnType<typeof setTimeout> | undefined;
+  private reconnectAttempt = 0;
+  private reconnecting = false;
+  private bufferedAudio: ArrayBuffer[] = [];
+  private bufferedBytes = 0;
+  private speechGap = false;
+  private reconnectStartedAtMs: number | undefined;
+  private interruptionAtMs: number | undefined;
 
   /** Monotonic origin shared with audio checkpoints; excludes permission/connection wait. */
   get startedAtPerformance(): number | null {
@@ -117,6 +134,12 @@ export class StreamingSpeechCapture {
     }
     this.active = true;
     this.startedPerf = null;
+    this.reconnecting = false;
+    this.reconnectAttempt = 0;
+    this.speechGap = false;
+    this.reconnectStartedAtMs = undefined;
+    this.interruptionAtMs = undefined;
+    this.handlers.onSpeechStatus?.('');
     this.interruption = undefined;
     this.stopping = null;
     this.acceptingEvents = true;
@@ -127,30 +150,27 @@ export class StreamingSpeechCapture {
     this.ended = new Promise<void>((resolve) => {
       this.resolveEnded = resolve;
     });
-    const client = new ASRStreamClient((event) => {
-      if (!this.acceptingEvents) return;
-      if (event.type === 'final') {
-        if (this.startedPerf !== null && event.text.trim()) this.handlers.onFinal(event.text);
-        return;
-      }
-      if (event.type === 'partial') {
-        if (this.startedPerf !== null) this.handlers.onPartial(event.text);
-        return;
-      }
-      if (event.type === 'ended') {
-        this.handlers.onPartial('');
-        this.resolveEndedOnce();
-        this.handlers.onEnded?.();
-        return;
-      }
-      if (event.type === 'error') this.fail(event.message);
-    }, this.options.asrModelId);
+    const client = this.createClient();
     this.client = client;
     try {
-      await client.open();
+      const host = readHostBridge();
+      if (host?.acquireCaptureWakeLock && host.releaseCaptureWakeLock) {
+        const id = await host.acquireCaptureWakeLock();
+        this.releaseCaptureLock = () => {
+          void host.releaseCaptureWakeLock!(id).catch(() =>
+            this.handlers.onSpeechStatus?.('录音已停止，但节能保护未释放，请关闭并重启客户端。')
+          );
+        };
+        if (!this.active) {
+          this.teardownGraph();
+          return;
+        }
+      }
+      await this.openClient(client);
       if (!this.active) return;
       const prepared = this.options.preparedAudio;
-      const stream = prepared?.stream ?? (await navigator.mediaDevices.getUserMedia({ audio: true }));
+      const stream =
+        prepared?.stream ?? (await navigator.mediaDevices.getUserMedia({ audio: true }));
       if (!this.active) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -165,7 +185,8 @@ export class StreamingSpeechCapture {
       };
       if (
         prepared &&
-        (tracks.some((track) => track.readyState !== 'live') || prepared.context.state !== 'running')
+        (tracks.some((track) => track.readyState !== 'live') ||
+          prepared.context.state !== 'running')
       )
         throw new Error('音频采集已中断，请重新开始录制');
       prepared?.context.addEventListener('statechange', mixerChanged);
@@ -194,7 +215,7 @@ export class StreamingSpeechCapture {
       node.port.onmessage = (event: MessageEvent<unknown>) => {
         const frame = event.data;
         if (frame instanceof Int16Array || frame instanceof ArrayBuffer) {
-          this.client?.sendAudio(frame);
+          this.sendAudio(frame);
         } else if (
           frame &&
           typeof frame === 'object' &&
@@ -231,6 +252,16 @@ export class StreamingSpeechCapture {
       return { audioBlob: null, audioLimitExceeded: this.recordingLimitExceeded };
     }
     this.active = false;
+    this.clearReconnect();
+    if (this.reconnecting) {
+      this.client?.close();
+      this.client = null;
+      this.resolveEndedOnce();
+      if (!this.interruption) {
+        this.interruption = 'speech';
+        this.interruptionAtMs = this.reconnectStartedAtMs;
+      }
+    }
     const audio = this.stopRecorder();
     await this.flushPendingAudio();
     this.teardownGraph();
@@ -254,12 +285,15 @@ export class StreamingSpeechCapture {
     return {
       audioBlob: await audio,
       audioLimitExceeded: this.recordingLimitExceeded,
-      ...(this.interruption ? { interruption: this.interruption } : {})
+      ...(this.interruption
+        ? { interruption: this.interruption, interruptionAtMs: this.interruptionAtMs }
+        : {})
     };
   }
 
   cancel(): Promise<void> {
     this.active = false;
+    this.clearReconnect();
     this.acceptingEvents = false;
     this.resolveEndedOnce();
     const saved = this.discardRecorder();
@@ -274,18 +308,146 @@ export class StreamingSpeechCapture {
     if (!this.acceptingEvents) return;
     this.interruption ??= reason;
     this.active = false;
+    this.clearReconnect();
     this.acceptingEvents = false;
     this.resolveEndedOnce();
     const audio = this.stopRecorder();
     this.stopping ??= audio.then((audioBlob) => ({
       audioBlob,
       audioLimitExceeded: this.recordingLimitExceeded,
-      ...(this.interruption ? { interruption: this.interruption } : {})
+      ...(this.interruption
+        ? { interruption: this.interruption, interruptionAtMs: this.interruptionAtMs }
+        : {})
     }));
     this.teardownGraph();
     this.client?.close();
     this.client = null;
     this.handlers.onError(message);
+  }
+
+  private createClient(): ASRStreamClient {
+    const client = new ASRStreamClient((event) => {
+      if (!this.acceptingEvents || this.client !== client) return;
+      if (event.type === 'final' || event.type === 'partial') {
+        if (this.startedPerf !== null) {
+          if (event.type === 'final' && event.text.trim()) this.handlers.onFinal(event.text);
+          if (event.type === 'partial') this.handlers.onPartial(event.text);
+        }
+      } else if (event.type === 'ended') {
+        if (this.active && this.startedPerf !== null && this.options.reconnectSpeech) {
+          this.reconnect();
+        } else {
+          this.handlers.onPartial('');
+          this.resolveEndedOnce();
+          this.handlers.onEnded?.();
+        }
+      } else if (event.type === 'error') {
+        if (
+          event.retryable &&
+          this.active &&
+          this.startedPerf !== null &&
+          this.options.reconnectSpeech
+        )
+          this.reconnect();
+        else this.fail(event.message);
+      }
+    }, this.options.asrModelId);
+    return client;
+  }
+
+  private async openClient(client: ASRStreamClient): Promise<void> {
+    // A half-open transport must not strand either start or recovery forever.
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        client.open(),
+        new Promise<never>((_, reject) => {
+          deadline = setTimeout(() => {
+            reject(Object.assign(new Error('语音连接超时'), { retryable: true }));
+            client.close();
+          }, 10_000);
+          this.connectDeadline = deadline;
+        })
+      ]);
+    } finally {
+      clearTimeout(deadline);
+      if (this.connectDeadline === deadline) this.connectDeadline = undefined;
+    }
+  }
+
+  private sendAudio(frame: Int16Array | ArrayBuffer): void {
+    if (!this.reconnecting) {
+      this.client?.sendAudio(frame);
+      return;
+    }
+    if (!this.active) return;
+    const copy = frame instanceof ArrayBuffer ? frame.slice(0) : new Int16Array(frame).buffer;
+    this.bufferedAudio.push(copy);
+    this.bufferedBytes += copy.byteLength;
+    // At most 30 seconds of PCM16/16kHz. Original audio remains in the journal.
+    while (this.bufferedBytes > 16_000 * 2 * 30) {
+      this.bufferedBytes -= this.bufferedAudio.shift()!.byteLength;
+      this.speechGap = true;
+    }
+    if (this.speechGap)
+      this.handlers.onSpeechStatus?.('转写正在重连，部分语音未转写；原始录音仍在保存。');
+  }
+
+  private reconnect(): void {
+    if (!this.active || !this.acceptingEvents) return;
+    if (!this.reconnecting && this.startedPerf !== null)
+      this.reconnectStartedAtMs = Math.max(0, Math.round(performance.now() - this.startedPerf));
+    // Replaying the local buffer cannot prove delivery of frames already sent
+    // to the disconnected stream. Preserve the first observed interruption,
+    // even when reconnect succeeds before the buffer limit is reached.
+    if (!this.interruption) {
+      this.interruption = 'speech';
+      this.interruptionAtMs = this.reconnectStartedAtMs;
+    }
+    this.client?.close();
+    this.client = null;
+    this.reconnecting = true;
+    this.handlers.onPartial('');
+    this.handlers.onSpeechStatus?.('转写连接中断，正在重连；录音继续。');
+    if (this.reconnectTimer !== undefined) return;
+    this.reconnectTimer = setTimeout(
+      () => {
+        this.reconnectTimer = undefined;
+        if (!this.active || !this.acceptingEvents) return;
+        const client = this.createClient();
+        this.client = client;
+        void this.openClient(client)
+          .then(() => {
+            if (!this.active || this.client !== client) return;
+            this.reconnecting = false;
+            this.reconnectAttempt = 0;
+            for (const frame of this.bufferedAudio) client.sendAudio(frame);
+            this.bufferedAudio = [];
+            this.bufferedBytes = 0;
+            this.handlers.onSpeechStatus?.(
+              this.speechGap
+                ? '转写已恢复，断线期间部分语音请查阅原始录音。'
+                : '转写已恢复，中断处请核对原始录音。'
+            );
+          })
+          .catch((cause: unknown) => {
+            if (!this.active || this.client !== client) return;
+            if (cause instanceof Error && 'retryable' in cause && cause.retryable === true)
+              this.reconnect();
+            else this.fail(streamingSpeechCaptureErrorMessage(cause));
+          });
+      },
+      Math.min(1000 * 2 ** Math.min(this.reconnectAttempt++, 4), 15_000)
+    );
+  }
+
+  private clearReconnect(): void {
+    clearTimeout(this.reconnectTimer);
+    clearTimeout(this.connectDeadline);
+    this.reconnectTimer = undefined;
+    this.connectDeadline = undefined;
+    this.bufferedAudio = [];
+    this.bufferedBytes = 0;
   }
 
   private resolveEndedOnce(): void {
@@ -335,9 +497,8 @@ export class StreamingSpeechCapture {
       return;
     }
     try {
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : 'audio/webm';
+      const mimeType = audioRecordingMimeType();
+      if (!mimeType) throw new Error('当前设备不支持保存录音。');
       this.recorderMimeType = mimeType;
       const recorder = new MediaRecorder(stream, { mimeType });
       recorder.ondataavailable = (event) => {
@@ -417,6 +578,8 @@ export class StreamingSpeechCapture {
   }
 
   private teardownGraph(): void {
+    this.releaseCaptureLock?.();
+    this.releaseCaptureLock = undefined;
     this.releaseDeviceListeners?.();
     this.releaseDeviceListeners = undefined;
     this.resolveWorkletFlushOnce();

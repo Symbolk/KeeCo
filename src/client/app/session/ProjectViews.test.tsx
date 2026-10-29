@@ -38,6 +38,13 @@ vi.mock('../../shared/api/projectMemory', () => ({
       .mockResolvedValue({ memory: { text: '' }, revision: 0, enabled: true, updatedAt: null })
   }
 }));
+vi.mock('./projectSessionQueries', async original => ({
+  ...(await original<typeof import('./projectSessionQueries')>()),
+  readProjectSessionPage: async (query: { projectIds: string[] }) => {
+    const result = await mocks.sessions();
+    return { ok: true, ...result, sessions: result.sessions.map((session: object) => ({ ...session, projectId: query.projectIds[0] })) };
+  }
+}));
 vi.mock('./projectApi', async (original) => ({
   ...(await original<typeof import('./projectApi')>()),
   listProjects: mocks.list,
@@ -495,15 +502,14 @@ it('shows four newest sessions without hiding the full list or moving their owne
   expect(mocks.assign).not.toHaveBeenCalled();
 });
 
-it('keeps project creation visible with an empty catalog and exposes the first-project action', async () => {
+it('opens project creation from the standard empty-catalog action', async () => {
   mocks.list.mockResolvedValue({ available: true, projects: [] });
   render(
     <MemoryRouter>
       <ProjectNavigation onOpen={() => {}} />
     </MemoryRouter>
   );
-  const first = await screen.findByRole('button', { name: '创建第一个项目' });
-  expect(screen.getByRole('button', { name: '新建项目' })).toBeTruthy();
+  const first = await screen.findByRole('button', { name: '新建项目' });
   fireEvent.click(first);
   await screen.findByLabelText('项目名称');
 });

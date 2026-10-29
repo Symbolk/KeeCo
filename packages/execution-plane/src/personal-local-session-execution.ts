@@ -127,6 +127,7 @@ export function createPersonalLocalSubmissionResolver(
 }
 
 export interface PersonalLocalSessionLoopOptions {
+  readonly recoverRuns?: () => Promise<void>;
   readonly goals?: import('./session-advance.js').SessionAdvanceOptions['goals'];
   readonly recoverCapabilities?: () => Promise<void>;
   readonly artifacts?: import('./session-advance.js').SessionAdvanceOptions['artifacts'];
@@ -194,7 +195,13 @@ export function createPersonalLocalSessionLoop(
   const pump = createPersonalLocalExecutionPump({
     service: options.runs,
     schedule: async () => {
-      await options.recoverCapabilities?.();
+      for (const recover of [options.recoverRuns, options.recoverCapabilities]) {
+        try {
+          await recover?.();
+        } catch (error) {
+          options.onError?.(error, 'schedule');
+        }
+      }
       return scheduler.pump();
     },
     ...(options.intervalMs !== undefined ? { intervalMs: options.intervalMs } : {}),

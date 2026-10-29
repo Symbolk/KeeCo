@@ -18,11 +18,13 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
+import { AcceptedSessionSubmissionError, presentSessionSubmissionError } from './submission';
 import {
-  AcceptedSessionSubmissionError,
-  presentSessionSubmissionError
-} from './submission';
-import { useSessionApi, useSessionSubmission, useRemoteSession, remoteSessionKey } from './SessionAccess';
+  useSessionApi,
+  useSessionSubmission,
+  useRemoteSession,
+  remoteSessionKey
+} from './SessionAccess';
 import {
   initialSessionViewState,
   hasPendingSessionInput,
@@ -39,6 +41,8 @@ import type {
 } from './types';
 import { seedSessionPreferences } from './sessionDraft';
 import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
+import { observeProductTasks } from './productTaskObservations';
+import { productMeasurements } from '@keeco/shared/telemetry/product';
 
 const TIMELINE_PAGE_SIZE = 40;
 
@@ -94,12 +98,14 @@ export interface UseSessionViewResult {
   submitting: boolean;
   controlError?: string;
   stop: () => Promise<void>;
+  pause: () => Promise<void>;
   resume: () => Promise<void>;
   withdraw: (inputId: string) => Promise<void>;
   editQueued: (inputId: string, text: string) => Promise<void>;
   rename: (title: string) => Promise<void>;
   archive: () => Promise<void>;
   refresh: () => Promise<void>;
+  reconnect: () => Promise<void>;
   loadOlder: () => Promise<void>;
   hasOlder: boolean;
   loadingOlder: boolean;
@@ -118,7 +124,15 @@ export function useSessionView(
   const sessionApi = useSessionApi();
   const { sendSessionInput } = useSessionSubmission();
   const remoteSession = useRemoteSession();
-  const { archiveSession, getSessionDetail, getSessionForkOrigin, getSessionItems, renameSession, sessionControl, streamSessionEvents } = sessionApi;
+  const {
+    archiveSession,
+    getSessionDetail,
+    getSessionForkOrigin,
+    getSessionItems,
+    renameSession,
+    sessionControl,
+    streamSessionEvents
+  } = sessionApi;
   const embeddedRef = useRef(embedded);
   embeddedRef.current = embedded;
   const entryRef = useRef(entry);
@@ -130,7 +144,9 @@ export function useSessionView(
   entryActor.current = currentEntryActor;
   useEffect(() => {
     entryActor.current = currentEntryActor;
-    return () => { entryActor.current = ''; };
+    return () => {
+      entryActor.current = '';
+    };
   }, [currentEntryActor]);
   const navigate = useNavigate();
   const location = useLocation();
@@ -527,20 +543,28 @@ export function useSessionView(
   // Reconcile that waiting state even when the reconnect tail has no new event.
   const awaitingExecution = !state.liveRun && hasPendingSessionInput(state);
   const liveRunId = (state.liveRun as { runId?: string } | null)?.runId;
+  useEffect(() => {
+    if (visible) observeProductTasks(state);
+  }, [visible, state.status, state.connection, state.liveRun, state.items, state.inputs]);
   // Detail and items are separate reads. A committed run settlement may
   // arrive in the item snapshot before (or without) its SSE notification.
+  // Runs with separate model messages project their canonical settlement as a
+  // notice. That record is also evidence to refresh, unlike arbitrary notices.
   // Refresh the authority instead of leaving the composer stuck on Stop,
   // or guessing that an individual failed model call ended the whole run.
   const awaitingSettlement =
-    !!liveRunId && Object.values(state.items).some((item) => {
+    !!liveRunId &&
+    Object.values(state.items).some((item) => {
       const payload = item.payload as {
         runId?: string;
         lastEventType?: string;
         status?: string;
       } | null;
       return (
-        item.kind === 'agent_message' && payload?.runId === liveRunId &&
-        (item.itemId === `run:${liveRunId}` || payload.lastEventType === 'run.settled') &&
+        (item.kind === 'agent_message' || item.kind === 'notice') &&
+        payload?.runId === liveRunId &&
+        (item.itemId === `run:${liveRunId}` ||
+          (item.kind === 'agent_message' && payload.lastEventType === 'run.settled')) &&
         ['succeeded', 'failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
       );
     });
@@ -550,12 +574,26 @@ export function useSessionView(
   }, [visible, sessionId, awaitingSettlement, state.connection, loadDetail]);
   useEffect(() => {
     if (
-      !visible || !sessionId || state.status !== 'ready' ||
-      state.connection === 'revoked' || (!awaitingExecution && !awaitingSettlement)
-    ) return;
+      !visible ||
+      !sessionId ||
+      state.status !== 'ready' ||
+      state.connection === 'revoked' ||
+      remoteSession !== null ||
+      (!awaitingExecution && !awaitingSettlement)
+    )
+      return;
     const timer = window.setInterval(() => void loadDetail(), 3000);
     return () => window.clearInterval(timer);
-  }, [visible, sessionId, state.status, state.connection, awaitingExecution, awaitingSettlement, loadDetail]);
+  }, [
+    visible,
+    sessionId,
+    state.status,
+    state.connection,
+    awaitingExecution,
+    awaitingSettlement,
+    remoteSession,
+    loadDetail
+  ]);
 
   // Background tabs must release their HTTP stream slot. Reopening the tab
   // resumes from the last durable cursor; execution itself stays on the server.
@@ -565,6 +603,7 @@ export function useSessionView(
     return () => document.removeEventListener('visibilitychange', changed);
   }, []);
 
+  const [streamRetry, setStreamRetry] = useState(0);
   const revokedRef = useRef(false);
   revokedRef.current = state.connection === 'revoked';
   useEffect(() => {
@@ -581,7 +620,10 @@ export function useSessionView(
     let attempt = 0;
     const run = async (): Promise<void> => {
       while (!stopped && !controller.signal.aborted) {
-        if (attempt > 0) await delay(Math.min(400 * attempt, 8000), controller.signal);
+        if (attempt > 0) {
+          await delay(Math.min(400 * attempt, 8000), controller.signal);
+          if (!stopped && !controller.signal.aborted) void loadDetail();
+        }
         if (stopped || controller.signal.aborted) return;
         try {
           await streamSessionEvents(
@@ -652,6 +694,7 @@ export function useSessionView(
     identity,
     streamScope,
     revokedRef.current,
+    streamRetry,
     loadDetail,
     applyTailEnvelope
   ]);
@@ -660,14 +703,17 @@ export function useSessionView(
 
   useEffect(() => {
     const goOffline = () => dispatch({ type: 'connection', value: 'offline' });
-    const goOnline = () => dispatch({ type: 'connection', value: 'connecting' });
+    const goOnline = () => {
+      setStreamRetry((value) => value + 1);
+      void loadDetail();
+    };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
     return () => {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online', goOnline);
     };
-  }, []);
+  }, [loadDetail]);
 
   // ---- Submit (single owner) --------------------------------------------------------
 
@@ -693,9 +739,8 @@ export function useSessionView(
       const key = userId ? `${userId}:${scope}` : '';
       try {
         const actor = entryActor.current;
-        const resolvedTarget = !sessionId && !projectId
-          ? await entryRef.current?.resolveTarget(input)
-          : undefined;
+        const resolvedTarget =
+          !sessionId && !projectId ? await entryRef.current?.resolveTarget(input) : undefined;
         // Identity may change while the owner resolves the singleton. Never send
         // a previous account's draft using the next account's authenticated cookie.
         if (actor !== entryActor.current)
@@ -733,7 +778,9 @@ export function useSessionView(
           ...(projectId ? { projectId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
           ...(input.externalAgent ? { externalAgent: input.externalAgent } : {}),
-          ...(input.externalProjectGrantId ? { externalProjectGrantId: input.externalProjectGrantId } : {}),
+          ...(input.externalProjectGrantId
+            ? { externalProjectGrantId: input.externalProjectGrantId }
+            : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
           ...(input.agentDebug ? { agentDebug: input.agentDebug } : {}),
           ...(input.knowledgeBaseIds?.length ? { knowledgeBaseIds: input.knowledgeBaseIds } : {}),
@@ -758,18 +805,19 @@ export function useSessionView(
             embeddedRef.current.onCreated(result.sessionId);
             return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
           }
-          if (!resolvedTarget) seedSessionPreferences(
-            userId,
-            result.sessionId,
-            {
-              modelId: input.modelId ?? 'auto',
-              knowledgeBaseIds: input.knowledgeBaseIds ?? [],
-              plugins: input.plugins ?? [],
-              executionOptions: input.executionOptions ?? {},
-              runtimeMode: input.runtimeMode ?? null
-            },
-            input.skills ?? []
-          );
+          if (!resolvedTarget)
+            seedSessionPreferences(
+              userId,
+              result.sessionId,
+              {
+                modelId: input.modelId ?? 'auto',
+                knowledgeBaseIds: input.knowledgeBaseIds ?? [],
+                plugins: input.plugins ?? [],
+                executionOptions: input.executionOptions ?? {},
+                runtimeMode: input.runtimeMode ?? null
+              },
+              input.skills ?? []
+            );
           const query = new URLSearchParams(location.search);
           const workspaceContinuation = adoptSessionWorkspace(
             identity,
@@ -815,23 +863,27 @@ export function useSessionView(
 
   // ---- Control ---------------------------------------------------------------------
 
-  const stop = useCallback(async () => {
+  const stop = useCallback(async (scope: 'run' | 'session' = 'run') => {
     if (!sessionId || !state.session) return;
     setControlError(undefined);
     try {
-      await sessionControl(sessionId, {
+      const result = await sessionControl(sessionId, {
         // Idempotency token for THIS gesture (not a business id): one token
         // records one durable decision on the server.
-        controlToken: `stop-${userId}-${sessionId}-${state.session.controlRevision}`,
+        controlToken: `stop-${scope}-${userId}-${sessionId}-${state.session.controlRevision}`,
         action: 'stop',
+        scope,
         expectedControlRevision: state.session.controlRevision
       });
+      if (result.runId && ['stopping', 'stopped'].includes(result.outcome))
+        productMeasurements.taskCancelAccepted(result.runId);
     } catch (error) {
       setControlError(error instanceof Error ? error.message : '停止失败，请重试。');
     }
     void loadDetail();
   }, [sessionId, userId, state.session, loadDetail]);
 
+  const pause = useCallback(() => stop('session'), [stop]);
   const resume = useCallback(async () => {
     if (!sessionId || !state.session) return;
     setControlError(undefined);
@@ -910,6 +962,7 @@ export function useSessionView(
       submitting,
       controlError,
       stop,
+      pause,
       resume,
       withdraw,
       editQueued,
@@ -921,6 +974,10 @@ export function useSessionView(
       inheritedMessages:
         state.connection === 'revoked' || state.needsResync ? [] : inheritedMessages,
       showForkOrigin,
+      reconnect: async () => {
+        setStreamRetry((value) => value + 1);
+        await loadDetail();
+      },
       refresh: loadDetail
     }),
     [
@@ -929,6 +986,7 @@ export function useSessionView(
       submitting,
       controlError,
       stop,
+      pause,
       resume,
       withdraw,
       editQueued,

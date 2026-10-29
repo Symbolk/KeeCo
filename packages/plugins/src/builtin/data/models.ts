@@ -17,10 +17,16 @@ export function createDataModels(options: {
   governedNative?: ReturnType<typeof createNativeModelCall>;
   principal(inv: DataInvocation): Promise<{ tenantId: string; userId: string }>;
   validate(inv: DataInvocation): Promise<void>;
+  validateEmbedding?(inv: DataInvocation): Promise<void>;
   reserve(inv: DataInvocation, kind: 'generation' | 'embedding'): Promise<void>;
   /** Host compiles the run's sealed model parameter selections through its existing adapter. */
   prepareGeneration?(body: Record<string, unknown>): Promise<Record<string, unknown>>;
-  models: { generation: string; embedding?: string; generationProtocol?: string };
+  models: {
+    generation: string;
+    embedding?: string;
+    embeddingProfile?: string;
+    generationProtocol?: string;
+  };
 }): DataModels {
   if (!options.governedNative && typeof options.gateway?.onStart !== 'function')
     throw new Error('data_model_governance_required');
@@ -137,7 +143,12 @@ export function createDataModels(options: {
   return {
     ...(options.models.embedding
       ? {
+          embeddingProfile: options.models.embeddingProfile ?? options.models.embedding,
+          ...(options.validateEmbedding
+            ? { assertEmbeddingProfile: options.validateEmbedding }
+            : {}),
           async embed(inv: DataInvocation, text: string) {
+            await options.validateEmbedding?.(inv);
             const value = z
               .object({
                 data: z
@@ -155,6 +166,7 @@ export function createDataModels(options: {
                   encoding_format: 'float'
                 })
               );
+            await options.validateEmbedding?.(inv);
             return value.data[0]!.embedding;
           }
         }

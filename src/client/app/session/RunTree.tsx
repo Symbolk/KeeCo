@@ -173,7 +173,9 @@ export default function RunTree({
     <div className="sess-tool-call" data-status={view.status}>
       <ToolSummaryRow
         providerLink={
-          view.provider ? <ToolPluginLink name={view.provider} identity={view.identity} /> : undefined
+          view.provider ? (
+            <ToolPluginLink name={view.provider} identity={view.identity} />
+          ) : undefined
         }
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
         label={`${view.label}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}${approvalState ? ` · ${approvalState}` : ''}`}
@@ -182,7 +184,9 @@ export default function RunTree({
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={exceptional ? statusLabel : (approvalState ?? undefined)}
+        status={
+          exceptional || view.status === 'completed' ? statusLabel : (approvalState ?? undefined)
+        }
         fileLink={file ? <ToolFileLink file={file} onOpenArtifact={onOpenArtifact} /> : undefined}
       >
         {operationLabel}

@@ -18,7 +18,7 @@ declare module '@keeco/cordis' {
     meeting: MeetingService;
   }
 }
-export const MEETING_PLUGIN_VERSION = '0.1.0';
+export { MEETING_PLUGIN_VERSION, meetingProjection } from './projection.js';
 export interface MeetingPluginOptions extends MeetingServiceOptions {
   /** Same publication owner used by the shared skill/session system. */
   skills?: SkillService;

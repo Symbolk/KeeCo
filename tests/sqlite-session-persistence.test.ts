@@ -26,9 +26,12 @@ it('persists canonical history and minimal checkpoints; CAS rollback, backup res
     await handle.append(session.snapshotEvents());
     const data = session.checkpoint();
     await handle.writeCheckpoint!({ seq: session.seq, data });
-    await expect(handle.append([session.eventAt(0 as never)!])).rejects.toThrow(
-      'append seq mismatch'
-    );
+    await handle.append([session.eventAt(0 as never)!]);
+    await expect(
+      handle.append([
+        { ...session.eventAt(0 as never)!, time: session.eventAt(0 as never)!.time + 1 }
+      ])
+    ).rejects.toThrow('session_append_replay_conflict');
     expect((await backend.stat(session.id))?.eventCount).toBe(600);
     await expect(
       db.transaction([

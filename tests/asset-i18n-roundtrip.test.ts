@@ -1,5 +1,4 @@
-import { expect, it, vi } from 'vitest';
-import { Pool } from 'pg';
+import { expect, it } from 'vitest';
 import Fastify from 'fastify';
 import {
   AgentAuthoringService,
@@ -122,10 +121,6 @@ it('round-trips HTTP create and draft saves through SQLite reopen, including ide
   let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   let app = Fastify();
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
-  const pool = new Pool();
-  vi.spyOn(pool, 'query').mockImplementation(() => {
-    throw new Error('SQL is outside the SQLite authoring scenario');
-  });
   const register = async () => {
     const store = await SqliteAgentPlatformStore.open(db);
     registerAgentPlatformRoutes(app, {
@@ -138,7 +133,6 @@ it('round-trips HTTP create and draft saves through SQLite reopen, including ide
       lifecycle: new WorkflowLifecycleService(store),
       debug: new WorkflowDebugService(store),
       authorizationMode: new WorkflowAuthorizationModeController(),
-      pool,
       authorize: async () => false,
       resolveActor: () => ({ ...actor, sessionId: 'isolated', admin: false })
     });
@@ -205,7 +199,6 @@ it('round-trips HTTP create and draft saves through SQLite reopen, including ide
   } finally {
     await app.close();
     await db.close();
-    await pool.end();
     await rm(root, { recursive: true, force: true });
   }
 });

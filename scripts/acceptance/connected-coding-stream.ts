@@ -1,7 +1,12 @@
 import type { ModelStreamDelta } from '@keeco/agent-runtime';
 
 type ToolCall = { id: string; name: string; arguments: string };
-type Result = { content: string | null; reasoning?: string | undefined; toolCalls: ToolCall[] };
+type Result = {
+  content: string | null;
+  reasoning?: string | undefined;
+  toolCalls: ToolCall[];
+  termination?: 'max-tokens' | undefined;
+};
 
 /** Relay actual generation progress; never synthesize heartbeat text. */
 export function codingStreamRelay(write: (chunk: string) => void) {
@@ -56,12 +61,14 @@ export function codingStreamRelay(write: (chunk: string) => void) {
     const ordered = [...tools].sort(([a], [b]) => a - b);
     if (
       !content.startsWith(text) ||
-      ordered.length > result.toolCalls.length ||
+      (result.termination !== 'max-tokens' && ordered.length > result.toolCalls.length) ||
       (result.reasoning !== undefined && !result.reasoning.startsWith(reasoning))
     )
       throw new Error('acceptance_stream_result_mismatch');
     // Validate the full final envelope before sending any missing suffixes.
     for (const [ordinal, [, call]] of ordered.entries()) {
+      // Truncated tool fragments are intentionally discarded by the provider adapter.
+      if (result.termination === 'max-tokens') break;
       const final = result.toolCalls[ordinal]!;
       if (
         (call.id && call.id !== final.id) ||
@@ -86,7 +93,7 @@ export function codingStreamRelay(write: (chunk: string) => void) {
       });
     });
     write(
-      `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: result.toolCalls.length ? 'tool_calls' : 'stop' }], ...(usage ? { usage } : {}) })}\n\ndata: [DONE]\n\n`
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: result.termination === 'max-tokens' ? 'length' : result.toolCalls.length ? 'tool_calls' : 'stop' }], ...(usage ? { usage } : {}) })}\n\ndata: [DONE]\n\n`
     );
   };
   return { delta, finish };

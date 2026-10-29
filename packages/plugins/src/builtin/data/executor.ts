@@ -20,6 +20,8 @@ export async function queryData(
   inv: DataInvocation,
   input: unknown
 ): Promise<EvidenceBundle> {
+  if (queryInputSchema.parse(input).readId)
+    throw new Error('data_pinned_query_requires_publication_reader');
   const { question } = queryInputSchema.parse(input);
   const result: EvidenceBundle = {
     consistency: 'pinned',
@@ -63,7 +65,8 @@ export async function queryData(
     }
   }
   if (!readable.length) return fail('missing_source');
-  const vector = await store.models.embed?.(inv, question) ?? [];
+  const vector = (await store.models.embed?.(inv, question)) ?? [];
+  if (!store.models.plan) throw new Error('data_analysis_model_unavailable');
   const documents = readable
     .filter((r) => r.kind === 'document')
     .sort((a, b) => similarity(b.vector, vector) - similarity(a.vector, vector))
@@ -139,8 +142,10 @@ export async function queryData(
       return fail('unverified_condition', 'conflicted');
     result.sources.push({
       version: graph.source,
-      locator: `csv:record:${i + 2}`,
-      quote: JSON.stringify(row)
+      locator: graph.graphEvidence?.[i]
+        ? `text:${graph.graphEvidence[i]!.offset}`
+        : `csv:record:${i + 2}`,
+      quote: graph.graphEvidence?.[i]?.quote ?? JSON.stringify(row)
     });
   }
   const selected = left.rows

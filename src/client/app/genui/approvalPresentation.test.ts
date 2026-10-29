@@ -43,6 +43,67 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it('preserves mandatory confirmation reason after durable projection', () => {
+    const request = describeApproval(
+      item('mandatory', {
+        tool: 'files.read',
+        status: 'intended',
+        runId: 'run',
+        callId: 'call',
+        approval: {
+          status: 'pending',
+          requestDigest: digest,
+          mode: 'full_access',
+          reason: 'mandatory-confirmation'
+        },
+        receipt: { parameters: { path: '/document' } }
+      }),
+      []
+    );
+    expect(request?.reason).toContain('长期授权和完全访问均不能免除');
+  });
+  it('attributes memory to the executor and preserves exact disclosure and write previews', () => {
+    const text = '偏好\n<script>reference</script>\n'.repeat(100);
+    const approval = (tool: string, parameters: unknown) =>
+      describeApproval(
+        item('memory', {
+          tool,
+          status: 'intended',
+          runId: 'run',
+          callId: 'tool:memory',
+          approval: { callId: 'memory', status: 'pending', requestDigest: digest },
+          receipt: { parameters }
+        }),
+        []
+      );
+    expect(
+      approval('external.codex.memory.read', {
+        provider: 'claude-code',
+        scope: '个人记忆',
+        content: text
+      })
+    ).toMatchObject({
+      action: 'Codex · 读取记忆',
+      target: '个人记忆',
+      callId: 'memory',
+      fileContent: text,
+      more: 0,
+      reason: expect.stringContaining('模型服务')
+    });
+    expect(
+      approval('external.claude-code.memory.write', {
+        scope: '项目记忆',
+        before: text,
+        after: text + '更新'
+      })
+    ).toMatchObject({
+      action: 'Claude Code · 更新记忆',
+      target: '项目记忆',
+      fileChange: { before: text, after: text + '更新' },
+      more: 0
+    });
+  });
+
   it('keeps a native file write fully reviewable and explains create versus replacement', () => {
     const content = 'first line\nsecond line\n'.repeat(100);
     const request = (expectedVersion: number) =>
@@ -327,7 +388,7 @@ describe('describeApproval', () => {
       more: 0
     });
     expect(request?.reason).toContain('将对「季度报告.docx」执行所列操作');
-    expect(request?.reason).toContain('仅授权本次调用');
+    expect(request?.reason).not.toContain('不会开启持续授权');
     expect(JSON.stringify(request)).not.toContain('doc-1');
   });
 
@@ -375,7 +436,7 @@ describe('describeApproval', () => {
     expect(request?.mode).toBeUndefined();
     expect(request?.target).toBe('ls -la');
     expect(request?.changes).toEqual([]);
-    expect(request?.reason).toBe('将执行所列命令。仅授权本次调用，不会开启持续授权。');
+    expect(request?.reason).toBe('将执行所列命令。');
   });
 });
 

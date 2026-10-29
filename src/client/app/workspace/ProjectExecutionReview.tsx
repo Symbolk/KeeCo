@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useState } from 'react';
@@ -136,8 +137,8 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
                     {interfaceCopy('执行结果尚未完整同步，请在待恢复文件中核对冲突或遗漏内容。')}
                   </p>
                 )}
-              <details>
-                <summary>{interfaceCopy('执行依据')}</summary>
+              <Disclosure>
+                <Disclosure.Summary>{interfaceCopy('执行依据')}</Disclosure.Summary>
                 <p>
                   {interfaceCopy('记录 ID：')}
                   <code>{record.id}</code>
@@ -172,17 +173,17 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
                     {interfaceCopy('离线安装，安装生命周期脚本已关闭。')}
                   </p>
                 )}
-              </details>
+              </Disclosure>
               {(['stdout', 'stderr'] as const).map(
                 (stream) =>
                   record.result?.[stream].text && (
-                    <details key={stream} open>
-                      <summary>
+                    <Disclosure key={stream} open>
+                      <Disclosure.Summary>
                         {stream === 'stdout'
                           ? interfaceCopy('标准输出')
                           : interfaceCopy('错误输出')}
                         {record.result[stream].truncated ? interfaceCopy('（已截断）') : ''}
-                      </summary>
+                      </Disclosure.Summary>
                       <pre
                         tabIndex={0}
                         aria-label={
@@ -193,7 +194,7 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
                       >
                         {record.result[stream].text}
                       </pre>
-                    </details>
+                    </Disclosure>
                   )
               )}
             </article>

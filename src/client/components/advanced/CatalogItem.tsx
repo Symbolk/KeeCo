@@ -16,7 +16,7 @@ export interface CatalogItemData {
   source: string;
   tags?: readonly string[];
   tagCounts?: Readonly<Record<string, number>>;
-  status?: string;
+  status?: ReactNode;
   meta?: ReactNode;
 }
 

@@ -2,12 +2,12 @@ import '@keeco/identity';
 import { BlockList } from 'node:net';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { SqlitePeerTrustStore } from '@keeco/identity';
-import type { DeviceDiscoveryService } from './device-discovery.js';
-import type { HostNetworkPort } from './host-network.js';
+import type { DeviceDiscoveryPort, HostNetworkPort } from './network-facilities.js';
 import { PeerWebRtc } from './peer-webrtc.js';
 import {
   generatePeerCertificate,
   readPeerCertificate,
+  peerCertificateLifecycle,
   peerEndpoint,
   peerTlsRequest,
   openPeerTlsListener
@@ -22,6 +22,7 @@ export * from './peer-connections-core.js';
 export const nodePeerPlatform: PeerPlatform = {
   generateCertificate: generatePeerCertificate,
   readCertificate: readPeerCertificate,
+  certificateLifecycle: peerCertificateLifecycle,
   endpoint: peerEndpoint,
   request: peerTlsRequest,
   listen: openPeerTlsListener,
@@ -38,7 +39,7 @@ export class PeerConnectionsService extends PeerConnectionsCore {
     trust: SqlitePeerTrustStore,
     network: HostNetworkPort,
     publisher?: PeerAdvertisementPort,
-    discovery?: Pick<DeviceDiscoveryService, 'scan'>
+    discovery?: DeviceDiscoveryPort
   ) {
     super(nodePeerPlatform, trust, network, publisher, discovery);
   }

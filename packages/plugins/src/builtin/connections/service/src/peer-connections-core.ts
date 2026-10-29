@@ -1,5 +1,6 @@
 import { selectPeerNetwork } from './peer-network-selection.js';
-import type { DeviceDiscoveryService } from './device-discovery.js';
+import type { DeviceDiscoveryPort, HostNetworkPort } from './network-facilities.js';
+import type { PeerIcePolicy } from './peer-ice-policy.js';
 import type { PeerWebRtc } from './peer-webrtc.js';
 import { encodeBase64Text, decodeBase64Text } from '@keeco/contracts/base64';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
@@ -11,6 +12,7 @@ import {
   PeerGrantQuerySchema,
   PeerHelloRequestSchema,
   PeerInvitationSchema,
+  PeerAnyInvitationSchema,
   PeerPairRequestSchema,
   PeerPairRefSchema,
   PeerPairReceiptSchema,
@@ -38,8 +40,9 @@ import {
   type PeerCertificate,
   type PeerPair,
   type PeerGrant
+  ,type PeerRemoteWindow,
+  type PeerRemoteRoute
 } from '@keeco/identity/portable';
-import type { HostNetworkPort } from './host-network.js';
 import type { PeerTlsListener } from './peer-tls.js';
 
 /** Native hosts implement transport/OS facilities. Trust and authorization remain in this owner. */
@@ -47,6 +50,7 @@ export interface PeerPlatform {
   sessionResponseBytes?: number;
   generateCertificate: typeof import('./peer-tls.js').generatePeerCertificate;
   readCertificate: typeof import('./peer-tls.js').readPeerCertificate;
+  certificateLifecycle?: typeof import('./peer-tls.js').peerCertificateLifecycle;
   endpoint: typeof import('./peer-tls.js').peerEndpoint;
   request: typeof import('./peer-tls.js').peerTlsRequest;
   listen: typeof import('./peer-tls.js').openPeerTlsListener;
@@ -94,6 +98,7 @@ export interface PeerSyncPort {
 }
 
 export interface PeerSessionPort extends PeerTaskPort {
+  readonly attachmentsAvailable?: boolean;
   validateScope(token: string, scope: NonNullable<PeerGrant['session']>): Promise<void>;
   local(token: string, action: string, input: unknown): Promise<unknown>;
 }
@@ -114,7 +119,10 @@ export interface PeerTaskPort {
 }
 
 export interface PeerAlternateTransport {
-  connect(pair: PeerPair): Promise<Duplex>;
+  connect(pair: PeerPair, controlOnly?: boolean): Promise<Duplex>;
+  connectPending?(pair: PeerPair): Promise<Duplex>;
+  command?(token: string, action: string, input: unknown): Promise<unknown>;
+  exchange?(pair: PeerPair, input: unknown): Promise<unknown>;
   refresh(): Promise<void>;
   close(): Promise<void>;
 }
@@ -122,7 +130,14 @@ export class PeerConnectionsCore {
   private readonly webRtc: Pick<PeerWebRtc, 'connect' | 'answer' | 'close'> | undefined;
 
   authorityNodeId(): string | null {
-    return this.configured?.device.deviceId ?? null;
+    return this.configured?.device.deviceId ?? this.remoteDeviceId;
+  }
+  private remoteDeviceId: string | null = null;
+  async ensureIdentity(token: string, label?: string) {
+    const existing = await this.trust.local(token);
+    const device = await this.trust.ensureLocal(token, label ?? existing?.label ?? '我的电脑', this.platform.generateCertificate);
+    this.remoteDeviceId = device.deviceId;
+    return device;
   }
   private alternate: PeerAlternateTransport | undefined;
   private readonly relayListeners = new Map<string, PeerTlsListener>();
@@ -130,16 +145,76 @@ export class PeerConnectionsCore {
   attachTransport(transport: PeerAlternateTransport) {
     if (this.alternate) throw new Error('peer_transport_already_attached');
     this.alternate = transport;
+    return () => { if (this.alternate === transport) this.alternate = undefined; };
   }
   private readonly rtcStreams = new Set<Duplex>();
+  private readonly bootstrapStreams = new Set<Duplex>();
+  async acceptBootstrap(
+    socket: Duplex,
+    window: PeerRemoteWindow,
+    remoteDeviceId: string,
+    valid: () => Promise<boolean>
+  ): Promise<void> {
+    if (this.closed || !(await valid()) || this.bootstrapStreams.size >= 8) {
+      socket.destroy();
+      return;
+    }
+    this.bootstrapStreams.add(socket);
+    const route: PeerRemoteRoute = {
+      connectionId: window.connectionId, instanceId: window.instanceId,
+      baseUrl: window.baseUrl, remoteDeviceId, expiresAt: window.routeExpiresAt
+    };
+    let listener: PeerTlsListener | undefined;
+    const timer = setInterval(() => {
+      void valid().then(ok => { if (!ok) socket.destroy(); }).catch(() => socket.destroy());
+    }, 1000);
+    timer.unref?.();
+    const cleanup = () => {
+      clearInterval(timer);
+      this.bootstrapStreams.delete(socket);
+      void listener?.close();
+    };
+    socket.once('close', cleanup);
+    socket.on('error', () => socket.destroy());
+    try {
+      const keys = await this.trust.key(window.localDeviceId);
+      listener = await this.platform.listen({
+        device: keys.device, privateKey: keys.privateKey, address: '127.0.0.1', port: 0,
+        isPaired: (peer) => this.trust.hasPairedCertificate(window.localDeviceId, peer),
+        handle: async (path, body, peer) => {
+          if (!(await valid())) throw new PeerTrustError('peer_invitation_expired', 410);
+          if (path === '/v1/hello') return this.handle(window.localDeviceId, path, body, peer, '', null);
+          if (path === '/v1/pair/request') {
+            const request = parse(PeerPairRequestSchema, body);
+            if (request.invitationId !== window.invitationId || request.replyPort !== null)
+              throw new PeerTrustError('peer_not_authorized');
+            return this.trust.receive(window.localDeviceId, peer, request, null, route);
+          }
+          if (!['/v1/pair/receipt', '/v1/pair/ack', '/v1/pair/revoke'].includes(path))
+            throw new PeerTrustError('peer_resource_denied');
+          const request = parse(PeerPairRefSchema, body);
+          const pair = await this.trust.proof(window.localDeviceId, peer, request.pairingId, false);
+          if (pair.invitationId !== window.invitationId || pair.remoteRoute?.remoteDeviceId !== remoteDeviceId)
+            throw new PeerTrustError('peer_not_authorized');
+          return this.handle(window.localDeviceId, path, body, peer, '', null);
+        }
+      });
+      if (socket.destroyed || this.closed) { await listener.close(); cleanup(); return; }
+      listener.accept(socket);
+    } catch (error) {
+      socket.destroy();
+      cleanup();
+      throw error;
+    }
+  }
   async acceptTransport(
     pair: PeerPair,
     socket: Duplex,
-    route: 'relay' | 'webrtc' = 'relay'
+    route: 'relay' | 'webrtc' | 'control' = 'relay'
   ): Promise<void> {
     const current = await this.trust.pair(pair.id);
     if (
-      current.state !== 'paired' ||
+      (current.state !== 'paired' && !(route === 'control' && current.state === 'revoked')) ||
       (route === 'webrtc' &&
         (!current.webRtcExpiresAt || current.webRtcExpiresAt <= (await this.trust.time())))
     ) {
@@ -176,10 +251,13 @@ export class PeerConnectionsCore {
         privateKey: keys.privateKey,
         address: '127.0.0.1',
         port: 0,
+        isPaired: (peer) => this.trust.hasPairedCertificate(current.localDeviceId, peer),
         handle: async (path, body, peer, remote, token) => {
           // Relay cannot establish trust or change a discovered endpoint.
           if (path === '/v1/pair/request') throw new PeerTrustError('peer_relay_pairing_forbidden');
-          await this.trust.proof(current.localDeviceId, peer, current.id);
+          if (route === 'control' && !['/v1/pair/revoke', '/v1/pair/receipt'].includes(path))
+            throw new PeerTrustError('peer_resource_denied');
+          await this.trust.proof(current.localDeviceId, peer, current.id, route !== 'control');
           if (route === 'webrtc') {
             const live = await this.trust.pair(current.id);
             if (!live.webRtcExpiresAt || live.webRtcExpiresAt <= (await this.trust.time()))
@@ -249,16 +327,17 @@ export class PeerConnectionsCore {
   private error: string | null = null;
   private monitor: ReturnType<typeof setInterval> | undefined;
   private closed = false;
+  private renewingCertificate = false;
   private tail: Promise<unknown> = Promise.resolve();
   private readonly commands = new Set<Promise<unknown>>();
-  private readonly peerLimits = new Map<string, { requestBytes: number; responseBytes: number; sessionResponseBytes?: number | undefined }>();
+  private readonly peerLimits = new Map<string, { requestBytes: number; responseBytes: number; sessionResponseBytes?: number | undefined; attachmentRequestBytes?: number | undefined }>();
 
   constructor(
     private readonly platform: PeerPlatform,
     readonly trust: SqlitePeerTrustStore,
     private readonly network: HostNetworkPort,
     private readonly publisher?: PeerAdvertisementPort,
-    private readonly discovery?: Pick<DeviceDiscoveryService, 'scan'>
+    private readonly discovery?: DeviceDiscoveryPort
   ) {
     this.authorization = new SqlitePeerAuthorizationStore(trust);
     this.webRtc = platform.webRtc?.(() => {
@@ -312,6 +391,7 @@ export class PeerConnectionsCore {
     await this.serialized(async () => {
       if (this.closed) return;
       this.configured = await this.trust.configured();
+      this.remoteDeviceId = (await this.trust.hostDevice())?.deviceId ?? null;
       if (this.configured?.settings.enabled) {
         try {
           await this.listen();
@@ -346,6 +426,7 @@ export class PeerConnectionsCore {
       privateKey: keys.privateKey,
       address: configured.settings.address,
       port: configured.settings.port,
+      isPaired: (peer) => this.trust.hasPairedCertificate(keys.device.deviceId, peer),
       handle: (path, body, peer, remote, token) =>
         this.handle(keys.device.deviceId, path, body, peer, remote, token)
     });
@@ -431,13 +512,32 @@ export class PeerConnectionsCore {
   }
 
   async command(token: string, action: string, input: unknown = {}): Promise<unknown> {
+    if (action === 'renew-certificate') await this.trust.session(token);
     if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
-    const work = this.dispatch(token, action, input);
+    if (this.renewingCertificate) throw new PeerTrustError('peer_certificate_busy', 409);
+    if (action === 'renew-certificate') this.renewingCertificate = true;
+    const active = [...this.commands];
+    const work = (async () => {
+      if (action === 'renew-certificate' && active.length) {
+        let deadline: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            Promise.allSettled(active),
+            new Promise<never>((_, reject) => {
+              deadline = setTimeout(() => reject(new PeerTrustError('peer_certificate_busy', 409)), 10_000);
+            })
+          ]);
+        } finally { clearTimeout(deadline); }
+      }
+      if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
+      return this.dispatch(token, action, input);
+    })();
     this.commands.add(work);
     try {
       return await work;
     } finally {
       this.commands.delete(work);
+      if (action === 'renew-certificate') this.renewingCertificate = false;
     }
   }
 
@@ -472,6 +572,36 @@ export class PeerConnectionsCore {
     await this.trust.session(token);
     if (['status', 'invite', 'cancel-invite'].includes(action)) parse(z.strictObject({}), input);
     switch (action) {
+      case 'renew-certificate': {
+        const request = parse(z.strictObject({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/), confirmRePair: z.literal(true) }), input);
+        return this.serialized(async () => {
+          const current = await this.trust.local(token);
+          if (!current || current.fingerprint !== request.fingerprint) throw new PeerTrustError('peer_certificate_changed', 409);
+          await this.stop();
+          for (const stream of this.bootstrapStreams) stream.destroy();
+          for (const stream of this.rtcStreams) stream.destroy();
+          await Promise.allSettled([...this.relayOpening.values()].map(async (opening) => (await opening).close()));
+          this.relayListeners.clear(); this.relayOpening.clear();
+          let device: LocalPeerDevice;
+          try { device = await this.trust.renewCertificate(token, request.fingerprint, this.platform.generateCertificate); }
+          catch (error) {
+            if (this.configured?.settings.enabled) {
+              try { await this.listen(); this.watchInterface(); }
+              catch { this.error = 'peer_listener_unavailable'; }
+            }
+            throw error;
+          }
+          if (this.configured) this.configured = { ...this.configured, device };
+          this.remoteDeviceId = device.deviceId;
+          if (this.configured?.settings.enabled) {
+            try { await this.listen(); this.watchInterface(); }
+            catch { this.error = 'peer_listener_unavailable'; }
+          }
+          try { await this.alternate?.refresh(); }
+          catch { this.error = 'peer_relay_unavailable'; }
+          return this.status(token);
+        });
+      }
       case 'sync-resources': {
         const request = parse(
           z
@@ -562,10 +692,19 @@ export class PeerConnectionsCore {
             this.listener && current?.settings.enabled &&
             current.settings.address === address.address &&
             current.settings.interfaceName === address.interfaceName
-          )
+          ) {
+            // A display-name edit must not move the TLS endpoint or invalidate
+            // existing peers. Persist it with the same device and certificate.
+            if (request.label && request.label !== current.device.label) {
+              const device = await this.trust.ensureLocal(
+                token, request.label, this.platform.generateCertificate
+              );
+              this.configured = { ...current, device };
+            }
             return this.status(token);
+          }
           return this.configure(token, {
-            label: current?.device.label || 'KeeCo 设备',
+            label: request.label || current?.device.label || '我的电脑',
             interfaceName: address.interfaceName,
             address: address.address,
             port: 0,
@@ -591,6 +730,7 @@ export class PeerConnectionsCore {
       }
       case 'cancel-invite':
         await this.trust.cancelInvites(token);
+        await this.alternate?.refresh();
         return { ok: true };
       case 'preview':
       case 'join': {
@@ -601,8 +741,7 @@ export class PeerConnectionsCore {
         } catch {
           throw new PeerTrustError('peer_invitation_invalid', 400);
         }
-        const invitation = parse(PeerInvitationSchema, value);
-        this.destination(invitation.endpoint);
+        const invitation = parse(PeerAnyInvitationSchema, value);
         const peer = this.platform.readCertificate(invitation.certificate);
         if (peer.deviceId !== invitation.deviceId)
           throw new PeerTrustError('peer_certificate_mismatch');
@@ -613,9 +752,13 @@ export class PeerConnectionsCore {
             label: invitation.label,
             endpoint: invitation.endpoint,
             fingerprint: peer.fingerprint,
-            expiresAt: invitation.expiresAt
+            expiresAt: invitation.expiresAt,
+            remote: invitation.version === 2,
+            ...(invitation.version === 2 ? { service: { baseUrl: invitation.relay.baseUrl, instanceId: invitation.relay.instanceId } } : {})
           };
         }
+        if (invitation.version === 2) throw new PeerTrustError('peer_remote_service_required', 409);
+        this.destination(invitation.endpoint);
         const pair = await this.trust.begin(token, invitation, peer, this.listener?.port ?? null);
         await this.sync(token, pair.id);
         return { pairingId: pair.id };
@@ -626,7 +769,10 @@ export class PeerConnectionsCore {
       }
       case 'decide': {
         const { pairingId, approve } = parse(PeerDecisionSchema, input);
+        const wasPending = (await this.trust.owned(token, pairingId)).state === 'pending';
         await this.trust.decide(token, pairingId, approve);
+        if (approve && wasPending) await this.trust.approveRemoteRoute(token, pairingId);
+        await this.alternate?.refresh();
         return { ok: true };
       }
       case 'revoke': {
@@ -663,6 +809,14 @@ export class PeerConnectionsCore {
         const { pairingId, grantId } = parse(PeerGrantRevokeSchema, input);
         await this.authorization.revoke(token, pairingId, grantId);
         return { ok: true };
+      }
+      case 'check-connection': {
+        const { pairingId } = parse(PeerLocalRefSchema, input);
+        const pair = await this.trust.owned(token, pairingId);
+        if (pair.state !== 'paired') throw new PeerTrustError('peer_not_authorized');
+        await this.hello(pair);
+        if ((await this.trust.owned(token, pairingId)).state !== 'paired') throw new PeerTrustError('peer_not_authorized');
+        return { label: pair.label };
       }
       case 'inspect': {
         const { pairingId } = parse(PeerLocalRefSchema, input);
@@ -704,6 +858,8 @@ export class PeerConnectionsCore {
         return result;
       }
       default:
+        if (action.startsWith('remote-') && this.alternate?.command)
+          return this.alternate.command(token, action, input);
         if (this.files && (action.startsWith('files-') || action.startsWith('transfer-')))
           return this.files.local(token, action, input);
         throw new PeerTrustError('peer_operation_unavailable', 404);
@@ -721,6 +877,8 @@ export class PeerConnectionsCore {
     const now = await this.trust.time();
     return {
       available: true,
+      remoteAvailable: Boolean(this.alternate?.command),
+      directAvailable: Boolean(this.webRtc),
       listener: this.listener
         ? 'listening'
         : this.configured?.settings.enabled
@@ -730,7 +888,8 @@ export class PeerConnectionsCore {
       endpoint: this.endpoint(),
       settings: this.configured?.settings ?? null,
       device: device
-        ? { deviceId: device.deviceId, label: device.label, fingerprint: device.fingerprint }
+        ? { deviceId: device.deviceId, label: device.label, fingerprint: device.fingerprint,
+            ...(this.platform.certificateLifecycle ? { certificate: this.platform.certificateLifecycle(device.certificate, Date.parse(now)) } : {}) }
         : null,
       pairs: await Promise.all(
         (await this.trust.pairs(token)).map(async (pair) => ({
@@ -738,6 +897,14 @@ export class PeerConnectionsCore {
           peerDeviceId: pair.peerDeviceId,
           label: pair.label,
           fingerprint: pair.peerFingerprint,
+          verificationCode: this.trust.crypto.sha256Hex(JSON.stringify([
+            pair.invitationId, ...[device!.fingerprint, pair.peerFingerprint].sort()
+          ])).slice(0, 20).match(/.{4}/g)!.map(part => String(parseInt(part, 16)).padStart(5, '0')).join(' '),
+          remote: Boolean(pair.remoteRoute),
+          networkExpiresAt: pair.networkOffer?.expiresAt ?? null,
+          networkServiceId: pair.networkOffer?.connectionId ?? null,
+          connectionMode: pair.connectionPolicy?.mode ?? (pair.relayRoutes?.length ? 'relay-only' : 'lan-only'),
+          ...(this.connectionFacts.get(pair.id) ? { connection: this.connectionFacts.get(pair.id)! } : {}),
           endpoint: pair.endpoint,
           direction: pair.direction,
           state: pair.state === 'pending' && pair.expiresAt <= now ? 'expired' : pair.state,
@@ -760,7 +927,66 @@ export class PeerConnectionsCore {
     return hello;
   }
 
-  async call(
+  private readonly directRetry = new Map<string, { signature: string; after: number }>();
+  private readonly auditedConnections = new Map<string, string>();
+  private readonly connectionFacts = new Map<string, NonNullable<import('@keeco/contracts').PeerConnectionView['connection']>>();
+  private readonly negotiations = new Map<string, number>();
+  /** Pick the current address on the explicitly approved interface, without opening a LAN listener. */
+  directInterface(): string {
+    if (!this.webRtc) throw new PeerTrustError('peer_webrtc_unavailable', 503);
+    const selected = selectPeerNetwork(this.network.addresses(), { contains: this.platform.containsAddress });
+    if (!selected) throw new PeerTrustError('peer_webrtc_interface_unavailable', 503);
+    return selected.interfaceName;
+  }
+  private async icePolicy(pair: PeerPair, signal?: AbortSignal): Promise<PeerIcePolicy> {
+    const policy = pair.connectionPolicy;
+    const now = await this.trust.time();
+    if (!pair.webRtcExpiresAt || pair.webRtcExpiresAt <= now) throw new PeerTrustError('peer_webrtc_not_approved', 409);
+    if (policy?.mode === 'direct-preferred' && !(await this.trust.networkOfferIsLive(pair)))
+      throw new PeerTrustError('peer_webrtc_not_approved', 409);
+    const settings = this.configured?.settings;
+    const address = this.network.addresses().find(a => a.family === 'IPv4' &&
+      a.interfaceName === (policy?.mode === 'direct-preferred' ? policy.interfaceName : settings?.interfaceName));
+    if (!address) throw new PeerTrustError('peer_webrtc_interface_unavailable', 503);
+    const valid = async () => {
+      const live = await this.trust.pair(pair.id);
+      return !this.closed && live.state === 'paired' && !!live.webRtcExpiresAt && live.webRtcExpiresAt === pair.webRtcExpiresAt &&
+        live.webRtcExpiresAt > await this.trust.time() &&
+        live.connectionPolicy?.generation === policy?.generation &&
+        (policy?.mode !== 'direct-preferred' || await this.trust.networkOfferIsLive(live)) &&
+        this.network.addresses().some(a => a.interfaceName === address.interfaceName && a.address === address.address);
+    };
+    return { address: address.address, publicOnly: policy?.mode === 'direct-preferred',
+      ...(address.cidr ? { subnet: address.cidr } : {}), ...(policy?.stun ? { stun: policy.stun } : {}),
+      ...(signal ? { signal } : {}), valid };
+  }
+  private async observed(pair: PeerPair, state: NonNullable<import('@keeco/contracts').PeerConnectionView['connection']>['state'],
+    path: NonNullable<import('@keeco/contracts').PeerConnectionView['connection']>['path'], error: string | null = null) {
+    if (this.connectionFacts.size >= 200 && !this.connectionFacts.has(pair.id)) this.connectionFacts.delete(this.connectionFacts.keys().next().value!);
+    this.connectionFacts.set(pair.id, { state, path, error, observedAt: new Date().toISOString() });
+    if (state !== 'connecting') {
+      const signature = JSON.stringify({ state, path, error });
+      if (this.auditedConnections.get(pair.id) !== signature) {
+        try {
+          await this.trust.recordConnectionObservation(pair.id, { state, path, error });
+          if (this.auditedConnections.size >= 200) this.auditedConnections.delete(this.auditedConnections.keys().next().value!);
+          this.auditedConnections.set(pair.id, signature);
+          if (this.error === 'peer_audit_unavailable') this.error = null;
+        } catch { this.error = 'peer_audit_unavailable'; }
+      }
+    }
+  }
+  async call(pair: PeerPair, path: string, body: unknown, token?: string, binaryResponse = false, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted();
+    if (this.connectionFacts.get(pair.id)?.state !== 'connected') await this.observed(pair, 'connecting', null);
+    try { return await this.callAttempt(pair, path, body, token, binaryResponse, signal); }
+    catch (error) {
+      await this.observed(pair, error instanceof PeerTrustError && [400,401,403].includes(error.statusCode) ? 'blocked' : 'unavailable', null,
+        error instanceof PeerTrustError ? error.code : 'peer_transport_unavailable');
+      throw error;
+    }
+  }
+  private async callAttempt(
     pair: PeerPair,
     path: string,
     body: unknown,
@@ -779,13 +1005,19 @@ export class PeerConnectionsCore {
       if (hello.deviceId !== pair.peerDeviceId || !hello.capabilities.includes('session.access') || !hello.limits.sessionResponseBytes)
         throw new PeerTrustError('peer_capability_unavailable', 409);
       if (this.peerLimits.size >= 200) this.peerLimits.clear();
-      this.peerLimits.set(pair.id, hello.limits);
+      this.peerLimits.set(pair.id, { ...this.peerLimits.get(pair.id), ...hello.limits });
+    }
+    if (path === '/v1/sessions/attachments' && !this.peerLimits.get(pair.id)?.attachmentRequestBytes) {
+      const hello = parse(PeerHelloSchema, await this.call(pair, '/v1/hello', { version: 1, capabilities: ['session.attachments'] }));
+      if (hello.deviceId !== pair.peerDeviceId || !hello.capabilities.includes('session.attachments') || !hello.limits.attachmentRequestBytes) throw new PeerTrustError('peer_capability_unavailable', 409);
+      if (this.peerLimits.size >= 200) this.peerLimits.clear();
+      this.peerLimits.set(pair.id, { ...this.peerLimits.get(pair.id), ...hello.limits });
     }
     const limits = path === '/v1/hello' ? undefined : this.peerLimits.get(pair.id);
-    if (limits && new TextEncoder().encode(JSON.stringify(body)).byteLength > limits.requestBytes)
+    if (limits && new TextEncoder().encode(JSON.stringify(body)).byteLength > (path === '/v1/sessions/attachments' ? limits.attachmentRequestBytes ?? limits.requestBytes : limits.requestBytes))
       throw new PeerTrustError('peer_request_too_large', 413);
     const input = {
-      ...(limits && !binaryResponse ? { responseLimit: path === '/v1/sessions/request' ? limits.sessionResponseBytes ?? limits.responseBytes : limits.responseBytes } : {}),
+      ...(limits && !binaryResponse ? { responseLimit: path.startsWith('/v1/sessions/') ? limits.sessionResponseBytes ?? 196608 : limits.responseBytes } : {}),
       binaryResponse,
       ...(signal ? { signal } : {}),
       endpoint: pair.endpoint ?? 'https://127.0.0.1:1',
@@ -796,14 +1028,27 @@ export class PeerConnectionsCore {
       body,
       ...(token ? { token } : {})
     };
+    if (pair.remoteRoute && pair.state === 'pending') {
+      if (!['/v1/hello', '/v1/pair/request', '/v1/pair/receipt', '/v1/pair/ack'].includes(path) || !this.alternate?.connectPending)
+        throw new PeerTrustError('peer_not_authorized');
+      const socket = await this.alternate.connectPending(pair);
+      try {
+        const result = await this.platform.request({ ...input, socket });
+        await this.observed(pair, 'connected', 'wss-relay');
+        return result;
+      } finally { socket.destroy(); }
+    }
     try {
-      if (!pair.endpoint) throw new PeerTrustError('peer_endpoint_unavailable', 503);
-      return await this.platform.request({
+      if (pair.connectionPolicy?.mode === 'relay-only' || !pair.endpoint) throw new PeerTrustError('peer_endpoint_unavailable', 503);
+      const result = await this.platform.request({
         ...input,
         localAddress: this.destination(pair.endpoint)
       });
+      await this.observed(pair, 'connected', 'lan');
+      return result;
     } catch (error) {
-      // Only reachability failures permit a route change, never a remote denial.
+      // A reused address may belong to a different TLS host. Discovery still
+      // requires the original pinned certificate; application denials never reroute.
       if (
         !(error instanceof PeerTrustError) ||
         ![
@@ -812,55 +1057,92 @@ export class PeerConnectionsCore {
           'peer_interface_unavailable',
           'peer_endpoint_outside_interface',
           'peer_tls_connection_failed',
+          'peer_tls_identity_failed',
           'peer_transport_unavailable'
         ].includes(error.code)
       )
         throw error;
       const current = await this.trust.pair(pair.id);
-      if (current.state !== 'paired') throw error;
-      const recovered = await this.rediscover(current, signal).catch(() => null);
+      const controlOnly = path === '/v1/pair/revoke' || path === '/v1/pair/receipt';
+      if (current.state !== 'paired' && !(controlOnly && current.state === 'revoked')) throw error;
+      const recovered = current.connectionPolicy?.mode === 'relay-only' ? null : await this.rediscover(current, signal);
       signal?.throwIfAborted();
-      if (recovered?.endpoint)
-        return this.platform.request({
+      if (recovered?.endpoint) {
+        const result = await this.platform.request({
           ...input,
           endpoint: recovered.endpoint,
           localAddress: this.destination(recovered.endpoint)
         });
+        await this.observed(pair, 'connected', 'lan');
+        return result;
+      }
       if (!this.alternate) throw error;
       let socket: Duplex | undefined;
+      let route: 'webrtc-direct' | 'wss-relay' = 'wss-relay';
+      const signature = JSON.stringify([current.connectionPolicy, current.webRtcExpiresAt, this.network.addresses().map(a => [a.interfaceName, a.address])]);
+      const retry = this.directRetry.get(pair.id);
       if (
-        this.webRtc &&
+        (!retry || retry.signature !== signature || retry.after <= Date.now()) &&
+        this.webRtc && current.state === 'paired' && current.connectionPolicy?.mode !== 'relay-only' &&
         current.webRtcExpiresAt &&
         current.webRtcExpiresAt > (await this.trust.time()) &&
         path !== '/v1/transports/webrtc'
       ) {
         try {
-          socket = await this.webRtc.connect(async (sdp) => {
+          const policy = await this.icePolicy(current, signal);
+          const sendSignal = async (body: unknown) => {
             const signalSocket = await this.alternate!.connect(current);
             try {
               const { token: _token, ...signalInput } = input;
-              const answer = await this.platform.request({
-                ...signalInput,
-                socket: signalSocket,
-                path: '/v1/transports/webrtc',
-                body: { version: 1, pairingId: current.id, sdp },
-                binaryResponse: false
-              });
-              return parse(
-                z.object({ version: z.literal(1), sdp: z.string().max(24000) }).strict(),
-                answer
-              ).sdp;
-            } finally {
-              signalSocket.destroy();
+              return await this.platform.request({ ...signalInput, socket: signalSocket,
+                path: '/v1/transports/webrtc', body, binaryResponse: false });
+            } finally { signalSocket.destroy(); }
+          };
+          let preparation: { version: 2; generation: number } | null = null;
+          if (policy.publicOnly) {
+            try {
+              preparation = parse(z.strictObject({ version: z.literal(2), generation: z.number().int().positive() }),
+                await sendSignal({ version: 2, phase: 'prepare', pairingId: current.id }));
+            } catch (error) {
+              // This version probe sends no SDP or business request. An older peer
+              // may reject its shape; that is an unavailable capability, not a failed identity.
+              if (error instanceof PeerTrustError && ['peer_request_invalid', 'peer_version_unsupported', 'peer_operation_unavailable'].includes(error.code))
+                throw new PeerTrustError('peer_capability_unavailable', 409);
+              throw error;
             }
-          });
-        } catch {
-          /* The same target may still be reached by its approved relay. */
+          }
+          socket = await this.webRtc.connect(async sdp => {
+            const nonce = this.trust.crypto.randomUrlSafeToken();
+            const body = preparation ? { version: 2, phase: 'offer', pairingId: current.id, sdp,
+              generation: preparation.generation, nonce, expiresAt: new Date(Date.parse(await this.trust.time()) + 30000).toISOString() }
+              : { version: 1, pairingId: current.id, sdp };
+            const answer = await sendSignal(body);
+            if (preparation) {
+              const result = parse(z.strictObject({ version: z.literal(2), sdp: z.string().max(24000), nonce: z.literal(nonce), generation: z.literal(preparation.generation) }), answer);
+              return result.sdp;
+            }
+            return parse(z.strictObject({ version: z.literal(1), sdp: z.string().max(24000) }), answer).sdp;
+          }, policy);
+          this.directRetry.delete(pair.id);
+          route = 'webrtc-direct';
+        } catch (error) {
+          signal?.throwIfAborted();
+          // Only transport negotiation has happened here. A rate limit or
+          // transient signaling outage may use relay; identity/auth refusals
+          // cannot. The business request is sent once, after this block.
+          if (error instanceof PeerTrustError &&
+            (/(?:identity|certificate|not_authorized|resource_denied|use_credential)/.test(error.code) ||
+              ([401,403].includes(error.statusCode) && error.code !== 'peer_webrtc_not_approved'))) throw error;
+          if (this.directRetry.size >= 200) this.directRetry.delete(this.directRetry.keys().next().value!);
+          this.directRetry.set(pair.id, { signature, after: Date.now() + 30000 });
         }
       }
-      socket ??= await this.alternate.connect(current);
+      signal?.throwIfAborted();
+      socket ??= await this.alternate.connect(current, controlOnly);
       try {
-        return await this.platform.request({ ...input, socket });
+        const result = await this.platform.request({ ...input, socket });
+        await this.observed(pair, 'connected', route);
+        return result;
       } finally {
         socket.destroy();
       }
@@ -912,7 +1194,7 @@ export class PeerConnectionsCore {
     return null;
   }
 
-  private async sync(token: string, pairingId: string) {
+  async sync(token: string, pairingId: string) {
     let pair = await this.trust.owned(token, pairingId);
     if (pair.state === 'revoked') {
       if (pair.revocationPending) {
@@ -961,8 +1243,11 @@ export class PeerConnectionsCore {
         await this.call(pair, '/v1/pair/request', parse(PeerPairRequestSchema, retry.request))
       );
     }
+    const wasPending = pair.state === 'pending';
     pair = await this.trust.applyReceipt(token, pairingId, receipt);
     if (pair.state === 'paired') {
+      if (wasPending) await this.trust.approveRemoteRoute(token, pairingId);
+      await this.alternate?.refresh();
       const ack = parse(
         PeerPairReceiptSchema,
         await this.call(pair, '/v1/pair/ack', { version: 1, pairingId })
@@ -988,30 +1273,43 @@ export class PeerConnectionsCore {
     token: string | null
   ): Promise<unknown> {
     if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
+    if (this.renewingCertificate) throw new PeerTrustError('peer_certificate_busy', 503);
     await this.trust.key(deviceId);
     switch (path) {
+      case '/v1/transports/network': {
+        const request = parse(z.strictObject({ version: z.literal(1), pairingId: z.string().refine(isEntityId), offer: z.unknown() }), body);
+        const pair = await this.trust.proof(deviceId, peer, request.pairingId);
+        if (!this.alternate?.exchange) throw new PeerTrustError('peer_capability_unavailable', 409);
+        return this.alternate.exchange(pair, request.offer);
+      }
       case '/v1/transports/webrtc': {
         if (!this.webRtc) throw new PeerTrustError('peer_webrtc_unavailable', 503);
-        const request = parse(
-          z
-            .object({
-              version: z.literal(1),
-              pairingId: z.string().refine(isEntityId),
-              sdp: z.string().max(24000)
-            })
-            .strict(),
-          body
-        );
-        await this.trust.proof(deviceId, peer, request.pairingId);
-        const pair = await this.trust.pair(request.pairingId);
-        if (!pair.webRtcExpiresAt || pair.webRtcExpiresAt <= (await this.trust.time()))
-          throw new PeerTrustError('peer_webrtc_not_approved');
-        return {
-          version: 1,
-          sdp: await this.webRtc.answer(request.sdp, (stream) =>
-            this.acceptTransport(pair, stream, 'webrtc')
-          )
-        };
+        const ref = { pairingId: z.string().refine(isEntityId) };
+        const request = parse(z.union([
+          z.strictObject({ version: z.literal(1), ...ref, sdp: z.string().max(24000) }),
+          z.strictObject({ version: z.literal(2), phase: z.literal('prepare'), ...ref }),
+          z.strictObject({ version: z.literal(2), phase: z.literal('offer'), ...ref, sdp: z.string().max(24000),
+            generation: z.number().int().positive(), nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/), expiresAt: z.iso.datetime() })
+        ]), body);
+        const pair = await this.trust.proof(deviceId, peer, request.pairingId);
+        const policy = await this.icePolicy(pair);
+        if (policy.publicOnly !== (request.version === 2)) throw new PeerTrustError('peer_webrtc_not_approved', 409);
+        if (request.version === 2) {
+          const generation = pair.connectionPolicy!.generation;
+          if (request.phase === 'prepare') return { version: 2, generation };
+          const now = Date.parse(await this.trust.time());
+          for (const [nonce, expiry] of this.negotiations) if (expiry <= now) this.negotiations.delete(nonce);
+          const key = pair.id + ':' + request.nonce;
+          if (request.generation !== generation || Date.parse(request.expiresAt) <= now ||
+              Date.parse(request.expiresAt) > now + 30000 || this.negotiations.has(key))
+            throw new PeerTrustError('peer_ice_negotiation_expired', 403);
+          if (this.negotiations.size >= 256) throw new PeerTrustError('peer_rate_limited', 429);
+          this.negotiations.set(key, Date.parse(request.expiresAt));
+          const sdp = await this.webRtc.answer(request.sdp, stream => this.acceptTransport(pair, stream, 'webrtc'), policy);
+          if (!(await policy.valid!())) throw new PeerTrustError('peer_webrtc_not_approved', 409);
+          return { version: 2, sdp, generation, nonce: request.nonce };
+        }
+        return { version: 1, sdp: await this.webRtc.answer(request.sdp, stream => this.acceptTransport(pair, stream, 'webrtc'), policy) };
       }
       case '/v1/hello': {
         if (typeof body === 'object' && body !== null && 'version' in body && body.version !== 1)
@@ -1025,6 +1323,7 @@ export class PeerConnectionsCore {
             ...new Set([
               'device.status.read',
               ...(requested.capabilities ?? []).filter((capability) => {
+                if (capability === 'session.attachments') return this.sessionAccess?.attachmentsAvailable === true;
                 if (capability === 'session.access') return Boolean(this.sessionAccess);
                 if (capability === 'resource.sync') return Boolean(this.syncResources);
                 if (capability === 'resource.handoff') return Boolean(this.handoffResources);
@@ -1035,7 +1334,7 @@ export class PeerConnectionsCore {
               })
             ])
           ],
-          limits: { requestBytes: 32768, responseBytes: 65536, concurrency: 32, ...(requested.capabilities?.includes('session.access') && this.sessionAccess ? { sessionResponseBytes: this.platform.sessionResponseBytes ?? 1048576 } : {}) }
+          limits: { ...(requested.capabilities?.includes('session.attachments') && this.sessionAccess?.attachmentsAvailable ? { attachmentRequestBytes: 393216 } : {}), requestBytes: 32768, responseBytes: 65536, concurrency: 32, ...(requested.capabilities?.includes('session.access') && this.sessionAccess ? { sessionResponseBytes: this.platform.sessionResponseBytes ?? 1048576 } : {}) }
         };
       }
       case '/v1/pair/request': {
@@ -1087,6 +1386,7 @@ export class PeerConnectionsCore {
   }
 
   async close() {
+    for (const stream of this.bootstrapStreams) stream.destroy();
     this.closed = true;
     for (const stream of this.rtcStreams) stream.destroy();
     await this.webRtc?.close();

@@ -4,27 +4,13 @@
   gap: 6px;
 }
 .sess-dock-page[data-kind='question'] .sess-dock-option {
-  justify-content: flex-start;
-  display: flex;
-  align-items: baseline;
-  margin-inline-end: 0;
   height: auto;
-  min-height: 44px;
-  padding: 10px 12px;
-  text-align: left;
   white-space: normal;
-  overflow-wrap: anywhere;
-  border-radius: 10px;
-  background: var(--sess-subtle);
 }
-.sess-dock-page[data-kind='question'] .sess-dock-option[data-selected='true'] {
-  color: var(--sess-accent);
-  background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
-}
-.sess-dock-option-index {
-  display: inline-flex;
-  justify-content: center;
-  width: 20px;
+.sess-dock-reply > label {
+  flex-basis: 100%;
+  color: var(--sess-muted);
+  font-size: 13px;
 }
 .sess-dock-question-footer {
   display: flex;
@@ -32,7 +18,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin: 12px 0 0 38px;
+  margin: 12px 0 0;
 }
 .sess-dock-hint {
   margin-right: auto;

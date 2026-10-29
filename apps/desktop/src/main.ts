@@ -30,6 +30,7 @@ import {
   nativeImage,
   Notification,
   powerMonitor,
+  powerSaveBlocker,
   safeStorage,
   session,
   shell,
@@ -65,6 +66,7 @@ import {
   type PreparedDesktopConfig
 } from './config-bootstrap.js';
 import { installSystemAudio, supportsSystemAudio } from './system-audio.js';
+import { installCaptureWakeLocks } from './capture-wake-lock.js';
 import { AgendaNotifications } from './agenda-notifications.js';
 import { HostControlServer } from './host-control.js';
 import {
@@ -78,6 +80,7 @@ import {
   type VaultSnapshot
 } from './protocol.js';
 import { OsKeyVault, VaultError } from './vault.js';
+import { SecurityScopedFolders } from './security-scoped-folders.js';
 import {
   createSenderGuard,
   installSessionGuards,
@@ -167,6 +170,7 @@ class DesktopHost {
   private supervisor: BackendSupervisor | null = null;
   private control: HostControlServer | null = null;
   private vault: OsKeyVault | null = null;
+  private folderGrants: SecurityScopedFolders | null = null;
   private layout: DesktopLayout | null = null;
   private config: PreparedDesktopConfig | null = null;
   private origin: string | null = null;
@@ -267,6 +271,7 @@ class DesktopHost {
 
     this.updates = await createDesktopUpdates({
       currentVersion: app.getVersion(),
+      appleStore: process.mas === true,
       packaged: app.isPackaged,
       acceptance: this.args.acceptance,
       resources: process.resourcesPath,
@@ -322,6 +327,18 @@ class DesktopHost {
     this.homeDir = app.getPath('home');
     const userData = app.getPath('userData');
     await mkdir(userData, { recursive: true, mode: 0o700 }).catch(() => undefined);
+    if (process.mas) {
+      this.folderGrants = new SecurityScopedFolders(
+        join(userData, 'folder-grants.encrypted'),
+        safeStorage,
+        (bookmark) => {
+          const stop = app.startAccessingSecurityScopedResource(bookmark);
+          return () => { stop(); };
+        },
+        () => this.log('project_folder_grant_unavailable')
+      );
+      await this.folderGrants.restore();
+    }
     this.settingsPath = join(userData, 'desktop-settings.json');
     this.rendererRecoveryPath = join(userData, 'renderer-recovery.json');
     let lastRestart: number | null = null;
@@ -387,7 +404,16 @@ class DesktopHost {
     });
 
     const companionNotifications = new CompanionSystemNotifications({
-      quiet: () => this.companionPreferences.quiet,
+      legacyQuiet: () => this.companionPreferences.quiet,
+      consumeLegacyQuiet: async () => {
+        if (this.companionWindow) await this.companionWindow.consumeLegacyQuiet();
+        else {
+          const companion = { ...this.companionPreferences, quiet: false };
+          await this.saveSettings({ companion });
+          this.companionPreferences = companion;
+        }
+      },
+      policyChanged: (quiet) => this.companionWindow?.applyNotificationPolicy(quiet),
       supported: () => Notification.isSupported(),
       create: (options) => new Notification(options),
       open: (route) => {
@@ -447,9 +473,13 @@ class DesktopHost {
         const result = await dialog.showOpenDialog(this.window, {
           title: desktopText('选择本地项目文件夹', this.language),
           buttonLabel: desktopText('选择项目', this.language),
+          securityScopedBookmarks: process.mas === true,
           properties: ['openDirectory']
         });
-        return result.canceled ? null : (result.filePaths[0] ?? null);
+        const path = result.canceled ? null : (result.filePaths[0] ?? null);
+        if (path && this.folderGrants)
+          await this.folderGrants.remember(path, result.bookmarks?.[0]);
+        return path;
       },
       hostInfo: {
         userTerminals: process.platform === 'darwin' || process.platform === 'win32',
@@ -982,6 +1012,8 @@ class DesktopHost {
       () => this.window,
       () => this.origin
     );
+    const releaseCaptureWakeLocks = installCaptureWakeLocks(ipcMain, powerSaveBlocker, guard);
+    app.once('will-quit', releaseCaptureWakeLocks);
 
     const companionGuard = createSenderGuard(() => this.companionWindow?.window ?? null, () => this.origin);
     const presentationGuard = (event: IpcMainInvokeEvent) => guard(event) || companionGuard(event);
@@ -1102,12 +1134,14 @@ class DesktopHost {
     if (window === null) return { canceled: true, label: null, requiresRestart: false };
     const result = await dialog.showOpenDialog(window, {
       title: desktopText('选择 KeeCo 数据目录', this.language),
+      securityScopedBookmarks: process.mas === true,
       properties: ['openDirectory', 'createDirectory']
     });
     const chosen = result.filePaths[0];
     if (result.canceled || chosen === undefined) {
       return { canceled: true, label: null, requiresRestart: false };
     }
+    await this.folderGrants?.remember(chosen, result.bookmarks?.[0]);
     if (chosen === this.activeRoot) {
       this.pendingDataRoot = null;
       this.publishStatus();
@@ -1354,6 +1388,7 @@ class DesktopHost {
         await this.control.close().catch(() => undefined);
         this.control = null;
       }
+      await this.folderGrants?.close();
       this.publishStatus();
       await this.statusWriteChain.catch(() => undefined);
       this.shutdownComplete = true;

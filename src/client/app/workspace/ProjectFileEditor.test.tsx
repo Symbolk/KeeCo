@@ -213,7 +213,7 @@ it('refreshes an agent-written file, but keeps concurrent typing and its baselin
   await act(async () => {
     finish({ ...newer, file: { ...file, version: 6, digest: 'f' }, text: 'remote revision' });
   });
-  await screen.findByText('对照最新文件内容');
+  await screen.findByRole('region', { name: '对照最新文件内容' });
   expect(input.value).toBe('my changes');
   fireEvent.keyDown(input, { key: 's', ctrlKey: true });
   expect(writeProjectFile).not.toHaveBeenCalled();

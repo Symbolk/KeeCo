@@ -1322,7 +1322,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       principal.accountAuthentication?.kind === 'device-resource'
     ) {
       if (
-        principal.source !== 'http-device' ||
+        (principal.source !== 'http-device' &&
+          !(principal.source === 'peer-device' && principal.peerAccess)) ||
         principal.accountAuthentication?.kind !== 'device-resource'
       )
         return refuse('credential_revoked', 'device resource provenance is invalid');

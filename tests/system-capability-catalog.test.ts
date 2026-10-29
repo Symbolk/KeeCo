@@ -1,5 +1,5 @@
 import { localizedAsset, localizedText } from '@keeco/contracts';
-import { createCallApproval, reconcileCallApproval } from '@keeco/agent-runtime';
+import { createCallApproval, reconcileCallApproval, reconcilePendingCallApproval } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/client';
@@ -231,4 +231,18 @@ it('projects concise product copy without modifying model instructions or execut
   ).toBe(true);
   expect(JSON.stringify(rows)).not.toContain('INTERNAL MODEL INSTRUCTIONS');
   expect(original.description).toContain('INTERNAL MODEL INSTRUCTIONS');
+});
+
+it('rechecks legacy delegation on recovery without waiving mandatory confirmation or accepting a failed policy check', () => {
+  const now = new Date();
+  const run = {id:'r',tenantId:'t',workspaceId:'w',status:'running',barrier:{active:false},leaseGeneration:0,input:{approvalMode:'full_access'},createdAt:now,budget:{runDeadlineMs:60000}} as never;
+  const call = {id:'c',kind:'tool',status:'intended',generation:0,input:{},sideEffect:'none',createdAt:now} as never;
+  const pending = {...(call as object),approval:createCallApproval(run,call,'authorization-required')} as never;
+  expect(reconcilePendingCallApproval(run,pending,'authorization-required',now)).toBe(false);
+  expect(reconcilePendingCallApproval(run,pending,'confirmation-required',now)).toBe(false);
+  expect(reconcilePendingCallApproval(run,pending,null,now)).toBe(true);
+  expect((pending as {approval:unknown}).approval).toMatchObject({status:'approved',decidedBy:'policy:recheck:0'});
+  const mandatory = {...(call as object),approval:createCallApproval(run,call,'confirmation-required')} as never;
+  expect(reconcilePendingCallApproval(run,mandatory,'confirmation-required',now)).toBe(false);
+  expect((mandatory as {approval:unknown}).approval).toMatchObject({status:'pending',reason:'mandatory-confirmation'});
 });

@@ -112,6 +112,10 @@ export const knowledgeConfigSchema = z
   });
 
 export const configSchema = z.strictObject({
+  /** Operator-owned STUN service advertised only to authenticated peer clients. */
+  peerRelay: z.strictObject({
+    stunServers: z.array(z.string().regex(/^stun:[a-zA-Z0-9.-]+:[0-9]{1,5}$/)).max(2).default([])
+  }).optional(),
   /** Product-owned public desktop OAuth metadata. No secrets or arbitrary endpoints. */
   calendarConnections: calendarProductAppsSchema.optional(),
   /** Benchmark-specific deployment settings are validated by their Cordis plugin. */

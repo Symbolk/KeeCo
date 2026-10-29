@@ -1,3 +1,5 @@
+import { useAuth } from '@keeco/shared/auth';
+import { useCompanionMeetings, companionMeetingLabel } from '../companion/meetingActivity';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
@@ -6,6 +8,11 @@ import { personalCompanionApi } from './personalCompanionApi';
 import './personalCompanion.css';
 
 export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
+  const { user } = useAuth();
+  const meetings = useCompanionMeetings(
+    `${user?.accountId ?? ''}:${user?.tenantId ?? ''}:${user?.id ?? ''}`,
+    !!user?.accountId
+  );
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [error, setError] = useState('');
@@ -44,8 +51,17 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
   return (
     <section className="personal-companion-panel" aria-label={interfaceCopy('考拉')}>
       <Link className="sess-text-button" to="/settings/companion">
-        {interfaceCopy('分身设置')}
+        {interfaceCopy('考拉设置')}
       </Link>
+      {meetings.map((meeting) => (
+        <Link
+          key={meeting.sessionId}
+          className="sess-text-button"
+          to={`/session/${encodeURIComponent(meeting.sessionId)}?meeting=1`}
+        >
+          {companionMeetingLabel(meeting)} · 返回会议
+        </Link>
+      ))}
       {error && (
         <p role="alert">
           {error}{' '}

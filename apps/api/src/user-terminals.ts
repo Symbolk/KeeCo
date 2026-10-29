@@ -42,6 +42,8 @@ export function registerUserTerminalRoutes(
           throw new UserTerminalError('terminal_unavailable', '当前环境未提供本机终端。', 503);
         return await run(request, user, terminals);
       } catch (error) {
+        if (!(error instanceof UserTerminalError) && !(error instanceof z.ZodError))
+          request.log.error({ err: error }, 'User terminal operation failed');
         const status =
           error instanceof UserTerminalError
             ? error.status

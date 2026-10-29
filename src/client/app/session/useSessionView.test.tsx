@@ -174,16 +174,21 @@ describe('bounded Session history loading', () => {
     });
     expect(mocks.detail).toHaveBeenCalledTimes(reads);
   });
-  it.each(['initial snapshot', 'item delta'])(
-    'clears the live run when %s reaches settlement before its SSE notification',
-    async (phase) => {
+  it.each([
+    { phase: 'initial snapshot', kind: 'agent_message' as const },
+    { phase: 'item delta', kind: 'agent_message' as const },
+    { phase: 'initial snapshot', kind: 'notice' as const },
+    { phase: 'item delta', kind: 'notice' as const }
+  ])(
+    'clears the live run when $phase contains a $kind settlement before its SSE notification',
+    async ({ phase, kind }) => {
       const running = { ...detail(), liveRun: { runId: 'r1', status: 'running' } };
       mocks.detail
         .mockResolvedValueOnce(running)
         .mockResolvedValue({ ...detail(), eventHead: 102 });
       const settled = {
         ...item('run:r1', 102),
-        kind: 'agent_message' as const,
+        kind,
         payload: { runId: 'r1', status: 'succeeded', text: '完成' }
       };
       const page = { items: [settled], through: 102, hasMore: false, policyRevision: 1 };
@@ -218,7 +223,7 @@ describe('bounded Session history loading', () => {
           }
         });
       if (phase === 'initial snapshot') {
-        act(() => notify('run.settled', '102', 'run:r1'));
+        if (kind === 'agent_message') act(() => notify('run.settled', '102', 'run:r1'));
         await act(async () => finish(page));
       } else {
         await waitFor(() => expect(result.current.state.liveRun).toEqual(running.liveRun));
@@ -261,6 +266,7 @@ describe('bounded Session history loading', () => {
     mocks.items.mockResolvedValue({
       items: [
         { ...item('call:c1', 101), kind: 'call', payload: { runId: 'r1', status: 'failed' } },
+        { ...item('notice:n1', 101), kind: 'notice', payload: { runId: 'r1', status: 'failed', lastEventType: 'run.settled' } },
         { ...item('run:other', 102), kind: 'agent_message', payload: { runId: 'other', status: 'failed', lastEventType: 'run.settled' } }
       ], through: 102, hasMore: false, policyRevision: 1
     });
@@ -694,6 +700,50 @@ describe('bounded Session history loading', () => {
       await vi.advanceTimersByTimeAsync(20000);
     });
     expect(mocks.detail).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a buffered title event even when the item watermark already covers it', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    act(() => mocks.stream.mock.calls[0][2].onEnvelope({
+      kind: 'events',
+      page: { cursor: 'renamed', policyRevision: 1, resyncRequired: false,
+        events: [{ type: 'session.renamed', seq: '101', payload: { title: '更新后的标题', revision: 1 } }] }
+    }));
+    await act(async () => finish({ items: [], through: 102, hasMore: false, policyRevision: 1 }));
+    await waitFor(() => expect(result.current.state.session?.title).toBe('更新后的标题'));
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not roll a streamed title back when an earlier detail read finishes later', async () => {
+    mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    let refresh!: Promise<void>;
+    act(() => { refresh = result.current.refresh(); });
+    await waitFor(() => expect(finish).toBeDefined());
+    act(() => mocks.stream.mock.calls[0][2].onEnvelope({
+      kind: 'events',
+      page: { cursor: 'renamed', policyRevision: 1, resyncRequired: false,
+        events: [{ type: 'session.renamed', seq: '101', payload: { title: '实时标题', revision: 1 } }] }
+    }));
+    expect(result.current.state.session?.title).toBe('实时标题');
+    mocks.detail.mockResolvedValue({ ...detail(), session: { ...detail().session, title: '实时标题', revision: 1 }, eventHead: 101 });
+    // Hold the recovery read so the stale snapshot cannot hide a visible rollback.
+    let recover!: (value: unknown) => void;
+    mocks.detail.mockImplementationOnce(() => new Promise(resolve => { recover = resolve; }));
+    await act(async () => {
+      finish({ items: [], through: 101, hasMore: false, policyRevision: 1 });
+      await refresh;
+    });
+    expect(result.current.state.session?.title).toBe('实时标题');
+    await waitFor(() => expect(recover).toBeDefined());
+    await act(async () => recover({ ...detail(), session: { ...detail().session, title: '实时标题', revision: 1 }, eventHead: 101 }));
+    expect(result.current.state.session?.title).toBe('实时标题');
   });
 
   it('continues streaming during an incremental refetch and replaces the preview on commit', async () => {

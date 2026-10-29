@@ -1,4 +1,5 @@
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from 'web-vitals';
+import { validProductMetric, type ProductMetricName } from '@keeco/contracts';
 
 export type FrontendApp = 'admin' | 'app';
 export type FrontendErrorSource =
@@ -11,6 +12,7 @@ export type FrontendErrorSource =
 type WebVitalName = 'CLS' | 'INP' | 'LCP' | 'FCP' | 'TTFB';
 
 type RUMPayload =
+  | { app: 'app'; kind: 'product_metric'; name: ProductMetricName; value: number; release: string }
   | {
       app: FrontendApp;
       kind: 'web_vital';
@@ -30,6 +32,12 @@ type RUMPayload =
 
 const initializedApps = new Set<FrontendApp>();
 let activeApp: FrontendApp | null = null;
+
+/** Fixed names and numeric samples only: never send identity or business content. */
+export function reportProductMetric(name: ProductMetricName, value: number): void {
+  if (validProductMetric(name, value))
+    sendRUM({ app: 'app', kind: 'product_metric', name, value, release: '' });
+}
 
 const defaultLocationProtocolReader = (): string => {
   if (typeof window === 'undefined') return '';

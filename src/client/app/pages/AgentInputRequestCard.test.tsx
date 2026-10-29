@@ -122,3 +122,26 @@ describe('AgentInputRequestCard', () => {
     expect(props.onSubmitAnswer.mock.calls[1]).toEqual(props.onSubmitAnswer.mock.calls[0]);
   });
 });
+
+it('keeps a failed reply note on retry and does not carry it into another request', () => {
+  const submit = vi.fn();
+  const props = {
+    request,
+    value: request.options[0]!,
+    pending: false,
+    onChange: vi.fn(),
+    onSubmit: vi.fn(),
+    onSubmitAnswer: submit
+  };
+  const { rerender } = render(<AgentInputRequestCard {...props} />);
+  fireEvent.change(screen.getByRole('textbox', { name: '补充说明' }), {
+    target: { value: '这次只看摘要' }
+  });
+  rerender(<AgentInputRequestCard {...props} error="提交失败" />);
+  fireEvent.click(screen.getByRole('button', { name: '确认继续' }));
+  expect(submit).toHaveBeenLastCalledWith(`${request.options[0]}；补充说明：这次只看摘要`);
+  rerender(<AgentInputRequestCard {...props} request={{ ...request, interactionId: 'input-2' }} />);
+  expect((screen.getByRole('textbox', { name: '补充说明' }) as HTMLInputElement).value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: '确认继续' }));
+  expect(submit).toHaveBeenLastCalledWith(request.options[0]);
+});

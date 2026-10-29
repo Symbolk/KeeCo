@@ -36,6 +36,46 @@ it('stops remote event reads on revocation and never falls back to local resourc
   expect(command).toHaveBeenCalledTimes(1);
   expect(command.mock.calls[0]?.[1]).toMatchObject({ targetDeviceId: target.deviceId, path: `/api/v1/sessions/${target.sessionId}/events` });
 });
+it('delivers authorized live text and reasoning separately from durable events', async () => {
+  const abort = new AbortController();
+  const frame = { sessionId: target.sessionId, runId: target.grantId, itemId: 'message',
+    attemptId: 'attempt', streamEpoch: 'epoch', chunkIndex: 0, delta: '实时片段' };
+  command.mockResolvedValueOnce({ status: 200, body: {
+    events: [], cursor: 'cursor-1', resyncRequired: false, policyRevision: 1,
+    previews: [{ seq: 1, frame: { ...frame, contentKind: 'reasoning' } },
+      { seq: 2, frame: { ...frame, contentKind: 'text', chunkIndex: 1 } }],
+    nextPreviewSeq: 2, previewPending: false, previewsTruncated: false
+  } });
+  const envelopes: { kind: string }[] = [];
+  await createRemoteSessionApi(target).streamSessionEvents(target.sessionId, undefined, {
+    onEnvelope(envelope) {
+      envelopes.push(envelope);
+      if (envelopes.length === 3) abort.abort();
+    }
+  }, abort.signal);
+  expect(envelopes.map(e => e.kind)).toEqual(['events', 'preview', 'preview']);
+  expect(command.mock.calls[0]?.[1].query).toEqual({ from: 'head', previewSeq: '0' });
+});
+it('keeps sustained preview polling below the peer request budget', async () => {
+  vi.useFakeTimers();
+  const abort = new AbortController();
+  try {
+    command.mockResolvedValue({ status: 200, body: {
+      events: [], cursor: 'cursor-1', resyncRequired: false, policyRevision: 1,
+      previews: [], nextPreviewSeq: 0, previewPending: true, previewsTruncated: false
+    } });
+    const running = createRemoteSessionApi(target).streamSessionEvents(target.sessionId, undefined, { onEnvelope: vi.fn() }, abort.signal);
+    await vi.advanceTimersByTimeAsync(60_000);
+    abort.abort();
+    await running;
+    // Leaves at least half of 180 requests/minute for snapshots and actions.
+    expect(command.mock.calls.length).toBeGreaterThan(60);
+    expect(command.mock.calls.length).toBeLessThanOrEqual(90);
+  } finally {
+    abort.abort();
+    vi.useRealTimers();
+  }
+});
 it('does not share drafts across devices or send persistent approval grants', async () => {
   expect(remoteSessionKey(target)).not.toBe(remoteSessionKey({ ...target, deviceId: '019a1234-0000-7000-8000-000000000005' }));
   const api = createRemoteSessionApi(target);

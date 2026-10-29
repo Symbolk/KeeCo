@@ -20,12 +20,13 @@ interface Context {
   name: string;
   canRemember: boolean;
 }
-type PermissionMode = 'ask' | 'allow' | 'deny';
+type PermissionMode = 'unset' | 'allow' | 'deny';
 interface Capability extends CapabilityItem {
   delegated: boolean;
   contexts: Context[];
   enabled?: boolean;
   configured?: boolean;
+  migratedFrom?: string | null;
   defaultAllowed?: boolean;
   mode?: PermissionMode;
   canAuthorize?: boolean;
@@ -35,6 +36,16 @@ interface Capability extends CapabilityItem {
 }
 interface Catalog {
   capabilities: Capability[];
+  records?: {
+    id: string;
+    capability: string;
+    executorKey: string;
+    createdAt: string;
+    basis: string;
+  }[];
+  executorKey?: string;
+  executorNames?: Record<string, string>;
+  executors?: string[];
 }
 interface SettingChange {
   capability: string;
@@ -50,17 +61,22 @@ interface BatchChange {
 }
 const endpoint = '/api/v1/account/capability-authorizations';
 
-export default function CapabilityAuthorizationPage() {
+export default function CapabilityAuthorizationPage({ embedded = false, active = true }: { embedded?: boolean; active?: boolean } = {}) {
   const settings = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  const [executorKey, setExecutorKey] = useState(
+    () => new URLSearchParams(window.location.search).get('executorKey') ?? 'builtin:assistant'
+  );
   const [data, setData] = useState<Catalog>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'catalog' | 'grants'>('catalog');
+  const [tab, setTab] = useState<'catalog' | 'grants' | 'records'>('catalog');
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<string | undefined>(
+    () => new URLSearchParams(window.location.search).get('capability') ?? undefined
+  );
   const [batch, setBatch] = useState<BatchChange>();
   const [batchError, setBatchError] = useState('');
   const requestVersion = useRef(0);
@@ -71,7 +87,7 @@ export default function CapabilityAuthorizationPage() {
   const load = useCallback(() => {
     if (inFlight.current) return inFlight.current;
     const version = ++requestVersion.current;
-    const request = apiGet<Catalog>(endpoint)
+    const request = apiGet<Catalog>(endpoint, { query: { executorKey } })
       .then((value) => {
         if (mounted.current && requestVersion.current === version) {
           setData(value);
@@ -86,8 +102,9 @@ export default function CapabilityAuthorizationPage() {
       });
     inFlight.current = request;
     return request;
-  }, []);
+  }, [executorKey]);
   useEffect(() => {
+    if (!active) return;
     mounted.current = true;
     const reload = () => {
       if (writing.current) {
@@ -98,7 +115,8 @@ export default function CapabilityAuthorizationPage() {
         if (mounted.current) setError('授权信息暂时无法读取，请重试。');
       });
     };
-    const changed = () => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent).detail === requestVersion) return;
       requestVersion.current++;
       inFlight.current = undefined;
       reload();
@@ -113,7 +131,7 @@ export default function CapabilityAuthorizationPage() {
       window.removeEventListener('keeco:authorizations-changed', changed);
       window.removeEventListener('focus', reload);
     };
-  }, [load]);
+  }, [load, active]);
   const beginWrite = () => {
     if (writing.current) return false;
     writing.current = true;
@@ -146,7 +164,8 @@ export default function CapabilityAuthorizationPage() {
                   defaultAllowed: false,
                   enabled: change.enabled,
                   mode: change.mode ?? (change.enabled ? 'allow' : 'deny'),
-                  settingsRevision: change.revision
+                  settingsRevision: change.revision,
+                  migratedFrom: null
                 }
               : c;
           })
@@ -160,6 +179,9 @@ export default function CapabilityAuthorizationPage() {
     try {
       applyChanges(await work());
       setNotice(success);
+      window.dispatchEvent(
+        new CustomEvent('keeco:authorizations-changed', { detail: requestVersion })
+      );
     } catch {
       // A failed response can follow a committed write; read back authoritative state.
       try {
@@ -192,9 +214,9 @@ export default function CapabilityAuthorizationPage() {
             ? '持续允许'
             : c.defaultAllowed
               ? '默认允许'
-              : c.mode === 'deny' || (c.configured && c.mode !== 'ask')
+              : c.mode === 'deny' || (c.configured && c.mode !== 'unset')
                 ? '已停用'
-                : '使用时询问'
+                : '未设置'
         )}
       </CapabilityStatus>
     );
@@ -206,6 +228,7 @@ export default function CapabilityAuthorizationPage() {
           await apiCommand<{ changes: SettingChange[] }>(
             '/api/v1/account/capability-settings/mode',
             {
+              executorKey,
               capability: c.id,
               mode,
               definitionDigest: c.definitionDigest,
@@ -213,9 +236,29 @@ export default function CapabilityAuthorizationPage() {
             }
           )
         ).changes,
-      mode === 'allow' ? '已保存持续授权。' : mode === 'ask' ? '已设为使用时询问。' : '已关闭。'
+      mode === 'allow' ? '已保存持续授权。' : mode === 'unset' ? '已设为未设置。' : '已关闭。'
     );
-  const canEnable = (c: Capability) => c.registered !== false && c.canAuthorize !== false;
+  const canEnable = (c: Capability) =>
+    !c.defaultAllowed && c.registered !== false && c.canAuthorize !== false;
+  const permissionControl = (c: Capability) => (
+    <Select
+      className="cap-permission-mode"
+      aria-label={interfaceCopy('{{v0}}的授权方式', { v0: capabilityCopy(c).title })}
+      value={c.defaultAllowed ? 'default' : c.mode === 'allow' && !c.enabled ? 'stale' :
+        (c.mode ?? (c.enabled ? 'allow' : c.configured ? 'deny' : 'unset'))}
+      disabled={busy || c.defaultAllowed || c.registered === false}
+      options={[
+        ...(c.defaultAllowed ? [{ value: 'default', label: interfaceCopy('默认允许'), disabled: true }] : []),
+        ...(c.mode === 'allow' && !c.enabled ? [{ value: 'stale', label: interfaceCopy('需重新授权'), disabled: true }] : []),
+        { value: 'unset', label: interfaceCopy('未设置') },
+        { value: 'allow', label: interfaceCopy('持续允许'), disabled: c.canAuthorize === false },
+        { value: 'deny', label: interfaceCopy('停用') }
+      ]}
+      onChange={(mode: PermissionMode | 'default' | 'stale') => {
+        if (mode !== 'default' && mode !== 'stale') void changeMode(c, mode);
+      }}
+    />
+  );
   const prepareBatch = (scope: Capability[], label: string, enabled: boolean) => {
     if (busy) return;
     const items = scope.filter((c) => (enabled ? canEnable(c) && !c.enabled : c.enabled));
@@ -236,6 +279,7 @@ export default function CapabilityAuthorizationPage() {
       const result = await apiCommand<{ changes: SettingChange[] }>(
         '/api/v1/account/capability-settings/batch',
         {
+          executorKey,
           enabled: batch.enabled,
           items: batch.items.map((c) => ({
             capability: c.id,
@@ -296,7 +340,7 @@ export default function CapabilityAuthorizationPage() {
   };
   return (
     <section className="capability-permissions cap-page" aria-label={interfaceCopy('能力与授权')}>
-      {!settings && (
+      {!settings && !embedded && (
         <header className="cap-page-header cap-page-header--inline">
           <div>
             <h1>{interfaceCopy('能力与授权')}</h1>
@@ -315,7 +359,7 @@ export default function CapabilityAuthorizationPage() {
           }
         />
       )}
-      {notice && (
+      {notice && !capability && (
         <Alert
           type="success"
           showIcon
@@ -324,7 +368,36 @@ export default function CapabilityAuthorizationPage() {
         />
       )}
       <div className="cap-catalog-toolbar">
-        <div className="cap-tabs" role="tablist" aria-label={interfaceCopy('授权管理')}>
+        <Select
+          className="cap-executor-select"
+          aria-label={interfaceCopy('执行主体')}
+          value={executorKey}
+          disabled={busy}
+          options={(data?.executors ?? [executorKey]).map((key) => ({
+            value: key,
+            label:
+              data?.executorNames?.[key] ?? (key === 'builtin:assistant' ? 'KeeCo 内置助手' : key)
+          }))}
+          onChange={(key: string) => {
+            setExecutorKey(key);
+            setData(undefined);
+            setSelected(undefined);
+            setNotice('');
+            setError('');
+          }}
+        />
+        {embedded ? (
+          <Select
+            aria-label={interfaceCopy('授权记录范围')}
+            value={tab}
+            options={[
+              { value: 'catalog', label: interfaceCopy('全部能力') },
+              { value: 'grants', label: interfaceCopy('我的授权') },
+              { value: 'records', label: interfaceCopy('调用记录') }
+            ]}
+            onChange={setTab}
+          />
+        ) : <div className="cap-tabs" role="tablist" aria-label={interfaceCopy('授权管理')}>
           <button
             type="button"
             role="tab"
@@ -345,7 +418,17 @@ export default function CapabilityAuthorizationPage() {
           >
             {interfaceCopy('我的授权')}
           </button>
-        </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'records'}
+            aria-controls="cap-records-panel"
+            id="cap-records-tab"
+            onClick={() => setTab('records')}
+          >
+            {interfaceCopy('调用记录')}
+          </button>
+        </div>}
         <Input
           className="cap-toolbar-search"
           allowClear
@@ -358,12 +441,34 @@ export default function CapabilityAuthorizationPage() {
       </div>
       {!data && !error && <p role="status">{interfaceCopy('正在读取授权…')}</p>}
       {data && (
-        <div
-          id={tab === 'catalog' ? 'cap-catalog-panel' : 'cap-grants-panel'}
-          role="tabpanel"
-          aria-labelledby={tab === 'catalog' ? 'cap-catalog-tab' : 'cap-grants-tab'}
-        >
-          {tab === 'grants' && !allowed.length ? (
+        <div id={`cap-${tab}-panel`} role={embedded ? 'region' : 'tabpanel'} aria-label={embedded ? interfaceCopy('授权记录') : undefined} aria-labelledby={embedded ? undefined : `cap-${tab}-tab`}>
+          {tab === 'records' ? (
+            data.records?.length ? (
+              <div className="cap-authorization-records">
+                {data.records.map((record) => {
+                  const capability = data.capabilities.find(
+                    (entry) => entry.id === record.capability
+                  );
+                  return (
+                    <div key={record.id} className="cap-batch-item">
+                      <strong>
+                        {capability ? capabilityCopy(capability).title : record.capability}
+                      </strong>
+                      <span>
+                        {interfaceCopy('本任务完全访问')} ·{' '}
+                        {data.executorNames?.[record.executorKey] ?? record.executorKey}
+                      </span>
+                      <time dateTime={record.createdAt}>
+                        {new Date(record.createdAt).toLocaleString()}
+                      </time>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <CapabilityEmpty title={interfaceCopy('暂无调用授权记录')} />
+            )
+          ) : tab === 'grants' && !allowed.length ? (
             <CapabilityEmpty title={interfaceCopy('暂无持续授权')} />
           ) : (
             <CapabilityDirectory
@@ -395,38 +500,12 @@ export default function CapabilityAuthorizationPage() {
                       {c.registered === false && <small>{interfaceCopy('查看启用条件')}</small>}
                     </div>
                   )}
-                  <Select
-                    className="cap-permission-mode"
-                    aria-label={interfaceCopy('{{v0}}的授权方式', {
-                      v0: capabilityCopy(c).title
-                    })}
-                    value={
-                      c.defaultAllowed
-                        ? 'default'
-                        : c.mode === 'allow' && !c.enabled
-                          ? 'stale'
-                          : (c.mode ?? (c.enabled ? 'allow' : c.configured ? 'deny' : 'ask'))
-                    }
-                    disabled={busy || c.registered === false}
-                    options={[
-                      ...(c.defaultAllowed
-                        ? [{ value: 'default', label: interfaceCopy('默认允许'), disabled: true }]
-                        : []),
-                      ...(c.mode === 'allow' && !c.enabled
-                        ? [{ value: 'stale', label: interfaceCopy('需重新授权'), disabled: true }]
-                        : []),
-                      { value: 'ask', label: interfaceCopy('使用时询问') },
-                      {
-                        value: 'allow',
-                        label: interfaceCopy('持续允许'),
-                        disabled: c.canAuthorize === false
-                      },
-                      { value: 'deny', label: interfaceCopy('停用') }
-                    ]}
-                    onChange={(mode: PermissionMode | 'default' | 'stale') => {
-                      if (mode !== 'default' && mode !== 'stale') void changeMode(c, mode);
-                    }}
-                  />
+                  {c.migratedFrom === 'account:agents' && (
+                    <span className="cap-scope-note">
+                      {interfaceCopy('沿用原账号授权，仅限迁移时已有原生智能体')}
+                    </span>
+                  )}
+                  {permissionControl(c)}
                 </>
               )}
             />
@@ -509,6 +588,9 @@ export default function CapabilityAuthorizationPage() {
         centered
         footer={null}
         open={!!capability}
+        closable={!busy}
+        mask={{ closable: !busy }}
+        keyboard={!busy}
         onCancel={() => {
           if (!busy) setSelected(undefined);
         }}
@@ -516,6 +598,17 @@ export default function CapabilityAuthorizationPage() {
       >
         {capability && (
           <div className="cap-detail cap-detail--modal">
+            {error && <Alert type="error" showIcon title={error} action={
+              <Button type="text" disabled={busy} onClick={() => void load().catch(() => setError('授权信息暂时无法读取，请重试。'))}>
+                {interfaceCopy('重试')}
+              </Button>
+            } />}
+            {notice && <Alert type="success" showIcon title={notice} />}
+            <div className="cap-detail-permission">
+              <span>{data?.executorNames?.[executorKey] ?? (executorKey === 'builtin:assistant' ? interfaceCopy('KeeCo 内置助手') : executorKey)}</span>
+              {permissionControl(capability)}
+              {(capability.registered === false || capability.canAuthorize === false) && status(capability)}
+            </div>
             <CapabilityDetails
               capability={capability}
               securityConfigured={(capability.settingsRevision ?? 0) > 0}

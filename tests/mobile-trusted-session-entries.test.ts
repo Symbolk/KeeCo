@@ -7,6 +7,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, webcrypto } 
 import { DatabaseSync } from 'node:sqlite';
 
 import { isEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import { SqliteSessionStore } from '@keeco/session';
 import {
   TRUSTED_HOST_ABI,
   adoptTrustedBundle,
@@ -100,7 +102,18 @@ async function freshHost(
   clockMs: number
 ): Promise<{ host: TrustedEngineHost; close: () => Promise<void> }> {
   const source = await readFile(BUNDLE_FILE, 'utf8');
-  const context = createContext(Object.create(null));
+  // The native realm installs the standard structured clone facility. Keep
+  // this Node harness faithful while still withholding Node byte/text APIs.
+  const context = createContext({
+    structuredClone,
+    AbortController,
+    URL,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval
+  });
   // BARE-VM proof: the realm starts without TextEncoder, TextDecoder AND
   // Buffer — the bundle must be closed under exactly this poverty (its own
   // UTF-8 encoder, the pure byte decoder port, base64 by hand). Anything
@@ -187,6 +200,77 @@ const readSessions = (value: unknown): { sessionId: string; title: string }[] =>
 };
 
 describe('trusted session/model entries are durable and authorized (phase 5b)', () => {
+  it('projects actual Cordis memory and meeting owners only for the authenticated account and changes generations on host restart', async () => {
+    await withFile(async (path) => {
+      let engine = await freshHost(path, Date.now());
+      try {
+        const denied = await raw(engine.host, 'runtime.ui.snapshot', null) as Settlement;
+        expect(denied.ok).toBe(false);
+        await ok(engine.host, 'account.bootstrap', null);
+        const read = async () => {
+          const result = await ok(engine.host, 'runtime.ui.snapshot', null);
+          return (result.bindings as { pluginKey: string; active: boolean; version: string; generation: string | null }[]).sort((a, b) => a.pluginKey.localeCompare(b.pluginKey));
+        };
+        const first = await read();
+        expect(first.map(row => row.pluginKey)).toEqual(['keeco.meeting', 'keeco.memory']);
+        expect(first.every(row => row.active && row.generation !== null)).toBe(true);
+        expect(first[0]).toMatchObject({ active: true, version: '0.1.0' });
+        expect(first[0]!.generation).toEqual(expect.any(String));
+        expect(await read()).toEqual(first);
+        await engine.close();
+        engine = await freshHost(path, Date.now());
+        await ok(engine.host, 'account.bootstrap', null);
+        const next = await read();
+        expect(next[0]).toMatchObject({ active: true, version: '0.1.0' });
+        expect(next.every((row, index) => row.active && row.generation !== first[index]!.generation)).toBe(true);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it('creates a project meeting once and refuses changed retries or foreign projects', async () => {
+    await withFile(async (path) => {
+      let engine = await freshHost(path, Date.now());
+      try {
+        await ok(engine.host, 'account.bootstrap', null);
+        const created = await ok(engine.host, 'project.create', {
+          name: '会议项目',
+          commandKey: 'meeting-project-create'
+        });
+        const project = created['project'] as { id: string };
+        const input = {
+          title: '会议记录',
+          commandKey: 'meeting-session-retry',
+          projectId: project.id
+        };
+        const session = await ok(engine.host, 'session.create', input);
+        const sessionId = session['sessionId'];
+        expect(isEntityId(String(sessionId))).toBe(true);
+        expect((await ok(engine.host, 'session.create', input))['sessionId']).toBe(sessionId);
+        expect(
+          await ok(engine.host, 'session.create', { ...input, title: '改变的标题' })
+        ).toMatchObject({ ok: false, status: 409 });
+        expect(
+          await ok(engine.host, 'session.create', {
+            ...input,
+            commandKey: 'other-meeting-request',
+            projectId: '0192abba-0000-7000-8000-000000000099'
+          })
+        ).toMatchObject({ ok: false, status: 403 });
+        const rows = await ok(engine.host, 'project.sessions', { projectId: project.id });
+        expect(rows['sessions']).toEqual([expect.objectContaining({ id: sessionId })]);
+        expect(readSessions(await ok(engine.host, 'session.list', null))).toHaveLength(1);
+        await engine.close();
+        engine = await freshHost(path, Date.now());
+        await ok(engine.host, 'account.bootstrap', null);
+        expect((await ok(engine.host, 'session.create', input))['sessionId']).toBe(sessionId);
+        expect(readSessions(await ok(engine.host, 'session.list', null))).toHaveLength(1);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
   it('session.create mints UUID v7 inside the owner and survives a real engine restart', async () => {
     await withFile(async (path) => {
       const first = await freshHost(path, Date.now());
@@ -227,6 +311,40 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       } finally {
         await second.close();
       }
+    });
+  });
+
+  it('an empty native event cursor preserves the first event across an engine restart', async () => {
+    await withFile(async path => {
+      let engine = await freshHost(path, Date.now());
+      try {
+        await ok(engine.host, 'account.bootstrap', null);
+        const created = await ok(engine.host, 'session.create', { title: '空事件流' });
+        const sessionId = String(created['sessionId']);
+        const first = await ok(engine.host, 'session.events.poll', { sessionId, from: 'head' });
+        expect(first['events']).toEqual([]);
+        const cursor = String(first['cursor']);
+        expect(JSON.parse(Buffer.from(cursor, 'base64url').toString()).q).toBe(-1);
+        await engine.close();
+        // Persist a storage event through the shared owner; no model or run.
+        const db = await SqliteDatabase.open(path);
+        try {
+          const row = (await db.query('SELECT tenant_id,owner_id FROM sessions WHERE id=?', [sessionId])).rows[0]!;
+          const store = new SqliteSessionStore(db, {
+            bindSessionRun: async () => { throw new Error('No execution in event cursor test'); }
+          });
+          await store.appendEvents({ tenantId: String(row['tenant_id']) }, sessionId, [{
+            eventId: 'first-native-title', type: 'session.renamed',
+            actor: { type: 'human', id: String(row['owner_id']) },
+            source: { kind: 'session', id: sessionId, eventId: 'first-native-title' },
+            payload: { title: '事件零', revision: 1 }, occurredAt: new Date()
+          }]);
+        } finally { await db.close(); }
+        engine = await freshHost(path, Date.now());
+        await ok(engine.host, 'account.bootstrap', null);
+        const next = await ok(engine.host, 'session.events.poll', { sessionId, cursor });
+        expect(next['events']).toMatchObject([{ seq: '0', type: 'session.renamed', payload: { title: '事件零' } }]);
+      } finally { await engine.close(); }
     });
   });
 
@@ -400,6 +518,32 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       } finally {
         await engine.close();
       }
+    });
+  });
+
+  it('project batch pages retain native ownership, pagination and restart state', async () => {
+    await withFile(async path => {
+      let engine = await freshHost(path, Date.now());
+      try {
+        await ok(engine.host, 'account.bootstrap', null);
+        const project = (await ok(engine.host, 'project.create', { name: '分页项目', commandKey: 'native-project-pages' }))['project'] as { id: string };
+        for (let index = 0; index < 55; index++) await ok(engine.host, 'session.create', { title: `项目会话 ${index}`, commandKey: `native-project-page-${index}`, projectId: project.id });
+        const query = { projectIds: [project.id] };
+        const first = (await ok(engine.host, 'project.sessionPages', { queries: [query] }))['pages'] as { ok: boolean; sessions: { id: string; projectId: string }[]; nextCursor?: { id: string; updatedAt: string } }[];
+        expect(first[0]!.ok).toBe(true);
+        expect(first[0]!.sessions).toHaveLength(50);
+        expect(first[0]!.sessions.every(row => row.projectId === project.id)).toBe(true);
+        await engine.close();
+        engine = await freshHost(path, Date.now());
+        await ok(engine.host, 'account.bootstrap', null);
+        const second = (await ok(engine.host, 'project.sessionPages', { queries: [{ ...query, before: first[0]!.nextCursor }] }))['pages'] as typeof first;
+        expect(second[0]!.sessions).toHaveLength(5);
+        expect(new Set([...first[0]!.sessions, ...second[0]!.sessions].map(row => row.id)).size).toBe(55);
+        const denied = (await ok(engine.host, 'project.sessionPages', { queries: [{ projectIds: [project.id, '0192abba-0000-7000-8000-000000000099'] }] }))['pages'];
+        expect(denied).toEqual([{ ok: false, error: { code: 'project_denied', message: '项目不存在或不可访问。' } }]);
+        const forged = await raw(engine.host, 'project.sessionPages', { queries: [query], accountId: 'forged' }) as Settlement;
+        expect(forged.failure?.code).toBe('trusted_payload_invalid');
+      } finally { await engine.close(); }
     });
   });
 

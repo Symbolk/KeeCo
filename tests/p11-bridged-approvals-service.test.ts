@@ -65,6 +65,7 @@ const makeHold = (runId: string, sessionId: string) => ({
     writerFence: `fence:${runId}`
   },
   leaseMs: 30_000,
+  cancelled: false,
   lost: null as { reason: 'renew-refused' | 'renew-error'; at: Date } | null,
   abort: new AbortController(),
   lateWrites: [] as {

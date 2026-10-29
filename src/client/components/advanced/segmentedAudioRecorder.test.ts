@@ -63,7 +63,7 @@ it('checkpoints original bytes, rotates without touching tracks, and seals every
 it('waits for durable checkpoints before resolving stop', async () => {
   let release!: () => void;
   let first = true;
-  const save = vi.fn(async () => {
+  const save = vi.fn(async (_value: AudioCheckpoint) => {
     if (first) {
       first = false;
       await new Promise<void>((resolve) => {
@@ -82,7 +82,26 @@ it('waits for durable checkpoints before resolving stop', async () => {
   expect(finished).toBe(false);
   release();
   await stopped;
-  expect(save.mock.calls).toHaveLength(3);
+  expect(save.mock.lastCall?.[0].complete).toBe(true);
+  expect(save.mock.lastCall?.[0].blob.size).toBe(10);
+});
+
+it('preserves MP4 recording bytes on a host without a WebM encoder', async () => {
+  vi.spyOn(Recorder, 'isTypeSupported').mockImplementation((type?: string) => type === 'audio/mp4');
+  const saved: AudioCheckpoint[] = [];
+  const recorder = new SegmentedAudioRecorder(
+    {} as MediaStream,
+    async (value) => {
+      saved.push(value);
+    },
+    vi.fn()
+  );
+  recorder.start();
+  Recorder.instances[0]!.data('recorded-aac');
+  await recorder.stop();
+  expect(saved.at(-1)?.blob.type).toBe('audio/mp4');
+  expect(saved.at(-1)?.blob.size).toBe('recorded-aactail'.length);
+  expect(saved.at(-1)?.complete).toBe(true);
 });
 
 it('rotates on received audio when the scheduled rotation timer has not fired', async () => {
@@ -142,6 +161,91 @@ it('keeps the last data event following an encoder error that already marked it 
   encoder.data('tail');
   encoder.dispatchEvent(new Event('stop'));
   await stopping;
+  expect(saved.at(-1)?.blob.size).toBe(8);
+  expect(saved.at(-1)?.complete).toBe(false);
+});
+
+it('coalesces delayed snapshots of one segment without stopping capture or losing the final tail', async () => {
+  let release!: () => void;
+  const saved: AudioCheckpoint[] = [];
+  const error = vi.fn();
+  const recorder = new SegmentedAudioRecorder(
+    {} as MediaStream,
+    async (value) => {
+      saved.push(value);
+      if (saved.length === 1)
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+    },
+    error
+  );
+  recorder.start();
+  const encoder = Recorder.instances[0]!;
+  encoder.data('head');
+  await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < 30; i++) encoder.data('speech');
+  expect(error).not.toHaveBeenCalled();
+  expect(encoder.state).toBe('recording');
+  const stopping = recorder.stop();
+  release();
+  await stopping;
+  expect(saved.at(-1)?.complete).toBe(true);
+  expect(saved.at(-1)?.blob.size).toBe(4 + 30 * 6 + 4);
+  expect(saved.at(-1)?.sequence).toBe(0);
+});
+
+it('retains different segments and still reports a real multi-segment persistence backlog', async () => {
+  let release!: () => void;
+  const saved: AudioCheckpoint[] = [];
+  const error = vi.fn();
+  const recorder = new SegmentedAudioRecorder(
+    {} as MediaStream,
+    async (value) => {
+      saved.push(value);
+      if (saved.length === 1)
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+    },
+    error,
+    1000
+  );
+  recorder.start();
+  Recorder.instances[0]!.data('first');
+  await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < 9; i++) {
+    await vi.advanceTimersByTimeAsync(1000);
+    Recorder.instances.at(-1)!.data('next');
+  }
+  expect(error).toHaveBeenCalledWith(expect.stringContaining('保存过慢'));
+  const stopped = recorder.stop();
+  release();
+  await stopped;
+  expect(new Set(saved.map((value) => value.sequence)).size).toBe(10);
+  expect(saved.at(-1)?.complete).toBe(false);
+});
+
+it('reports storage failure and retains the latest recoverable checkpoint', async () => {
+  const error = vi.fn();
+  let first = true;
+  const saved: AudioCheckpoint[] = [];
+  const recorder = new SegmentedAudioRecorder(
+    {} as MediaStream,
+    async (value) => {
+      if (first) {
+        first = false;
+        throw new Error('storage unavailable');
+      }
+      saved.push(value);
+    },
+    error
+  );
+  recorder.start();
+  Recorder.instances[0]!.data('head');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(error).toHaveBeenCalledWith(expect.stringContaining('本机保存失败'));
+  await recorder.stop();
   expect(saved.at(-1)?.blob.size).toBe(8);
   expect(saved.at(-1)?.complete).toBe(false);
 });

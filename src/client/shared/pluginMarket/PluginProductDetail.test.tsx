@@ -4,6 +4,7 @@ import type { PluginDisplayDocument } from './display';
 import { executionItemToDisplay } from './display';
 import { PluginProductDetail } from './PluginProductDetail';
 import type { ExecutionPluginCatalogItemView } from '../api/types';
+import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 
 afterEach(cleanup);
 const document: PluginDisplayDocument = {
@@ -25,6 +26,49 @@ const document: PluginDisplayDocument = {
   context: { kind: 'enterprise', installation: 'installed', health: 'available' },
   actions: []
 };
+
+it('keeps installation, configuration and session admission separate from availability', () => {
+  const view = render(<PluginAvailabilityStatus document={document} details />);
+  expect(screen.getByText('可用')).toBeTruthy();
+  view.rerender(
+    <PluginAvailabilityStatus
+      document={{ ...document, context: { ...document.context, installation: 'not-installed' } }}
+      details
+    />
+  );
+  expect(screen.getByText('尚未安装')).toBeTruthy();
+  expect(screen.queryByText('可用')).toBeNull();
+  view.rerender(
+    <PluginAvailabilityStatus
+      document={{
+        ...document,
+        context: {
+          ...document.context,
+          admission: 'session_unavailable',
+          configuration: 'required'
+        }
+      }}
+      details
+    />
+  );
+  expect(screen.getByText('需要配置')).toBeTruthy();
+  expect(screen.queryByText('可用')).toBeNull();
+  view.rerender(
+    <PluginAvailabilityStatus
+      document={{ ...document, context: { ...document.context, admission: 'session_unavailable' } }}
+      details
+    />
+  );
+  expect(screen.getByText('当前会话无法使用此插件')).toBeTruthy();
+  view.rerender(
+    <PluginAvailabilityStatus
+      document={{ ...document, context: { ...document.context, health: undefined } }}
+      details
+    />
+  );
+  expect(screen.getByText('尚未确认插件可用，请检查连接与配置。')).toBeTruthy();
+  expect(screen.queryByText('可用')).toBeNull();
+});
 
 it('keeps Cordis identity and complete instructions in session details and opens the shared configuration guide', () => {
   const display = executionItemToDisplay({

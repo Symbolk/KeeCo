@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
@@ -158,8 +159,8 @@ export function PluginDocumentation({
       <section className="plugin-documentation" aria-label={interfaceCopy('插件文档')}>
         {body}
         {documents.length > 1 && (
-          <details className="plugin-documentation-related">
-            <summary>{interfaceCopy('相关文档')}</summary>
+          <Disclosure className="plugin-documentation-related">
+            <Disclosure.Summary>{interfaceCopy('相关文档')}</Disclosure.Summary>
             <ul>
               {documents.map((file) => (
                 <li key={file.path}>
@@ -174,7 +175,7 @@ export function PluginDocumentation({
                 </li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
         )}
       </section>
     );

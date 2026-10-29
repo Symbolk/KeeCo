@@ -114,6 +114,7 @@ it.each(['display', 'microphone'])(
     const rejected = expect(acquiring).rejects.toThrow('录音启动已取消');
     if (stage === 'microphone') await vi.waitFor(() => expect(microphone).toHaveBeenCalledOnce());
     abort.abort();
+    await rejected;
     grant(stage === 'display' ? system : mic);
     await rejected;
     expect(system.getTracks()[0]!.stop).toHaveBeenCalledOnce();
@@ -121,3 +122,65 @@ it.each(['display', 'microphone'])(
     expect(Context.instances).toHaveLength(0);
   }
 );
+
+it.each(['system-and-microphone', 'microphone'] as const)(
+  'times out an unanswered %s request and releases a later grant',
+  async (source) => {
+    vi.useFakeTimers();
+    try {
+      let grant!: (value: ReturnType<typeof stream>) => void;
+      (source === 'microphone' ? microphone : display).mockReturnValue(
+        new Promise((resolve) => {
+          grant = resolve;
+        })
+      );
+      const pending = expect(
+        acquireMeetingAudio(new AbortController().signal, source)
+      ).rejects.toThrow('授权超时');
+      await vi.advanceTimersByTimeAsync(60001);
+      await pending;
+      const late = stream(['audio', 'video']);
+      grant(late);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(late.getTracks().every((track) => track.readyState === 'ended')).toBe(true);
+      if (source === 'microphone') expect(display).not.toHaveBeenCalled();
+      else expect(microphone).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
+
+it('uses only the chosen microphone at full gain without requesting system audio', async () => {
+  const mic = stream();
+  microphone.mockResolvedValue(mic);
+  const audio = await acquireMeetingAudio(new AbortController().signal, 'microphone');
+  expect(display).not.toHaveBeenCalled();
+  expect(audio.tracks).toEqual(mic.getAudioTracks());
+  expect(Context.instances[0]!.createGain.mock.results[0]?.value.gain.value).toBe(1);
+  audio.dispose();
+  expect(mic.getTracks()[0]!.stop).toHaveBeenCalledOnce();
+});
+
+it('times out audio device initialization and releases granted inputs', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      'AudioContext',
+      class extends Context {
+        override resume = vi.fn(() => new Promise<void>(() => {}));
+      }
+    );
+    const mic = stream();
+    microphone.mockResolvedValue(mic);
+    const pending = expect(
+      acquireMeetingAudio(new AbortController().signal, 'microphone')
+    ).rejects.toThrow('音频设备启动超时');
+    await vi.advanceTimersByTimeAsync(60_001);
+    await pending;
+    expect(mic.getTracks()[0]!.stop).toHaveBeenCalledOnce();
+    expect(Context.instances[0]!.close).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});

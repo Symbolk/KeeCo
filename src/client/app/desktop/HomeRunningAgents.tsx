@@ -11,7 +11,7 @@ import { apiCommand } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 
-function RunningAgent({ agent }: { agent: RunningAgentGroup }) {
+function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inline?: boolean }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const keyboard = useRef(false);
@@ -55,6 +55,67 @@ function RunningAgent({ agent }: { agent: RunningAgentGroup }) {
     setOpen(false);
     keyboard.current = false;
   };
+  const content = (
+    <div
+      className="home-agent-popover"
+      role={inline ? 'group' : 'dialog'}
+      aria-label={interfaceCopy('{{name}}的执行任务', { name: agent.name })}
+      onKeyDown={(event) => {
+        if (!inline && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <div className="home-agent-popover-heading">
+        <strong>{agent.name}</strong>
+        <span>{interfaceCopy('{{count}} 项任务', { count: agent.taskCount })}</span>
+      </div>
+      {error && (
+        <p className="home-agent-scope" role="alert">
+          {error}
+        </p>
+      )}
+      <ul className="home-agent-session-list">
+        {agent.sessions.map((session, index) => (
+          <li key={session.sessionId ?? session.nativeRef}>
+            {session.sessionId ? (
+              <Link
+                ref={index === 0 ? first : undefined}
+                to={`/session/${encodeURIComponent(session.sessionId)}`}
+                onClick={close}
+              >
+                <span>{session.title}</span>
+                {session.taskCount > 1 && (
+                  <span className="home-agent-session-count">
+                    {interfaceCopy('{{count}} 项任务', { count: session.taskCount })}
+                  </span>
+                )}
+                <ArrowUpRight size={14} aria-hidden />
+              </Link>
+            ) : (
+              <button
+                ref={index === 0 ? first : undefined}
+                type="button"
+                aria-busy={opening === session.nativeRef}
+                aria-disabled={!!opening}
+                onClick={() => void openNative(session.nativeRef!)}
+              >
+                <span>{session.title}</span>
+                <span className="home-agent-session-count">
+                  {interfaceCopy(opening === session.nativeRef ? '正在打开…' : '原应用')}
+                </span>
+                <ArrowUpRight size={14} aria-hidden />
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  if (inline) return content;
   return (
     <PickerPopover
       open={open}
@@ -66,66 +127,7 @@ function RunningAgent({ agent }: { agent: RunningAgentGroup }) {
       afterOpenChange={(visible) => {
         if (visible && keyboard.current) firstLink.current?.focus();
       }}
-      content={
-        <div
-          className="home-agent-popover"
-          role="dialog"
-          aria-label={interfaceCopy('{{name}}的执行任务', { name: agent.name })}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              close();
-              trigger.current?.focus();
-            }
-          }}
-        >
-          <div className="home-agent-popover-heading">
-            <strong>{agent.name}</strong>
-            <span>{interfaceCopy('{{count}} 项任务', { count: agent.taskCount })}</span>
-          </div>
-          {error && (
-            <p className="home-agent-scope" role="alert">
-              {error}
-            </p>
-          )}
-          <ul className="home-agent-session-list">
-            {agent.sessions.map((session, index) => (
-              <li key={session.sessionId ?? session.nativeRef}>
-                {session.sessionId ? (
-                  <Link
-                    ref={index === 0 ? first : undefined}
-                    to={`/session/${encodeURIComponent(session.sessionId)}`}
-                    onClick={close}
-                  >
-                    <span>{session.title}</span>
-                    {session.taskCount > 1 && (
-                      <span className="home-agent-session-count">
-                        {interfaceCopy('{{count}} 项任务', { count: session.taskCount })}
-                      </span>
-                    )}
-                    <ArrowUpRight size={14} aria-hidden />
-                  </Link>
-                ) : (
-                  <button
-                    ref={index === 0 ? first : undefined}
-                    type="button"
-                    aria-busy={opening === session.nativeRef}
-                    aria-disabled={!!opening}
-                    onClick={() => void openNative(session.nativeRef!)}
-                  >
-                    <span>{session.title}</span>
-                    <span className="home-agent-session-count">
-                      {interfaceCopy(opening === session.nativeRef ? '正在打开…' : '原应用')}
-                    </span>
-                    <ArrowUpRight size={14} aria-hidden />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      }
+      content={content}
     >
       <button
         ref={trigger}
@@ -166,11 +168,17 @@ function RunningAgent({ agent }: { agent: RunningAgentGroup }) {
     </PickerPopover>
   );
 }
-export function HomeRunningAgents({ agents }: { agents: RunningAgentGroup[] }) {
+export function HomeRunningAgents({
+  agents,
+  inline = false
+}: {
+  agents: RunningAgentGroup[];
+  inline?: boolean;
+}) {
   return (
-    <div className="home-agent-grid">
+    <div className={inline ? 'home-agent-records' : 'home-agent-grid'}>
       {agents.map((agent) => (
-        <RunningAgent key={agent.key} agent={agent} />
+        <RunningAgent key={agent.key} agent={agent} inline={inline} />
       ))}
     </div>
   );

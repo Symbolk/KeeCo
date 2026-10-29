@@ -1,14 +1,12 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
-import { Heart, Settings, SquarePen, LayoutGrid } from 'lucide-react';
+import { Heart, Settings, Plus } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
-import { PinnedSessions } from '../session/PinnedSessions';
-import { applicationCatalog } from '../../shared/applications/catalog';
 import { useSharedSessionLayout } from '../session/SessionLayout';
-import { workspaceNavEntries } from './workspaceNavEntries';
+import { workspaceEntriesForHost } from './workspaceNavEntries';
 
 /** Navigation shares the workspace's retained routes; SessionLayout owns the push motion. */
 export function WorkspaceMobileNav({
@@ -28,9 +26,7 @@ export function WorkspaceMobileNav({
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
   };
-  const entries = workspaceNavEntries.filter(
-    (entry) => !native || ['home', 'plugins'].includes(entry.key)
-  );
+  const entries = workspaceEntriesForHost(native);
   return (
     <div className="mobile-menu-content">
       <header className="mobile-menu-heading">
@@ -66,41 +62,12 @@ export function WorkspaceMobileNav({
             </Link>
           ))}
           {!native && (
-            <Link to={applicationCatalog.market.href} onClick={guardLink}>
-              <LayoutGrid size={22} aria-hidden />
-              <span>{interfaceCopy('应用商店')}</span>
-            </Link>
-          )}
-          {!native && (
             <Link to="/session/companion" onClick={guardLink}>
               <Heart size={22} aria-hidden />
               <span>{interfaceCopy('考拉')}</span>
             </Link>
           )}
         </nav>
-        {history?.mobileRecentSessions && (
-          <div className="mobile-menu-history">
-            <PinnedSessions
-              activeId={null}
-              reload={0}
-              search=""
-              heading={interfaceCopy('置顶')}
-              onOpen={() => {
-                if (history.historyOpen) history.toggleHistory();
-              }}
-            />
-            {history.mobileRecentSessions.length > 0 && (
-              <section aria-label={interfaceCopy('最近会话')}>
-                <h2>{interfaceCopy('最近')}</h2>
-                {history.mobileRecentSessions.map((entry) => (
-                  <Link key={entry.id} to={`/session/${encodeURIComponent(entry.id)}`}>
-                    {entry.title || interfaceCopy('未命名会话')}
-                  </Link>
-                ))}
-              </section>
-            )}
-          </div>
-        )}
         {history?.mobileSidebarHistory && (
           <nav className="sess-history sess-history-sheet" aria-label={interfaceCopy('会话历史')}>
             {history.mobileSidebarHistory}
@@ -114,11 +81,16 @@ export function WorkspaceMobileNav({
           className="mobile-menu-compose"
           onClick={guardLink}
         >
-          <SquarePen size={22} aria-hidden />
+          <Plus size={22} aria-hidden />
           {interfaceCopy('新会话')}
         </Link>
         {status === 'authenticated' ? (
-          <Link to="/settings" onClick={guardLink} aria-label={interfaceCopy('设置')}>
+          <Link
+            to="/settings"
+            state={{ settingsReturnTo: location.pathname + location.search }}
+            onClick={guardLink}
+            aria-label={interfaceCopy('设置')}
+          >
             <Settings size={23} aria-hidden />
           </Link>
         ) : (

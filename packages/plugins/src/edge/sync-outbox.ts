@@ -64,6 +64,7 @@ export interface SyncOutboxFlushReport {
   readonly conflicts: ReadonlyArray<{ requestKey: string; resourceId: string }>;
   /** Entries still pending after this flush (first failure stopped the walk). */
   readonly remaining: number;
+  readonly failure?: { requestKey: string; code: string };
 }
 
 export interface SyncOutboxRecovery {
@@ -103,6 +104,7 @@ export class SyncOutbox {
    */
   async flush(): Promise<SyncOutboxFlushReport> {
     const pending = await this.options.store.listPending();
+    let failure: { requestKey: string; code: string } | undefined;
     let attempted = 0;
     let delivered = 0;
     const conflicts: Array<{ requestKey: string; resourceId: string }> = [];
@@ -120,7 +122,8 @@ export class SyncOutbox {
           operation: entry.operation,
           payload: entry.payload
         });
-      } catch {
+      } catch (error) {
+        failure = { requestKey: entry.requestKey, code: error instanceof SyncOutboxError ? error.code : 'transport_unavailable' };
         // Transport down mid-walk: order discipline stops the flush here.
         break;
       }
@@ -131,6 +134,7 @@ export class SyncOutbox {
         'error' in envelope &&
         typeof envelope.error === 'object'
       ) {
+        failure = { requestKey: entry.requestKey, code: typeof envelope.error?.code === 'string' ? envelope.error.code : 'server_refused' };
         // A server refusal (scope mismatch, authorization stale, ...) is not
         // retryable by re-sending the same body — stop and keep the order.
         break;
@@ -148,6 +152,7 @@ export class SyncOutbox {
     }
     return {
       attempted,
+      ...(failure ? { failure } : {}),
       delivered,
       conflicts,
       // Everything not durably answered (delivered or conflict) is still pending.

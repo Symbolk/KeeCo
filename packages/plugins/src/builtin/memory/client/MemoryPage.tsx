@@ -26,6 +26,8 @@ function ScopedDocument({ scope }: { scope: MemoryScopeView }) {
   return (
     <MemoryDocument
       standalone
+      labelVisible={false}
+      actions={<MemoryRecallPreview scopes={[scope]} />}
       label={scopedMemorySections.find((item) => item.value === kind)!.label}
       active={scope.writable}
       scope={scope}
@@ -46,13 +48,20 @@ export default function MemoryPage({ Frame: ResourceExplorer }: MemoryUIHost) {
   const scopeId = params.get('scope') ?? '';
   const setScopeId = (id: string) => setParams({ section, scope: id });
   const scopes = useQuery({ queryKey: ['memory-scopes'], queryFn: scopedMemoryApi.scopes });
+  const sections = scopedMemorySections.filter(
+    (item) =>
+      item.value === 'personal' ||
+      item.value === section ||
+      scopes.data?.some((scope) => scope.kind === item.value)
+  );
   const options = scopes.data?.filter((item) => item.kind === section) ?? [];
   const scope = options.find((item) => item.id === scopeId) ?? options[0];
   return (
     <ResourceExplorer
       title={interfaceCopy('记忆')}
       section={section}
-      sections={scopedMemorySections}
+      sections={sections}
+      showNavigation={sections.length > 1}
       onChange={(next) => {
         setParams({ section: next });
       }}
@@ -60,10 +69,6 @@ export default function MemoryPage({ Frame: ResourceExplorer }: MemoryUIHost) {
     >
       <div className="scoped-memory">
         <header className="scoped-memory-heading">
-          {scope ? (
-            <MemoryRecallPreview key={`${scope.kind}:${scope.id}`} scopes={[scope]} />
-          ) : null}
-          {!scope && <h1>{scopedMemorySections.find((item) => item.value === section)?.label}</h1>}
           {options.length > 0 &&
             (['team', 'agent', 'project'].includes(section) || options.length > 1) && (
               <Select

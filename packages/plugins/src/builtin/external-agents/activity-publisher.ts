@@ -11,10 +11,11 @@ export class ActivityPublisher {
     private readonly store: ExternalAgentStore,
     private readonly sessionId: string,
     private readonly callId: string,
-    private readonly present?: (saved: StoredExternalActivity) => Promise<void>
+    private readonly present?: (saved: StoredExternalActivity) => Promise<void>,
+    onFailure?: (error: unknown) => void
   ) {
     this.timer = setInterval(() => {
-      void this.flush().catch(() => {});
+      void this.flush().catch((error) => onFailure?.(error));
     }, 80);
     this.timer.unref();
   }

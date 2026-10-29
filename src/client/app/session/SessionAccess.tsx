@@ -1,12 +1,18 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { z } from 'zod';
-import { sessionEventsPageSchema } from '@keeco/contracts';
+import { sessionEventsPageSchema, sessionPreviewFrameSchema } from '@keeco/contracts';
 import { apiCommand, apiErrorFromResponse, ApiError, type RequestOptions } from '../../shared/api';
 import * as local from './sessionApi';
 import * as submissions from './submission';
 
 const targetSchema = z.strictObject({ pairingId: z.uuidv7(), grantId: z.uuidv7(), deviceId: z.uuidv7(), sessionId: z.uuidv7() });
+const pollPageSchema = sessionEventsPageSchema.extend({
+  previews: z.array(z.strictObject({ seq: z.number().int().nonnegative(), frame: sessionPreviewFrameSchema })).optional(),
+  nextPreviewSeq: z.number().int().nonnegative().optional(),
+  previewPending: z.boolean().optional(),
+  previewsTruncated: z.boolean().optional()
+});
 export type RemoteSessionTarget = z.infer<typeof targetSchema>;
 export type SessionClient = ReturnType<typeof local.createSessionApi> & Pick<typeof local, 'answerSessionQuestions' | 'answerSessionQuestion' | 'decideRunApproval' | 'getSurface' | 'actOnSurface'>;
 const Context = createContext<{ api: SessionClient; target: RemoteSessionTarget | null } | null>(null);
@@ -22,6 +28,7 @@ export function remoteSessionLink(target: RemoteSessionTarget) {
 }
 
 export function createRemoteSessionApi(target: RemoteSessionTarget): SessionClient {
+  const transportDenials = new WeakSet<object>();
   const invoke = async (path: string, options: RequestOptions = {}): Promise<Response> => {
     if (options.rawBody) throw new ApiError(403, '此资源未获远端授权');
     const query: Record<string, string> = {};
@@ -30,7 +37,10 @@ export function createRemoteSessionApi(target: RemoteSessionTarget): SessionClie
       version: 1, pairingId: target.pairingId, grantId: target.grantId, targetDeviceId: target.deviceId, sessionId: target.sessionId,
       path, method: options.method ?? (options.body === undefined ? 'GET' : 'POST'), query,
       ...(options.body === undefined ? {} : { body: options.body })
-    }, { signal: options.signal });
+    }, { signal: options.signal }).catch((error: unknown) => {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) transportDenials.add(error);
+      throw error;
+    });
     return new Response(JSON.stringify(result.body), { status: result.status, headers: { 'content-type': 'application/json' } });
   };
   const request = async <T,>(path: string, options: RequestOptions = {}): Promise<T> => {
@@ -52,23 +62,33 @@ export function createRemoteSessionApi(target: RemoteSessionTarget): SessionClie
     getSurface: denied, actOnSurface: denied,
     async streamSessionEvents(sessionId, cursor, handlers, signal) {
       let next = cursor;
+      let previewSeq: number | undefined;
       while (!signal.aborted) {
+        let delay = 1000;
         try {
-          const page = sessionEventsPageSchema.parse(await request(`/api/v1/sessions/${encodeURIComponent(sessionId)}/events`, {
-            method: 'GET', query: next ? { cursor: next } : { from: 'head' }, signal
+          const outcome = pollPageSchema.parse(await request(`/api/v1/sessions/${encodeURIComponent(sessionId)}/events`, {
+            method: 'GET', query: { ...(next ? { cursor: next } : {}), ...(previewSeq === undefined ? { from: 'head' } : {}), previewSeq: previewSeq ?? 0 }, signal
           }));
           if (signal.aborted) return;
+          const { previews = [], nextPreviewSeq, previewsTruncated, previewPending, ...page } = outcome;
+          if (previews.some(entry => entry.frame.sessionId !== sessionId)) throw new Error('remote_preview_session_mismatch');
+          if (previewsTruncated) handlers.onEnvelope({ kind: 'preview_reset' });
           handlers.onEnvelope({ kind: 'events', page });
           next = page.cursor;
           if (page.resyncRequired) return;
+          for (const entry of previews) handlers.onEnvelope({ kind: 'preview', frame: entry.frame });
+          if (nextPreviewSeq !== undefined) previewSeq = nextPreviewSeq;
+          // Peer transports allow 180 session requests/minute. Leave room for
+          // item refreshes, submission status and controls during long answers.
+          if (previewPending || previews.length || page.events.length) delay = 750;
         } catch (error) {
           if (signal.aborted) return;
-          handlers.onServerError?.(error instanceof ApiError && (error.status === 401 || error.status === 403) ? 'SESSION_REVOKED' : error instanceof ApiError && error.status === 404 ? 'session_not_found' : 'STREAM_DISCONNECTED');
+          handlers.onServerError?.(error instanceof ApiError && transportDenials.has(error) ? 'SESSION_REVOKED' : error instanceof ApiError && error.status === 404 ? 'session_not_found' : 'STREAM_DISCONNECTED');
           return;
         }
         await new Promise<void>(resolve => {
           const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
-          const timer = setTimeout(done, 1000);
+          const timer = setTimeout(done, delay);
           signal.addEventListener('abort', done, { once: true });
         });
       }

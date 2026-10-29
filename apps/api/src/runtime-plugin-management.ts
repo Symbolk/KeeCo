@@ -109,14 +109,14 @@ export function registerRuntimePluginManagement(
   app: FastifyInstance,
   options: {
     controls: RuntimePluginControls;
-    entries: readonly RuntimePluginManagementEntry[];
+    entries(): readonly RuntimePluginManagementEntry[];
     scopeLabel: string;
     actor(request: FastifyRequest): { accountId: string } | null;
     authorize(request: FastifyRequest): Promise<boolean>;
   }
 ) {
   const command = z.strictObject({
-    key: z.string().refine((key) => options.entries.some((entry) => entry.key === key)),
+    key: z.string().refine((key) => options.entries().some((entry) => entry.key === key)),
     enabled: z.boolean(),
     expectedRevision: z.number().int().nonnegative(),
     idempotencyKey: z.string().min(1).max(200)
@@ -130,7 +130,7 @@ export function registerRuntimePluginManagement(
       scope: options.scopeLabel,
       canManage,
       entries: await Promise.all(
-        options.entries.map(async (entry) => ({
+        options.entries().map(async (entry) => ({
           ...entry,
           ...(await options.controls.view(entry.key))
         }))

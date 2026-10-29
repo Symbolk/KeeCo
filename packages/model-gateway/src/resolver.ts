@@ -253,11 +253,6 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           ...(profile
             ? { parameters: { protocol: binding.route.protocol, profile, selections } }
             : {}),
-          // Messages requires a request output allowance even when a personal
-          // endpoint exposes no model metadata. This is not model capacity.
-          ...('kind' in binding && binding.route.protocol === 'anthropic.messages'
-            ? { requestedOutputTokens: 8192 }
-            : {}),
           protocol: binding.route.protocol,
           baseUrl: binding.provider.baseUrl,
           model: binding.route.upstreamModelId,
@@ -392,7 +387,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       }
       request.signal?.throwIfAborted();
       for (const delta of deltas) request.onDelta?.(delta);
-      return result;
+      return { ...result, ...(response.termination ? { termination: response.termination } : {}) };
     }
   };
 }

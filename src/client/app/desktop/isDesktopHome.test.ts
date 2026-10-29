@@ -38,3 +38,8 @@ describe('desktop home routing', () => {
     expect(isDesktopHome({ pathname: '/files', search: '' })).toBe(false);
   });
 });
+
+it('keeps a selected remote device on the home list', () => {
+  expect(isDesktopHome({ pathname: '/', search: '?homeDevice=computer' })).toBe(true);
+  expect(isDesktopHome({ pathname: '/', search: '?homeDevice=computer&cid=session' })).toBe(false);
+});

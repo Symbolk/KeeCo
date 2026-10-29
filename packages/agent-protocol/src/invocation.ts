@@ -20,6 +20,7 @@ export type ModelParameterSelections = Readonly<Record<string, string | number |
 export type PrincipalSource =
   | 'http-session'
   | 'http-device'
+  | 'peer-device'
   | 'ws-session'
   | 'trusted-local'
   | 'channel'
@@ -90,6 +91,8 @@ export type AccountSessionProof =
     };
 
 export interface ExecutionPrincipal {
+  /** Verified remote transport provenance; it never expands the owner's authority. */
+  readonly peerAccess?: { readonly pairingId: string; readonly grantId: string; readonly revision: number; readonly deviceId: string; readonly sessionId: string };
   readonly accountAuthentication?: AccountSessionProof;
   readonly tenantId: string;
   readonly workspaceId: string;

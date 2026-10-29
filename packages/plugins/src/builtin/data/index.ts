@@ -12,3 +12,16 @@ export * from './chat.js';
 export { parseTable } from './csv.js';
 export * from './analysis-contracts.js';
 export * from './analysis.js';
+export * from './exploration.js';
+export * from './publications.js';
+export * from './sql.js';
+export * from './graph.js';
+export * from './settings.js';
+export * from './semantic.js';
+
+export * from './tables.js';
+export * from './archive.js';
+export * from './collections.js';
+export * from './directory.js';
+export * from './methods.js';
+export * from './delivery.js';

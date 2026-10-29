@@ -112,6 +112,7 @@ const sessionCoordinateKey = (runtimeSessionId: string): string =>
   `runtime-session:${runtimeSessionId}`;
 
 export interface SqliteRunLedgerOptions {
+  readonly now?: () => Date;
   /** Writer lease window; keep the default unless a role needs longer. */
   readonly leaseMs?: number;
 }
@@ -167,12 +168,14 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
   readonly toolBatchRecoveryProtocol = 'native-tool-batch-v1' as const;
   readonly modelInputContinuationProtocol = 'native-input-continuation-v1' as const;
   private readonly leaseMs: number;
+  private readonly now: () => Date;
 
   constructor(
     private readonly database: SqliteStoreDatabase,
     options: SqliteRunLedgerOptions = {}
   ) {
     this.leaseMs = options.leaseMs ?? 30_000;
+    this.now = options.now ?? (() => new Date());
   }
 
   // ---- shared reads ----
@@ -256,13 +259,18 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     // Non-Session business runs keep their existing binding policy.
     if (!row.session_id) return { ok: true };
     const binding = parseJson<RunRecord['binding']>(row.binding);
-    if(row.h2h) {
-      const context=(JSON.parse(row.input) as RunRecord['input']).sessionContext;
-      const facts=(await this.database.query(`SELECT i.authority_ceiling,c.settings,c.revision,a.source_id AS account_id
+    if (row.h2h) {
+      const context = (JSON.parse(row.input) as RunRecord['input']).sessionContext;
+      const facts = (
+        await this.database.query(
+          `SELECT i.authority_ceiling,c.settings,c.revision,a.source_id AS account_id
  FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=?
  LEFT JOIN companion_settings c ON c.account_id=a.source_id
- WHERE a.session_id=? AND a.source_kind='personal-companion'`,[context?.answeringInputSeq ?? context?.sourceInputSeq ?? -1,row.session_id])).rows[0];
-      if(!companionBindingAllowed(binding,facts)) return denied('companion_policy_changed');
+ WHERE a.session_id=? AND a.source_kind='personal-companion'`,
+          [context?.answeringInputSeq ?? context?.sourceInputSeq ?? -1, row.session_id]
+        )
+      ).rows[0];
+      if (!companionBindingAllowed(binding, facts)) return denied('companion_policy_changed');
     }
     const input = JSON.parse(row.input) as RunRecord['input'];
     const principal = input.principal;
@@ -295,10 +303,15 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       ]
     );
     if (!membership.rows.length) return denied('session_authorization_revoked');
-    if (!(await authorizeMeetingResearch(async (sql, values) =>
-      (await this.database.query(sql, values)).rows,
-      row.session_id, context.answeringInputSeq ?? context.sourceInputSeq,
-      context.executionOptions?.taskMode))) return denied('meeting_research_source_changed');
+    if (
+      !(await authorizeMeetingResearch(
+        async (sql, values) => (await this.database.query(sql, values)).rows,
+        row.session_id,
+        context.answeringInputSeq ?? context.sourceInputSeq,
+        context.executionOptions?.taskMode
+      ))
+    )
+      return denied('meeting_research_source_changed');
     if (row.run_role === 'child') {
       const delegation = await this.database.query(
         `SELECT 1 FROM session_delegations d WHERE d.session_id = ? AND d.tenant_id = ?
@@ -311,7 +324,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     return { ok: true };
   }
 
-  /** The mapping must be held by this fence with a live, unreleased lease. */
+  /** Local writes are fenced by ownership, not by suspend-sensitive wall time. */
   private async assertLiveHold(ownership: SessionOwnershipRecord): Promise<void> {
     const row = (
       await this.database.query(
@@ -340,12 +353,6 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         runId: ownership.runId,
         expectedFence: ownership.writerFence,
         cause: 'released'
-      });
-    if (row.lease_expires_at === null || row.lease_expires_at <= new Date().toISOString())
-      throw new LateWriteError({
-        runId: ownership.runId,
-        expectedFence: ownership.writerFence,
-        cause: 'lease-expired'
       });
   }
 
@@ -423,7 +430,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
             input: run.input,
             createdAt: new Date(run.created_at)
           },
-          new Date()
+          this.now()
         ) ||
         !row ||
         row.kind !== 'model' ||
@@ -488,7 +495,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
             input: run.input,
             createdAt: new Date(run.created_at)
           },
-          new Date()
+          this.now()
         ) ||
         !row ||
         row.kind !== 'model' ||
@@ -621,7 +628,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
                 createdAt: new Date(runStatus.created_at),
                 input: runStatus.input
               },
-              new Date()
+              this.now()
             )
           ) {
             return { state: 'refused', reason: 'budget_exhausted' };
@@ -774,7 +781,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
             createdAt: new Date(runStatus.created_at),
             input: runStatus.input
           },
-          new Date()
+          this.now()
         )
       ) {
         return { state: 'refused', reason: 'budget_exhausted' };
@@ -799,7 +806,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
             input.providerOrTool,
             input.kind,
             ownership.writerFence,
-            new Date().toISOString(),
+            this.now().toISOString(),
             ...(evidence ? [json(evidence)] : [])
           ],
           expectRows: 1
@@ -843,7 +850,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     receipt: DispatchReceipt
   ): Promise<void> {
     await this.database.coordinate(sqliteRunCoordinateKey(record.runId), async () => {
-      const now = new Date().toISOString();
+      const now = this.now().toISOString();
       // Verify the live mapping BEFORE its correlation (same order as claim
       // and begin). A takeover cannot race a checked receipt into this hold.
       const holdRow = (
@@ -854,19 +861,13 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       ).rows[0] as { released_at: string | null; lease_expires_at: string | null } | undefined;
       if (
         !holdRow ||
-        holdRow.released_at !== null ||
-        !holdRow.lease_expires_at ||
-        holdRow.lease_expires_at <= now
+        holdRow.released_at !== null
       )
         throw new LateWriteError({
           runId: record.runId,
           callId: record.callId,
           expectedFence: record.writerFence,
-          cause: !holdRow
-            ? 'fence-mismatch'
-            : holdRow.released_at !== null
-              ? 'released'
-              : 'lease-expired'
+          cause: !holdRow ? 'fence-mismatch' : 'released'
         });
       const updated = await this.database.query(
         `UPDATE agent_call_correlations
@@ -983,13 +984,15 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     record: SessionClaimInput,
     options: { readonly leaseMs?: number } = {}
   ): Promise<WriterClaim> {
-    const statement = this.writerClaimStatement(record, options.leaseMs ?? this.leaseMs);
-    const result = await this.database.transaction(statement);
-    return this.toWriterClaim(
-      result[1]?.rows[0] as unknown as
-        { claimed: number; fence: string | null; lease_expires_at: string | null } | undefined,
-      record.runtimeSessionId
-    );
+    return this.database.coordinate(sqliteRunCoordinateKey(record.runId), async () => {
+      const statement = this.writerClaimStatement(record, options.leaseMs ?? this.leaseMs);
+      const result = await this.database.transaction(statement);
+      return this.toWriterClaim(
+        result[1]?.rows[0] as unknown as
+          { claimed: number; fence: string | null; lease_expires_at: string | null } | undefined,
+        record.runtimeSessionId
+      );
+    });
   }
 
   /**
@@ -1007,7 +1010,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     options: { readonly leaseMs?: number } = {}
   ): Promise<QueuedRunClaim> {
     return this.database.coordinate(sqliteRunCoordinateKey(record.runId), async () => {
-      const now = new Date();
+      const now = this.now();
       // Serialize against claimDispatch/loadRunForUpdate/settlement — all
       // share this run's coordinate key, so "check then act" windows collapse
       // (F02.2). (PG additionally holds a global dispatch-fair advisory lock;
@@ -1129,7 +1132,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     leaseMs: number
   ): { readonly sql: string; readonly params: SqliteValue[] }[] {
     const fence = mintWriterFence('run');
-    const now = new Date();
+    const now = this.now();
     return [
       {
         sql: `INSERT INTO agent_session_mappings
@@ -1191,7 +1194,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       return {
         claimed: true,
         fence: row.fence!,
-        leaseExpiresAt: row.lease_expires_at ?? new Date().toISOString()
+        leaseExpiresAt: row.lease_expires_at ?? this.now().toISOString()
       };
     return {
       claimed: false,
@@ -1208,21 +1211,33 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     leaseMs?: number
   ): Promise<boolean> {
     if (!(await this.revalidateRun(record.runId)).ok) return false;
+    const now = this.now();
     const updated = await this.database.query(
       `UPDATE agent_session_mappings
        SET lease_expires_at = ?, updated_at = ?
        WHERE run_id = ? AND runtime_session_id = ? AND writer_fence = ?
-         AND released_at IS NULL AND lease_expires_at > ?`,
+         AND released_at IS NULL`,
       [
-        new Date(Date.now() + (leaseMs ?? this.leaseMs)).toISOString(),
-        new Date().toISOString(),
+        new Date(now.getTime() + (leaseMs ?? this.leaseMs)).toISOString(),
+        now.toISOString(),
         record.runId,
         record.runtimeSessionId,
-        record.writerFence,
-        new Date().toISOString()
+        record.writerFence
       ]
     );
     return updated.changes === 1;
+  }
+
+  async isRunCancellationRequested(
+    record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId' | 'writerFence'>
+  ): Promise<boolean> {
+    const result = await this.database.query(
+      `SELECT 1 FROM agent_runs r JOIN agent_session_mappings m ON m.run_id = r.id
+       WHERE r.id = ? AND m.runtime_session_id = ? AND m.writer_fence = ?
+         AND m.released_at IS NULL AND r.status IN ('canceling', 'canceled')`,
+      [record.runId, record.runtimeSessionId, record.writerFence]
+    );
+    return result.rows.length > 0;
   }
 
   async releaseWriter(
@@ -1230,13 +1245,15 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       readonly writerFence: string;
     }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await this.database.query(
-      `UPDATE agent_session_mappings
-       SET released_at = ?, lease_expires_at = NULL, updated_at = ?
-       WHERE run_id = ? AND runtime_session_id = ? AND writer_fence = ?`,
-      [now, now, record.runId, record.runtimeSessionId, record.writerFence]
-    );
+    await this.database.coordinate(sqliteRunCoordinateKey(record.runId), async () => {
+      const now = this.now().toISOString();
+      await this.database.query(
+        `UPDATE agent_session_mappings
+         SET released_at = ?, lease_expires_at = NULL, updated_at = ?
+         WHERE run_id = ? AND runtime_session_id = ? AND writer_fence = ?`,
+        [now, now, record.runId, record.runtimeSessionId, record.writerFence]
+      );
+    });
   }
 
   async resolveRunForSession(runtimeSessionId: string): Promise<SessionOwnershipRecord | null> {
@@ -1309,7 +1326,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           input.content,
           input.deliveryBoundary ?? null,
           input.runId,
-          new Date().toISOString()
+          this.now().toISOString()
         ]
       );
       if (inserted.changes === 1) {
@@ -1380,7 +1397,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     const envelope = this.expectUserMessageEvent(input);
     return this.database.coordinate(sqliteRunCoordinateKey(input.runId), async () =>
       this.database.coordinate(sessionCoordinateKey(input.runtimeSessionId), async () => {
-        const now = new Date().toISOString();
+        const now = this.now().toISOString();
         const recorded = (
           await this.database.query(
             `SELECT input_id, input_seq, role, content, delivery_boundary, session_event_seq, accepted_at,
@@ -1439,13 +1456,6 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
             runId: input.runId,
             expectedFence: input.writerFence,
             cause: 'released'
-          });
-        }
-        if (map.lease_expires_at === null || map.lease_expires_at <= now) {
-          throw new LateWriteError({
-            runId: input.runId,
-            expectedFence: input.writerFence,
-            cause: 'lease-expired'
           });
         }
         const logRow = (
@@ -1561,7 +1571,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     readonly writerFence: string;
   }): Promise<boolean> {
     return this.database.coordinate(sqliteRunCoordinateKey(input.runId), async () => {
-      const now = new Date().toISOString();
+      const now = this.now().toISOString();
       const recorded = (
         await this.database.query(
           'SELECT processed_at, delivered_at FROM agent_run_inputs WHERE run_id = ? AND input_id = ?',
@@ -1597,13 +1607,6 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           runId: input.runId,
           expectedFence: input.writerFence,
           cause: 'released'
-        });
-      }
-      if (map.lease_expires_at === null || map.lease_expires_at <= now) {
-        throw new LateWriteError({
-          runId: input.runId,
-          expectedFence: input.writerFence,
-          cause: 'lease-expired'
         });
       }
       const events = (
@@ -1668,6 +1671,18 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
    * that hold is still live — a fenced-out holder can never project a
    * terminal status over the new owner.
    */
+  async failUnrecoverableRun(ownership: SessionOwnershipRecord, reason: string): Promise<boolean> {
+    const result = await this.settleBridgedRun(ownership.runId, {
+      output: null,
+      failureCode: 'recovery_unavailable',
+      failureMessage: reason,
+      forceFailure: true,
+      abandonUnresolved: true,
+      writerFence: ownership.writerFence
+    });
+    return result.settled || result.blocked === 'run-not-running' || result.blocked === 'writer-lost';
+  }
+
   async settleBridgedRun(
     runId: string,
     fallback: {
@@ -1675,11 +1690,12 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       readonly failureCode?: string;
       readonly failureMessage?: string;
       readonly forceFailure?: boolean;
+      readonly abandonUnresolved?: boolean;
       readonly writerFence?: string;
     }
   ): Promise<BridgeRunSettlement> {
     return this.database.coordinate(sqliteRunCoordinateKey(runId), async () => {
-      const now = new Date().toISOString();
+      const now = this.now().toISOString();
       const run = (await this.database.query('SELECT status FROM agent_runs WHERE id = ?', [runId]))
         .rows[0] as { status: string } | undefined;
       if (!run) return { settled: false, outcome: 'failed' } as BridgeRunSettlement;
@@ -1695,15 +1711,13 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       if (fallback.writerFence !== undefined) {
         const holdRow = (
           await this.database.query(
-            'SELECT released_at, lease_expires_at FROM agent_session_mappings WHERE writer_fence = ?',
-            [fallback.writerFence]
+            'SELECT released_at, lease_expires_at FROM agent_session_mappings WHERE run_id = ? AND writer_fence = ?',
+            [runId, fallback.writerFence]
           )
         ).rows[0] as { released_at: string | null; lease_expires_at: string | null } | undefined;
         if (
           !holdRow ||
-          holdRow.released_at !== null ||
-          !holdRow.lease_expires_at ||
-          holdRow.lease_expires_at <= now
+          holdRow.released_at !== null
         ) {
           return {
             settled: false,
@@ -1718,15 +1732,16 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       const unsettled = (
         await this.database.query(
           `SELECT dispatch_state FROM agent_call_correlations
-           WHERE run_id = ? AND receipt_recorded_at IS NULL
+           WHERE run_id = ?
              AND provider_or_tool <> 'bridge-settlement'
              AND dispatch_state IN ('in-flight', 'external-unknown')
-           LIMIT 1`,
+           ORDER BY CASE WHEN dispatch_state = 'in-flight' THEN 0 ELSE 1 END LIMIT 1`,
           [runId]
         )
       ).rows[0] as { dispatch_state: string } | undefined;
       const blocking = unsettled?.dispatch_state as 'in-flight' | 'external-unknown' | undefined;
-      if (blocking)
+      const abandoning = fallback.forceFailure === true && fallback.abandonUnresolved === true && fallback.writerFence !== undefined;
+      if (blocking && (!abandoning || blocking === 'in-flight'))
         return { settled: false, outcome: 'failed', blocked: blocking } as BridgeRunSettlement;
       const pendingInputs = await this.database.query(
         `SELECT 1 FROM agent_run_inputs
@@ -1735,7 +1750,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
          LIMIT 1`,
         [runId]
       );
-      if (pendingInputs.rows.length)
+      if (pendingInputs.rows.length && !abandoning)
         return {
           settled: false,
           outcome: 'failed',
@@ -1756,7 +1771,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         ? (JSON.parse(last.receipt) as {
             outcome?: string;
             reason?: string;
-            result?: { text?: unknown } | null;
+            result?: { text?: unknown; outputText?: unknown; finish?: { kind?: string } } | null;
           })
         : undefined;
       // No durable receipts at all → the loop never produced a settled
@@ -1772,13 +1787,16 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         fallback.forceFailure === true ||
         !receipt ||
         receipt.outcome !== 'succeeded' ||
+        receipt.result?.finish?.kind === 'max-tokens' ||
         finalization?.status === 'blocked';
       const output =
         !failed && finalization
           ? finalization.summary
-          : !failed && typeof receipt?.result?.text === 'string'
-            ? receipt.result.text
-            : (fallback.output ?? '');
+          : !failed && typeof receipt?.result?.outputText === 'string'
+            ? receipt.result.outputText
+            : !failed && typeof receipt?.result?.text === 'string'
+              ? receipt.result.text
+              : (fallback.output ?? '');
       await this.database.transaction([
         failed
           ? {
@@ -1845,7 +1863,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
   async scanBridgeRecoverableRunIds(
     options: { readonly publicationId?: string; readonly limit?: number } = {}
   ): Promise<string[]> {
-    const now = new Date().toISOString();
+    const now = this.now().toISOString();
     const limit = options.limit ?? 100;
     const publication = options.publicationId ?? null;
     const sealFilter =

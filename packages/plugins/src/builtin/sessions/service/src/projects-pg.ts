@@ -3,13 +3,19 @@ import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import {
   projectCreateSchema,
+  projectSessionBatchSchema,
+  type ProjectSessionQuery,
+  type projectUpdateSchema,
   projectIdSchema,
   projectRepositorySetSchema,
+  projectAppearanceSchema,
+  type ProjectAppearance,
   type ProjectView,
   type ProjectCatalogView,
   type ProjectRepositoryLink
 } from '@keeco/contracts';
 import { PgProjectFileTree } from './project-file-tree-pg.js';
+import { projectSessionPages, projectSessionPageSize, type ProjectSessionBatchRow } from './project-session-pages.js';
 import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 
 export type ProjectActor = { tenantId: string; userId: string };
@@ -22,6 +28,7 @@ type Row = {
   id: string;
   name: string;
   description: string;
+  appearance?: ProjectAppearance | null;
   lifecycle: 'active' | 'archived';
   revision: number;
   session_count?: string;
@@ -36,6 +43,7 @@ const view = (row: Row): ProjectView => ({
   id: row.id,
   name: row.name,
   description: row.description,
+  ...(row.appearance ? { appearance: projectAppearanceSchema.parse(row.appearance) } : {}),
   lifecycle: row.lifecycle,
   revision: row.revision,
   sessionCount: Number(row.session_count ?? 0),
@@ -194,14 +202,20 @@ export class PgProjects {
   }
   async create(
     actor: ProjectActor,
-    input: { name: string; description: string; commandKey: string }
+    input: ReturnType<typeof projectCreateSchema.parse>
   ): Promise<ProjectView> {
     return this.transaction(async (db) => {
       const account = await projectOwnerAccount(db, actor);
       if (!account)
         throw new ProjectError('project_denied', '当前账号不可创建项目，请检查登录状态。');
       const digest = createHash('sha256')
-        .update(JSON.stringify([input.name, input.description]))
+        .update(
+          JSON.stringify([
+            input.name,
+            input.description,
+            ...(input.appearance ? [projectAppearanceSchema.parse(input.appearance)] : [])
+          ])
+        )
         .digest('hex');
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         JSON.stringify([actor, input.commandKey])
@@ -219,8 +233,16 @@ export class PgProjects {
       }
       const id = newEntityId();
       const created = await db.query<Row>(
-        'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
-        [id, actor.tenantId, account, actor.userId, input.name, input.description]
+        'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,appearance) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+        [
+          id,
+          actor.tenantId,
+          account,
+          actor.userId,
+          input.name,
+          input.description,
+          input.appearance ? JSON.stringify(projectAppearanceSchema.parse(input.appearance)) : null
+        ]
       );
       await db.query(
         'INSERT INTO project_commands(tenant_id,owner_user_id,command_key,digest,project_id) VALUES ($1,$2,$3,$4,$5)',
@@ -260,18 +282,13 @@ export class PgProjects {
   async update(
     actor: ProjectActor,
     id: string,
-    input: {
-      expectedRevision: number;
-      name: string;
-      description: string;
-      lifecycle: 'active' | 'archived';
-    }
+    input: ReturnType<typeof projectUpdateSchema.parse>
   ): Promise<ProjectView> {
     return this.transaction(async (db) => {
       const project = await readOwnedProject(db, actor, id);
       if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
       const changed = await db.query<Row>(
-        `UPDATE projects SET name=$4,description=$5,lifecycle=$6,revision=revision+1,updated_at=now()
+        `UPDATE projects SET name=$4,description=$5,lifecycle=$6,appearance=COALESCE($8::jsonb,appearance),revision=revision+1,updated_at=now()
          WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND revision=$7 RETURNING *`,
         [
           id,
@@ -280,7 +297,8 @@ export class PgProjects {
           input.name,
           input.description,
           input.lifecycle,
-          input.expectedRevision
+          input.expectedRevision,
+          input.appearance ? JSON.stringify(projectAppearanceSchema.parse(input.appearance)) : null
         ]
       );
       if (!changed.rows[0])
@@ -301,6 +319,41 @@ export class PgProjects {
       [actor.tenantId, actor.userId, ids, account]
     );
     return Object.fromEntries(rows.rows.map((row) => [row.session_id, row.project_id]));
+  }
+  async sessionPages(actor: ProjectActor, queries: readonly ProjectSessionQuery[]) {
+    const request = projectSessionBatchSchema.parse({ queries });
+    if (!(await projectsReady(this.pool))) throw new ProjectError('project_unavailable', '项目功能等待服务更新。');
+    const account = await projectOwnerAccount(this.pool, actor);
+    if (!account) throw new ProjectError('project_denied', '当前账号不可访问项目。');
+    const result = await this.pool.query<ProjectSessionBatchRow>(`
+      WITH requested AS (
+        SELECT j.ordinality-1 AS group_index, j.value AS request, e.project_id
+        FROM jsonb_array_elements($4::jsonb) WITH ORDINALITY j
+        CROSS JOIN LATERAL jsonb_array_elements_text(j.value->'projectIds') e(project_id)
+      ), owned AS (
+        SELECT r.* FROM requested r JOIN projects p ON p.id=r.project_id
+        WHERE p.tenant_id=$1 AND p.owner_user_id=$2 AND p.owner_account_id=$3
+      ), allowed AS (
+        SELECT r.group_index FROM requested r LEFT JOIN owned o ON o.group_index=r.group_index AND o.project_id=r.project_id
+        GROUP BY r.group_index HAVING COUNT(r.project_id)=COUNT(o.project_id)
+      ), ranked AS (
+        SELECT o.group_index,ps.project_id,s.id,s.title,s.lifecycle,s.revision,s.updated_at,
+          to_char(s.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
+          ROW_NUMBER() OVER(PARTITION BY o.group_index ORDER BY s.updated_at DESC,s.id DESC) AS position
+        FROM owned o JOIN allowed a ON a.group_index=o.group_index
+        JOIN project_sessions ps ON ps.project_id=o.project_id AND ps.tenant_id=$1
+        JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+        JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
+          AND m.principal_type='human' AND m.principal_id=$2 AND m.status='active'
+        WHERE s.lifecycle<>'tombstoned' AND (o.request->'before' IS NULL OR
+          s.updated_at<(o.request->'before'->>'updatedAt')::timestamptz OR
+          (s.updated_at=(o.request->'before'->>'updatedAt')::timestamptz AND s.id<o.request->'before'->>'id'))
+      ) SELECT q.group_index,a.group_index AS allowed,r.id,r.project_id,r.title,r.lifecycle,r.revision,r.updated_at,r.cursor_at
+        FROM (SELECT DISTINCT group_index FROM requested) q LEFT JOIN allowed a ON a.group_index=q.group_index
+        LEFT JOIN ranked r ON r.group_index=q.group_index AND r.position<=$5
+        ORDER BY q.group_index,r.position`,
+      [actor.tenantId, actor.userId, account, JSON.stringify(request.queries), projectSessionPageSize + 1]);
+    return projectSessionPages(result.rows, request.queries.length);
   }
   async sessions(actor: ProjectActor, id: string) {
     await this.get(actor, id);

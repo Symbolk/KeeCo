@@ -40,6 +40,7 @@ export interface AgendaSource {
   revision?: number;
   lastSyncedAt?: string;
   syncError?: string;
+  syncErrorKind?: 'authorization' | 'network' | 'client' | 'provider';
 }
 export interface AgendaEvent {
   id: string;

@@ -20,6 +20,8 @@ import type {
 import {
   debugAgentOf,
   answerContinuationOf,
+  inputQuotaOwner,
+  deliveryFailureEvidence,
   inputExcerptOf,
   sameControlIntent
 } from './admission.js';
@@ -129,8 +131,8 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         const readable =
           member?.historyGrant ||
           (row && row.inputSeq >= (member?.historyFromInputSeq ?? Number.MAX_SAFE_INTEGER));
-        receipt.outcome =
-          !row || !readable ? 'not_found' : row.status !== 'queued' ? 'not_queued' : 'withdrawn';
+        const unclaimed = row && input.action === 'cancel_queued' && ['accepted','attached'].includes(row.status) && !this.core.runs.hasInputRun(input.sessionId, row.id);
+        receipt.outcome = !row || !readable ? 'not_found' : row.status !== 'queued' && !unclaimed ? 'not_queued' : 'withdrawn';
         if (row && receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
           if (row.actorType !== input.actorType || row.actorId !== input.actorId)
             receipt.outcome = 'permission_denied';
@@ -396,12 +398,10 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     const pending = [...this.inputs.values()]
       .flat()
       .filter((row) =>
-        ['queued', 'accepted', 'attached', 'runtime_received', 'applied', 'blocked'].includes(
-          row.status
-        )
+        row.tenantId === input.tenantId && ['queued', 'accepted', 'attached', 'blocked'].includes(row.status)
       );
     const owned = pending.filter(
-      (row) => row.actorType === input.actor.type && row.actorId === input.actor.id
+      (row) => row.actorType === input.actor.type && inputQuotaOwner({ type: row.actorType, id: row.actorId, authorityCeiling: row.authorityCeiling }, row.tenantId) === inputQuotaOwner(input.actor, input.tenantId)
     );
     const bytes = (rows: SessionInputRecord[]) =>
       rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.content)), 0);
@@ -541,6 +541,8 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           return { outcome: 'goal_state_changed' } as const;
       }
 
+      const resumeOnInput = session.dispatchPaused && input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind);
+
       // 4. Steer validation against the exact target run.
       if (input.kind === 'steer' && session.dispatchPaused)
         return { outcome: 'target_settled' } as const;
@@ -591,7 +593,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         status = 'attached';
       } else if (
         input.kind === 'queue' ||
-        session.dispatchPaused ||
+        (session.dispatchPaused && !resumeOnInput) ||
         this.hasBlockingQuestion(sessionId)
       ) {
         // Explicit queue semantics: the caller asked for the queue, not a run
@@ -639,6 +641,17 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       if (!planReviewMatches(input.reviewedPlan, session, null, disposition))
         return { outcome: 'plan_review_stale' };
       const inputId = newEntityId();
+      if (resumeOnInput) {
+        session.dispatchPaused = false;
+        session.stopEpoch += 1;
+        session.controlRevision += 1;
+        const log = this.core.events.get(sessionId) ?? [];
+        this.core.events.set(sessionId, log);
+        log.push({ sessionId, seq: session.nextEventSeq++, eventId: 'resume:' + inputId, schemaVersion: 1,
+          source: { kind: 'session', id: sessionId, eventId: 'resume:' + inputId },
+          actor: { type: input.actor.type, id: input.actor.id }, type: 'control.acknowledged', itemId: null,
+          payload: { action: 'continue', outcome: 'continued', controlRevision: session.controlRevision, dispatchPaused: false, sourceInputId: inputId }, occurredAt: input.now });
+      }
       const inputSeq = session.nextInputSeq;
       const eventSeq = session.nextEventSeq;
       const record: SessionInputRecord = {
@@ -910,7 +923,8 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     scope: { tenantId: string },
     sessionId: string,
     inputId: string,
-    now: Date
+    now: Date,
+    failureReason?: string
   ): Promise<boolean> {
     const record = (this.inputs.get(sessionId) ?? []).find(
       (row) => row.id === inputId && row.tenantId === scope.tenantId
@@ -925,7 +939,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       ) !== null
     )
       return false;
-    record.status = 'queued';
+    const failure = failureReason ? deliveryFailureEvidence(record.blockedReason, failureReason) : undefined;
+    record.status = failure?.status ?? 'queued';
+    if (failure) record.blockedReason = failure.blockedReason;
     record.claim = null;
     record.updatedAt = now;
     return true;
@@ -951,7 +967,13 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
               e.occurredAt >= d.updatedAt
           )
       );
+      // A root submitted by a workflow can settle without any queued Session input.
+      // Keep it discoverable until the shared projection has recorded its terminal fact.
+      const unsettledMain = session.lifecycle === 'open' && session.mainRunId !== null &&
+        !(this.core.events.get(sessionId) ?? []).some((event) =>
+          event.type === 'run.settled' && event.eventId === `run:${session.mainRunId}:settled`);
       const needs =
+        unsettledMain ||
         (await this.unsettledControls({ tenantId: session.tenantId }, sessionId)).length > 0 ||
         dirtyDelegation ||
         this.core.runs.liveRunIds(sessionId).length > 0 ||

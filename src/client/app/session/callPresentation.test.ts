@@ -1,4 +1,22 @@
 import { expect, it } from 'vitest';
+
+it('presents a nonzero command exit without claiming success or an execution exception', () => {
+  const view = presentCall({
+    status: 'failed',
+    tool: 'external.codex.commandExecution',
+    externalActivity: { provider: 'codex' },
+    externalResult: { outcome: 'nonzero_exit', exitCode: 1 }
+  });
+  expect(view.status).toBe('completed');
+  expect(view.statusLabel).toBe('命令结束 · 退出码 1');
+  expect(
+    presentCall({
+      status: 'failed',
+      externalActivity: { provider: 'codex' },
+      externalResult: { outcome: 'error' }
+    }).status
+  ).toBe('failed');
+});
 import {
   callPresentationRole,
   officeDocumentName,
@@ -612,15 +630,30 @@ it('uses the same declared display for live events before history hydration', ()
 
 it('keeps the saved provider beside a localized operation without repeating its activity name', () => {
   const toolDisplay = { provider: 'DataMind', operation: 'ingest', name: '接入指定资料' };
-  const view = presentCall({
-    tool: 'data.ingest',
-    toolDisplay,
-    activity: { version: 1, action: 'tool', source: 'call', identity: 'data.ingest', name: '接入指定资料', toolDisplay }
-  }, 'zh-CN');
+  const view = presentCall(
+    {
+      tool: 'data.ingest',
+      toolDisplay,
+      activity: {
+        version: 1,
+        action: 'tool',
+        source: 'call',
+        identity: 'data.ingest',
+        name: '接入指定资料',
+        toolDisplay
+      }
+    },
+    'zh-CN'
+  );
   expect(view.label).toBe('DataMind · 接入指定资料');
   expect(view.provider).toBe('DataMind');
   expect(view.subject).toBe('');
-  expect(presentCall({ tool: 'data.ingest', toolDisplay: { ...toolDisplay, name: 'DataMind · 接入指定资料' } }, 'zh-CN').label).toBe(view.label);
+  expect(
+    presentCall(
+      { tool: 'data.ingest', toolDisplay: { ...toolDisplay, name: 'DataMind · 接入指定资料' } },
+      'zh-CN'
+    ).label
+  ).toBe(view.label);
 });
 
 it('presents a federated model call as generation even with a generic tool activity', () => {
@@ -652,4 +685,13 @@ it('keeps capability search text in arguments instead of presenting it as an ass
   });
   expect(view.subject).not.toContain('PowerPoint PPT presentation create');
   expect(view.input).toMatchObject({ query: 'PowerPoint PPT presentation create' });
+});
+
+it('names external memory operations without exposing protocol identifiers as actions', () => {
+  expect(presentCall({ tool: 'external.codex.memory.read', status: 'intended' }).label).toBe(
+    'Codex · 读取记忆'
+  );
+  expect(presentCall({ tool: 'external.claude-code.memory.write', status: 'intended' }).label).toBe(
+    'Claude Code · 更新记忆'
+  );
 });

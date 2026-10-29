@@ -1,0 +1,210 @@
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode
+} from 'react';
+import { useAuth } from '@keeco/shared/auth';
+import {
+  useUnifiedMeeting as useMeetingOwner,
+  type UnifiedMeeting
+} from '@keeco/plugins/builtin/meeting/client';
+import { publishCompanionMeetings } from '../companion/meetingActivity';
+
+type Entry = { sessionId: string; consumers: number; value?: UnifiedMeeting };
+const needsAttention = (value: UnifiedMeeting | undefined) =>
+  value?.record?.status !== 'ended' &&
+  (!!value?.startError || (value?.record?.status === 'interrupted' && !!value.error));
+
+// Only browser resource ownership lives here. Session facts and IDs remain server-owned.
+class MeetingOwners {
+  entries = new Map<string, Entry>();
+  listeners = new Set<() => void>();
+  revision = 0;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  snapshot = () => this.revision;
+  changed = () => {
+    this.revision++;
+    this.listeners.forEach((listener) => listener());
+  };
+  retain(sessionId: string) {
+    let entry = this.entries.get(sessionId);
+    if (!entry) {
+      entry = { sessionId, consumers: 0 };
+      this.entries.set(sessionId, entry);
+    }
+    entry.consumers++;
+    this.changed();
+    return () => {
+      entry.consumers--;
+      this.prune(entry);
+    };
+  }
+  publish(entry: Entry, value: UnifiedMeeting) {
+    entry.value = value;
+    this.changed();
+    this.prune(entry);
+  }
+  private prune(entry: Entry) {
+    // StrictMode and route handoffs can release and reacquire in the same commit.
+    queueMicrotask(() => {
+      if (
+        !entry.consumers &&
+        !entry.value?.blocked &&
+        !needsAttention(entry.value) &&
+        this.entries.get(entry.sessionId) === entry
+      ) {
+        this.entries.delete(entry.sessionId);
+        this.changed();
+      }
+    });
+  }
+}
+const Owners = createContext<{ store: MeetingOwners; accountId: string } | null>(null);
+
+const MeetingOwner = memo(function MeetingOwner({
+  store,
+  entry,
+  accountId
+}: {
+  store: MeetingOwners;
+  entry: Entry;
+  accountId: string;
+}) {
+  const value = useMeetingOwner(entry.sessionId, accountId, false);
+  useLayoutEffect(() => store.publish(entry, value), [store, entry, value]);
+  return null;
+});
+
+function OwnedMeetings({
+  accountId,
+  actor,
+  children
+}: {
+  accountId: string;
+  actor: string;
+  children: ReactNode;
+}) {
+  const [store] = useState(() => new MeetingOwners());
+  const [context] = useState(() => ({ store, accountId }));
+  useSyncExternalStore(store.subscribe, store.snapshot);
+  useEffect(() => {
+    const publisher = publishCompanionMeetings(actor, () =>
+      [...store.entries.values()].flatMap(({ sessionId, value }) => {
+        const captureId = value?.record?.captureId;
+        if (!value || !captureId || (!value.blocked && !needsAttention(value))) return [];
+        return [
+          {
+            sessionId,
+            captureId,
+            state: value.recording
+              ? value.speechStatus.includes('重连')
+                ? ('reconnecting' as const)
+                : ('recording' as const)
+              : value.busy
+                ? ('saving' as const)
+                : value.blocked
+                  ? ('pending' as const)
+                  : ('interrupted' as const)
+          }
+        ];
+      })
+    );
+    const unsubscribe = store.subscribe(publisher.update);
+    return () => {
+      unsubscribe();
+      publisher.close();
+    };
+  }, [store, actor]);
+  return (
+    <Owners.Provider value={context}>
+      {[...store.entries.values()].map((entry) => (
+        <MeetingOwner key={entry.sessionId} store={store} entry={entry} accountId={accountId} />
+      ))}
+      {children}
+    </Owners.Provider>
+  );
+}
+
+export function MeetingRuntimeProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return user?.accountId ? (
+    <OwnedMeetings
+      key={`${user.accountId}:${user.tenantId}:${user.id}`}
+      accountId={user.accountId}
+      actor={`${user.accountId}:${user.tenantId}:${user.id}`}
+    >
+      {children}
+    </OwnedMeetings>
+  ) : (
+    children
+  );
+}
+
+const noSubscribe = () => () => {};
+const noSnapshot = () => undefined;
+
+export function useResidentMeeting(
+  sessionId: string | undefined,
+  accountId: string | undefined,
+  initiallyOpen: boolean,
+  pane?: { open: boolean; setOpen: (open: boolean) => void }
+): UnifiedMeeting {
+  const context = useContext(Owners);
+  const store = context && context.accountId === accountId ? context.store : undefined;
+  // Standalone surfaces retain the original hook. In the app this is an inert
+  // fallback until the resident owner mounts; it never opens a second capture.
+  const fallback = useMeetingOwner(
+    store ? undefined : sessionId,
+    store ? undefined : accountId,
+    initiallyOpen,
+    store ? undefined : pane
+  );
+  const value = useSyncExternalStore(
+    store?.subscribe ?? noSubscribe,
+    store && sessionId ? () => store.entries.get(sessionId)?.value : noSnapshot
+  );
+  useLayoutEffect(
+    () => (sessionId && store ? store.retain(sessionId) : undefined),
+    [store, sessionId]
+  );
+  const paneRef = useRef(pane);
+  paneRef.current = pane;
+  useEffect(() => {
+    if (store && sessionId && value?.open) paneRef.current?.setOpen(true);
+  }, [store, sessionId, value?.open]);
+  useEffect(() => {
+    if (!store || !sessionId) return;
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(`keeco.meeting.pane.${accountId}.${sessionId}`);
+    } catch {
+      /* Optional UI preference. */
+    }
+    if (initiallyOpen || saved === 'open') paneRef.current?.setOpen(true);
+  }, [store, sessionId, accountId, initiallyOpen]);
+  useEffect(() => {
+    if (store && value && pane) value.setOpen(pane.open);
+  }, [store, !!value, pane?.open]);
+  if (!store || !sessionId) return fallback;
+  return {
+    ...(value ?? fallback),
+    background: true,
+    busy: value?.busy ?? true,
+    open: pane?.open ?? value?.open ?? initiallyOpen,
+    setOpen: (open) => {
+      value?.setOpen(open);
+      paneRef.current?.setOpen(open);
+    }
+  };
+}

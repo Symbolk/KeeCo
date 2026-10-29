@@ -121,6 +121,125 @@ const ANTHROPIC_BODY = {
   usage: { input_tokens: 8, output_tokens: 3 }
 };
 
+it('preserves a streamed truncated response and usage for host continuation with no opaque retry', async () => {
+  const mock = await mockServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const frame of [
+      { choices: [{ delta: { content: 'streamed prefix' }, finish_reason: null }] },
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'partial',
+                  type: 'function',
+                  function: { name: 'write', arguments: '{' }
+                }
+              ]
+            },
+            finish_reason: null
+          }
+        ]
+      },
+      {
+        choices: [{ delta: {}, finish_reason: 'length' }],
+        usage: { prompt_tokens: 10, completion_tokens: 256000, total_tokens: 256010 }
+      }
+    ])
+      response.write(`data: ${JSON.stringify(frame)}\n\n`);
+    response.end('data: [DONE]\n\n');
+  });
+  const adapter = createProviderModelClient({
+    protocol: 'openai.chat',
+    baseUrl: mock.baseUrl,
+    model: 'm',
+    apiKey: 'k'
+  });
+  const result = await adapter.generate({
+    transcript: [{ role: 'user', content: 'long answer' }],
+    tools: [],
+    stream: true,
+    acceptTruncatedOutput: true
+  });
+  expect(result).toMatchObject({
+    content: 'streamed prefix',
+    termination: 'max-tokens',
+    usage: { completionTokens: 256000 }
+  });
+  expect(mock.requests).toHaveLength(1);
+});
+
+it.each([
+  'openai.chat',
+  'ark.chat',
+  'openai.responses',
+  'anthropic.messages',
+  'gemini.generate_content'
+])(
+  'returns confirmed partial %s output to the durable harness without retrying the original request',
+  async (protocol) => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        choices: [{ finish_reason: 'length', message: { content: 'partial answer' } }],
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'partial answer' }] }],
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+        content: [{ type: 'text', text: 'partial answer' }],
+        stop_reason: 'max_tokens',
+        candidates: [
+          { content: { parts: [{ text: 'partial answer' }] }, finishReason: 'MAX_TOKENS' }
+        ],
+        usage: {
+          input_tokens: 10,
+          output_tokens: 256000,
+          prompt_tokens: 10,
+          completion_tokens: 256000,
+          total_tokens: 256010
+        },
+        usageMetadata: {
+          promptTokenCount: 10,
+          candidatesTokenCount: 256000,
+          totalTokenCount: 256010
+        }
+      })
+    );
+    const adapter = createProviderModelClient({
+      protocol,
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k',
+      modelOutputCapacity: 256000
+    });
+    const request = {
+      transcript: [{ role: 'user' as const, content: 'long answer' }],
+      tools: [],
+      acceptTruncatedOutput: true
+    };
+    await expect(adapter.generate(request)).resolves.toMatchObject({
+      content: 'partial answer',
+      termination: 'max-tokens',
+      usage: { completionTokens: 256000 }
+    });
+    expect(mock.requests).toHaveLength(1);
+    await adapter.generate({
+      ...request,
+      transcript: [
+        ...request.transcript,
+        { role: 'assistant', content: 'partial answer' },
+        { role: 'user', content: 'continue' }
+      ]
+    });
+    expect(mock.requests).toHaveLength(2);
+    expect(
+      mock.requests[1]?.body?.max_tokens ??
+        mock.requests[1]?.body?.max_output_tokens ??
+        (mock.requests[1]?.body?.generationConfig as { maxOutputTokens: number }).maxOutputTokens
+    ).toBe(256000);
+  }
+);
+
 it('uses catalog-advertised Anthropic capacity without requiring a models endpoint', async () => {
   const mock = await mockServer((_request, response) => respondJson(response, ANTHROPIC_BODY), {});
   const adapter = createProviderModelClient({
@@ -243,7 +362,7 @@ describe('openai chat adapter', () => {
     expect(request.url).toBe('/v1/chat/completions');
     expect(request.headers['authorization']).toBe('Bearer sk-test-key');
     expect(request.body).toMatchObject({ model: 'test-model', stream: false });
-    expect(request.body).not.toHaveProperty('max_tokens');
+    expect(request.body).toHaveProperty('max_tokens', 256000);
     expect(request.body?.['messages']).toEqual([{ role: 'user', content: 'hello' }]);
     expect(result).toMatchObject({
       content: 'hi there',
@@ -263,7 +382,7 @@ describe('openai chat adapter', () => {
     });
     await adapter.generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [] });
     expect(mock.requests[0]!.url).toBe('/v3/chat/completions');
-    expect(mock.requests[0]!.body).not.toHaveProperty('max_tokens');
+    expect(mock.requests[0]!.body).toHaveProperty('max_tokens', 256000);
   });
 
   it('rebuilds v1 assistant tool_calls with empty arguments from the flat transcript', async () => {
@@ -399,7 +518,7 @@ describe('openai chat adapter', () => {
 });
 
 describe('anthropic messages adapter', () => {
-  it('requires provider capacity rather than inventing or honoring an application cap', async () => {
+  it('uses 256000 when metadata is unavailable and ignores legacy small caps', async () => {
     const mock = await mockServer(
       (_request, response) => respondJson(response, ANTHROPIC_BODY),
       {}
@@ -408,12 +527,11 @@ describe('anthropic messages adapter', () => {
     const request = { transcript: [{ role: 'user' as const, content: 'hello' }], tools: [] };
     await expect(
       new AnthropicMessagesModelAdapter(options).generate(request)
-    ).rejects.toMatchObject({ code: 'provider_invalid_response' });
-    expect(mock.requests).toHaveLength(0);
+    ).resolves.toMatchObject({ content: 'answer text' });
     await expect(
       new AnthropicMessagesModelAdapter({ ...options, maxTokens: 20_000 }).generate(request)
-    ).rejects.toMatchObject({ code: 'provider_invalid_response' });
-    expect(mock.requests).toHaveLength(0);
+    ).resolves.toMatchObject({ content: 'answer text' });
+    expect(mock.requests.map((entry) => entry.body?.max_tokens)).toEqual([256000, 256000]);
     expect(mock.modelRequests).toHaveLength(2);
   });
 

@@ -1,5 +1,6 @@
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
-import { Tabs } from '@keeco/components/basic';
+import { Select, Tabs } from '@keeco/components/basic';
+import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
@@ -46,6 +47,7 @@ export function ResourceExplorer<T extends string>({
 }) {
   useInterfaceLanguage();
   const settings = useSettingsLayout();
+  const compactViewport = useCompactViewport();
   const sidebar = showNavigation && !settings;
   const embedded = useDesktopWindow()?.embedded === true && !compact;
   const active = sections.find((item) => item.value === section);
@@ -85,35 +87,51 @@ export function ResourceExplorer<T extends string>({
         </aside>
       )}
       <div className="resource-main">
-        <WindowToolbar
-          as="header"
-          className="resource-toolbar"
-          disabled={compact || presentation === 'catalog'}
-        >
-          {(embedded || presentation === 'catalog') && !settings && !path && (
-            <h1>{active?.label ?? title}</h1>
-          )}
-          {((!embedded && presentation !== 'catalog') || path) && (
-            <nav className="resource-path" aria-label={interfaceCopy('{{v0}}路径', { v0: title })}>
-              {Icon && <Icon size={16} aria-hidden="true" />}
-              <ControlButton
-                htmlType="button"
-                aria-label={(active?.label ?? title) + interfaceCopy('，返回根目录')}
-                onClick={() => onChange(section)}
+        {(!settings || actions || path) && (
+          <WindowToolbar
+            as="header"
+            className="resource-toolbar"
+            disabled={compact || presentation === 'catalog'}
+          >
+            {(embedded || presentation === 'catalog') && !settings && !path && (
+              <h1>{active?.label ?? title}</h1>
+            )}
+            {((!embedded && presentation !== 'catalog') || path) && (
+              <nav
+                className="resource-path"
+                aria-label={interfaceCopy('{{v0}}路径', { v0: title })}
               >
-                {active?.label ?? title}
-              </ControlButton>
-              {path && (
-                <>
-                  <ChevronRight size={14} aria-hidden="true" />
-                  {path}
-                </>
-              )}
-            </nav>
-          )}
-          {actions && <div className="resource-actions">{actions}</div>}
-        </WindowToolbar>
-        {settings && showNavigation ? (
+                {Icon && <Icon size={16} aria-hidden="true" />}
+                <ControlButton
+                  htmlType="button"
+                  aria-label={(active?.label ?? title) + interfaceCopy('，返回根目录')}
+                  onClick={() => onChange(section)}
+                >
+                  {active?.label ?? title}
+                </ControlButton>
+                {path && (
+                  <>
+                    <ChevronRight size={14} aria-hidden="true" />
+                    {path}
+                  </>
+                )}
+              </nav>
+            )}
+            {actions && <div className="resource-actions">{actions}</div>}
+          </WindowToolbar>
+        )}
+        {settings && showNavigation && compactViewport && sections.length > 3 ? (
+          <>
+            <Select
+              className="settings-resource-picker"
+              aria-label={interfaceCopy('{{v0}}分类', { v0: title })}
+              value={section}
+              options={sections.map((item) => ({ value: item.value, label: item.label }))}
+              onChange={onChange}
+            />
+            {content}
+          </>
+        ) : settings && showNavigation ? (
           <Tabs
             className="settings-resource-sections"
             activeKey={section}

@@ -5,7 +5,7 @@ import { NativeToolVisibility } from '../packages/execution-plane/src/harness/to
 it('shows requested initial definitions only when present in the current authorized registry', () => {
   const visibility = new NativeToolVisibility(['session.meeting.next', 'unbound.tool']);
   const schemas = ['agent.capabilities', 'session.meeting.next', 'project.files.write'].map(
-    (name) => ({ name, parameters: {} })
+    (name) => ({ name, description: name, parameters: {} })
   );
   expect(visibility.project(schemas).map((tool) => tool.name)).toEqual([
     'agent.capabilities',

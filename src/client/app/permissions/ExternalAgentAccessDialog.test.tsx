@@ -52,6 +52,7 @@ it('opens without granting and authorizes only the reviewed capability revision 
   fireEvent.click(allow);
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(command).toHaveBeenCalledExactlyOnceWith('/api/v1/account/capability-settings/batch', {
+    executorKey: 'external:codex',
     enabled: true,
     items: [{ capability: 'external.codex.run', revision: 3, definitionDigest: 'a'.repeat(64) }]
   });
@@ -154,6 +155,7 @@ it('reviews the original folder and both scopes in one dialog, granting only aft
     {}
   );
   expect(command).toHaveBeenNthCalledWith(3, '/api/v1/account/capability-settings/batch', {
+    executorKey: 'external:codex',
     enabled: true,
     items: [
       { capability: permission.id, revision: 3, definitionDigest: permission.definitionDigest }

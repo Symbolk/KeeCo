@@ -111,6 +111,7 @@ const ATTENTION_LABELS: Record<
 export function presentWorkflowReleaseStatus(
   status: Workflow['releaseStatus']
 ): WorkflowStatusView {
+  if (status === 'revoked') return { label: '已撤销', color: 'error' };
   return presentAgentReleaseStatus(status);
 }
 

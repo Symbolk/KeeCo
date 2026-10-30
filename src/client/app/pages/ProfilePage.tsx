@@ -228,7 +228,7 @@ export default function ProfilePage() {
         width: 120,
         align: 'right',
         className: 'profile-number-cell',
-        render: (value: number) => formatTokens(value)
+        render: (value: number) => value.toLocaleString('zh-CN')
       },
       {
         title: '输出 Token',
@@ -237,16 +237,16 @@ export default function ProfilePage() {
         width: 120,
         align: 'right',
         className: 'profile-number-cell',
-        render: (value: number) => formatTokens(value)
+        render: (value: number) => value.toLocaleString('zh-CN')
       },
       {
-        title: '隐式缓存命中',
+        title: <span title="缓存命中已包含在输入 Token 中，不重复计入合计">隐式缓存命中</span>,
         dataIndex: 'implicitCacheHitTokens',
         key: 'implicitCacheHitTokens',
         width: 110,
         align: 'right',
         className: 'profile-number-cell',
-        render: (value: number) => formatTokens(value)
+        render: (value: number) => value.toLocaleString('zh-CN')
       },
       {
         title: '显式缓存读取',
@@ -255,7 +255,7 @@ export default function ProfilePage() {
         width: 110,
         align: 'right',
         className: 'profile-number-cell',
-        render: (value: number) => formatTokens(value)
+        render: (value: number) => value.toLocaleString('zh-CN')
       },
       {
         title: '显式缓存创建',
@@ -264,7 +264,7 @@ export default function ProfilePage() {
         width: 110,
         align: 'right',
         className: 'profile-number-cell',
-        render: (value: number) => formatTokens(value)
+        render: (value: number) => value.toLocaleString('zh-CN')
       },
       {
         title: '合计 Token',
@@ -273,10 +273,10 @@ export default function ProfilePage() {
         width: 120,
         align: 'right',
         className: 'profile-number-cell',
-        render: (value: number) => formatTokens(value)
+        render: (value: number) => value.toLocaleString('zh-CN')
       },
       {
-        title: '费用',
+        title: <span title="按人民币分分摊汇总尾差；悬停金额可查看精确费用">费用</span>,
         dataIndex: 'cost',
         key: 'cost',
         width: 140,
@@ -319,7 +319,7 @@ export default function ProfilePage() {
           { ...EMPTY_CACHE_TOKEN_BUCKETS }
         ),
         costCents: trend.reduce((sum, point) => sum + point.costCents, 0),
-        costByCurrency: data.totals?.costByCurrency,
+        costByCurrency: undefined,
         successCount: trend.reduce((sum, point) => sum + point.successCount, 0),
         failureCount: trend.reduce((sum, point) => sum + point.failureCount, 0)
       };
@@ -541,7 +541,7 @@ export default function ProfilePage() {
     totalTokens: usageInsightTotals?.totalTokens ?? 0,
     ...resolveCacheTokenBuckets(usageInsightTotals),
     costCents: usageInsightTotals?.costCents ?? 0,
-    costByCurrency: usageInsightTotals?.costByCurrency,
+    costByCurrency: undefined,
     successCount: usageInsightTrendLoaded ? usageInsightSuccessCount : undefined,
     failureCount: usageInsightTrendLoaded ? usageInsightFailureCount : undefined
   };

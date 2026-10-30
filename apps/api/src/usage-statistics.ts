@@ -346,7 +346,7 @@ export function registerUsageStatisticsRoutes(
           const label =
             dimension === 'agent'
               ? "NULLIF(e.legacy_agent_name,'')"
-              : "coalesce(NULLIF(m.name->>'zh',''),NULLIF(m.name->>'en',''),NULLIF(e.model_id,''))";
+              : "coalesce(NULLIF(m.display_name,''),NULLIF(e.model_id,''))";
           const join = dimension === 'model' ? 'LEFT JOIN models m ON m.id=e.model_catalog_id' : '';
           const rows = (
             await client.query(

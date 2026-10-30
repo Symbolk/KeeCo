@@ -71,9 +71,11 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
     beforeEach(async () => {
       allowed = true;
       await pool.query('DELETE FROM usage_events');
+      await pool.query('DELETE FROM monthly_quota_reservation_subjects');
+      await pool.query('DELETE FROM monthly_quota_reservations');
       await pool.query('DELETE FROM monthly_quotas');
       await pool.query(
-        "INSERT INTO monthly_quotas(id,tenant_id,subject_type,subject_id,month,cost_limit,used_cost,used_tokens,reserved_cost,reserved_tokens) VALUES($1,$2,'user',$3,$4,2000,0.014000000001,60,6.65803305,9)",
+        "INSERT INTO monthly_quotas(id,tenant_id,subject_type,subject_id,month,token_limit,cost_limit,used_cost,used_tokens,reserved_cost,reserved_tokens,created_at,updated_at) VALUES($1,$2,'user',$3,$4,0,2000,0.014000000001,60,6.65803305,9,now(),now())",
         [newEntityId(), tenant, user, period.key]
       );
     });

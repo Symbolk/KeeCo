@@ -246,6 +246,75 @@ describe('native operation transport', () => {
     expect(receipts[0]?.status).toBe('cancelled');
   });
 
+  it.each(['cancel', 'abort'] as const)(
+    'keeps a confirmed completed response successful after client %s',
+    async (close) => {
+      const baseUrl = await serve((_req, res) => {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream',
+          'x-request-id': 'supplier-final-1'
+        });
+        res.write(
+          'data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":7,"output_tokens":3,"total_tokens":10}}}\n\n'
+        );
+      });
+      const receipts: NativeReceipt[] = [];
+      const controller = new AbortController();
+      const result = await executeNativeModel({
+        binding: { protocol: 'openai.responses', model: 'm', baseUrl, apiKey: 'test' },
+        request: {
+          protocol: 'openai.responses',
+          body: { stream: true },
+          signal: controller.signal
+        },
+        beforeDispatch: async () => {},
+        onSettled: async (r) => {
+          await new Promise((r) => setTimeout(r, 10));
+          receipts.push(r);
+        }
+      });
+      const reader = result.body.getReader();
+      await reader.read();
+      if (close === 'abort') controller.abort();
+      await reader.cancel();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({
+        status: 'succeeded',
+        upstreamRequestId: 'supplier-final-1',
+        usage: { totalTokens: 10 }
+      });
+      expect(receipts[0]?.errorCode).toBeUndefined();
+    }
+  );
+  it.each(['response.in_progress', 'response.incomplete', 'response.failed'])(
+    'does not mistake %s usage for successful completion',
+    async (type) => {
+      const baseUrl = await serve((_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(
+          `data: ${JSON.stringify({ type, response: { status: type.slice(9), usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 } } })}\n\n`
+        );
+      });
+      const receipts: NativeReceipt[] = [];
+      const result = await executeNativeModel({
+        binding: { protocol: 'openai.responses', model: 'm', baseUrl, apiKey: 'test' },
+        request: { protocol: 'openai.responses', body: { stream: true } },
+        beforeDispatch: async () => {},
+        onSettled: async (r) => {
+          receipts.push(r);
+        }
+      });
+      const reader = result.body.getReader();
+      await reader.read();
+      await reader.cancel();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({
+        status: type === 'response.in_progress' ? 'cancelled' : 'failed',
+        usage: { totalTokens: 10 }
+      });
+    }
+  );
+
   it('classifies documents and Gemini MIME types without inspecting tool arguments', () => {
     expect(
       inspectRequest({ input: [{ type: 'input_file', file_id: 'file-1' }] }).modalities

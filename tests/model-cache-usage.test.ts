@@ -98,36 +98,25 @@ describe('model cache usage', () => {
   });
 
   it.each([800, undefined])(
-    'aggregates retry cache reads only when all attempts report them (%s)',
+    'preserves cache usage on a failed single attempt (%s)',
     async (cacheReadTokens) => {
       let attempts = 0;
-      const response = await generateWithEmptyCompletionRetry(
-        async () => {
-          if (attempts++ === 0)
-            throw providerError('provider_empty_completion', 200, 'empty', {
-              promptTokens: 1000,
-              completionTokens: 10,
-              totalTokens: 1010,
-              ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {})
-            });
-          return {
-            content: 'done',
-            toolCalls: [],
-            usage: {
-              promptTokens: 1000,
-              completionTokens: 50,
-              totalTokens: 1050,
-              cacheReadTokens: 900
-            }
-          };
-        },
-        { transcript: [], tools: [] },
-        async () => {}
-      );
-      expect(response.usage?.promptTokens).toBe(2000);
-      expect(response.usage?.cacheReadTokens).toBe(
-        cacheReadTokens === undefined ? undefined : 1700
-      );
+      const usage = {
+        promptTokens: 1000,
+        completionTokens: 10,
+        totalTokens: 1010,
+        ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {})
+      };
+      await expect(
+        generateWithEmptyCompletionRetry(
+          async () => {
+            attempts++;
+            throw providerError('provider_empty_completion', 200, 'empty', usage);
+          },
+          { transcript: [], tools: [] }
+        )
+      ).rejects.toMatchObject({ usage });
+      expect(attempts).toBe(1);
     }
   );
 });

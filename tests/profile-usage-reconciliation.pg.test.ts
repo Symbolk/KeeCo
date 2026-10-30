@@ -148,6 +148,40 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toBe(data.memberQuota.costLimitCents);
       expect(data.billingPeriod.start).toBe(period.start);
     });
+    it('uses native cache buckets across totals, model details and trends without adding legacy copies', async () => {
+      await event('native-openai', '0', 100);
+      await event('native-anthropic', '0', 100);
+      await event('normalized-anthropic', '0', 100);
+      await pool.query(
+        `UPDATE usage_events SET protocol='openai.responses',usage_detail='{"cacheReadTokens":60}' WHERE model_id='native-openai'`
+      );
+      await pool.query(
+        `UPDATE usage_events SET protocol='anthropic.messages',usage_detail='{"cacheReadTokens":40,"cacheWriteTokens":10}' WHERE model_id='native-anthropic'`
+      );
+      await pool.query(
+        `UPDATE usage_events SET protocol='anthropic.messages',usage_detail='{"cacheReadTokens":50,"implicitCacheHitTokens":50,"explicitCacheReadTokens":0}' WHERE model_id='normalized-anthropic'`
+      );
+      const response = await read();
+      expect(response.statusCode, response.body).toBe(200);
+      const data = response.json();
+      expect(data.totals).toMatchObject({
+        totalTokens: 300,
+        cachedTokens: 150,
+        implicitCacheHitTokens: 110,
+        explicitCacheReadTokens: 40,
+        explicitCacheCreateTokens: 10
+      });
+      for (const section of ['byModel', 'byAgent', 'trend'])
+        for (const field of [
+          'cachedTokens',
+          'implicitCacheHitTokens',
+          'explicitCacheReadTokens',
+          'explicitCacheCreateTokens'
+        ])
+          expect(
+            data[section].reduce((sum: number, row: Record<string, number>) => sum + row[field]!, 0)
+          ).toBe(data.totals[field]);
+    });
     it('keeps all overflow models and agent calls in additive buckets', async () => {
       for (let i = 0; i < 112; i++) await event('model-' + i, '0.005', 1, { agent: newEntityId() });
       await event('', '0.005', 1);

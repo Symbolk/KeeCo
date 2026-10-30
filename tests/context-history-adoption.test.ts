@@ -241,7 +241,7 @@ describe('historical projection adoption', () => {
   });
 
   it.each(['office-history-v1', 'office-history-v2'] as const)(
-    'rechecks Office authority on the actual HTTP recovery path: %s',
+    'rechecks Office authority on the actual explicit HTTP retry path: %s',
     async (version) => {
       const f = await fixture(version);
       let received = 0;
@@ -277,6 +277,10 @@ describe('historical projection adoption', () => {
           apiKey: 'fixture',
           timeoutMs: 1000
         });
+        await expect(
+          generateWithEmptyCompletionRetry((input) => adapter.generate(input), request)
+        ).rejects.toMatchObject({ code: 'provider_empty_completion' });
+        expect(received).toBe(1);
         await expect(
           generateWithEmptyCompletionRetry((input) => adapter.generate(input), request)
         ).rejects.toThrow('source_denied');

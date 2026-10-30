@@ -13,6 +13,7 @@ export interface NativeReceipt {
   status: 'succeeded' | 'failed' | 'cancelled';
   statusCode: number;
   receivedBytes: number;
+  upstreamRequestId?: string;
   usage?: ProviderUsage;
   errorCode?: string;
   upstreamRequestId?: string;
@@ -26,6 +27,8 @@ class UsageObserver {
   private anthropicUsage: Record<string, unknown> | undefined;
   usage: ProviderUsage | undefined;
   finalUsage = false;
+  terminalStatus: NativeReceipt['status'] | undefined;
+  terminalError: string | undefined;
   constructor(
     private protocol: string,
     private sse: boolean,
@@ -36,6 +39,18 @@ class UsageObserver {
     const body = asRecord(value);
     if (!body) return;
     const record = asRecord(body['response']) ?? asRecord(body['message']) ?? body;
+    if (this.protocol === 'openai.responses') {
+      if (body['type'] === 'response.completed' && record['status'] === 'completed') {
+        this.terminalStatus = 'succeeded';
+        this.terminalError = undefined;
+      } else if (body['type'] === 'response.failed' || body['type'] === 'response.incomplete') {
+        this.terminalStatus = 'failed';
+        this.terminalError =
+          body['type'] === 'response.incomplete'
+            ? 'provider_truncated'
+            : 'provider_response_failed';
+      }
+    }
     const kind =
       this.protocol === 'anthropic.messages'
         ? 'anthropic'
@@ -262,21 +277,25 @@ export async function executeNativeModel(input: {
     deadline.clear();
     deadline.signal.removeEventListener('abort', abort);
     observer.finish();
+    // The protocol's final event wins over a later client close/abort. A usage
+    // event alone is not proof that generation completed.
+    const finalStatus = observer.terminalStatus ?? status;
+    const finalError = observer.terminalStatus ? observer.terminalError : errorCode;
     settlement = Promise.resolve().then(() =>
       input.onSettled({
         ...receiptIdentity,
-        status,
+        status: finalStatus,
         statusCode: response.status,
         receivedBytes,
         ...(observer.usage && observer.finalUsage ? { usage: observer.usage } : {}),
-        ...(errorCode ? { errorCode } : {})
+        ...(finalError ? { errorCode: finalError } : {})
       })
     );
     return settlement;
   };
   const abort = () => {
-    void reader?.cancel().catch(() => {});
     void settle('cancelled', classifyAbort(deadline.signal, timeoutMs).code).catch(() => {});
+    void reader?.cancel().catch(() => {});
   };
   deadline.signal.addEventListener('abort', abort, { once: true });
   if (deadline.signal.aborted) abort();
@@ -319,10 +338,15 @@ export async function executeNativeModel(input: {
         }
       },
       async cancel() {
+        const done = settle('cancelled', 'provider_cancelled');
         try {
           await reader?.cancel();
+        } catch (error) {
+          // Fetch may already have errored its reader on the same abort. The
+          // cancellation still waits for the single durable settlement.
+          if (!deadline.signal.aborted) throw error;
         } finally {
-          await settle('cancelled', 'provider_cancelled');
+          await done;
         }
       }
     })

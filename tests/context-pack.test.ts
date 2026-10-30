@@ -147,7 +147,7 @@ describe('portable ContextPack adoption', () => {
     }
   });
 
-  it('checks immediately before HTTP and rechecks again for a recovery attempt', async () => {
+  it('checks immediately before HTTP and rechecks again for an explicit caller retry', async () => {
     let received = 0,
       valid = false;
     const server = createServer((_request, response) => {
@@ -182,6 +182,10 @@ describe('portable ContextPack adoption', () => {
       await expect(adapter.generate(request)).rejects.toThrow('source_revoked');
       expect(received).toBe(0);
       valid = true;
+      await expect(
+        generateWithEmptyCompletionRetry((input) => adapter.generate(input), request)
+      ).rejects.toMatchObject({ code: 'provider_empty_completion' });
+      expect(received).toBe(1);
       await expect(
         generateWithEmptyCompletionRetry((input) => adapter.generate(input), request)
       ).rejects.toThrow('source_revoked');

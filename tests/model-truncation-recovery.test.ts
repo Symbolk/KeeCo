@@ -1,110 +1,86 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  generateWithEmptyCompletionRetry as generateWithRetry,
+  generateWithEmptyCompletionRetry,
+  ProviderHttpError,
   type ModelGenerateRequest,
   type ModelStreamDelta
 } from '@keeco/agent-runtime';
 import { settleTurn } from '@keeco/model-adapters/providers/parse';
-const generateWithEmptyCompletionRetry = (
-  generate: Parameters<typeof generateWithRetry>[0],
-  request: ModelGenerateRequest
-) => generateWithRetry(generate, request, async () => {});
 const request: ModelGenerateRequest = {
   transcript: [{ role: 'user', content: '写报告' }],
   tools: [],
   instructions: ['Original instruction']
 };
 const usage = { promptTokens: 10, completionTokens: 20, totalTokens: 30 };
-describe('unchanged-request provider recovery', () => {
-  it('retries the original request and accounts for both generations', async () => {
+describe('single provider dispatch with explicit caller retry', () => {
+  it.each([
+    'provider_timeout',
+    'provider_stream_interrupted',
+    'provider_truncated',
+    'provider_empty_completion',
+    'provider_unreachable'
+  ] as const)('does not replay %s, preserving spent usage', async (code) => {
+    const error = new ProviderHttpError(code, 502, 'failed', usage);
     const generate = vi
       .fn()
-      .mockImplementationOnce(() =>
-        settleTurn({ content: '上半段', toolCalls: [], finishReason: 'length', usage })
-      )
-      .mockResolvedValueOnce({ content: '下半段', toolCalls: [], usage });
-    const response = await generateWithEmptyCompletionRetry(generate, request);
-    expect(response.content).toBe('下半段');
-    expect(response.usage?.totalTokens).toBe(60);
-    expect(generate.mock.calls[1]![0].transcript).toEqual(request.transcript);
-    expect(generate.mock.calls[1]![0].instructions).toEqual(request.instructions);
-    expect(request.transcript).toHaveLength(1);
-  });
-  it('discards truncated tool JSON and streams only a complete replacement tool', async () => {
-    const streamed: ModelStreamDelta[] = [];
-    const broken = { id: 'broken', name: 'session.office', arguments: '{"plan":' };
-    const saved = { id: 'valid', name: 'session.office', arguments: '{"operation":"inspect"}' };
-    const generate = vi
-      .fn()
-      .mockImplementationOnce((r: ModelGenerateRequest) => {
-        r.onDelta?.({ toolCall: { index: 0, ...broken } });
-        return settleTurn({ content: null, toolCalls: [broken], finishReason: 'length', usage });
-      })
-      .mockImplementationOnce((r: ModelGenerateRequest) => {
-        r.onDelta?.({ toolCall: { index: 0, ...saved } });
-        return { content: null, toolCalls: [saved], usage };
-      });
-    const response = await generateWithEmptyCompletionRetry(generate, {
-      ...request,
-      onDelta: (d) => streamed.push(d)
+      .mockRejectedValueOnce(error)
+      .mockResolvedValueOnce({ content: 'ok', toolCalls: [], usage });
+    const wait = vi.fn();
+    await expect(generateWithEmptyCompletionRetry(generate, request, wait)).rejects.toBe(error);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
+    expect(generate.mock.calls[0]![0].transcript).toEqual(request.transcript);
+    // Only a new explicit invocation can send another billable request.
+    await expect(generateWithEmptyCompletionRetry(generate, request)).resolves.toMatchObject({
+      content: 'ok',
+      usage
     });
-    expect(response.toolCalls).toEqual([saved]);
-    expect(streamed).toEqual([{ toolCall: { index: 0, ...saved } }]);
-    expect(generate.mock.calls[1]![0].transcript).toEqual(request.transcript);
-    expect(generate.mock.calls[1]![0].instructions).toEqual(request.instructions);
-    expect(response.usage?.totalTokens).toBe(60);
+    expect(generate).toHaveBeenCalledTimes(2);
   });
-  it('retries transient HTTP errors but surfaces permanent errors', async () => {
-    const { ProviderHttpError } = await import('@keeco/agent-runtime');
-    for (const status of [429, 503]) {
+  it.each([401, 408, 429, 500, 503])(
+    'surfaces HTTP %i without replaying an uncertain billable request',
+    async (status) => {
       const generate = vi
         .fn()
-        .mockRejectedValueOnce(new ProviderHttpError('provider_http_error', status, 'failed'))
-        .mockResolvedValueOnce({ content: 'ok', toolCalls: [] });
-      expect((await generateWithEmptyCompletionRetry(generate, request)).content).toBe('ok');
-      expect(generate).toHaveBeenCalledTimes(2);
+        .mockRejectedValue(new ProviderHttpError('provider_http_error', status, 'failed'));
+      await expect(generateWithEmptyCompletionRetry(generate, request)).rejects.toMatchObject({
+        status
+      });
+      expect(generate).toHaveBeenCalledTimes(1);
     }
-    const generate = vi
-      .fn()
-      .mockRejectedValue(new ProviderHttpError('provider_http_error', 401, 'unauthorized'));
-    await expect(generateWithEmptyCompletionRetry(generate, request)).rejects.toMatchObject({
-      status: 401
-    });
-    expect(generate).toHaveBeenCalledTimes(1);
-  });
-  it('bounds persistent transport outages and retains all spent usage', async () => {
-    const { ProviderHttpError } = await import('@keeco/agent-runtime');
-    const generate = vi
-      .fn()
-      .mockRejectedValue(new ProviderHttpError('provider_http_error', 502, 'unavailable', usage));
-    await expect(generateWithEmptyCompletionRetry(generate, request)).rejects.toMatchObject({
-      code: 'provider_http_error',
-      status: 502,
-      usage: { totalTokens: 90 }
-    });
-    expect(generate).toHaveBeenCalledTimes(3);
-  });
-  it('cancels while waiting to retry and retains spent usage', async () => {
-    const controller = new AbortController();
-    const generate = vi.fn(async () => {
-      queueMicrotask(() => controller.abort());
-      return settleTurn({ content: '片段', toolCalls: [], finishReason: 'length', usage });
+  );
+  it('discards incomplete tool fragments and resets partial previews on failure', async () => {
+    const streamed: ModelStreamDelta[] = [];
+    const broken = { id: 'broken', name: 'session.office', arguments: '{"plan":' };
+    const generate = vi.fn((r: ModelGenerateRequest) => {
+      r.onDelta?.({ text: 'partial', toolCall: { index: 0, ...broken } });
+      return settleTurn({ content: null, toolCalls: [broken], finishReason: 'length', usage });
     });
     await expect(
-      generateWithRetry(generate, { ...request, signal: controller.signal })
-    ).rejects.toMatchObject({ usage });
+      generateWithEmptyCompletionRetry(generate, { ...request, onDelta: (d) => streamed.push(d) })
+    ).rejects.toMatchObject({ code: 'provider_truncated', usage });
+    expect(streamed).toEqual([{ text: 'partial' }, { reset: true }]);
     expect(generate).toHaveBeenCalledTimes(1);
   });
-  it('honors cancellation without requesting a continuation', async () => {
-    const controller = new AbortController();
-    const generate = vi.fn(async () => {
-      controller.abort();
-      return settleTurn({ content: '片段', toolCalls: [], finishReason: 'length', usage });
+  it('emits tool fragments only after successful validation', async () => {
+    const streamed: ModelStreamDelta[] = [];
+    const tool = { id: 'valid', name: 'session.office', arguments: '{"operation":"inspect"}' };
+    const generate = vi.fn(async (r: ModelGenerateRequest) => {
+      r.onDelta?.({ toolCall: { index: 0, ...tool } });
+      expect(streamed).toEqual([]);
+      return { content: null, toolCalls: [tool], usage };
     });
     await expect(
-      generateWithEmptyCompletionRetry(generate, { ...request, signal: controller.signal })
-    ).rejects.toMatchObject({ code: 'provider_truncated' });
-    expect(generate).toHaveBeenCalledTimes(1);
+      generateWithEmptyCompletionRetry(generate, { ...request, onDelta: (d) => streamed.push(d) })
+    ).resolves.toMatchObject({ toolCalls: [tool], usage });
+    expect(streamed).toEqual([{ toolCall: { index: 0, ...tool } }]);
+  });
+  it('does not dispatch an already cancelled request', async () => {
+    const generate = vi.fn();
+    await expect(
+      generateWithEmptyCompletionRetry(generate, { ...request, signal: AbortSignal.abort() })
+    ).rejects.toMatchObject({ code: 'provider_cancelled' });
+    expect(generate).not.toHaveBeenCalled();
   });
   it('keeps partial payload out of public errors', () => {
     try {

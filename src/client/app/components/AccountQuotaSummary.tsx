@@ -39,28 +39,31 @@ export default function AccountQuotaSummary({
                 limit={entry.quota.costLimitCents}
                 format={formatCost}
               />
-              <div className="profile-quota-line">
-                <span>预占</span>{' '}
-                <strong
-                  title={
-                    entry.quota.reservedCost
-                      ? `精确预占：￥${entry.quota.reservedCost}；展示金额按分分摊尾差`
-                      : undefined
-                  }
-                >
-                  {entry.quota.reservedCostCents === undefined
-                    ? '—'
-                    : formatCost(entry.quota.reservedCostCents)}
-                </strong>
-                {' · '}
-                <span>可用额度</span>{' '}
-                <strong>
-                  {entry.quota.availableCostCents === undefined
-                    ? '—'
-                    : entry.quota.availableCostCents === null
-                      ? '未设上限'
-                      : formatCost(entry.quota.availableCostCents)}
-                </strong>
+              <div className="profile-quota-balances">
+                <div>
+                  <span>预占</span>
+                  <strong
+                    title={
+                      entry.quota.reservedCost
+                        ? `精确预占：￥${entry.quota.reservedCost}；展示金额按分分摊尾差`
+                        : undefined
+                    }
+                  >
+                    {entry.quota.reservedCostCents === undefined
+                      ? '—'
+                      : formatCost(entry.quota.reservedCostCents)}
+                  </strong>
+                </div>
+                <div>
+                  <span>可用额度</span>
+                  <strong>
+                    {entry.quota.availableCostCents === undefined
+                      ? '—'
+                      : entry.quota.availableCostCents === null
+                        ? '未设上限'
+                        : formatCost(entry.quota.availableCostCents)}
+                  </strong>
+                </div>
               </div>
               <QuotaAmount
                 label="Token"

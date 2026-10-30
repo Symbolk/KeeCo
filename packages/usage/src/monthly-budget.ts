@@ -554,11 +554,28 @@ export class MonthlyBudgetService {
         throw new MonthlyBudgetError('billing_receipt_conflict', 409);
       return;
     }
+    // Administrative incident waivers retain the supplier receipt, but a late
+    // receipt must not debit the user's quotas again after holds were released.
+    const exempt = Boolean(
+      (
+        await client.query(
+          `SELECT coalesce(legacy_quota_exempt,false) AS exempt FROM usage_events
+         WHERE tenant_id=$1 AND request_id=$2`,
+          [tenantId, row.request_id]
+        )
+      ).rows[0]?.exempt
+    );
     await client.query(
       `UPDATE monthly_quotas q SET reserved_tokens=q.reserved_tokens-$2,reserved_cost=q.reserved_cost-$3,
         used_tokens=q.used_tokens+$4,used_cost=q.used_cost+$5,updated_at=now()
         FROM monthly_quota_reservation_subjects s WHERE s.reservation_id=$1 AND q.id=s.quota_id`,
-      [id, row.estimated_tokens, row.estimated_cost, actual.tokens.toString(), formatPicos(yuan)]
+      [
+        id,
+        row.estimated_tokens,
+        row.estimated_cost,
+        exempt ? '0' : actual.tokens.toString(),
+        exempt ? '0' : formatPicos(yuan)
+      ]
     );
     await client.query(
       "UPDATE monthly_quota_reservations SET state='settled',actual_tokens=$2,actual_cost=$3,updated_at=now(),reconciliation_state='done',reconciled_at=now(),reconciliation_error=NULL WHERE id=$1",

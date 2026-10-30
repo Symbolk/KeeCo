@@ -821,9 +821,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toMatchObject({ discovery: { memory: { status: 'ok' } } });
       // Recovery: the analyzer returns and new exchanges land again.
       analyzerMode = 'ok';
-      await pool.query(
-        "UPDATE highlight_discovery_jobs SET next_attempt_at=now() WHERE status='failed'"
-      );
+      await discovery.retry(sessionId);
+      await discovery.stop();
       await insertItem('user_message', '我们决定把发布时间定在月底。');
       await insertItem('agent_message', '已同步发布时间。');
       await discovery.tick();

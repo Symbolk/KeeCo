@@ -428,7 +428,7 @@ describe('current Run Office working window', () => {
     }
   });
 
-  it('blocks HTTP recovery after a selected current-Run source is revoked', async () => {
+  it('blocks explicit HTTP retry after a selected current-Run source is revoked', async () => {
     const f = await fixture();
     let received = 0;
     const server = createServer((_request, response) => {
@@ -460,6 +460,10 @@ describe('current Run Office working window', () => {
         apiKey: 'fixture',
         timeoutMs: 1000
       });
+      await expect(
+        generateWithEmptyCompletionRetry((input) => adapter.generate(input), request)
+      ).rejects.toMatchObject({ code: 'provider_empty_completion' });
+      expect(received).toBe(1);
       await expect(
         generateWithEmptyCompletionRetry((input) => adapter.generate(input), request)
       ).rejects.toThrow('source_denied');

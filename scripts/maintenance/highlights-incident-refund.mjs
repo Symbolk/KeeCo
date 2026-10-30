@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 // Caller owns the transaction and backup. Preserve supplier receipts and pricing;
 // only waive the member's liability and release its quota holds. The monthly
 // settlement service must honor legacy_quota_exempt for late receipts.
-export async function refundHighlightsIncident(client, { tenantId, entries, auditId }) {
+export async function refundHighlightsIncident(
+  client,
+  { tenantId, entries, auditId, auditAction = 'highlights.incident_quota_refund' }
+) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext('monthly-budget'),hashtext($1))", [
     tenantId
   ]);
@@ -85,7 +88,7 @@ export async function refundHighlightsIncident(client, { tenantId, entries, audi
       'INSERT INTO ops_audit_trail(id,action,resource_id,note) VALUES($1,$2,$3,$4)',
       [
         auditId,
-        'highlights.incident_quota_refund',
+        auditAction,
         tenantId,
         JSON.stringify({
           authorization:

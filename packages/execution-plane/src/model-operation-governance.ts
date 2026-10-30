@@ -191,7 +191,8 @@ export function createGovernedNativeModelCall(
             latencyMs: Date.now() - startedAt.getTime(),
             responseSummary: {
               usageReported: Boolean(receipt.usage),
-              receivedBytes: receipt.receivedBytes
+              receivedBytes: receipt.receivedBytes,
+              ...(receipt.upstreamRequestId ? { upstreamRequestId: receipt.upstreamRequestId } : {})
             }
           });
         }

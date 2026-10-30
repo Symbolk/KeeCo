@@ -135,65 +135,29 @@ const empty = (usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 
   );
 
 describe('empty completion retry', () => {
-  it('retries reasoning-only attempts and resets failed previews', async () => {
+  it('surfaces reasoning-only failures and resets their preview without replay', async () => {
     const deltas: ModelStreamDelta[] = [];
-    let attempt = 0;
     const generate = vi.fn(async (next: ModelGenerateRequest) => {
-      attempt += 1;
-      next.onDelta?.({ reasoning: `想法${attempt}` });
-      if (attempt < 3) throw empty();
-      next.onDelta?.({ text: '结论' });
-      return {
-        content: '结论',
-        reasoning: `想法${attempt}`,
-        toolCalls: [],
-        usage: { promptTokens: 10, completionTokens: 8, totalTokens: 18 }
-      };
+      next.onDelta?.({ reasoning: '想法' });
+      throw empty();
     });
-    const response = await generateWithEmptyCompletionRetry(
-      generate,
-      request({ onDelta: (delta) => deltas.push(delta) })
-    );
-    expect(generate).toHaveBeenCalledTimes(3);
-    const streamed = deltas.reduce(
-      (text, delta) => (delta.reset ? '' : text + (delta.reasoning ?? '')),
-      ''
-    );
-    expect(response.reasoning).toBe(streamed);
-    expect(response.reasoning).toBe('想法3');
-    expect(response.content).toBe('结论');
-    expect(response.usage).toEqual({ promptTokens: 30, completionTokens: 18, totalTokens: 48 });
+    await expect(
+      generateWithEmptyCompletionRetry(generate, request({ onDelta: (d) => deltas.push(d) }))
+    ).rejects.toMatchObject({ code: 'provider_empty_completion', usage: { totalTokens: 15 } });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(deltas).toEqual([{ reasoning: '想法' }, { reset: true }]);
   });
-
-  it('retries past the old bound without changing the input', async () => {
-    let attempts = 0;
-    const original = request();
-    const generate = vi.fn(async (next: ModelGenerateRequest) => {
-      expect(next.transcript).toEqual(original.transcript);
-      if (++attempts < 5) throw empty();
-      return { content: 'complete', toolCalls: [] };
-    });
-    const result = await generateWithEmptyCompletionRetry(generate, original);
-    expect(generate).toHaveBeenCalledTimes(5);
-    expect(result.usage?.totalTokens).toBe(60);
-  });
-
-  it('resets partial text and withholds incomplete tools when retrying', async () => {
+  it('resets partial text and withholds incomplete tools on an interrupted request', async () => {
     for (const delta of [{ text: '半句' }, { toolCall: { index: 0, name: 'search' } }]) {
       const deltas: ModelStreamDelta[] = [];
-      const generate = vi
-        .fn()
-        .mockImplementationOnce(async (next: ModelGenerateRequest) => {
-          next.onDelta?.(delta);
-          throw new ProviderHttpError('provider_stream_interrupted', 200, 'cut');
-        })
-        .mockResolvedValueOnce({ content: '完整答案', toolCalls: [] });
-      const result = await generateWithEmptyCompletionRetry(
-        generate,
-        request({ onDelta: (d) => deltas.push(d) })
-      );
-      expect(result.content).toBe('完整答案');
-      expect(generate).toHaveBeenCalledTimes(2);
+      const generate = vi.fn(async (next: ModelGenerateRequest) => {
+        next.onDelta?.(delta);
+        throw new ProviderHttpError('provider_stream_interrupted', 200, 'cut');
+      });
+      await expect(
+        generateWithEmptyCompletionRetry(generate, request({ onDelta: (d) => deltas.push(d) }))
+      ).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
+      expect(generate).toHaveBeenCalledTimes(1);
       expect(deltas).toEqual('text' in delta ? [delta, { reset: true }] : []);
     }
   });

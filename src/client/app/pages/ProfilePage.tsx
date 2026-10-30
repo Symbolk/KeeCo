@@ -9,7 +9,7 @@ import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileDeviceConnections from './ProfileDeviceConnections';
 import ConnectionCardPage from './ConnectionCardPage';
 import { useAccountConnection } from './ProfileUnifiedConnection';
-import { Alert, App, Button, Progress, Skeleton } from '@keeco/components/basic';
+import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import {
   Bot,

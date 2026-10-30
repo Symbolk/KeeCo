@@ -71,6 +71,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useLaunchAgent: sharedMock.useLaunchAgent,
     useAppNotifications: sharedMock.useAppNotifications,
     useSelfModels: sharedMock.useSelfModels,
+    useSelfExecutionModels: () => ({ data: [], refetch: vi.fn() }),
     useSelfMaasProviders: sharedMock.useSelfMaasProviders,
     useSelfMaasModels: sharedMock.useSelfMaasModels,
     useSelfMaasModelSpecs: sharedMock.useSelfMaasModelSpecs,
@@ -484,7 +485,9 @@ describe('ProfilePage', () => {
 
   it('renders the overview page with live self-service data and focused summary modules', () => {
     const { container } = renderProfile();
-    fireEvent.click(within(screen.getByLabelText('用量自然时间范围')).getByRole('button',{name:'自然月'}));
+    fireEvent.click(
+      within(screen.getByLabelText('用量自然时间范围')).getByRole('button', { name: '自然月' })
+    );
 
     expect(screen.getAllByText('张小明').length).toBeGreaterThan(0);
     expect(screen.getByText(/235\.00万 \/ 500\.00万/)).toBeTruthy();
@@ -505,7 +508,7 @@ describe('ProfilePage', () => {
     expect(within(postcard).queryByText('额度平稳')).toBeNull();
     expect(within(postcard).queryByText('额度需关注')).toBeNull();
     expect(within(postcard).queryByRole('button', { name: '查看账号与安全' })).toBeNull();
-    expect(within(postcard).getByText('Token · 已用 / 额度')).toBeTruthy();
+    expect(within(postcard).getByText('计入额度的 Token · 已用 / 额度')).toBeTruthy();
     expect(within(postcard).getByText('费用 · 已用 / 额度')).toBeTruthy();
     expect(within(postcard).queryByText('本月请求')).toBeNull();
     expect(within(postcard).queryByText('调用智能体')).toBeNull();
@@ -538,7 +541,7 @@ describe('ProfilePage', () => {
     expect(screen.queryByText('日-小时')).toBeNull();
     expect(screen.queryByText('月-日')).toBeNull();
     const naturalPeriodControl = screen.getByLabelText('用量自然时间范围');
-    fireEvent.click(within(naturalPeriodControl).getByRole('button', {name:'自然月'}));
+    fireEvent.click(within(naturalPeriodControl).getByRole('button', { name: '自然月' }));
     expect(naturalPeriodControl).toBeTruthy();
     expect(
       within(naturalPeriodControl)
@@ -599,7 +602,9 @@ describe('ProfilePage', () => {
 
   it('drills from a natural month bucket into a natural day range', async () => {
     renderProfile();
-    fireEvent.click(within(screen.getByLabelText('用量自然时间范围')).getByRole('button',{name:'自然月'}));
+    fireEvent.click(
+      within(screen.getByLabelText('用量自然时间范围')).getByRole('button', { name: '自然月' })
+    );
 
     const naturalPeriodControl = screen.getByLabelText('用量自然时间范围');
     expect(
@@ -1029,30 +1034,59 @@ describe('ProfilePage', () => {
     const links = screen.getAllByRole('link');
     expect(links.some((link) => link.getAttribute('href') === '/usage')).toBe(false);
   });
-  it.each(['/profile/token','/profile/billing'])('uses the same snapshot for model totals and available quota on %s', (path) => {
-    const previous = sharedMock.useSelfUsage.getMockImplementation()!;
-    sharedMock.useSelfUsage.mockImplementation((params,options) => {
-      const value = previous(params,options);
-      if (!value?.data) return value;
-      const data = value.data;
-      const model = {...data.totals,id:'model-fixture',label:'已退款模型用量',costCents:81856,totalTokens:39602559};
-      return {...value,data:{...data,totals:model,byModel:[model],memberQuota:{
-        tenantId:'tenant-a',subjectType:'user',subjectId:'user-12345678',month:'2026-10',
-        billingPeriod:{cycleDay:6,key:'2026-10',start:'2026-10-05T16:00:00Z',end:'2026-11-05T16:00:00Z'},
-        costLimitCents:200000,usedCostCents:81856,usedTokens:39602559,tokenLimit:0,
-        reservedCostCents:665,availableCostCents:117479,reservedCost:'6.658033050000'
-      }}};
-    });
-    renderProfile(path);
-    expect(screen.getByRole('heading',{name:'本结算周期模型明细'})).toBeTruthy();
-    expect(screen.getByText('已退款模型用量')).toBeTruthy();
-    expect(screen.getByText('合计')).toBeTruthy();
-    expect(screen.getByText('￥1,174.79')).toBeTruthy();
-    expect(screen.getByText('￥818.56 / ￥2,000.00')).toBeTruthy();
-    expect(screen.getByText('账期 2026-10-06 ～ 2026-11-05')).toBeTruthy();
-    expect(screen.getByRole('button',{name:'刷新'})).toBeTruthy();
-  });
-
+  it.each(['/profile/token', '/profile/billing'])(
+    'uses the same snapshot for model totals and available quota on %s',
+    (path) => {
+      const previous = sharedMock.useSelfUsage.getMockImplementation()!;
+      sharedMock.useSelfUsage.mockImplementation((params, options) => {
+        const value = previous(params, options);
+        if (!value?.data) return value;
+        const data = value.data;
+        const model = {
+          ...data.totals,
+          id: 'model-fixture',
+          label: '已退款模型用量',
+          costCents: 81856,
+          totalTokens: 39602559
+        };
+        return {
+          ...value,
+          data: {
+            ...data,
+            totals: model,
+            byModel: [model],
+            memberQuota: {
+              tenantId: 'tenant-a',
+              subjectType: 'user',
+              subjectId: 'user-12345678',
+              month: '2026-10',
+              billingPeriod: {
+                cycleDay: 6,
+                key: '2026-10',
+                start: '2026-10-05T16:00:00Z',
+                end: '2026-11-05T16:00:00Z'
+              },
+              costLimitCents: 200000,
+              usedCostCents: 81856,
+              usedTokens: 39602559,
+              tokenLimit: 0,
+              reservedCostCents: 665,
+              availableCostCents: 117479,
+              reservedCost: '6.658033050000'
+            }
+          }
+        };
+      });
+      renderProfile(path);
+      expect(screen.getByRole('heading', { name: '本结算周期模型明细' })).toBeTruthy();
+      expect(screen.getByText('已退款模型用量')).toBeTruthy();
+      expect(screen.getByText('合计')).toBeTruthy();
+      expect(screen.getByText('￥1,174.79')).toBeTruthy();
+      expect(screen.getByText('￥818.56 / ￥2,000.00')).toBeTruthy();
+      expect(screen.getByText('账期 2026-10-06 ～ 2026-11-05')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy();
+    }
+  );
 });
 
 function authorizedModelFixture() {

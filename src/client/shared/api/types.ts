@@ -2948,8 +2948,6 @@ export interface MonthlyQuota {
   reservedCostCents?: number;
   availableCostCents?: number | null;
   availableCost?: string | null;
-  reservedCost?: string;
-  reservedTokens?: string;
 }
 
 export type OveragePolicy = 'notify' | 'limit' | 'block' | 'approve';

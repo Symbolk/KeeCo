@@ -195,7 +195,9 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       await event('a', '0.014000000001', 60);
       const connect = pool.connect.bind(pool);
       let changed = false;
-      pool.connect = (async () => {
+      pool.connect = (async (callback?: unknown) => {
+        if (typeof callback === 'function')
+          return (connect as (...args: unknown[]) => unknown)(callback);
         const client = await connect();
         const query = client.query.bind(client);
         client.query = (async (...args: unknown[]) => {

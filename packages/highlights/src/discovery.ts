@@ -15,7 +15,7 @@
 
 import type { Pool } from 'pg';
 import { sessionItemVisibleSql } from '@keeco/session';
-import { itemTextOf, PgHighlights } from './service.js';
+import { HighlightsError, itemTextOf, PgHighlights } from './service.js';
 
 export interface SemanticCandidate {
   type: 'decision' | 'observation';
@@ -144,10 +144,27 @@ export class HighlightsDiscovery {
     );
   }
   async retry(sessionId: string): Promise<void> {
-    await this.pool.query(
-      `UPDATE highlight_discovery_jobs SET status='pending',next_attempt_at=now(),error_code=NULL WHERE session_id=$1 AND status='failed'`,
-      [sessionId]
-    );
+    // Serialize an explicit retry with dispatch. Otherwise a retry clicked while
+    // a paid call is in flight could re-arm its crash-safe failure marker.
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const acquired = await client.query(
+        `SELECT pg_try_advisory_xact_lock(hashtextextended(current_schema()||':highlight-discovery',0)) AS ok`
+      );
+      if (!acquired.rows[0]?.ok) throw new HighlightsError('highlight_conflict');
+      await client.query(
+        `UPDATE highlight_discovery_jobs SET status='pending',next_attempt_at=now(),error_code=NULL
+         WHERE session_id=$1 AND status='failed'`,
+        [sessionId]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
     void this.tick().catch((error) =>
       this.options.logger?.warn('highlights.retry_failed', String(error))
     );
@@ -174,7 +191,9 @@ export class HighlightsDiscovery {
           try {
             const jobs = await this.pool.query<Job>(
               `SELECT j.* FROM highlight_discovery_jobs j
-              WHERE j.stream=$1 AND j.status<>'done' AND j.next_attempt_at<=now()
+              WHERE j.stream=$1 AND (j.status='pending' OR
+                (j.stream<>'semantic' AND j.status='failed' AND j.attempts<5))
+              AND j.next_attempt_at<=now()
               AND ($1<>'semantic' OR NOT EXISTS(SELECT 1 FROM highlight_discovery_preferences p WHERE p.session_id=j.session_id AND NOT p.enabled))
               ORDER BY j.created_at,j.source_id,j.event_key LIMIT $2`,
               [
@@ -185,6 +204,15 @@ export class HighlightsDiscovery {
               ]
             );
             for (const job of jobs.rows) {
+              // Persist before inference, not after: a crash or missing receipt
+              // must never cause the scheduler to issue the same paid call again.
+              await this.pool.query(
+                `UPDATE highlight_discovery_jobs SET status='failed',attempts=attempts+1,
+                 error_code='discovery_interrupted',next_attempt_at=CASE WHEN stream='semantic'
+                 THEN 'infinity'::timestamptz ELSE now()+least(300,power(2,least(attempts,8))) * interval '1 second' END,
+                 updated_at=clock_timestamp() WHERE stream=$1 AND source_id=$2 AND event_key=$3`,
+                [stream, job.source_id, job.event_key]
+              );
               try {
                 if (stream === 'memory') await this.memory(job);
                 else if (stream === 'approvals') await this.approval(job);
@@ -205,12 +233,12 @@ export class HighlightsDiscovery {
                     await this.analyzeSession(job.session_id, job.source_id, session.tenant_id);
                 }
                 await this.pool.query(
-                  `UPDATE highlight_discovery_jobs SET status='done',attempts=attempts+1,error_code=NULL,updated_at=clock_timestamp() WHERE stream=$1 AND source_id=$2 AND event_key=$3`,
+                  `UPDATE highlight_discovery_jobs SET status='done',error_code=NULL,updated_at=clock_timestamp() WHERE stream=$1 AND source_id=$2 AND event_key=$3`,
                   [stream, job.source_id, job.event_key]
                 );
               } catch (error) {
                 await this.pool.query(
-                  `UPDATE highlight_discovery_jobs SET status='failed',attempts=attempts+1,error_code='discovery_failed',next_attempt_at=now()+least(300,power(2,least(attempts,8))) * interval '1 second',updated_at=clock_timestamp() WHERE stream=$1 AND source_id=$2 AND event_key=$3`,
+                  `UPDATE highlight_discovery_jobs SET status='failed',error_code='discovery_failed',updated_at=clock_timestamp() WHERE stream=$1 AND source_id=$2 AND event_key=$3`,
                   [stream, job.source_id, job.event_key]
                 );
                 this.options.logger?.warn('highlights.event_failed', {

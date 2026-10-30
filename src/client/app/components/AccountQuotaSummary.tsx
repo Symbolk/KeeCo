@@ -66,7 +66,7 @@ export default function AccountQuotaSummary({
                 </div>
               </div>
               <QuotaAmount
-                label="Token"
+                label="计入额度的 Token"
                 used={entry.quota.usedTokens}
                 limit={entry.quota.tokenLimit}
                 format={formatTokens}

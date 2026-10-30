@@ -309,9 +309,9 @@ describe('native operation transport', () => {
       await reader.cancel();
       expect(receipts).toHaveLength(1);
       expect(receipts[0]).toMatchObject({
-        status: type === 'response.in_progress' ? 'cancelled' : 'failed',
-        usage: { totalTokens: 10 }
+        status: type === 'response.in_progress' ? 'cancelled' : 'failed'
       });
+      expect(receipts[0]?.usage).toBeUndefined();
     }
   );
 

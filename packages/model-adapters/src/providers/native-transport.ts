@@ -16,7 +16,6 @@ export interface NativeReceipt {
   upstreamRequestId?: string;
   usage?: ProviderUsage;
   errorCode?: string;
-  upstreamRequestId?: string;
 }
 
 /** Observes bounded metadata alongside the unchanged byte stream. Never buffers delivery. */

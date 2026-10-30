@@ -45,6 +45,7 @@ import {
   DataTable,
   UsageInsightBoard,
   buildUsageCallVolumeQueryParams,
+  formatBillingPeriodRange,
   normalizeUsageCallVolumeTrend,
   useUsageInsightControls,
   type UsageCallVolumePeriod,
@@ -91,6 +92,7 @@ interface BillingDetailRow {
   explicitCacheCreateTokens: number;
   totalTokens: number;
   cost: string;
+  exactCost?: string;
 }
 
 const sideNavItems: NavItem[] = [
@@ -130,7 +132,7 @@ function currentMonth(): string {
 }
 
 const PROFILE_USAGE_SUMMARY_SECTIONS = 'totals';
-const PROFILE_USAGE_DETAIL_SECTIONS = 'totals,trend_basic,by_agent,by_instance';
+const PROFILE_USAGE_DETAIL_SECTIONS = 'totals,trend_basic,by_agent,by_instance,by_model';
 /** 概览洞察：趋势与分布共用同一日期范围，避免指标/图表/分布口径不一致。 */
 const PROFILE_USAGE_INSIGHT_SECTIONS =
   'totals,trend_basic,by_agent,by_instance,by_model,by_api_key';
@@ -174,7 +176,7 @@ export default function ProfilePage() {
     anchorDate: callVolumeAnchorDate,
     setAnchorDate: setCallVolumeAnchorDate,
     queryParams: callVolumeQueryParams
-  } = useUsageInsightControls('tokens', PROFILE_USAGE_INSIGHT_SECTIONS, 'month');
+  } = useUsageInsightControls('tokens', PROFILE_USAGE_INSIGHT_SECTIONS, 'billing');
   const callVolumeQuery = useSelfUsage(callVolumeQueryParams, {
     enabled: signedIn && isOverviewSection,
     retry: false,
@@ -198,7 +200,7 @@ export default function ProfilePage() {
   const billingColumns = useMemo<TableProps<BillingDetailRow>['columns']>(
     () => [
       {
-        title: '智能体',
+        title: '模型',
         dataIndex: 'label',
         key: 'label',
         width: 220,
@@ -279,7 +281,10 @@ export default function ProfilePage() {
         key: 'cost',
         width: 140,
         align: 'right',
-        className: 'profile-number-cell profile-cost-cell'
+        className: 'profile-number-cell profile-cost-cell',
+        render: (value: string, row: BillingDetailRow) => (
+          <span title={row.exactCost ? `精确费用：￥${row.exactCost}` : undefined}>{value}</span>
+        )
       }
     ],
     []
@@ -379,12 +384,16 @@ export default function ProfilePage() {
   }
 
   const user = profile.data;
-  const usageSummary = usageDetailQuery.data ?? usageSummaryQuery.data;
+  const usageSummary = needsDetailUsage
+    ? (usageDetailQuery.data ?? usageSummaryQuery.data)
+    : usageSummaryQuery.data;
   const usagePeriodKey = usageSummary?.billingPeriod?.key ?? usageMonth;
   const usageDetail = usageDetailQuery.data;
   const overviewInsightUsage = callVolumeQuery.data;
   const breakdownUsage = needsDetailUsage ? usageDetailQuery.data : overviewInsightUsage;
-  const usageUnavailable = Boolean(usageSummaryQuery.error) && !usageSummaryQuery.data;
+  const usageUnavailable = needsDetailUsage
+    ? Boolean(usageDetailQuery.error) && !usageDetailQuery.data
+    : Boolean(usageSummaryQuery.error) && !usageSummaryQuery.data;
   const detailUsageUnavailable = Boolean(usageDetailQuery.error) && !usageDetailQuery.data;
   const breakdownUsageUnavailable = needsDetailUsage
     ? detailUsageUnavailable
@@ -395,9 +404,18 @@ export default function ProfilePage() {
   const usedCostCents = usageSummary?.totals.costCents ?? 0;
   const tokenQuotaDetail = '成员额度按企业分别展示';
   const costQuotaDetail = '成员额度按企业分别展示';
-  const usageTrend = (usageDetail?.trend ?? []).slice(-14);
+  const usageTrend = usageDetail?.trend ?? [];
   const accountQuotas = (
-    <AccountQuotaSummary data={quota.data} hasError={Boolean(quota.error) || quota.isError} />
+    <AccountQuotaSummary
+      data={quota.data?.map((entry) =>
+        entry.status === 'available' &&
+        entry.tenantId === usageSummary?.tenantId &&
+        usageSummary?.memberQuota
+          ? { ...entry, quota: usageSummary.memberQuota }
+          : entry
+      )}
+      hasError={Boolean(quota.error) || quota.isError}
+    />
   );
   const monthlyRequestCount = usageSummary?.totals.requestCount ?? 0;
   const monthlyRequestCountText = usageUnavailable
@@ -427,9 +445,49 @@ export default function ProfilePage() {
     (a, b) => b.requestCount - a.requestCount || b.totalTokens - a.totalTokens
   );
   const billingDetailRows = buildBillingDetailRows(
-    agentBreakdown,
+    usageDetail?.byModel,
     usagePeriodKey,
     usageSummary?.billingPeriod
+  );
+  const modelDetails = (
+    <Panel className="profile-billing-list-panel" title="本结算周期模型明细">
+      {detailUsageUnavailable ? (
+        <PanelQueryAlert
+          message="用量加载失败"
+          description="当前无法读取本结算周期账单明细，请稍后重试。"
+          onRetry={() => void usageDetailQuery.refetch()}
+        />
+      ) : usageDetailQuery.isLoading && !usageDetailQuery.data ? (
+        <Spin aria-label="正在读取模型明细" />
+      ) : billingDetailRows.length > 0 ? (
+        <div className="profile-billing-table-wrap">
+          <DataTable<BillingDetailRow>
+            rowKey="key"
+            className="profile-billing-detail-table"
+            columns={billingColumns}
+            dataSource={[
+              ...billingDetailRows,
+              ...buildBillingDetailRows(
+                usageSummary?.totals
+                  ? [{ ...usageSummary.totals, id: 'usage:total', label: '合计' }]
+                  : [],
+                usagePeriodKey,
+                usageSummary?.billingPeriod
+              )
+            ]}
+            pagination={false}
+            scroll={{ x: 1040 }}
+          />
+        </div>
+      ) : (
+        <EmptyFeatureState
+          compact
+          icon={ReceiptText}
+          title="暂无消费明细"
+          description="本结算周期产生费用后会显示明细。"
+        />
+      )}
+    </Panel>
   );
   const displayName = user?.displayName || user?.email || '成员';
   const ownContext = memberships.data?.contexts.find((context) => context.id === profile.data?.id);
@@ -516,9 +574,18 @@ export default function ProfilePage() {
               title="Token 用量"
               meta="本结算周期"
               action={
-                <Link className="profile-link" to="/profile/billing">
-                  费用账单 <ChevronRight size={14} aria-hidden />
-                </Link>
+                <>
+                  <Button
+                    type="text"
+                    loading={usageDetailQuery.isFetching}
+                    onClick={retryBootstrapQueries}
+                  >
+                    刷新
+                  </Button>
+                  <Link className="profile-link" to="/profile/billing">
+                    费用账单 <ChevronRight size={14} aria-hidden />
+                  </Link>
+                </>
               }
             />
 
@@ -526,7 +593,7 @@ export default function ProfilePage() {
               <ProfileMetricTile
                 icon={LineChart}
                 label="本周期 Token"
-                value={formatTokens(usedTokens)}
+                value={usageUnavailable ? '—' : formatTokens(usedTokens)}
                 detail={tokenQuotaDetail}
               />
               <ProfileMetricTile
@@ -537,8 +604,8 @@ export default function ProfilePage() {
               />
               <ProfileMetricTile
                 icon={WalletCards}
-                label="预估费用"
-                value={formatCost(usedCostCents)}
+                label="已计费用"
+                value={usageUnavailable ? '—' : formatCost(usedCostCents)}
                 detail={costQuotaDetail}
               />
               <ProfileMetricTile
@@ -585,6 +652,7 @@ export default function ProfilePage() {
                 />
               </Panel>
             </section>
+            {modelDetails}
           </section>
         );
       case 'billing':
@@ -594,16 +662,25 @@ export default function ProfilePage() {
               title="费用账单"
               meta="成员额度按企业分别展示"
               action={
-                <Link className="profile-link" to="/profile/token">
-                  Token 用量 <ChevronRight size={14} aria-hidden />
-                </Link>
+                <>
+                  <Button
+                    type="text"
+                    loading={usageDetailQuery.isFetching}
+                    onClick={retryBootstrapQueries}
+                  >
+                    刷新
+                  </Button>
+                  <Link className="profile-link" to="/profile/token">
+                    Token 用量 <ChevronRight size={14} aria-hidden />
+                  </Link>
+                </>
               }
             />
             <Panel className="profile-billing-hero-panel" title="费用概览">
               <div className="profile-billing-hero-grid">
                 <div className="profile-billing-primary">
                   <span>本结算周期费用（含税）</span>
-                  <strong>{formatCost(usedCostCents)}</strong>
+                  <strong>{usageUnavailable ? '—' : formatCost(usedCostCents)}</strong>
                   <small>{costQuotaDetail}</small>
                 </div>
                 <div className="profile-billing-stat-strip" aria-label="费用关键指标">
@@ -652,33 +729,7 @@ export default function ProfilePage() {
                 />
               </Panel>
 
-              <Panel className="profile-billing-list-panel" title="本结算周期智能体调用明细">
-                {detailUsageUnavailable ? (
-                  <PanelQueryAlert
-                    message="用量加载失败"
-                    description="当前无法读取本结算周期账单明细，请稍后重试。"
-                    onRetry={() => void usageDetailQuery.refetch()}
-                  />
-                ) : billingDetailRows.length > 0 ? (
-                  <div className="profile-billing-table-wrap">
-                    <DataTable<BillingDetailRow>
-                      rowKey="key"
-                      className="profile-billing-detail-table"
-                      columns={billingColumns}
-                      dataSource={billingDetailRows}
-                      pagination={false}
-                      scroll={{ x: 1040 }}
-                    />
-                  </div>
-                ) : (
-                  <EmptyFeatureState
-                    compact
-                    icon={ReceiptText}
-                    title="暂无消费明细"
-                    description="本结算周期产生费用后会显示明细。"
-                  />
-                )}
-              </Panel>
+              {modelDetails}
             </section>
           </section>
         );
@@ -1028,7 +1079,7 @@ function buildBillingDetailRows(
       const cache = resolveCacheTokenBuckets(item);
       return {
         key: item.id || item.label || `billing-row-${index}`,
-        label: item.label || item.id || '未知智能体',
+        label: item.label || item.id || '未记录模型',
         period,
         requestCount: item.requestCount,
         promptTokens: item.promptTokens,
@@ -1037,19 +1088,14 @@ function buildBillingDetailRows(
         explicitCacheReadTokens: cache.explicitCacheReadTokens,
         explicitCacheCreateTokens: cache.explicitCacheCreateTokens,
         totalTokens: item.totalTokens,
-        cost: formatCostByCurrency(item.costByCurrency, item.costCents)
+        cost: formatCost(item.costCents),
+        exactCost: item.cost === undefined ? undefined : String(item.cost)
       };
     });
 }
 
 function formatBillingPeriod(month: string, billingPeriod?: UsageBillingPeriod): string {
-  const start = billingPeriod?.start.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
-  const exclusiveEnd = billingPeriod?.end.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
-  if (start && exclusiveEnd) {
-    const end = new Date(`${exclusiveEnd}T12:00:00Z`);
-    end.setUTCDate(end.getUTCDate() - 1);
-    return `${start} ～ ${end.toISOString().slice(0, 10)}`;
-  }
+  if (billingPeriod) return formatBillingPeriodRange(billingPeriod);
   const [year, rawMonth] = month.split('-');
   const monthNumber = Number(rawMonth);
   if (!year || !Number.isFinite(monthNumber) || monthNumber < 1 || monthNumber > 12) {

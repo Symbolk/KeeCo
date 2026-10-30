@@ -2870,6 +2870,7 @@ export interface UsageSummary {
   to: string;
   billingPeriod?: UsageBillingPeriod;
   totals: UsageTotals;
+  memberQuota?: MonthlyQuota;
   trend?: UsageTrendPoint[];
   meta?: UsageStatisticsMeta;
   byTenant?: UsageBreakdown[];
@@ -3275,9 +3276,12 @@ export type AccountQuota = {
   tenantId: string;
   tenantName: string;
   kind: 'personal' | 'organization' | 'team';
-} & ({ status: 'available'; quota: MonthlyQuota } | {
-  status: 'not_configured' | 'unavailable' | 'authentication_required';
-});
+} & (
+  | { status: 'available'; quota: MonthlyQuota }
+  | {
+      status: 'not_configured' | 'unavailable' | 'authentication_required';
+    }
+);
 
 export interface MonthlyQuota {
   tenantId: string;
@@ -3289,6 +3293,11 @@ export interface MonthlyQuota {
   costLimitCents: number;
   usedTokens: number;
   usedCostCents: number;
+  reservedCostCents?: number;
+  availableCostCents?: number | null;
+  availableCost?: string | null;
+  reservedCost?: string;
+  reservedTokens?: string;
 }
 
 export type OveragePolicy = 'notify' | 'limit' | 'block' | 'approve';

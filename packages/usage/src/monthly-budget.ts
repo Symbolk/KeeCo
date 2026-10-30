@@ -195,59 +195,84 @@ export class MonthlyBudgetService {
 
   /** Read only: a profile visit never creates ledger rows or consumes quota. */
   async userView(tenantId: string, userId: string, month?: string) {
+    return this.transaction(tenantId, (client) =>
+      this.userViewInTransaction(client, tenantId, userId, month)
+    );
+  }
+
+  async userViewInTransaction(
+    client: PoolClient,
+    tenantId: string,
+    userId: string,
+    month?: string
+  ) {
     if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       throw new MonthlyBudgetError('invalid_billing_month', 400);
-    return this.transaction(tenantId, async (client) => {
-      const { subjects, period: current, cycleDay } = await this.subjects(client, tenantId, userId);
-      const period = month
-        ? billingPeriod(
-            new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0, 15, 59, 59)),
-            cycleDay
-          )
-        : current;
-      const defaults = subjects.find((subject) => subject.type === 'user')!;
-      const row = (
-        await client.query(
-          "SELECT * FROM monthly_quotas WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND month=$3",
-          [tenantId, userId, period.key]
+    const { subjects, period: current, cycleDay } = await this.subjects(client, tenantId, userId);
+    const period = month
+      ? billingPeriod(
+          new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0, 15, 59, 59)),
+          cycleDay
         )
-      ).rows[0];
-      const policy = (
-        await client.query(
-          "SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND status='active'",
-          [tenantId, userId]
-        )
-      ).rows[0];
-      const costLimit = policy
-        ? decimalToPicos(policy.cost_limit)
-        : row
-          ? decimalToPicos(row.cost_limit)
-          : defaults.cost;
-      const usedCost = row ? decimalToPicos(row.used_cost) : 0n;
-      const safeNumber = (amount: bigint) => {
-        if (amount > BigInt(Number.MAX_SAFE_INTEGER))
-          throw new MonthlyBudgetError('billing_display_overflow', 503);
-        return Number(amount);
-      };
-      const cents = (amount: bigint) => safeNumber((amount + 5_000_000_000n) / 10_000_000_000n);
-      return {
-        tenantId,
-        subjectType: 'user' as const,
-        subjectId: userId,
-        month: period.key,
-        billingPeriod: { ...period, cycleDay },
-        tokenLimit: safeNumber(
-          policy ? BigInt(policy.token_limit) : row ? BigInt(row.token_limit) : defaults.tokens
-        ),
-        costLimitCents: cents(costLimit),
-        usedTokens: safeNumber(BigInt(row?.used_tokens ?? 0)),
-        usedCostCents: cents(usedCost),
-        costLimit: formatPicos(costLimit),
-        usedCost: formatPicos(usedCost),
-        reservedTokens: row?.reserved_tokens ?? '0',
-        reservedCost: row?.reserved_cost ?? '0.000000000000'
-      };
-    });
+      : current;
+    const defaults = subjects.find((subject) => subject.type === 'user')!;
+    const row = (
+      await client.query(
+        "SELECT * FROM monthly_quotas WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND month=$3",
+        [tenantId, userId, period.key]
+      )
+    ).rows[0];
+    const policy = (
+      await client.query(
+        "SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND status='active'",
+        [tenantId, userId]
+      )
+    ).rows[0];
+    const costLimit = policy
+      ? decimalToPicos(policy.cost_limit)
+      : row
+        ? decimalToPicos(row.cost_limit)
+        : defaults.cost;
+    const usedCost = row ? decimalToPicos(row.used_cost) : 0n;
+    const safeNumber = (amount: bigint) => {
+      if (amount > BigInt(Number.MAX_SAFE_INTEGER))
+        throw new MonthlyBudgetError('billing_display_overflow', 503);
+      return Number(amount);
+    };
+    const cents = (amount: bigint) => safeNumber((amount + 5_000_000_000n) / 10_000_000_000n);
+    const reservedCost = decimalToPicos(row?.reserved_cost ?? '0');
+    const availableCost = costLimit - usedCost - reservedCost;
+    const availableRounded = availableCost < 0n ? -cents(-availableCost) : cents(availableCost);
+    // Display cents must add to the limit. Keep actual available precision and
+    // allocate the rounding remainder to the displayed hold, never the ledger.
+    const reservedCents =
+      costLimit > 0n
+        ? Math.max(0, cents(costLimit) - cents(usedCost) - availableRounded)
+        : cents(reservedCost);
+    return {
+      tenantId,
+      subjectType: 'user' as const,
+      subjectId: userId,
+      month: period.key,
+      billingPeriod: { ...period, cycleDay },
+      tokenLimit: safeNumber(
+        policy ? BigInt(policy.token_limit) : row ? BigInt(row.token_limit) : defaults.tokens
+      ),
+      costLimitCents: cents(costLimit),
+      usedTokens: safeNumber(BigInt(row?.used_tokens ?? 0)),
+      usedCostCents: cents(usedCost),
+      costLimit: formatPicos(costLimit),
+      usedCost: formatPicos(usedCost),
+      reservedTokens: row?.reserved_tokens ?? '0',
+      reservedCost: row?.reserved_cost ?? '0.000000000000',
+      reservedCostCents: reservedCents,
+      availableCostCents:
+        costLimit > 0n ? cents(costLimit) - cents(usedCost) - reservedCents : null,
+      availableCost:
+        costLimit > 0n
+          ? formatPicos(costLimit - usedCost - decimalToPicos(row?.reserved_cost ?? '0'))
+          : null
+    };
   }
 
   /** Administration runs under the same tenant lock as reservations. Only

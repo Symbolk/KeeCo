@@ -1,0 +1,240 @@
+import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+import Fastify from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { billingPeriod } from '@keeco/usage';
+import { registerUsageStatisticsRoutes } from '../apps/api/src/usage-statistics.js';
+import { allocateUsageCents } from '../apps/api/src/usage-breakdown.js';
+
+it('allocates only display cents while preserving exact costs', () => {
+  const rows = [
+    { settled_cost: '0.005000000000' },
+    { settled_cost: '0.005000000000' },
+    { settled_cost: '0.004000000001' }
+  ];
+  expect(allocateUsageCents(rows)).toEqual([1, 0, 0]);
+  expect(rows[2]!.settled_cost).toBe('0.004000000001');
+  expect(allocateUsageCents([])).toEqual([]);
+});
+
+describe.skipIf(!existsSync('.local/test-database.yaml'))(
+  'profile usage reconciliation (isolated database)',
+  () => {
+    const schema = 'profile_usage_' + randomBytes(8).toString('hex');
+    const tenant = newEntityId(),
+      user = newEntityId(),
+      other = newEntityId(),
+      account = newEntityId();
+    const period = billingPeriod(new Date(), 6);
+    let pool: ReturnType<typeof createPool>;
+    let app: ReturnType<typeof Fastify>;
+    let allowed = true;
+    beforeAll(async () => {
+      const config = await loadConfig('.local/test-database.yaml');
+      pool = createPool({ ...config.database!, schema }, () => {});
+      await migrate(pool, resolve('migrations'), schema);
+      await pool.query(
+        "INSERT INTO identity_tenants(id,name,kind) VALUES($1,'Profile test','organization')",
+        [tenant]
+      );
+      for (const id of [user, other])
+        await pool.query(
+          "INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES($1,$2,$3,'Member','active','[]','!',now(),now())",
+          [id, tenant, id + '@example.test']
+        );
+      await pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [account]);
+      await pool.query(
+        'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+        [user, account, tenant]
+      );
+      await pool.query(
+        'INSERT INTO tenant_quotas(tenant_id,billing_cycle_day,member_monthly_cost_limit) VALUES($1,6,2000)',
+        [tenant]
+      );
+      app = Fastify();
+      app.addHook('onRequest', async (req) => {
+        Object.assign(req, { sessionPrincipal: { user: { id: user, tenantId: tenant } } });
+      });
+      registerUsageStatisticsRoutes(app, pool, async () => allowed);
+    });
+    afterAll(async () => {
+      await app?.close();
+      if (pool) {
+        await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+        await pool.end();
+      }
+    });
+    beforeEach(async () => {
+      allowed = true;
+      await pool.query('DELETE FROM usage_events');
+      await pool.query('DELETE FROM monthly_quotas');
+      await pool.query(
+        "INSERT INTO monthly_quotas(id,tenant_id,subject_type,subject_id,month,cost_limit,used_cost,used_tokens,reserved_cost,reserved_tokens) VALUES($1,$2,'user',$3,$4,2000,0.014000000001,60,6.65803305,9)",
+        [newEntityId(), tenant, user, period.key]
+      );
+    });
+    async function event(
+      model: string,
+      cost: string,
+      tokens: number,
+      options: {
+        exempt?: boolean;
+        owner?: string;
+        at?: string;
+        currency?: string;
+        agent?: string;
+        tenant?: string;
+      } = {}
+    ) {
+      await pool.query(
+        `INSERT INTO usage_events(id,tenant_id,request_id,subject_user_id,model_id,protocol,status,prompt_tokens,completion_tokens,total_tokens,cost_decimal,currency,legacy_quota_exempt,created_at,legacy_agent_id,legacy_implicit_cache_hit_tokens)
+      VALUES($1,$2,$3,$4,$5,'openai-chat','succeeded',$6,0,$6,$7,$8,$9,$10,$11,$6)`,
+        [
+          newEntityId(),
+          options.tenant ?? tenant,
+          newEntityId(),
+          options.owner ?? user,
+          model,
+          tokens,
+          cost,
+          options.currency ?? 'CNY',
+          options.exempt ?? false,
+          options.at ?? period.start,
+          options.agent ?? null
+        ]
+      );
+    }
+    const read = () =>
+      app.inject(
+        '/api/self/v1/usage/statistics?period=billing&sections=totals,by_model,by_agent,trend_basic'
+      );
+    it('reconciles refunds, cache tokens, missing attribution, Shanghai boundaries and quota in one response', async () => {
+      await event('a', '0.005', 10);
+      await event('b', '0.005', 20);
+      await event('', '0.004000000001', 30);
+      await event('refunded', '927.26', 999, { exempt: true });
+      await event('private', '999', 999, { owner: other });
+      await event('other-enterprise', '999', 999, { tenant: newEntityId() });
+      await event('outside', '999', 999, { at: period.end });
+      const response = await read();
+      expect(response.statusCode, response.body).toBe(200);
+      const data = response.json();
+      expect(data.totals).toMatchObject({
+        requestCount: 3,
+        totalTokens: 60,
+        implicitCacheHitTokens: 60,
+        cost: '0.014000000001',
+        costCents: 1
+      });
+      for (const section of ['byModel', 'byAgent', 'trend'])
+        for (const field of ['requestCount', 'totalTokens', 'implicitCacheHitTokens', 'costCents'])
+          expect(
+            data[section].reduce((sum: number, row: Record<string, number>) => sum + row[field]!, 0)
+          ).toBe(data.totals[field]);
+      expect(data.byModel.some((r: { label: string }) => r.label === '未记录模型')).toBe(true);
+      expect(data.byAgent[0].label).toBe('未归属智能体的调用');
+      expect(data.memberQuota.usedCostCents).toBe(data.totals.costCents);
+      expect(data.memberQuota.usedTokens).toBe(data.totals.totalTokens);
+      expect(
+        data.memberQuota.availableCostCents +
+          data.memberQuota.reservedCostCents +
+          data.memberQuota.usedCostCents
+      ).toBe(data.memberQuota.costLimitCents);
+      expect(data.billingPeriod.start).toBe(period.start);
+    });
+    it('keeps all overflow models and agent calls in additive buckets', async () => {
+      for (let i = 0; i < 112; i++) await event('model-' + i, '0.005', 1, { agent: newEntityId() });
+      await event('', '0.005', 1);
+      const data = (await read()).json();
+      for (const section of ['byModel', 'byAgent']) {
+        expect(data[section].length).toBeLessThanOrEqual(100);
+        expect(
+          data[section].reduce((n: number, r: { totalTokens: number }) => n + r.totalTokens, 0)
+        ).toBe(113);
+        expect(
+          data[section].reduce((n: number, r: { costCents: number }) => n + r.costCents, 0)
+        ).toBe(57);
+      }
+    });
+    it('uses the frozen settlement rate and excludes refunded receipts', async () => {
+      const budget = (await import('@keeco/usage')).MonthlyBudgetService;
+      const service = new budget(pool);
+      await pool.query(
+        'UPDATE monthly_quotas SET used_cost=0,used_tokens=0,reserved_cost=0,reserved_tokens=0'
+      );
+      await pool.query(
+        "INSERT INTO billing_currency_rates(base_currency,quote_currency,rate_date,rate,source) VALUES('USD','CNY',current_date,7,'test') ON CONFLICT DO NOTHING"
+      );
+      const requestId = newEntityId();
+      const r = await service.reserve({
+        tenantId: tenant,
+        userId: user,
+        requestId,
+        currency: 'USD',
+        estimatedCost: '2',
+        estimatedTokens: 20n
+      });
+      await service.settle(tenant, r.id, { cost: '1', tokens: 20n });
+      await pool.query(
+        "INSERT INTO usage_events(id,tenant_id,request_id,subject_user_id,model_id,protocol,status,total_tokens,cost_decimal,currency,created_at) VALUES($1,$2,$3,$4,'usd-model','openai-chat','succeeded',20,1,'USD',now())",
+        [newEntityId(), tenant, requestId, user]
+      );
+      await pool.query("UPDATE billing_currency_rates SET rate=9 WHERE base_currency='USD'");
+      const data = (await read()).json();
+      expect(data.totals.costCents).toBe(700);
+      expect(data.byModel[0].costCents).toBe(700);
+      expect(data.memberQuota.usedCostCents).toBe(700);
+    });
+    it('reads one snapshot even if a refund commits between aggregate queries', async () => {
+      await event('a', '0.014000000001', 60);
+      const connect = pool.connect.bind(pool);
+      let changed = false;
+      pool.connect = (async () => {
+        const client = await connect();
+        const query = client.query.bind(client);
+        client.query = (async (...args: unknown[]) => {
+          const result = await (query as (...args: unknown[]) => Promise<unknown>)(...args);
+          if (!changed && typeof args[0] === 'string' && args[0].includes('GROUP BY e.currency')) {
+            changed = true;
+            const writer = await connect();
+            try {
+              await writer.query('BEGIN');
+              await writer.query('UPDATE usage_events SET legacy_quota_exempt=true');
+              await writer.query('UPDATE monthly_quotas SET used_cost=0,used_tokens=0');
+              await writer.query('COMMIT');
+            } finally {
+              writer.release();
+            }
+          }
+          return result;
+        }) as typeof client.query;
+        const release = client.release.bind(client);
+        client.release = (...args) => {
+          client.query = query as typeof client.query;
+          release(...args);
+        };
+        return client;
+      }) as typeof pool.connect;
+      try {
+        const response = await read();
+        expect(response.statusCode, response.body).toBe(200);
+        const data = response.json();
+        expect(changed).toBe(true);
+        expect(data.totals.totalTokens).toBe(60);
+        expect(data.byModel[0].totalTokens).toBe(60);
+        expect(data.memberQuota.usedTokens).toBe(60);
+      } finally {
+        pool.connect = connect;
+      }
+      expect((await read()).json().totals.totalTokens).toBe(0);
+    });
+    it('denies unauthorized statistics', async () => {
+      allowed = false;
+      expect((await read()).statusCode).toBe(403);
+    });
+  }
+);

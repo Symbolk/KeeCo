@@ -484,6 +484,7 @@ describe('ProfilePage', () => {
 
   it('renders the overview page with live self-service data and focused summary modules', () => {
     const { container } = renderProfile();
+    fireEvent.click(within(screen.getByLabelText('用量自然时间范围')).getByRole('button',{name:'自然月'}));
 
     expect(screen.getAllByText('张小明').length).toBeGreaterThan(0);
     expect(screen.getByText(/235\.00万 \/ 500\.00万/)).toBeTruthy();
@@ -598,6 +599,7 @@ describe('ProfilePage', () => {
 
   it('drills from a natural month bucket into a natural day range', async () => {
     renderProfile();
+    fireEvent.click(within(screen.getByLabelText('用量自然时间范围')).getByRole('button',{name:'自然月'}));
 
     const naturalPeriodControl = screen.getByLabelText('用量自然时间范围');
     expect(
@@ -661,7 +663,7 @@ describe('ProfilePage', () => {
         return (
           params &&
           typeof params === 'object' &&
-          'from' in params &&
+          ('period' in params || 'from' in params) &&
           (params as { metric?: string }).metric === 'cost' &&
           String((params as { sections?: string }).sections).includes('by_agent')
         );

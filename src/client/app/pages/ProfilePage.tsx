@@ -388,7 +388,7 @@ function ProfileAccountPage() {
         render: (value: number) => value.toLocaleString(interfaceLocale())
       },
       {
-        title: interfaceCopy('隐式缓存命中'),
+        title: <span title="缓存命中已包含在输入 Token 中，不重复计入合计">隐式缓存命中</span>,
         dataIndex: 'implicitCacheHitTokens',
         key: 'implicitCacheHitTokens',
         width: 110,
@@ -424,7 +424,7 @@ function ProfileAccountPage() {
         render: (value: number) => value.toLocaleString(interfaceLocale())
       },
       {
-        title: interfaceCopy('费用'),
+        title: <span title="按人民币分分摊汇总尾差；悬停金额可查看精确费用">费用</span>,
         dataIndex: 'cost',
         key: 'cost',
         width: 140,

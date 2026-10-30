@@ -1507,8 +1507,18 @@ export function formatBillingPeriodRange(period?: UsageBillingPeriod) {
 }
 
 function isoDatePart(value?: string) {
-  const match = value?.match(/^(\d{4}-\d{2}-\d{2})/);
-  return match?.[1];
+  if (!value) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  // Billing dates follow the backend's Shanghai cycle, not the browser zone
+  // or the UTC calendar date in the serialized instant.
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(date);
 }
 
 function previousISODate(value?: string) {

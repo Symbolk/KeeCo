@@ -542,6 +542,22 @@
 .profile-center-page .profile-side-nav-item-active::before {
   background: var(--app-primary);
 }
+.profile-quota-balances {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 8px 0;
+}
+.profile-quota-balances > div {
+  display: grid;
+  gap: 5px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.profile-quota-balances strong {
+  color: var(--app-heading);
+  font-size: 13px;
+}
 .profile-quota-line {
   display: grid;
   min-width: 0;

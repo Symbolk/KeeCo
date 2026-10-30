@@ -537,6 +537,7 @@ describe('ProfilePage', () => {
     expect(screen.queryByText('日-小时')).toBeNull();
     expect(screen.queryByText('月-日')).toBeNull();
     const naturalPeriodControl = screen.getByLabelText('用量自然时间范围');
+    fireEvent.click(within(naturalPeriodControl).getByRole('button', {name:'自然月'}));
     expect(naturalPeriodControl).toBeTruthy();
     expect(
       within(naturalPeriodControl)
@@ -637,8 +638,7 @@ describe('ProfilePage', () => {
       return (
         params &&
         typeof params === 'object' &&
-        'from' in params &&
-        'to' in params &&
+        ('period' in params || ('from' in params && 'to' in params)) &&
         typeof (params as { sections?: string }).sections === 'string' &&
         String((params as { sections?: string }).sections).includes('by_agent') &&
         String((params as { sections?: string }).sections).includes('by_model')
@@ -1012,7 +1012,7 @@ describe('ProfilePage', () => {
     expect(screen.getByText('平均单次')).toBeTruthy();
     expect(screen.getByRole('heading', { name: '费用趋势' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '智能体费用分布' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '本结算周期智能体调用明细' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '本结算周期模型明细' })).toBeTruthy();
     expect(screen.getAllByText('2026-08-06 ～ 2026-09-05').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('个人用量排行图')).toBeTruthy();
     expect(screen.getAllByRole('table').length).toBeGreaterThan(0);
@@ -1027,6 +1027,30 @@ describe('ProfilePage', () => {
     const links = screen.getAllByRole('link');
     expect(links.some((link) => link.getAttribute('href') === '/usage')).toBe(false);
   });
+  it.each(['/profile/token','/profile/billing'])('uses the same snapshot for model totals and available quota on %s', (path) => {
+    const previous = sharedMock.useSelfUsage.getMockImplementation()!;
+    sharedMock.useSelfUsage.mockImplementation((params,options) => {
+      const value = previous(params,options);
+      if (!value?.data) return value;
+      const data = value.data;
+      const model = {...data.totals,id:'model-fixture',label:'已退款模型用量',costCents:81856,totalTokens:39602559};
+      return {...value,data:{...data,totals:model,byModel:[model],memberQuota:{
+        tenantId:'tenant-a',subjectType:'user',subjectId:'user-12345678',month:'2026-10',
+        billingPeriod:{cycleDay:6,key:'2026-10',start:'2026-10-05T16:00:00Z',end:'2026-11-05T16:00:00Z'},
+        costLimitCents:200000,usedCostCents:81856,usedTokens:39602559,tokenLimit:0,
+        reservedCostCents:665,availableCostCents:117479,reservedCost:'6.658033050000'
+      }}};
+    });
+    renderProfile(path);
+    expect(screen.getByRole('heading',{name:'本结算周期模型明细'})).toBeTruthy();
+    expect(screen.getByText('已退款模型用量')).toBeTruthy();
+    expect(screen.getByText('合计')).toBeTruthy();
+    expect(screen.getByText('￥1,174.79')).toBeTruthy();
+    expect(screen.getByText('￥818.56 / ￥2,000.00')).toBeTruthy();
+    expect(screen.getByText('账期 2026-10-06 ～ 2026-11-05')).toBeTruthy();
+    expect(screen.getByRole('button',{name:'刷新'})).toBeTruthy();
+  });
+
 });
 
 function authorizedModelFixture() {

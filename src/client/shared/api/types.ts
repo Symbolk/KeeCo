@@ -2516,6 +2516,7 @@ export interface UsageSummary {
   to: string;
   billingPeriod?: UsageBillingPeriod;
   totals: UsageTotals;
+  memberQuota?: MonthlyQuota;
   trend?: UsageTrendPoint[];
   meta?: UsageStatisticsMeta;
   byTenant?: UsageBreakdown[];
@@ -2944,6 +2945,11 @@ export interface MonthlyQuota {
   costLimitCents: number;
   usedTokens: number;
   usedCostCents: number;
+  reservedCostCents?: number;
+  availableCostCents?: number | null;
+  availableCost?: string | null;
+  reservedCost?: string;
+  reservedTokens?: string;
 }
 
 export type OveragePolicy = 'notify' | 'limit' | 'block' | 'approve';

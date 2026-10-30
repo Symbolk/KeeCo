@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
-import { billingPeriod, decimalToPicos, formatPicos } from '@keeco/usage';
 import { AccountParticipationService } from '@keeco/identity';
+import { allocateUsageCents, completeUsageBreakdownSql } from './usage-breakdown.js';
+import { MonthlyBudgetService, billingPeriod, decimalToPicos, formatPicos } from '@keeco/usage';
 
 /**
  * Usage statistics over the usage ledger (native + preserved legacy_* columns
@@ -128,9 +129,14 @@ interface TotalsRow {
   unconverted_count: number;
 }
 
-function toTotals(row: TotalsRow, costByCurrency: unknown[]): Record<string, unknown> {
+function toTotals(
+  row: TotalsRow,
+  costByCurrency: unknown[],
+  displayCents?: number
+): Record<string, unknown> {
   if (row.unconverted_count) throw new Error('Historical currency conversion unavailable');
-  const costCents = Number((decimalToPicos(row.settled_cost) + 5_000_000_000n) / 10_000_000_000n);
+  const costCents =
+    displayCents ?? Number((decimalToPicos(row.settled_cost) + 5_000_000_000n) / 10_000_000_000n);
   return {
     requestCount: row.request_count,
     promptTokens: row.prompt_tokens,
@@ -140,7 +146,7 @@ function toTotals(row: TotalsRow, costByCurrency: unknown[]): Record<string, unk
     implicitCacheHitTokens: row.implicit_cache_hit_tokens,
     explicitCacheReadTokens: row.explicit_cache_read_tokens,
     explicitCacheCreateTokens: row.explicit_cache_create_tokens,
-    cost: costCents / 100,
+    cost: row.settled_cost,
     costCents,
     costByCurrency
   };
@@ -165,124 +171,134 @@ export function registerUsageStatisticsRoutes(
         return reply
           .code(403)
           .send({ error: { code: 'forbidden', message: 'Usage permission required' } });
-      const query = request.query as Record<string, string | undefined>;
-      const wanted = new Set(
-        (query['sections'] ?? 'totals')
-          .split(',')
-          .map((s) => s.trim())
-          .filter((s) => SECTIONS.has(s))
-      );
-      if (wanted.size === 0) wanted.add('totals');
-      const quota = (
-        await pool.query('SELECT billing_cycle_day FROM tenant_quotas WHERE tenant_id=$1', [
-          principal.user.tenantId
-        ])
-      ).rows[0];
-      const { range, interval, billingPeriod } = parseRange(request, quota?.billing_cycle_day ?? 1);
-
-      const conditions: string[] = [
-        'e.tenant_id = $1',
-        'e.created_at >= $2',
-        'e.created_at < $3',
-        'NOT coalesce(e.legacy_quota_exempt,false)'
-      ];
-      const params: unknown[] = [
-        principal.user.tenantId,
-        range.from.toISOString(),
-        range.to.toISOString()
-      ];
-      if (scope === 'self') {
-        const accountId = await new AccountParticipationService(pool).accountOfUser(
-          principal.user.id
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+        const query = request.query as Record<string, string | undefined>;
+        const wanted = new Set(
+          (query['sections'] ?? 'totals')
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => SECTIONS.has(s))
         );
-        if (!accountId)
-          return reply.code(403).send({ error: { code: 'account_authentication_required' } });
-        params.push(accountId);
-        // Still restricted to this authorized source; account identity does not
-        // grant access to another enterprise or reveal the person's private usage.
-        conditions.push(`(e.account_id = $${params.length} OR (e.account_id IS NULL AND EXISTS (
+        if (wanted.size === 0) wanted.add('totals');
+        const quota = (
+          await client.query('SELECT billing_cycle_day FROM tenant_quotas WHERE tenant_id=$1', [
+            principal.user.tenantId
+          ])
+        ).rows[0];
+        const { range, interval, billingPeriod } = parseRange(
+          request,
+          quota?.billing_cycle_day ?? 1
+        );
+
+        const conditions: string[] = [
+          'e.tenant_id = $1',
+          'e.created_at >= $2',
+          'e.created_at < $3',
+          'NOT coalesce(e.legacy_quota_exempt,false)'
+        ];
+        const params: unknown[] = [
+          principal.user.tenantId,
+          range.from.toISOString(),
+          range.to.toISOString()
+        ];
+        if (scope === 'self') {
+          const accountId = await new AccountParticipationService(pool).accountOfUser(
+            principal.user.id
+          );
+          if (!accountId) {
+            await client.query('ROLLBACK');
+            return reply.code(403).send({ error: { code: 'account_authentication_required' } });
+          }
+          params.push(accountId);
+          // Still restricted to this authorized source; account identity does not
+          // grant access to another enterprise or reveal the person's private usage.
+          conditions.push(`(e.account_id = $${params.length} OR (e.account_id IS NULL AND EXISTS (
           SELECT 1 FROM billing_account_subjects bs WHERE bs.user_id=e.subject_user_id
           AND bs.tenant_id=e.tenant_id AND bs.account_id=$${params.length})))`);
-      } else if (query['accountId']) {
-        params.push(query['accountId']);
-        conditions.push(`(e.account_id = $${params.length} OR (e.account_id IS NULL AND EXISTS (
+        } else if (query['accountId']) {
+          params.push(query['accountId']);
+          conditions.push(`(e.account_id = $${params.length} OR (e.account_id IS NULL AND EXISTS (
           SELECT 1 FROM billing_account_subjects bs WHERE bs.user_id=e.subject_user_id
           AND bs.tenant_id=e.tenant_id AND bs.account_id=$${params.length})))`);
-      } else if (query['userId']) {
-        params.push(query['userId']);
-        conditions.push(`e.subject_user_id = $${params.length}`);
-      }
-      if (query['teamId']) {
-        params.push(query['teamId']);
-        conditions.push(`e.subject_user_id IN (SELECT tm.user_id FROM team_members tm WHERE tm.team_id IN (
+        } else if (query['userId']) {
+          params.push(query['userId']);
+          conditions.push(`e.subject_user_id = $${params.length}`);
+        }
+        if (query['teamId']) {
+          params.push(query['teamId']);
+          conditions.push(`e.subject_user_id IN (SELECT tm.user_id FROM team_members tm WHERE tm.team_id IN (
           WITH RECURSIVE team_tree AS (SELECT id FROM teams WHERE id=$${params.length} AND tenant_id=$1 AND NOT deleted
             UNION SELECT child.id FROM teams child JOIN team_tree parent ON child.parent_team_id=parent.id
             WHERE child.tenant_id=$1 AND NOT child.deleted) SELECT id FROM team_tree))`);
-      }
-      const where = conditions.join(' AND ');
+        }
+        const where = conditions.join(' AND ');
 
-      const response: Record<string, unknown> = {
-        tenantId: principal.user.tenantId,
-        ...(scope === 'self' ? { userId: principal.user.id, scope: 'self' } : { scope: 'tenant' }),
-        from: range.from.toISOString(),
-        to: range.to.toISOString(),
-        ...(billingPeriod ? { billingPeriod } : {})
-      };
+        const response: Record<string, unknown> = {
+          tenantId: principal.user.tenantId,
+          ...(scope === 'self'
+            ? { userId: principal.user.id, scope: 'self' }
+            : { scope: 'tenant' }),
+          from: range.from.toISOString(),
+          to: range.to.toISOString(),
+          ...(billingPeriod ? { billingPeriod } : {})
+        };
 
-      if (wanted.has('totals')) {
-        const totals = await pool.query<TotalsRow & { currency: string | null }>(
-          `SELECT ${TOTALS_SELECT}, e.currency FROM ${USAGE_FROM} WHERE ${where} GROUP BY e.currency`,
-          params
-        );
-        const merged = totals.rows.reduce(
-          (acc, row) => ({
-            request_count: acc.request_count + row.request_count,
-            prompt_tokens: acc.prompt_tokens + row.prompt_tokens,
-            completion_tokens: acc.completion_tokens + row.completion_tokens,
-            total_tokens: acc.total_tokens + row.total_tokens,
-            cached_tokens: acc.cached_tokens + row.cached_tokens,
-            implicit_cache_hit_tokens:
-              acc.implicit_cache_hit_tokens + row.implicit_cache_hit_tokens,
-            explicit_cache_read_tokens:
-              acc.explicit_cache_read_tokens + row.explicit_cache_read_tokens,
-            explicit_cache_create_tokens:
-              acc.explicit_cache_create_tokens + row.explicit_cache_create_tokens,
-            cost_decimal: formatPicos(
-              decimalToPicos(acc.cost_decimal) + decimalToPicos(row.cost_decimal)
-            ),
-            settled_cost: formatPicos(
-              decimalToPicos(acc.settled_cost) + decimalToPicos(row.settled_cost)
-            ),
-            unconverted_count: acc.unconverted_count + row.unconverted_count
-          }),
-          {
-            request_count: 0,
-            prompt_tokens: 0,
-            completion_tokens: 0,
-            total_tokens: 0,
-            cached_tokens: 0,
-            implicit_cache_hit_tokens: 0,
-            explicit_cache_read_tokens: 0,
-            explicit_cache_create_tokens: 0,
-            cost_decimal: '0',
-            settled_cost: '0',
-            unconverted_count: 0
-          }
-        );
-        const costByCurrency = totals.rows
-          .filter((row) => row.currency)
-          .map((row) => {
-            const cents = Number(
-              (decimalToPicos(row.cost_decimal) + 5_000_000_000n) / 10_000_000_000n
-            );
-            return { currency: row.currency, cost: cents / 100, costCents: cents };
-          });
-        response['totals'] = toTotals(merged, costByCurrency);
-      }
+        if (wanted.has('totals')) {
+          const totals = await client.query<TotalsRow & { currency: string | null }>(
+            `SELECT ${TOTALS_SELECT}, e.currency FROM ${USAGE_FROM} WHERE ${where} GROUP BY e.currency`,
+            params
+          );
+          const merged = totals.rows.reduce(
+            (acc, row) => ({
+              request_count: acc.request_count + row.request_count,
+              prompt_tokens: acc.prompt_tokens + row.prompt_tokens,
+              completion_tokens: acc.completion_tokens + row.completion_tokens,
+              total_tokens: acc.total_tokens + row.total_tokens,
+              cached_tokens: acc.cached_tokens + row.cached_tokens,
+              implicit_cache_hit_tokens:
+                acc.implicit_cache_hit_tokens + row.implicit_cache_hit_tokens,
+              explicit_cache_read_tokens:
+                acc.explicit_cache_read_tokens + row.explicit_cache_read_tokens,
+              explicit_cache_create_tokens:
+                acc.explicit_cache_create_tokens + row.explicit_cache_create_tokens,
+              cost_decimal: formatPicos(
+                decimalToPicos(acc.cost_decimal) + decimalToPicos(row.cost_decimal)
+              ),
+              settled_cost: formatPicos(
+                decimalToPicos(acc.settled_cost) + decimalToPicos(row.settled_cost)
+              ),
+              unconverted_count: acc.unconverted_count + row.unconverted_count
+            }),
+            {
+              request_count: 0,
+              prompt_tokens: 0,
+              completion_tokens: 0,
+              total_tokens: 0,
+              cached_tokens: 0,
+              implicit_cache_hit_tokens: 0,
+              explicit_cache_read_tokens: 0,
+              explicit_cache_create_tokens: 0,
+              cost_decimal: '0',
+              settled_cost: '0',
+              unconverted_count: 0
+            }
+          );
+          const costByCurrency = totals.rows
+            .filter((row) => row.currency)
+            .map((row) => {
+              const cents = Number(
+                (decimalToPicos(row.cost_decimal) + 5_000_000_000n) / 10_000_000_000n
+              );
+              return { currency: row.currency, cost: cents / 100, costCents: cents };
+            });
+          response['totals'] = toTotals(merged, costByCurrency);
+        }
 
-      if (wanted.has('trend_basic')) {
-        const trend = await pool.query(
-          `SELECT ${bucketExpression(interval)} AS bucket,
+        if (wanted.has('trend_basic')) {
+          const trend = await client.query(
+            `SELECT ${bucketExpression(interval)} AS bucket,
                 ${TOTALS_SELECT},
                 count(*) FILTER (WHERE e.status = 'succeeded')::int AS success_count,
                 count(*) FILTER (WHERE e.status = 'failed')::int AS failure_count,
@@ -293,86 +309,131 @@ export function registerUsageStatisticsRoutes(
           WHERE ${where}
           GROUP BY 1
           ORDER BY 1`,
-          params
-        );
-        response['trend'] = trend.rows.map((row) => ({
-          bucket: row.bucket,
-          ...toTotals(row as unknown as TotalsRow, []),
-          successCount: row.success_count,
-          failureCount: row.failure_count,
-          activeUserCount: row.active_user_count,
-          latencyP50Ms: row.latency_p50_ms,
-          latencyP95Ms: row.latency_p95_ms
-        }));
-      }
+            params
+          );
+          const displayCents = allocateUsageCents(trend.rows);
+          response['trend'] = trend.rows.map((row, index) => ({
+            bucket: row.bucket,
+            ...toTotals(row as unknown as TotalsRow, [], displayCents[index]),
+            successCount: row.success_count,
+            failureCount: row.failure_count,
+            activeUserCount: row.active_user_count,
+            latencyP50Ms: row.latency_p50_ms,
+            latencyP95Ms: row.latency_p95_ms
+          }));
+        }
 
-      const breakdown = async (
-        section: string,
-        column: string,
-        labelJoin: string,
-        labelColumn: string
-      ): Promise<void> => {
-        if (!wanted.has(section)) return;
-        const rows = await pool.query(
-          `SELECT e.${column} AS id, coalesce(${labelColumn}, e.${column}) AS label, ${TOTALS_SELECT}
+        const breakdown = async (
+          section: string,
+          column: string,
+          labelJoin: string,
+          labelColumn: string
+        ): Promise<void> => {
+          if (!wanted.has(section)) return;
+          const rows = await client.query(
+            `SELECT e.${column} AS id, coalesce(${labelColumn}, e.${column}) AS label, ${TOTALS_SELECT}
            FROM ${USAGE_FROM} ${labelJoin}
           WHERE ${where} AND e.${column} IS NOT NULL
           GROUP BY e.${column}, coalesce(${labelColumn}, e.${column})
           ORDER BY total_tokens DESC
           LIMIT 100`,
+            params
+          );
+          response[section.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())] = rows.rows.map(
+            (row) => ({
+              id: row.id,
+              label: row.label,
+              ...toTotals(row as unknown as TotalsRow, [])
+            })
+          );
+        };
+
+        await breakdown(
+          'by_user',
+          'subject_user_id',
+          'LEFT JOIN identity_users u ON u.id = e.subject_user_id',
+          `u.display_name`
+        );
+        const completeBreakdown = async (dimension: 'agent' | 'model') => {
+          if (!wanted.has(`by_${dimension}`)) return;
+          const column =
+            dimension === 'agent'
+              ? "NULLIF(e.legacy_agent_id,'')"
+              : "coalesce(NULLIF(e.model_catalog_id,''),NULLIF(e.model_id,''))";
+          const label =
+            dimension === 'agent'
+              ? "NULLIF(e.legacy_agent_name,'')"
+              : "coalesce(NULLIF(m.display_name,''),NULLIF(e.model_id,''))";
+          const join = dimension === 'model' ? 'LEFT JOIN models m ON m.id=e.model_catalog_id' : '';
+          const rows = (
+            await client.query(
+              completeUsageBreakdownSql(
+                `SELECT ${column} AS id,
+          max(${label}) AS label, ${TOTALS_SELECT} FROM ${USAGE_FROM} ${join}
+          WHERE ${where} GROUP BY ${column}`,
+                dimension
+              ),
+              params
+            )
+          ).rows;
+          const displayCents = allocateUsageCents(rows);
+          response[dimension === 'model' ? 'byModel' : 'byAgent'] = rows.map((row, index) => ({
+            id: row.id,
+            label: row.label,
+            ...toTotals(row as TotalsRow, [], displayCents[index])
+          }));
+        };
+        await completeBreakdown('model');
+        await completeBreakdown('agent');
+        await breakdown(
+          'by_provider',
+          'provider_id',
+          'LEFT JOIN model_providers p ON p.id = e.provider_id',
+          `p.name`
+        );
+        await breakdown('by_status', 'status', '', `e.status`);
+        await breakdown('by_operation', 'legacy_operation', '', `e.legacy_operation`);
+
+        await breakdown('by_instance', 'legacy_instance_id', '', `e.legacy_instance_id`);
+        await breakdown('by_application', 'legacy_application_id', '', `e.legacy_application_id`);
+        await breakdown('by_team', 'legacy_team_id', '', `e.legacy_team_id`);
+        if (wanted.has('by_api_key')) {
+          // The legacy usage ledger carries no API-key attribution column; an
+          // honest empty beats a fabricated one.
+          response['byApiKey'] = [];
+        }
+
+        const freshness = await client.query<{ last: string | null }>(
+          `SELECT max(e.created_at)::text AS last FROM usage_events e WHERE ${where}`,
           params
         );
-        response[section.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())] = rows.rows.map(
-          (row) => ({ id: row.id, label: row.label, ...toTotals(row as unknown as TotalsRow, []) })
-        );
-      };
-
-      await breakdown(
-        'by_user',
-        'subject_user_id',
-        'LEFT JOIN identity_users u ON u.id = e.subject_user_id',
-        `u.display_name`
-      );
-      await breakdown(
-        'by_model',
-        'model_id',
-        'LEFT JOIN models m ON m.id = e.model_catalog_id',
-        `COALESCE(m.name->>'zh',m.name->>'en','')`
-      );
-      await breakdown(
-        'by_provider',
-        'provider_id',
-        'LEFT JOIN model_providers p ON p.id = e.provider_id',
-        `p.name`
-      );
-      await breakdown('by_status', 'status', '', `e.status`);
-      await breakdown('by_operation', 'legacy_operation', '', `e.legacy_operation`);
-      await breakdown('by_agent', 'legacy_agent_id', '', `NULLIF(e.legacy_agent_name, '')`);
-      await breakdown('by_instance', 'legacy_instance_id', '', `e.legacy_instance_id`);
-      await breakdown('by_application', 'legacy_application_id', '', `e.legacy_application_id`);
-      await breakdown('by_team', 'legacy_team_id', '', `e.legacy_team_id`);
-      if (wanted.has('by_api_key')) {
-        // The legacy usage ledger carries no API-key attribution column; an
-        // honest empty beats a fabricated one.
-        response['byApiKey'] = [];
+        response['meta'] = {
+          generatedAt: new Date().toISOString(),
+          dataFreshnessSeconds: 0,
+          sourceLagSeconds: 0,
+          isRecalculating: false,
+          hasMissingEvents: false,
+          pendingDeliveryEvents: 0,
+          failedDeliveryEvents: 0,
+          ...(freshness.rows[0]?.last ? { lastSuccessfulEventAt: freshness.rows[0].last } : {}),
+          healthStatus: 'healthy'
+        };
+        if (scope === 'self' && billingPeriod && quota) {
+          response['memberQuota'] = await new MonthlyBudgetService(pool).userViewInTransaction(
+            client,
+            principal.user.tenantId,
+            principal.user.id,
+            (billingPeriod as { key: string }).key
+          );
+        }
+        await client.query('COMMIT');
+        return reply.send(response);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
       }
-
-      const freshness = await pool.query<{ last: string | null }>(
-        `SELECT max(e.created_at)::text AS last FROM usage_events e WHERE ${where}`,
-        params
-      );
-      response['meta'] = {
-        generatedAt: new Date().toISOString(),
-        dataFreshnessSeconds: 0,
-        sourceLagSeconds: 0,
-        isRecalculating: false,
-        hasMissingEvents: false,
-        pendingDeliveryEvents: 0,
-        failedDeliveryEvents: 0,
-        ...(freshness.rows[0]?.last ? { lastSuccessfulEventAt: freshness.rows[0].last } : {}),
-        healthStatus: 'healthy'
-      };
-      return reply.send(response);
     };
 
   app.get('/api/v1/usage/statistics', handler('tenant'));

@@ -197,59 +197,81 @@ export class MonthlyBudgetService {
 
   /** Read only: a profile visit never creates ledger rows or consumes quota. */
   async userView(tenantId: string, userId: string, month?: string) {
+    return this.transaction(tenantId, (client) =>
+      this.userViewInTransaction(client, tenantId, userId, month)
+    );
+  }
+
+  async userViewInTransaction(
+    client: PoolClient,
+    tenantId: string,
+    userId: string,
+    month?: string
+  ) {
     if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       throw new MonthlyBudgetError('invalid_billing_month', 400);
-    return this.transaction(tenantId, async (client) => {
-      const {
-        subjects,
-        period: current,
-        cycleDay,
-        attribution
-      } = await this.subjects(client, tenantId, userId);
-      const period = month
-        ? billingPeriod(
-            new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0, 15, 59, 59)),
-            cycleDay
-          )
-        : current;
-      const defaults = subjects.find((subject) => subject.type === 'account')!;
-      const rows = await accountBudgetRows(client, tenantId, attribution.accountId, period.key);
-      const policy = await accountBudgetPolicy(client, tenantId, attribution.accountId);
-      const limits = accountBudgetLimit(rows, defaults);
-      // A stored period limit is the enforcement snapshot; otherwise apply the grant.
-      if (!rows.length && policy?.status === 'active') {
-        if (BigInt(policy.token_limit) > 0n)
-          limits.tokens = BigInt(policy.token_limit) + BigInt(policy.temporary_allowance_tokens);
-        if (decimalToPicos(policy.cost_limit) > 0n)
-          limits.cost =
-            decimalToPicos(policy.cost_limit) + decimalToPicos(policy.temporary_allowance_cost);
-      }
-      const totals = accountBudgetTotals(rows);
-      const costLimit = limits.cost;
-      const usedCost = totals.usedCost;
-      const safeNumber = (amount: bigint) => {
-        if (amount > BigInt(Number.MAX_SAFE_INTEGER))
-          throw new MonthlyBudgetError('billing_display_overflow', 503);
-        return Number(amount);
-      };
-      const cents = (amount: bigint) => safeNumber((amount + 5_000_000_000n) / 10_000_000_000n);
-      return {
-        tenantId,
-        ...attribution,
-        subjectType: 'account' as const,
-        subjectId: attribution.accountId,
-        month: period.key,
-        billingPeriod: { ...period, cycleDay },
-        tokenLimit: safeNumber(limits.tokens),
-        costLimitCents: cents(costLimit),
-        usedTokens: safeNumber(totals.usedTokens),
-        usedCostCents: cents(usedCost),
-        costLimit: formatPicos(costLimit),
-        usedCost: formatPicos(usedCost),
-        reservedTokens: totals.reservedTokens.toString(),
-        reservedCost: formatPicos(totals.reservedCost)
-      };
-    });
+    const {
+      subjects,
+      period: current,
+      cycleDay,
+      attribution
+    } = await this.subjects(client, tenantId, userId);
+    const period = month
+      ? billingPeriod(
+          new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0, 15, 59, 59)),
+          cycleDay
+        )
+      : current;
+    const defaults = subjects.find((subject) => subject.type === 'account')!;
+    const rows = await accountBudgetRows(client, tenantId, attribution.accountId, period.key);
+    const policy = await accountBudgetPolicy(client, tenantId, attribution.accountId);
+    const limits = accountBudgetLimit(rows, defaults);
+    // A stored period limit is the enforcement snapshot; otherwise apply the grant.
+    if (!rows.length && policy?.status === 'active') {
+      if (BigInt(policy.token_limit) > 0n)
+        limits.tokens = BigInt(policy.token_limit) + BigInt(policy.temporary_allowance_tokens);
+      if (decimalToPicos(policy.cost_limit) > 0n)
+        limits.cost =
+          decimalToPicos(policy.cost_limit) + decimalToPicos(policy.temporary_allowance_cost);
+    }
+    const totals = accountBudgetTotals(rows);
+    const costLimit = limits.cost;
+    const usedCost = totals.usedCost;
+    const safeNumber = (amount: bigint) => {
+      if (amount > BigInt(Number.MAX_SAFE_INTEGER))
+        throw new MonthlyBudgetError('billing_display_overflow', 503);
+      return Number(amount);
+    };
+    const cents = (amount: bigint) => safeNumber((amount + 5_000_000_000n) / 10_000_000_000n);
+    const reservedCost = totals.reservedCost;
+    const availableCost = costLimit - usedCost - reservedCost;
+    const availableRounded = availableCost < 0n ? -cents(-availableCost) : cents(availableCost);
+    // Display cents must add to the limit. Keep actual available precision and
+    // allocate the rounding remainder to the displayed hold, never the ledger.
+    const reservedCents =
+      costLimit > 0n
+        ? Math.max(0, cents(costLimit) - cents(usedCost) - availableRounded)
+        : cents(reservedCost);
+    return {
+      tenantId,
+      ...attribution,
+      subjectType: 'account' as const,
+      subjectId: attribution.accountId,
+      month: period.key,
+      billingPeriod: { ...period, cycleDay },
+      tokenLimit: safeNumber(limits.tokens),
+      costLimitCents: cents(costLimit),
+      usedTokens: safeNumber(totals.usedTokens),
+      usedCostCents: cents(usedCost),
+      costLimit: formatPicos(costLimit),
+      usedCost: formatPicos(usedCost),
+      reservedTokens: totals.reservedTokens.toString(),
+      reservedCost: formatPicos(totals.reservedCost),
+      reservedCostCents: reservedCents,
+      availableCostCents:
+        costLimit > 0n ? cents(costLimit) - cents(usedCost) - reservedCents : null,
+      availableCost: costLimit > 0n ? formatPicos(availableCost) : null
+    };
   }
 
   /** Administration runs under the same tenant lock as reservations. Only

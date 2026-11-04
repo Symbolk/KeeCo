@@ -105,10 +105,6 @@ const toneColor: Record<string, string> = {
   error: 'red'
 };
 
-function scopeKicker(scope: ObservabilityScope) {
-  return scope === 'platform' ? '平台运行治理' : '租户运行治理';
-}
-
 const EVENT_LEVEL_META: Record<string, { label: string; color: string }> = {
   error: { label: '错误', color: 'red' },
   warning: { label: '警告', color: 'orange' },
@@ -880,7 +876,7 @@ export function CapacitySchedulingGovernancePage({ scope }: OpsPageProps) {
 
   return (
     <section className="ops-governance-page">
-      <AdminPageHeader kicker={scopeKicker(scope)} title="容量与调度治理" />
+      <AdminPageHeader title="容量与调度治理" />
       <QueryState
         isLoading={query.isLoading}
         error={query.error}
@@ -1060,10 +1056,7 @@ export function CapacitySchedulingGovernancePage({ scope }: OpsPageProps) {
                 )}
               </Card>
               <Card className="ops-panel">
-                <DataTableBar
-                  title="调度队列"
-                  total={queue.length}
-                />
+                <DataTableBar title="调度队列" total={queue.length} />
                 <DataTable
                   rowKey="id"
                   columns={queueColumns}

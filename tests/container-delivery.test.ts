@@ -32,7 +32,7 @@ function makeContextFixture(): string {
     writeFileSync(join(dir, rel), content);
   };
   write('package.json', '{"name":"fixture","workspaces":["apps/*","packages/*","src/client"]}\n');
-  write('package-lock.json');
+  write('package-lock.json', JSON.stringify({ packages: {} }));
   write('.npmrc');
   write('tsconfig.json');
   write('tsconfig.base.json');
@@ -165,6 +165,12 @@ describe('workspace manifest coverage', () => {
       // The coverage check reads the Dockerfile from the tree under test.
       mkdirSync(join(dir, 'deploy'), { recursive: true });
       writeFileSync(join(dir, 'deploy', 'Dockerfile'), dockerfile());
+      writeFileSync(
+        join(dir, 'package-lock.json'),
+        JSON.stringify({
+          packages: { 'node_modules/broken': { link: true, resolved: 'packages/broken' } }
+        })
+      );
       mkdirSync(join(dir, 'packages/broken'), { recursive: true }); // no manifest
       const { violations } = await checkWorkspaceManifestCoverage(dir);
       expect(violations.some((violation) => violation.includes('packages/broken'))).toBe(true);

@@ -1,13 +1,13 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { setupI18n, changeInterfaceLanguage } from './i18n';
-import { ApiError } from './api/errors';
+import { describeApproval } from '../app/genui/approvalPresentation';
 import RunTree from '../app/session/RunTree';
 import { presentCall } from '../app/session/callPresentation';
-import { describeApproval } from '../app/genui/approvalPresentation';
-import { PluginDocumentation } from './pluginMarket/PluginDocumentation';
-import { interfaceLocale } from './interfaceLocale';
 import type { SessionItemView } from '../app/session/types';
+import { ApiError } from './api/errors';
+import { changeInterfaceLanguage, setupI18n } from './i18n';
+import { interfaceLocale } from './interfaceLocale';
+import { PluginDocumentation } from './pluginPresentation/PluginDocumentation';
 const i18n = setupI18n();
 afterEach(async () => {
   cleanup();

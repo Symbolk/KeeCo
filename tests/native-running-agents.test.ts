@@ -113,7 +113,9 @@ it('runs only the structured Claude status command and distinguishes disconnecte
       const empty = await observer.read('claude-code');
       expect(empty.state).toBe('ready');
       expect(empty.sessions).toEqual([]);
-    } finally { clock.mockRestore(); }
+    } finally {
+      clock.mockRestore();
+    }
 
     expect((await observer.read('codex')).state).toBe('unavailable');
     expect((await observer.read('zcode')).state).toBe('unavailable');
@@ -124,11 +126,11 @@ it('runs only the structured Claude status command and distinguishes disconnecte
   }
 });
 
-it('keeps observations read-only, avoids managed/foreign duplicates and validates account, origin and observed reference on open', async () => {
+it('keeps observations read-only, avoids managed/foreign duplicates and validates owner, origin and observed reference on open', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-native-count-'));
   const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
   const app = Fastify();
-  const actor = { tenantId: newEntityId(), userId: newEntityId(), accountId: newEntityId() };
+  const actor = { tenantId: newEntityId(), userId: newEntityId(), ownerId: newEntityId() };
   let authenticated = true;
   let active = true;
   let linked = 0;
@@ -136,12 +138,12 @@ it('keeps observations read-only, avoids managed/foreign duplicates and validate
   const sessionId = newEntityId();
   try {
     await db.query(
-      'CREATE TABLE external_agent_calls(provider TEXT,thread_id TEXT,account_id TEXT,state TEXT)'
+      'CREATE TABLE external_agent_calls(provider TEXT,thread_id TEXT,owner_id TEXT,state TEXT)'
     );
     await db.query('INSERT INTO external_agent_calls VALUES(?,?,?,?),(?,?,?,?)', [
       'claude-code',
       'managed',
-      actor.accountId,
+      actor.ownerId,
       'dispatched',
       'claude-code',
       'foreign',

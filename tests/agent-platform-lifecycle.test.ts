@@ -1,9 +1,11 @@
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -108,7 +110,8 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       });
       expect(resolved.release.id).toBe(release.id);
       expect(resolved.revision.id).toBe(revision.id);
-      expect(resolved.canonicalSpec.metadata.name).toEqual({ zh: 'Support Bot' });
+      // Current asset contract stores the source text as a scalar; translations live in i18n.
+      expect(resolved.canonicalSpec.metadata.name).toBe('Support Bot');
     });
 
     it('replays candidate creation by digest and reuses the revision on double approval', async () => {
@@ -386,19 +389,13 @@ describePg('agent lifecycle (PostgreSQL)', () => {
   async function makePg(): Promise<Harness> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    await pool.query(
-      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, agent_installations, agent_release_revocations, agent_releases,
-       agent_admission_decisions, agent_candidates, agent_revisions,
-       agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-    );
+    const schema = `agent_lifecycle_${randomBytes(6).toString('hex')}`;
+    const pool = createPool(boundedTestDatabase(fileConfig.database, schema), () => {});
+    cleanup.push(async () => {
+      await dropTestSchema(pool, schema);
+      await pool.end();
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const store = new PgAgentPlatformStore(pool);
     return {
       authoring: new AgentAuthoringService(store),

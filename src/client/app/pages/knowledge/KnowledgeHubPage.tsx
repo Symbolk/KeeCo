@@ -133,7 +133,7 @@ function KnowledgeHubPage() {
             />
           )}
           {canManage && (
-            <Button icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
+            <Button type="primary" icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
               {interfaceCopy('新建知识库')}
             </Button>
           )}
@@ -191,7 +191,7 @@ function KnowledgeHubPage() {
                 <GuestAccessEmpty description={interfaceCopy('登录后查看知识库')} />
               )
             }
-            emptyDescription={keyword ? '没有匹配的知识库' : '把常用资料整理成知识库'}
+            emptyDescription={keyword ? '没有匹配的知识库' : '暂无知识库'}
           >
             {(data) => (
               <KnowledgeEntries

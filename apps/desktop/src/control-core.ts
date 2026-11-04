@@ -1,5 +1,9 @@
 import type { MeetingLaunchReceipt } from '@keeco/contracts';
-import { companionNotificationBatchSchema, type CompanionNotificationBatch, type CompanionNotificationReceipt } from '@keeco/contracts';
+import {
+  companionNotificationBatchSchema,
+  type CompanionNotificationBatch,
+  type CompanionNotificationReceipt
+} from '@keeco/contracts';
 import { systemCalendarRequest, type SystemCalendarPort } from '@keeco/contracts';
 import { hostNetworkTarget, hostNetworkRoute, type HostNetworkResolver } from '@keeco/contracts';
 import { parseAgendaReminderBatch } from './agenda-notifications.js';
@@ -57,7 +61,9 @@ export interface HostControlSessionOptions {
   openMeeting?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
   systemCalendar?: SystemCalendarPort;
   companionNotificationsAvailable?: () => boolean;
-  syncCompanionNotifications?: (batch: CompanionNotificationBatch) => Promise<CompanionNotificationReceipt>;
+  syncCompanionNotifications?: (
+    batch: CompanionNotificationBatch
+  ) => Promise<CompanionNotificationReceipt>;
   syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   hostInfo: ControlHostInfo;
   /** Sanitized diagnostics only: event codes, never payloads or paths. */
@@ -152,20 +158,53 @@ export class HostControlSession {
         case 'hello':
           return this.handleHello(envelope);
         case 'host.info':
-          return this.ok(envelope.id, { ...this.options.hostInfo, ...(this.options.syncCompanionNotifications ? { companionNotifications: this.options.companionNotificationsAvailable?.() === true } : {}), ...(this.options.onBatteryPower ? { onBatteryPower: this.options.onBatteryPower() } : {}), ...(this.options.resolveSystemProxy ? { systemProxy: true } : {}), ...(this.options.systemCalendar ? { systemCalendar: true } : {}), ...(this.options.syncAgendaReminders ? { agendaReminders: true } : {}) });
+          return this.ok(envelope.id, {
+            ...this.options.hostInfo,
+            ...(this.options.syncCompanionNotifications
+              ? {
+                  companionNotifications: this.options.companionNotificationsAvailable?.() === true
+                }
+              : {}),
+            ...(this.options.onBatteryPower
+              ? { onBatteryPower: this.options.onBatteryPower() }
+              : {}),
+            ...(this.options.resolveSystemProxy ? { systemProxy: true } : {}),
+            ...(this.options.systemCalendar ? { systemCalendar: true } : {}),
+            ...(this.options.syncAgendaReminders ? { agendaReminders: true } : {})
+          });
         case 'network.resolveProxy': {
           const target = hostNetworkTarget.safeParse(envelope.body['url']);
           if (!target.success || !this.options.resolveSystemProxy)
-            return { reply: this.error(envelope.id, 'system_proxy_unavailable', 'System proxy resolution is unavailable.'), close: false };
+            return {
+              reply: this.error(
+                envelope.id,
+                'system_proxy_unavailable',
+                'System proxy resolution is unavailable.'
+              ),
+              close: false
+            };
           try {
-            return this.ok(envelope.id, hostNetworkRoute.parse(await this.options.resolveSystemProxy(target.data)));
+            return this.ok(
+              envelope.id,
+              hostNetworkRoute.parse(await this.options.resolveSystemProxy(target.data))
+            );
           } catch {
-            return { reply: this.error(envelope.id, 'system_proxy_failed', 'System proxy resolution failed.'), close: false };
+            return {
+              reply: this.error(
+                envelope.id,
+                'system_proxy_failed',
+                'System proxy resolution failed.'
+              ),
+              close: false
+            };
           }
         }
         case 'agenda.calendar':
           if (!this.options.systemCalendar) throw new Error('calendar_unavailable');
-          return this.ok(envelope.id, await this.options.systemCalendar(systemCalendarRequest.parse(envelope.body['request'])));
+          return this.ok(
+            envelope.id,
+            await this.options.systemCalendar(systemCalendarRequest.parse(envelope.body['request']))
+          );
         case 'vault.status':
           return this.ok(envelope.id, await this.options.vault.status());
         case 'vault.list':
@@ -180,31 +219,74 @@ export class HostControlSession {
           return this.handleFileResolve(envelope);
         case 'project.choose':
           if (!this.options.chooseProject)
-            return { reply: this.error(envelope.id, 'project_picker_unavailable', 'Project selection is unavailable.'), close: false };
+            return {
+              reply: this.error(
+                envelope.id,
+                'project_picker_unavailable',
+                'Project selection is unavailable.'
+              ),
+              close: false
+            };
           return this.ok(envelope.id, { path: await this.options.chooseProject() });
         case 'companion.notifications': {
           const batch = companionNotificationBatchSchema.safeParse(envelope.body['batch']);
           if (!batch.success || !this.options.syncCompanionNotifications)
-            return { reply: this.error(envelope.id, 'companion_notifications_unavailable', 'Native notifications are unavailable.'), close: false };
+            return {
+              reply: this.error(
+                envelope.id,
+                'companion_notifications_unavailable',
+                'Native notifications are unavailable.'
+              ),
+              close: false
+            };
           return this.ok(envelope.id, await this.options.syncCompanionNotifications(batch.data));
         }
         case 'agenda.reminders': {
           const batch = parseAgendaReminderBatch(envelope.body['batch']);
-          if (!batch || !this.options.syncAgendaReminders) return { reply: this.error(envelope.id, 'agenda_reminders_unavailable', 'Native agenda reminders are unavailable.'), close: false };
+          if (!batch || !this.options.syncAgendaReminders)
+            return {
+              reply: this.error(
+                envelope.id,
+                'agenda_reminders_unavailable',
+                'Native agenda reminders are unavailable.'
+              ),
+              close: false
+            };
           return this.ok(envelope.id, await this.options.syncAgendaReminders(batch));
         }
         case 'meeting.open': {
-          const url = typeof envelope.body['url'] === 'string' ? meetingJoinUrl(envelope.body['url']) : null;
+          const url =
+            typeof envelope.body['url'] === 'string' ? meetingJoinUrl(envelope.body['url']) : null;
           const meetingCode = envelope.body['meetingCode'];
-          if (meetingCode !== undefined && (typeof meetingCode !== 'string' || !/^\d{9,12}$/.test(meetingCode)))
-            return { reply: this.error(envelope.id, 'meeting_open_denied', 'Invalid meeting number.'), close: false };
+          if (
+            meetingCode !== undefined &&
+            (typeof meetingCode !== 'string' || !/^\d{9,12}$/.test(meetingCode))
+          )
+            return {
+              reply: this.error(envelope.id, 'meeting_open_denied', 'Invalid meeting number.'),
+              close: false
+            };
           if (!url || !this.options.openMeeting)
-            return { reply: this.error(envelope.id, 'meeting_open_denied', 'Meeting launch is unavailable or the link is invalid.'), close: false };
+            return {
+              reply: this.error(
+                envelope.id,
+                'meeting_open_denied',
+                'Meeting launch is unavailable or the link is invalid.'
+              ),
+              close: false
+            };
           try {
             const receipt = await this.options.openMeeting(url, meetingCode);
             return this.ok(envelope.id, receipt ?? { requested: true, target: 'external' });
           } catch {
-            return { reply: this.error(envelope.id, 'meeting_open_failed', 'The operating system could not open the meeting.'), close: false };
+            return {
+              reply: this.error(
+                envelope.id,
+                'meeting_open_failed',
+                'The operating system could not open the meeting.'
+              ),
+              close: false
+            };
           }
         }
         default:

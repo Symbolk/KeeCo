@@ -77,13 +77,11 @@ export function MemoryRecallPreview({ scopes }: { scopes: MemoryScopeView[] }) {
             setPreview(undefined);
           }}
         />
-        <Button type="text" loading={busy} onClick={() => void run()}>
+        <Button type="primary" loading={busy} onClick={() => void run()}>
           {interfaceCopy('预览')}
         </Button>
         <p>
-          {interfaceCopy(
-            '预览当前所选范围，容量为 16 KB。实际任务还会校验会话、资源授权和上下文容量。'
-          )}
+          {interfaceCopy('预览上限 16 KB；实际任务使用的记忆还取决于会话、资料权限和上下文容量。')}
         </p>
         {error ? <p role="alert">{error}</p> : null}
         {preview?.records.map((r) => (

@@ -1,7 +1,7 @@
-import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App as AntdApp } from 'antd';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppSearch } from './AppSearch';
 
 const authMock = vi.hoisted(() => ({
@@ -13,7 +13,7 @@ const sharedMock = vi.hoisted(() => ({
   useSessions: vi.fn(),
   useAgentCatalog: vi.fn(),
   useSelfSkills: vi.fn(),
-  usePluginMarketOffers: vi.fn()
+  useStorePlugins: vi.fn()
 }));
 
 vi.mock('@keeco/shared/auth', async (importOriginal) => {
@@ -33,14 +33,17 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
 });
 
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (...args: unknown[]) => sharedMock.useSessions(...args)
+  useQuery: (options: { queryKey: string[] }) =>
+    options.queryKey[0] === 'app-store'
+      ? sharedMock.useStorePlugins(options)
+      : sharedMock.useSessions(options)
 }));
 vi.mock('../session/sessionApi', () => ({ listSessions: vi.fn() }));
 
 vi.mock('@keeco/shared/hooks', () => ({
   useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
-  usePluginMarketOffers: (...args: unknown[]) => sharedMock.usePluginMarketOffers(...args)
+  useStorePlugins: (...args: unknown[]) => sharedMock.useStorePlugins(...args)
 }));
 
 function LocationProbe() {
@@ -97,31 +100,17 @@ describe('AppSearch', () => {
       data: [{ id: 'skill-1', name: '周报摘要技能', description: '生成周报', key: 'ops.weekly' }],
       isLoading: false
     });
-    sharedMock.usePluginMarketOffers.mockReturnValue({
-      data: {
-        items: [
-          {
-            display: {
-              name: '飞书周报插件',
-              summary: '同步到飞书',
-              providerName: 'Platform',
-              icon: '',
-              abilities: ['周报'],
-              labels: {}
-            },
-            latestKnown: {
-              offerId: 'plugin-1',
-              revisionId: 'revision-1',
-              digest: `sha256:${'a'.repeat(64)}`
-            },
-            source: 'plugin',
-            kind: 'tool',
-            assemblyClass: 'execution_extension',
-            createdAt: '2026-08-26T00:00:00Z'
+    sharedMock.useStorePlugins.mockReturnValue({
+      data: [
+        {
+          item: {
+            id: 'plugin-1',
+            name: '飞书周报插件',
+            summary: '同步到飞书',
+            publisherName: 'KeeCo'
           }
-        ],
-        nextCursor: ''
-      },
+        }
+      ],
       isLoading: false
     });
   });
@@ -197,7 +186,9 @@ describe('AppSearch', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /飞书周报插件/ }));
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/market/plugin?id=plugin-1')
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/market?category=plugin&item=plugin-1'
+      )
     );
   });
 

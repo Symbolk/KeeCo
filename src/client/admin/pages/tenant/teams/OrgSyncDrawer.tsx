@@ -16,7 +16,9 @@ import { Cloud, FileSpreadsheet, FileUp } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ApiError,
   apiOrgValidationIssues,
+  apiProblemCode,
   identityGovernanceApi,
   localizedApiErrorMessage,
   type EnterpriseAuthSettings,
@@ -226,13 +228,28 @@ function OrgSyncForm({
       } catch (error) {
         setIssues(apiOrgValidationIssues(error));
         message.error(localizedApiErrorMessage(error, t, t('settings.enterprise.orgSyncFailed')));
+        if (
+          error instanceof ApiError &&
+          [
+            'replacement_preview_changed',
+            'replacement_preview_required',
+            'snapshot_conflict'
+          ].includes(apiProblemCode(error) ?? '')
+        ) {
+          setPreview(null);
+          return;
+        }
         if (strategy === 'replace') throw error;
       }
     };
     if (strategy === 'replace') {
       modal.confirm({
         title: t('settings.enterprise.orgReplaceConfirmTitle'),
-        content: t('settings.enterprise.orgReplaceConfirmDesc'),
+        content: t(
+          source === 'online'
+            ? 'settings.enterprise.orgOnlineReplaceConfirmDesc'
+            : 'settings.enterprise.orgReplaceConfirmDesc'
+        ),
         okText: t('settings.enterprise.orgApply'),
         okButtonProps: { danger: true },
         onOk: execute
@@ -376,7 +393,11 @@ function OrgSyncForm({
         </Form.Item>
         <Form.Item
           label={t('settings.enterprise.orgStrategyLabel')}
-          extra={t('settings.enterprise.orgStrategyHint')}
+          extra={t(
+            source === 'online'
+              ? 'settings.enterprise.orgOnlineStrategyHint'
+              : 'settings.enterprise.orgStrategyHint'
+          )}
         >
           <Select<OrgSyncStrategy>
             aria-label={t('settings.enterprise.orgStrategyLabel')}
@@ -393,7 +414,7 @@ function OrgSyncForm({
         </Form.Item>
       </Form>
       <FormActions>
-        <Button disabled={previewDisabled} onClick={() => void handlePreview()}>
+        <Button variant="outlined" disabled={previewDisabled} onClick={() => void handlePreview()}>
           {t('settings.enterprise.orgPreview')}
         </Button>
         <Button

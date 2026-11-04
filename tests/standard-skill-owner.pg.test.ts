@@ -315,7 +315,7 @@ it.skipIf(!existsSync(configPath))(
       });
       await expect(
         standard.enable(actor, unsupportedInstallation.id, unsupportedInstallation.controlVersion)
-      ).rejects.toThrow('no supported skill media type');
+      ).rejects.toMatchObject({ code: 'activation_failed' });
       const failed = await standard.inspect(actor, unsupportedInstallation.id);
       expect(failed.control.phase).toBe('activation_failed');
       expect(await resumedStandard.reconcileTransitions()).toMatchObject({

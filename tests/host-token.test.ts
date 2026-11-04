@@ -3,6 +3,7 @@ import { isEntityId } from '@keeco/ids';
 import { describe, expect, it } from 'vitest';
 import {
   DocumentError,
+  MAX_CONTROL_BYTES,
   HostTokenSigner,
   InMemoryDocumentStore,
   decodeGrants,
@@ -269,7 +270,7 @@ describe('invocationScope derivation', () => {
     expect(exported.publishAttachmentId).toMatch(/^office-export-[0-9a-f]{40}$/);
   });
 
-  it('collects command assetIds, sorted and deduplicated, bounded at 100 commands', () => {
+  it('collects command assetIds, sorted and deduplicated, within the control message byte budget', () => {
     const scope = invocationScope(
       baseRequest({
         arguments: JSON.stringify({
@@ -279,16 +280,11 @@ describe('invocationScope derivation', () => {
       })
     );
     expect(scope.attachmentIds).toEqual(['a', 'b']);
-    expect(() =>
-      invocationScope(
-        baseRequest({
-          arguments: JSON.stringify({
-            documentId: 'doc-1',
-            commands: Array.from({ length: 101 }, () => ({}))
-          })
-        })
-      )
-    ).toThrow(DocumentError);
+    const commands = [...Array.from({ length: 100 }, () => ({})), { assetId: 'last' }];
+    const request = (extra: string) =>
+      baseRequest({ arguments: JSON.stringify({ documentId: 'doc-1', commands, extra }) });
+    expect(invocationScope(request('')).attachmentIds).toEqual(['last']);
+    expect(() => invocationScope(request('x'.repeat(MAX_CONTROL_BYTES)))).toThrow(DocumentError);
   });
 });
 

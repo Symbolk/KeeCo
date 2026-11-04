@@ -968,9 +968,13 @@ export class ReactLoopInbox implements InboxContract {
 
   /** Durably cancel all pending input, clearing next-step before next-turn. */
   clear(): void {
-    const continuations = [...this.nextStep, ...this.nextTurn].filter((message) => message.source.kind === 'output-continuation');
+    const continuations = [...this.nextStep, ...this.nextTurn].filter(
+      (message) => message.source.kind === 'output-continuation'
+    );
     if (continuations.length)
-      this.session.append('surface/discarded', { messageIds: continuations.map((message) => message.id) });
+      this.session.append('surface/discarded', {
+        messageIds: continuations.map((message) => message.id)
+      });
     this.splice('next-step', 0, this.nextStep.length, []);
     this.splice('next-turn', 0, this.nextTurn.length, []);
   }
@@ -1149,6 +1153,7 @@ type PreparedStep =
       messages: UserMessage[];
       startsRequestSeries?: true;
       assembly: PromptAssembly;
+      restoredSurfaceClaims?: ReadonlySet<string>;
     };
 
 /** Remove adapter-derived values before plugins propose the next request config. */
@@ -1220,7 +1225,10 @@ export class ReactLoopAgent implements Agent {
   private readonly handoffWaiters = new Set<() => void>();
   private clearInboxAfterHandoff = false;
 
-  async handoffInput<T>(task: () => Promise<T>, options?: { atBoundary: boolean; signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+  async handoffInput<T>(
+    task: () => Promise<T>,
+    options?: { atBoundary: boolean; signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<T> {
     const deadline = Date.now() + (options?.timeoutMs ?? 10_000);
     while (
       this.handoffActive ||
@@ -1235,10 +1243,17 @@ export class ReactLoopAgent implements Agent {
           this.handoffWaiters.delete(wake);
           options?.signal?.removeEventListener('abort', abort);
         };
-        const wake = () => { cleanup(); resolve(); };
-        const abort = () => { cleanup(); reject(options?.signal?.reason); };
+        const wake = () => {
+          cleanup();
+          resolve();
+        };
+        const abort = () => {
+          cleanup();
+          reject(options?.signal?.reason);
+        };
         const timer = setTimeout(() => {
-          cleanup(); reject(new Error('input_handoff_timeout'));
+          cleanup();
+          reject(new Error('input_handoff_timeout'));
         }, remaining);
         this.handoffWaiters.add(wake);
         options?.signal?.addEventListener('abort', abort, { once: true });
@@ -1464,6 +1479,16 @@ export class ReactLoopAgent implements Agent {
     const signal = this.phase.abort.signal;
     const claimed = this.inbox.claim(target, position.turn);
     try {
+      // Reclaiming a durable input resumes its original execution position.
+      // Moving it again would change sealed history after a tool or context
+      // snapshot. Read canonical history so checkpoint eviction is harmless.
+      const restoredSurfaceClaims = this.recoveringInputs
+        ? new Set(
+            (await this.session.readHistory()).flatMap((event) =>
+              event.type === 'surface/claimed' ? event.data.messageIds : []
+            )
+          )
+        : undefined;
       const assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal));
       signal.throwIfAborted();
       const sections = renderContextSections(assembly);
@@ -1479,7 +1504,7 @@ export class ReactLoopAgent implements Agent {
       );
       signal.throwIfAborted();
       if (decision.kind === 'reject') return decision;
-      return { ...decision, assembly };
+      return { ...decision, assembly, ...(restoredSurfaceClaims ? { restoredSurfaceClaims } : {}) };
     } catch (cause) {
       if (this.recoveringInputs)
         throw new LlmDispatchBlockedError('recovered_input_preparation_failed', { cause });
@@ -1629,12 +1654,17 @@ export class ReactLoopAgent implements Agent {
         this.session.append('system/message', { turn, step, message }, intent);
       }
       if (firstAttempt) {
-        const durableMessages = decision.messages.filter((message) =>
-          (message.source.kind === 'user' && message.source.inputId !== undefined) ||
-          message.source.kind === 'host-recovery' || message.source.kind === 'output-continuation'
+        const durableMessages = decision.messages.filter(
+          (message) =>
+            !decision.restoredSurfaceClaims?.has(message.id) &&
+            ((message.source.kind === 'user' && message.source.inputId !== undefined) ||
+              message.source.kind === 'host-recovery' ||
+              message.source.kind === 'output-continuation')
         );
         if (durableMessages.length)
-          this.session.append('surface/claimed', { messageIds: durableMessages.map((message) => message.id) });
+          this.session.append('surface/claimed', {
+            messageIds: durableMessages.map((message) => message.id)
+          });
         for (const message of decision.messages) {
           // P06 inputId-carrying inputs: the acceptRunInput transaction
           // already committed this message's `user/message` event (and the
@@ -3010,15 +3040,14 @@ export class AgentLoop extends Service implements AgentFactory {
             }
           }
           const persisted: SessionEvent[] = [];
-          const replay =
-            restored
-              ? undefined
-              : Session.beginRestore(
-                  id,
-                  handle.header,
-                  handle.inheritedEventCount,
-                  this.runtime.ctx.sessions.messageProjections
-                );
+          const replay = restored
+            ? undefined
+            : Session.beginRestore(
+                id,
+                handle.header,
+                handle.inheritedEventCount,
+                this.runtime.ctx.sessions.messageProjections
+              );
           const recoveryFloor = await handle.recoveryFloor?.();
           let replayed = 0;
           let bytes = 0;

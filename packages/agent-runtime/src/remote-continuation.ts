@@ -22,6 +22,13 @@ const body = z.strictObject({
         role: z.enum(['input', 'agent', 'summary', 'notice']),
         text: z.string(),
         inputId: z.string().nullable(),
+        summarySource: z
+          .strictObject({
+            sessionId: z.string().min(1),
+            itemId: z.string().min(1),
+            fingerprint: z.string().min(1)
+          })
+          .optional(),
         attachmentVersionIds: z.array(z.uuidv7()).max(64).optional()
       })
     )
@@ -39,6 +46,8 @@ const body = z.strictObject({
     )
     .max(500),
   adoptedInputs: z.array(z.strictObject({ inputId: z.string(), text: z.string() })).max(500),
+  // This transfer's execution ceiling, not the source Run's complete binding.
+  // Keep the v1 reader bound: existing seals and their digests are immutable.
   capabilities: z.array(z.string().min(1)).max(256),
   maxCalls: z.number().int().positive().max(100000),
   maxAttemptsPerCall: z.number().int().positive().max(100000).nullable(),
@@ -84,6 +93,8 @@ export interface SealRemoteRunContinuationInput {
   sourceDeviceId: string;
   targetDeviceId: string;
   targetScope: string;
+  /** Explicit target grant ceiling; absent grant capabilities must be passed as []. */
+  targetCapabilities: string[];
   delegationId: string;
   history: RemoteRunContinuationBody['history'];
   contentRefs?: RemoteRunContinuationBody['contentRefs'];

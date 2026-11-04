@@ -10,6 +10,7 @@ import {
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
+  withModelInputValidation,
   createTracedModelClient,
   type GatewayTraceRecord,
   resolveAuthorizedModel,
@@ -212,6 +213,65 @@ const resolveDefault = async (store: ModelCatalogStore): Promise<string> => {
 };
 
 describe('dispatch model client: sealed semantics verified at the final resolution (round-4 defect 3)', () => {
+  it.each(['same', 'copied', 'changed-principal'] as const)(
+    'coalesces only identical source authority for a %s invocation',
+    async (mode) => {
+      const { store, service, credentials } = await makeCatalog();
+      const provider = await loopbackProvider();
+      await seed(service, { baseUrl: provider.baseUrl, apiKey: 'isolated-input-fence' });
+      const sealed = await sealCurrentDigest(store);
+      const fallbackPrincipal = { tenantId: 't1', userId: 'worker-1' };
+      const seen: string[] = [];
+      let denied = false;
+      const validateInput = async (who: typeof fallbackPrincipal) => {
+        seen.push(who.userId);
+        if (denied && who.userId === RUN_PRINCIPAL.subjectId)
+          throw new Error('original_input_revoked');
+      };
+      const local = createDispatchModelClient({
+        store,
+        credentials,
+        policy: new TenantScopeModelAccessPolicy(store),
+        fallbackPrincipal,
+        resolveDefaultIdentifier: resolveDefault,
+        validateInput
+      });
+      const client = withModelInputValidation(
+        {
+          id: local.id,
+          generate: (request) => {
+            if (mode === 'copied')
+              request = { ...request, invocation: structuredClone(request.invocation!) };
+            if (mode === 'changed-principal')
+              Object.assign(request.invocation!.principal, { subjectId: 'other-user' });
+            return local.generate(request);
+          }
+        },
+        { fallbackPrincipal, validateInput }
+      );
+      let dispatchChecks = 0;
+      const request = (): ModelGenerateRequest => ({
+        transcript: [{ role: 'user', content: 'source authority' }],
+        tools: [],
+        invocation: {
+          ...invocation(sealed.digest, sealed.modelCatalogId),
+          principal: { ...RUN_PRINCIPAL }
+        },
+        beforeDispatch: async () => {
+          dispatchChecks++;
+        }
+      });
+      await client.generate(request());
+      expect(dispatchChecks).toBeGreaterThan(0);
+      expect(seen).toHaveLength(dispatchChecks * (mode === 'same' ? 1 : 2));
+      expect(seen).toContain(RUN_PRINCIPAL.subjectId);
+      if (mode === 'changed-principal') expect(seen).toContain('other-user');
+      denied = true;
+      await expect(client.generate(request())).rejects.toThrow('original_input_revoked');
+      expect(provider.requests).toHaveLength(1);
+    }
+  );
+
   it.each([false, true])(
     'does not substitute the budget guard for a missing source validator (counting=%s)',
     async (counting) => {
@@ -475,7 +535,8 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
     size = 80;
     await client.generate(request);
     expect(provider.requests).toHaveLength(1);
-    expect(provider.requests[0]!.body).not.toHaveProperty('max_tokens');
+    // The provider capacity remains 30; the local context reservation is 20.
+    expect(provider.requests[0]!.body.max_tokens).toBe(30);
     expect(provider.requests[0]!.body).not.toHaveProperty('contextBudget');
     expect(records.at(-1)?.requestSummary).toHaveProperty('contextBudget.decision', 'fits');
     await store.updateModel('t1', model!.id, { contextLength: 70 });
@@ -677,10 +738,9 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
     expect(quotaCalls).toEqual([]);
   });
 
-  it('recoverable failure then route rotation → the retry re-verifies the seal and never lands on another route/protocol', async () => {
+  it('does not replay HTTP failures and rechecks the sealed route on an explicit retry', async () => {
     const { store, service, credentials } = await makeCatalog();
-    // Sealed provider A always answers HTTP 500 — recoverable, so the
-    // dispatch retry loop will call attempt() again after backoff.
+    // An HTTP failure does not prove that the provider did not execute or bill.
     const requestsA: Captured[] = [];
     const failing = createServer((request, response) => {
       const chunks: Buffer[] = [];
@@ -692,8 +752,6 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
           tier: undefined,
           body: {}
         });
-        // A real HTTP 500: recoverable, so the dispatch retry loop calls
-        // attempt() again after backoff.
         response.writeHead(500, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: { message: 'upstream exploded' } }));
       });
@@ -715,19 +773,17 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
       resolveDefaultIdentifier: resolveDefault
     });
 
-    const pending = client.generate({
+    const request: ModelGenerateRequest = {
       transcript: [{ role: 'user', content: 'hello' }],
       tools: [],
       invocation: invocation(sealed.digest, sealed.modelCatalogId)
+    };
+    await expect(client.generate(request)).rejects.toMatchObject({
+      code: 'provider_http_error',
+      status: 500
     });
-    // Wait for the first (failing) request to reach the sealed provider…
-    for (let i = 0; i < 500 && requestsA.length === 0; i += 1)
-      await new Promise((resolve) => setTimeout(resolve, 10));
     expect(requestsA).toHaveLength(1);
-    // …then rotate the route table during the retry backoff window. The
-    // retry's fresh resolution must disagree with the sealed digest and
-    // refuse — a failed call is never replayed onto another route (and
-    // thereby another protocol), even recoverably.
+    // A subsequent explicit attempt keeps its seal and cannot switch providers.
     const failover = await service.createProvider(ADMIN, {
       providerKey: 'loopback-retry-failover',
       name: 'Failover',
@@ -751,7 +807,7 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
       complianceTags: []
     });
 
-    await expect(pending).rejects.toThrow(/model_route_drift/);
+    await expect(client.generate(request)).rejects.toThrow(/model_route_drift/);
     expect(requestsA).toHaveLength(1);
     expect(providerB.requests).toHaveLength(0);
   });

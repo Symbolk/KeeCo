@@ -1,4 +1,8 @@
-import { meetingResearchBasisSchema, MEETING_RESEARCH_TOOLS, MEETING_RESEARCH_BUDGET } from '@keeco/contracts';
+import {
+  meetingResearchBasisSchema,
+  MEETING_RESEARCH_TOOLS,
+  MEETING_RESEARCH_BUDGET
+} from '@keeco/contracts';
 // h2hAllows is contract data (@keeco/contracts re-export); the former
 // `import { type H2hService } from '@keeco/h2h'` pulled a Cordis/pg barrel
 // for ONE structural method. The port declares that method locally — the
@@ -145,7 +149,9 @@ export function createAgentRunSessionExecutionPort(options: {
   workspaceId: string;
   nativeTools: readonly string[];
   /** Host-owned defaults for fresh ordinary conversations; sealed runs keep their original bindings. */
-  defaultSessionPlugins?: (principal: ExecutionPrincipal) => Promise<readonly SessionPluginSelection[]>;
+  defaultSessionPlugins?: (
+    principal: ExecutionPrincipal
+  ) => Promise<readonly SessionPluginSelection[]>;
   /** Optional governed pre-binding choice; absence preserves existing explicit/default resolution. */
   modelSelection?: import('./model-selection-port.js').SessionModelSelectionPort;
   h2h?: {
@@ -156,7 +162,10 @@ export function createAgentRunSessionExecutionPort(options: {
     typeof import('./session-auto-compaction.js').createSessionAutoCompaction
   >;
   /** Fresh host-owned facts for this conversation; never model-supplied instructions. */
-  sessionNotices?: (principal: ExecutionPrincipal, sessionId: string) => Promise<readonly string[]>;
+  sessionNotices?: (
+    principal: ExecutionPrincipal,
+    sessionId: string
+  ) => Promise<readonly (string | import('@keeco/contracts').MeetingContextNotice)[]>;
   externalAgents?: {
     require(
       principal: ExecutionPrincipal,
@@ -189,13 +198,28 @@ export function createAgentRunSessionExecutionPort(options: {
   knowledge?: SessionKnowledgePort;
   resolveAgent?: (
     tenantId: string,
-    agentId: string
+    agentId: string,
+    selection?: {
+      installationId?: string;
+      installationRevisionId?: string;
+      principal: ExecutionPrincipal;
+    }
   ) => Promise<import('@keeco/agent-runtime').AgentSubmissionReference>;
   session?: {
     store: GoalExecutionStore & SessionProjectionStore;
     admission: SessionAdmissionStore;
     documents?: Pick<DocumentStore, 'readDocument'> | null;
+    documentInput?: <T>(
+      principal: ExecutionPrincipal,
+      validate: () => Promise<void>,
+      action: () => Promise<T>
+    ) => Promise<T>;
     attachments?: DocumentAttachments | null;
+    /** Original immutable input evidence; hosts may add application policy without inventing a Run. */
+    validateAttachmentInput?: (
+      actor: import('@keeco/document').DocumentActor,
+      validate: () => Promise<void>
+    ) => Promise<void>;
     resources?: import('@keeco/plugins/builtin/sessions').SessionResources;
     understandAttachment?: (
       actor: import('@keeco/document').DocumentActor,
@@ -212,6 +236,7 @@ export function createAgentRunSessionExecutionPort(options: {
     const ceiling = (actor.authorityCeiling ?? {}) as {
       tenantId?: string;
       accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
+      localOwnerAuthentication?: ExecutionPrincipal['localOwnerAuthentication'];
       onBehalfOf?: LaneOnBehalfOf;
       peerAccess?: ExecutionPrincipal['peerAccess'];
     };
@@ -224,6 +249,12 @@ export function createAgentRunSessionExecutionPort(options: {
         workspaceId,
         subject: { kind: 'user', id: actor.id },
         source: 'automation',
+        ...(ceiling.localOwnerAuthentication
+          ? { localOwnerAuthentication: ceiling.localOwnerAuthentication }
+          : {}),
+        ...(ceiling.accountAuthentication
+          ? { accountAuthentication: ceiling.accountAuthentication }
+          : {}),
         delegatedBy: null
       };
     }
@@ -238,7 +269,13 @@ export function createAgentRunSessionExecutionPort(options: {
           tenantId: ceiling.tenantId ?? '',
           workspaceId,
           subject: { kind: 'user', id: ceiling.onBehalfOf.userId },
-          source: ceiling.onBehalfOf.source,
+          source:
+            ceiling.localOwnerAuthentication && ceiling.onBehalfOf.source === 'http-session'
+              ? 'trusted-local'
+              : ceiling.onBehalfOf.source,
+          ...(ceiling.localOwnerAuthentication
+            ? { localOwnerAuthentication: ceiling.localOwnerAuthentication }
+            : {}),
           ...(ceiling.accountAuthentication
             ? { accountAuthentication: ceiling.accountAuthentication }
             : {}),
@@ -259,7 +296,16 @@ export function createAgentRunSessionExecutionPort(options: {
       tenantId: ceiling.tenantId ?? '',
       workspaceId,
       subject: { kind: 'user', id: actor.id },
-      source: ceiling.peerAccess ? 'peer-device' : ceiling.accountAuthentication?.kind === 'device-resource' ? 'http-device' : 'http-session',
+      source: ceiling.peerAccess
+        ? 'peer-device'
+        : ceiling.localOwnerAuthentication
+          ? 'trusted-local'
+          : ceiling.accountAuthentication?.kind === 'device-resource'
+            ? 'http-device'
+            : 'http-session',
+      ...(ceiling.localOwnerAuthentication
+        ? { localOwnerAuthentication: ceiling.localOwnerAuthentication }
+        : {}),
       ...(ceiling.peerAccess ? { peerAccess: ceiling.peerAccess } : {}),
       ...(ceiling.accountAuthentication
         ? { accountAuthentication: ceiling.accountAuthentication }
@@ -270,54 +316,90 @@ export function createAgentRunSessionExecutionPort(options: {
   return {
     async preflight(input) {
       const researchLane = input.actor.type === 'service' && input.actor.id === 'meeting-research';
-      const researchBasis = (input.actor.authorityCeiling as { meetingResearch?: unknown } | undefined)?.meetingResearch;
-      if ((researchLane || researchBasis !== undefined) &&
-          (!researchLane || !meetingResearchBasisSchema.safeParse(researchBasis).success ||
-            !input.sessionId || input.executionOptions?.taskMode !== 'ask' ||
-            input.parentRunId || input.agentId || input.agents?.length || input.externalAgent ||
-            input.plugins.length || input.connectors?.length || input.skills?.length || input.runtimeMode))
+      const researchBasis = (
+        input.actor.authorityCeiling as { meetingResearch?: unknown } | undefined
+      )?.meetingResearch;
+      if (
+        (researchLane || researchBasis !== undefined) &&
+        (!researchLane ||
+          !meetingResearchBasisSchema.safeParse(researchBasis).success ||
+          !input.sessionId ||
+          input.executionOptions?.taskMode !== 'ask' ||
+          input.parentRunId ||
+          input.agentId ||
+          input.agents?.length ||
+          input.externalAgent ||
+          input.plugins.length ||
+          input.connectors?.length ||
+          input.skills?.length ||
+          input.runtimeMode)
+      )
         return { ok: false, reason: 'meeting_research_authorization_invalid' };
-      const goalSelection = await authorizeGoalExecution(options.session?.store, input, workspaceId);
+      const goalSelection = await authorizeGoalExecution(
+        options.session?.store,
+        input,
+        workspaceId
+      );
       if (isGoalContinuationActor(input.actor) && !goalSelection)
         return { ok: false, reason: 'goal_execution_not_authorized' };
       const selectedByUser = input.actor.type === 'human' || goalSelection;
       // Only an exact, current durable goal can carry a human's choices on
       // the automatic lane. Other service lanes retain their consent gate.
-      if (!selectedByUser && (input.plugins.length || input.connectors?.length || input.skills?.length))
+      if (
+        !selectedByUser &&
+        (input.plugins.length || input.connectors?.length || input.skills?.length)
+      )
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
       const isH2h = !!(input.sessionId && (await options.h2h?.isSession(input.sessionId)));
       let companionPolicy:
-        | Awaited<ReturnType<import('@keeco/h2h').CompanionExecution['prepare']>>
-        | undefined;
+        Awaited<ReturnType<import('@keeco/h2h').CompanionExecution['prepare']>> | undefined;
       try {
-        companionPolicy = isH2h && !isCompanionGreetingActor(input.actor) && input.sessionId
-          ? await options.h2h?.execution?.prepare(
-              principal, input.sessionId, isGoalContinuationActor(input.actor)
-            )
-          : null;
+        companionPolicy =
+          isH2h && !isCompanionGreetingActor(input.actor) && input.sessionId
+            ? await options.h2h?.execution?.prepare(
+                principal,
+                input.sessionId,
+                isGoalContinuationActor(input.actor)
+              )
+            : null;
       } catch {
         return { ok: false, reason: 'companion_policy_unavailable' };
       }
       if (isH2h && isGoalContinuationActor(input.actor)) {
-        const fence = (input.actor.authorityCeiling as {
-          goalContinuation?: { goalId?: string }
-        })?.goalContinuation;
-        const goal = fence?.goalId && input.sessionId
-          ? await options.session?.store.getGoal?.(
-              { tenantId: principal.tenantId }, input.sessionId, fence.goalId
-            )
-          : null;
+        const fence = (
+          input.actor.authorityCeiling as {
+            goalContinuation?: { goalId?: string };
+          }
+        )?.goalContinuation;
+        const goal =
+          fence?.goalId && input.sessionId
+            ? await options.session?.store.getGoal?.(
+                { tenantId: principal.tenantId },
+                input.sessionId,
+                fence.goalId
+              )
+            : null;
         try {
-          if (!goal?.authorization?.companionPolicy?.continuous || !options.h2h?.execution || !input.sessionId)
+          if (
+            !goal?.authorization?.companionPolicy?.continuous ||
+            !options.h2h?.execution ||
+            !input.sessionId
+          )
             throw new Error('missing_goal_policy');
-          await options.h2h.execution.validate(principal, input.sessionId, goal.authorization.companionPolicy);
+          await options.h2h.execution.validate(
+            principal,
+            input.sessionId,
+            goal.authorization.companionPolicy
+          );
         } catch {
           return { ok: false, reason: 'companion_goal_authorization_changed' };
         }
       }
-      const companionAllows = (capability: string) => companionPolicy
-        ? companionTaskAllows(capability, companionPolicy.delegatedTools) : h2hAllows(capability);
+      const companionAllows = (capability: string) =>
+        companionPolicy
+          ? companionTaskAllows(capability, companionPolicy.delegatedTools)
+          : h2hAllows(capability);
       if (
         isH2h &&
         (input.agentId ||
@@ -331,7 +413,18 @@ export function createAgentRunSessionExecutionPort(options: {
       )
         return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       const externalAgent = input.externalAgent;
-      if (input.externalProjectGrantId && !['codex', 'zcode', 'workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(externalAgent ?? ''))
+      if (
+        input.externalProjectGrantId &&
+        ![
+          'codex',
+          'zcode',
+          'workbuddy',
+          'deepseek-harness',
+          'hermes-agent',
+          'openclaw',
+          'cursor'
+        ].includes(externalAgent ?? '')
+      )
         return { ok: false, reason: 'external_project_unavailable' };
       if (externalAgent) {
         if (
@@ -356,9 +449,13 @@ export function createAgentRunSessionExecutionPort(options: {
         try {
           await options.externalAgents.require(principal, externalAgent);
         } catch (error) {
-          const reason = error instanceof Error && [
-            'external_agent_authorization_required', 'external_agent_login_required'
-          ].includes(error.message) ? error.message : 'external_agent_not_ready';
+          const reason =
+            error instanceof Error &&
+            ['external_agent_authorization_required', 'external_agent_login_required'].includes(
+              error.message
+            )
+              ? error.message
+              : 'external_agent_not_ready';
           return { ok: false, reason };
         }
       }
@@ -396,11 +493,23 @@ export function createAgentRunSessionExecutionPort(options: {
         )
           return { ok: false, reason: 'document_selection_requires_direct_session' };
         try {
-          documentReferences = await verifySessionDocumentReferences(
-            options.session.documents,
-            { tenantId: principal.tenantId, userId: principal.subject.id },
-            input.documentReferences
-          );
+          const validate = async () => {
+            if (!input.sessionId) return; // Fresh authenticated admission has no Session relation yet.
+            const scope = { tenantId: principal.tenantId },
+              session = await options.session!.store.getSession(scope, input.sessionId);
+            const members = await options.session!.store.listMemberships(scope, input.sessionId);
+            if (!session || !readingPositionOf(session, members, 'human', principal.subject.id))
+              throw new Error('document_session_access_revoked');
+          };
+          const read = () =>
+            verifySessionDocumentReferences(
+              options.session!.documents!,
+              { tenantId: principal.tenantId, userId: principal.subject.id },
+              input.documentReferences!
+            );
+          documentReferences = options.session.documentInput
+            ? await options.session.documentInput(principal, validate, read)
+            : await read();
         } catch (error) {
           return {
             ok: false,
@@ -520,6 +629,11 @@ export function createAgentRunSessionExecutionPort(options: {
             ...principal,
             accountAuthentication: inherited.principal.accountAuthentication
           };
+        if (!principal.localOwnerAuthentication && inherited?.principal.localOwnerAuthentication)
+          principal = {
+            ...principal,
+            localOwnerAuthentication: inherited.principal.localOwnerAuthentication
+          };
       }
       // A conversational prompt starts a new turn. Revalidate its source above
       // to recover the owner, then resolve today's authorized conversation tools
@@ -622,6 +736,28 @@ export function createAgentRunSessionExecutionPort(options: {
         if (active >= options.debugQuota.maxConcurrentDebugRuns)
           return { ok: false, reason: 'debug_quota_exceeded' };
       }
+      if (input.agentInstallationId && !input.agentId)
+        return { ok: false, reason: 'agent_selection_unavailable' };
+      const resolveSelectedAgent = async (
+        agentId: string,
+        installationId?: string,
+        installationRevisionId?: string
+      ) => {
+        if (!options.resolveAgent) throw new Error('agent_selection_unavailable');
+        const reference = installationId
+          ? await options.resolveAgent(principal.tenantId, agentId, {
+              principal,
+              installationId,
+              ...(installationRevisionId ? { installationRevisionId } : {})
+            })
+          : await options.resolveAgent(principal.tenantId, agentId);
+        if (
+          reference.agentId !== agentId ||
+          (installationId && reference.installationId !== installationId)
+        )
+          throw new Error('agent_installation_selection_mismatch');
+        return reference;
+      };
       let agent: import('@keeco/agent-runtime').AgentSubmissionReference | undefined =
         inherited?.agent
           ? {
@@ -635,16 +771,34 @@ export function createAgentRunSessionExecutionPort(options: {
       // only way a non-human actor (dispatch/recovery rebuild the child as
       // {type:'agent'}) ever resolves an agent. No lane picks agents itself.
       const recordedSelection = (
-        input.actor.authorityCeiling as { agentSelection?: { agentId: string }[] } | null
+        input.actor.authorityCeiling as {
+          agentSelection?: { agentId: string; installationId?: string }[];
+        } | null
       )?.agentSelection;
       const delegationLaneAgent =
         input.parentRunId !== undefined &&
         input.agentId !== undefined &&
-        recordedSelection?.some((entry) => entry.agentId === input.agentId) === true;
+        recordedSelection?.some(
+          (entry) =>
+            entry.agentId === input.agentId && entry.installationId === input.agentInstallationId
+        ) === true;
       let freshAgent = false;
       if (input.agentId) {
         if (!options.resolveAgent || (!selectedByUser && !delegationLaneAgent))
           return { ok: false, reason: 'agent_selection_unavailable' };
+        if (
+          inherited &&
+          input.parentRunId === undefined &&
+          input.agentInstallationId &&
+          (inherited.agent?.agentId !== input.agentId ||
+            inherited.agent.installationId !== input.agentInstallationId)
+        )
+          return {
+            ok: false,
+            reason: input.targetRunId
+              ? 'steer_cannot_change_agent'
+              : 'agent_installation_selection_mismatch'
+          };
         // Steer may only re-assert the target run's OWN agent (never change
         // it); the delegation lane is a NEW run with its own binding, so the
         // parent's agent is irrelevant there.
@@ -659,7 +813,11 @@ export function createAgentRunSessionExecutionPort(options: {
         // or a human's direct consent) — the child seals its OWN binding.
         if (!inherited || input.parentRunId !== undefined) {
           try {
-            agent = await options.resolveAgent(principal.tenantId, input.agentId);
+            agent = await resolveSelectedAgent(
+              input.agentId,
+              input.agentInstallationId,
+              input.agentInstallationRevisionId
+            );
             freshAgent = true;
           } catch (error) {
             return {
@@ -678,7 +836,11 @@ export function createAgentRunSessionExecutionPort(options: {
           return { ok: false, reason: 'agent_selection_unavailable' };
         for (const entry of input.agents) {
           try {
-            await options.resolveAgent(principal.tenantId, entry.agentId);
+            await resolveSelectedAgent(
+              entry.agentId,
+              entry.installationId,
+              entry.installationRevisionId
+            );
           } catch (error) {
             return {
               ok: false,
@@ -725,10 +887,16 @@ export function createAgentRunSessionExecutionPort(options: {
           : {}),
         ...input.executionOptions
       };
-      const taskMode = inheritedTaskMode(inheritedOptions?.taskMode, input.executionOptions?.taskMode);
+      const taskMode = inheritedTaskMode(
+        inheritedOptions?.taskMode,
+        input.executionOptions?.taskMode
+      );
       if (taskMode) executionOptions.taskMode = taskMode;
       if (externalAgent && taskMode && taskMode !== 'execute')
-        return { ok: false, reason: '当前外部执行器尚未验证问答或计划模式约束，请使用原生会话或选择执行。' };
+        return {
+          ok: false,
+          reason: '当前外部执行器尚未验证问答或计划模式约束，请使用原生会话或选择执行。'
+        };
       // Task intent is sealed by Session, not forwarded as model parameters.
       const runOptions = { ...executionOptions };
       delete runOptions.taskMode;
@@ -739,21 +907,39 @@ export function createAgentRunSessionExecutionPort(options: {
         input.modelId ??
         (input.parentRunId ? inherited?.model?.identifier : undefined) ??
         companionPolicy?.modelId;
-      if (options.modelSelection && !externalAgent && !inherited && !agent && !agentDebug
-        && !isGoalContinuationActor(input.actor)) {
-        const selected = await options.modelSelection.select({
-          principal, prompt: input.prompt, idempotencyKey: input.idempotencyKey,
-          role: input.parentRunId ? 'worker' : 'main',
-          ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-          ...(selectedModel ? { explicitKey: selectedModel } : {})
-        }, AbortSignal.timeout(5000));
+      if (
+        options.modelSelection &&
+        !externalAgent &&
+        !inherited &&
+        !agent &&
+        !agentDebug &&
+        !isGoalContinuationActor(input.actor)
+      ) {
+        const selected = await options.modelSelection.select(
+          {
+            principal,
+            prompt: input.prompt,
+            idempotencyKey: input.idempotencyKey,
+            role: input.parentRunId ? 'worker' : 'main',
+            ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+            ...(selectedModel ? { explicitKey: selectedModel } : {})
+          },
+          AbortSignal.timeout(5000)
+        );
         if (selected) selectedModel = selected.key;
       }
       let plugins = input.plugins;
       if (
-        options.defaultSessionPlugins && principal.subject.kind === 'user' &&
-        !externalAgent && !researchLane && !isCompanionGreetingActor(input.actor) &&
-        !isH2h && !inherited && !agent && !agentDebug && !documentReferences.length &&
+        options.defaultSessionPlugins &&
+        principal.subject.kind === 'user' &&
+        !externalAgent &&
+        !researchLane &&
+        !isCompanionGreetingActor(input.actor) &&
+        !isH2h &&
+        !inherited &&
+        !agent &&
+        !agentDebug &&
+        !documentReferences.length &&
         !isGoalContinuationActor(input.actor)
       ) {
         const defaults = await options.defaultSessionPlugins(principal);
@@ -767,7 +953,11 @@ export function createAgentRunSessionExecutionPort(options: {
       const result = await runs.prepareSessionExecution(
         {
           ...(externalAgent ? { approvalMode: executionOptions.approvalMode } : runOptions),
-          ...(researchLane ? { budget: MEETING_RESEARCH_BUDGET } : entry?.entryBudget ? { budget: entry.entryBudget } : {}),
+          ...(researchLane
+            ? { budget: MEETING_RESEARCH_BUDGET }
+            : entry?.entryBudget
+              ? { budget: entry.entryBudget }
+              : {}),
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
           ...(externalAgent
@@ -775,21 +965,29 @@ export function createAgentRunSessionExecutionPort(options: {
                 tools: [`external.${externalAgent}.run`]
               }
             : researchLane
-              ? { tools: nativeTools.filter(tool => (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)) }
-            : isCompanionGreetingActor(input.actor)
-              ? { tools: ['session.prompt'] }
-              : isH2h
-                ? { tools: nativeTools.filter(companionAllows) }
-                : inherited && !freshAgent
-                  ? { tools: inherited.tools.map((t) => t.capability) }
-                  : agent || agentDebug
-                    ? {}
-                    : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
+              ? {
+                  tools: nativeTools.filter((tool) =>
+                    (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)
+                  )
+                }
+              : isCompanionGreetingActor(input.actor)
+                ? { tools: ['session.prompt'] }
+                : isH2h
+                  ? { tools: nativeTools.filter(companionAllows) }
+                  : inherited && !freshAgent
+                    ? { tools: inherited.tools.map((t) => t.capability) }
+                    : agent || agentDebug
+                      ? {}
+                      : {
+                          tools: documentReferences.length ? ['session.office'] : [...nativeTools]
+                        }),
           ...(!externalAgent && selectedModel ? { modelPreference: selectedModel } : {})
         },
         {
           principal,
           plugins,
+          includeConnectionTools:
+            !isH2h && !researchLane && !externalAgent && !documentReferences.length && !inherited,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(input.skills?.length ? { skills: input.skills } : {}),
           ...(agent ? { agent } : {}),
@@ -799,7 +997,10 @@ export function createAgentRunSessionExecutionPort(options: {
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
       if (result.binding.graph && taskMode && taskMode !== 'execute')
-        return { ok: false, reason: '当前工作流尚未验证问答或计划模式约束，请使用原生会话或选择执行。' };
+        return {
+          ok: false,
+          reason: '当前工作流尚未验证问答或计划模式约束，请使用原生会话或选择执行。'
+        };
       if (
         isH2h &&
         (result.binding.agent ||
@@ -854,9 +1055,12 @@ export function createAgentRunSessionExecutionPort(options: {
         return { outcome: 'refused', reason: 'invalid_execution_binding' };
       }
       let executionPrincipal = principalOf(input.actor);
-      const companionStamp = (input.actor.authorityCeiling as { companionPolicy?: unknown } | undefined)?.companionPolicy;
+      const companionStamp = (
+        input.actor.authorityCeiling as { companionPolicy?: unknown } | undefined
+      )?.companionPolicy;
       if (companionStamp) {
-        if (!options.h2h?.execution) return { outcome: 'refused', reason: 'companion_runtime_not_connected' };
+        if (!options.h2h?.execution)
+          return { outcome: 'refused', reason: 'companion_runtime_not_connected' };
         try {
           await options.h2h.execution.validate(executionPrincipal, input.sessionId, companionStamp);
         } catch {
@@ -875,6 +1079,16 @@ export function createAgentRunSessionExecutionPort(options: {
         executionPrincipal = {
           ...executionPrincipal,
           accountAuthentication: saved.principal.accountAuthentication
+        };
+      if (
+        input.actor.type === 'service' &&
+        continuationRunId &&
+        !executionPrincipal.localOwnerAuthentication &&
+        saved.principal.localOwnerAuthentication
+      )
+        executionPrincipal = {
+          ...executionPrincipal,
+          localOwnerAuthentication: saved.principal.localOwnerAuthentication
         };
       if (input.kind === 'steer') {
         if (input.targetRunId && options.steer) {
@@ -1105,7 +1319,9 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
         const sections = [...built.sections];
-        const externalProjectGrantId = (accepted?.authorityCeiling as { externalProjectGrantId?: string } | undefined)?.externalProjectGrantId;
+        const externalProjectGrantId = (
+          accepted?.authorityCeiling as { externalProjectGrantId?: string } | undefined
+        )?.externalProjectGrantId;
         const externalAgent = (
           accepted?.authorityCeiling as
             { externalAgent?: import('@keeco/contracts').ExternalAgentProvider } | undefined
@@ -1159,10 +1375,11 @@ export function createAgentRunSessionExecutionPort(options: {
           });
         }
         if (input.runRole !== 'child' && options.sessionNotices) {
-          for (const text of await options.sessionNotices(principal, session.id))
+          for (const notice of await options.sessionNotices(principal, session.id))
             sections.push({
               role: 'notice',
-              text,
+              text: typeof notice === 'string' ? notice : notice.text,
+              ...(typeof notice === 'string' ? {} : { meetingSource: notice.meetingSource }),
               inputId: null,
               sourceItemId: null,
               runId: null,
@@ -1212,11 +1429,39 @@ export function createAgentRunSessionExecutionPort(options: {
           if (!options.session.documents || principal.subject.kind !== 'user')
             return { outcome: 'refused', reason: 'document_selection_unavailable' };
           try {
-            await verifySessionDocumentReferences(
-              options.session.documents,
-              { tenantId: principal.tenantId, userId: principal.subject.id },
-              documentReferences
-            );
+            const validate = async () => {
+              const fresh = await options.session!.store.getSession(scope, session.id),
+                members = await options.session!.store.listMemberships(scope, session.id);
+              const original = await options.session!.admission.getInput(
+                scope,
+                session.id,
+                input.inputId
+              );
+              if (
+                !fresh ||
+                fresh.lifecycle !== 'open' ||
+                fresh.dispatchPaused ||
+                fresh.stopEpoch !== input.stopEpoch ||
+                fresh.policyRevision !== session.policyRevision ||
+                !readingPositionOf(fresh, members, 'human', principal.subject.id) ||
+                !original ||
+                !accepted ||
+                original.id !== accepted.id ||
+                JSON.stringify(original.authorityCeiling) !==
+                  JSON.stringify(accepted.authorityCeiling) ||
+                ['canceled', 'rejected', 'failed', 'withdrawn', 'blocked'].includes(original.status)
+              )
+                throw new Error('document_session_input_changed');
+            };
+            const read = () =>
+              verifySessionDocumentReferences(
+                options.session!.documents!,
+                { tenantId: principal.tenantId, userId: principal.subject.id },
+                documentReferences
+              );
+            if (options.session.documentInput)
+              await options.session.documentInput(principal, validate, read);
+            else await read();
           } catch (error) {
             return {
               outcome: 'refused',
@@ -1341,8 +1586,44 @@ export function createAgentRunSessionExecutionPort(options: {
             seenAttachments.add(attachmentId);
             if (!options.session.attachments || principal.subject.kind !== 'user')
               return { outcome: 'refused', reason: 'attachment_reader_unavailable' };
+            const validateAttachment = async () => {
+              const fresh = await options.session!.store.getSession(scope, session.id);
+              const members = await options.session!.store.listMemberships(scope, session.id);
+              const visible =
+                fresh && readingPositionOf(fresh, members, 'human', principal.subject.id);
+              const original = await options.session!.admission.getInput(
+                scope,
+                session.id,
+                attachmentInput.id
+              );
+              if (
+                !fresh ||
+                fresh.lifecycle !== 'open' ||
+                fresh.dispatchPaused ||
+                fresh.stopEpoch !== input.stopEpoch ||
+                fresh.policyRevision !== session.policyRevision ||
+                !visible ||
+                visible.audience !== position.audience ||
+                visible.historyFromInputSeq > attachmentInput.inputSeq ||
+                !original ||
+                original.inputSeq !== attachmentInput.inputSeq ||
+                JSON.stringify(original.attachmentVersionIds) !==
+                  JSON.stringify(attachmentInput.attachmentVersionIds) ||
+                ['canceled', 'rejected', 'failed', 'withdrawn', 'blocked'].includes(original.status)
+              )
+                throw new Error('session_attachment_input_changed');
+            };
+            const validateInput = async () => {
+              await validateAttachment();
+              await options.session!.validateAttachmentInput?.(
+                { tenantId: scope.tenantId, userId: principal.subject.id },
+                validateAttachment
+              );
+              await validateAttachment();
+            };
             let attachment;
             try {
+              await validateInput();
               attachment = await options.session.attachments.read(
                 { tenantId: scope.tenantId, userId: principal.subject.id },
                 attachmentId
@@ -1353,23 +1634,33 @@ export function createAgentRunSessionExecutionPort(options: {
             let prepared;
             try {
               const actor = { tenantId: scope.tenantId, userId: principal.subject.id };
+              const parse = <T>(work: () => Promise<T>) =>
+                options.session!.documentInput
+                  ? options.session!.documentInput(principal, validateAttachment, work)
+                  : work();
               prepared = await prepareAttachmentInput({
                 attachment,
                 protocol: saved.model?.routeProtocol ?? 'openai.chat',
                 ...(options.session.understandAttachment
                   ? {
-                      understand: () => options.session!.understandAttachment!(actor, attachmentId)
+                      understand: () =>
+                        parse(() => options.session!.understandAttachment!(actor, attachmentId))
                     }
                   : {}),
                 ...(options.session.extractAttachmentText
                   ? {
                       extractText: () =>
-                        options.session!.extractAttachmentText!(actor, attachmentId)
+                        parse(() => options.session!.extractAttachmentText!(actor, attachmentId))
                     }
                   : {})
               });
             } catch {
               return { outcome: 'refused', reason: 'attachment_understanding_failed' };
+            }
+            try {
+              await validateInput();
+            } catch {
+              return { outcome: 'refused', reason: 'attachment_authorization_changed' };
             }
             if (options.session.resources && attachmentInput.id === accepted?.id) {
               const linked = await options.session.resources.link(

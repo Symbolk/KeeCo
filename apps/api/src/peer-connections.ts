@@ -7,7 +7,7 @@ import type { PeerConnectionsService } from '@keeco/connections';
 export function registerPeerConnectionRoutes(
   app: FastifyInstance,
   deps: {
-    actor(request: FastifyRequest): { accountId?: string } | null;
+    actor(request: FastifyRequest): { ownerId?: string } | null;
     token(request: FastifyRequest): string;
     service(): PeerConnectionsService | undefined;
   }
@@ -35,7 +35,8 @@ export function registerPeerConnectionRoutes(
     'revoke',
     'grant',
     'revoke-grant',
-    'inspect', 'check-connection',
+    'inspect',
+    'check-connection',
     'files-projects',
     'files-local-list'
   ]) {
@@ -44,13 +45,23 @@ export function registerPeerConnectionRoutes(
       {
         bodyLimit: action === 'sessions-request' ? 393216 : 20000,
         onRequest: async (request, reply) => {
-          if (!deps.actor(request)?.accountId) return reply.code(401).send();
-          if (request.headers.origin !== `${request.protocol}://${request.host}`) return reply.code(403).send();
+          if (!deps.actor(request)?.ownerId) return reply.code(401).send();
+          if (request.headers.origin !== `${request.protocol}://${request.host}`)
+            return reply.code(403).send();
         }
       },
       async (request, reply) => {
-        if (action === 'sessions-request' && !/^\/api\/v1\/sessions\/[a-f0-9-]{36}\/attachments\/[a-z]+$/.test(String((request.body as { path?: unknown })?.path ?? '')) && Buffer.byteLength(JSON.stringify(request.body ?? {})) > 20000) return reply.code(413).send({ error: { code: 'peer_request_too_large', message: '请求过大' } });
-        if (!deps.actor(request)?.accountId) return reply.code(401).send();
+        if (
+          action === 'sessions-request' &&
+          !/^\/api\/v1\/sessions\/[a-f0-9-]{36}\/attachments\/[a-z]+$/.test(
+            String((request.body as { path?: unknown })?.path ?? '')
+          ) &&
+          Buffer.byteLength(JSON.stringify(request.body ?? {})) > 20000
+        )
+          return reply
+            .code(413)
+            .send({ error: { code: 'peer_request_too_large', message: '请求过大' } });
+        if (!deps.actor(request)?.ownerId) return reply.code(401).send();
         if (request.headers.origin !== `${request.protocol}://${request.host}`)
           return reply.code(403).send();
         reply.header('cache-control', 'no-store');

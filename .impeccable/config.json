@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/client/app/session/session.css"
+        ],
+        "createdAt": "2026-11-03T19:36:53.288Z",
+        "reason": "Codex review: the flagged .sess-message-markdown blockquote uses a neutral border to mark quoted content."
+      }
+    ]
+  }
+}

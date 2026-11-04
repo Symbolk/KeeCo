@@ -5,6 +5,23 @@ import {
   migrateAssetDocument
 } from '@keeco/contracts';
 import { isGraphAgentSpec } from './graph-definition/index.js';
+import {
+  preserveDraftSource,
+  agentDerivationSourceSchema,
+  type AgentDerivationSource
+} from './source-evidence.js';
+import { readCandidateSourceChain } from './candidate-source.js';
+import { authorizationSnapshotDigest, authorizationRequestDigest } from '@keeco/identity';
+import type { Principal } from '@keeco/contracts';
+import {
+  creationSubject,
+  newAgentCreationEvidence,
+  newAgentJobCreationEvidence,
+  agentCreationJobSubjectSchema,
+  agentCreationJobSourceSchema,
+  type AgentCreationExecutionContext,
+  type AgentCreationJobContext
+} from './creation-evidence.js';
 import { createHash } from 'node:crypto';
 import {
   assertEditorDocument,
@@ -48,7 +65,12 @@ import {
 export class AgentAuthoringService {
   constructor(
     private readonly store: AgentPlatformStore,
-    private readonly now: () => Date = () => new Date()
+    private readonly now: () => Date = () => new Date(),
+    /** Host adapter to the original resource authorization. Missing adapter denies derivation. */
+    private readonly authorizeDerivation?: (
+      principal: Principal,
+      source: AgentRecord
+    ) => Promise<boolean>
   ) {}
 
   /**
@@ -57,17 +79,142 @@ export class AgentAuthoringService {
    * trio, so the studio never needs a follow-up bind call that could half-
    * update a freshly created agent.
    */
-  async createAgent(input: {
-    tenantId: string;
-    name: import('@keeco/contracts').AssetText;
-    i18n?: import('@keeco/contracts').AssetI18n;
-    actor: string;
-    spec?: unknown;
-    idempotencyKey?: string;
-    boundWorkflowId?: string | null;
-    avatarRef?: string | null;
-  }): Promise<{ agent: AgentRecord; replayed: boolean }> {
+  async createAgent(
+    input: {
+      tenantId: string;
+      name: import('@keeco/contracts').AssetText;
+      i18n?: import('@keeco/contracts').AssetI18n;
+      actor: string;
+      spec?: unknown;
+      idempotencyKey?: string;
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
+      sourceCandidate?: AgentDerivationSource;
+    },
+    creationPrincipal?: Principal,
+    execution?: AgentCreationExecutionContext,
+    jobContext?: AgentCreationJobContext
+  ): Promise<{ agent: AgentRecord; replayed: boolean }> {
+    input = structuredClone(input);
     requireValues(input.tenantId, input.actor);
+    // Separate trusted argument: spreading an authoring payload cannot establish a root.
+    const principal = creationPrincipal ? structuredClone(creationPrincipal) : undefined;
+    const parsedSource =
+      input.sourceCandidate !== undefined
+        ? agentDerivationSourceSchema.safeParse(input.sourceCandidate)
+        : undefined;
+    if (parsedSource && !parsedSource.success)
+      throw new AgentPlatformError(
+        'agent_source_evidence_invalid',
+        'Invalid upstream candidate reference'
+      );
+    const source = parsedSource?.data;
+    const assertDerivation = async () => {
+      if (!source) return;
+      await jobContext?.assertCurrent();
+      const sourcePrincipal =
+        principal ??
+        (jobContext?.readPrincipal ? structuredClone(await jobContext.readPrincipal()) : undefined);
+      if (!sourcePrincipal || !this.authorizeDerivation)
+        throw new AgentPlatformError(
+          'agent_derivation_forbidden',
+          'Source authorization is unavailable'
+        );
+      if (jobOrigin) {
+        const initiator =
+          sourcePrincipal.kind === 'agent-run' ? sourcePrincipal.initiator : sourcePrincipal;
+        const subject = creationSubject(initiator, input.tenantId, input.actor);
+        if (
+          sourcePrincipal.kind === 'device' ||
+          sourcePrincipal.scope.tenantId !== input.tenantId ||
+          sourcePrincipal.scope.userId !== input.actor ||
+          subject.kind !== jobOrigin.subject.creator.kind ||
+          subject.id !== jobOrigin.subject.creator.id ||
+          (initiator.kind === 'local-owner' && initiator.deviceId !== jobOrigin.subject.deviceId)
+        )
+          throw new AgentPlatformError(
+            'agent_derivation_forbidden',
+            'Current source subject does not match Creator origin'
+          );
+      }
+      const candidate = await this.store.getCandidate(input.tenantId, source.id);
+      const original = candidate
+        ? await this.store.getAgent(input.tenantId, candidate.agentId)
+        : null;
+      if (
+        !candidate ||
+        !original ||
+        candidate.candidateDigest !== source.digest ||
+        !(await this.authorizeDerivation(
+          structuredClone(sourcePrincipal),
+          structuredClone(original)
+        ))
+      )
+        throw new AgentPlatformError(
+          'agent_derivation_forbidden',
+          'Source derivation is not authorized'
+        );
+      // Read immutable original references after any asynchronous authorization.
+      const chain = await readCandidateSourceChain(this.store, input.tenantId, source.id);
+      if (chain.candidateDigest !== source.digest)
+        throw new AgentPlatformError('agent_source_evidence_invalid', 'Upstream candidate changed');
+      if (chain.maxDepth >= 32 || chain.upstream.length >= 127)
+        throw new AgentPlatformError(
+          'agent_source_evidence_invalid',
+          'Derived source exceeds traversal bounds'
+        );
+      // Source authorization may await another authority. Re-read the original
+      // dispatch/current subject before the domain write; this is not a commit fence.
+      await execution?.assertCurrent();
+      if (jobContext?.readPrincipal) {
+        const identityDigest = (value: Principal) =>
+          authorizationRequestDigest({
+            principal: value,
+            action: 'agent.derive',
+            resource: {
+              type: 'agent',
+              id: original.id,
+              scope: { tenantId: input.tenantId, userId: input.actor }
+            }
+          });
+        if (identityDigest(await jobContext.readPrincipal()) !== identityDigest(sourcePrincipal))
+          throw new AgentPlatformError(
+            'agent_derivation_forbidden',
+            'Current source identity changed during authorization'
+          );
+      }
+      await jobContext?.assertCurrent();
+    };
+    const executionEvidence = execution ? structuredClone(execution.evidence) : undefined;
+    if (jobContext && (principal || execution || jobContext.purpose !== 'create'))
+      throw new AgentPlatformError('agent_creation_identity_invalid', 'Ambiguous creation origin');
+    const jobOrigin = jobContext
+      ? {
+          subject: agentCreationJobSubjectSchema.parse(jobContext.subject),
+          source: agentCreationJobSourceSchema.parse(jobContext.source)
+        }
+      : undefined;
+    if (
+      jobOrigin &&
+      (jobOrigin.subject.scope.tenantId !== input.tenantId ||
+        jobOrigin.subject.scope.userId !== input.actor ||
+        (jobOrigin.subject.creator.kind === 'local-owner' && !jobOrigin.subject.deviceId))
+    )
+      throw new AgentPlatformError(
+        'agent_creation_identity_invalid',
+        'Creator scope does not match'
+      );
+    if (execution && !principal)
+      throw new AgentPlatformError(
+        'agent_creation_identity_invalid',
+        'Execution principal is required'
+      );
+    const creator = principal
+      ? creationSubject(principal, input.tenantId, input.actor, executionEvidence)
+      : (jobOrigin?.subject.creator ?? null);
+    await assertDerivation();
+    await execution?.assertCurrent();
+    await jobContext?.assertCurrent();
     let name: string;
     try {
       name = assetLocalization({ name: input.name, i18n: input.i18n }).name;
@@ -106,18 +253,53 @@ export class AgentAuthoringService {
       else delete spec.workflowId;
     }
     const fingerprint = fingerprintSpec(spec).digest;
+    const createFingerprint = source
+      ? authorizationSnapshotDigest({ specification: fingerprint, sourceCandidate: source })
+      : fingerprint;
     const key = input.idempotencyKey?.trim() || null;
     validateCreateIdempotency(key, key === null ? null : fingerprint);
+    const replay = async (existing: AgentRecord) => {
+      await execution?.assertCurrent();
+      await jobContext?.assertCurrent();
+      if (existing.createdBy !== input.actor)
+        throw new AgentPlatformError(
+          'agent_creation_identity_invalid',
+          'Creation replay belongs to another actor'
+        );
+      const root = await this.store.getCreationEvidence(input.tenantId, existing.id);
+      if (
+        root?.schemaVersion === 3 &&
+        (!jobOrigin ||
+          JSON.stringify(root.source) !== JSON.stringify(jobOrigin.source) ||
+          root.deviceId !== jobOrigin.subject.deviceId)
+      )
+        throw new AgentPlatformError(
+          'agent_creation_identity_invalid',
+          'Creator origin does not match'
+        );
+      if (jobOrigin && root && root.schemaVersion !== 3)
+        throw new AgentPlatformError(
+          'agent_creation_identity_invalid',
+          'Creation has a different origin'
+        );
+      if (creator) {
+        if (root && (root.creator.kind !== creator.kind || root.creator.id !== creator.id))
+          throw new AgentPlatformError(
+            'agent_creation_identity_invalid',
+            'Creation replay belongs to another principal'
+          );
+      }
+      await assertDerivation();
+      if (existing.createFingerprint !== createFingerprint)
+        throw new AgentPlatformError(
+          'agent_idempotency_conflict',
+          'idempotency key was used with a different specification'
+        );
+      return { agent: existing, replayed: true };
+    };
     if (key !== null) {
       const existing = await this.store.findAgentByIdempotencyKey(input.tenantId, key);
-      if (existing) {
-        if (existing.createFingerprint !== fingerprint)
-          throw new AgentPlatformError(
-            'agent_idempotency_conflict',
-            'idempotency key was used with a different specification'
-          );
-        return { agent: existing, replayed: true };
-      }
+      if (existing) return replay(existing);
     }
 
     if (boundWorkflowId !== null) {
@@ -138,7 +320,7 @@ export class AgentAuthoringService {
       a2aDisabled: false,
       version: 1,
       idempotencyKey: key,
-      createFingerprint: key === null ? null : fingerprint,
+      createFingerprint: key === null ? null : createFingerprint,
       createdBy: input.actor,
       updatedBy: input.actor,
       createdAt: now,
@@ -170,7 +352,32 @@ export class AgentAuthoringService {
       createdAt: now,
       updatedAt: now
     };
-    await this.store.createAgent(agent, draft, editor);
+    try {
+      await execution?.assertCurrent();
+      await jobContext?.assertCurrent();
+      await assertDerivation();
+      await this.store.createAgent(
+        agent,
+        draft,
+        editor,
+        principal
+          ? newAgentCreationEvidence(agent, draft, principal, executionEvidence)
+          : jobOrigin
+            ? newAgentJobCreationEvidence(agent, draft, jobOrigin)
+            : undefined,
+        source
+      );
+    } catch (error) {
+      if (
+        key !== null &&
+        error instanceof AgentPlatformError &&
+        error.code === 'agent_idempotency_conflict'
+      ) {
+        const existing = await this.store.findAgentByIdempotencyKey(input.tenantId, key);
+        if (existing) return replay(existing);
+      }
+      throw error;
+    }
     return { agent, replayed: false };
   }
 
@@ -183,6 +390,11 @@ export class AgentAuthoringService {
   /** Read a prior creation without replaying its write. Ownership remains with the caller. */
   findAgentByCreationKey(tenantId: string, idempotencyKey: string): Promise<AgentRecord | null> {
     return this.store.findAgentByIdempotencyKey(tenantId, idempotencyKey);
+  }
+
+  /** Historical evidence only. Callers must perform their existing resource authorization. */
+  getCreationEvidence(tenantId: string, agentId: string) {
+    return this.store.getCreationEvidence(tenantId, agentId);
   }
 
   listAgents(tenantId: string, options: { limit?: number } = {}): Promise<AgentRecord[]> {
@@ -268,7 +480,7 @@ export class AgentAuthoringService {
     if (nextAgent)
       await this.store.saveDraftWithAgent(next, current.version, nextAgent, expectedAgentVersion);
     else await this.store.saveDraft(next, current.version);
-    return next;
+    return preserveDraftSource(current, next);
   }
 
   async getEditorDocument(tenantId: string, agentId: string): Promise<DraftEditorDocumentRecord> {

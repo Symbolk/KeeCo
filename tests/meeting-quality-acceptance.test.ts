@@ -12,6 +12,7 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-quality-report-'));
   const apiKey = 'isolated-fixture-secret-never-in-report';
   let invalid = false;
+  let sentInvalidDigest = false;
   let calls = 0;
   let authenticated = true;
   const wire = createServer(async (request, response) => {
@@ -20,9 +21,17 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     const body = JSON.parse(Buffer.concat(parts).toString()) as { stream?: boolean };
     calls += 1;
     authenticated &&= request.headers.authorization === `Bearer ${apiKey}`;
+    if (sentInvalidDigest) {
+      // End this deliberately broken exchange. Repeating a malformed update
+      // forever would test the cancellation deadline instead of failure cleanup.
+      response.writeHead(403, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'fixture invocation refused' } }));
+      return;
+    }
     const reply = meetingModelReply(body);
     const operation = reply.tool_calls?.[0]?.function;
     if (operation?.name?.includes('meeting_update')) {
+      sentInvalidDigest = invalid;
       const args = JSON.parse(operation.arguments);
       args.digest = invalid
         ? { notes: apiKey }
@@ -68,6 +77,7 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
         timeoutMs: 20000
       }
     );
+    expect(sentInvalidDigest).toBe(true);
     expect(failed.pipelinePassed).toBe(false);
     expect(failed.cleaned).toBe(true);
     expect(failed.failure).toBe('pipeline-failed');

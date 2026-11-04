@@ -29,7 +29,13 @@
 隔离用例 D 使用真实 SQLite、正式 SessionPersistence、真实 Harness 循环和两个独立 orchestrator 对象模拟执行所有者边界；不宣称执行了真实双机验收。持有者的模型请求被确定性夹具保持在进行中，另一所有者完成 store.cancelRun 并调用 cancelBridgedRun。经过超过一个完整租期及四个续期周期，实际状态为：
 
 ```json
-{"status":"canceled","agentStatus":"running","aborted":false,"hold":{"lost":null,"lateWrites":[]},"renewable":true}
+{
+  "status": "canceled",
+  "agentStatus": "running",
+  "aborted": false,
+  "hold": { "lost": null, "lateWrites": [] },
+  "renewable": true
+}
 ```
 
 影响范围：取消请求与执行所有者分离，且没有另一路会话 stop_epoch 等授权撤销触发的场景；已明确复现非 Session 业务 Run。不能把该结论扩展为所有桌面同进程停止都失效。当前调用只能等自身完成、超时或其他中止，无法靠该取消路径及时停止。

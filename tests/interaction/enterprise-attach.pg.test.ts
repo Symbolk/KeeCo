@@ -199,7 +199,7 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
       url: 'http://127.0.0.1:9444',
       createdByAccountId: adminAccount
     });
-    const ambiguous = await resolver.resolve({ accountId: memberAccount, ref: 'shared-browser' });
+    const ambiguous = await resolver.resolve({ subjectId: memberAccount, ref: 'shared-browser' });
     expect(ambiguous.ambiguous).toBe(true);
     expect(ambiguous.endpoint).toBeNull();
 
@@ -207,7 +207,7 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
       (endpoint) => endpoint.ref === 'shared-browser'
     )!;
     await store.revoke({ tenantId: ORG_B, id: orgBActive.id });
-    const resolved = await resolver.resolve({ accountId: memberAccount, ref: 'shared-browser' });
+    const resolved = await resolver.resolve({ subjectId: memberAccount, ref: 'shared-browser' });
     // The endpoint now carries its authoritative entity identity (the seal
     // every use-boundary recheck quotes) next to the connection URL.
     expect(resolved.ambiguous).toBe(false);
@@ -218,7 +218,7 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
     expect(resolved.endpoint?.endpointId).toBeDefined();
     expect(resolved.endpoint?.tenantId).toBe(ORG_A);
     // An account with no enterprise membership never sees it.
-    const outsider = await resolver.resolve({ accountId: 'acct_outside', ref: 'shared-browser' });
+    const outsider = await resolver.resolve({ subjectId: 'acct_outside', ref: 'shared-browser' });
     expect(outsider.endpoint).toBeNull();
   });
 
@@ -322,7 +322,7 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
       url: 'http://127.0.0.1:9225',
       createdByAccountId: adminAccount
     });
-    const before = await resolver.resolve({ accountId: memberAccount, ref: 'leave-browser' });
+    const before = await resolver.resolve({ subjectId: memberAccount, ref: 'leave-browser' });
     expect(before.endpoint?.url).toBe('http://127.0.0.1:9225');
 
     // The participation service's leave() outcome for the org membership
@@ -331,7 +331,7 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
       "UPDATE identity_account_memberships SET status='left', left_at=now() WHERE user_id=$1",
       [ORG_MEMBER_ID]
     );
-    const after = await resolver.resolve({ accountId: memberAccount, ref: 'leave-browser' });
+    const after = await resolver.resolve({ subjectId: memberAccount, ref: 'leave-browser' });
     expect(after.endpoint).toBeNull();
     expect(after.ambiguous).toBe(false);
 
@@ -357,7 +357,7 @@ describePg('enterprise attach overlay (WP12 step 1, A23)', () => {
     });
     expect(otherOrg.registered).toBe(true);
     const stillResolves = await resolver.resolve({
-      accountId: memberAccount,
+      subjectId: memberAccount,
       ref: 'org-b-browser'
     });
     expect(stillResolves.endpoint?.url).toBe('http://127.0.0.1:9226');

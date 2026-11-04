@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./mobile-device": { "types": "./dist/mobile-device.d.ts", "import": "./dist/mobile-device.js" },
+    "./mobile-device": {
+      "types": "./dist/mobile-device.d.ts",
+      "import": "./dist/mobile-device.js"
+    },
     "./mobile-attachments": {
       "types": "./dist/mobile-attachments.d.ts",
       "import": "./dist/mobile-attachments.js"
@@ -84,6 +87,22 @@
     "./mobile-transfer": {
       "types": "./dist/mobile-transfer.d.ts",
       "import": "./dist/mobile-transfer.js"
+    },
+    "./mobile-device-execution": {
+      "types": "./dist/mobile-device-execution.d.ts",
+      "import": "./dist/mobile-device-execution.js"
+    },
+    "./interaction": {
+      "types": "./dist/interaction/index.d.ts",
+      "import": "./dist/interaction/index.js"
+    },
+    "./interaction/*": {
+      "types": "./dist/interaction/*.d.ts",
+      "import": "./dist/interaction/*.js"
+    },
+    "./interaction-provider": {
+      "types": "./dist/interaction-provider.d.ts",
+      "import": "./dist/interaction-provider.js"
     }
   },
   "files": [

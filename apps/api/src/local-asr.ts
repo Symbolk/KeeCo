@@ -1,6 +1,6 @@
 import type { SpeechModelResources } from './speech-models.js';
 import { AsrError, type AsrService } from '@keeco/asr';
-import type { AccountPrincipal } from '@keeco/identity';
+import type { LocalOwnerSession } from '@keeco/identity';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ASR_STREAM_PATH,
@@ -18,7 +18,7 @@ export async function mountLocalAsr(
     cookieName: string;
     models?: SpeechModelResources;
     validateLegacyStream?: import('./asr.js').AsrStreamRouteOptions['validateLegacyStream'];
-    resolve: (token: string) => Promise<AccountPrincipal | null>;
+    resolve: (token: string) => Promise<LocalOwnerSession | null>;
   }
 ): Promise<void> {
   const service = () => {
@@ -27,17 +27,10 @@ export async function mountLocalAsr(
     return current;
   };
   const resolveActor = (request: FastifyRequest) => {
-    const accountId = request.accountPrincipal?.authentication.accountId;
-    if (!accountId || !request.localActor)
-      throw Object.assign(new Error('Account required'), { statusCode: 401 });
-    // The shared service calls this slot userId; the local adapter's key is
-    // always the authenticated accountId, never a client-provided user/scope.
-    return {
-      tenantId: accountId,
-      userId: accountId,
-      admin: false,
-      modelPrincipal: request.localActor
-    };
+    const actor = request.localActor;
+    if (!actor?.ownerId)
+      throw Object.assign(new Error('Local owner required'), { statusCode: 401 });
+    return { tenantId: actor.tenantId, userId: actor.userId, admin: false, modelPrincipal: actor };
   };
   registerLocalWebsocket(app, ASR_STREAM_PATH, ASR_STREAM_PROTOCOL);
   app.register(async (routes) => {
@@ -51,12 +44,12 @@ export async function mountLocalAsr(
       }
       if (!upgrading) return;
       const token = readSessionToken(request.headers.cookie, options.cookieName);
-      const accountId = resolveActor(request).userId;
+      const ownerId = request.localActor?.ownerId;
       const timer = setInterval(() => {
         void options
           .resolve(token ?? '')
           .then((principal) => {
-            if (principal?.authentication.accountId !== accountId) request.raw.socket.destroy();
+            if (principal?.owner.ownerId !== ownerId) request.raw.socket.destroy();
           })
           .catch(() => request.raw.socket.destroy());
       }, 1000);
@@ -69,7 +62,13 @@ export async function mountLocalAsr(
       models: options.models,
       personalOnly: true
     });
-    registerAsrStreamRoute(routes, { service, resolveActor, models: options.models,
-      ...(options.validateLegacyStream ? { validateLegacyStream: options.validateLegacyStream } : {}) });
+    registerAsrStreamRoute(routes, {
+      service,
+      resolveActor,
+      models: options.models,
+      ...(options.validateLegacyStream
+        ? { validateLegacyStream: options.validateLegacyStream }
+        : {})
+    });
   });
 }

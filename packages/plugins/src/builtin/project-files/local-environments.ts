@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
@@ -119,6 +120,9 @@ export class LocalProjectEnvironments {
           sql: 'CREATE INDEX local_project_environments_project ON local_project_environments(project_id,tenant_id,account_id,root,id DESC)'
         }
       ]);
+      await migrateLocalOwnerTables(this.db, 'project_environments', [
+        { table: 'local_project_environments', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+      ]);
       const rows = await this.db.query(
         "SELECT id,record FROM local_project_environments WHERE json_extract(record,'$.status')='preparing'"
       );
@@ -137,12 +141,12 @@ export class LocalProjectEnvironments {
     });
   }
 
-  private async allocated(projectId?: string, accountId?: string, tenantId?: string) {
+  private async allocated(projectId?: string, ownerId?: string, tenantId?: string) {
     const rows = await this.db.query(
       `SELECT MAX(json_extract(record,'$.totalBytes')) AS bytes, MAX(json_array_length(packages)) AS archives
       FROM local_project_environments WHERE cache_id IS NOT NULL
-      ${projectId ? 'AND project_id=? AND account_id=? AND tenant_id=?' : ''} GROUP BY cache_id`,
-      projectId ? [projectId, accountId!, tenantId!] : []
+      ${projectId ? 'AND project_id=? AND owner_id=? AND tenant_id=?' : ''} GROUP BY cache_id`,
+      projectId ? [projectId, ownerId!, tenantId!] : []
     );
     return rows.rows.reduce<{ bytes: number; archives: number }>(
       (sum, row) => ({
@@ -153,13 +157,13 @@ export class LocalProjectEnvironments {
     );
   }
   async cache(actor: ProjectActor, projectId: string): Promise<ProjectEnvironmentCache> {
-    const accountId = await this.files.accountId(actor, projectId);
+    const ownerId = await this.files.ownerId(actor, projectId);
     const rows = await this.db.query(
-      "SELECT record FROM local_project_environments WHERE project_id=? AND account_id=? AND tenant_id=? AND json_extract(record,'$.status')='preparing'",
-      [projectId, accountId, actor.tenantId]
+      "SELECT record FROM local_project_environments WHERE project_id=? AND owner_id=? AND tenant_id=? AND json_extract(record,'$.status')='preparing'",
+      [projectId, ownerId, actor.tenantId]
     );
     return {
-      ...(await this.allocated(projectId, accountId, actor.tenantId)),
+      ...(await this.allocated(projectId, ownerId, actor.tenantId)),
       limitBytes: this.cacheLimitBytes,
       preparing: rows.rows.map((row) => JSON.parse(String(row.record)) as ProjectEnvironmentRecord)
     };
@@ -175,16 +179,16 @@ export class LocalProjectEnvironments {
       throw unavailable('请先取消或等待依赖准备完成，再清理缓存。');
     return this.db.coordinate(`project-environment:${projectId}`, () =>
       this.db.coordinate('project-environment-cache', async () => {
-        const accountId = await this.files.accountId(actor, projectId);
+        const ownerId = await this.files.ownerId(actor, projectId);
         const rows = await this.db.query(
-          'SELECT DISTINCT cache_id FROM local_project_environments WHERE project_id=? AND account_id=? AND tenant_id=? AND cache_id IS NOT NULL',
-          [projectId, accountId, actor.tenantId]
+          'SELECT DISTINCT cache_id FROM local_project_environments WHERE project_id=? AND owner_id=? AND tenant_id=? AND cache_id IS NOT NULL',
+          [projectId, ownerId, actor.tenantId]
         );
         const ids = rows.rows.map((row) => String(row.cache_id));
         // Invalidate all aliases atomically before removing bytes; restart completes pending removals.
         await this.db.query(
-          "UPDATE local_project_environments SET record=json_set(record,'$.status','cleared','$.error',?) WHERE project_id=? AND account_id=? AND tenant_id=?",
-          ['依赖缓存已清理；再次执行前请重新准备。', projectId, accountId, actor.tenantId]
+          "UPDATE local_project_environments SET record=json_set(record,'$.status','cleared','$.error',?) WHERE project_id=? AND owner_id=? AND tenant_id=?",
+          ['依赖缓存已清理；再次执行前请重新准备。', projectId, ownerId, actor.tenantId]
         );
         for (const id of ids) await this.removeCache(id);
         return this.cache(actor, projectId);
@@ -192,11 +196,11 @@ export class LocalProjectEnvironments {
     );
   }
   async cancel(actor: ProjectActor, projectId: string, id: string) {
-    const accountId = await this.files.accountId(actor, projectId);
+    const ownerId = await this.files.ownerId(actor, projectId);
     const row = (
       await this.db.query(
-        'SELECT record FROM local_project_environments WHERE id=? AND project_id=? AND account_id=? AND tenant_id=?',
-        [id, projectId, accountId, actor.tenantId]
+        'SELECT record FROM local_project_environments WHERE id=? AND project_id=? AND owner_id=? AND tenant_id=?',
+        [id, projectId, ownerId, actor.tenantId]
       )
     ).rows[0];
     if (!row) throw unavailable('依赖准备记录不可用。');
@@ -255,10 +259,10 @@ export class LocalProjectEnvironments {
     projectId: string,
     query: { root?: string; cwd?: string; digest?: string } = {}
   ) {
-    const accountId = await this.files.accountId(actor, projectId);
+    const ownerId = await this.files.ownerId(actor, projectId);
     const rows = await this.db.query(
       `SELECT record,packages,cache_id FROM local_project_environments
-      WHERE project_id=? AND tenant_id=? AND account_id=?
+      WHERE project_id=? AND tenant_id=? AND owner_id=?
       ${query.root === undefined ? '' : 'AND root=?'}
       ${query.cwd === undefined ? '' : "AND (root='' OR root=? OR substr(?,1,length(root)+1)=root||'/')"}
       ${query.digest === undefined ? '' : "AND json_extract(record,'$.digest')=? AND json_extract(record,'$.status')='prepared'"}
@@ -266,7 +270,7 @@ export class LocalProjectEnvironments {
       [
         projectId,
         actor.tenantId,
-        accountId,
+        ownerId,
         ...(query.root === undefined ? [] : [query.root]),
         ...(query.cwd === undefined ? [] : [query.cwd, query.cwd]),
         ...(query.digest === undefined ? [] : [query.digest])
@@ -336,6 +340,14 @@ export class LocalProjectEnvironments {
       onStarted?: (record: ProjectEnvironmentRecord) => void;
     }
   ) {
+    const originalValidate = input.validate;
+    input = {
+      ...input,
+      validate: async () => {
+        await originalValidate();
+        await this.files.validateAccess(input.actor, input.projectId, 'projects.execute');
+      }
+    };
     const parsed = projectEnvironmentPrepareSchema.parse({
       root: input.root,
       expectedDigest: input.expectedDigest
@@ -354,16 +366,16 @@ export class LocalProjectEnvironments {
       signal.throwIfAborted();
       await input.validate();
       const snapshot = await this.files.snapshot(input.actor, input.projectId);
-      const accountId = await this.files.accountId(input.actor, input.projectId);
+      const ownerId = await this.files.ownerId(input.actor, input.projectId);
       const inputs = this.inputs(snapshot, root),
         plan = this.inspect(inputs);
       if (plan.digest !== parsed.expectedDigest) throw stale();
       const prior = (
         await this.db.query(
-          `SELECT record FROM local_project_environments WHERE tenant_id=? AND account_id=? AND ${input.commandKey ? 'command_key=?' : 'run_id=? AND call_id=?'}`,
+          `SELECT record FROM local_project_environments WHERE tenant_id=? AND owner_id=? AND ${input.commandKey ? 'command_key=?' : 'run_id=? AND call_id=?'}`,
           [
             input.actor.tenantId,
-            accountId,
+            ownerId,
             ...(input.commandKey ? [input.commandKey] : [input.runId!, input.callId!])
           ]
         )
@@ -392,12 +404,12 @@ export class LocalProjectEnvironments {
         error: null
       };
       await this.db.query(
-        'INSERT INTO local_project_environments(id,project_id,tenant_id,account_id,root,run_id,call_id,command_key,record,packages) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO local_project_environments(id,project_id,tenant_id,owner_id,root,run_id,call_id,command_key,record,packages) VALUES(?,?,?,?,?,?,?,?,?,?)',
         [
           record.id,
           input.projectId,
           input.actor.tenantId,
-          accountId,
+          ownerId,
           root,
           input.runId ?? null,
           input.callId ?? null,
@@ -412,7 +424,7 @@ export class LocalProjectEnvironments {
       const validate = async () => {
         signal.throwIfAborted();
         await input.validate();
-        if ((await this.files.accountId(input.actor, input.projectId)) !== accountId)
+        if ((await this.files.ownerId(input.actor, input.projectId)) !== ownerId)
           throw unavailable('项目账号归属已变化，请重新确认依赖环境。');
         signal.throwIfAborted();
       };

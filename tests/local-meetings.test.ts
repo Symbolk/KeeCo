@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,10 +20,8 @@ async function world() {
   closes.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   closes.push(() => db.close());
-  const actor = { accountId: newEntityId(), userId: newEntityId(), tenantId: newEntityId() };
+  const actor = { ...(await ensureTestLocalOwner(db)) };
   const sessionId = newEntityId();
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
-  await db.query('INSERT INTO identity_accounts(id) VALUES(?)', [actor.accountId]);
   let role = 'owner';
   let lifecycle = 'open';
   const audio = new Set<string>();
@@ -238,11 +237,11 @@ it('durably binds transcript to the same session, rejects conflicts and protects
     status: 'interrupted',
     sources: [{ text: source.text }]
   });
-  const accountId = w.actor.accountId;
-  w.actor.accountId = newEntityId();
+  const ownerId = w.actor.ownerId;
+  w.actor.ownerId = newEntityId();
   expect((await w.get()).statusCode).toBe(403);
   expect((await w.post({ action: 'start' })).statusCode).toBe(403);
-  w.actor.accountId = accountId;
+  w.actor.ownerId = ownerId;
   w.role('viewer');
   expect((await w.post({ action: 'start' })).statusCode).toBe(403);
   w.role('');
@@ -268,7 +267,12 @@ it('returns evidence beyond the durable digest checkpoint instead of waiting pas
   await w.update({ expectedRevision: 1, through: 2, digest: JSON.parse(digest('两段已保存')) });
   const abort = new AbortController();
   let received = false;
-  const waiting = w.next(2, abort.signal).then(() => { received = true; }).catch((error) => error);
+  const waiting = w
+    .next(2, abort.signal)
+    .then(() => {
+      received = true;
+    })
+    .catch((error) => error);
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(received).toBe(false);
   abort.abort(new Error('test wait complete'));

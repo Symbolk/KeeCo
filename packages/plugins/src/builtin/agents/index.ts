@@ -4,7 +4,7 @@ import { createAuthoringActorGate, type AuthoringIdentityPort } from '../authori
 import { createCreatorNativeTools, type CreatorMcpOptions } from '../authoring/creator.js';
 import { createOptimizationNativeTools, type OptimizationHost } from '../authoring/optimization.js';
 import type { BuiltinToolContribution } from '../types.js';
-import { agentAuthoringTools } from './tools.js';
+import { agentAuthoringTools, type AgentCreationProvenanceReader } from './tools.js';
 
 /**
  * Agents: the five `agent-authoring.*` draft operations plus the
@@ -24,11 +24,17 @@ export const AGENT_OPTIMIZE_COMMANDS = ['agent-optimize'] as const;
 export function createAgentAuthoringTools(options: {
   pool: Pool;
   permissions: AuthoringIdentityPort;
+  creation?: AgentCreationProvenanceReader;
+  authorizeDerivation?: NonNullable<ConstructorParameters<typeof AgentAuthoringService>[2]>;
 }): BuiltinToolContribution[] {
   const store = new PgAgentPlatformStore(options.pool);
-  const agents = new AgentAuthoringService(store);
+  const agents = new AgentAuthoringService(store, undefined, options.authorizeDerivation);
   const actor = createAuthoringActorGate(options.pool, options.permissions);
-  return agentAuthoringTools({ agents, actor });
+  return agentAuthoringTools({
+    agents,
+    actor,
+    ...(options.creation ? { creation: options.creation } : {})
+  });
 }
 
 export function agentCreatorTools(options: CreatorMcpOptions): BuiltinToolContribution[] {

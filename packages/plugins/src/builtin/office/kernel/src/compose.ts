@@ -1,11 +1,16 @@
+import { assertOfficeControlBudget } from './resource-budget.js';
 import {
+  OFFICE_CHART_KINDS,
   OfficeError,
   type DocumentCommand,
   type InsertSlideCommand,
+  type OfficeChartKind,
+  type OfficeChartSeries,
   type SetNotesCommand,
   type SetTextBodyCommand
 } from './protocol.js';
 import { isDeckTheme, isSlideLayout, type DeckTheme, type SlideLayout } from './templates.js';
+import { isOfficeThemeId, type OfficeThemeId } from './theme-ids.js';
 
 export interface SlideSpec {
   title: string;
@@ -19,12 +24,23 @@ export interface SlideSpec {
    * dependence on placeholder names in atypical uploaded templates. */
   titleElementId?: string;
   bodyElementId?: string;
+  /** Fills the layout picture placeholder. The asset is already authorized. Omit geometry. */
+  image?: { assetId: string; name?: string };
+  /** Fills the layout chart placeholder. Omit geometry. */
+  chart?: {
+    chartType: OfficeChartKind;
+    title?: string;
+    categories: string[];
+    series: OfficeChartSeries[];
+  };
+  /** Fills the layout table placeholder. Omit geometry. */
+  table?: { rows: number; columns: number };
 }
 
 export interface DeckPlan {
   title: string;
   audience?: string;
-  theme?: DeckTheme;
+  theme?: DeckTheme | OfficeThemeId;
   replaceExisting?: boolean;
   /** preserveTemplate is the safe default for an existing deck without an
    * explicit theme/layout request; newTheme intentionally creates new styles. */
@@ -45,16 +61,19 @@ export function composeDeck(
         !['title', 'audience', 'slides', 'theme', 'replaceExisting', 'designMode'].includes(key)
     ) ||
     (plan.audience !== undefined && typeof plan.audience !== 'string') ||
-    (plan.theme !== undefined && !isDeckTheme(plan.theme)) ||
+    (plan.theme !== undefined && !isDeckTheme(plan.theme) && !isOfficeThemeId(plan.theme)) ||
     (plan.replaceExisting !== undefined && typeof plan.replaceExisting !== 'boolean') ||
     (plan.designMode !== undefined &&
       !['preserveTemplate', 'newTheme'].includes(plan.designMode)) ||
     !Array.isArray(plan.slides) ||
-    !plan.slides.length ||
-    plan.slides.length > 30
+    !plan.slides.length
   ) {
-    throw new OfficeError('operationInvalid', 'DeckPlan requires 1–30 slides.');
+    throw new OfficeError(
+      'operationInvalid',
+      'DeckPlan requires a title and a non-empty slides array with valid plan fields.'
+    );
   }
+  assertOfficeControlBudget(plan);
   const requestedNewStyle =
     plan.theme !== undefined || plan.slides.some((spec) => spec?.layout !== undefined);
   const preserveTemplate =
@@ -75,7 +94,8 @@ export function composeDeck(
   const commands: DocumentCommand[] = [];
   // Generated shapes reference scheme colors. Install the requested theme in
   // the package too, including when create() used the default Office theme.
-  if (!preserveTemplate && plan.theme) commands.push({ type: 'applyTheme', theme: plan.theme });
+  if (!preserveTemplate && plan.theme && isDeckTheme(plan.theme))
+    commands.push({ type: 'applyTheme', theme: plan.theme });
   let previous = afterSlideId;
   for (const [index, spec] of plan.slides.entries()) {
     if (
@@ -92,7 +112,10 @@ export function composeDeck(
             'layout',
             'templateSlideId',
             'titleElementId',
-            'bodyElementId'
+            'bodyElementId',
+            'chart',
+            'table',
+            'image'
           ].includes(key)
       ) ||
       (spec.notes !== undefined && typeof spec.notes !== 'string') ||
@@ -108,6 +131,31 @@ export function composeDeck(
       (!Array.isArray(spec.bullets) || spec.bullets.some((line) => typeof line !== 'string'))
     )
       throw new OfficeError('operationInvalid', 'Slide bullets must be text.');
+    if (
+      spec.image !== undefined &&
+      (!spec.image ||
+        typeof spec.image.assetId !== 'string' ||
+        spec.image.assetId.trim() === '' ||
+        (spec.image.name !== undefined && typeof spec.image.name !== 'string') ||
+        Object.keys(spec.image).some((key) => key !== 'assetId' && key !== 'name'))
+    )
+      throw new OfficeError('operationInvalid', 'Slide image must name an authorized asset.');
+    if (spec.chart !== undefined && !validChart(spec.chart))
+      throw new OfficeError(
+        'operationInvalid',
+        'Slide chart must name a chart type, categories and series of equal length.'
+      );
+    if (
+      spec.table !== undefined &&
+      (!Number.isSafeInteger(spec.table.rows) ||
+        !Number.isSafeInteger(spec.table.columns) ||
+        spec.table.rows < 1 ||
+        spec.table.columns < 1)
+    )
+      throw new OfficeError(
+        'operationInvalid',
+        'Slide table must give a positive row and column count.'
+      );
     if (preserveTemplate) {
       const sourceSlideId =
         spec.templateSlideId ?? existingSlideIds[index % existingSlideIds.length];
@@ -129,6 +177,7 @@ export function composeDeck(
         commands.push(
           bodyCommand(spec.clientRef + ':body', spec.bullets.length ? spec.bullets : [''], true)
         );
+      commands.push(...mediaCommands(spec));
       previous = spec.clientRef;
       if (spec.notes)
         commands.push({
@@ -147,7 +196,8 @@ export function composeDeck(
     commands.push(insert);
     const styled = plan.theme !== undefined || spec.layout !== undefined;
     if (styled) {
-      insert.theme = plan.theme ?? 'business';
+      if (plan.theme === undefined || isDeckTheme(plan.theme))
+        insert.theme = plan.theme ?? 'business';
       insert.layout = spec.layout ?? 'bullets';
       insert.bullets = spec.bullets ?? [];
     }
@@ -157,6 +207,7 @@ export function composeDeck(
           bodyCommand(spec.clientRef + ':body', spec.bullets.length ? spec.bullets : [''])
         );
     }
+    commands.push(...mediaCommands(spec));
     previous = spec.clientRef;
     if (spec.notes) {
       const notes: SetNotesCommand = {
@@ -176,6 +227,59 @@ export function composeDeck(
         slideId
       }))
     );
+  return commands;
+}
+
+function validChart(chart: NonNullable<SlideSpec['chart']>): boolean {
+  return (
+    OFFICE_CHART_KINDS.includes(chart.chartType) &&
+    (chart.title === undefined || (typeof chart.title === 'string' && chart.title.trim() !== '')) &&
+    Array.isArray(chart.categories) &&
+    chart.categories.length > 0 &&
+    chart.categories.every((item) => typeof item === 'string' && item.trim() !== '') &&
+    Array.isArray(chart.series) &&
+    chart.series.length > 0 &&
+    chart.series.every(
+      (item) =>
+        !!item &&
+        typeof item.name === 'string' &&
+        item.name.trim() !== '' &&
+        Array.isArray(item.values) &&
+        item.values.length === chart.categories.length &&
+        item.values.every((value) => typeof value === 'number' && Number.isFinite(value))
+    )
+  );
+}
+
+function mediaCommands(spec: SlideSpec): DocumentCommand[] {
+  const commands: DocumentCommand[] = [];
+  if (spec.image)
+    commands.push({
+      type: 'insertImage',
+      slideId: spec.clientRef,
+      clientRef: `${spec.clientRef}:image`,
+      assetId: spec.image.assetId,
+      ...(spec.image.name ? { name: spec.image.name } : {}),
+      requirePlaceholder: true
+    });
+  if (spec.chart)
+    commands.push({
+      type: 'insertChart',
+      slideId: spec.clientRef,
+      clientRef: `${spec.clientRef}:chart`,
+      chartType: spec.chart.chartType,
+      ...(spec.chart.title ? { title: spec.chart.title } : {}),
+      categories: spec.chart.categories,
+      series: spec.chart.series
+    });
+  if (spec.table)
+    commands.push({
+      type: 'insertTable',
+      slideId: spec.clientRef,
+      clientRef: `${spec.clientRef}:table`,
+      rows: spec.table.rows,
+      columns: spec.table.columns
+    });
   return commands;
 }
 

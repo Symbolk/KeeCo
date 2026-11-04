@@ -12,7 +12,15 @@ const file = (key: string): SessionTab => ({
 });
 it('attaches task artifacts without stealing browser focus or reopening a deliberately closed tab', () => {
   const { result } = renderHook(() => useWorkspaceTabs('business-attach'));
-  act(() => result.current.open({ kind: 'interaction-resource', key: 'browser', title: '浏览器', resourceId: 'browser', resourceKind: 'browser' }));
+  act(() =>
+    result.current.open({
+      kind: 'interaction-resource',
+      key: 'browser',
+      title: '浏览器',
+      resourceId: 'browser',
+      resourceKind: 'browser'
+    })
+  );
   act(() => result.current.attach(file('analysis')));
   expect(result.current.active).toBe('browser');
   act(() => result.current.attach(file('analysis')));
@@ -22,7 +30,7 @@ it('attaches task artifacts without stealing browser focus or reopening a delibe
   expect(result.current.tabs).toHaveLength(1);
 });
 it('replaces only an approved preview and preserves pinned or edited files', () => {
-  const preview = (key: string): SessionTab => ({ ...file(key), preview: true } as SessionTab);
+  const preview = (key: string): SessionTab => ({ ...file(key), preview: true }) as SessionTab;
   const { result } = renderHook(() => useWorkspaceTabs('preview'));
   act(() => result.current.open(preview('a')));
   act(() => result.current.open(preview('b'), undefined, 'a'));
@@ -36,7 +44,9 @@ it('replaces only an approved preview and preserves pinned or edited files', () 
   expect(result.current.tabs[0]).toMatchObject({ preview: false });
   // A still-loading or recovered editor cannot be replaced; retain its tab.
   act(() => result.current.open(preview('d')));
-  expect(result.current.tabs.filter((tab) => tab.kind === 'project-file' && tab.preview)).toEqual([preview('d')]);
+  expect(result.current.tabs.filter((tab) => tab.kind === 'project-file' && tab.preview)).toEqual([
+    preview('d')
+  ]);
 });
 it('restores session resources collapsed on load and return, retaining the last selection and split ratio', () => {
   for (const scope of ['quiet-one', 'quiet-two'])
@@ -304,18 +314,31 @@ it('invalidates async tab actions when the workspace unmounts', () => {
 
 it('retargets all tabs in a moved directory while preserving order, selection and unrelated projects', () => {
   const { result } = renderHook(() => useWorkspaceTabs('relocate'));
-  const tabs: SessionTab[] = [file('src/a.ts'), file('src/sub/b.ts'), { ...file('src/other.ts'), projectId: 'other' } as SessionTab];
+  const tabs: SessionTab[] = [
+    file('src/a.ts'),
+    file('src/sub/b.ts'),
+    { ...file('src/other.ts'), projectId: 'other' } as SessionTab
+  ];
   act(() => tabs.forEach((tab) => result.current.open(tab)));
   act(() => result.current.select('src/sub/b.ts'));
   act(() => result.current.moveProjectFiles('project', 'src', 'lib'));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['project-file:project:lib/a.ts', 'project-file:project:lib/sub/b.ts', 'src/other.ts']);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'project-file:project:lib/a.ts',
+    'project-file:project:lib/sub/b.ts',
+    'src/other.ts'
+  ]);
   expect(result.current.active).toBe('project-file:project:lib/sub/b.ts');
   expect(result.current.tabs[1]).toMatchObject({ path: 'lib/sub/b.ts', title: 'b.ts' });
 });
 
 it('restores a project browser tab and reselects it without duplicating file editors', () => {
   const scope = 'project-browser-tabs';
-  const tree: SessionTab = { key: 'project-files:p', kind: 'project-files', title: '项目 · 文件', projectId: 'p' };
+  const tree: SessionTab = {
+    key: 'project-files:p',
+    kind: 'project-files',
+    title: '项目 · 文件',
+    projectId: 'p'
+  };
   const first = renderHook(() => useWorkspaceTabs(scope, true));
   act(() => first.result.current.open(tree));
   act(() => first.result.current.open(file('main.ts')));

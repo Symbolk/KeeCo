@@ -82,7 +82,7 @@ Messaging derives:
 
 - a command ID from `(provider, accountId, providerEventId)`;
 - a Collaboration ID from `(provider, accountId, providerTenantId,
-  providerConversation, tenantId, userId)`.
+providerConversation, tenantId, userId)`.
 
 Both are SHA-256-derived bounded identifiers. The command is admitted with
 `triggerKind=event`; the Collaboration command table is the durable deduplication
@@ -91,22 +91,22 @@ admission.
 
 ## v1 support matrix
 
-| Capability | Feishu v1 | Future adapters |
-|---|---:|---:|
-| Verified URL challenge | Yes | Provider adapter responsibility |
-| Signed/encrypted callback | Yes | Provider adapter responsibility |
-| Bound-user p2p text ingress | Yes | Same normalized inbound contract |
-| Duplicate event admission | Yes | Same stable provider event identity |
-| Group conversations | Ignored | Requires explicit group ownership policy |
-| Rich media | Ignored | Requires attachment/DataRef contract |
-| Outbound Agent reply | Not yet | Durable outbox + provider sender adapter |
-| Multiple app bindings per provider | Not yet | Account-scoped binding/identity tables |
+| Capability                         | Feishu v1 |                          Future adapters |
+| ---------------------------------- | --------: | ---------------------------------------: |
+| Verified URL challenge             |       Yes |          Provider adapter responsibility |
+| Signed/encrypted callback          |       Yes |          Provider adapter responsibility |
+| Bound-user p2p text ingress        |       Yes |         Same normalized inbound contract |
+| Duplicate event admission          |       Yes |      Same stable provider event identity |
+| Group conversations                |   Ignored | Requires explicit group ownership policy |
+| Rich media                         |   Ignored |     Requires attachment/DataRef contract |
+| Outbound Agent reply               |   Not yet | Durable outbox + provider sender adapter |
+| Multiple app bindings per provider |   Not yet |   Account-scoped binding/identity tables |
 
 ## Evidence contract
 
-| Goal signal or risk | Cheapest credible evidence | Pass condition | Persistence |
-|---|---|---|---|
-| Protocol authentication | Feishu adapter unit tests | wrong token/signature fail; encrypted event decrypts | regression |
-| Stable multi-delivery identity | Messaging service unit tests | duplicate event keeps command; same chat keeps Collaboration | regression |
-| User admission isolation | Identity service unit tests | only active binding in matched tenant resolves | regression |
-| Existing login authentication | focused Identity, Messaging, API bootstrap tests | all pass | regression |
+| Goal signal or risk            | Cheapest credible evidence                       | Pass condition                                               | Persistence |
+| ------------------------------ | ------------------------------------------------ | ------------------------------------------------------------ | ----------- |
+| Protocol authentication        | Feishu adapter unit tests                        | wrong token/signature fail; encrypted event decrypts         | regression  |
+| Stable multi-delivery identity | Messaging service unit tests                     | duplicate event keeps command; same chat keeps Collaboration | regression  |
+| User admission isolation       | Identity service unit tests                      | only active binding in matched tenant resolves               | regression  |
+| Existing login authentication  | focused Identity, Messaging, API bootstrap tests | all pass                                                     | regression  |

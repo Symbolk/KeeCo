@@ -3,10 +3,12 @@ name: coding-review
 description: 只读审查指定变更，沿调用链和测试验证可定位的缺陷。
 metadata:
   version: 1.0.1
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"代码审查","description":"只读审查指定变更，沿调用链和测试验证可定位的缺陷。","tags.0":"开发"},"en":{"name":"Code
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"代码审查","description":"只读审查指定变更，沿调用链和测试验证可定位的缺陷。","tags.0":"开发"},"en":{"name":"Code
     review","description":"Review changes without editing, tracing calls and
     tests to verify actionable defects.","tags.0":"Development"}}}'
 ---
+
 # 代码审查
 
 先确定审查对象：未提交工作区、暂存区、指定提交或相对某分支的变更。用当前项目的真实 Git 状态与差异定位；审查合并范围时需要正确的共同祖先，工具不支持时明确比较范围限制，不能把分支尖端直接相减冒充将要合并的差异。

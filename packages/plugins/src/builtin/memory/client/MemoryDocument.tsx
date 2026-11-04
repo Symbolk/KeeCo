@@ -200,7 +200,7 @@ export function MemoryDocument({
           title={interfaceCopy('还没有{{v0}}', { v0: label })}
           description={emptyDescription}
           actions={
-            <ControlButton type="text" disabled={!active} onClick={edit}>
+            <ControlButton type="primary" disabled={!active} onClick={edit}>
               {interfaceCopy('编辑记忆')}
             </ControlButton>
           }
@@ -211,7 +211,7 @@ export function MemoryDocument({
           title={interfaceCopy('还没有{{v0}}。', { v0: label })}
           actions={
             active ? (
-              <ControlButton type="text" onClick={edit}>
+              <ControlButton type="primary" onClick={edit}>
                 {interfaceCopy('添加记忆')}
               </ControlButton>
             ) : undefined

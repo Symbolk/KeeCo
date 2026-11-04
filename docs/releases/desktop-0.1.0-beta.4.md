@@ -4,11 +4,11 @@
 
 ## 选择安装包
 
-| 系统                                     | 文件                               |
-| ---------------------------------------- | ---------------------------------- |
+| 系统                                     | 文件                                                                                                                               |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | macOS 14 及以上，Apple Silicon（M 系列） | [下载完整 DMG（Apple Silicon）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.4/KeeCo-0.1.0-beta.4-mac-arm64.dmg) |
-| macOS 14 及以上，Intel                   | [下载完整 DMG（Intel）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.4/KeeCo-0.1.0-beta.4-mac-x64.dmg) |
-| Windows 11，Intel/AMD 64 位              | [下载完整 EXE（Windows x64）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.4/KeeCo-0.1.0-beta.4-win-x64.exe) |
+| macOS 14 及以上，Intel                   | [下载完整 DMG（Intel）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.4/KeeCo-0.1.0-beta.4-mac-x64.dmg)           |
+| Windows 11，Intel/AMD 64 位              | [下载完整 EXE（Windows x64）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.4/KeeCo-0.1.0-beta.4-win-x64.exe)     |
 
 上表链接由测试服务器提供完整安装包，点击下载即可，无需合并。[浏览全部文件](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.4/) · [SHA-256 校验值](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.4/SHA256SUMS.txt)。三个平台的完整安装包均在此目录提供。
 

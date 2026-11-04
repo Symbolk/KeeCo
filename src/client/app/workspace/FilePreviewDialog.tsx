@@ -10,8 +10,10 @@ export function FilePreviewDialog({
   entry,
   onClose,
   registerCloseGuard,
-  source
+  source,
+  purpose = 'file'
 }: {
+  purpose?: 'input' | 'file';
   source?: {
     read(signal: AbortSignal): Promise<Blob>;
     download(signal?: AbortSignal): Promise<void>;
@@ -42,7 +44,9 @@ export function FilePreviewDialog({
       mask={{ closable: false }}
       destroyOnHidden
     >
-      {!office ? <FileDownloadButton entry={entry} download={source?.download} /> : null}
+      {!office && purpose === 'file' ? (
+        <FileDownloadButton entry={entry} download={source?.download} />
+      ) : null}
       {failed ? (
         <div>
           <p role="alert">
@@ -62,6 +66,7 @@ export function FilePreviewDialog({
       ) : (
         <div className="file-preview-stage">
           <FilePreviewContent
+            purpose={purpose}
             key={attempt}
             entry={entry}
             readBlob={source?.read}

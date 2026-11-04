@@ -1,3 +1,6 @@
+import { filesNativeModelFixture } from './helpers/files-native-model.js';
+import { createPersonalLocalModelClient } from '@keeco/execution-plane';
+import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { expect, it, vi } from 'vitest';
 import { MemoryBudgetReservations, QuotaGuard, InMemoryRateWindow } from '@keeco/quota';
 import { newEntityId } from '@keeco/ids';
@@ -10,12 +13,15 @@ import { connectedAuthoringModels } from '../apps/api/src/local-authoring-models
 function world(
   sourceKind: 'organization' | 'personal' = 'organization',
   budgetProtocol?: string,
-  reasoningReplayProtocol?: string
+  reasoningReplayProtocol?: string,
+  identity?: { tenantId: string; userId: string; ownerId: string }
 ) {
-  const principal = { tenantId: 'personal-tenant', userId: 'local-user' };
+  const principal = identity
+    ? { tenantId: identity.tenantId, userId: identity.userId }
+    : { tenantId: 'personal-tenant', userId: 'local-user' };
   let connection: AccountConnection = {
     id: 'connection',
-    localAccountId: 'local-account',
+    ownerId: identity?.ownerId ?? 'local-account',
     accountId: 'remote-account',
     deviceId: 'device',
     baseUrl: 'https://enterprise.example',
@@ -25,7 +31,8 @@ function world(
   const calls: { action: string; body: Record<string, unknown> }[] = [];
   let revoked = false;
   let onConversation = () => {};
-  let conversationResponse: (() => Response) | undefined;
+  let conversationResponse: (() => Response | Promise<Response>) | undefined;
+  let credentialHook = async () => {};
   const fetchImpl: typeof fetch = vi.fn(async (url, options) => {
     const action = String(url).split('/').at(-1)!;
     const body = JSON.parse(String(options?.body));
@@ -62,7 +69,7 @@ function world(
     });
   });
   const service = new LocalConnectedModels({
-    actor: async () => ({ ...principal, accountId: 'local-account' }),
+    actor: async () => ({ ...principal, ownerId: identity?.ownerId ?? 'local-account' }),
     links: {
       list: async () => [connection],
       finish: async () => {
@@ -70,17 +77,20 @@ function world(
       }
     },
     credentials: {
-      outboundCredentialOf: async () => ({
-        kind: 'ok',
-        targetScope: 'scope',
-        deviceKey: 'private-device-key',
-        generation: 1,
-        expiresAt: null,
-        baseUrl: connection.baseUrl + '/',
-        targetTenantId: 'enterprise',
-        learnedAt: 0,
-        updatedAt: 0
-      })
+      outboundCredentialOf: async () => {
+        await credentialHook();
+        return {
+          kind: 'ok',
+          targetScope: 'scope',
+          deviceKey: 'private-device-key',
+          generation: 1,
+          expiresAt: null,
+          baseUrl: connection.baseUrl + '/',
+          targetTenantId: 'enterprise',
+          learnedAt: 0,
+          updatedAt: 0
+        } as const;
+      }
     },
     fetchImpl
   });
@@ -99,7 +109,10 @@ function world(
     local,
     localAuthority,
     fetchImpl,
-    respond: (response: () => Response) => {
+    onCredential: (hook: () => Promise<void>) => {
+      credentialHook = hook;
+    },
+    respond: (response: () => Response | Promise<Response>) => {
       conversationResponse = response;
     },
     revoke: () => {
@@ -147,6 +160,87 @@ async function requestOf(w: ReturnType<typeof world>) {
     }
   };
 }
+
+// These deterministic wire tests verify authorization/retry accounting only;
+// they are not model-behavior acceptance or evidence of provider recovery.
+it('returns a terminal timeout once and revalidates an explicit caller attempt', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  w.respond(() => Response.json({ error: { code: 'provider_timeout' } }, { status: 504 }));
+  const guard = vi.fn(async () => {});
+  const client = w.service.client(w.local);
+  await expect(client.generate({ ...request, beforeDispatch: guard })).rejects.toMatchObject({
+    code: 'provider_timeout'
+  });
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+  const checked = guard.mock.calls.length;
+  await expect(client.generate({ ...request, beforeDispatch: guard })).rejects.toMatchObject({
+    code: 'provider_timeout'
+  });
+  const calls = w.calls.filter((call) => call.action === 'conversation');
+  expect(calls).toHaveLength(2);
+  expect(calls[1]!.body).toEqual(calls[0]!.body);
+  expect(guard.mock.calls.length).toBeGreaterThan(checked);
+});
+
+it('an explicit caller attempt after terminal timeout cannot exceed the goal reservation', async () => {
+  const w = world('organization', 'single-inference-v1');
+  const request = await requestOf(w);
+  const reservations = new MemoryBudgetReservations();
+  const goalId = newEntityId();
+  w.respond(() => Response.json({ error: { code: 'provider_timeout' } }, { status: 504 }));
+  const client = w.service.client(w.local, {
+    quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+    usageMeter: null,
+    traceSink: null,
+    goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 100 })
+  });
+  await expect(client.generate(request)).rejects.toMatchObject({ code: 'provider_timeout' });
+  await expect(client.generate(request)).rejects.toMatchObject({
+    code: 'goal_token_budget_exhausted'
+  });
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+});
+
+it('cancellation after terminal timeout prevents an explicit subsequent inference', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  const controller = new AbortController();
+  w.respond(() => Response.json({ error: { code: 'provider_timeout' } }, { status: 504 }));
+  const client = w.service.client(w.local);
+  await expect(client.generate({ ...request, signal: controller.signal })).rejects.toMatchObject({
+    code: 'provider_timeout'
+  });
+  controller.abort();
+  await expect(client.generate({ ...request, signal: controller.signal })).rejects.toMatchObject({
+    code: 'provider_cancelled'
+  });
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+});
+
+it('does not replay an interrupted transport with an unknown remote outcome', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  w.respond(() => new Response('', { headers: { 'content-type': 'application/x-ndjson' } }));
+  await expect(w.service.client(w.local).generate({ ...request, stream: true })).rejects.toThrow(
+    'provider_stream_interrupted'
+  );
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+});
+
+it('an explicit caller attempt after terminal timeout rechecks revoked connection authority', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  w.respond(() => {
+    w.revoke();
+    return Response.json({ error: { code: 'provider_timeout' } }, { status: 504 });
+  });
+  const client = w.service.client(w.local);
+  await expect(client.generate(request)).rejects.toMatchObject({ code: 'provider_timeout' });
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+  await expect(client.generate(request)).rejects.toThrow();
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+});
 
 it('uses the same live connected-resource authority for background title completion', async () => {
   const w = world();
@@ -227,7 +321,7 @@ it('uses normal multi-turn messages, validates context before dispatch, and neve
   expect(
     await w.service.client(w.local).generate({ ...request, beforeDispatch: guard })
   ).toMatchObject({ content: 'blue', usage: { totalTokens: 11 } });
-  expect(guard).toHaveBeenCalledOnce();
+  expect(guard).toHaveBeenCalledTimes(2);
   expect(w.calls.find((call) => call.action === 'conversation')!.body).toEqual({
     tenantId: 'enterprise',
     resourceId: 'model',
@@ -610,3 +704,132 @@ it('refuses missing or foreign Skill origins, changed fingerprints and mutated i
     (await adapter.models.capture(actor, listed[0]!.id)).revisionDigest
   );
 });
+
+it.each(['original input', 'adopted steer'])(
+  'composed connected client refuses revoked %s before any conversation send',
+  async () => {
+    const w = world();
+    const request = await requestOf(w);
+    const original = vi.fn(async () => {});
+    const validateInput = vi.fn(async () => {
+      throw new Error('files_read_denied');
+    });
+    const client = createPersonalLocalModelClient({
+      store: new InMemoryModelCatalogStore(),
+      principal: w.principal,
+      credentials: new ProviderCredentialResolver({
+        encrypt: () => {
+          throw new Error('unused local credentials');
+        },
+        decrypt: () => {
+          throw new Error('unused local credentials');
+        }
+      }),
+      requireInvocation: true,
+      validateInput,
+      composeClient: (local, governance) => w.service.client(local, governance)
+    });
+    await expect(client.generate({ ...request, beforeDispatch: original })).rejects.toThrow(
+      'files_read_denied'
+    );
+    expect(validateInput).toHaveBeenCalledOnce();
+    expect(original).toHaveBeenCalledOnce();
+    expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(0);
+  }
+);
+
+// Real SQLite Run/native model-input/Session evidence + the production connected composition.
+// The final authority refuses before any conversation request; no model response is simulated.
+it.each([
+  ['original', 'revoke'],
+  ['adopted', 'revoke'],
+  ['original', 'stop'],
+  ['adopted', 'stop'],
+  ['original', 'late'],
+  ['adopted', 'late'],
+  ['original', 'credential'],
+  ['adopted', 'credential'],
+  ['adopted', 'retry']
+] as const)(
+  'blocks composed connected sends for %s attachment text after %s',
+  async (mode, operation) => {
+    let w: ReturnType<typeof world> | undefined;
+    const f = await filesNativeModelFixture(mode, async (owner) => {
+      w = world('organization', undefined, undefined, owner);
+      const identifier = (await w.service.list(w.principal))[0]!.identifier;
+      const model = await w.service
+        .authority(w.localAuthority, new InMemoryModelCatalogStore())
+        .resolveAuthorized(w.principal, identifier);
+      return {
+        ...model,
+        identifier,
+        semanticDigest: modelSemanticDigest({ ...model, identifier })
+      };
+    });
+    try {
+      const connected = w!;
+      await f.validate(f.owner, f.invocation);
+      if (operation === 'revoke') await f.deny();
+      else if (operation === 'stop') await f.stopFiles();
+      const original = vi.fn(async () => {});
+      if (operation === 'retry')
+        connected.respond(async () => {
+          await f.deny();
+          return Response.json({ error: { code: 'provider_timeout' } }, { status: 504 });
+        });
+      const client = createPersonalLocalModelClient({
+        store: new InMemoryModelCatalogStore(),
+        principal: f.owner,
+        credentials: new ProviderCredentialResolver({
+          encrypt: () => {
+            throw new Error('unused');
+          },
+          decrypt: () => {
+            throw new Error('unused');
+          }
+        }),
+        requireInvocation: true,
+        validateInput: f.validate,
+        composeClient: (local, governance) => connected.service.client(local, governance)
+      });
+      await expect(
+        client.generate({
+          transcript: [{ role: 'user', content: 'previously extracted private content' }],
+          tools: [],
+          invocation: f.invocation,
+          beforeDispatch: original,
+          ...(operation === 'late' || operation === 'credential'
+            ? {
+                beforeInferenceDispatch: async () => {
+                  if (operation === 'late') await f.deny();
+                  else connected.onCredential(f.deny);
+                }
+              }
+            : {})
+        })
+      ).rejects.toThrow();
+      if (operation === 'retry') {
+        await expect(
+          client.generate({
+            transcript: [{ role: 'user', content: 'previously extracted private content' }],
+            tools: [],
+            invocation: f.invocation,
+            beforeDispatch: original
+          })
+        ).rejects.toMatchObject({
+          statusCode: 403,
+          applicationPublicMessage: '此文件权限已关闭。'
+        });
+      }
+      expect(original).toHaveBeenCalled();
+      expect(connected.calls.filter((call) => call.action === 'conversation')).toHaveLength(
+        operation === 'retry' ? 1 : 0
+      );
+      expect(f.seen).toContain(mode === 'adopted' ? f.adopted.inputId : f.initial.inputId);
+      expect(f.seen).not.toContain(f.hidden.inputId);
+    } finally {
+      await f.cleanup();
+    }
+  },
+  30000
+);

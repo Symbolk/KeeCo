@@ -14,7 +14,7 @@ import type {
   PluginProviderSelection,
   PluginResolution
 } from './agentLifecycle';
-import { apiQuery, apiUpdate, apiCommand } from './client';
+import { apiQuery, apiUpdate, apiCommand, apiRequest } from './client';
 import { ApiError } from './errors';
 
 /** Canvas workflow authoring API — independent of agents. */
@@ -61,6 +61,8 @@ export interface Workflow extends Omit<AssetDisplayMetadata, 'name' | 'descripti
   updatedAt?: string;
   graph?: WorkflowGraphSummary;
   releaseStatus?: 'not_released' | 'stable' | 'beta' | 'canary' | 'revoked';
+  latestRelease?: { id: string; channel: string; createdAt: string; releaseNotes: string } | null;
+  installable?: boolean;
   attention?: 'empty' | 'issues' | 'blocked' | 'ready';
   issueCount?: number;
   usage?: WorkflowUsageSummary;
@@ -317,13 +319,14 @@ function readWorkflowList(payload: unknown): Workflow[] {
 export const workflowApi = {
   listApprovers: () => apiQuery<{ members: WorkflowApprover[] }>('/api/v1/workflows/approvers'),
   listWorkflows: async () => readWorkflowList(await apiQuery<unknown>('/api/v1/workflows')),
-  /** Marketplace surface: member-scoped read of the tenant workflow catalog. */
+  /** Account catalog across current resource memberships; no client-selected workspace. */
   listSelfWorkflows: async (signal?: AbortSignal): Promise<Workflow[]> => {
     const rows = new Map<string, Workflow>();
     const cursors = new Set<string>();
     let cursor: string | undefined;
     do {
-      const payload = await apiQuery<unknown>('/api/self/v1/workflows', {
+      const payload = await apiRequest<unknown>('/api/self/v1/workflows', {
+        recoverRead: true,
         query: { cursor },
         signal
       });

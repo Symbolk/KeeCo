@@ -1,3 +1,4 @@
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -108,14 +109,14 @@ it('loads a published meeting skill and reads the full transcript through author
         close: async () => {}
       }
     });
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-meeting'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const response = await host!.app.inject({
@@ -160,22 +161,9 @@ it('loads a published meeting skill and reads the full transcript through author
       )
     ).data;
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
-    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
-    const grants = capabilities.filter((item: { id: string }) =>
-      ['agent.capabilities', 'session.meeting.read'].includes(item.id)
-    );
-    expect(grants).toHaveLength(2);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: grants.map(
-        (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: item.id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        })
-      )
-    });
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'meeting', [
+      'meeting.read'
+    ]);
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const session = await call(
       'POST',

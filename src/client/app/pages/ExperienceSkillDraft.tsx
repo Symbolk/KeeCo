@@ -244,7 +244,7 @@ function ScopedExperienceSkillDraft({
               </Button>
             ) : null}
             {editing ? (
-              <SaveButton loading={saving} onClick={() => void saveDraft()}>
+              <SaveButton variant="solid" loading={saving} onClick={() => void saveDraft()}>
                 {interfaceCopy('保存修改')}
               </SaveButton>
             ) : null}
@@ -323,8 +323,7 @@ function ScopedExperienceSkillDraft({
                         : interfaceCopy('转化任务已创建')
                 }
                 description={
-                  job.lastError ||
-                  (draft ? '可以继续编辑并保存草稿。' : '保存真实草稿内容后，才会显示生成成功。')
+                  job.lastError || (draft ? '可以继续编辑并保存草稿。' : '尚未生成草稿内容。')
                 }
               />
             )}

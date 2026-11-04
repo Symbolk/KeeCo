@@ -1,5 +1,12 @@
-import { isAccountReferenceIncludingLegacy, newEntityId } from '@keeco/ids';
-import { credentialKey, assertGrantPayload, type CredentialStore } from '@keeco/credentials';
+import { type PersonalDataOwner } from '@keeco/identity/portable';
+import { isAccountReferenceIncludingLegacy, isEntityId, newEntityId } from '@keeco/ids';
+import {
+  credentialKey,
+  assertGrantPayload,
+  type CredentialStore,
+  type CredentialMutationReader
+} from '@keeco/credentials';
+import type { ConnectionCoreStore } from './connection-core-store.js';
 
 /** Connection instances belong to authoritative accounts. Credentials stay in the host store. */
 export const CONNECTION_SCOPE = 'connection';
@@ -16,6 +23,7 @@ const IDENTIFIER = /^[a-z][a-z0-9-]*$/;
 export class ConnectionError extends Error {
   constructor(
     readonly code:
+      | 'connector_operation_updated'
       | 'connector_unknown'
       | 'connector_not_found'
       | 'connector_unauthorized'
@@ -62,20 +70,24 @@ export type ConnectorRefreshResult =
 /** Trusted host read scope, for example the transaction publishing an operation.
  * Carries readers only; the service still verifies every identity/grant fact. */
 export interface ConnectorAuthorityReader {
-  readonly resolveAccountId: (tenantId: string, userId: string) => Promise<string | null>;
+  /** Reuse a held database transaction for native-index checks as well. */
+  readonly database?: CredentialMutationReader;
+  readonly resolveAccountId?: (tenantId: string, userId: string) => Promise<string | null>;
+  readonly resolveOwnerId?: (tenantId: string, userId: string) => Promise<string | null>;
   readonly readRecord: CredentialStore['readRecord'];
 }
 
 /** Context handed to invoke; `signal` carries §151 cancel propagation. */
 export interface ConnectorInvokeContext {
+  /** Expected semantics from the sealed ledger, never operation arguments. */
+  readonly operationVersion?: string;
   readonly signal?: AbortSignal;
   /** Service-owned execution fact, never accepted from tool/HTTP arguments. */
   readonly markEffectStarted?: () => void;
   /** Set by the service, never derived from operation input or the calling client. */
-  readonly authority?: {
+  readonly authority?: PersonalDataOwner & {
     readonly tenantId: string;
     readonly userId: string;
-    readonly accountId: string;
     readonly connectionId: string;
     readonly lifetime: AbortSignal;
     readonly revalidate: (reader?: ConnectorAuthorityReader) => Promise<void>;
@@ -133,17 +145,30 @@ export class ConnectorInvokeError extends Error {
 /** An invocation crossed its effect boundary but no final result reached the caller. */
 export class ConnectorEffectUnknownError extends ConnectorInvokeError {
   constructor() {
-    super('connector_effect_unknown', '操作可能已经执行，但结果尚未确认。请先核对已有记录和实际状态，不要重复执行。');
+    super(
+      'connector_effect_unknown',
+      '操作可能已经执行，但结果尚未确认。请先核对已有记录和实际状态，不要重复执行。'
+    );
     this.name = 'ConnectorEffectUnknownError';
   }
 }
 
+export type ConnectionOwnership =
+  | { readonly ownerAccountId: string; readonly ownerId?: never }
+  | { readonly ownerId: string; readonly ownerAccountId?: never };
+export function connectionOwnerId(value: ConnectionOwnership): string {
+  return value.ownerId ?? value.ownerAccountId;
+}
+function ownerReference(value: ConnectionOwnership): ConnectionOwnership {
+  return value.ownerId ? { ownerId: value.ownerId } : { ownerAccountId: value.ownerAccountId! };
+}
+
 /** The sealed record payload. `credential` is adapter-owned opaque JSON. */
-export interface ConnectionRecord {
-  readonly authorizationMethod?: 'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization';
+export type ConnectionRecord = ConnectionOwnership & {
+  readonly authorizationMethod?:
+    'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization';
   readonly connectionId: string;
   readonly connectorId: string;
-  readonly ownerAccountId: string;
   readonly visibility: ConnectorVisibility;
   readonly accountLabel: string;
   readonly grantedOperations: readonly string[];
@@ -153,34 +178,33 @@ export interface ConnectionRecord {
   readonly expiresAt?: string | null;
   readonly credential: unknown;
   readonly credentialRevision: number;
-}
+};
 
 /** Public view — presence facts only, never the credential. */
-export interface ConnectionView {
-  readonly authorizationMethod?: 'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization';
+export type ConnectionView = ConnectionOwnership & {
+  readonly authorizationMethod?:
+    'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization';
   readonly kind: 'service' | 'device';
   /** Device transport facts are supplied by the device authority, never inferred from authorization. */
   readonly device?: DeviceConnectionFacts;
   readonly connectionId: string;
   readonly connectorId: string;
-  readonly ownerAccountId: string;
   readonly visibility: ConnectorVisibility;
   readonly accountLabel: string;
   readonly grantedOperations: readonly string[];
   readonly status: ConnectionStatus | 'pending' | 'degraded';
   readonly connectedAt: string;
   readonly expiresAt: string | null;
-}
+};
 
 /** Sealed use facts for a binding — references, never credentials. */
-export interface ConnectionUseFacts {
+export type ConnectionUseFacts = ConnectionOwnership & {
   readonly connectionId: string;
   readonly connectorId: string;
-  readonly ownerAccountId: string;
   readonly accountLabel: string;
   readonly visibility: ConnectorVisibility;
   readonly grantedOperations: readonly string[];
-}
+};
 
 export interface DeviceConnectionFacts {
   readonly direction: 'inbound' | 'outbound';
@@ -206,9 +230,7 @@ export interface ManagedConnectorProvider<Port extends object = object> {
   readonly kind: 'device';
   readonly authentication: 'pairing';
   readonly port: Port;
-  list(
-    caller: ConnectionCaller & { readonly accountId: string }
-  ): Promise<readonly ConnectionView[]>;
+  list(caller: ConnectionCaller & PersonalDataOwner): Promise<readonly ConnectionView[]>;
 }
 
 type ConnectorProvider = ConnectorAdapter | ManagedConnectorProvider;
@@ -234,7 +256,7 @@ function viewOf(record: ConnectionRecord): ConnectionView {
     kind: 'service',
     connectionId: record.connectionId,
     connectorId: record.connectorId,
-    ownerAccountId: record.ownerAccountId,
+    ...ownerReference(record),
     visibility: record.visibility,
     accountLabel: record.accountLabel,
     grantedOperations: [...record.grantedOperations],
@@ -244,16 +266,23 @@ function viewOf(record: ConnectionRecord): ConnectionView {
   };
 }
 
-function parseRecord(payload: unknown, where: string): ConnectionRecord {
+export function parseLegacyConnectionRecord(payload: unknown, where: string): ConnectionRecord {
   assertGrantPayload(payload);
   const object = payload as Record<string, unknown>;
   const record: ConnectionRecord = {
-    ...(['oauth', 'access-token', 'bearer', 'app-password', 'provider-authorization'].includes(String(object.authorizationMethod))
-      ? { authorizationMethod: object.authorizationMethod as 'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization' }
+    ...(['oauth', 'access-token', 'bearer', 'app-password', 'provider-authorization'].includes(
+      String(object.authorizationMethod)
+    )
+      ? {
+          authorizationMethod: object.authorizationMethod as
+            'oauth' | 'access-token' | 'bearer' | 'app-password' | 'provider-authorization'
+        }
       : {}),
     connectionId: String(object.connectionId ?? ''),
     connectorId: String(object.connectorId ?? ''),
-    ownerAccountId: String(object.ownerAccountId ?? ''),
+    ...(typeof object.ownerId === 'string'
+      ? { ownerId: object.ownerId }
+      : { ownerAccountId: String(object.ownerAccountId ?? '') }),
     credentialRevision:
       typeof object.credentialRevision === 'number' ? object.credentialRevision : Number.NaN,
     visibility: object.visibility === 'organization' ? 'organization' : 'personal',
@@ -275,7 +304,9 @@ function parseRecord(payload: unknown, where: string): ConnectionRecord {
     record.credentialRevision < 1 ||
     record.grantedOperations.some((operation) => !IDENTIFIER.test(operation)) ||
     !IDENTIFIER.test(record.connectorId) ||
-    !isAccountReferenceIncludingLegacy(record.ownerAccountId) ||
+    (record.ownerId
+      ? !isEntityId(record.ownerId) || object.ownerAccountId !== undefined
+      : !isAccountReferenceIncludingLegacy(record.ownerAccountId)) ||
     record.accountLabel.length < 1 ||
     record.grantedOperations.length < 1 ||
     Number.isNaN(Date.parse(record.connectedAt)) ||
@@ -289,12 +320,26 @@ function parseRecord(payload: unknown, where: string): ConnectionRecord {
 }
 
 export interface ConnectionsOptions {
-  readonly store?: CredentialStore;
+  /** Explicit read-side migration of encrypted legacy records. A new write persists ownerId. */
+  readonly legacyOwner?: (accountId: string) => string | null;
+  /** `null` 表示本宿主确实没有凭据库（设备协议宿主）；缺省由工厂取 ctx.credentials。 */
+  readonly store?: CredentialStore | null;
+  /** Indexed credentials belong to the native connection authority, not this legacy inventory. */
+  readonly coreStore?: Pick<ConnectionCoreStore, 'connectionOf'> | null;
   /** Operator-composed first-party adapters; an empty registry refuses every
    *  connector use honestly (fail closed) until a real service is attached. */
   readonly adapters?: readonly ConnectorAdapter[];
   /** Trusted identity owner validates the authenticated execution principal; never read it from tool input. */
-  readonly resolveAccountId: (tenantId: string, userId: string) => Promise<string | null>;
+  readonly resolveAccountId?: (
+    tenantId: string,
+    userId: string,
+    reader?: CredentialMutationReader
+  ) => Promise<string | null>;
+  readonly resolveOwnerId?: (
+    tenantId: string,
+    userId: string,
+    reader?: CredentialMutationReader
+  ) => Promise<string | null>;
 }
 
 /**
@@ -407,24 +452,82 @@ export class ConnectionsService {
     return adapter;
   }
 
-  private async accountId(
+  private async subjectId(
     tenantId: string,
     userId: string,
-    reader?: ConnectorAuthorityReader
+    reader?: ConnectorAuthorityReader,
+    database?: CredentialMutationReader
   ): Promise<string> {
-    const accountId = await (reader ?? this.options).resolveAccountId(tenantId, userId);
-    if (!isAccountReferenceIncludingLegacy(accountId))
-      throw new ConnectionError('connector_unauthorized', 'Account is no longer available');
-    return accountId;
+    const id = reader
+      ? this.options.resolveOwnerId
+        ? await reader.resolveOwnerId?.(tenantId, userId)
+        : await reader.resolveAccountId?.(tenantId, userId)
+      : this.options.resolveOwnerId
+        ? await this.options.resolveOwnerId(tenantId, userId, database)
+        : await this.options.resolveAccountId?.(tenantId, userId, database);
+    if (
+      !id ||
+      !(this.options.resolveOwnerId ? isEntityId(id) : isAccountReferenceIncludingLegacy(id))
+    )
+      throw new ConnectionError('connector_unauthorized', 'Identity is no longer available');
+    return id;
+  }
+  private ownership(subjectId: string): ConnectionOwnership {
+    return this.options.resolveOwnerId ? { ownerId: subjectId } : { ownerAccountId: subjectId };
+  }
+  private principal(subjectId: string): PersonalDataOwner {
+    return this.options.resolveOwnerId ? { ownerId: subjectId } : { accountId: subjectId };
+  }
+  private parseRecord(payload: unknown, where: string): ConnectionRecord {
+    const record = parseLegacyConnectionRecord(payload, where);
+    if (!this.options.resolveOwnerId) {
+      if (record.ownerId)
+        throw new ConnectionError('connector_unauthorized', 'Local owner is not a cloud account');
+      return record;
+    }
+    if (record.ownerId) return record;
+    const ownerId = this.options.legacyOwner?.(record.ownerAccountId!);
+    if (!ownerId)
+      throw new ConnectionError(
+        'connector_unauthorized',
+        'Legacy connection ownership is unresolved'
+      );
+    const { ownerAccountId: _old, ...rest } = record;
+    return { ...rest, ownerId };
   }
 
   private async isOwner(
     tenantId: string,
     userId: string,
     record: ConnectionRecord,
-    reader?: ConnectorAuthorityReader
+    reader?: ConnectorAuthorityReader,
+    database?: CredentialMutationReader
   ): Promise<boolean> {
-    return (await this.accountId(tenantId, userId, reader)) === record.ownerAccountId;
+    return (await this.subjectId(tenantId, userId, reader, database)) === connectionOwnerId(record);
+  }
+
+  private async requireLegacyAuthority(
+    tenantId: string,
+    connectionId: string,
+    reader?: CredentialMutationReader
+  ): Promise<void> {
+    const indexed = await this.options.coreStore?.connectionOf(connectionId, reader);
+    if (indexed?.tenantId === tenantId)
+      throw new ConnectionError('connector_operation_updated', '连接已更新，请重新选择连接。');
+  }
+
+  private async modifyLegacyRecord(
+    tenantId: string,
+    key: ReturnType<typeof credentialKey>,
+    mutate: Parameters<CredentialStore['modifyRecord']>[2]
+  ): Promise<unknown | undefined> {
+    const connectionId = key.slice(CONNECTION_SCOPE.length + 1);
+    return this.store.modifyRecord(tenantId, key, async (current, reader) => {
+      await this.requireLegacyAuthority(tenantId, connectionId, reader);
+      const next = await mutate(current, reader);
+      await this.requireLegacyAuthority(tenantId, connectionId, reader);
+      return next;
+    });
   }
 
   private async read(
@@ -432,15 +535,17 @@ export class ConnectionsService {
     connectionId: string,
     reader?: ConnectorAuthorityReader
   ): Promise<ConnectionRecord> {
+    await this.requireLegacyAuthority(tenantId, connectionId, reader?.database);
     const payload = await (reader ?? this.store).readRecord(tenantId, this.keyOf(connectionId));
+    await this.requireLegacyAuthority(tenantId, connectionId, reader?.database);
     if (payload === undefined)
       throw new ConnectionError('connector_not_found', 'Connection was not found');
-    return parseRecord(payload, connectionId);
+    return this.parseRecord(payload, connectionId);
   }
 
   /** Trusted authorization flows bind consent to the account before leaving the app. */
   authorizationAccount(tenantId: string, userId: string): Promise<string> {
-    return this.accountId(tenantId, userId);
+    return this.subjectId(tenantId, userId);
   }
 
   async connect(input: {
@@ -453,13 +558,19 @@ export class ConnectionsService {
     readonly reservedConnectionId?: string;
     /** Trusted consent binding; never accepted from renderer account input. */
     readonly expectedAccountId?: string;
+    readonly expectedOwnerId?: string;
     /** Supplied only by a verified host OAuth flow, never by account input. */
     readonly authorizationMethod?: ConnectionRecord['authorizationMethod'];
   }): Promise<ConnectionView> {
     const adapter = this.requireAdapter(input.connectorId);
     const registration = this.registrations.get(input.connectorId)!;
-    const ownerAccountId = await this.accountId(input.tenantId, input.userId);
-    if (input.expectedAccountId && input.expectedAccountId !== ownerAccountId)
+    const ownerAccountId = await this.subjectId(input.tenantId, input.userId);
+    if (
+      (input.expectedOwnerId &&
+        (!this.options.resolveOwnerId || input.expectedOwnerId !== ownerAccountId)) ||
+      (input.expectedAccountId &&
+        (!!this.options.resolveOwnerId || input.expectedAccountId !== ownerAccountId))
+    )
       throw new ConnectionError('connector_unauthorized', '授权账号已变化，请重新授权。');
     const granted = Array.isArray(input.account['operations'])
       ? (input.account['operations'] as unknown[])
@@ -482,28 +593,46 @@ export class ConnectionsService {
         'connector_unavailable',
         'Encrypted credential storage is not available'
       );
-    const saved = await this.store.modifyRecord(
+    const saved = await this.modifyLegacyRecord(
       input.tenantId,
       this.keyOf(connectionId),
-      async (existing) => {
+      async (existing, reader) => {
         if (existing !== undefined) {
-          const prior = parseRecord(existing, connectionId);
-          if (prior.ownerAccountId !== ownerAccountId || prior.connectorId !== adapter.id ||
-              prior.visibility !== input.visibility || effectiveConnectionStatus(prior) !== 'active' ||
-              prior.grantedOperations.length !== new Set(granted).size ||
-              prior.grantedOperations.some((operation) => !granted.includes(operation)))
-            throw new ConnectionError('connector_invalid_input', 'Connection reservation is no longer usable');
-          if (ownerAccountId !== (await this.accountId(input.tenantId, input.userId)))
+          const prior = this.parseRecord(existing, connectionId);
+          if (
+            connectionOwnerId(prior) !== ownerAccountId ||
+            prior.connectorId !== adapter.id ||
+            prior.visibility !== input.visibility ||
+            effectiveConnectionStatus(prior) !== 'active' ||
+            prior.grantedOperations.length !== new Set(granted).size ||
+            prior.grantedOperations.some((operation) => !granted.includes(operation))
+          )
+            throw new ConnectionError(
+              'connector_invalid_input',
+              'Connection reservation is no longer usable'
+            );
+          if (
+            ownerAccountId !==
+            (await this.subjectId(input.tenantId, input.userId, undefined, reader))
+          )
             throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
           if (this.registrations.get(adapter.id) !== registration)
-            throw new ConnectionError('connector_unavailable', 'Connector was removed while connecting');
+            throw new ConnectionError(
+              'connector_unavailable',
+              'Connector was removed while connecting'
+            );
           return undefined;
         }
         const credential = await adapter.connect(input.account);
         if (this.registrations.get(adapter.id) !== registration)
-          throw new ConnectionError('connector_unavailable', 'Connector was removed while connecting');
+          throw new ConnectionError(
+            'connector_unavailable',
+            'Connector was removed while connecting'
+          );
         // Revalidate identity after the external authentication step, before committing.
-        if (ownerAccountId !== (await this.accountId(input.tenantId, input.userId)))
+        if (
+          ownerAccountId !== (await this.subjectId(input.tenantId, input.userId, undefined, reader))
+        )
           throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
         const record: ConnectionRecord = {
           ...(input.authorizationMethod
@@ -515,10 +644,11 @@ export class ConnectionsService {
                 : {}),
           connectionId,
           connectorId: adapter.id,
-          ownerAccountId,
+          ...this.ownership(ownerAccountId),
           visibility: input.visibility,
           accountLabel:
-            typeof input.account['accountLabel'] === 'string' && input.account['accountLabel'].trim()
+            typeof input.account['accountLabel'] === 'string' &&
+            input.account['accountLabel'].trim()
               ? input.account['accountLabel'].trim().slice(0, 200)
               : (adapter.accountLabel?.(credential) ?? `${adapter.title} account`),
           grantedOperations: [...new Set(granted as string[])],
@@ -532,7 +662,7 @@ export class ConnectionsService {
         return record;
       }
     );
-    return viewOf(parseRecord(saved, connectionId));
+    return viewOf(this.parseRecord(saved, connectionId));
   }
 
   async list(
@@ -540,8 +670,8 @@ export class ConnectionsService {
     userId: string,
     proof?: { readonly token: string }
   ): Promise<readonly ConnectionView[]> {
-    const accountId = await this.accountId(tenantId, userId);
-    const caller = { tenantId, userId, accountId, ...proof };
+    const accountId = await this.subjectId(tenantId, userId);
+    const caller = { tenantId, userId, ...this.principal(accountId), ...proof };
     const devices: ConnectionView[] = [];
     for (const registration of this.registrations.values()) {
       if (!('port' in registration.adapter)) continue;
@@ -555,7 +685,7 @@ export class ConnectionsService {
 
   /** Service grants use account authority; device inventory has a separate presented-proof boundary. */
   async listServices(tenantId: string, userId: string): Promise<readonly ConnectionView[]> {
-    return this.listAccounts(tenantId, await this.accountId(tenantId, userId));
+    return this.listAccounts(tenantId, await this.subjectId(tenantId, userId));
   }
 
   private async listAccounts(
@@ -565,10 +695,15 @@ export class ConnectionsService {
     const views: ConnectionView[] = [];
     for (const entry of (await this.options.store?.listRecords(tenantId)) ?? []) {
       if (!entry.key.startsWith(`${CONNECTION_SCOPE}/`)) continue;
+      const connectionId = entry.key.slice(CONNECTION_SCOPE.length + 1);
+      const indexed = CONNECTION_ID.test(connectionId)
+        ? await this.options.coreStore?.connectionOf(connectionId)
+        : null;
+      if (indexed?.tenantId === tenantId) continue;
       const payload = await this.store.readRecord(tenantId, entry.key);
       if (payload === undefined) continue;
-      const record = parseRecord(payload, entry.key);
-      if (record.visibility === 'organization' || record.ownerAccountId === accountId)
+      const record = this.parseRecord(payload, entry.key);
+      if (record.visibility === 'organization' || connectionOwnerId(record) === accountId)
         views.push(viewOf(record));
     }
     return views;
@@ -579,14 +714,14 @@ export class ConnectionsService {
     userId: string,
     connectionId: string
   ): Promise<ConnectionView> {
-    const updated = await this.store.modifyRecord(
+    const updated = await this.modifyLegacyRecord(
       tenantId,
       this.keyOf(connectionId),
-      async (current) => {
+      async (current, reader) => {
         if (current === undefined)
           throw new ConnectionError('connector_not_found', 'Connection was not found');
-        const record = parseRecord(current, connectionId);
-        if (!(await this.isOwner(tenantId, userId, record)))
+        const record = this.parseRecord(current, connectionId);
+        if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
           throw new ConnectionError(
             'connector_unauthorized',
             'Only the owner can disconnect this account'
@@ -601,60 +736,110 @@ export class ConnectionsService {
         };
       }
     );
-    return viewOf(parseRecord(updated, connectionId));
+    return viewOf(this.parseRecord(updated, connectionId));
   }
 
   /** Refresh requires the owner; record read, rotation and commit use the same store lock. */
   async refresh(tenantId: string, userId: string, connectionId: string): Promise<ConnectionView> {
-    const updated = await this.store.modifyRecord(
+    const updated = await this.modifyLegacyRecord(
       tenantId,
       this.keyOf(connectionId),
-      async (current) => {
+      async (current, reader) => {
         if (current === undefined)
           throw new ConnectionError('connector_not_found', 'Connection was not found');
-        const record = parseRecord(current, connectionId);
-        if (!(await this.isOwner(tenantId, userId, record)))
+        const record = this.parseRecord(current, connectionId);
+        if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
           throw new ConnectionError(
             'connector_unauthorized',
             'Only the owner can refresh this account'
           );
         if (record.status === 'revoked') return undefined;
+        await this.requireLegacyAuthority(tenantId, connectionId, reader);
         return this.rotate(record);
       }
     );
-    return viewOf(parseRecord(updated, connectionId));
+    return viewOf(this.parseRecord(updated, connectionId));
   }
 
-  async updateCredential(tenantId: string, userId: string, connectionId: string, input: Record<string, unknown>, authorizationMethod?: ConnectionRecord['authorizationMethod']): Promise<ConnectionView> {
-    const updated = await this.store.modifyRecord(tenantId, this.keyOf(connectionId), async (current) => {
-      if (current === undefined) throw new ConnectionError('connector_not_found', 'Connection was not found');
-      const record = parseRecord(current, connectionId);
-      if (!(await this.isOwner(tenantId, userId, record))) throw new ConnectionError('connector_unauthorized', '只有连接所有者可以更新凭据。');
-      if (record.status === 'revoked') throw new ConnectionError('connector_revoked', '连接已断开，请重新连接账号。');
-      const registration = this.registrations.get(record.connectorId);
-      const adapter = this.requireAdapter(record.connectorId);
-      if (!adapter.updateCredential) throw new ConnectionError('connector_unavailable', '此服务不支持直接更新凭据。');
-      const credential = await adapter.updateCredential(record.credential, input);
-      if (this.registrations.get(record.connectorId) !== registration) throw new ConnectionError('connector_unavailable', '连接插件已停用。');
-      if (!(await this.isOwner(tenantId, userId, record))) throw new ConnectionError('connector_unauthorized', '当前账号已变化。');
-      return { ...record, credential, authorizationMethod: authorizationMethod ?? (['github', 'gitee'].includes(record.connectorId) ? 'access-token' : undefined), credentialRevision: record.credentialRevision + 1, status: 'active', expiresAt: null };
-    });
-    return viewOf(parseRecord(updated, connectionId));
+  async updateCredential(
+    tenantId: string,
+    userId: string,
+    connectionId: string,
+    input: Record<string, unknown>,
+    authorizationMethod?: ConnectionRecord['authorizationMethod']
+  ): Promise<ConnectionView> {
+    const updated = await this.modifyLegacyRecord(
+      tenantId,
+      this.keyOf(connectionId),
+      async (current, reader) => {
+        if (current === undefined)
+          throw new ConnectionError('connector_not_found', 'Connection was not found');
+        const record = this.parseRecord(current, connectionId);
+        if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
+          throw new ConnectionError('connector_unauthorized', '只有连接所有者可以更新凭据。');
+        if (record.status === 'revoked')
+          throw new ConnectionError('connector_revoked', '连接已断开，请重新连接账号。');
+        const registration = this.registrations.get(record.connectorId);
+        const adapter = this.requireAdapter(record.connectorId);
+        if (!adapter.updateCredential)
+          throw new ConnectionError('connector_unavailable', '此服务不支持直接更新凭据。');
+        await this.requireLegacyAuthority(tenantId, connectionId, reader);
+        const credential = await adapter.updateCredential(record.credential, input);
+        if (this.registrations.get(record.connectorId) !== registration)
+          throw new ConnectionError('connector_unavailable', '连接插件已停用。');
+        if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
+          throw new ConnectionError('connector_unauthorized', '当前账号已变化。');
+        return {
+          ...record,
+          credential,
+          authorizationMethod:
+            authorizationMethod ??
+            (['github', 'gitee'].includes(record.connectorId) ? 'access-token' : undefined),
+          credentialRevision: record.credentialRevision + 1,
+          status: 'active',
+          expiresAt: null
+        };
+      }
+    );
+    return viewOf(this.parseRecord(updated, connectionId));
   }
 
   /** Explicit owner consent adds supported operations; token replacement never expands grants. */
-  async grantOperations(tenantId: string, userId: string, connectionId: string, operations: readonly string[]): Promise<ConnectionView> {
-    const updated = await this.store.modifyRecord(tenantId, this.keyOf(connectionId), async (current) => {
-      if (current === undefined) throw new ConnectionError('connector_not_found', 'Connection was not found');
-      const record = parseRecord(current, connectionId);
-      if (!(await this.isOwner(tenantId, userId, record))) throw new ConnectionError('connector_unauthorized', '只有连接所有者可以增加授权。');
-      if (effectiveConnectionStatus(record) !== 'active') throw new ConnectionError('connector_revoked', '连接当前不可用，请先更新凭据。');
-      const adapter = this.requireAdapter(record.connectorId);
-      if (!operations.length || operations.some((operation) => !adapter.operations.some((entry) => entry.id === operation)))
-        throw new ConnectionError('connector_scope_insufficient', '请求包含当前服务不支持的操作。');
-      return { ...record, grantedOperations: [...new Set([...record.grantedOperations, ...operations])] };
-    });
-    return viewOf(parseRecord(updated, connectionId));
+  async grantOperations(
+    tenantId: string,
+    userId: string,
+    connectionId: string,
+    operations: readonly string[]
+  ): Promise<ConnectionView> {
+    const updated = await this.modifyLegacyRecord(
+      tenantId,
+      this.keyOf(connectionId),
+      async (current, reader) => {
+        if (current === undefined)
+          throw new ConnectionError('connector_not_found', 'Connection was not found');
+        const record = this.parseRecord(current, connectionId);
+        if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
+          throw new ConnectionError('connector_unauthorized', '只有连接所有者可以增加授权。');
+        if (effectiveConnectionStatus(record) !== 'active')
+          throw new ConnectionError('connector_revoked', '连接当前不可用，请先更新凭据。');
+        const adapter = this.requireAdapter(record.connectorId);
+        if (
+          !operations.length ||
+          operations.some(
+            (operation) => !adapter.operations.some((entry) => entry.id === operation)
+          )
+        )
+          throw new ConnectionError(
+            'connector_scope_insufficient',
+            '请求包含当前服务不支持的操作。'
+          );
+        return {
+          ...record,
+          grantedOperations: [...new Set([...record.grantedOperations, ...operations])]
+        };
+      }
+    );
+    return viewOf(this.parseRecord(updated, connectionId));
   }
 
   private async rotate(record: ConnectionRecord): Promise<ConnectionRecord> {
@@ -683,13 +868,17 @@ export class ConnectionsService {
     userId: string,
     selection: ConnectorSelection,
     record: ConnectionRecord,
-    reader?: ConnectorAuthorityReader
+    reader?: ConnectorAuthorityReader,
+    mutationReader?: CredentialMutationReader
   ): Promise<ConnectionUseFacts> {
     const adapter = this.requireAdapter(selection.connectorId);
-    await this.accountId(tenantId, userId, reader);
+    await this.subjectId(tenantId, userId, reader, mutationReader);
     if (record.connectorId !== selection.connectorId)
       throw new ConnectionError('connector_not_found', 'Connection belongs to a different service');
-    if (record.visibility === 'personal' && !(await this.isOwner(tenantId, userId, record, reader)))
+    if (
+      record.visibility === 'personal' &&
+      !(await this.isOwner(tenantId, userId, record, reader, mutationReader))
+    )
       throw new ConnectionError(
         'connector_unauthorized',
         'This external account belongs to another user'
@@ -709,10 +898,15 @@ export class ConnectionsService {
       );
     if (selection.operations.some((op) => !adapter.operations.some((entry) => entry.id === op)))
       throw new ConnectionError('connector_unknown', 'Connector no longer provides this operation');
+    await this.requireLegacyAuthority(
+      tenantId,
+      selection.connectionId,
+      mutationReader ?? reader?.database
+    );
     return {
       connectionId: record.connectionId,
       connectorId: record.connectorId,
-      ownerAccountId: record.ownerAccountId,
+      ...ownerReference(record),
       accountLabel: record.accountLabel,
       visibility: record.visibility,
       grantedOperations: [...record.grantedOperations]
@@ -743,7 +937,7 @@ export class ConnectionsService {
     if (connectionId)
       return this.authorizeUse(tenantId, userId, { connectorId, operations, connectionId });
     const candidates = (
-      await this.listAccounts(tenantId, await this.accountId(tenantId, userId))
+      await this.listAccounts(tenantId, await this.subjectId(tenantId, userId))
     ).filter(
       (view) =>
         view.connectorId === connectorId &&
@@ -787,6 +981,13 @@ export class ConnectionsService {
       throw new ConnectionError('connector_unknown', 'Service connector is unavailable');
     const adapter = registration.adapter;
     const operation = adapter.operations.find((entry) => entry.id === operationId);
+    if (!operation)
+      throw new ConnectionError('connector_unknown', 'Connector operation is unavailable');
+    if (
+      context.operationVersion !== undefined &&
+      context.operationVersion !== (operation.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION)
+    )
+      throw new ConnectionError('connector_operation_updated', '操作已更新，请重新发起');
     let effectMayHaveStarted = false;
     let explicitlyMarked = false;
     const deadline = new AbortController();
@@ -795,11 +996,20 @@ export class ConnectionsService {
       deadline.signal,
       ...(context.signal ? [context.signal] : [])
     ]);
-    const requestedTimeout = timeoutMs ?? adapter.operations.find(op => op.id === operationId)?.timeoutMs ?? 30_000;
-    const timer = setTimeout(() => deadline.abort(), Number.isFinite(requestedTimeout)
-      ? Math.max(1, Math.min(requestedTimeout, 600_000)) : 30_000);
+    const requestedTimeout =
+      timeoutMs ?? adapter.operations.find((op) => op.id === operationId)?.timeoutMs ?? 30_000;
+    const timer = setTimeout(
+      () => deadline.abort(),
+      Number.isFinite(requestedTimeout) ? Math.max(1, Math.min(requestedTimeout, 600_000)) : 30_000
+    );
     const selectionForCall = { ...selection, operations: [operationId] };
     const ensureLive = () => {
+      if (
+        adapter.operations.find((entry) => entry.id === operationId) !== operation ||
+        (context.operationVersion !== undefined &&
+          context.operationVersion !== (operation.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION))
+      )
+        throw new ConnectionError('connector_operation_updated', '操作已更新，请重新发起');
       if (signal.aborted)
         throw new ConnectorInvokeError(
           deadline.signal.aborted ? 'connector_timeout' : 'connector_canceled',
@@ -811,14 +1021,20 @@ export class ConnectionsService {
       let record = await this.read(tenantId, selection.connectionId);
       await this.validate(tenantId, userId, selectionForCall, record);
       ensureLive();
-      const accountId = await this.accountId(tenantId, userId);
+      const accountId = await this.subjectId(tenantId, userId);
       const authority = {
-        tenantId, userId, accountId, connectionId: selection.connectionId,
+        tenantId,
+        userId,
+        ...this.principal(accountId),
+        connectionId: selection.connectionId,
         lifetime: registration.controller.signal,
         revalidate: async (reader?: ConnectorAuthorityReader) => {
-          if (registration.controller.signal.aborted || this.registrations.get(selection.connectorId) !== registration)
+          if (
+            registration.controller.signal.aborted ||
+            this.registrations.get(selection.connectorId) !== registration
+          )
             throw new ConnectionError('connector_unavailable', '连接插件已停用。');
-          if (await this.accountId(tenantId, userId, reader) !== accountId)
+          if ((await this.subjectId(tenantId, userId, reader)) !== accountId)
             throw new ConnectionError('connector_unauthorized', '当前账号已变化。');
           const latest = await this.read(tenantId, selection.connectionId, reader);
           await this.validate(tenantId, userId, selectionForCall, latest, reader);
@@ -827,12 +1043,14 @@ export class ConnectionsService {
         }
       };
       const call = async () => {
+        await this.requireLegacyAuthority(tenantId, selection.connectionId);
         ensureLive();
         if (operation?.effect === 'external-unknown' && operation.effectBoundary !== 'explicit')
           effectMayHaveStarted = true;
         try {
           return await adapter.invoke(operationId, record.credential, input, {
-            signal, authority,
+            signal,
+            authority,
             markEffectStarted: () => {
               // A late continuation must not begin a new write after cancellation.
               ensureLive();
@@ -843,7 +1061,11 @@ export class ConnectionsService {
             }
           });
         } catch (error) {
-          if (!explicitlyMarked && error instanceof ConnectorInvokeError && error.executionNotStarted)
+          if (
+            !explicitlyMarked &&
+            error instanceof ConnectorInvokeError &&
+            error.executionNotStarted
+          )
             effectMayHaveStarted = false;
           throw error;
         }
@@ -862,14 +1084,14 @@ export class ConnectionsService {
         )
           throw error;
         const observedRevision = record.credentialRevision;
-        const updated = await this.store.modifyRecord(
+        const updated = await this.modifyLegacyRecord(
           tenantId,
           this.keyOf(selection.connectionId),
-          async (current) => {
+          async (current, reader) => {
             if (current === undefined)
               throw new ConnectionError('connector_not_found', 'Connection was removed');
-            const latest = parseRecord(current, selection.connectionId);
-            await this.validate(tenantId, userId, selectionForCall, latest);
+            const latest = this.parseRecord(current, selection.connectionId);
+            await this.validate(tenantId, userId, selectionForCall, latest, undefined, reader);
             ensureLive();
             // A concurrent process already refreshed this generation: use its result.
             if (latest.credentialRevision !== observedRevision) return undefined;
@@ -878,7 +1100,7 @@ export class ConnectionsService {
             return rotated;
           }
         );
-        record = parseRecord(updated, selection.connectionId);
+        record = this.parseRecord(updated, selection.connectionId);
         // Check the authoritative record again after the lock and before retrying.
         record = await this.read(tenantId, selection.connectionId);
         await this.validate(tenantId, userId, selectionForCall, record);

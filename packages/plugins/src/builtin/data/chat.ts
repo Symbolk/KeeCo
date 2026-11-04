@@ -33,6 +33,7 @@ import {
 import { dataAnswerReferences, dataAnswerDeliveryError } from './delivery.js';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import type { DataSettings } from './settings.js';
+import { dataPermissionDescriptions } from './permission-presentation.js';
 export const DATA_DISPLAY_NAME = '灵玑 • DataMind';
 /** Default presentation only; every operation retains the existing grant and dispatch checks. */
 export const DATA_INITIAL_TOOLS = [
@@ -135,7 +136,8 @@ export const dataChatCapabilities: ToolCapability[] = Object.entries(dataChatSch
     version: '1.0.0',
     display: {
       provider: DATA_DISPLAY_NAME,
-      operation: operationNames[id as DataChatTool]
+      operation: operationNames[id as DataChatTool],
+      summary: dataPermissionDescriptions[id as DataChatTool]
     },
     sideEffect:
       id === 'data.addText' ||
@@ -174,7 +176,7 @@ export const dataChatCapabilities: ToolCapability[] = Object.entries(dataChatSch
                         : id === 'data.ingest'
                           ? '接入用户提供的资料。聊天附件使用 {} 或 {"filename":"文件名"}；本地文件夹项目先用 project.files.list 找到实际路径，再传 {"projectPath":"目录/文件.pptx"}，不需要重新上传。projectPath、filename、documentId 三者只能选择一个。不要嵌套 arguments。默认 {} 只选择最近一次上传的附件；附件为空不说明项目没有文件。版本由系统管理，禁止向用户索要 ID、surface 或 expectedGeneration。documentId 仅兼容系统已知的文档引用。'
                           : '分析已接入的文档，或对表格/关系做筛选、连接、汇总。question 传用户完整需求；返回带原文引用的结论、确定性计算、原样 reference 和未读范围。只能使用结果支持的事实与单位，失败时如实说明，不自行计算替代。',
-    inputSchema: z.toJSONSchema(schema),
+    inputSchema: z.toJSONSchema(schema, { io: 'input' }),
     run: async () => {
       throw new Error('data_requires_bound_dispatch');
     }

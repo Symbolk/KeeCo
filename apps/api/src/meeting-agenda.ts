@@ -1,8 +1,19 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { AgendaService } from '@keeco/plugins/builtin/meeting-agenda';
+import type { FastifyInstance, FastifyRequest, FastifyError, FastifyReply } from 'fastify';
+import type { AgendaService, AgendaInvocation } from '@keeco/plugins/builtin/meeting-agenda';
 import { z } from 'zod';
 
 const command = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('mutate-event'),
+    sourceId: z.string().uuidv7(),
+    eventId: z.string().uuidv7(),
+    mutation: z.unknown()
+  }),
+  z.strictObject({
+    action: z.literal('create-personal-event'),
+    commandKey: z.string().min(1).max(200),
+    event: z.unknown()
+  }),
   z.strictObject({
     action: z.literal('connect-tencent-meetings'),
     connectionId: z.string().uuidv7()
@@ -82,39 +93,57 @@ const command = z.discriminatedUnion('action', [
     .strict()
 ]);
 const fail = (statusCode: number, message: string) =>
-  Object.assign(new Error(message), { statusCode });
+  Object.assign(new Error(message), { statusCode, agendaPublicMessage: message });
 
 /** Host authentication remains authoritative; renderer input cannot claim native notification evidence. */
 export function mountMeetingAgenda(
   app: FastifyInstance,
   resolve: () => AgendaService | undefined,
-  accountFor: (request: FastifyRequest) => string | undefined
+  accountFor: (request: FastifyRequest) => string | undefined,
+  invocationFor?: (request: FastifyRequest) => AgendaInvocation | null
 ) {
-  function service() {
+  const errorHandler = (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+    const trusted = error as FastifyError & { agendaPublicMessage?: string };
+    if (!trusted.agendaPublicMessage) return reply.send(error);
+    return reply.code(trusted.statusCode ?? 500).send({
+      error: {
+        code: trusted.code ?? 'agenda_request_failed',
+        message: trusted.agendaPublicMessage,
+        requestId: request.id
+      }
+    });
+  };
+  function service(request: FastifyRequest) {
     const current = resolve();
     if (!current) throw fail(503, '日程插件暂不可用。');
-    return current;
+    const invocation = invocationFor?.(request);
+    return invocation ? current.forInvocation(invocation) : current;
   }
   function account(request: FastifyRequest) {
     const id = accountFor(request);
     if (!id) throw fail(401, '需要有效账号。');
     return id;
   }
-  app.get('/api/v1/meeting-agenda', (request) => service().snapshot(account(request)));
-  app.get('/api/v1/meeting-agenda/capability', async (request) => {
+  app.get('/api/v1/meeting-agenda', { errorHandler }, (request) =>
+    service(request).snapshot(account(request))
+  );
+  app.get('/api/v1/meeting-agenda/capability', { errorHandler }, async (request) => {
     // The same account validation as data reads; do not expose availability anonymously.
-    await service().available(account(request));
-    return { available: true, version: '0.1.0', ...service().capabilities() };
+    await service(request).available(account(request));
+    return { available: true, version: '0.1.0', ...service(request).capabilities() };
   });
   app.get<{ Params: { sessionId: string } }>(
     '/api/v1/meeting-agenda/sessions/:sessionId',
-    (request) => service().sessionMeeting(account(request), request.params.sessionId)
+    { errorHandler },
+    (request) => service(request).sessionMeeting(account(request), request.params.sessionId)
   );
-  app.get('/api/v1/meeting-agenda/project', (request) => service().project(account(request)));
-  app.get('/api/v1/meeting-agenda/due', async (request) => ({
-    events: await service().due(account(request))
+  app.get('/api/v1/meeting-agenda/project', { errorHandler }, (request) =>
+    service(request).project(account(request))
+  );
+  app.get('/api/v1/meeting-agenda/due', { errorHandler }, async (request) => ({
+    events: await service(request).due(account(request))
   }));
-  app.post('/api/v1/meeting-agenda', { bodyLimit: 64 * 1024 }, async (request) => {
+  app.post('/api/v1/meeting-agenda', { bodyLimit: 64 * 1024, errorHandler }, async (request) => {
     let sameOrigin = false;
     try {
       sameOrigin =
@@ -129,8 +158,14 @@ export function mountMeetingAgenda(
     const parsed = command.safeParse(request.body);
     if (!parsed.success) throw fail(400, '日程操作参数无效。');
     const input = parsed.data;
-    const current = service();
+    const current = service(request);
     switch (input.action) {
+      case 'mutate-event':
+        return current.mutateEvent(accountId, input.sourceId, input.eventId, input.mutation);
+      case 'create-personal-event':
+        return {
+          event: await current.createPersonalEvent(accountId, input.commandKey, input.event)
+        };
       case 'connect-tencent-meetings': {
         const source = await current.connectProviderCalendar(
           accountId,

@@ -1,5 +1,5 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Plug, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -353,7 +353,7 @@ describe('AgentInputComposer', () => {
       fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
       const palette = screen.getByRole('listbox', { name: '添加内容' });
       expect(palette.parentElement).toBe(document.body);
-      expect(within(palette).getByRole('option', { name: /^附件/ })).toBeTruthy();
+      expect(within(palette).getByRole('option', { name: '文件' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
       const permission = screen.getByRole('menu', { name: '执行权限' });
       expect(permission.closest('.agent-home-composer')).toBeNull();
@@ -782,7 +782,7 @@ describe('AgentInputComposer', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it('explains an unavailable default without misreporting a successful directory read', async () => {
+  it('opens unavailable-model recovery directly while preserving the message and blocking send', () => {
     const configure = vi.fn();
     const reload = vi.fn();
     const submit = vi.fn();
@@ -814,15 +814,8 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(submit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*默认模型不可用/ }));
     expect(screen.queryByText('模型列表加载失败')).toBeNull();
-    expect(screen.getByRole('alert').textContent).toContain('请核对授权');
-    fireEvent.click(screen.getByRole('button', { name: '刷新模型' }));
-    expect(reload).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('menuitemradio', { name: '可用模型，供应商：模型服务' }));
-    expect(onModelChange).toHaveBeenCalledWith('available');
-    fireEvent.click(screen.getByRole('menuitem', { name: /模型.*默认模型不可用/ }));
-    fireEvent.click(screen.getByRole('button', { name: '配置会话模型' }));
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(configure).toHaveBeenCalledOnce();
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       props.value
@@ -1944,6 +1937,152 @@ describe('AgentInputComposer capabilities', () => {
     expect(selected.getAttribute('aria-selected')).toBe('true');
     fireEvent.click(selected);
     expect(screen.queryByRole('button', { name: '移除工具 转换为大写' })).toBeNull();
+  });
+
+  it('keeps the draft unchanged until an asynchronous skill choice is accepted', () => {
+    const onValueChange = vi.fn();
+    const onToggle = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="保留正文"
+          onValueChange={onValueChange}
+          onSubmit={vi.fn()}
+          capabilities={[
+            {
+              id: 'skill',
+              label: '技能',
+              description: '',
+              icon: Sparkles,
+              onToggle,
+              items: [{ id: 'installed', name: '待确认组合', selected: false }]
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(screen.getByRole('option', { name: '待确认组合' }));
+    expect(onToggle).toHaveBeenCalled();
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '保留正文'
+    );
+  });
+
+  it('keeps edits made while a skill selection is pending when the selection later succeeds', async () => {
+    let accept!: () => void;
+    function PendingSkill() {
+      const [value, setValue] = useState('原文 /Async');
+      const [selected, setSelected] = useState(false);
+      accept = () => setSelected(true);
+      return (
+        <AgentInputComposer
+          value={value}
+          onValueChange={setValue}
+          onSubmit={vi.fn()}
+          capabilities={[
+            {
+              id: 'skill',
+              label: '技能',
+              description: '',
+              icon: Sparkles,
+              onToggle: () => {},
+              items: [{ id: 'installed', name: 'Async skill', selected }]
+            }
+          ]}
+        />
+      );
+    }
+    render(
+      <AntdApp>
+        <PendingSkill />
+      </AntdApp>
+    );
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('option', { name: 'Async skill' }));
+    fireEvent.change(input, { target: { value: '等待时编辑的新正文' } });
+    act(() => accept());
+    await waitFor(() => expect(input.value).toContain('/Async skill'));
+    expect(input.value).toContain('等待时编辑的新正文');
+    expect(input.value).not.toContain('原文');
+  });
+
+  it('keeps an existing inline tag whole when a restored selection is inserted at its caret', async () => {
+    function RestoreSelection() {
+      const [value, setValue] = useState('/Existing skill 正文');
+      const [added, setAdded] = useState(false);
+      return (
+        <>
+          <button onClick={() => setAdded(true)}>恢复组合</button>
+          <AgentInputComposer
+            value={value}
+            onValueChange={setValue}
+            onSubmit={vi.fn()}
+            capabilities={[
+              {
+                id: 'skill',
+                label: '技能',
+                description: '',
+                icon: Sparkles,
+                onToggle: () => {},
+                items: [
+                  { id: 'existing', name: 'Existing skill', selected: true },
+                  { id: 'new', name: 'New group', selected: added }
+                ]
+              }
+            ]}
+          />
+        </>
+      );
+    }
+    render(
+      <AntdApp>
+        <RestoreSelection />
+      </AntdApp>
+    );
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    input.focus();
+    input.setSelectionRange(5, 5);
+    fireEvent.select(input);
+    fireEvent.click(screen.getByRole('button', { name: '恢复组合' }));
+    await waitFor(() => expect(input.value).toContain('/New group'));
+    expect(input.value.replace('/Existing skill', '').replace('/New group', '').trim()).toBe(
+      '正文'
+    );
+    expect(input.value.match(/\/Existing skill/g)).toHaveLength(1);
+  });
+
+  it('does not treat a caret inside a selected tag as an editable slash search', () => {
+    const onValueChange = vi.fn();
+    const content = () => (
+      <AntdApp>
+        <AgentInputComposer
+          value="/Existing skill 正文"
+          onValueChange={onValueChange}
+          onSubmit={vi.fn()}
+          capabilities={[
+            {
+              id: 'skill',
+              label: '技能',
+              description: '',
+              icon: Sparkles,
+              onToggle: () => {},
+              items: [{ id: 'existing', name: 'Existing skill', selected: true }]
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    const view = render(content());
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    input.focus();
+    input.setSelectionRange(5, 5);
+    fireEvent.select(input);
+    view.rerender(content());
+    expect(screen.queryByRole('listbox', { name: '选择快捷指令' })).toBeNull();
+    fireEvent.pointerDown(document.body);
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 
   it('inserts skills at the caret as inline tags and deletes a tag with Backspace', () => {

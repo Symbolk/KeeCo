@@ -1,3 +1,6 @@
+import type { LocalOwnerStoreOptions } from '@keeco/identity';
+import { appStoreRegistration } from './app-store.js';
+import { deviceOwnerRegistration } from './device-owner.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   AgentRunService,
@@ -16,7 +19,7 @@ import type { RunSubmit } from '@keeco/contracts';
 import {
   SqliteModelCatalogStore,
   SqliteModelPublicationRevisionStore,
-  type CatalogAccountResolver
+  type CatalogOwnerResolver
 } from '@keeco/model-gateway';
 import {
   createAgentRunDelegationExecution,
@@ -172,6 +175,7 @@ export interface PersonalLocalRunPorts {
 }
 
 export interface PersonalLocalPluginOptions {
+  readonly localOwner?: LocalOwnerStoreOptions;
   /** A1 default: honest no-ledger ports. A2: ports over the SQLite run ledger. */
   readonly runPorts?: PersonalLocalRunPorts;
   /**
@@ -245,7 +249,7 @@ export interface PersonalLocalPluginOptions {
   /** A2 slice: mount the model catalog and publication revision stores. */
   readonly modelCatalog?: boolean;
   /** A02 account resolution for per-account model preferences. */
-  readonly catalogAccounts?: CatalogAccountResolver;
+  readonly catalogAccounts?: CatalogOwnerResolver;
 }
 
 /**
@@ -261,6 +265,10 @@ export function personalLocalRegistrations(
 ): (PluginRegistration & { readonly id: string })[] {
   const registrations: (PluginRegistration & { readonly id: string })[] = [
     { ...sqliteOwnerRegistration(filename), id: 'personal-local-storage' },
+    { ...appStoreRegistration({ sqlite: true }), id: 'keeco-app-store' },
+    ...(options.localOwner
+      ? [{ ...deviceOwnerRegistration(options.localOwner), id: 'keeco-identity-device' }]
+      : []),
     ...(options.admissionRuns === true
       ? ([
           {
@@ -343,7 +351,10 @@ export function personalLocalRegistrations(
                         }
                       : {}),
                     ...(options.harnessExecution
-                      ? { defaultExecutionKind: ({ binding }) => binding?.graph ? 'legacy' as const : 'harness' as const }
+                      ? {
+                          defaultExecutionKind: ({ binding }) =>
+                            binding?.graph ? ('legacy' as const) : ('harness' as const)
+                        }
                       : {}),
                     authority: 'personal-local',
                     scope

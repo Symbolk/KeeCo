@@ -34,17 +34,18 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}, empty 
     historyGrant: true,
     now: new Date()
   });
-  if (!empty) await store.appendEvents(scope, 'stream-session', [
-    {
-      eventId: 'hidden',
-      type: 'private.notice',
-      audience: 'owner',
-      actor: { type: 'human', id: 'owner' },
-      source: { kind: 'session', id: 'stream-session', eventId: 'hidden' },
-      payload: { secret: 'hidden' },
-      occurredAt: new Date()
-    }
-  ]);
+  if (!empty)
+    await store.appendEvents(scope, 'stream-session', [
+      {
+        eventId: 'hidden',
+        type: 'private.notice',
+        audience: 'owner',
+        actor: { type: 'human', id: 'owner' },
+        source: { kind: 'session', id: 'stream-session', eventId: 'hidden' },
+        payload: { secret: 'hidden' },
+        occurredAt: new Date()
+      }
+    ]);
   const reader = new SessionEventReader({ store });
   const app = Fastify();
   const hub = new SessionPreviewHub();
@@ -69,7 +70,10 @@ describe('Session event route read boundaries', () => {
     try {
       const address = await app.listen({ port: 0, host: '127.0.0.1' });
       const path = `${address}/api/v1/sessions/stream-session/events`;
-      const initial = await (await fetch(`${path}?from=head`)).json() as { cursor: string; events: unknown[] };
+      const initial = (await (await fetch(`${path}?from=head`)).json()) as {
+        cursor: string;
+        events: unknown[];
+      };
       expect(initial.events).toEqual([]);
       expect(JSON.parse(Buffer.from(initial.cursor, 'base64url').toString()).q).toBe(-1);
       const response = await fetch(`${path}?stream=1&from=head`, { signal: abort.signal });
@@ -81,17 +85,25 @@ describe('Session event route read boundaries', () => {
             if (next.done) break;
             text += new TextDecoder().decode(next.value);
           }
-        } catch { /* canceled by test */ }
+        } catch {
+          /* canceled by test */
+        }
       })();
       await vi.waitFor(() => expect(text).toContain('"heartbeat"'));
-      await store.appendEvents(scope, 'stream-session', [{
-        eventId: 'first-title', type: 'session.renamed',
-        actor: { type: 'human', id: 'owner' },
-        source: { kind: 'session', id: 'stream-session', eventId: 'first-title' },
-        payload: { title: '首个事件标题', revision: 1 }, occurredAt: new Date()
-      }]);
+      await store.appendEvents(scope, 'stream-session', [
+        {
+          eventId: 'first-title',
+          type: 'session.renamed',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: 'stream-session', eventId: 'first-title' },
+          payload: { title: '首个事件标题', revision: 1 },
+          occurredAt: new Date()
+        }
+      ]);
       await vi.waitFor(() => expect(text).toContain('首个事件标题'), { timeout: 2000 });
-      const next = await (await fetch(`${path}?cursor=${encodeURIComponent(initial.cursor)}`)).json() as { events: { seq: string; type: string }[] };
+      const next = (await (
+        await fetch(`${path}?cursor=${encodeURIComponent(initial.cursor)}`)
+      ).json()) as { events: { seq: string; type: string }[] };
       expect(next.events).toMatchObject([{ seq: '0', type: 'session.renamed' }]);
     } finally {
       abort.abort();
@@ -336,6 +348,180 @@ describe('Session event route read boundaries', () => {
       expect(decoded.q).toBe(head);
     } finally {
       abort.abort();
+      await app.close();
+    }
+  });
+
+  // ---- Task8 D14: application permission at the FINAL disclosure seams ----------------
+  // The guard double throws the same error shape the live application
+  // authority throws (applicationPublicMessage); these tests pin the seam
+  // interleaving, while the real-authority end-to-end deny matrix lives in
+  // tests/app-store-sessions-policy.local.test.ts.
+
+  const applicationGuardDouble = (deny: { read: boolean }) =>
+    ({
+      withPermissions: async <T>(
+        _principal: { tenantId: string; userId: string },
+        permissions: readonly string[],
+        task: () => Promise<T>
+      ): Promise<T> => {
+        if (permissions.includes('sessions.read') && deny.read) {
+          const message = '此会话权限已关闭。';
+          throw Object.assign(new Error(message), {
+            statusCode: 403,
+            applicationPublicMessage: message
+          });
+        }
+        return task();
+      }
+    }) as NonNullable<SessionEventRouteOptions['application']>;
+
+  it('stops disclosure at the final seam when the application permission is revoked during the page await', async () => {
+    const deny = { read: false };
+    const { app, store, reader, scope } = await fixture(
+      { heartbeatMs: 20, application: applicationGuardDouble(deny) },
+      true
+    );
+    const pause = deferred<void>();
+    let parked = false;
+    const original = reader.pageWithReason.bind(reader);
+    vi.spyOn(reader, 'pageWithReason').mockImplementation(async (...args) => {
+      if (parked) await pause.promise;
+      return original(...args);
+    });
+    const abort = new AbortController();
+    let text = '';
+    let reading: Promise<void> | undefined;
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const response = await fetch(
+        `${address}/api/v1/sessions/stream-session/events?stream=1&from=head`,
+        { signal: abort.signal }
+      );
+      expect(response.status).toBe(200);
+      const stream = response.body!.getReader();
+      reading = (async () => {
+        try {
+          for (;;) {
+            const next = await stream.read();
+            if (next.done) break;
+            text += new TextDecoder().decode(next.value);
+          }
+        } catch {
+          /* canceled by test */
+        }
+      })();
+      await vi.waitFor(() => expect(text).toContain('"heartbeat"'));
+      // Park the NEXT durable poll inside its page read, then append content.
+      parked = true;
+      await store.appendEvents(scope, 'stream-session', [
+        {
+          eventId: 'seam-title',
+          type: 'session.renamed',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: 'stream-session', eventId: 'seam-title' },
+          payload: { title: '撤销窗口标题', revision: 1 },
+          occurredAt: new Date()
+        }
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      // The poll passed its entry check while allowed and is now parked after
+      // the page read — revoke here, then let the page resolve.
+      deny.read = true;
+      pause.resolve();
+      parked = false;
+      await vi.waitFor(() => expect(text).toContain('"resync_required"'), { timeout: 2000 });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(text).not.toContain('撤销窗口标题');
+      // Re-granting recovers disclosure through the guarded reads.
+      deny.read = false;
+      await store.appendEvents(scope, 'stream-session', [
+        {
+          eventId: 'seam-title-2',
+          type: 'session.renamed',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: 'stream-session', eventId: 'seam-title-2' },
+          payload: { title: '恢复后标题', revision: 2 },
+          occurredAt: new Date()
+        }
+      ]);
+      await vi.waitFor(() => expect(text).toContain('恢复后标题'), { timeout: 3000 });
+    } finally {
+      pause.resolve();
+      abort.abort();
+      await reading;
+      await app.close();
+    }
+  });
+
+  it('checks the application permission again before emitting an in-flight preview', async () => {
+    const deny = { read: false };
+    const gate = deferred<boolean>();
+    const { app, hub } = await fixture({
+      heartbeatMs: 20,
+      previewVisible: () => gate.promise,
+      application: applicationGuardDouble(deny)
+    });
+    const abort = new AbortController();
+    let text = '';
+    let reading: Promise<void> | undefined;
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const response = await fetch(
+        `${address}/api/v1/sessions/stream-session/events?stream=1&from=head`,
+        { signal: abort.signal }
+      );
+      expect(response.status).toBe(200);
+      const stream = response.body!.getReader();
+      reading = (async () => {
+        try {
+          for (;;) {
+            const next = await stream.read();
+            if (next.done) break;
+            text += new TextDecoder().decode(next.value);
+          }
+        } catch {
+          /* canceled by test */
+        }
+      })();
+      await vi.waitFor(() => expect(text).toContain('"heartbeat"'));
+      // The preview is parked inside its member-visibility await.
+      hub.publish({
+        sessionId: 'stream-session',
+        runId: 'r-seam',
+        itemId: 'message:r-seam:x',
+        attemptId: 'a1',
+        streamEpoch: 'e1',
+        chunkIndex: 0,
+        delta: 'in-flight-preview'
+      });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      deny.read = true;
+      gate.resolve(true);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(text).not.toContain('"kind":"preview"');
+      // After re-granting, a fresh preview is disclosed again. Wait for the
+      // re-grant resync first: previews parked before the re-allowed beat are
+      // disposable by contract and may be dropped in the transition window.
+      deny.read = false;
+      await vi.waitFor(
+        () => expect((text.match(/"resync_required"/g) ?? []).length).toBeGreaterThanOrEqual(2),
+        { timeout: 3000 }
+      );
+      hub.publish({
+        sessionId: 'stream-session',
+        runId: 'r-seam',
+        itemId: 'message:r-seam:y',
+        attemptId: 'a2',
+        streamEpoch: 'e1',
+        chunkIndex: 0,
+        delta: 'recovered-preview'
+      });
+      await vi.waitFor(() => expect(text).toContain('"kind":"preview"'), { timeout: 3000 });
+    } finally {
+      gate.resolve(false);
+      abort.abort();
+      await reading;
       await app.close();
     }
   });

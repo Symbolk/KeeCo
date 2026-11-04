@@ -92,18 +92,11 @@ export default function TenantInteractionOpsPage() {
           <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
             刷新
           </Button>
-          <Text type="secondary">
-            数据来自服务端精确聚合；清扫留账为进程内事实（重启后归零呈现）。
-          </Text>
+          <Text type="secondary">清扫统计在服务重启后重置。</Text>
         </Space>
 
         {error ? (
-          <Alert
-            type="error"
-            showIcon
-            message="无法加载交互运维状态"
-            description={`${error}——此时不展示任何“正常”状态。`}
-          />
+          <Alert type="error" showIcon message="无法加载交互运维状态" description={error} />
         ) : status ? (
           <>
             {status.sweep.lastFailure ? (
@@ -143,8 +136,8 @@ export default function TenantInteractionOpsPage() {
                   {status.sweep.lastReap ? (
                     <span>
                       最近收割：候选 {status.sweep.lastReap.candidates} · 回收{' '}
-                      {status.sweep.lastReap.reaped} · 隔离 {status.sweep.lastReap.quarantined}（A20
-                      残留不视为释放）
+                      {status.sweep.lastReap.reaped} · 隔离 {status.sweep.lastReap.quarantined}
+                      （隔离资源仍计入容量）
                     </span>
                   ) : null}
                 </div>

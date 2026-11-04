@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -18,12 +19,12 @@ it('persists account-owned tasks, replays creates, checks revisions and refuses 
   cleanups.push(() => db.close());
   const app = Fastify();
   cleanups.push(() => app.close());
-  const owner = newEntityId(),
+  const owner = (await ensureTestLocalOwner(db)).ownerId,
     other = newEntityId();
   let actor: string | undefined = owner;
   registerPersonalTodoRoutes(app, {
     service: await PersonalTodos.sqlite(db),
-    accountId: () => actor
+    subjectId: () => actor
   });
   const create = (body: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: '/api/v1/personal-todos', payload: body });
@@ -77,7 +78,7 @@ it('filters running sessions through the live ledger while preserving membership
   await db.query(
     'CREATE TABLE agent_runs(id TEXT, session_id TEXT, tenant_id TEXT, run_role TEXT, parent_run_id TEXT, status TEXT)'
   );
-  const owner = newEntityId(),
+  const owner = (await ensureTestLocalOwner(db)).ownerId,
     other = newEntityId(),
     tenant = newEntityId(),
     workspace = newEntityId();

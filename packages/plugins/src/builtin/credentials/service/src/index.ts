@@ -12,10 +12,17 @@ export {
   type CredentialRecordEntry,
   type CredentialRecordInfo,
   type CredentialStore,
-  type OpenedCredential
+  type CredentialMutationReader,
+  type CredentialCommitCheck,
+  type OpenedCredential,
+  type PreparedCredentialRecord
 } from './store.js';
 export { InMemoryCredentialStore } from './memory.js';
 export { PgCredentialStore } from './pg.js';
 export { CredentialHost, createCredentialsPlugin } from './plugin.js';
 
-export { SqliteCredentialStore, type CredentialOwnerDatabase } from './sqlite.js';
+export {
+  SqliteCredentialStore,
+  type CredentialOwnerDatabase,
+  type CredentialSecretsSource
+} from './sqlite.js';

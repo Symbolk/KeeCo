@@ -138,7 +138,7 @@ export function RepositoryPullCreate({
         (!allowed ? (
           <>
             <p>{interfaceCopy('允许此连接创建合并请求。提交前可以检查分支、标题和说明。')}</p>
-            <Button loading={busy} onClick={() => void grant()}>
+            <Button type="primary" loading={busy} onClick={() => void grant()}>
               {interfaceCopy('允许创建合并请求')}
             </Button>
           </>

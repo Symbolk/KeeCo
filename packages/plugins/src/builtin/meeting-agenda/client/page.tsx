@@ -1,8 +1,8 @@
+import { ManualEventDialog } from './manual-event';
 import { AgendaSourceStatus } from './source-status';
 import type { AgendaRecordingRequest } from './recording-request';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  agendaProviderLabels,
   supportedAgendaProviders,
   type AgendaEvent,
   type AgendaProvider,
@@ -53,6 +53,7 @@ export default function AgendaPage({
   const [busy, setBusy] = useState(false);
   const [connectionForm, setConnectionForm] = useState<'feishu' | 'tencent-meeting'>();
   const [importForm, setImportForm] = useState(false);
+  const [manualForm, setManualForm] = useState(false);
   const [joiningEventId, setJoiningEventId] = useState<string>();
   const joining = occurrences.find((group) =>
     group.members.some((event) => event.id === joiningEventId)
@@ -211,7 +212,18 @@ export default function AgendaPage({
       <header className="meeting-agenda-header">
         {!embedded && <h1>日程</h1>}
         <div className="meeting-agenda-actions">
-          <Button type="text" onClick={() => setImportForm(true)}>
+          <Button
+            type="primary"
+            disabled={!capabilities?.manualCreate}
+            onClick={() => setManualForm(true)}
+          >
+            新建日程
+          </Button>
+          <Button
+            variant="outlined"
+            disabled={capabilities?.textParsing === false}
+            onClick={() => setImportForm(true)}
+          >
             文本生成日程
           </Button>
           <Button type="text" disabled={busy} onClick={() => void run(async () => {})}>
@@ -279,8 +291,12 @@ export default function AgendaPage({
                     <h3>
                       <AgendaProviderLabel providers={[item]} />
                     </h3>
-                    <Button type="text" onClick={() => setConnectionForm(item)}>
-                      连接{agendaProviderLabels[item]}
+                    <Button
+                      type="text"
+                      disabled={capabilities?.externalSourcesAvailable === false}
+                      onClick={() => setConnectionForm(item)}
+                    >
+                      {item === 'feishu' ? '添加飞书日历' : '添加腾讯会议来源'}
                     </Button>
                     {snapshot?.sources
                       .filter((source) => source.provider === item)
@@ -326,7 +342,7 @@ export default function AgendaPage({
                                 disabled={busy}
                                 onClick={() => setConnectionForm(item)}
                               >
-                                重新连接
+                                重新授权
                               </Button>
                             )}
                           <Button
@@ -346,7 +362,11 @@ export default function AgendaPage({
                           </Button>
                         </div>
                       ))}
-                    {!snapshot?.sources.some((source) => source.provider === item) && <p>未连接</p>}
+                    {capabilities?.externalSourcesAvailable === false ? (
+                      <p>外部应用授权尚未接通</p>
+                    ) : (
+                      !snapshot?.sources.some((source) => source.provider === item) && <p>未连接</p>
+                    )}
                   </article>
                 ))}
               </section>
@@ -379,6 +399,15 @@ export default function AgendaPage({
           assertActive={assertActive}
         />
       )}
+      <ManualEventDialog
+        open={manualForm}
+        onClose={() => setManualForm(false)}
+        onSaved={() => {
+          setManualForm(false);
+          void run(async () => {});
+        }}
+        assertActive={assertActive}
+      />
       <InvitationDialog
         open={importForm}
         onClose={() => setImportForm(false)}

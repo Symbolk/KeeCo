@@ -8,7 +8,7 @@ import type { PeerFileAuthority } from './peer-tools.js';
 
 export interface PeerHandoffCommands extends PeerHandoffPort {
   execute(
-    accountId: string,
+    ownerId: string,
     action: 'grants' | 'receive' | 'status' | 'abort',
     input: unknown,
     assert: () => Promise<void>
@@ -50,13 +50,13 @@ export function createPeerHandoffPlugin(
             signal?.throwIfAborted();
             const live = await authority(run, `device.handoff.${action}`, args, context.callId);
             if (
-              live.accountId !== actor.accountId ||
+              live.ownerId !== actor.ownerId ||
               live.tenantId !== actor.tenantId ||
               live.userId !== actor.userId
             )
               throw new Error('peer_execution_identity_changed');
           };
-          const result = await service.execute(actor.accountId, action, args, assert);
+          const result = await service.execute(actor.ownerId, action, args, assert);
           await assert();
           return Array.isArray(result) ? { items: result } : (result as Record<string, unknown>);
         }

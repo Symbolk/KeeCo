@@ -394,7 +394,6 @@ export default function TagsPage() {
               label: '删除',
               icon: <Trash2 size={13} />,
               danger: true,
-              type: 'primary',
               loading: deleteTag.isPending,
               confirm: {
                 title: '删除标签',
@@ -483,7 +482,7 @@ export default function TagsPage() {
         toolBarRender={() => [
           <Button
             key="create"
-            type="primary"
+            color="primary"
             aria-label="新增标签"
             icon={<Plus size={14} aria-hidden />}
             onClick={openCreate}

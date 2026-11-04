@@ -56,7 +56,7 @@ import {
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedSecretsFacility } from '../src/trusted-abi.js';
 
 /** The native AAD face the enterprise credential owners require. */
@@ -287,17 +287,17 @@ function connectionRefusalFrom(
 
 /**
  * Builds the trusted entries for the account-connection lane. Every entry
- * revalidates the live account through `resolveCurrent` — the identity
- * authority decides the local account id, never a caller-supplied one.
+ * revalidates the live host owner through `resolveCurrent` — the identity
+ * authority decides the local owner id, never a caller-supplied one.
  */
 export function buildTrustedAccountConnectionEntries(
   database: MobileSqliteDriver,
   requireServices: () => TrustedAccountConnectionServices,
-  resolveCurrent: () => Promise<TrustedAccountView | null>
+  resolveCurrent: () => Promise<TrustedLocalOwnerView | null>
 ): Map<string, TrustedEntryHandler> {
-  /** The LIVE local account id, or the typed 401 refusal envelope. */
-  const liveAccountId = (): Promise<string | TrustedConnectionRefusal> =>
-    resolveCurrent().then((current) => (current === null ? unauthenticated() : current.accountId));
+  /** The live local owner id, or the typed 401 refusal envelope. */
+  const liveOwnerId = (): Promise<string | TrustedConnectionRefusal> =>
+    resolveCurrent().then((current) => (current === null ? unauthenticated() : current.ownerId));
 
   const list: TrustedEntryHandler = async (payload) => {
     if (payload !== null && payload !== undefined) {
@@ -306,11 +306,11 @@ export function buildTrustedAccountConnectionEntries(
         'the entry payload does not match its allowed shape'
       );
     }
-    const accountId = await liveAccountId();
-    if (typeof accountId !== 'string') return accountId;
+    const ownerId = await liveOwnerId();
+    if (typeof ownerId !== 'string') return ownerId;
     // A pure read of committed rows (desktop GET parity): no coordination —
     // a connect in flight never leaves half-committed state visible.
-    return requireServices().flow.listConnections(accountId);
+    return requireServices().flow.listConnections(ownerId);
   };
 
   const authorization = (action: 'start' | 'status' | 'cancel'): TrustedEntryHandler => {
@@ -330,19 +330,19 @@ export function buildTrustedAccountConnectionEntries(
           'the entry payload does not match its allowed shape'
         );
       }
-      const accountId = await liveAccountId();
-      if (typeof accountId !== 'string') return accountId;
+      const ownerId = await liveOwnerId();
+      if (typeof ownerId !== 'string') return ownerId;
       const services = requireServices();
       const startingOrigin = origin;
       try {
         return await database.coordinate(COORDINATION_KEY, async () => {
           if (action === 'start') {
-            return services.flow.authorizationStart(accountId as string, {
+            return services.flow.authorizationStart(ownerId as string, {
               origin: startingOrigin as string
             });
           }
-          if (action === 'cancel') return services.flow.authorizationCancel(accountId as string);
-          return services.flow.authorizationStatus(accountId as string);
+          if (action === 'cancel') return services.flow.authorizationCancel(ownerId as string);
+          return services.flow.authorizationStatus(ownerId as string);
         });
       } catch (error) {
         return connectionRefusalFrom(
@@ -368,12 +368,12 @@ export function buildTrustedAccountConnectionEntries(
           message: '授权码格式无效。'
         } satisfies TrustedConnectionRefusal;
       }
-      const accountId = await liveAccountId();
-      if (typeof accountId !== 'string') return accountId;
+      const ownerId = await liveOwnerId();
+      if (typeof ownerId !== 'string') return ownerId;
       const services = requireServices();
       try {
         return await database.coordinate(COORDINATION_KEY, () =>
-          services.flow.connectWithCode(accountId as string, accepted, action)
+          services.flow.connectWithCode(ownerId as string, accepted, action)
         );
       } catch (error) {
         return connectionRefusalFrom(error, 'connection_not_completed', '授权响应格式无效。');
@@ -389,12 +389,12 @@ export function buildTrustedAccountConnectionEntries(
         'the entry payload does not match its allowed shape'
       );
     }
-    const accountId = await liveAccountId();
-    if (typeof accountId !== 'string') return accountId;
+    const ownerId = await liveOwnerId();
+    if (typeof ownerId !== 'string') return ownerId;
     const services = requireServices();
     try {
       const outcome = await database.coordinate(COORDINATION_KEY, () =>
-        services.flow.revokeConnection(accountId as string, connectionId)
+        services.flow.revokeConnection(ownerId as string, connectionId)
       );
       if (outcome.kind === 'missing') {
         return { ok: false, code: 'not_found', status: 404, message: '连接不存在。' };

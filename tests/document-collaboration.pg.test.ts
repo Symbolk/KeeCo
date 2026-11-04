@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { compatPrincipal } from './helpers/compat-principal.js';
 import { existsSync } from 'node:fs';
@@ -32,8 +33,9 @@ describePg('durable document review notes', () => {
     try {
       await pool.query(`CREATE SCHEMA "${schema}"`);
       await pool.query(await readFile('migrations/0026_document_authority.sql', 'utf8'));
+      await pool.query(await readFile('migrations/0337_document_content_references.sql', 'utf8'));
       await pool.query(await readFile('migrations/0187_document_collaboration.sql', 'utf8'));
-      const documents = new PgDocumentStore(pool);
+      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
       const content = Buffer.from('body');
       const digest = documentDigest(content);
       await documents.commitBatch(actor, 'document', {

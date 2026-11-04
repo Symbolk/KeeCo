@@ -131,7 +131,7 @@ it('does not read imaginary history for v1 and loads a pair when v2 is committed
   const view = render(
     <OfficeDocumentHistory document={revision(1)} dirty={false} onClose={() => {}} />
   );
-  expect(screen.getByText('当前是第一个保存版本，后续修改保存后可在这里比较。')).toBeTruthy();
+  expect(screen.getByText('当前只有一个保存版本。')).toBeTruthy();
   expect(invokeOffice).not.toHaveBeenCalled();
   view.rerender(<OfficeDocumentHistory document={revision(2)} dirty={false} onClose={() => {}} />);
   await screen.findByText('已保存版本 v1 → v2');

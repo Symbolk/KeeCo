@@ -1,3 +1,4 @@
+/* global document, innerWidth */
 // Real community Go services + KeeCo SQLite, all owned by disposable acceptance fixtures.
 import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';

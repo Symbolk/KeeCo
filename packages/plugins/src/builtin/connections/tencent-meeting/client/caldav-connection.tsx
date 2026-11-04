@@ -160,7 +160,7 @@ export function CaldavConnectionDialog({
               />
             </label>
             <p>专用凭据：腾讯会议 → 设置 → 同步日历 → 通过账号同步至其他日历</p>
-            <Button type="text" htmlType="submit" loading={busy}>
+            <Button type="primary" htmlType="submit" loading={busy}>
               {returnAfterAuthorization ? '连接账号' : '连接并读取日历'}
             </Button>
           </form>

@@ -150,7 +150,13 @@ export class SessionResources {
       !this.authority.read
     )
       return null;
-    const request = { tenantId: scope.tenantId, actor, resourceId, versionRef };
+    const request = {
+      tenantId: scope.tenantId,
+      actor,
+      resourceId,
+      versionRef,
+      validate: () => this.assertLinked(scope, actor, sessionId, resourceId, versionRef)
+    };
     const described = await this.authority.describe(request);
     if (!described) return null;
     const bytes = await this.authority.read(request);
@@ -172,7 +178,42 @@ export class SessionResources {
       !links.some((link) => link.resourceId === resourceId && link.versionRef === versionRef)
     )
       return null;
-    return this.authority.describe({ tenantId: scope.tenantId, actor, resourceId, versionRef });
+    return this.authority.describe({
+      tenantId: scope.tenantId,
+      actor,
+      resourceId,
+      versionRef,
+      validate: () => this.assertLinked(scope, actor, sessionId, resourceId, versionRef)
+    });
+  }
+
+  /** Revalidates original Session membership/role for a composed content consumer. */
+  async assertAccess(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    action: 'resource.bind' | 'session.read'
+  ) {
+    const access = await this.gate(scope, sessionId, actor, action);
+    if (
+      'outcome' in access ||
+      !readingPositionOf(access.session, access.memberships, actor.type, actor.id)
+    )
+      throw new Error('session_resource_access_revoked');
+  }
+  private async assertLinked(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    resourceId: string,
+    versionRef: string
+  ) {
+    const links = await this.list(scope, actor, sessionId, { activeOnly: true });
+    if (
+      !Array.isArray(links) ||
+      !links.some((link) => link.resourceId === resourceId && link.versionRef === versionRef)
+    )
+      throw new Error('session_resource_link_revoked');
   }
 
   private async gate(
@@ -210,6 +251,7 @@ export class SessionResources {
     const version = await this.authority.describe({
       tenantId: scope.tenantId,
       actor,
+      validate: () => this.assertAccess(scope, actor, sessionId, 'resource.bind'),
       resourceId: input.resourceId,
       versionRef: input.versionRef
     });
@@ -358,6 +400,7 @@ export class SessionResources {
     const described = await this.authority.describe({
       tenantId: scope.tenantId,
       actor: commit.actor,
+      validate: () => this.assertAccess(scope, commit.actor, sessionId, 'resource.bind'),
       resourceId: commit.resourceId,
       versionRef: commit.versionRef
     });
@@ -539,6 +582,7 @@ export class SessionResources {
       !(await this.authority.describe({
         tenantId: scope.tenantId,
         actor,
+        validate: () => this.assertAccess(scope, actor, sessionId, 'resource.bind'),
         resourceId: fact.fromContentRef.slice(0, split),
         versionRef: fact.fromContentRef.slice(split + 1)
       }))
@@ -628,6 +672,7 @@ export class SessionResources {
         ? await this.authority.describe({
             tenantId: scope.tenantId,
             actor,
+            validate: () => this.assertAccess(scope, actor, sessionId, 'resource.bind'),
             resourceId: link.resourceId,
             versionRef: link.versionRef
           })

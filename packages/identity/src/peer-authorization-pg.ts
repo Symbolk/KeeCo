@@ -264,29 +264,69 @@ export class PgPeerSessionAuthorization {
   /** Serialize a remote operation with revocation of its grant and device proof.
    * The business owner uses its normal transaction; these shared locks keep the
    * same authority valid until that owner has committed. */
-  async guard<T>(binding: CloudPeerSessionBinding, action: NonNullable<PeerGrant['session']>['actions'][number], work: () => Promise<T>): Promise<T> {
+  async guard<T>(
+    binding: CloudPeerSessionBinding,
+    action: NonNullable<PeerGrant['session']>['actions'][number],
+    work: () => Promise<T>
+  ): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const proof: DeviceResourceAuthentication = { kind: 'device-resource', accountId: binding.accountId, deviceId: binding.deviceId, generation: binding.credentialGeneration };
-      if (!(await readResourceAuthenticatedAccount(client, proof, true)) ||
-          await this.pairing(client, binding.accountId, binding.deviceId, true) !== binding.pairingId)
+      const proof: DeviceResourceAuthentication = {
+        kind: 'device-resource',
+        accountId: binding.accountId,
+        deviceId: binding.deviceId,
+        generation: binding.credentialGeneration
+      };
+      if (
+        !(await readResourceAuthenticatedAccount(client, proof, true)) ||
+        (await this.pairing(client, binding.accountId, binding.deviceId, true)) !==
+          binding.pairingId
+      )
         throw new PeerTrustError('peer_not_authorized');
-      const result = await client.query<Row>(`SELECT * FROM identity_peer_grants WHERE id=$1
+      const result = await client.query<Row>(
+        `SELECT * FROM identity_peer_grants WHERE id=$1
         AND account_id=$2 AND device_id=$3 AND pairing_id=$4 AND resource_id=$5 AND revision=$6
         AND revoked_at IS NULL AND expires_at>${effectiveNow} FOR SHARE`,
-        [binding.grantId,binding.accountId,binding.deviceId,binding.pairingId,binding.instanceId,binding.revision]);
+        [
+          binding.grantId,
+          binding.accountId,
+          binding.deviceId,
+          binding.pairingId,
+          binding.instanceId,
+          binding.revision
+        ]
+      );
       const grant = result.rows[0];
-      if (!grant?.scope_json.session.sessionIds.includes(binding.sessionId) || !grant.scope_json.session.actions.includes(action))
+      if (
+        !grant?.scope_json.session.sessionIds.includes(binding.sessionId) ||
+        !grant.scope_json.session.actions.includes(action)
+      )
         throw new PeerTrustError('peer_resource_denied');
-      if (action !== 'read') await client.query(`INSERT INTO identity_audit_log(tenant_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+      if (action !== 'read')
+        await client.query(
+          `INSERT INTO identity_audit_log(tenant_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
         VALUES('','host',$1,'peer.session.request','session',$2,$3,now())`,
-        [binding.deviceId,binding.sessionId,JSON.stringify({ source: 'peer-device', operation: action, binding, phase: 'authorized' })]);
+          [
+            binding.deviceId,
+            binding.sessionId,
+            JSON.stringify({
+              source: 'peer-device',
+              operation: action,
+              binding,
+              phase: 'authorized'
+            })
+          ]
+        );
       const value = await work();
       await client.query('COMMIT');
       return value;
-    } catch (error) { await client.query('ROLLBACK'); throw error; }
-    finally { client.release(); }
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async permitsSession(binding: CloudPeerSessionBinding) {

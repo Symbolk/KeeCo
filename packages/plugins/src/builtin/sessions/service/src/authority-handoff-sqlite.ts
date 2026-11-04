@@ -22,18 +22,18 @@ export function sessionHandoffSnapshot(id: string, snapshot: string) {
   return data;
 }
 export interface SessionHandoffDependencies {
-      workspaceId: string;
-      nodeId(): string | null;
-      capture(
-        actor: SessionHandoffActor,
-        id: string
-      ): Promise<z.infer<typeof sessionContentSnapshotSchema>>;
-      assertRunsStopped(actor: SessionHandoffActor, id: string): Promise<void>;
-      assertMaterials(
-        actor: SessionHandoffActor,
-        refs: z.infer<typeof sessionContentSnapshotSchema>['contentRefs']
-      ): Promise<void>;
-    }
+  workspaceId: string;
+  nodeId(): string | null;
+  capture(
+    actor: SessionHandoffActor,
+    id: string
+  ): Promise<z.infer<typeof sessionContentSnapshotSchema>>;
+  assertRunsStopped(actor: SessionHandoffActor, id: string): Promise<void>;
+  assertMaterials(
+    actor: SessionHandoffActor,
+    refs: z.infer<typeof sessionContentSnapshotSchema>['contentRefs']
+  ): Promise<void>;
+}
 /** Session resource publication; historical text never becomes live admission, membership, or Run data. */
 export class SqliteSessionHandoff {
   constructor(
@@ -226,4 +226,7 @@ export class SqliteSessionHandoff {
   }
 }
 
-export type SessionAuthorityHandoffPort = Pick<SqliteSessionHandoff, Exclude<keyof SqliteSessionHandoff, 'initialize'>>;
+export type SessionAuthorityHandoffPort = Pick<
+  SqliteSessionHandoff,
+  Exclude<keyof SqliteSessionHandoff, 'initialize'>
+>;

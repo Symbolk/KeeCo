@@ -13,7 +13,7 @@ describe('queryErrorPresentation', () => {
   it('distinguishes dependency unavailability from an application failure', () => {
     expect(queryErrorPresentation(new ApiError(503, 'prometheus connection refused'))).toEqual({
       message: '依赖服务暂不可用',
-      description: '服务暂不可用，请稍后重试。'
+      description: '请稍后重试。'
     });
   });
 

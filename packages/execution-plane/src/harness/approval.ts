@@ -3,10 +3,7 @@ import type { Pool } from 'pg';
 import { PgRunStore } from '@keeco/agent-runtime';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import { createPgSessionApprovalPolicy } from '../session-approval-policy.js';
-import {
-  CapabilityPermissions,
-  capabilityDefinition
-} from '../capability-permissions.js';
+import { CapabilityPermissions, capabilityDefinition } from '../capability-permissions.js';
 
 export type { RunToolApprovalPolicy } from './approval-core.js';
 import { createRunToolApprovalPolicyCore } from './approval-core.js';
@@ -14,7 +11,13 @@ import { createRunToolApprovalPolicyCore } from './approval-core.js';
 export function createRunToolApprovalPolicy(
   store: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   waivers: ToolApprovalPolicy,
-  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'> & Partial<Pick<CapabilityPermissions, 'definition' | 'refreshAvailability' | 'recordDelegation' | 'denialReason'>>
+  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'> &
+    Partial<
+      Pick<
+        CapabilityPermissions,
+        'definition' | 'refreshAvailability' | 'recordDelegation' | 'denialReason'
+      >
+    >
 ) {
   return createRunToolApprovalPolicyCore(store, waivers, permissions, capabilityDefinition);
 }

@@ -122,6 +122,13 @@
   background: color-mix(in srgb, var(--app-text, #18212f) 4%, var(--app-surface, #fff));
 }
 
+/* Keep interaction actions above the message input, with no overlapping seam. */
+.agent-input-composer-attached:has(.sess-dock) {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  background: transparent;
+}
+
 .agent-input-composer:has(.agent-home-composer:focus-within) .agent-input-composer-attached {
   --composer-attached-line: color-mix(
     in srgb,

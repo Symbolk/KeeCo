@@ -43,26 +43,43 @@ export function HomeTodos({
   const client = useQueryClient();
   const key = ['home-dashboard', identity, 'personal-todos'];
   const query = useHomeTodos(identity, enabled);
-  const [title, setTitle] = useState('');
-  const [editing, setEditing] = useState<PersonalTodo>();
+  const draftKey = ['home-todo-draft', identity, showCompleted ? 'all' : 'home'];
+  const draft = client.getQueryData<{
+    title: string;
+    editing?: PersonalTodo;
+    creation?: { title: string; commandKey: string };
+  }>(draftKey);
+  const [title, setTitle] = useState(draft?.title ?? '');
+  const [editing, setEditing] = useState<PersonalTodo | undefined>(draft?.editing);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string>();
   const pending = useRef(false);
-  const creation = useRef<{ title: string; commandKey: string } | undefined>(undefined);
+  const creation = useRef<{ title: string; commandKey: string } | undefined>(draft?.creation);
+  useEffect(() => {
+    client.setQueryData(draftKey, { title, editing, creation: creation.current });
+  }, [title, editing, error, busy]);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (adding || editing) input.current?.focus();
   }, [adding, editing]);
   const todos = query.data?.pages.flatMap((page) => page.todos) ?? [];
-  async function save(todo?: PersonalTodo, completed?: boolean) {
+  async function save(todo?: PersonalTodo, completed?: boolean, retryOriginal = false) {
     if (pending.current) return;
-    const nextTitle = completed === undefined ? title.trim() : todo!.title;
+    const nextTitle = retryOriginal
+      ? creation.current!.title
+      : completed === undefined
+        ? title.trim()
+        : todo!.title;
+    if (!todo && creation.current && creation.current.title !== nextTitle) {
+      setError(interfaceCopy('上次新增结果尚未确认，请先重试原内容或明确另建待办。'));
+      return;
+    }
     if (!nextTitle) return;
     pending.current = true;
     setBusy(todo?.id ?? 'new');
     setError('');
     try {
-      if (!todo && creation.current?.title !== nextTitle)
+      if (!todo && !creation.current)
         creation.current = {
           title: nextTitle,
           commandKey: createClientIdempotencyKey('home-todo')
@@ -94,10 +111,14 @@ export function HomeTodos({
       );
       window.dispatchEvent(new Event('keeco-personal-todos-changed'));
       if (completed === undefined) {
-        setTitle('');
-        setEditing(undefined);
-        creation.current = undefined;
-        onClose();
+        if (!todo) creation.current = undefined;
+        if (retryOriginal && title.trim() !== saved.title) {
+          setEditing(saved);
+        } else {
+          setTitle('');
+          setEditing(undefined);
+          onClose();
+        }
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : interfaceCopy('待办保存失败，请重试。'));
@@ -120,6 +141,10 @@ export function HomeTodos({
         disabled={!!busy}
         icon={<Pencil size={14} aria-hidden />}
         onClick={() => {
+          if (creation.current) {
+            setError(interfaceCopy('上次新增结果尚未确认，请先重试原内容或明确另建待办。'));
+            return;
+          }
           setEditing(todo);
           setTitle(todo.title);
           setError('');
@@ -147,13 +172,22 @@ export function HomeTodos({
             disabled={!enabled || !!busy}
             onChange={(event) => setTitle(event.target.value)}
           />
-          <Button htmlType="submit" type="primary" disabled={!enabled || !title.trim() || !!busy}>
+          <Button
+            htmlType="submit"
+            type="primary"
+            loading={busy === (editing?.id ?? 'new')}
+            disabled={!enabled || !title.trim() || !!busy}
+          >
             {interfaceCopy(editing ? '保存' : '添加')}
           </Button>
           {(adding || editing) && (
             <Button
               disabled={!!busy}
               onClick={() => {
+                if (creation.current) {
+                  setError(interfaceCopy('上次新增结果尚未确认，请先重试原内容或明确另建待办。'));
+                  return;
+                }
                 setEditing(undefined);
                 setTitle('');
                 setError('');
@@ -165,16 +199,32 @@ export function HomeTodos({
           )}
         </form>
       )}
-      {error && (
+      {(error || (!busy && creation.current)) && (
         <p className="home-section-status" role="alert">
-          {error}
+          {error || interfaceCopy('上次新增结果尚未确认，请先重试原内容或明确另建待办。')}
+          {!editing && creation.current && (
+            <>
+              <Button disabled={!!busy} onClick={() => void save(undefined, undefined, true)}>
+                {interfaceCopy('重试原内容')}
+              </Button>
+              <Button
+                disabled={!!busy}
+                onClick={() => {
+                  creation.current = undefined;
+                  setError(interfaceCopy('已保留当前标题，可另建待办；上次提交可能已经保存。'));
+                }}
+              >
+                {interfaceCopy('另建待办')}
+              </Button>
+            </>
+          )}
         </p>
       )}
       {!enabled ? (
         <p className="home-section-status">{interfaceCopy('登录后查看待办')}</p>
       ) : query.isError ? (
         <p className="home-section-status" role="alert">
-          {interfaceCopy('待办读取失败')}
+          {query.error instanceof Error ? query.error.message : interfaceCopy('待办读取失败')}
           <Button onClick={() => void query.refetch()} disabled={query.isFetching}>
             {interfaceCopy('重试')}
           </Button>
@@ -185,6 +235,7 @@ export function HomeTodos({
         </p>
       ) : (
         <>
+          {!todos.length && <p className="home-section-status">{interfaceCopy('暂无待办')}</p>}
           {!!todos.filter((todo) => showCompleted || !todo.completed).length && (
             <ul className="home-list" aria-label={interfaceCopy('手动待办')}>
               {todos.filter((todo) => showCompleted || !todo.completed).map(row)}

@@ -196,7 +196,11 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
         ))}
       </div>
       <div className="sess-optimization-actions">
-        <SaveButton htmlType="submit" disabled={busy || job.cancelRequested || !canSave}>
+        <SaveButton
+          variant="solid"
+          htmlType="submit"
+          disabled={busy || job.cancelRequested || !canSave}
+        >
           {busy ? interfaceCopy('正在保存…') : interfaceCopy('保存设置')}
         </SaveButton>
         <ControlButton

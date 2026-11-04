@@ -9,7 +9,7 @@ import type { PeerFileAuthority } from './peer-tools.js';
 
 export interface PeerSyncCommands extends PeerSyncPort {
   continuation?(
-    accountId: string,
+    ownerId: string,
     pairingId: string,
     reference: import('@keeco/agent-runtime').RemoteRunContinuationRef,
     assert: () => Promise<void>
@@ -18,7 +18,7 @@ export interface PeerSyncCommands extends PeerSyncPort {
     materials: { sourceResourceId: string; attachmentId: string; digest: string }[];
   }>;
   execute(
-    accountId: string,
+    ownerId: string,
     action: 'grants' | 'pull' | 'read' | 'content' | 'import',
     input: unknown,
     assert: () => Promise<void>
@@ -64,13 +64,13 @@ export function createPeerSyncPlugin(
             signal?.throwIfAborted();
             const live = await authority(run, `device.sync.${action}`, args, context.callId);
             if (
-              live.accountId !== actor.accountId ||
+              live.ownerId !== actor.ownerId ||
               live.tenantId !== actor.tenantId ||
               live.userId !== actor.userId
             )
               throw new Error('peer_execution_identity_changed');
           };
-          const result = await service.execute(actor.accountId, action, args, assert);
+          const result = await service.execute(actor.ownerId, action, args, assert);
           await assert();
           return Array.isArray(result) ? { items: result } : (result as Record<string, unknown>);
         }

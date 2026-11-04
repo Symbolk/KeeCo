@@ -1,3 +1,4 @@
+import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import {
   createAssemblyModelCapacity,
   ProviderCredentialResolver,
@@ -7,10 +8,92 @@ import {
 import {
   createGovernedAdHocModelCall,
   createSessionAutoCompaction,
-  createNativeRunCompaction
+  createNativeRunCompaction,
+  permissionDigest,
+  type SessionEvidenceReader,
+  type SessionMaintenanceSourceValidator
 } from '@keeco/execution-plane';
+import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import type { SqliteDatabase } from '@keeco/storage';
 import { localModelGovernance } from './local-data-models.js';
+
+/** Session HTTP requests carry the authenticated actor; the host supplies its
+ * current device proof without changing the caller or original execution identity. */
+export function createLocalSessionMaintenanceSourceValidator(options: {
+  workspaceId: string;
+  owner(): Promise<{ ownerId: string; userId: string; tenantId: string } | null>;
+  principal(owner: {
+    ownerId: string;
+    userId: string;
+    tenantId: string;
+  }): Promise<ExecutionPrincipal>;
+  reader(): Pick<SessionEvidenceReader, 'validateMaintenance'> | undefined;
+}): SessionMaintenanceSourceValidator {
+  return async (input, signal) => {
+    const request = structuredClone(input);
+    const assertCurrent = () => {
+      signal?.throwIfAborted();
+      if (permissionDigest(input) !== permissionDigest(request))
+        throw new Error('session_maintenance_context_changed');
+    };
+    assertCurrent();
+    const owner = await options.owner();
+    const principal = request.principal;
+    const reader = options.reader();
+    if (
+      !owner ||
+      !reader ||
+      principal.subject.kind !== 'user' ||
+      principal.subject.id !== owner.userId ||
+      principal.tenantId !== owner.tenantId ||
+      principal.workspaceId !== options.workspaceId ||
+      principal.peerAccess ||
+      principal.accountAuthentication
+    )
+      throw new Error('session_maintenance_access_denied');
+    const trusted = await options.principal(owner);
+    if (
+      !trusted.localOwnerAuthentication ||
+      trusted.subject.kind !== 'user' ||
+      trusted.subject.id !== owner.userId ||
+      trusted.tenantId !== owner.tenantId ||
+      trusted.workspaceId !== options.workspaceId ||
+      trusted.localOwnerAuthentication.ownerId !== owner.ownerId ||
+      !sameLocalOwnerExecutionAuthority(
+        trusted.localOwnerAuthentication,
+        trusted.localOwnerAuthentication
+      ) ||
+      (principal.localOwnerAuthentication &&
+        !sameLocalOwnerExecutionAuthority(
+          principal.localOwnerAuthentication,
+          trusted.localOwnerAuthentication
+        ))
+    )
+      throw new Error('session_maintenance_access_denied');
+    assertCurrent();
+    const authenticated = structuredClone(request);
+    authenticated.principal = {
+      ...authenticated.principal,
+      localOwnerAuthentication: trusted.localOwnerAuthentication
+    };
+    await reader.validateMaintenance(authenticated, signal);
+    const current = await options.owner();
+    if (
+      reader !== options.reader() ||
+      !current ||
+      current.ownerId !== owner.ownerId ||
+      current.userId !== owner.userId ||
+      current.tenantId !== owner.tenantId ||
+      !sameLocalOwnerExecutionAuthority(
+        (await options.principal(current)).localOwnerAuthentication,
+        trusted.localOwnerAuthentication
+      )
+    )
+      throw new Error('session_maintenance_access_denied');
+    if (reader !== options.reader()) throw new Error('session_maintenance_access_denied');
+    assertCurrent();
+  };
+}
 
 export function createLocalRunCompaction(options: {
   db: SqliteDatabase;
@@ -44,6 +127,7 @@ export function createLocalRunCompaction(options: {
 
 /** Local storage adapter for the same session history compactor used by the worker. */
 export function createLocalSessionAutoCompaction(options: {
+  sources?: Parameters<typeof createSessionAutoCompaction>[3];
   db: SqliteDatabase;
   catalog(): ModelCatalogStore | undefined;
   credentials(): Promise<ProviderCredentialResolver>;
@@ -61,7 +145,9 @@ export function createLocalSessionAutoCompaction(options: {
           if (input.trigger === 'manual') throw new Error('session_compaction_model_unavailable');
           return null;
         }
-        const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]);
+        const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [
+          principal
+        ]);
         const call = createGovernedAdHocModelCall({
           store: catalog,
           policy,
@@ -72,7 +158,9 @@ export function createLocalSessionAutoCompaction(options: {
         });
         return createSessionAutoCompaction(
           call,
-          createAssemblyModelCapacity({ store: catalog, policy })
+          createAssemblyModelCapacity({ store: catalog, policy }),
+          undefined,
+          options.sources
         )(input);
       }
     );

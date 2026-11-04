@@ -49,7 +49,7 @@ export type PeerSyncContentRef = Pick<
 type ContentGrant = Pick<PeerGrant, 'id' | 'pairingId' | 'expiresAt'> & {
   sync?: PeerGrant['sync'] | undefined;
 };
-type Actor = { accountId: string; tenantId: string; userId: string };
+type Actor = { ownerId: string; tenantId: string; userId: string };
 
 export async function sessionContentReferences<
   T extends { attachmentVersionIds?: readonly string[] }
@@ -95,7 +95,12 @@ export class LocalPeerSyncContent {
       transfers: ResumableMaterialTransfer;
       policy: MaterialPolicyPort;
       artifacts: ArtifactService;
+      assertArtifactTransferable?(
+        actor: { tenantId: string; userId: string },
+        id: string
+      ): Promise<void>;
       documents: DocumentStore;
+      documentAccess: import('@keeco/document').DocumentConsumerGuard;
       runs?: RunStore;
       memory?: () => SqliteCoreMemory<ScopedMemoryActor> | undefined;
       sessions?: {
@@ -235,7 +240,12 @@ export class LocalPeerSyncContent {
     if (bytes.length > 32 * 1024 * 1024) throw new PeerTrustError('peer_material_too_large', 413);
     return { bytes, name: 'session.json', mediaType: 'application/json' };
   }
-  private async source(actor: Actor, grant: ContentGrant, ref: PeerSyncContentRef) {
+  private async source(
+    actor: Actor,
+    grant: ContentGrant,
+    ref: PeerSyncContentRef,
+    assert: () => Promise<void>
+  ) {
     if (!grant.sync?.includeContent || !grant.sync.resourceIds.includes(ref.resourceId))
       throw new PeerTrustError('peer_resource_denied');
     if (ref.checkpointId) {
@@ -279,7 +289,9 @@ export class LocalPeerSyncContent {
       return source;
     }
     if (grant.sync.resourceKind === 'document') {
-      const d = await this.deps.documents.readDocument(actor, ref.resourceId, ref.resourceVersion);
+      const d = await this.deps.documentAccess(actor, 'export', assert, () =>
+        this.deps.documents.readDocument(actor, ref.resourceId, ref.resourceVersion)
+      );
       if (`sha256:${d.digest}` !== ref.digest || d.version !== ref.resourceVersion)
         throw new PeerTrustError('peer_sync_content_conflict', 409);
       return {
@@ -289,6 +301,7 @@ export class LocalPeerSyncContent {
       };
     }
     if (grant.sync.resourceKind === 'artifact') {
+      await this.deps.assertArtifactTransferable?.(actor, ref.resourceId);
       const opened = await this.deps.artifacts.open(actor.tenantId, ref.resourceId);
       if (
         opened.record.createdBy !== actor.userId ||
@@ -338,14 +351,13 @@ export class LocalPeerSyncContent {
     if (!grant.sync?.includeContent || !grant.sync.resourceIds.includes(ref.resourceId))
       throw new PeerTrustError('peer_resource_denied');
     const key = this.key(grant, ref);
-    return this.deps.transfers.db.coordinate(
-      `peer-sync-content:${actor.accountId}:${key}`,
-      async () => {
+    const transfer = () =>
+      this.deps.transfers.db.coordinate(`peer-sync-content:${actor.ownerId}:${key}`, async () => {
         await assert();
         // Original owner is consulted even on replay, so deletion cannot resurrect an old snapshot.
-        const source = await this.source(actor, grant, ref);
+        const source = await this.source(actor, grant, ref, assert);
         let record = await this.deps.transfers.find(
-          actor.accountId,
+          actor.ownerId,
           grant.pairingId,
           'outgoing',
           key
@@ -375,7 +387,7 @@ export class LocalPeerSyncContent {
             if (!decision.allowed || decision.disposition !== 'fixed-copy')
               throw new PeerTrustError('peer_resource_denied');
             record = await this.deps.transfers.prepare({
-              accountId: actor.accountId,
+              ownerId: actor.ownerId,
               pairingId: grant.pairingId,
               grantId: grant.id,
               sourceId: null,
@@ -388,7 +400,7 @@ export class LocalPeerSyncContent {
             for (const chunk of manifest.chunks) {
               await assert();
               await this.deps.transfers.putChunk(
-                actor.accountId,
+                actor.ownerId,
                 record.id,
                 chunk.index,
                 source.bytes.subarray(
@@ -397,7 +409,7 @@ export class LocalPeerSyncContent {
                 )
               );
             }
-            record = await this.deps.transfers.verify(actor.accountId, record.id);
+            record = await this.deps.transfers.verify(actor.ownerId, record.id);
           }
         }
         if (
@@ -409,12 +421,14 @@ export class LocalPeerSyncContent {
           throw new PeerTrustError('peer_transfer_conflict', 409);
         await assert();
         if (path === '/v1/sync/content/chunk' && ref.index !== undefined)
-          return this.deps.transfers.readChunk(actor.accountId, record.id, ref.index);
+          return this.deps.transfers.readChunk(actor.ownerId, record.id, ref.index);
         if (path === '/v1/sync/content/prepare' || path === '/v1/sync/content/status')
           return { transferId: record.id, manifest: record.manifest, expiresAt: record.expiresAt };
         throw new PeerTrustError('peer_operation_unavailable', 404);
-      }
-    );
+      });
+    return grant.sync.resourceKind === 'document'
+      ? this.deps.documentAccess(actor, 'export', assert, transfer)
+      : transfer();
   }
   async receive(
     actor: Actor,
@@ -426,7 +440,7 @@ export class LocalPeerSyncContent {
   ) {
     const key = this.key(grant, ref);
     return this.deps.transfers.db.coordinate(
-      `peer-sync-receive:${actor.accountId}:${key}`,
+      `peer-sync-receive:${actor.ownerId}:${key}`,
       async () => {
         const body = { version: 1, pairingId: pair.id, grantId: grant.id, ...ref };
         const call = (operation: string, extra = {}, binary = false) =>
@@ -447,7 +461,7 @@ export class LocalPeerSyncContent {
         )
           throw new PeerTrustError('peer_transfer_conflict', 409);
         let record = await this.deps.transfers.prepare({
-          accountId: actor.accountId,
+          ownerId: actor.ownerId,
           pairingId: pair.id,
           grantId: grant.id,
           sourceId: snap.transferId,
@@ -462,7 +476,7 @@ export class LocalPeerSyncContent {
               mediaType: snap.manifest.mediaType,
               digest: snap.manifest.digest
             },
-            actor.accountId
+            actor.ownerId
           ),
           expiresAt: snap.expiresAt
         });
@@ -476,15 +490,15 @@ export class LocalPeerSyncContent {
               true
             );
             if (!Buffer.isBuffer(bytes)) throw new PeerTrustError('peer_response_invalid', 502);
-            await this.deps.transfers.putChunk(actor.accountId, record.id, chunk.index, bytes);
+            await this.deps.transfers.putChunk(actor.ownerId, record.id, chunk.index, bytes);
           }
-          await this.deps.transfers.verify(actor.accountId, record.id);
+          await this.deps.transfers.verify(actor.ownerId, record.id);
           const guard = async () => {
             await assert();
             await call('status', { transferId: snap.transferId });
           };
           await guard();
-          record = await this.deps.transfers.commit(actor.accountId, record.id, guard);
+          record = await this.deps.transfers.commit(actor.ownerId, record.id, guard);
         }
         await assert();
         if (!record.receipt) throw new PeerTrustError('peer_material_unavailable', 409);
@@ -531,11 +545,11 @@ export class LocalPeerSyncContent {
   ) {
     const core = this.deps.memory?.();
     if (!core || !grant.sync?.allowImport) throw new PeerTrustError('peer_import_unavailable', 409);
-    const scope = targetScope ?? { kind: 'personal' as const, id: actor.accountId };
+    const scope = targetScope ?? { kind: 'personal' as const, id: actor.ownerId };
     const key = createHash('sha256')
       .update(
         JSON.stringify([
-          actor.accountId,
+          actor.ownerId,
           pair.peerDeviceId,
           ref.resourceId,
           ref.resourceVersion,
@@ -590,10 +604,10 @@ export class LocalPeerSyncContent {
     );
     await this.deps.replicas.database.transaction([
       {
-        sql: `INSERT INTO sync_independent_imports(account_id,source_key,resource_id,source_device_id,source_resource_id,source_version,source_digest,resource_kind)
-      VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id,source_key) DO UPDATE SET source_key=excluded.source_key WHERE resource_id=excluded.resource_id RETURNING resource_id`,
+        sql: `INSERT INTO sync_independent_imports(owner_id,source_key,resource_id,source_device_id,source_resource_id,source_version,source_digest,resource_kind)
+      VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,source_key) DO UPDATE SET source_key=excluded.source_key WHERE resource_id=excluded.resource_id RETURNING resource_id`,
         params: [
-          actor.accountId,
+          actor.ownerId,
           key,
           receipt.id,
           pair.peerDeviceId,
@@ -638,7 +652,7 @@ export class LocalPeerSyncContent {
     const key = createHash('sha256')
       .update(
         JSON.stringify([
-          actor.accountId,
+          actor.ownerId,
           pair.peerDeviceId,
           ref.resourceId,
           ref.resourceVersion,
@@ -667,8 +681,8 @@ export class LocalPeerSyncContent {
       }));
       const prior = (
         await db.query(
-          'SELECT resource_id FROM sync_independent_imports WHERE account_id=? AND source_key=?',
-          [actor.accountId, key]
+          'SELECT resource_id FROM sync_independent_imports WHERE owner_id=? AND source_key=?',
+          [actor.ownerId, key]
         )
       ).rows[0];
       if (prior) {
@@ -695,9 +709,9 @@ export class LocalPeerSyncContent {
       const resourceId = prior ? String(prior.resource_id) : newEntityId();
       if (!prior)
         await db.query(
-          'INSERT INTO sync_independent_imports(account_id,source_key,resource_id,source_device_id,source_resource_id,source_version,source_digest,resource_kind) VALUES(?,?,?,?,?,?,?,?)',
+          'INSERT INTO sync_independent_imports(owner_id,source_key,resource_id,source_device_id,source_resource_id,source_version,source_digest,resource_kind) VALUES(?,?,?,?,?,?,?,?)',
           [
-            actor.accountId,
+            actor.ownerId,
             key,
             resourceId,
             pair.peerDeviceId,
@@ -751,7 +765,7 @@ export class LocalPeerSyncContent {
     const key = createHash('sha256')
       .update(
         JSON.stringify([
-          actor.accountId,
+          actor.ownerId,
           pair.peerDeviceId,
           ref.resourceId,
           ref.resourceVersion,
@@ -760,58 +774,60 @@ export class LocalPeerSyncContent {
       )
       .digest('hex');
     const db = this.deps.replicas.database;
-    return db.coordinate(`peer-independent-import:${key}`, async () => {
-      await assert();
-      const prior = (
-        await db.query(
-          'SELECT resource_id FROM sync_independent_imports WHERE account_id=? AND source_key=?',
-          [actor.accountId, key]
-        )
-      ).rows[0];
-      const resourceId = prior ? String(prior.resource_id) : newEntityId();
-      if (!prior)
-        await db.query(
-          'INSERT INTO sync_independent_imports(account_id,source_key,resource_id,source_device_id,source_resource_id,source_version,source_digest,resource_kind) VALUES(?,?,?,?,?,?,?,?)',
-          [
-            actor.accountId,
-            key,
-            resourceId,
-            pair.peerDeviceId,
-            ref.resourceId,
-            String(ref.resourceVersion),
-            ref.digest,
-            'document'
-          ]
-        );
-      const opened = await this.deps.artifacts.open(actor.tenantId, material.attachmentId);
-      if (opened.record.createdBy !== actor.userId || opened.record.digest !== ref.digest)
-        throw new PeerTrustError('peer_resource_denied');
-      const chunks: Buffer[] = [];
-      for await (const chunk of opened.stream) chunks.push(Buffer.from(chunk));
-      const content = Buffer.concat(chunks);
-      const format = z
-        .enum(['', 'pptx', 'docx', 'xlsx', 'pdf', 'markdown', 'text', 'code'])
-        .parse(projection.format);
-      const sourceName = z.string().max(500).parse(projection.sourceName);
-      await assert();
-      await this.deps.documents.commitBatch(actor, resourceId, {
-        expectedVersion: 0,
-        revision: {
-          id: resourceId,
-          version: 1,
-          content,
-          digest: documentDigest(content),
-          format,
-          sourceName
-        },
-        proposals: [],
-        receipt: {
-          key: `peer-import:${key}`,
-          digest: documentDigest(content),
-          response: { resourceId }
-        }
-      });
-      return { resourceId, resourceKind: 'document' as const };
-    });
+    return this.deps.documentAccess(actor, 'create', assert, () =>
+      db.coordinate(`peer-independent-import:${key}`, async () => {
+        await assert();
+        const prior = (
+          await db.query(
+            'SELECT resource_id FROM sync_independent_imports WHERE owner_id=? AND source_key=?',
+            [actor.ownerId, key]
+          )
+        ).rows[0];
+        const resourceId = prior ? String(prior.resource_id) : newEntityId();
+        if (!prior)
+          await db.query(
+            'INSERT INTO sync_independent_imports(owner_id,source_key,resource_id,source_device_id,source_resource_id,source_version,source_digest,resource_kind) VALUES(?,?,?,?,?,?,?,?)',
+            [
+              actor.ownerId,
+              key,
+              resourceId,
+              pair.peerDeviceId,
+              ref.resourceId,
+              String(ref.resourceVersion),
+              ref.digest,
+              'document'
+            ]
+          );
+        const opened = await this.deps.artifacts.open(actor.tenantId, material.attachmentId);
+        if (opened.record.createdBy !== actor.userId || opened.record.digest !== ref.digest)
+          throw new PeerTrustError('peer_resource_denied');
+        const chunks: Buffer[] = [];
+        for await (const chunk of opened.stream) chunks.push(Buffer.from(chunk));
+        const content = Buffer.concat(chunks);
+        const format = z
+          .enum(['', 'pptx', 'docx', 'xlsx', 'pdf', 'markdown', 'text', 'code'])
+          .parse(projection.format);
+        const sourceName = z.string().max(500).parse(projection.sourceName);
+        await assert();
+        await this.deps.documents.commitBatch(actor, resourceId, {
+          expectedVersion: 0,
+          revision: {
+            id: resourceId,
+            version: 1,
+            content,
+            digest: documentDigest(content),
+            format,
+            sourceName
+          },
+          proposals: [],
+          receipt: {
+            key: `peer-import:${key}`,
+            digest: documentDigest(content),
+            response: { resourceId }
+          }
+        });
+        return { resourceId, resourceKind: 'document' as const };
+      })
+    );
   }
 }

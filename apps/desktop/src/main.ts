@@ -245,7 +245,10 @@ class DesktopHost {
     }
     this.installMenu();
     session.defaultSession.setSpellCheckerEnabled(false);
-    const caches = new DesktopCacheMaintenance(session.defaultSession, join(app.getPath('sessionData'), 'Code Cache'));
+    const caches = new DesktopCacheMaintenance(
+      session.defaultSession,
+      join(app.getPath('sessionData'), 'Code Cache')
+    );
     this.caches = caches;
     // Run once before opening the renderer, then infrequently while the host lives.
     await caches.enforce().catch(() => undefined);
@@ -300,13 +303,22 @@ class DesktopHost {
       this.createWindow();
       await this.loadRenderer();
       this.companionWindow = new CompanionWindow(this.companionPreferences, {
-        origin: this.origin!, preload: join(HERE, 'preload.cjs'),
-        save: async (companion) => { await this.saveSettings({ companion }); this.companionPreferences = companion; },
+        origin: this.origin!,
+        preload: join(HERE, 'preload.cjs'),
+        save: async (companion) => {
+          await this.saveSettings({ companion });
+          this.companionPreferences = companion;
+        },
         changed: (state) => {
           if (state.quiet) this.companionNotifications?.clear();
-          if (this.window && !this.window.isDestroyed()) this.window.webContents.send(HOST_IPC.companionChanged, state);
+          if (this.window && !this.window.isDestroyed())
+            this.window.webContents.send(HOST_IPC.companionChanged, state);
         },
-        open: (route) => { this.pendingCompanionRoute = route; this.show(); this.flushCompanionNavigation(); },
+        open: (route) => {
+          this.pendingCompanionRoute = route;
+          this.show();
+          this.flushCompanionNavigation();
+        },
         failed: () => this.log('companion_window_unavailable')
       });
       // An optional presentation failure must not take down the main application.
@@ -333,7 +345,9 @@ class DesktopHost {
         safeStorage,
         (bookmark) => {
           const stop = app.startAccessingSecurityScopedResource(bookmark);
-          return () => { stop(); };
+          return () => {
+            stop();
+          };
         },
         () => this.log('project_folder_grant_unavailable')
       );
@@ -426,7 +440,10 @@ class DesktopHost {
     this.companionNotifications = companionNotifications;
     const companionLease = setInterval(() => companionNotifications.expire(), 10_000);
     companionLease.unref();
-    app.once('will-quit', () => { clearInterval(companionLease); companionNotifications.dispose(); });
+    app.once('will-quit', () => {
+      clearInterval(companionLease);
+      companionNotifications.dispose();
+    });
     const agendaNotifications = new AgendaNotifications({
       supported: () => Notification.isSupported(),
       create: (options) => new Notification(options),
@@ -702,8 +719,10 @@ class DesktopHost {
     stillMissing?: () => boolean
   ): Promise<void> {
     const canRecover = () =>
-      this.window === window && !window.isDestroyed() &&
-      !this.quitting && (!stillMissing || stillMissing());
+      this.window === window &&
+      !window.isDestroyed() &&
+      !this.quitting &&
+      (!stillMissing || stillMissing());
     if (!canRecover()) return;
     const action = this.rendererRecovery.onFailure(reason);
     if (action.kind === 'ignore') return;
@@ -779,7 +798,14 @@ class DesktopHost {
       tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', this.language), click: () => this.show() },
-          { label: this.language === 'en-US' ? 'Show Koala' : '显示考拉浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
+          {
+            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
+            click: () => {
+              void this.companionWindow
+                ?.command({ action: 'show' })
+                .catch(() => this.log('companion_window_unavailable'));
+            }
+          },
           { type: 'separator' },
           { label: desktopText('退出', this.language), click: () => this.requestQuit('tray-quit') }
         ])
@@ -885,7 +911,14 @@ class DesktopHost {
 
   private flushCompanionNavigation(): void {
     const window = this.window;
-    if (!this.navigationReady || !this.pendingCompanionRoute || !window || window.isDestroyed() || this.quitting) return;
+    if (
+      !this.navigationReady ||
+      !this.pendingCompanionRoute ||
+      !window ||
+      window.isDestroyed() ||
+      this.quitting
+    )
+      return;
     const route = this.pendingCompanionRoute;
     this.pendingCompanionRoute = null;
     window.webContents.send(HOST_IPC.navigate, route);
@@ -1015,7 +1048,10 @@ class DesktopHost {
     const releaseCaptureWakeLocks = installCaptureWakeLocks(ipcMain, powerSaveBlocker, guard);
     app.once('will-quit', releaseCaptureWakeLocks);
 
-    const companionGuard = createSenderGuard(() => this.companionWindow?.window ?? null, () => this.origin);
+    const companionGuard = createSenderGuard(
+      () => this.companionWindow?.window ?? null,
+      () => this.origin
+    );
     const presentationGuard = (event: IpcMainInvokeEvent) => guard(event) || companionGuard(event);
     ipcMain.handle(HOST_IPC.getCompanion, (event: IpcMainInvokeEvent) => {
       this.assertSender(presentationGuard(event));
@@ -1058,7 +1094,14 @@ class DesktopHost {
       this.tray?.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', language), click: () => this.show() },
-          { label: this.language === 'en-US' ? 'Show Koala' : '显示考拉浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
+          {
+            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
+            click: () => {
+              void this.companionWindow
+                ?.command({ action: 'show' })
+                .catch(() => this.log('companion_window_unavailable'));
+            }
+          },
           { type: 'separator' },
           { label: desktopText('退出', language), click: () => this.requestQuit('tray-quit') }
         ])

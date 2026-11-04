@@ -6,7 +6,8 @@ import {
 } from '@keeco/agent-runtime';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
-const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
+const isDeepStrictEqual = (left: unknown, right: unknown) =>
+  requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 
 /** All work must have been observed before the final control-only batch. */
 export function nativeFinalizationRefusal(
@@ -51,9 +52,7 @@ export function nativePlanProgressReminder(
   const state = nativePlanState(runId, calls, false);
   if (!state.plan?.length) return null;
   const current = `Current run plan (data): ${JSON.stringify(state.plan)}`;
-  return state.planReviewRequired
-    ? `${PLAN_PROGRESS_REMINDER}\n${current}`
-    : current;
+  return state.planReviewRequired ? `${PLAN_PROGRESS_REMINDER}\n${current}` : current;
 }
 
 function nativePlanState(

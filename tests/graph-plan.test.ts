@@ -15,6 +15,7 @@ import {
 } from '@keeco/agent-platform';
 import {
   compileGraphPlan,
+  compileGraphSource,
   graphControlInputs,
   graphControlOutputs,
   verifyGraphPlan
@@ -570,6 +571,22 @@ describe('typed references, declarations and compilation bounds', () => {
     );
     tool.pluginBindings[0]!.operations.push('send');
     expect(compile(tool).nodes[1]?.dependencyIds).toEqual(['plugin-dep']);
+    const sourceDigests = () => {
+      const parsed = parseWorkflowSpec(tool);
+      if (!isGraphWorkflowSpec(parsed)) throw new Error('expected graph workflow');
+      return compileGraphSource(parsed);
+    };
+    const legacy = sourceDigests();
+    tool.pluginBindings[0]!.packageSource = { installationHandle: 'first', componentKey: 'tool' };
+    const first = sourceDigests();
+    tool.pluginBindings[0]!.packageSource.installationHandle = 'second';
+    const second = sourceDigests();
+    expect(legacy.ok && first.ok && second.ok).toBe(true);
+    if (legacy.ok && first.ok && second.ok) {
+      expect(first.digests.capabilityDigest).not.toBe(legacy.digests.capabilityDigest);
+      expect(first.digests.capabilityDigest).not.toBe(second.digests.capabilityDigest);
+      expect(first.digests.definitionDigest).not.toBe(second.digests.definitionDigest);
+    }
   });
   it('rejects duplicate schemas and self references', () => {
     const spec = definition(

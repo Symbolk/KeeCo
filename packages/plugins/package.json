@@ -58,6 +58,11 @@
       "browser": "./src/builtin/meeting-agenda/occurrences.ts",
       "import": "./src/builtin/meeting-agenda/occurrences.ts"
     },
+    "./builtin/memory/public": {
+      "types": "./src/builtin/memory/public.ts",
+      "browser": "./src/builtin/memory/public.ts",
+      "import": "./dist/builtin/memory/public.js"
+    },
     "./builtin/memory/client": {
       "types": "./src/builtin/memory/client/index.tsx",
       "browser": "./src/builtin/memory/client/index.tsx",
@@ -112,6 +117,14 @@
     "./composition/portable": {
       "types": "./dist/composition/portable.d.ts",
       "import": "./dist/composition/portable.js"
+    },
+    "./builtin/office/portable": {
+      "types": "./dist/builtin/office/portable.d.ts",
+      "import": "./dist/builtin/office/portable.js"
+    },
+    "./composition/device-application": {
+      "types": "./dist/composition/device-application.d.ts",
+      "import": "./dist/composition/device-application.js"
     }
   },
   "files": [
@@ -127,6 +140,7 @@
     "src/builtin/whiteboard/model.ts",
     "src/builtin/coding/skills",
     "src/builtin/meeting/skills",
+    "src/builtin/office/skills",
     "src/builtin/meeting/README.md",
     "src/builtin/meeting/configuration.md",
     "src/builtin/coding/README.md",
@@ -136,6 +150,7 @@
     "src/builtin/model-routing/client"
   ],
   "dependencies": {
+    "@keeco/app-store": "0.1.0",
     "@excalidraw/excalidraw": "0.18.1",
     "@keeco/agent-context": "0.1.0",
     "@keeco/agent-platform": "0.1.0",
@@ -192,6 +207,8 @@
     "pg": "8.23.0",
     "typescript": "5.9.3",
     "ws": "8.21.3",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/notifications": "0.1.0"
   }
 }

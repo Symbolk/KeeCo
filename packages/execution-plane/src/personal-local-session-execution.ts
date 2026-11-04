@@ -40,14 +40,19 @@ import type { SessionTitleGeneration } from './session-title-generation.js';
  */
 
 export interface PersonalLocalSubmissionResolverOptions {
+  readonly applicationSources?: ExecutionBindingAuthorityDeps['applicationSources'];
+  readonly connectionTools?: ExecutionBindingAuthorityDeps['connectionTools'];
+  readonly sessionConnectors?: ExecutionBindingAuthorityDeps['sessionConnectors'];
   readonly sandbox?: ExecutionBindingAuthorityDeps['sandbox'];
   /** Same composition authority used by Web; only host-owned registrations are offered. */
   readonly sessionComposition?: ExecutionBindingAuthorityDeps['sessionComposition'];
   /** Host-composed authority for local and explicitly connected resources. */
   readonly modelAuthority?: ModelAuthority;
   readonly skills?: ExecutionBindingAuthorityDeps['skills'];
+  readonly pluginEnabled?: ExecutionBindingAuthorityDeps['pluginEnabled'];
   readonly agents?: ExecutionBindingAuthorityDeps['agents'];
   readonly agentDebug?: ExecutionBindingAuthorityDeps['agentDebug'];
+  readonly plugins?: ExecutionBindingAuthorityDeps['plugins'];
   /** The host's own catalog (personal-local: SqliteModelCatalogStore). */
   readonly catalog: ModelCatalogStore;
   /**
@@ -104,6 +109,9 @@ export function createPersonalLocalSubmissionResolver(
     );
   return new ExecutionBindingAuthority({
     directExternalDelegation: true,
+    ...(options.applicationSources ? { applicationSources: options.applicationSources } : {}),
+    ...(options.connectionTools ? { connectionTools: options.connectionTools } : {}),
+    ...(options.sessionConnectors ? { sessionConnectors: options.sessionConnectors } : {}),
     ...(options.sandbox ? { sandbox: options.sandbox } : {}),
     account: {
       userById: (userId) => options.identity.getUser(userId)
@@ -113,7 +121,8 @@ export function createPersonalLocalSubmissionResolver(
     ...(options.agentDebug ? { agentDebug: options.agentDebug } : {}),
     model: options.modelAuthority ?? modelAuthorityOf(options.catalog, policy, options.credentials),
     skills: options.skills ?? null,
-    plugins: null,
+    ...(options.pluginEnabled ? { pluginEnabled: options.pluginEnabled } : {}),
+    plugins: options.plugins ?? null,
     ...(options.sessionComposition
       ? {
           sessionComposition: options.sessionComposition,

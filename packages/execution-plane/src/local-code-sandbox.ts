@@ -5,7 +5,10 @@ import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project
 import { createLocalSnapshotSandbox } from './local-snapshot-sandbox.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createLocalSandboxReadiness, type LocalSandboxReadinessOwner } from './local-sandbox-readiness.js';
+import {
+  createLocalSandboxReadiness,
+  type LocalSandboxReadinessOwner
+} from './local-sandbox-readiness.js';
 import {
   createNpmDependencySnapshot,
   npmDependencyPolicy,

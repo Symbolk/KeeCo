@@ -79,7 +79,9 @@ export const memoryDocumentHistorySchema = z.object({
   erased: z.boolean()
 });
 export type MemoryDocumentHistory = z.infer<typeof memoryDocumentHistorySchema>;
-export const memoryDocumentHistoryIndexItemSchema = memoryDocumentHistorySchema.omit({ memory: true });
+export const memoryDocumentHistoryIndexItemSchema = memoryDocumentHistorySchema.omit({
+  memory: true
+});
 export type MemoryDocumentHistoryIndexItem = z.infer<typeof memoryDocumentHistoryIndexItemSchema>;
 export const memoryDocumentHistoryIndexSchema = z.object({
   items: z.array(memoryDocumentHistoryIndexItemSchema),

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { AgentAuthoringService } from '@keeco/agent-platform';
+import type { AgentCreationExecutionContext } from '@keeco/agent-platform';
+import { agentDerivationSourceSchema } from '@keeco/agent-platform';
+import type { Principal } from '@keeco/contracts';
 import type { BuiltinToolContribution } from '../types.js';
 import type { AuthoringActor, AuthoringActorGate } from '../authoring/gate.js';
 
@@ -16,7 +19,23 @@ export interface AgentAuthoringHost {
     'listAgents' | 'getAgent' | 'getDraft' | 'createAgent' | 'updateDraft' | 'validateDraft'
   >;
   actor: AuthoringActorGate;
+  creation?: AgentCreationProvenanceReader;
 }
+
+export type AgentCreationProvenanceReader = (input: {
+  run: RunRecord;
+  arguments: Record<string, unknown>;
+  dispatch: NonNullable<Parameters<BuiltinToolContribution['run']>[3]>;
+}) => Promise<{ principal: Principal; execution: AgentCreationExecutionContext }>;
+
+/** Exact pre-source contract retained for already bound native dispatches. */
+export const agentCreationArgumentsWithoutSourceSchema = z.strictObject({
+  displayName: z.string().trim().min(1).max(256),
+  spec: z.record(z.string(), z.unknown()).optional()
+});
+export const agentCreationArgumentsSchema = agentCreationArgumentsWithoutSourceSchema.extend({
+  sourceCandidate: agentDerivationSourceSchema.optional()
+});
 
 const title = '智能体设计';
 const operations: Record<string, string> = {
@@ -37,7 +56,7 @@ export function agentAuthoringTools(host: AgentAuthoringHost): BuiltinToolContri
     execute: (
       input: Record<string, unknown>,
       who: AuthoringActor,
-      dispatch?: { readonly callId: string },
+      dispatch?: Parameters<BuiltinToolContribution['run']>[3],
       run?: RunRecord
     ) => Promise<Record<string, unknown>>
   ): BuiltinToolContribution => ({
@@ -48,8 +67,9 @@ export function agentAuthoringTools(host: AgentAuthoringHost): BuiltinToolContri
     sideEffect: mutates ? 'idempotent' : 'none',
     async run(input, run, signal, dispatch) {
       signal?.throwIfAborted();
+      const capturedInput = structuredClone(input);
       const who = await host.actor(run);
-      const result = await execute(input, who, dispatch, run);
+      const result = await execute(capturedInput, who, dispatch, run);
       // A membership removal while reading must not publish the content.
       await host.actor(run);
       signal?.throwIfAborted();
@@ -79,20 +99,21 @@ export function agentAuthoringTools(host: AgentAuthoringHost): BuiltinToolContri
     definition(
       'create',
       '创建智能体设计草稿。spec 采用领域规范；省略时由后端创建空白草稿。返回后端分配的 ID；不发布、不启动。',
-      z.strictObject({
-        displayName: z.string().trim().min(1).max(256),
-        spec: z.record(z.string(), z.unknown()).optional()
-      }),
+      agentCreationArgumentsSchema,
       true,
       async (input, who, dispatch, run) => {
         if (!dispatch || !run) throw new Error('authoring_call_required');
+        if (!host.creation) throw new Error('agent_creation_execution_unavailable');
+        const parsed = agentCreationArgumentsSchema.parse(input);
+        const provenance = await host.creation({ run, arguments: parsed, dispatch });
         const args = {
           ...who,
-          name: String(input.displayName),
-          ...(input.spec ? { spec: input.spec } : {}),
+          name: parsed.displayName,
+          ...(parsed.spec ? { spec: parsed.spec } : {}),
+          ...(parsed.sourceCandidate ? { sourceCandidate: parsed.sourceCandidate } : {}),
           idempotencyKey: `system-authoring:${run.id}:${dispatch.callId}`
         };
-        return await host.agents.createAgent(args);
+        return await host.agents.createAgent(args, provenance.principal, provenance.execution);
       }
     ),
     definition(

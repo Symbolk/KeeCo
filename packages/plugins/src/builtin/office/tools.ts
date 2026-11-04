@@ -1,3 +1,4 @@
+import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 import { z } from 'zod';
 import { documentDigest } from '@keeco/document';
 import {
@@ -15,7 +16,16 @@ import {
 } from './executor.js';
 
 /** The same Office service, parser and receipts used by installed plugins and the UI. */
-export function officeBuiltinTools(host: OfficeInvocationPort): BuiltinToolContribution[] {
+export type OfficeNativeAuthorizer = (
+  run: Parameters<BuiltinToolContribution['run']>[1],
+  capability: string,
+  args: Record<string, unknown>,
+  native: NativeToolDispatchReference | undefined
+) => Promise<Extract<ApplicationInvocation, { kind: 'agent' }>>;
+export function officeBuiltinTools(
+  host: OfficeInvocationPort,
+  authorize?: OfficeNativeAuthorizer
+): BuiltinToolContribution[] {
   const definition = createOfficePluginExecutorForHost(host).executor;
   if (!definition.inputSchema) throw new Error('office_input_schema_unavailable');
   const argumentSchema = (definition.inputSchema.properties as Record<string, unknown>)
@@ -48,6 +58,13 @@ export function officeBuiltinTools(host: OfficeInvocationPort): BuiltinToolContr
     async run(input, run, signal, dispatch) {
       const context = sessionToolContext(run, dispatch);
       signal?.throwIfAborted();
+      const applicationArguments = { arguments: input.arguments };
+      const application = await authorize?.(
+        run,
+        `office.${tool.name}`,
+        applicationArguments,
+        dispatch?.native
+      );
       const key = tool.mutation
         ? `office-${documentDigest(Buffer.from(`${run.id}\0${context.callId}`)).slice(0, 40)}`
         : '';
@@ -56,6 +73,7 @@ export function officeBuiltinTools(host: OfficeInvocationPort): BuiltinToolContr
           actor: { tenantId: context.scope.tenantId, userId: context.actor.id },
           installationId: OFFICE_DEPLOYMENT_INSTALLATION,
           source: 'model',
+          ...(application ? { application, applicationArguments } : {}),
           callId: context.callId,
           turnId: run.id,
           ...(signal ? { signal } : {})

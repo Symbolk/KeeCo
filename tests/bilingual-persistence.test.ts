@@ -1,9 +1,9 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteModelCatalogStore } from '@keeco/model-gateway';
 import { readDesktopSettings, writeDesktopSettings } from '../apps/desktop/src/config-bootstrap.js';
@@ -12,11 +12,9 @@ it('round-trips the standard model preference name across a SQLite reopen', asyn
   const dir = await mkdtemp(join(tmpdir(), 'keeco-bilingual-'));
   let db: SqliteDatabase | undefined;
   try {
-    const account = newEntityId(),
-      tenantId = newEntityId(),
-      userId = newEntityId();
-    const resolver = { resolveAccountId: async () => account };
     db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
+    const { ownerId, tenantId, userId } = await ensureTestLocalOwner(db);
+    const resolver = { resolveOwnerId: async () => ownerId };
     let store = new SqliteModelCatalogStore(db, resolver);
     await store.initialize();
     const input = {

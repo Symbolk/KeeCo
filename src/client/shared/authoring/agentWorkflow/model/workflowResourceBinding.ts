@@ -9,6 +9,7 @@ import type {
   ValueSchema
 } from '@keeco/shared/agent-lifecycle';
 import { isStructuredJoinSourceKind, structuredJoinBranchNames } from './workflowPorts';
+import { pluginInstallationLabel } from './pluginInstallationLabel';
 
 export interface WorkflowModelBinding {
   nodeId: string;
@@ -151,6 +152,7 @@ export function reconcileWorkflowResourceReferences(spec: WorkflowSpec): Workflo
   );
   for (const binding of pluginBindings) {
     addDependency(binding.pluginDependencyId);
+    addDependency(binding.packageSource?.installationHandle);
   }
 
   const dependencyRequirements = spec.dependencyRequirements.filter((requirement) =>
@@ -176,13 +178,36 @@ export interface WorkflowStructuredJoinBinding {
 }
 
 export function buildWorkflowPluginResources(
-  plugins: readonly AgentPluginView[]
+  plugins: readonly AgentPluginView[],
+  bindings: WorkflowSpec['pluginBindings'] = []
 ): WorkflowPluginResource[] {
   // A Skill publication is an instruction dependency, not a callable Plugin
   // definition. GraphPlan requires every PluginCall binding to pin a plugin.
-  return packagePluginResources(plugins).sort((left, right) =>
-    left.name.localeCompare(right.name, interfaceLocale())
-  );
+  const resources = packagePluginResources(plugins);
+  for (const resource of resources) {
+    const candidates = resources.filter((item) => item.dependencyId === resource.dependencyId);
+    const binding = bindings.find((item) => item.pluginDependencyId === resource.dependencyId);
+    const source = binding?.packageSource;
+    if (source || candidates.length > 1) {
+      const selected =
+        source?.installationHandle === resource.plugin?.installationHandle &&
+        source?.componentKey === resource.plugin?.componentKey;
+      // These unselected values belong to the picker only; the binding callback
+      // writes a graph alias after validating the selected installation.
+      resource.bindingId = selected
+        ? binding!.id
+        : `selection:${resource.plugin!.installationHandle}:${resource.plugin!.componentKey}`;
+      if (candidates.length > 1) {
+        const plugin = plugins.find(
+          (item) =>
+            item.installationHandle === resource.plugin!.installationHandle &&
+            item.componentKey === resource.plugin!.componentKey
+        )!;
+        resource.name += ` · ${pluginInstallationLabel(plugin, plugins)}`;
+      }
+    } else if (binding) resource.bindingId = binding.id;
+  }
+  return resources.sort((left, right) => left.name.localeCompare(right.name, interfaceLocale()));
 }
 
 /** Author a closed request shape without changing shared or platform schemas. */
@@ -553,7 +578,9 @@ export function bindWorkflowPluginDependency(
   binding: WorkflowPluginBinding
 ): WorkflowSpec {
   const dependencyId = normalizePortableId(binding.projectId);
-  const bindingId = normalizePortableId(`${binding.kind}-${binding.projectId}`);
+  const bindingId =
+    spec.pluginBindings.find((item) => item.pluginDependencyId === dependencyId)?.id ??
+    normalizePortableId(`${binding.kind}-${binding.projectId}`);
   const revisionDigest = binding.revisionDigest.trim();
   if (binding.kind !== 'plugin' && binding.kind !== 'native') {
     throw new Error('工作流节点只能绑定可调用插件');
@@ -565,6 +592,24 @@ export function bindWorkflowPluginDependency(
 
   const targetNode = spec.graph.nodes.find((node) => node.id === binding.nodeId);
   if (!targetNode) throw new Error('插件节点已不存在');
+  const packageSource = binding.plugin
+    ? {
+        installationHandle: binding.plugin.installationHandle,
+        componentKey: binding.plugin.componentKey
+      }
+    : undefined;
+  const existingBinding = spec.pluginBindings.find((item) => item.id === bindingId);
+  const referencedElsewhere = reconcileWorkflowResourceReferences({
+    ...spec,
+    graph: { ...spec.graph, nodes: spec.graph.nodes.filter((node) => node.id !== binding.nodeId) }
+  }).pluginBindings.some((item) => item.id === bindingId);
+  if (
+    existingBinding &&
+    referencedElsewhere &&
+    (existingBinding.packageSource?.installationHandle !== packageSource?.installationHandle ||
+      existingBinding.packageSource?.componentKey !== packageSource?.componentKey)
+  )
+    throw new Error('其他节点正在使用该插件，请先解除其他节点的绑定再更换安装');
   if (
     !isWorkflowPluginCallNode(targetNode) &&
     !isWorkflowEnterpriseExtensionNode(targetNode) &&
@@ -671,6 +716,7 @@ export function bindWorkflowPluginDependency(
         ? {
             ...candidate,
             pluginDependencyId: dependencyId,
+            ...(packageSource ? { packageSource } : {}),
             operations: [...new Set([...candidate.operations, operation])]
           }
         : candidate
@@ -679,12 +725,16 @@ export function bindWorkflowPluginDependency(
     pluginBindings.push({
       id: bindingId,
       pluginDependencyId: dependencyId,
+      ...(packageSource ? { packageSource } : {}),
       operations: [operation]
     });
   }
 
   const referencedPluginIds = new Set(
-    pluginBindings.map((candidate) => candidate.pluginDependencyId)
+    pluginBindings.flatMap((candidate) => [
+      candidate.pluginDependencyId,
+      ...(candidate.packageSource ? [candidate.packageSource.installationHandle] : [])
+    ])
   );
   const seenPluginIds = new Set<string>();
   const dependencyRequirements = spec.dependencyRequirements.flatMap((requirement) => {

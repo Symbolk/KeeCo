@@ -4,13 +4,98 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { fingerprintSpec, type AgentSpec } from './spec.js';
 import { fingerprintWorkflowSpec, type WorkflowSpec } from './workflow-spec.js';
 import { newEntityId } from '@keeco/ids';
+import { preserveDraftSource } from './source-evidence.js';
+import { SqliteAuthorizationAuditStore } from '@keeco/identity';
+import {
+  assertServiceLicenseAudit,
+  type AgentServiceLicense,
+  type AgentServiceLicenseRevocation
+} from './service-license.js';
+import type { AgentDraftRecord } from './types.js';
+import { AgentPlatformError } from './types.js';
 import type { SqliteDatabase } from '@keeco/storage';
 import { InMemoryAgentPlatformStore } from './memory.js';
 import type { AgentPlatformStore } from './store.js';
 
 /** SQLite owns every read and atomic transition; the shared domain state never survives an operation. */
 export class SqliteAgentPlatformStore implements AgentPlatformStore {
+  async replaceServiceLicense(
+    record: AgentServiceLicense,
+    revocation: AgentServiceLicenseRevocation
+  ) {
+    record = structuredClone(record);
+    revocation = structuredClone(revocation);
+    const audit = await SqliteAuthorizationAuditStore.open(this.db);
+    const decision = await audit.readDecision(record.scope, record.decisionId);
+    assertServiceLicenseAudit(record, decision);
+    assertServiceLicenseAudit(revocation, decision);
+    return this.access(true, (state) => state.replaceServiceLicense(record, revocation));
+  }
+  async insertServiceLicense(record: AgentServiceLicense) {
+    record = structuredClone(record);
+    const audit = await SqliteAuthorizationAuditStore.open(this.db);
+    assertServiceLicenseAudit(record, await audit.readDecision(record.scope, record.decisionId));
+    return this.access(true, (state) => state.insertServiceLicense(record));
+  }
+  getServiceLicense(...args: Parameters<AgentPlatformStore['getServiceLicense']>) {
+    return this.access(false, (state) => state.getServiceLicense(...args));
+  }
+  findServiceLicenseByKey(...args: Parameters<AgentPlatformStore['findServiceLicenseByKey']>) {
+    return this.access(false, (state) => state.findServiceLicenseByKey(...args));
+  }
+  async insertServiceLicenseRevocation(record: AgentServiceLicenseRevocation) {
+    record = structuredClone(record);
+    const audit = await SqliteAuthorizationAuditStore.open(this.db);
+    assertServiceLicenseAudit(record, await audit.readDecision(record.scope, record.decisionId));
+    return this.access(true, (state) => state.insertServiceLicenseRevocation(record));
+  }
+  getServiceLicenseRevocation(
+    ...args: Parameters<AgentPlatformStore['getServiceLicenseRevocation']>
+  ) {
+    return this.access(false, (state) => state.getServiceLicenseRevocation(...args));
+  }
+  getWorkflowInstallation(
+    ...args: Parameters<AgentPlatformStore['getWorkflowInstallation']>
+  ): ReturnType<AgentPlatformStore['getWorkflowInstallation']> {
+    return this.access(false, (state) => state.getWorkflowInstallation(...args));
+  }
+  listWorkflowInstallations(
+    ...args: Parameters<AgentPlatformStore['listWorkflowInstallations']>
+  ): ReturnType<AgentPlatformStore['listWorkflowInstallations']> {
+    return this.access(false, (state) => state.listWorkflowInstallations(...args));
+  }
+  putWorkflowInstallation(
+    ...args: Parameters<AgentPlatformStore['putWorkflowInstallation']>
+  ): ReturnType<AgentPlatformStore['putWorkflowInstallation']> {
+    if (!args[0].ownerId || args[0].accountId !== undefined)
+      return Promise.reject(new AgentPlatformError('agent_invalid', 'Local owner required'));
+    return this.access(true, (state) => state.putWorkflowInstallation(...args));
+  }
   private constructor(private readonly db: SqliteDatabase) {}
+  /** Retain the original publication state through a trusted consumer's final
+   * read or write. Every original Agent mutation advances this snapshot revision. */
+  async withReadCommitGuard<T>(task: () => Promise<T>): Promise<T> {
+    const row = (await this.db.query('SELECT revision FROM agent_platform_state WHERE singleton=1'))
+      .rows[0];
+    if (!row)
+      throw new AgentPlatformError('agent_binding_drift', 'Agent source state is unavailable');
+    return this.db.withLifecycleCommitGuard({ active: true, onDispose: () => () => {} }, () =>
+      this.db.withReadConsumerGuard(() =>
+        this.db.withCommitGuard(
+          [
+            {
+              sql: 'SELECT revision FROM agent_platform_state WHERE singleton=1 AND revision=?',
+              params: [Number(row.revision)],
+              expectRows: 1,
+              repeatableRead: true,
+              beforeCommit: true
+            }
+          ],
+          task
+        )
+      )
+    );
+  }
   static async open(db: SqliteDatabase) {
     await db.migrate('agent-platform', 1, [
       {
@@ -26,6 +111,10 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
       {
         sql: 'CREATE TABLE agent_platform_state_chunks(snapshot_id TEXT NOT NULL,ordinal INTEGER NOT NULL,bytes TEXT NOT NULL,PRIMARY KEY(snapshot_id,ordinal))'
       }
+    ]);
+    await db.migrate('agent-platform-owner-installations', 1, [
+      { sql: 'CREATE TABLE agent_owner_backup AS SELECT * FROM agent_platform_state' },
+      { sql: 'CREATE TABLE agent_owner_chunk_backup AS SELECT * FROM agent_platform_state_chunks' }
     ]);
     await db.coordinate('agent-platform', () =>
       db.query(
@@ -78,7 +167,20 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
           schema: number;
           maps: Record<string, ReadonlyMap<string, unknown>>;
         };
-        if (stored.schema !== 1 || !stored.maps || typeof stored.maps !== 'object')
+        if (
+          (stored.schema !== 1 &&
+            stored.schema !== 2 &&
+            stored.schema !== 3 &&
+            stored.schema !== 4 &&
+            stored.schema !== 5 &&
+            stored.schema !== 6 &&
+            stored.schema !== 7 &&
+            stored.schema !== 8 &&
+            stored.schema !== 9 &&
+            stored.schema !== 10) ||
+          !stored.maps ||
+          typeof stored.maps !== 'object'
+        )
           throw new Error('Unsupported Agent platform storage');
         for (const mapName of ['agents', 'workflows', 'drafts', 'workflowDrafts']) {
           const records = stored.maps[mapName];
@@ -90,7 +192,7 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
             const isDraft = mapName === 'drafts' || mapName === 'workflowDrafts';
             const spec = isDraft ? migrateAssetDocument(draft.spec) : undefined;
             const changed = isDraft && JSON.stringify(spec) !== JSON.stringify(draft.spec);
-            const next = isDraft
+            let next = isDraft
               ? changed
                 ? {
                     ...draft,
@@ -103,6 +205,9 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
                   }
                 : value
               : migrateAssetRecord(value as object);
+            if (changed && mapName === 'drafts') {
+              next = preserveDraftSource(value as AgentDraftRecord, next as AgentDraftRecord);
+            }
             if (JSON.stringify(next) === before) continue;
             backups.push({
               sql: 'INSERT OR IGNORE INTO agent_i18n_backup VALUES(?,?,?)',
@@ -112,11 +217,33 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
           }
           stored.maps[mapName] = upgraded;
         }
+        const installations = stored.maps['workflowInstallations'];
+        if (installations) {
+          const upgraded = new Map(installations);
+          for (const [id, value] of installations) {
+            const record = value as Record<string, unknown>;
+            if (!('accountId' in record)) continue;
+            const mapped = (
+              await this.db.query(
+                'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?',
+                [String(record['accountId'])]
+              )
+            ).rows[0];
+            if (!mapped) throw new Error('workflow_installation_owner_unmapped');
+            const { accountId: _legacy, ...rest } = record;
+            upgraded.set(id, { ...rest, ownerId: String(mapped.owner_id) });
+            write = true;
+          }
+          stored.maps['workflowInstallations'] = upgraded;
+        }
         state.restore(stored.maps);
       }
       const result = await run(state);
       if (write || backups.length) {
-        const bytes = serialize({ schema: 1, maps: state.snapshot() });
+        // Schema 2 adds account workflow installations. Old readers must refuse
+        // this checkpoint instead of dropping the new map on their next write.
+        // Schema 4 adds immutable creation roots. Older readers must not erase these on write.
+        const bytes = serialize({ schema: 10, maps: state.snapshot() });
         if (bytes.length > 128 * 1024 * 1024)
           throw new Error('Agent platform checkpoint exceeds host storage budget');
         const encoded = deflateRawSync(bytes).toString('base64');
@@ -153,6 +280,11 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
     ...args: Parameters<AgentPlatformStore['createAgent']>
   ): ReturnType<AgentPlatformStore['createAgent']> {
     return this.access(true, (state) => state.createAgent(...args));
+  }
+  getCreationEvidence(
+    ...args: Parameters<AgentPlatformStore['getCreationEvidence']>
+  ): ReturnType<AgentPlatformStore['getCreationEvidence']> {
+    return this.access(false, (state) => state.getCreationEvidence(...args));
   }
   getAgent(
     ...args: Parameters<AgentPlatformStore['getAgent']>

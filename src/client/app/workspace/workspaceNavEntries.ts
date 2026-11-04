@@ -56,11 +56,16 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
   },
   {
     key: 'capabilities',
-    get label() { return interfaceCopy('能力'); },
-    get title() { return interfaceCopy('能力'); },
-    href: '/market/agents',
+    get label() {
+      return interfaceCopy('能力');
+    },
+    get title() {
+      return interfaceCopy('能力');
+    },
+    href: '/market',
     Icon: Sparkles,
-    matches: (path: string) => /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
+    matches: (path: string) =>
+      /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
   },
   {
     key: 'automation',

@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 // Actual persistence and deterministic vector arithmetic; no model substitute.
 import { it, expect } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -17,20 +18,21 @@ it('persists account defaults, detects lost updates and preserves previously cap
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-settings-'));
   let db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   try {
+    await ensureTestLocalOwner(db);
     let store = await DataSettingsStore.open(db);
-    const accountId = newEntityId(),
+    const subjectId = newEntityId(),
       modelId = newEntityId();
-    expect(await store.read(accountId)).toEqual({ embeddingModelId: null, revision: 0 });
-    const bound = await store.save(accountId, { embeddingModelId: modelId, revision: 0 });
-    await expect(store.save(accountId, { embeddingModelId: null, revision: 0 })).rejects.toThrow(
+    expect(await store.read(subjectId)).toEqual({ embeddingModelId: null, revision: 0 });
+    const bound = await store.save(subjectId, { embeddingModelId: modelId, revision: 0 });
+    await expect(store.save(subjectId, { embeddingModelId: null, revision: 0 })).rejects.toThrow(
       'data_settings_conflict'
     );
     expect(await store.read(newEntityId())).toEqual({ embeddingModelId: null, revision: 0 });
     await db.close();
     db = await SqliteDatabase.open(join(root, 'data.sqlite'));
     store = await DataSettingsStore.open(db);
-    expect(await store.read(accountId)).toEqual(bound);
-    expect(await store.save(accountId, { embeddingModelId: null, revision: 1 })).toEqual({
+    expect(await store.read(subjectId)).toEqual(bound);
+    expect(await store.save(subjectId, { embeddingModelId: null, revision: 1 })).toEqual({
       embeddingModelId: null,
       revision: 2
     });
@@ -44,8 +46,9 @@ it('refuses semantic operations without a configured embedding model; no lexical
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-semantic-'));
   const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   try {
+    await ensureTestLocalOwner(db);
     const inv: DataInvocation = {
-      accountId: newEntityId(),
+      subjectId: newEntityId(),
       operationId: newEntityId(),
       installationId: newEntityId(),
       releaseDigest: 'sha256:' + 'a'.repeat(64),

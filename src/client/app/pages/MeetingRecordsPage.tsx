@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -45,7 +46,7 @@ export default function MeetingRecordsPage() {
     setParams(next, { replace: true });
   };
   const projects = useQuery({
-    queryKey: ['meeting-projects', user?.accountId, user?.tenantId],
+    queryKey: ['meeting-projects', authSubjectId(user), user?.tenantId],
     queryFn: listProjects,
     enabled: !!user,
     retry: false
@@ -66,7 +67,7 @@ export default function MeetingRecordsPage() {
     });
   }
   const query = useInfiniteQuery({
-    queryKey: ['meeting-records', user?.accountId, user?.tenantId, projectId, from, until],
+    queryKey: ['meeting-records', authSubjectId(user), user?.tenantId, projectId, from, until],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       apiGet<MeetingCatalog>('/api/v1/meetings', {

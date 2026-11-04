@@ -19,7 +19,7 @@
 
 import type { RunStore } from '@keeco/agent-runtime';
 import type { BrowserPreRunFacts, PreRunCheckResult } from '@keeco/plugins/builtin/browser';
-import { ledgerAuthorityFacts, type InteractionAccountDirectory } from './interaction-compose.js';
+import { ledgerAuthorityFacts, type InteractionIdentityDirectory } from './interaction-compose.js';
 
 /** The notification face this module needs (NotificationService satisfies it). */
 export interface NotificationSink {
@@ -36,7 +36,7 @@ export interface NotificationSink {
 
 export interface InteractionNotifierDeps {
   sink: NotificationSink;
-  directory: InteractionAccountDirectory;
+  directory: InteractionIdentityDirectory;
   /** Resolves the owning account for a takeover refusal (the facts port only
    *  carries the runId — the notifier re-reads the ledger, never trusts a
    *  caller-supplied account). */
@@ -54,18 +54,18 @@ export interface InteractionNotifier {
   }): Promise<void>;
   /** 重要变化 — a reaped resource landed in quarantine with leftovers. */
   notifyQuarantined(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     resourceId: string;
     leftovers: ReadonlyArray<{ kind: string; ref: string }>;
   }): Promise<void>;
 }
 
 async function ownerOf(
-  directory: InteractionAccountDirectory,
-  accountId: string
+  directory: InteractionIdentityDirectory,
+  subjectId: string
 ): Promise<{ userId: string; tenantId: string } | null> {
   try {
-    return await directory.ownerContextOfAccount(accountId);
+    return await directory.ownerContextOfSubject(subjectId);
   } catch {
     return null;
   }
@@ -104,7 +104,7 @@ export function createInteractionNotifier(deps: InteractionNotifierDeps): Intera
         if (!run) return;
         const facts = await ledgerAuthorityFacts(run, directory);
         if (!facts) return; // No resolvable owner → no notification face.
-        const owner = await ownerOf(directory, facts.accountId);
+        const owner = await ownerOf(directory, facts.subjectId);
         if (!owner) return;
         await send({
           tenantId: owner.tenantId,
@@ -118,8 +118,8 @@ export function createInteractionNotifier(deps: InteractionNotifierDeps): Intera
         // Best-effort only.
       }
     },
-    async notifyQuarantined({ ownerAccountId, resourceId, leftovers }) {
-      const owner = await ownerOf(directory, ownerAccountId);
+    async notifyQuarantined({ ownerSubjectId, resourceId, leftovers }) {
+      const owner = await ownerOf(directory, ownerSubjectId);
       if (!owner) return;
       await send({
         tenantId: owner.tenantId,

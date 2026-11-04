@@ -49,15 +49,21 @@ const catalogItems: ExecutionPluginCatalogItemView[] = [
   }
 ];
 
+const catalogState = vi.hoisted(() => ({ error: null as Error | null, refetch: vi.fn() }));
 vi.mock('@keeco/shared/hooks', () => ({
   useCollaborationPluginCatalog: () => ({
-    data: { items: catalogItems },
+    data: catalogState.error ? undefined : { items: catalogItems },
     isLoading: false,
-    error: null
+    error: catalogState.error,
+    refetch: catalogState.refetch
   })
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  catalogState.error = null;
+  catalogState.refetch.mockClear();
+});
 
 it('classifies reused and renamed working documents by their original filename', () => {
   expect(
@@ -227,4 +233,19 @@ it('filters recommendations together with the capability catalog', () => {
   });
   expect(screen.queryByRole('region', { name: '推荐能力' })).toBeNull();
   expect(screen.getByText('没有符合筛选条件的能力')).toBeTruthy();
+});
+
+it('shows failed catalog loading with recovery instead of an empty capability list', () => {
+  catalogState.error = new Error('network unavailable');
+  render(
+    <CollaborationAbilityWorkspace
+      combination={{ collaborationPluginIds: [], agentOverrides: [] }}
+      agents={[]}
+      onCombinationChange={vi.fn()}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).toContain('能力目录加载失败');
+  expect(screen.queryByText('还没有可用能力')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(catalogState.refetch).toHaveBeenCalledOnce();
 });

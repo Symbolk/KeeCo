@@ -86,7 +86,7 @@ describe('WP09 MCP provider (stateful session contract suite)', () => {
   function runContext(): RunContext {
     return {
       runId: newEntityId(),
-      accountId: FAKE_AUTHORITY_ACCOUNT,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
       policyRevision: 'policy-wp05',
       grantRef: 'grant-wp05'
     };
@@ -496,7 +496,7 @@ describe('WP09 MCP provider (stateful session contract suite)', () => {
         {
           invocationId: newEntityId(),
           operationId: newEntityId(),
-          accountId: context.accountId,
+          subjectId: context.subjectId,
           runId: context.runId,
           binding,
           leaseId: newEntityId(),
@@ -596,7 +596,7 @@ describe('WP09 MCP provider (stateful session contract suite)', () => {
 
     const payload = new TextEncoder().encode('KeeCo WP09 upload fixture');
     const written = await attachments.write({
-      ownerAccountId: context.accountId,
+      ownerSubjectId: context.subjectId,
       runId: context.runId,
       mimeType: 'application/octet-stream',
       byteSize: payload.byteLength,

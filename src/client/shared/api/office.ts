@@ -115,6 +115,8 @@ export interface OfficeSlide {
   slideId: string;
   elements: OfficeElement[];
   notes?: string;
+  /** Layout name stored on this slide. */
+  layout?: string;
 }
 
 /** Format-specific inspect views returned by the document engines. */
@@ -241,6 +243,8 @@ export interface OfficeInspectResult {
   title?: string;
   summary?: string;
   slides?: OfficeSlide[];
+  /** Slide layout names stored in this presentation, in file order. */
+  layouts?: string[];
   blocks?: DocxBlock[];
   sheets?: XlsxSheet[];
   pageCount?: number;
@@ -402,6 +406,7 @@ export interface OfficeCapabilities {
   guides?: Record<string, string[]>;
   formatCapabilities?: {
     format: string;
+    mediaType?: string;
     editable: boolean;
     composable?: boolean;
     creatable?: boolean;
@@ -432,7 +437,17 @@ export type OfficeOperation =
   | 'reject'
   | 'undo'
   | 'export'
-  | 'listproposals';
+  | 'listproposals'
+  | 'listtemplates'
+  | 'listthemes'
+  | 'savetemplate'
+  | 'confirmtemplate'
+  | 'revoketemplate'
+  | 'previewtemplate'
+  | 'getdefaults'
+  | 'setdefaults'
+  | 'listbrands'
+  | 'savebrand';
 
 const OFFICE_PLUGIN_INSTALLATION = 'deployment:keeco.office.office';
 
@@ -585,7 +600,8 @@ export function sameOfficeSelectionLocation(
 export async function invokeOffice(
   operation: OfficeOperation,
   input: Record<string, unknown>,
-  requestKey?: string
+  requestKey?: string,
+  signal?: AbortSignal
 ): Promise<OfficeDocument> {
   const installation = encodeURIComponent(OFFICE_PLUGIN_INSTALLATION);
   const tool = encodeURIComponent(operation);
@@ -594,10 +610,11 @@ export async function invokeOffice(
     {
       method: 'POST',
       body: { input },
-      headers: requestKey ? { 'Idempotency-Key': requestKey } : undefined
+      headers: requestKey ? { 'Idempotency-Key': requestKey } : undefined,
+      signal
     }
   );
-  if (operation === 'render') return loadOfficeRenderPreview(view);
+  if (operation === 'render') return loadOfficeRenderPreview(view, signal);
   // Format engines may return their inspect view directly, whereas the PPT
   // kernel wraps it. Present one typed shape to all editor consumers.
   const result = view.result as (OfficeDocument['result'] & OfficeInspectResult) | undefined;
@@ -605,7 +622,10 @@ export async function invokeOffice(
   return view;
 }
 
-export async function loadOfficeRenderPreview(view: OfficeDocument): Promise<OfficeDocument> {
+export async function loadOfficeRenderPreview(
+  view: OfficeDocument,
+  signal?: AbortSignal
+): Promise<OfficeDocument> {
   if (view.result?.preview) {
     const preview = view.result.preview;
     if (
@@ -615,14 +635,14 @@ export async function loadOfficeRenderPreview(view: OfficeDocument): Promise<Off
       ) ||
       !/^[a-f0-9]{64}$/.test(preview.digest) ||
       !Number.isSafeInteger(preview.sizeBytes) ||
-      preview.sizeBytes < 1 ||
-      preview.sizeBytes > 20 * 1024 * 1024
+      preview.sizeBytes < 1
     ) {
       throw new Error('文档预览引用无效');
     }
     const response = await apiResponse('/api/self/v1/agent-attachments/download', {
       method: 'GET',
-      query: { attachmentId: preview.attachmentId }
+      query: { attachmentId: preview.attachmentId },
+      signal
     });
     if (!response.ok) throw await apiErrorFromResponse(response);
     const bytes = new Uint8Array(await response.arrayBuffer());

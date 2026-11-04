@@ -40,6 +40,7 @@ import {
   fixtureResolver,
   invocationFor
 } from './fixtures/dsh-run-path/helpers.js';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -96,7 +97,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     await host.close();
     await db.close();
   });
-  const actor = { accountId: newEntityId(), userId: newEntityId(), tenantId: newEntityId() };
+  const actor = await ensureTestLocalOwner(db);
   const sessionId = newEntityId();
   const runId = newEntityId();
   const runtimeId = newEntityId();
@@ -112,24 +113,11 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
         : { ok: false as const, reason: 'revoked', message: 'revoked' }
   };
   await db.transaction([
-    { sql: 'CREATE TABLE identity_accounts(id TEXT PRIMARY KEY,owner_user_id TEXT,status TEXT)' },
-    { sql: 'CREATE TABLE identity_users(id TEXT PRIMARY KEY,tenant_id TEXT,status TEXT)' },
-    {
-      sql: 'CREATE TABLE identity_account_memberships(account_id TEXT,user_id TEXT,tenant_id TEXT,status TEXT)'
-    },
     {
       sql: 'CREATE TABLE sessions(id TEXT PRIMARY KEY,tenant_id TEXT,owner_type TEXT,owner_id TEXT,lifecycle TEXT,stop_epoch INTEGER)'
     },
     {
       sql: 'CREATE TABLE session_memberships(session_id TEXT,tenant_id TEXT,principal_type TEXT,principal_id TEXT,status TEXT)'
-    },
-    {
-      sql: 'INSERT INTO identity_accounts VALUES (?,?,?)',
-      params: [actor.accountId, actor.userId, 'active']
-    },
-    {
-      sql: 'INSERT INTO identity_users VALUES (?,?,?)',
-      params: [actor.userId, actor.tenantId, 'active']
     },
     {
       sql: "INSERT INTO sessions VALUES (?,?,'human',?,'open',0)",
@@ -200,6 +188,15 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     ctx.decision.registerProvider(decisions.provider);
     ctx.llm.registerAdapter(['fixture'], model);
     if (allowRetry) ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }));
+    ctx.provide('approval', {
+      check: async (execution) =>
+        execution.name === 'effect'
+          ? { kind: 'allow' as const }
+          : { kind: 'deny' as const, reason: 'outside decision fixture grant' },
+      request: async () => {
+        throw new Error('No approval interaction expected');
+      }
+    });
     ctx.tools.register({
       name: 'effect',
       description: 'effect',
@@ -347,7 +344,7 @@ describe('human decision durable inbox, API authority and recovery', () => {
     expect(appendEvents.mock.calls).toEqual(firstProjection);
     expect((await f.decisions.list(f.sessionId, f.actor))[0]).toMatchObject({
       status: 'consumed',
-      answeredBy: f.actor.accountId,
+      answeredBy: f.actor.ownerId,
       choice: 'complete'
     });
     expect(f.model.calls).toBe(1);
@@ -399,7 +396,7 @@ describe('human decision durable inbox, API authority and recovery', () => {
     await f.decisions.sync(resumed.agent);
     expect(await f.decisions.automaticHistory(f.sessionId, f.actor)).toEqual(history);
     await expect(
-      f.decisions.automaticHistory(f.sessionId, { ...f.actor, accountId: newEntityId() })
+      f.decisions.automaticHistory(f.sessionId, { ...f.actor, ownerId: newEntityId() })
     ).rejects.toThrow('decision_not_found');
     await resumed.dispose();
   });
@@ -549,16 +546,18 @@ describe('human decision durable inbox, API authority and recovery', () => {
     await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(f.runId));
   });
 
-  it('rejects foreign accounts, revoked resource authority, stale input and elapsed deadlines', async () => {
+  it('rejects foreign owners and accounts, revoked resource authority, stale input and elapsed deadlines', async () => {
     const f = await fixture();
-    await expect(
-      f.decisions.answer(
-        f.sessionId,
-        f.pending.id,
-        { ...f.actor, accountId: newEntityId() },
-        { digest: f.pending.digest, choice: 'complete' }
-      )
-    ).rejects.toThrow('decision_not_found');
+    for (const subject of [{ ownerId: newEntityId() }, { accountId: newEntityId() }]) {
+      await expect(
+        f.decisions.answer(
+          f.sessionId,
+          f.pending.id,
+          { tenantId: f.actor.tenantId, userId: f.actor.userId, ...subject },
+          { digest: f.pending.digest, choice: 'complete' }
+        )
+      ).rejects.toThrow('decision_not_found');
+    }
     await expect(
       f.decisions.answer(f.sessionId, f.pending.id, f.actor, {
         digest: 'different',
@@ -816,7 +815,7 @@ it('re-registers the human provider when the default generation is replaced', as
   await handle.dispose();
 });
 
-it('persists account strategies, inherits them in new sessions and rejects stale or foreign writes', async () => {
+it('persists local owner strategies, inherits them in new sessions and rejects stale or foreign writes', async () => {
   const f = await fixture();
   const initial = await f.decisions.readAccountPreferences(f.actor);
   const saved = await f.decisions.setAccountPreferences(f.actor, {
@@ -835,11 +834,11 @@ it('persists account strategies, inherits them in new sessions and rejects stale
     'decision_revision_conflict'
   );
   await expect(
-    f.decisions.setAccountPreferences({ ...f.actor, accountId: newEntityId() }, saved)
+    f.decisions.setAccountPreferences({ ...f.actor, ownerId: newEntityId() }, saved)
   ).rejects.toThrow('decision_not_found');
   await f.restart();
   expect(await f.decisions.readAccountPreferences(f.actor)).toEqual(saved);
-  // Account settings apply to future tasks in existing sessions as well.
+  // Owner settings apply to future tasks in existing sessions as well.
   expect(await f.decisions.preferences(f.sessionId)).toEqual(saved);
   await expect(
     f.decisions.setPreferences(f.sessionId, f.actor, { ...saved, completion: 'human' })

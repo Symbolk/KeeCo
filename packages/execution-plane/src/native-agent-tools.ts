@@ -1,4 +1,5 @@
 import { resolveBoundToolCall } from './bound-tool-call.js';
+import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { capabilityDisplay } from './capability-presentation.js';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 import { createCoreToolContributions, mountBuiltinToolOwners } from '@keeco/plugins/composition';
@@ -23,7 +24,9 @@ import type {
 import type { GenuiService } from '@keeco/plugins/builtin/interactions';
 
 export interface NativeSessionCapabilities {
-  meetingTask?: NonNullable<import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['meetingTask']>;
+  meetingTask?: NonNullable<
+    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['meetingTask']
+  >;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
@@ -33,17 +36,15 @@ export interface NativeSessionCapabilities {
   management?: import('@keeco/plugins/builtin/work-management').WorkManagement;
   h2h?: H2hService;
   intentRouter?: IntentRouterService;
-  automations?: ReturnType<
-    typeof import('@keeco/automation').createSessionAutomationTools
-  >;
-  media?: ReturnType<typeof import('./session-model-operations.js').createSessionMediaOperations>;
+  automations?: ReturnType<typeof import('@keeco/automation').createSessionAutomationTools>;
+  media?: NonNullable<import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['media']>;
   embeddings?: (
     run: RunRecord,
     model: string,
     request: import('@keeco/model-gateway').EmbeddingRequest
   ) => Promise<import('@keeco/model-gateway').EmbeddingResponse>;
-  attachments?: ReturnType<
-    typeof import('./session-attachment-reader.js').createSessionAttachmentReader
+  attachments?: NonNullable<
+    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['attachments']
   >;
   remoteDelegation?: NonNullable<
     import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['remoteDelegation']
@@ -52,7 +53,7 @@ export interface NativeSessionCapabilities {
   resources: SessionResources;
   genui: GenuiService;
   titles?: Pick<SessionTitles, 'rename'>;
-  evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read'>;
+  evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read' | 'readCallResult'>;
   officeRunEvidence?: import('./run-evidence.js').RunEvidenceAuthorizer;
   /** Project materials/search; absent = the tools fail closed with a clear error. */
   projects?: import('./project-tools.js').ProjectToolsAccess;
@@ -78,6 +79,8 @@ import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/buil
 import type { MemoryCommands } from '@keeco/plugins/builtin/memory';
 
 export interface NativeAgentToolOptions {
+  /** Original binding authority, resolved by the trusted host at each use. */
+  withBindingCommitGuard?: AgentBindingUseGuard;
   /** Trusted plugin contributions. They retain the ordinary sealed dispatch,
    * approval and Session authorization checks; no direct model execution. */
   contributions?: readonly NativeAgentToolContribution[];
@@ -170,6 +173,9 @@ export class NativeAgentTools implements ExecutionTarget {
             await validate(run, report, signal);
           },
           officeRunEvidence: () => this.sessionOwners?.()?.officeRunEvidence ?? null,
+          historicalResult: (run, input, signal) =>
+            this.sessionOwners?.()?.evidence?.readCallResult(run, input, signal) ??
+            Promise.resolve(null),
           meetingEvidence: async (run, evidence, signal) => {
             const read = this.sessionOwners?.()?.meetingEvidence;
             if (!read) throw new Error('meeting_evidence_unavailable');
@@ -239,9 +245,15 @@ export class NativeAgentTools implements ExecutionTarget {
     this.permissions = permissions;
   }
 
-  private async assertResourcePolicy(run: RunRecord, id: string, args: Record<string, unknown>, callId?: string) {
+  private async assertResourcePolicy(
+    run: RunRecord,
+    id: string,
+    args: Record<string, unknown>,
+    callId?: string,
+    trustedResult?: Record<string, unknown>
+  ) {
     if (this.permissions && run.input.principal?.subject.kind === 'user')
-      await this.permissions.assertCall(run, id, args, callId);
+      await this.permissions.assertCall(run, id, args, callId, trustedResult);
   }
   /** Trusted composition seam; never exposed to model arguments or HTTP. */
   bindSessionCapabilities(resolve: () => NativeSessionCapabilities | null): void {
@@ -258,7 +270,8 @@ export class NativeAgentTools implements ExecutionTarget {
   unavailableReason(run: RunRecord, id: string): string | undefined {
     const definition = this.permissions?.definition(id, run);
     return definition && !definition.registered && 'unavailableReason' in definition
-      ? definition.unavailableReason : undefined;
+      ? definition.unavailableReason
+      : undefined;
   }
   describeCapability(id: string): ToolCapability | null {
     const tool = this.closed ? undefined : this.tools.find((tool) => tool.id === id);
@@ -398,6 +411,8 @@ export class NativeAgentTools implements ExecutionTarget {
     signal?: AbortSignal,
     dispatch?: {
       readonly callId: string;
+      readonly attemptId?: string;
+      readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
       readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>> {
@@ -424,39 +439,54 @@ export class NativeAgentTools implements ExecutionTarget {
     // The harness passes plain schema arguments, not a legacy call envelope.
     // Business fields such as name must survive; the strict schema rejects
     // undeclared metadata. Legacy dispatch strips its own envelope below.
-    const arguments_ = tool.schema.parse(input);
+    // Policy preparation records the exact invocation before schema defaults
+    // are materialized. Keep that evidence separate from the business arguments.
+    const declared = structuredClone(input);
+    const arguments_ = tool.schema.parse(declared);
     const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
     if (
       h2h &&
       current.input.sessionContext &&
       (await h2h.isSession(current.input.sessionContext.sessionId))
     ) {
-      await h2h.execution.assertTool(current,id);
+      await h2h.execution.assertTool(current, id);
       if (id === 'memory.write' && arguments_['scope'] !== 'personal')
         throw new Error('h2h_personal_memory_only');
     }
     const controller = new AbortController();
     this.controllers.add(controller);
     const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-    const job = Promise.resolve().then(async () => {
-      effective.throwIfAborted();
-      const callId = dispatch?.callId ?? newEntityId();
-      await this.assertResourcePolicy(current, id, arguments_, callId);
-      const origin = invocationOf(
-        { run: current, call: { id: callId }, command: { capabilityId: id } },
-        { id: `tool:${current.id}:${callId}`, generation: current.leaseGeneration }
-      );
-      const result = await withModelInvocationOrigin(origin, () =>
-        callBuiltinMcp(
-          tool,
-          arguments_,
-          (_id, args, signal) => tool.run(args, current, signal, dispatch),
-          effective
-        )
-      );
-      await this.assertResourcePolicy(current, id, arguments_, callId);
-      return result;
-    });
+    const job = Promise.resolve().then(() =>
+      withAgentBindingUse(
+        current.binding,
+        this.options.withBindingCommitGuard,
+        async (effectCompleted) => {
+          effective.throwIfAborted();
+          const callId = dispatch?.callId ?? newEntityId();
+          await this.assertResourcePolicy(current, id, declared, callId);
+          const origin = invocationOf(
+            { run: current, call: { id: callId }, command: { capabilityId: id } },
+            { id: `tool:${current.id}:${callId}`, generation: current.leaseGeneration }
+          );
+          const result = await withModelInvocationOrigin(origin, () =>
+            callBuiltinMcp(
+              tool,
+              arguments_,
+              async (_id, args, signal) => {
+                const value = await tool.run(args, current, signal, dispatch);
+                effectCompleted();
+                return value;
+              },
+              effective
+            )
+          );
+          await this.assertResourcePolicy(current, id, declared, callId, result);
+          return result;
+        },
+        tool.sideEffect ?? 'none',
+        id
+      )
+    );
     this.jobs.add(job);
     try {
       return await job;
@@ -493,34 +523,52 @@ export class NativeAgentTools implements ExecutionTarget {
         : this.tools.find((tool) => tool.id === command.capabilityId);
       if (!tool || command.capabilityVersion !== '1.0.0')
         throw new Error('native_tool_unavailable');
-      const { run, call, invocation } = await resolveBoundToolCall(this.options.store, command);
+      const { run, call } = await resolveBoundToolCall(this.options.store, command);
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
-      const h2h=this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
-      if(h2h && run.input.sessionContext && await h2h.isSession(run.input.sessionContext.sessionId)) {
-        await h2h.execution.assertTool(run,tool.id);
-        if(tool.id==='memory.write' && input['scope']!=='personal') throw new Error('h2h_personal_memory_only');
+      const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
+      if (
+        h2h &&
+        run.input.sessionContext &&
+        (await h2h.isSession(run.input.sessionContext.sessionId))
+      ) {
+        await h2h.execution.assertTool(run, tool.id);
+        if (tool.id === 'memory.write' && input['scope'] !== 'personal')
+          throw new Error('h2h_personal_memory_only');
       }
-      await this.assertResourcePolicy(run, tool.id, input, command.callId);
-      const output = await withModelInvocationOrigin(
-        invocationOf(
-          { run, call, command },
-          { id: command.attemptId, generation: command.leaseGeneration }
-        ),
-        () =>
-          callBuiltinMcp(
-            tool,
-            input,
-            (_id, args, signal) =>
-              tool.run(args, run, signal, {
-                callId: command.callId,
-                ...(runtime?.toolCatalog ? { toolCatalog: runtime.toolCatalog } : {})
-              }),
-            runtime?.signal
-          )
+      const output = await withAgentBindingUse(
+        run.binding,
+        this.options.withBindingCommitGuard,
+        async (effectCompleted) => {
+          await this.assertResourcePolicy(run, tool.id, input, command.callId);
+          const result = await withModelInvocationOrigin(
+            invocationOf(
+              { run, call, command },
+              { id: command.attemptId, generation: command.leaseGeneration }
+            ),
+            () =>
+              callBuiltinMcp(
+                tool,
+                input,
+                async (_id, args, signal) => {
+                  const value = await tool.run(args, run, signal, {
+                    callId: command.callId,
+                    attemptId: command.attemptId,
+                    ...(runtime?.toolCatalog ? { toolCatalog: runtime.toolCatalog } : {})
+                  });
+                  effectCompleted();
+                  return value;
+                },
+                runtime?.signal
+              )
+          );
+          runtime?.signal?.throwIfAborted();
+          await this.assertResourcePolicy(run, tool.id, input, command.callId, result);
+          return result;
+        },
+        tool.sideEffect ?? 'none',
+        tool.id
       );
-      runtime?.signal?.throwIfAborted();
-      await this.assertResourcePolicy(run, tool.id, input, command.callId);
       return {
         ...base,
         outcome: 'succeeded',

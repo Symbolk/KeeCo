@@ -33,53 +33,52 @@
 
 “已测”均限上述隔离环境；下表明确保留未取得的证据。
 
-| 项 | 隔离证据 | 未完成或适用边界 |
-| --- | --- | --- |
-| A01 | peer-files、peer-lan、peer-delegation-complete-native：严格 DTO、消息限额、TLS 降级拒绝 | 未做外部协议模糊测试 |
-| A02 | peer-lan、peer-files-native、peer-delegation-native：独立本地账号、无云配置闭环 | 断公网的物理网络抓包未做 |
-| A03 | peer-advertisement：组播失败释放；peer-lan：邀请码配对 | 实际网络屏蔽组播未做 |
-| A04 | peer-lan：原网卡消失/恢复、候选证书错误、同身份新端点 | 双物理网卡和真实 DHCP 未做 |
-| A05 | peer-lan：邀请超时、重复、撤销、回执丢失和重启 | 已测 |
-| A06 | peer-lan、peer-run-continuation-native：独立 accountId／执行主体 | 已测 |
-| A07 | peer-files：目录、软硬链接、越界、反向及无权限拒绝 | 手机宿主未接通 |
-| A08 | peer-lan：密钥锁定/换证书、离线撤权送达事实 | 已测 |
-| A09 | device-multicloud-isolated.pg：两云实例与相同旧 tenant 文本隔离 | 已测 |
-| A10 | peer-lan、peer-files：错误证书持有者/资源/动作拒绝 | 已测 |
-| A11 | peer-delegation-complete-native、personal-local-delegation-run-budget：能力、预算、期限及再委托限制 | 已测 |
-| A12 | material-resumable、peer-files、peer-run-continuation-native：持久块与重启续传 | 已测 |
-| A13 | material-resumable、peer-files：坏块、冲突块、源版本变化 | 已测 |
-| A14 | material-resumable：原提交恢复、丢失回执同 artifact ID | 已测 |
-| A15 | material-resumable、peer-files：容量预留、撤权、到期暂存清理与已提交对象保留 | 已注入部分写入 ENOSPC 并验证重启恢复；未填满真实物理卷 |
-| A16 | peer-delegation-native、peer-delegation-complete-native：原生智能体插件与原 Run 账本 | 已测 |
-| A17 | peer-relay-cloud.pg：中继、WebRTC、LAN 同订单同 Run，模型调用一次 | 已测 |
-| A18 | peer-delegation-complete-native、remote-run-continuation：内容/材料摘要变更冲突 | 已测 |
-| A19 | peer-delegation-native、peer-relay-cloud.pg：失联、缺路径与恢复 | 未验证真实云故障隔离域 |
-| A20 | peer-delegation-complete-native、peer-run-continuation-native：工具／材料准备等待、恢复后只执行一次 | 物理设备长期离线未做 |
-| A21 | peer-delegation-native、peer-run-continuation-stop：取消屏障与 native writer 收敛 | 已测 |
-| A22 | remote-run-continuation：未决外部调用不封存；原调用回执约束 | 未对真实第三方副作用做故障注入 |
-| A23 | 原委托结果保留/读取契约与 native 委托结果回传 | 原 inbox 确定性时钟验证到期只保留最小回执；未做多日物理运行 |
-| A24 | 便携代码闭包和注入宿主回归 | **手机原生接口、前后台、回收及真实权限拒绝未完成** |
-| A25 | peer-relay-cloud.pg、device-multicloud-isolated.pg：用途撤销、实例和受众隔离 | 已测；不支持任意跨云转发 |
-| A26 | device-multicloud-isolated.pg、delegation-pg-migration-parity、sync-restart | 未对用户历史数据库执行迁移演练 |
-| A27 | peer-lan、peer-delegation-native：配置持久化、重启与撤权 | 原插件 owner 升级/停用已补测；未覆盖所有物理端组合 |
-| A28 | 原 inbox 持久订单；路径移除不会伪造远端取消 | 实际关闭原生 UI 尚需物理验收 |
-| A29 | peer-files：占满数据槽时控制请求仍可推进；material-resumable：有界保留与清理 | 长期负载和真实磁盘满未做 |
-| A30 | peer-delegation-complete-native：审批摘要、更换参数、权限变化、事件游标重读 | 已补原生委托真实截止时间后的回应拒绝及 pending 清除 |
-| A31 | device-multicloud-isolated.pg、peer-relay-cloud.pg：无共同批准路径拒绝，云凭据失效后 LAN 可用 | 已测 |
-| A32 | sync-selection-authority、sync-cursor-enumeration、peer-sync-native | 已测 |
-| A33 | sync-replica、sync-restart、peer-sync-native：基线、断链、游标重建、回执恢复 | 已测 |
-| A34 | peer-sync-native、peer-session-attachments-native、session-import-isolated.pg：独立新 ID、冲突和来源约束 | 已测 |
-| A35 | sync-domains-sqlite、sync-restart、会话导入集成：墓碑和历史不执行 | 实际长期离线未做 |
-| A36 | peer-webrtc、peer-relay-cloud.pg：真实 ICE/TLS、无公共 STUN、失败回到批准中继 | 复杂 NAT／实际公网未做 |
-| A37 | 原父 Run 预算预留、目标能力交集；peer-delegation-complete-native 拒绝再次委托 | 已测默认有限子任务；不开放隐式多跳 |
-| A38 | peer-handoff-native、peer-document-handoff、接续三组测试：封存、恢复、旧写入拒绝、未知调用 | 四类本地所有者均已装配；手机与物理跨机未验收 |
+| 项  | 隔离证据                                                                                                 | 未完成或适用边界                                            |
+| --- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| A01 | peer-files、peer-lan、peer-delegation-complete-native：严格 DTO、消息限额、TLS 降级拒绝                  | 未做外部协议模糊测试                                        |
+| A02 | peer-lan、peer-files-native、peer-delegation-native：独立本地账号、无云配置闭环                          | 断公网的物理网络抓包未做                                    |
+| A03 | peer-advertisement：组播失败释放；peer-lan：邀请码配对                                                   | 实际网络屏蔽组播未做                                        |
+| A04 | peer-lan：原网卡消失/恢复、候选证书错误、同身份新端点                                                    | 双物理网卡和真实 DHCP 未做                                  |
+| A05 | peer-lan：邀请超时、重复、撤销、回执丢失和重启                                                           | 已测                                                        |
+| A06 | peer-lan、peer-run-continuation-native：独立 accountId／执行主体                                         | 已测                                                        |
+| A07 | peer-files：目录、软硬链接、越界、反向及无权限拒绝                                                       | 手机宿主未接通                                              |
+| A08 | peer-lan：密钥锁定/换证书、离线撤权送达事实                                                              | 已测                                                        |
+| A09 | device-multicloud-isolated.pg：两云实例与相同旧 tenant 文本隔离                                          | 已测                                                        |
+| A10 | peer-lan、peer-files：错误证书持有者/资源/动作拒绝                                                       | 已测                                                        |
+| A11 | peer-delegation-complete-native、personal-local-delegation-run-budget：能力、预算、期限及再委托限制      | 已测                                                        |
+| A12 | material-resumable、peer-files、peer-run-continuation-native：持久块与重启续传                           | 已测                                                        |
+| A13 | material-resumable、peer-files：坏块、冲突块、源版本变化                                                 | 已测                                                        |
+| A14 | material-resumable：原提交恢复、丢失回执同 artifact ID                                                   | 已测                                                        |
+| A15 | material-resumable、peer-files：容量预留、撤权、到期暂存清理与已提交对象保留                             | 已注入部分写入 ENOSPC 并验证重启恢复；未填满真实物理卷      |
+| A16 | peer-delegation-native、peer-delegation-complete-native：原生智能体插件与原 Run 账本                     | 已测                                                        |
+| A17 | peer-relay-cloud.pg：中继、WebRTC、LAN 同订单同 Run，模型调用一次                                        | 已测                                                        |
+| A18 | peer-delegation-complete-native、remote-run-continuation：内容/材料摘要变更冲突                          | 已测                                                        |
+| A19 | peer-delegation-native、peer-relay-cloud.pg：失联、缺路径与恢复                                          | 未验证真实云故障隔离域                                      |
+| A20 | peer-delegation-complete-native、peer-run-continuation-native：工具／材料准备等待、恢复后只执行一次      | 物理设备长期离线未做                                        |
+| A21 | peer-delegation-native、peer-run-continuation-stop：取消屏障与 native writer 收敛                        | 已测                                                        |
+| A22 | remote-run-continuation：未决外部调用不封存；原调用回执约束                                              | 未对真实第三方副作用做故障注入                              |
+| A23 | 原委托结果保留/读取契约与 native 委托结果回传                                                            | 原 inbox 确定性时钟验证到期只保留最小回执；未做多日物理运行 |
+| A24 | 便携代码闭包和注入宿主回归                                                                               | **手机原生接口、前后台、回收及真实权限拒绝未完成**          |
+| A25 | peer-relay-cloud.pg、device-multicloud-isolated.pg：用途撤销、实例和受众隔离                             | 已测；不支持任意跨云转发                                    |
+| A26 | device-multicloud-isolated.pg、delegation-pg-migration-parity、sync-restart                              | 未对用户历史数据库执行迁移演练                              |
+| A27 | peer-lan、peer-delegation-native：配置持久化、重启与撤权                                                 | 原插件 owner 升级/停用已补测；未覆盖所有物理端组合          |
+| A28 | 原 inbox 持久订单；路径移除不会伪造远端取消                                                              | 实际关闭原生 UI 尚需物理验收                                |
+| A29 | peer-files：占满数据槽时控制请求仍可推进；material-resumable：有界保留与清理                             | 长期负载和真实磁盘满未做                                    |
+| A30 | peer-delegation-complete-native：审批摘要、更换参数、权限变化、事件游标重读                              | 已补原生委托真实截止时间后的回应拒绝及 pending 清除         |
+| A31 | device-multicloud-isolated.pg、peer-relay-cloud.pg：无共同批准路径拒绝，云凭据失效后 LAN 可用            | 已测                                                        |
+| A32 | sync-selection-authority、sync-cursor-enumeration、peer-sync-native                                      | 已测                                                        |
+| A33 | sync-replica、sync-restart、peer-sync-native：基线、断链、游标重建、回执恢复                             | 已测                                                        |
+| A34 | peer-sync-native、peer-session-attachments-native、session-import-isolated.pg：独立新 ID、冲突和来源约束 | 已测                                                        |
+| A35 | sync-domains-sqlite、sync-restart、会话导入集成：墓碑和历史不执行                                        | 实际长期离线未做                                            |
+| A36 | peer-webrtc、peer-relay-cloud.pg：真实 ICE/TLS、无公共 STUN、失败回到批准中继                            | 复杂 NAT／实际公网未做                                      |
+| A37 | 原父 Run 预算预留、目标能力交集；peer-delegation-complete-native 拒绝再次委托                            | 已测默认有限子任务；不开放隐式多跳                          |
+| A38 | peer-handoff-native、peer-document-handoff、接续三组测试：封存、恢复、旧写入拒绝、未知调用               | 四类本地所有者均已装配；手机与物理跨机未验收                |
 
 ## 继续实施的边界
 
 不能把本报告改为“全部完成”：还需补 Android/iOS 的实际原生设施及共享入口装配、余下故障矩阵与跨机验收。现有手机运行底座缺失的能力须继续明确不可用，不新建手机配对、权限或任务系统，也不在 UI 暴露空操作。
 
 2026-10-25 用户已明确：会话、制品、记忆与文档全部要求保留原 ID 移交权威。此范围已进入同一原所有者移交路径，不能以授权读取或独立新 ID 导入替代。当前三类新增适配均为 SQLite 本地所有者，不能由本次隔离结果推称所有平台均已装配。
-
 
 ## 原 ID 移交补充记录（2026-10-25）
 
@@ -89,14 +88,11 @@
 - 授权表单沿用原入口，增加四类资源选择，切换类型清空旧选择，不增加执行按钮。迁移条目显示实际类型及数量。
 - 快照沿原 32 MiB 材料边界；制品的 Base64 快照计入此上限，过大对象明确拒绝，不能宣称任意尺寸均可移交。会话只携带原读取契约可见历史，不迁移活跃目标、待处理输入或未核对运行调用。
 
-
 新增实现最终验证：API 构建、严格类型、前端类型检查及相关 ESLint 通过。扩大回归首轮为 28 文件 123 项通过、云中继 1 项因 1 秒默认轮询窗口失败；该窗口与原网卡监测周期相同。测试显式等待完整监测和关闭周期后，该云中继／WebRTC 项独立复验通过，业务超时和回退策略未修改。日志为 `/tmp/keeco-resource-handoff-full.log` 与 `/tmp/keeco-resource-handoff-relay-recheck.log`。
 
 最新浏览器隔离验收为 17 项，增加四类迁移授权可选择、切换类型清除旧选择的检查；`passed=true`、`cleaned=true`、`pageErrors=[]`，证据目录 `.local/peer-resource-handoff-acceptance/`。本轮未实现 Android/iOS 原生网络端口，也未完成跨物理设备、安装包及所有云端领域所有者的移交装配验收，因此不标记 P1—P6 整体完成。
 
-
 最终补充：会话快照的附件逐项写入原 Manifest，`external-authority` 明示其仍为独立资源，不隐式增加文件移交权限；目标材料未满足时拒绝准备及封存。原所有者链按已验证的本地绑定跨独立账号关联，A→B→C 测试确认旧 A→B 证明在 B 再次封存后被拒绝。以上调整后的四类所有者及原生双端路径 5 文件5项再次通过，见 `/tmp/keeco-resource-handoff-final-tests.log`。容量还受原 SQLite 单次请求／结果预算约束；超限失败保持明确错误和封存前显式中止路径，不绕过存储保护。
-
 
 ## 跨设备会话与在线多云补充（2026-10-25）
 
@@ -110,7 +106,6 @@
 - Android/iOS 目前显式选择实际网卡并使用邀请配对，原生组播发现未装配；不会将广播缺失显示为已发现。手机入站执行仍受原手机 model-only 底座范围约束，未装配的工具／审批／文件能力明确拒绝。
 
 这些证据不覆盖跨物理设备、复杂公网 NAT、真实系统权限拒绝、商店／安装包验收，亦不补足云端 PostgreSQL 四类资源原 ID 移交所有者的装配。P1—P6 整体完成状态保持未完成，后续验证须逐项更新，不能靠改文档状态通过验收。
-
 
 ## 最新原生与 PostgreSQL 所有者进度（2026-10-25）
 
@@ -132,13 +127,13 @@
 - 会话领域用例已移除“运行已停止”的布尔替身，直接调用原 PgRunStore，验证活跃 Run、未决调用、目标激活回滚及原表封存屏障；1 项通过，日志 `/tmp/keeco-peer-session-owner-ledger.log`。该用例写入隔离 Run 账本测试事实，不冒充真实模型执行；真实执行另由上述原生会话链路及云端会话用例覆盖。
 - API／mobile TypeScript 构建通过。原生载体生成与真实原生测试分开记录；没有发布安装包、切换日常工作区或向日常数据库写入测试实体。
 
-| 范围 | 当前事实 | 仍需完成 |
-| --- | --- | --- |
-| 共享前端跨设备会话 | 原导航按来源分组，共享页面读取／继续，390px 授权与键盘路径通过 | 物理手机软键盘、权限拒绝及实际网络前后台验收 |
-| Android／iOS LAN | 原生密钥、TLS 1.3、实际网卡、邀请配对、有限会话授权与继续通过 | 原生组播发现；文件、材料、同步及资源权威移交的手机装配 |
-| 单云实例与独立账号会话 | 同实例双账号、双独立云及原 Session／Run 隔离通过 | 不能把此结果扩展为任意云资源互访 |
-| 四类原 ID 移交 | SQLite 插件端到端与 PostgreSQL 原领域原子激活通过 | 云端具体资源 Grant、材料和插件移交通道；手机领域装配 |
-| WebRTC／多路径 | Node 真实 ICE、内层 TLS、已授权中继恢复通过 | 手机原生 WebRTC、复杂 NAT／公网及跨物理设备验收 |
+| 范围                   | 当前事实                                                       | 仍需完成                                               |
+| ---------------------- | -------------------------------------------------------------- | ------------------------------------------------------ |
+| 共享前端跨设备会话     | 原导航按来源分组，共享页面读取／继续，390px 授权与键盘路径通过 | 物理手机软键盘、权限拒绝及实际网络前后台验收           |
+| Android／iOS LAN       | 原生密钥、TLS 1.3、实际网卡、邀请配对、有限会话授权与继续通过  | 原生组播发现；文件、材料、同步及资源权威移交的手机装配 |
+| 单云实例与独立账号会话 | 同实例双账号、双独立云及原 Session／Run 隔离通过               | 不能把此结果扩展为任意云资源互访                       |
+| 四类原 ID 移交         | SQLite 插件端到端与 PostgreSQL 原领域原子激活通过              | 云端具体资源 Grant、材料和插件移交通道；手机领域装配   |
+| WebRTC／多路径         | Node 真实 ICE、内层 TLS、已授权中继恢复通过                    | 手机原生 WebRTC、复杂 NAT／公网及跨物理设备验收        |
 
 云端原 ID 移交的前置关系待用户确认：是否将云端登录连接绑定至宿主现有节点 ID 并校验密钥持有证明。用户已确认的单 SystemInstance 节点与各账号独立会话授权保持不变；不把云端分配的登录设备 ID 静默视为 LAN 节点 ID，也不新增未经确认的映射规则。整体仍未完成，不以本轮局部通过作为 P1—P6 退出。
 

@@ -49,6 +49,8 @@ export interface ComputerUseServiceDeps {
   readonly authority: InteractionAuthority;
   readonly node: { nodeId: string; authorityDomain: string };
   readonly leaseTtlMs?: number;
+  /** Host-registered device target; desktop isolated launch remains the default. */
+  readonly attachEndpointRef?: string;
   /**
    * WP12 step 5 capacity accounting, shared vocabulary with the browser
    * family: at most `maxLive` computer resources on this node may sit in a
@@ -70,7 +72,7 @@ export type OpenResult =
 export interface RunContext {
   /** Authority facts resolved by the WP04 source at the call boundary. */
   readonly runId: string;
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly policyRevision: string;
   readonly grantRef: string;
 }
@@ -173,12 +175,13 @@ export class ComputerUseService {
       providerId: capabilities.providerId,
       providerVersion: capabilities.providerVersion,
       nodeId: this.deps.node.nodeId,
-      launchMode: 'isolated',
+      launchMode: this.deps.attachEndpointRef ? 'attach' : 'isolated',
+      ...(this.deps.attachEndpointRef ? { attachEndpointRef: this.deps.attachEndpointRef } : {}),
       ...(input.appRef === undefined ? {} : { appRef: input.appRef })
     };
     const provisioned = await this.resources.provision({
       scope: input.scope,
-      ownerAccountId: admitted.dispatch.accountId,
+      ownerSubjectId: admitted.dispatch.subjectId,
       spec,
       exclusivityKey: null
     });
@@ -251,7 +254,7 @@ export class ComputerUseService {
     });
     if ('refused' in admitted) return { error: admitted.refused.error };
     const guard = await this.resourceUseGuard({
-      accountId: admitted.dispatch.accountId,
+      subjectId: admitted.dispatch.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guard) return { error: guard.refused };
@@ -275,7 +278,7 @@ export class ComputerUseService {
       });
       if (publish.outcome !== 'valid') return { error: publish.error };
       const finalGuard = await this.resourceUseGuard({
-        accountId: publish.snapshot.facts.accountId,
+        subjectId: publish.snapshot.facts.subjectId,
         resourceId: input.resourceId
       });
       if ('refused' in finalGuard) return { error: finalGuard.refused };
@@ -312,7 +315,7 @@ export class ComputerUseService {
     if ('refused' in admitted) return { error: admitted.refused.error };
 
     const guard = await this.resourceUseGuard({
-      accountId: admitted.dispatch.accountId,
+      subjectId: admitted.dispatch.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in guard) return { error: guard.refused };
@@ -357,7 +360,7 @@ export class ComputerUseService {
     });
     if (dequeue.outcome !== 'valid') return { error: dequeue.error };
     const dequeueGuard = await this.resourceUseGuard({
-      accountId: dequeue.snapshot.facts.accountId,
+      subjectId: dequeue.snapshot.facts.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in dequeueGuard) return { error: dequeueGuard.refused };
@@ -365,7 +368,7 @@ export class ComputerUseService {
     const dispatched = await this.operations.dispatchOne(input.resourceId, {
       workerId: `computer:${this.deps.node.nodeId}`,
       context: {
-        accountId: dequeue.snapshot.facts.accountId,
+        subjectId: dequeue.snapshot.facts.subjectId,
         policyRevision: dequeue.snapshot.facts.policyRevision,
         grantRef: dequeue.snapshot.facts.grantRef
       },
@@ -421,7 +424,7 @@ export class ComputerUseService {
       if ('refused' in admitted) return { error: admitted.refused.error };
       const guard = await this.resourceUseGuard({
         resourceId: input.resourceId,
-        accountId: admitted.dispatch.accountId
+        subjectId: admitted.dispatch.subjectId
       });
       if ('refused' in guard) return { error: guard.refused };
     }
@@ -446,7 +449,7 @@ export class ComputerUseService {
 
   /** Authoritative owner boundary shared by model, human input and viewing. */
   async resourceUseGuard(input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
   }): Promise<
     { allowed: true } | { refused: { code: string; message: string; recovery: string } }
@@ -454,7 +457,7 @@ export class ComputerUseService {
     const resource = await this.deps.store.getResource(input.resourceId);
     if (
       !resource ||
-      resource.ownerAccountId !== input.accountId ||
+      resource.ownerSubjectId !== input.subjectId ||
       !['ready', 'active'].includes(resource.status) ||
       resource.launchSpec.kind !== 'computer' ||
       resource.launchSpec.attachTenantId ||
@@ -549,7 +552,7 @@ export class ComputerUseService {
     return {
       invocationId: newEntityId(),
       operationId: newEntityId(),
-      accountId: context.accountId,
+      subjectId: context.subjectId,
       runId: context.runId,
       binding,
       leaseId,

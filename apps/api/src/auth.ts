@@ -42,6 +42,14 @@ export interface AuthRouteOptions {
   resolveSession?: SessionGuard['resolve'];
   publicLoginConfig?: (request: FastifyRequest) => Promise<PublicLoginConfig>;
   unavailableFeatures?: () => readonly string[];
+  /**
+   * 统一主体视图（2026-10-30 设计 §6 GET /api/v1/me）：由组合根从
+   * `principal` 服务解析当前请求主体。可用时 `/api/v1/me` 附带
+   * `PrincipalView`；旧字段保留给既有前端（§13 过渡）。
+   */
+  unifiedPrincipalView?: (
+    request: FastifyRequest
+  ) => Promise<import('@keeco/contracts').PrincipalView | null>;
 }
 
 /**
@@ -501,9 +509,13 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     const accountId = principal.accountId;
     if (options.accounts && !accountId)
       return flatError(reply, 403, 'account_unavailable', 'Account identity is unavailable');
+    const unified = options.unifiedPrincipalView
+      ? await options.unifiedPrincipalView(request).catch(() => null)
+      : null;
     return {
       ...toMe(principal.user),
       ...(accountId ? { accountId } : {}),
+      ...(unified ? { principal: unified } : {}),
       ...(options.unavailableFeatures ? { unavailableFeatures: options.unavailableFeatures() } : {})
     };
   };

@@ -32,7 +32,8 @@ type MemoryRouteService = Pick<
 export async function registerCoreMemoryRoutes(
   app: FastifyInstance,
   sourceService: MemoryRouteService | (() => MemoryRouteService),
-  context?: Context
+  context?: Context,
+  resolveActor?: (request: FastifyRequest) => ScopedMemoryActor | null
 ) {
   const current = () => (typeof sourceService === 'function' ? sourceService() : sourceService);
   const service: MemoryRouteService = {
@@ -48,13 +49,15 @@ export async function registerCoreMemoryRoutes(
   };
   if (context && !context.get('memoryOrganization'))
     await context.plugin({ ...memoryOrganizationPlugin, inject: ['memory'] });
-  const actor = (request: FastifyRequest): ScopedMemoryActor | null => {
-    const account =
-      request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication;
-    if (account) return { account };
-    const user = request.sessionPrincipal?.user;
-    return user ? { user: { id: user.id, tenantId: user.tenantId } } : null;
-  };
+  const actor =
+    resolveActor ??
+    ((request: FastifyRequest): ScopedMemoryActor | null => {
+      const account =
+        request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication;
+      if (account) return { account };
+      const user = request.sessionPrincipal?.user;
+      return user ? { user: { id: user.id, tenantId: user.tenantId } } : null;
+    });
   const use =
     (
       work: (

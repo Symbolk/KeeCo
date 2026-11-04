@@ -147,7 +147,7 @@ function stubProvider(): Provider & StubExtras {
 
 const runContext = (): RunContext => ({
   runId: newEntityId(),
-  accountId: FAKE_AUTHORITY_ACCOUNT,
+  subjectId: FAKE_AUTHORITY_ACCOUNT,
   policyRevision: 'policy-wp08',
   grantRef: 'grant-wp08'
 });
@@ -336,7 +336,7 @@ describe('WP08 ComputerUseService — observe/act through the runtime', () => {
     const { service, leases, resource } = await opened();
     const taken = await leases.takeover({
       resourceId: resource.resourceId,
-      accountId: FAKE_AUTHORITY_ACCOUNT,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
       ttlMs: 60_000
     });
     if (taken.status !== 'granted') throw new Error(taken.reason);
@@ -389,7 +389,7 @@ describe('WP08 ComputerUseService — stop', () => {
 });
 
 describe('native authoritative identity and replay boundaries', () => {
-  it('rejects another authoritative account even when the caller supplies the owner accountId', async () => {
+  it('rejects another authoritative account even when the caller supplies the owner subjectId', async () => {
     const { service, source, provider } = setup();
     const opened = await openApp(service);
     if (!opened.opened) throw new Error('open failed');
@@ -398,7 +398,7 @@ describe('native authoritative identity and replay boundaries', () => {
       const resolved = await previous(input);
       return 'refused' in resolved
         ? resolved
-        : { ...resolved, facts: { ...resolved.facts, accountId: newEntityId() } };
+        : { ...resolved, facts: { ...resolved.facts, subjectId: newEntityId() } };
     };
     const result = await service.observe({
       context: runContext(),

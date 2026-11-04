@@ -5,14 +5,31 @@ import { copyTextToClipboard } from './copyText';
 
 vi.mock('./copyText', () => ({ copyTextToClipboard: vi.fn() }));
 afterEach(() => vi.resetAllMocks());
-it('keeps ordinary and theme-colored actions borderless with no filled background', () => {
+it('honors an explicit outline for independent secondary commands', () => {
+  render(
+    <>
+      <Button variant="outlined">验证配置</Button>
+      <Button variant="outlined" danger>
+        撤销授权
+      </Button>
+    </>
+  );
+  const verify = screen.getByRole('button', { name: '验证配置' });
+  expect(verify.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  expect(verify.classList.contains('ant-btn-color-default')).toBe(true);
+  const revoke = screen.getByRole('button', { name: '撤销授权' });
+  expect(revoke.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  expect(revoke.classList.contains('ant-btn-dangerous')).toBe(true);
+});
+
+it('keeps ordinary and inline actions as text and fills only the primary action', () => {
   render(
     <>
       <Button>返回</Button>
       <Button type="default">取消编辑</Button>
       <Button type="dashed">添加条目</Button>
       <SaveButton />
-      <SaveButton {...({ variant: 'solid' } as Record<string, unknown>)}>保存组合</SaveButton>
+      <SaveButton variant="solid">保存组合</SaveButton>
       <SaveButton>保存草稿</SaveButton>
       <Button type="primary">提交</Button>
       <Button type="primary" variant="solid">
@@ -31,15 +48,19 @@ it('keeps ordinary and theme-colored actions borderless with no filled backgroun
     expect(screen.getByRole('button', { name }).classList.contains('ant-btn-variant-text')).toBe(
       true
     );
-  for (const name of ['保存', '保存组合', '保存草稿', '提交']) {
+  for (const name of ['保存', '保存草稿']) {
     const button = screen.getByRole('button', { name });
     expect(button.classList.contains('ant-btn-color-primary')).toBe(true);
     expect(button.classList.contains('ant-btn-variant-text')).toBe(true);
-    expect(button.classList.contains('ant-btn-primary')).toBe(false);
   }
-  expect(
-    screen.getByRole('button', { name: '危险操作' }).classList.contains('ant-btn-color-dangerous')
-  ).toBe(true);
+  for (const name of ['保存组合', '提交']) {
+    const button = screen.getByRole('button', { name });
+    expect(button.classList.contains('ant-btn-color-primary')).toBe(true);
+    expect(button.classList.contains('ant-btn-variant-solid')).toBe(true);
+  }
+  const danger = screen.getByRole('button', { name: '危险操作' });
+  expect(danger.classList.contains('ant-btn-color-dangerous')).toBe(true);
+  expect(danger.classList.contains('ant-btn-variant-solid')).toBe(true);
   expect(screen.getByRole('button', { name: '保存草稿' }).classList.contains('ant-btn-text')).toBe(
     true
   );

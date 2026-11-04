@@ -42,6 +42,7 @@ function encryptForTest(plaintext: string, encryptKey: string): string {
   const padded = Buffer.concat([data, Buffer.alloc(padding, padding)]);
   const iv = Buffer.from('0123456789abcdef', 'utf8');
   const cipher = createCipheriv('aes-256-cbc', key, iv);
+  cipher.setAutoPadding(false); // The explicit PKCS#7 layer above is the only padding.
   return Buffer.concat([iv, cipher.update(padded), cipher.final()]).toString('base64');
 }
 
@@ -169,6 +170,24 @@ describePg(
         accepted: true,
         status: 'ignored',
         reason: 'identity_unbound'
+      });
+
+      // A valid signature/token authenticates the envelope; it does not supply
+      // an absent application identity for the message's source binding.
+      const noApp = JSON.parse(textEvent('evt_missing_app', 'missing source app'));
+      delete noApp.header.app_id;
+      const missingAppBody = JSON.stringify({
+        encrypt: encryptForTest(JSON.stringify(noApp), ENCRYPT_KEY)
+      });
+      const missingApp = await built.app.inject({
+        method: 'POST',
+        url: '/integrations/feishu/events',
+        headers: headers(sign(missingAppBody)),
+        payload: missingAppBody
+      });
+      expect(missingApp.statusCode).toBe(401);
+      expect(missingApp.json()).toMatchObject({
+        error: { code: 'channel_event_unauthorized' }
       });
 
       // A correctly signed envelope with the wrong verification token is

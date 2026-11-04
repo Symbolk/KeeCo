@@ -184,11 +184,13 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
         tools: ['echo/a:b.c']
       });
       await expect(bare.service.enable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
-        code: 'stdio_host_missing'
+        code: 'activation_failed',
+        reason: 'host_unavailable'
       });
       const snapshot = await bare.service.inspect(actor, row.id);
       expect(snapshot.installation.observedState).toBe('failed');
       expect(snapshot.control.phase).toBe('activation_failed');
+      expect(snapshot.installation.lastError).toBe('host_unavailable');
       expect(bare.owner.readyComponents()).toEqual([]);
       expect(snapshotOf(bare).bindings[0]).toMatchObject({
         state: 'failed',

@@ -122,7 +122,7 @@ class FakeMediaRecorder {
 }
 
 describe('StreamingSpeechCapture', () => {
-  const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+  const track = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
 
   beforeEach(() => {
     asr.instances = [];
@@ -134,7 +134,9 @@ describe('StreamingSpeechCapture', () => {
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: {
-        getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] })
+        getUserMedia: vi
+          .fn()
+          .mockResolvedValue({ getAudioTracks: () => [track], getTracks: () => [track] })
       }
     });
     vi.stubGlobal('AudioContext', FakeAudioContext);
@@ -152,7 +154,10 @@ describe('StreamingSpeechCapture', () => {
       vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
       const input = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
       const mixer = Object.assign(new EventTarget(), { state: 'running' });
-      const stream = { getTracks: () => [track] } as unknown as MediaStream;
+      const stream = {
+        getAudioTracks: () => [track],
+        getTracks: () => [track]
+      } as unknown as MediaStream;
       const dispose = vi.fn();
       const onError = vi.fn();
       const capture = new StreamingSpeechCapture(
@@ -182,6 +187,15 @@ describe('StreamingSpeechCapture', () => {
       expect((await capture.stop()).interruption).toBe('device');
     }
   );
+
+  it('releases the dictation microphone if the server ends before the user stops', async () => {
+    const onError = vi.fn();
+    const capture = new StreamingSpeechCapture({ onFinal: vi.fn(), onPartial: vi.fn(), onError });
+    await capture.start();
+    asr.instances[0]!.emit({ type: 'ended' });
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith('语音服务已结束连接，请重新开始录音。');
+  });
 
   it('reports desktop OS permissions and closes ASR when microphone access is denied', async () => {
     vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
@@ -213,7 +227,7 @@ describe('StreamingSpeechCapture', () => {
     asr.instances[0]!.emit({ type: 'final', text: '采集前' });
     expect(onFinal).not.toHaveBeenCalled();
     const before = performance.now();
-    allow({ getTracks: () => [track] } as unknown as MediaStream);
+    allow({ getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream);
     await starting;
     expect(capture.startedAtPerformance).toBeGreaterThanOrEqual(before);
     asr.instances[0]!.emit({ type: 'final', text: '采集后' });
@@ -406,7 +420,7 @@ describe('StreamingSpeechCapture', () => {
       asr.instances[1]!.emit({ type: 'final', text: 'recovered' });
       expect(onFinal).toHaveBeenCalledExactlyOnceWith('recovered');
       expect(onError).not.toHaveBeenCalled();
-      expect(onSpeechStatus).toHaveBeenLastCalledWith('');
+      expect(onSpeechStatus).toHaveBeenLastCalledWith('转写已恢复，中断处请核对原始录音。');
       expect((await capture.stop()).audioBlob?.size).toBe(16);
     } finally {
       await capture.cancel();

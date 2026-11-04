@@ -8,3 +8,5 @@ export type {
 
 export * from './peer-sessions.js';
 export * from './connected-peer-sessions.js';
+
+export { connectionOwnerId, type ConnectionOwnership } from './connectors.js';

@@ -136,11 +136,7 @@ function assertInDomain(value: unknown, where: string, depth: number, budget: Bu
  * domain (the comparator must never silently skip a key it cannot see). The
  * ONE intrinsic exception is an array's own non-enumerable `length`.
  */
-function checkOwnProperties(
-  value: object,
-  where: string,
-  kind: { isArray: boolean }
-): void {
+function checkOwnProperties(value: object, where: string, kind: { isArray: boolean }): void {
   if (Object.getOwnPropertySymbols(value).length > 0) {
     throw new JsonDomainError(`${where} carries a symbol-keyed property`);
   }

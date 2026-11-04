@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "readOnly": true,
+  "checks": [
+    "obsolete builtin installed/uninstalled query does not filter bundled apps; no install tab/filter",
+    "external app installation navigation retained",
+    "mixed installed list excludes internal builtin preparation record"
+  ],
+  "pageErrors": [],
+  "geometry": {
+    "width": 390,
+    "scrollWidth": 390
+  }
+}

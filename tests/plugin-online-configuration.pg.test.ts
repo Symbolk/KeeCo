@@ -1,14 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { channelCredentialKey, GrantChannelCredentialsReader } from '@keeco/channels';
+import { configSchema, loadConfig } from '@keeco/config';
+import { PgCredentialStore } from '@keeco/credentials';
+import { newEntityId } from '@keeco/ids';
+import { SecretsBox } from '@keeco/secrets';
+import { createPool } from '@keeco/storage';
+import Fastify from 'fastify';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
-import Fastify from 'fastify';
-import { loadConfig, configSchema } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { SecretsBox } from '@keeco/secrets';
-import { PgCredentialStore } from '@keeco/credentials';
-import { channelCredentialKey, GrantChannelCredentialsReader } from '@keeco/channels';
-import { newEntityId } from '@keeco/ids';
+import { afterEach, describe, expect, it } from 'vitest';
 import { registerPluginOnlineConfiguration } from '../apps/api/src/plugin-online-configuration.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -47,7 +47,7 @@ suite('online channel configuration on an isolated database schema', () => {
       }),
       authorize: async () => true
     });
-    const url = '/api/v1/plugin-market/online-configuration/feishu-channel';
+    const url = '/api/v1/plugin-configuration/online/feishu-channel';
     const save = (values: Record<string, unknown>, expectedControlVersion: number) =>
       app.inject({ method: 'POST', url, payload: { values, expectedControlVersion } });
     expect(
@@ -88,7 +88,7 @@ suite('online channel configuration on an isolated database schema', () => {
         true
       )
     ).rejects.toThrow('another tenant');
-    const telegram = '/api/v1/plugin-market/online-configuration/telegram-channel';
+    const telegram = '/api/v1/plugin-configuration/online/telegram-channel';
     const token = '123456:test-bot-secret';
     const telegramSave = await app.inject({
       method: 'POST',
@@ -99,7 +99,7 @@ suite('online channel configuration on an isolated database schema', () => {
     expect(telegramSave.body).not.toContain(token);
     expect((await app.inject({ url: telegram })).body).not.toContain(token);
     expect((await reader.resolve('telegram'))?.appId).toBe(token);
-    const wecom = '/api/v1/plugin-market/online-configuration/wecom-channel';
+    const wecom = '/api/v1/plugin-configuration/online/wecom-channel';
     expect(
       (
         await app.inject({

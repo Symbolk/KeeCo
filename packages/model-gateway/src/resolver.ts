@@ -22,7 +22,11 @@ import { CatalogError } from './catalog/types.js';
 import type { AuthorizedNativeBinding } from './native-binding.js';
 import { checkModelContextBudget, type ContextBudgetPolicy } from './context-budget.js';
 import type { ProviderCredentialResolver } from './credentials.js';
-import { checkModelContent, readModelContentPolicy, type ModelSecurityPolicies } from './model-content-policy.js';
+import {
+  checkModelContent,
+  readModelContentPolicy,
+  type ModelSecurityPolicies
+} from './model-content-policy.js';
 import { DEFAULT_GATEWAY_MAX_BODY_BYTES } from './security-policy.js';
 // The pure resolution core (policies, modelCandidates, resolveAuthorizedModel*)
 // lives in resolver-core.ts - same package, Node-free. Re-exported here so
@@ -30,11 +34,7 @@ import { DEFAULT_GATEWAY_MAX_BODY_BYTES } from './security-policy.js';
 // are NOT redundant with the re-export: `export *` does not bind names into
 // this module's scope, and the Node client half uses them directly.
 import { resolveAuthorizedModel } from './resolver-core.js';
-import type {
-  AuthorizedModelBinding,
-  ModelAccessPolicy,
-  ModelPrincipal
-} from './resolver-core.js';
+import type { AuthorizedModelBinding, ModelAccessPolicy, ModelPrincipal } from './resolver-core.js';
 export * from './resolver-core.js';
 
 export interface DatabaseModelClientDeps {
@@ -84,6 +84,12 @@ export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelC
 export interface BoundModelClientDeps {
   readonly securityPolicies?: ModelSecurityPolicies;
   readonly resolveMedia?: ModelGenerateRequest['resolveMedia'];
+  /** Trusted resource owner validates all original inputs, including extracted
+   * text, at every dispatch. Absent: retain the original attachment reads. */
+  readonly validateResourceInputs?: (
+    request: ModelGenerateRequest,
+    signal?: AbortSignal
+  ) => Promise<void>;
   readonly persistOutput?: (
     response: ModelResponse,
     signal?: AbortSignal
@@ -224,9 +230,10 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
   return {
     id: `bound:${binding.model.modelId}`,
     async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
-      const readPolicy = () => deps.securityPolicies
-        ? readModelContentPolicy(deps.securityPolicies, binding.model.tenantId)
-        : Promise.resolve(undefined);
+      const readPolicy = () =>
+        deps.securityPolicies
+          ? readModelContentPolicy(deps.securityPolicies, binding.model.tenantId)
+          : Promise.resolve(undefined);
       let contentPolicy = await readPolicy();
       const deltas: ModelStreamDelta[] = [];
       let deltaBytes = 0;
@@ -281,7 +288,11 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
             await deps.validateCurrentBinding?.();
             for (const entry of current.transcript)
               for (const part of entry.contentParts ?? [])
-                if ('source' in part && part.source?.kind === 'attachment') {
+                if (
+                  'source' in part &&
+                  part.source?.kind === 'attachment' &&
+                  !(part.type === 'text' && deps.validateResourceInputs)
+                ) {
                   if (!deps.resolveMedia) throw new Error('model_attachment_reader_unavailable');
                   await deps.resolveMedia(part.source, signal);
                 }
@@ -291,14 +302,30 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
               delete withoutValidator.beforeDispatch;
               await validateModelDispatch(withoutValidator, signal);
             }
+            await deps.validateResourceInputs?.(next, signal);
             assertInput(next);
             contentPolicy = await readPolicy();
-            if (contentPolicy?.dlpEnabled && next.transcript.some((entry) =>
-              entry.contentParts?.some((part) => part.type !== 'text')))
-              throw new ProviderHttpError('model_dlp_transport_unsupported', 403, 'Model content policy requires inspectable text input and output');
-            if (contentPolicy) checkModelContent(contentPolicy, {
-              transcript: next.transcript, tools: next.tools, instructions: next.instructions
-            }, 'input');
+            if (
+              contentPolicy?.dlpEnabled &&
+              next.transcript.some((entry) =>
+                entry.contentParts?.some((part) => part.type !== 'text')
+              )
+            )
+              throw new ProviderHttpError(
+                'model_dlp_transport_unsupported',
+                403,
+                'Model content policy requires inspectable text input and output'
+              );
+            if (contentPolicy)
+              checkModelContent(
+                contentPolicy,
+                {
+                  transcript: next.transcript,
+                  tools: next.tools,
+                  instructions: next.instructions
+                },
+                'input'
+              );
           }
         };
       };
@@ -321,27 +348,51 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       );
       const adapter = createProviderModelClient(await providerOptions());
       assertBudgetInput(request);
-      const response = await adapter.generate(guarded({
-        ...request,
-        onDelta: (delta) => {
-          if (!contentPolicy?.dlpEnabled) { request.onDelta?.(delta); return; }
-          deltaBytes += utf8ByteLength(JSON.stringify(delta));
-          if (deltaBytes > DEFAULT_GATEWAY_MAX_BODY_BYTES)
-            throw new ProviderHttpError('provider_response_too_large', 502, 'Model response exceeds content policy inspection limit');
-          deltas.push(structuredClone(delta));
-        }
-      }, assertBudgetInput));
+      const response = await adapter.generate(
+        guarded(
+          {
+            ...request,
+            onDelta: (delta) => {
+              if (!contentPolicy?.dlpEnabled) {
+                request.onDelta?.(delta);
+                return;
+              }
+              deltaBytes += utf8ByteLength(JSON.stringify(delta));
+              if (deltaBytes > DEFAULT_GATEWAY_MAX_BODY_BYTES)
+                throw new ProviderHttpError(
+                  'provider_response_too_large',
+                  502,
+                  'Model response exceeds content policy inspection limit'
+                );
+              deltas.push(structuredClone(delta));
+            }
+          },
+          assertBudgetInput
+        )
+      );
       const outputPolicy = deps.securityPolicies
-        ? await readModelContentPolicy(deps.securityPolicies, binding.model.tenantId, response.usage)
+        ? await readModelContentPolicy(
+            deps.securityPolicies,
+            binding.model.tenantId,
+            response.usage
+          )
         : undefined;
       if (outputPolicy) {
         if (outputPolicy.dlpEnabled && response.contentParts?.some((part) => part.type !== 'text'))
-          throw new ProviderHttpError('model_dlp_transport_unsupported', 403, 'Model content policy requires inspectable text input and output', response.usage);
+          throw new ProviderHttpError(
+            'model_dlp_transport_unsupported',
+            403,
+            'Model content policy requires inspectable text input and output',
+            response.usage
+          );
         checkModelContent(outputPolicy, response, 'output', response.usage);
-        for (const text of [response.content, response.reasoning,
+        for (const text of [
+          response.content,
+          response.reasoning,
           deltas.map((delta) => delta.text ?? '').join(''),
           deltas.map((delta) => delta.reasoning ?? '').join(''),
-          ...response.toolCalls.map((call) => call.arguments)])
+          ...response.toolCalls.map((call) => call.arguments)
+        ])
           if (text) checkModelContent(outputPolicy, text, 'output', response.usage);
       }
       if (request.callBudget) {

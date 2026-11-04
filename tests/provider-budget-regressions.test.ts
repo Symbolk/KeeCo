@@ -102,7 +102,9 @@ it('charges only inference HTTP dispatches, after authorization, and refuses bef
     expect(reservations).toBe(1);
     deny = true;
     await expect(postProvider({ ...input, inference: true })).rejects.toThrow('budget denied');
-    expect(authorizations).toBe(3);
+    // The successful inference rechecks authority after reserving budget.
+    expect(authorizations).toBe(4);
+    expect(reservations).toBe(2);
     expect(wires).toBe(2);
   } finally {
     await new Promise<void>((resolve, reject) =>

@@ -1,0 +1,15 @@
+{
+  "observedAt": "2026-10-31T20:24:52.313Z",
+  "readOnly": true,
+  "origin": "http://127.0.0.1:8080",
+  "currentViteEntry": true,
+  "pageStatus": 200,
+  "anonymousApiStatus": 401,
+  "apiPid": 5334,
+  "vitePid": 96035,
+  "businessAcceptance": false,
+  "previousObservedApiPid": 3725,
+  "apiCwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo",
+  "viteCwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo/src/client",
+  "watcherRestartObserved": true
+}

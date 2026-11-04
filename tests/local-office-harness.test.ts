@@ -1,3 +1,7 @@
+import {
+  approveLocalToolCall,
+  grantLocalApplicationPermissions
+} from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -134,6 +138,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
         workbuddy: null
       }
     },
+    artifacts: { directory: join(root, 'attachments') },
     identity: {
       mode: 'local-default',
       localOrigin: 'http://127.0.0.1',
@@ -154,17 +159,22 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
   };
   try {
     host = await startPersonalLocal(config, options);
-    const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+    const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const r = await host!.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
       expect(r.statusCode, r.body).toBe(status);
       return r.json();
     };
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+      'sessions.create',
+      'sessions.send',
+      'sessions.read'
+    ]);
     const me = await call('GET', '/api/v1/me');
     const provider = await call(
       'POST',
@@ -183,29 +193,22 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        name: { zh: 'Fixture' },
+        name: 'Fixture',
         upstreamModelId: 'fixture',
         protocol: 'openai.chat'
       },
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
-    const selected = capabilities.filter((item: { id: string }) =>
-      ['agent.capabilities', 'session.office'].includes(item.id)
-    );
-    expect(selected).toHaveLength(2);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: selected.map(
-        (capability: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: capability.id,
-          revision: capability.settingsRevision,
-          definitionDigest: capability.definitionDigest
-        })
-      )
-    });
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'documents', [
+      'documents.create',
+      'documents.edit',
+      'documents.read',
+      'documents.export'
+    ]);
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'files', [
+      'files.read'
+    ]);
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const turn = await call(
       'POST',
@@ -226,6 +229,8 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
         )
       ).rows[0];
       run = row ? await host.runs!.store.getRun(String(row.id)) : null;
+      if (run?.status === 'running')
+        await approveLocalToolCall(host, headers, run.id, 'session.office');
       if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) break;
       await new Promise((done) => setTimeout(done, 30));
     }
@@ -245,7 +250,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     expect(calls.filter((row) => JSON.stringify(row.intent).includes('transact'))).toHaveLength(1);
     const documents = new SqliteDocumentStore(host.runtime.context.sqliteDatabase);
     const latest = await documents.readDocument(
-      { tenantId: me.tenantId, userId: me.id },
+      { tenantId: me.scope.tenantId, userId: me.scope.userId },
       version.documentId,
       2
     );
@@ -257,7 +262,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     );
     const waiver = {
       runId: run!.id,
-      tenantId: me.tenantId,
+      tenantId: me.scope.tenantId,
       mode: 'on_demand' as const,
       capabilityId: 'session.office',
       arguments: {
@@ -265,7 +270,8 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
         arguments: { documentId: version.documentId, baseVersion: 2, baseDigest: version.digest }
       }
     };
-    expect(await policy.waiver(waiver)).toBe('session-owned');
+    // Creating a document earlier in the run is not an explicit selection for this edit.
+    expect(await policy.waiver(waiver)).toBeNull();
     expect(await policy.waiver({ ...waiver, tenantId: newEntityId() })).toBeNull();
     expect(
       await policy.waiver({
@@ -374,7 +380,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       Buffer.from(
         (
           await reopened.readDocument(
-            { tenantId: me.tenantId, userId: me.id },
+            { tenantId: me.scope.tenantId, userId: me.scope.userId },
             version.documentId,
             2
           )

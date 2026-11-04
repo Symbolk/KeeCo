@@ -1,4 +1,11 @@
 import type { InMemoryIdentityStore } from './memory.js';
+import { newEntityId } from '@keeco/ids';
+import type { AuthorizationBasisRef } from '@keeco/contracts';
+import {
+  identityGovernanceReceipt,
+  verifyIdentityGovernanceEvidence,
+  type IdentityGovernanceReceipt
+} from './governance-evidence.js';
 import {
   PERMISSION_DEFINITIONS,
   ROLE_DEFINITIONS,
@@ -150,19 +157,31 @@ export class MemoryIdentityTransactor implements IdentityTransactor {
  */
 export class InMemoryIdentityAuditLog implements IdentityAuditWriter {
   readonly entries: IdentityAuditEntry[] = [];
+  private readonly evidenceEntries = new Map<string, IdentityAuditEntry>();
 
-  async record(entry: IdentityAuditEntry, tx: DirectoryTx): Promise<void> {
+  async record(entry: IdentityAuditEntry, tx: DirectoryTx): Promise<IdentityGovernanceReceipt> {
     if (!(tx instanceof MemoryDirectoryTx)) {
       throw new Error('transaction handle required by InMemoryIdentityAuditLog');
     }
+    entry = structuredClone(entry);
+    const id = newEntityId();
+    const receipt = identityGovernanceReceipt(id, entry);
     tx.stage(
       () => {
-        this.entries.push({ ...entry });
+        this.entries.push(entry);
+        this.evidenceEntries.set(id, entry);
       },
       () => {
         this.entries.pop();
+        this.evidenceEntries.delete(id);
       }
     );
+    return receipt;
+  }
+
+  readGovernanceEvidence(ref: AuthorizationBasisRef) {
+    const entry = this.evidenceEntries.get(ref.id);
+    return entry ? verifyIdentityGovernanceEvidence(ref, entry) : null;
   }
 }
 

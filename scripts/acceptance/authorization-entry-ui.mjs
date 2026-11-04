@@ -111,7 +111,7 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     let phase = 'idle',
       calendarReads = 0,
-      catalogReads = 0,
+      _catalogReads = 0,
       allowCatalog = false,
       connected = false,
       inspections = 0,
@@ -174,7 +174,7 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
         });
       }
       if (path === '/api/v1/connectors') {
-        catalogReads++;
+        _catalogReads++;
         if (!allowCatalog) return fail('目录暂不可用');
         return ok({
           connectors: [

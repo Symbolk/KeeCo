@@ -6,14 +6,14 @@ import { DeviceDiscoveryError, type DeviceDiscoveryService } from '@keeco/connec
 export function registerDeviceDiscoveryRoutes(
   app: FastifyInstance,
   deps: {
-    actor(request: FastifyRequest): { accountId?: string } | null;
+    actor(request: FastifyRequest): { ownerId?: string } | null;
     discovery(): Pick<DeviceDiscoveryService, 'addresses' | 'scan'> | undefined;
   }
 ) {
   const prefix = '/api/v1/connectors/devices/discovery';
   for (const action of ['interfaces', 'scan'] as const) {
     app.post(`${prefix}/${action}`, async (request, reply) => {
-      if (!deps.actor(request)?.accountId) return reply.code(401).send();
+      if (!deps.actor(request)?.ownerId) return reply.code(401).send();
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send();
       reply.header('cache-control', 'no-store');
@@ -31,7 +31,7 @@ export function registerDeviceDiscoveryRoutes(
         if (!input.success)
           return reply.code(400).send({ error: { code: 'discovery_invalid_request' } });
         const result = await discovery.scan(input.data, controller.signal);
-        if (!deps.actor(request)?.accountId) return reply.code(401).send();
+        if (!deps.actor(request)?.ownerId) return reply.code(401).send();
         return result;
       } catch (error) {
         if (!(error instanceof DeviceDiscoveryError)) throw error;

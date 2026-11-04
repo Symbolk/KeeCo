@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -16,7 +17,7 @@ import {
 } from '@keeco/h2h';
 import type { CompanionSettingsStore } from '@keeco/h2h';
 
-type Actor = { tenantId: string; userId: string; accountId: string };
+type Actor = { tenantId: string; userId: string; ownerId: string };
 const receipt = z.object({
   goalId: z.uuidv7(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -49,24 +50,25 @@ export class LocalCompanionGoalMigration {
       updated_at TEXT NOT NULL,next_attempt_at INTEGER NOT NULL DEFAULT 0,last_error TEXT)`
       }
     ]);
+    await migrateLocalOwnerTables(this.deps.db, 'companion_goal_exports', [
+      { table: 'companion_goal_exports', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
   }
 
   async list(actor: Actor) {
     return (
       await this.deps.db.query(
-        'SELECT goal_id AS goalId,connection_id AS connectionId,target_session_id AS sessionId,state,last_error AS lastError FROM companion_goal_exports WHERE account_id=?',
-        [actor.accountId]
+        'SELECT goal_id AS goalId,connection_id AS connectionId,target_session_id AS sessionId,state,last_error AS lastError FROM companion_goal_exports WHERE owner_id=?',
+        [actor.ownerId]
       )
     ).rows;
   }
 
   private async target(actor: Actor, id: string): Promise<AccountConnection> {
-    const link = (await this.deps.links.list(actor.accountId)).find(
+    const link = (await this.deps.links.list(actor.ownerId)).find(
       (row) => row.id === id && row.state === 'connected'
     );
     if (!link) throw new CompanionResidencyError('companion_cloud_connection_unavailable');
-    if (link.accountId !== actor.accountId)
-      throw new CompanionResidencyError('companion_account_claim_required');
     return link;
   }
 
@@ -125,7 +127,7 @@ export class LocalCompanionGoalMigration {
       ).rows[0];
       if (prior) {
         if (
-          prior.account_id !== actor.accountId ||
+          prior.owner_id !== actor.ownerId ||
           prior.connection_id !== input.connectionId ||
           prior.session_id !== input.sessionId
         )
@@ -148,14 +150,17 @@ export class LocalCompanionGoalMigration {
         !(
           await db.query(
             "SELECT 1 FROM session_aliases WHERE source_kind='personal-companion' AND source_id=? AND session_id=? AND tenant_id=?",
-            [actor.accountId, input.sessionId, actor.tenantId]
+            [actor.ownerId, input.sessionId, actor.tenantId]
           )
         ).rows.length
       )
         throw new CompanionResidencyError('companion_goal_not_migratable');
       await this.deps.assertIdle(actor, input.sessionId);
-      const settings = await this.deps.settings.read(actor.accountId);
-      if (goal.authorization?.companionPolicy?.revision !== (settings.executionRevision ?? settings.revision))
+      const settings = await this.deps.settings.read(actor.ownerId);
+      if (
+        goal.authorization?.companionPolicy?.revision !==
+        (settings.executionRevision ?? settings.revision)
+      )
         throw new CompanionResidencyError('companion_goal_policy_changed');
       const wakes = Number(
         (
@@ -166,7 +171,8 @@ export class LocalCompanionGoalMigration {
         ).rows[0]?.n ?? 0
       );
       const manifest = prepareCompanionGoalMigration({
-        accountId: actor.accountId,
+        accountId: link.accountId,
+        sourceOwner: { ownerId: actor.ownerId },
         goal,
         settings: settings.settings,
         wakes,
@@ -196,7 +202,7 @@ export class LocalCompanionGoalMigration {
           AND NOT EXISTS(SELECT 1 FROM agent_call_correlations a JOIN agent_runs r ON r.id=a.run_id WHERE r.session_id=session_goals.session_id AND (a.dispatch_state NOT IN ('completed','refused','superseded') OR (a.kind='tool' AND a.dispatch_state='completed' AND json_extract(a.receipt,'$.outcome')='cancelled')))
           AND NOT EXISTS(SELECT 1 FROM agent_session_mappings a JOIN agent_runs r ON r.id=a.run_id WHERE r.session_id=session_goals.session_id AND a.released_at IS NULL)
           AND NOT EXISTS(SELECT 1 FROM agent_calls a JOIN agent_runs r ON r.id=a.run_id WHERE r.session_id=session_goals.session_id AND a.status IN ('intended','dispatched','unknown'))
-          AND EXISTS(SELECT 1 FROM companion_settings WHERE account_id=? AND revision=?)
+          AND EXISTS(SELECT 1 FROM companion_settings WHERE owner_id=? AND revision=?)
           AND EXISTS(SELECT 1 FROM sessions WHERE id=? AND next_event_seq=? AND next_input_seq=?)`,
           params: [
             Date.now(),
@@ -206,7 +212,7 @@ export class LocalCompanionGoalMigration {
             goal.revision,
             input.sessionId,
             input.sessionId,
-            actor.accountId,
+            actor.ownerId,
             settings.revision,
             input.sessionId,
             session.nextEventSeq,
@@ -215,10 +221,10 @@ export class LocalCompanionGoalMigration {
           expectRows: 1
         },
         {
-          sql: "INSERT INTO companion_goal_exports(goal_id,account_id,tenant_id,session_id,connection_id,digest,manifest,target_session_id,state,updated_at) VALUES(?,?,?,?,?,?,?,?, 'sealed',?)",
+          sql: "INSERT INTO companion_goal_exports(goal_id,owner_id,tenant_id,session_id,connection_id,digest,manifest,target_session_id,state,updated_at) VALUES(?,?,?,?,?,?,?,?, 'sealed',?)",
           params: [
             goal.id,
-            actor.accountId,
+            actor.ownerId,
             actor.tenantId,
             input.sessionId,
             link.id,
@@ -237,8 +243,8 @@ export class LocalCompanionGoalMigration {
   private async resume(actor: Actor, goalId: string) {
     const row = (
       await this.deps.db.query(
-        "SELECT * FROM companion_goal_exports WHERE goal_id=? AND account_id=? AND state='sealed'",
-        [goalId, actor.accountId]
+        "SELECT * FROM companion_goal_exports WHERE goal_id=? AND owner_id=? AND state='sealed'",
+        [goalId, actor.ownerId]
       )
     ).rows[0];
     if (!row) return;
@@ -255,6 +261,8 @@ export class LocalCompanionGoalMigration {
       }
     ]);
     const link = await this.target(actor, String(row.connection_id));
+    if (manifest.accountId !== link.accountId)
+      throw new CompanionResidencyError('companion_cloud_connection_changed');
     const activated = await this.request(link, 'activate', {
       goalId,
       digest: row.digest,
@@ -267,8 +275,8 @@ export class LocalCompanionGoalMigration {
     )
       throw new CompanionResidencyError('companion_goal_migration_conflict');
     await this.deps.db.query(
-      "UPDATE companion_goal_exports SET state='active',last_error=NULL,updated_at=? WHERE goal_id=? AND account_id=?",
-      [new Date().toISOString(), goalId, actor.accountId]
+      "UPDATE companion_goal_exports SET state='active',last_error=NULL,updated_at=? WHERE goal_id=? AND owner_id=?",
+      [new Date().toISOString(), goalId, actor.ownerId]
     );
   }
 
@@ -279,8 +287,8 @@ export class LocalCompanionGoalMigration {
       const code =
         error instanceof CompanionResidencyError ? error.code : 'companion_cloud_unreachable';
       await this.deps.db.query(
-        'UPDATE companion_goal_exports SET next_attempt_at=?,last_error=? WHERE goal_id=? AND account_id=?',
-        [Date.now() + 60_000, code, goalId, actor.accountId]
+        'UPDATE companion_goal_exports SET next_attempt_at=?,last_error=? WHERE goal_id=? AND owner_id=?',
+        [Date.now() + 60_000, code, goalId, actor.ownerId]
       );
       throw error;
     }
@@ -289,8 +297,8 @@ export class LocalCompanionGoalMigration {
   async recover(actor: Actor) {
     const rows = (
       await this.deps.db.query(
-        "SELECT goal_id FROM companion_goal_exports WHERE account_id=? AND state='sealed' AND next_attempt_at<=? LIMIT 1",
-        [actor.accountId, Date.now()]
+        "SELECT goal_id FROM companion_goal_exports WHERE owner_id=? AND state='sealed' AND next_attempt_at<=? LIMIT 1",
+        [actor.ownerId, Date.now()]
       )
     ).rows;
     for (const row of rows)
@@ -308,14 +316,14 @@ export function registerLocalCompanionGoals(
 ) {
   app.get('/api/v1/personal-companion/cloud-goals', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
-    if (!request.localActor?.accountId) return reply.code(401).send();
+    if (!request.localActor?.ownerId) return reply.code(401).send();
     return {
-      data: await service.list({ ...request.localActor, accountId: request.localActor.accountId })
+      data: await service.list(request.localActor)
     };
   });
   app.post('/api/v1/personal-companion/cloud-goals', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
-    if (!request.localActor?.accountId) return reply.code(401).send();
+    if (!request.localActor?.ownerId) return reply.code(401).send();
     if (request.headers.origin !== new URL(`${request.protocol}://${request.host}`).origin)
       return reply.code(403).send();
     try {
@@ -328,10 +336,7 @@ export function registerLocalCompanionGoals(
         })
         .parse(request.body);
       return {
-        data: await service.move(
-          { ...request.localActor, accountId: request.localActor.accountId },
-          input
-        )
+        data: await service.move(request.localActor, input)
       };
     } catch (error) {
       if (error instanceof z.ZodError)
@@ -353,7 +358,7 @@ function migrationMessage(code: string): string {
     companion_account_claim_required: '本机与云端账号不同，请先在账号设置中完成认领。',
     companion_cloud_worker_offline: '云端执行器尚未就绪，本地目标没有交出。请稍后重试。',
     companion_cloud_not_authorized:
-      '请先在云端考拉设置中开启持续推进，并允许接收其他设备的目标。',
+      '请先在云端常驻会话设置中开启持续推进，并允许接收其他设备的目标。',
     companion_cloud_tools_exceed_source: '云端委托工具超出本地目标的授权，请先收窄云端工具范围。',
     companion_goal_dependencies_unavailable: '此目标依赖尚未迁移的附件或执行资源，本地目标已保留。',
     companion_goal_unsettled: '当前任务或工具调用尚未结束，请待结果确认后重试。',

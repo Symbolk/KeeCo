@@ -1,13 +1,17 @@
 import {
   openDocument,
+  assertOfficeControlBudget,
   parseZip,
   replaceZipParts,
   writeZip,
   zipFromParts,
+  DECK_THEMES,
+  OFFICE_THEME_IDS,
+  SLIDE_LAYOUTS,
   type KernelHost
 } from '@keeco/office-kernel';
 import { newEntityId } from '@keeco/ids';
-import { inflateRawSync } from 'node:zlib';
+import { officePlatform } from './platform.js';
 
 /**
  * Page-by-page generation state (P14-5b), ported from runtime/generation.go.
@@ -18,7 +22,7 @@ import { inflateRawSync } from 'node:zlib';
  */
 
 const GENERATION_PART = 'docProps/keecoGeneration.xml';
-const MAX_PAGES = 30;
+const MAX_GENERATION_BYTES = 8 * 1024 * 1024;
 
 export interface GenerationStep {
   key: string;
@@ -86,13 +90,15 @@ export function readGeneration(content: Uint8Array, _host?: KernelHost): Generat
   if (entry.compressionMethod === 0) raw = entry.compressedData;
   else if (entry.compressionMethod === 8)
     raw = new Uint8Array(
-      inflateRawSync(entry.compressedData, { maxOutputLength: 8 * 1024 * 1024 })
+      officePlatform().inflate(entry.compressedData, MAX_GENERATION_BYTES, entry.uncompressedSize)
     );
   else
     throw new GenerationError(
       'commandInvalid',
       'generation part has an unsupported compression method'
     );
+  if (raw.byteLength > MAX_GENERATION_BYTES)
+    throw new GenerationError('documentInvalid', '生成进度数据超过读取资源预算。');
   const text = new TextDecoder().decode(raw);
   const match = /<keecoGeneration[^>]*>([\s\S]*?)<\/keecoGeneration>/.exec(text);
   if (!match) throw new GenerationError('documentInvalid', 'generation part is corrupt');
@@ -107,7 +113,6 @@ export function readGeneration(content: Uint8Array, _host?: KernelHost): Generat
     typeof state.id !== 'string' ||
     state.id === '' ||
     !Array.isArray(state.pages) ||
-    state.pages.length > MAX_PAGES ||
     state.completedPages < 0 ||
     state.completedPages > state.pages.length
   )
@@ -118,6 +123,8 @@ export function readGeneration(content: Uint8Array, _host?: KernelHost): Generat
 export function writeGeneration(content: Uint8Array, state: GenerationState): Uint8Array {
   const body = `<keecoGeneration xmlns="urn:keeco:office:generation:1">${JSON.stringify(state)}</keecoGeneration>`;
   const part = new TextEncoder().encode(body);
+  if (part.byteLength > MAX_GENERATION_BYTES)
+    throw new GenerationError('commandInvalid', '生成进度数据超过保存资源预算；文档未保存。');
   const parsed =
     content.length === 0 ? { entries: [], comment: new Uint8Array() } : parseZip(content);
   const { zip } = replaceZipParts(parsed, { [GENERATION_PART]: part });
@@ -139,15 +146,14 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds: stri
   if (
     typeof outline.title !== 'string' ||
     outline.title.trim() === '' ||
-    [...outline.title].length > 1024 ||
     !Array.isArray(outline.pages) ||
-    outline.pages.length === 0 ||
-    outline.pages.length > MAX_PAGES
+    outline.pages.length === 0
   )
     throw new GenerationError(
       'commandInvalid',
-      'outline title must be 1–1024 characters and 1–30 pages are required'
+      'outline title must be non-empty and pages must be a non-empty array'
     );
+  assertOfficeControlBudget(outline);
   if (
     outline.designMode !== undefined &&
     outline.designMode !== 'preserveTemplate' &&
@@ -157,24 +163,42 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds: stri
       'commandInvalid',
       'outline.designMode must be preserveTemplate or newTheme'
     );
+  const designMode = outline.designMode ?? 'preserveTemplate';
+  if (
+    outline.theme !== undefined &&
+    !Object.hasOwn(DECK_THEMES, outline.theme) &&
+    !(OFFICE_THEME_IDS as readonly string[]).includes(outline.theme)
+  )
+    throw new GenerationError('commandInvalid', 'outline.theme must name a supported theme');
+  if (outline.replaceExisting !== undefined && typeof outline.replaceExisting !== 'boolean')
+    throw new GenerationError('commandInvalid', 'outline.replaceExisting must be boolean');
+  if (designMode === 'preserveTemplate' && outline.theme !== undefined)
+    throw new GenerationError(
+      'commandInvalid',
+      '新主题必须在 outline.designMode 中明确选择 newTheme；沿用模板不能指定 theme。'
+    );
   for (const [index, page] of outline.pages.entries()) {
     if (
       typeof page.title !== 'string' ||
       page.title.trim() === '' ||
-      [...page.title].length > 64 ||
       typeof page.purpose !== 'string' ||
       page.purpose.trim() === '' ||
       [...page.purpose].length > 2000
     )
       throw new GenerationError(
         'commandInvalid',
-        `outline.pages[${index}] needs a title (<=64 chars) and purpose (<=2000 chars)`
+        `outline.pages[${index}] needs a non-empty title and purpose (<=2000 chars)`
       );
-    if (outline.designMode === 'preserveTemplate') {
+    if (page.layout !== undefined && !(SLIDE_LAYOUTS as readonly string[]).includes(page.layout))
+      throw new GenerationError(
+        'commandInvalid',
+        'outline.pages layout must name a supported layout'
+      );
+    if (designMode === 'preserveTemplate') {
       if (!page.templateSlideId || !sourceSlideIds.includes(page.templateSlideId) || page.layout)
         throw new GenerationError(
           'commandInvalid',
-          '沿用模板时，每页必须指定真实模板页，不能重新指定版式。'
+          '默认沿用模板：每页必须指定真实 templateSlideId，不能指定 layout。创建新设计时请明确设置 outline.designMode=newTheme。'
         );
     }
   }
@@ -198,7 +222,7 @@ export function newGenerationState(
     sourceSlideIds: [...sourceSlideIds]
   };
   if (designMode === 'newTheme') {
-    state.theme = outline.theme && outline.theme !== '' ? outline.theme : 'business';
+    state.theme = outline.theme && outline.theme !== '' ? outline.theme : 'briefing';
   }
   for (const page of outline.pages) {
     state.pages.push({

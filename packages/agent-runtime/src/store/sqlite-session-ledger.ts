@@ -3,6 +3,7 @@ import type { SqliteResult, SqliteStatement, SqliteValue } from '@keeco/storage'
 // SqliteDriverPort-shaped owner, not just the nominal Node transport.
 import type { SqliteStoreDatabase } from './sqlite.js';
 import { companionBindingAllowed } from '@keeco/contracts';
+import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
 import type { RunRecord } from '../domain/state.js';
 import type { SubmitRunInput } from './port.js';
 
@@ -79,6 +80,8 @@ export interface SqliteSessionLedgerQueries {
   /** Read-set for revalidation; the store passes its freshly read Run row. */
   revalidateStatements(run: RunRecord): SqliteStatement[];
   companionStatements?(run: RunRecord): SqliteStatement[];
+  /** Original accepted Session input proof for a local application invocation. */
+  nativeSubjectGuards?(run: RunRecord): Promise<SqliteStatement[] | null>;
   /** Re-derive the shared revalidate verdict from that row and the results. */
   interpretRevalidate(
     run: RunRecord,
@@ -98,6 +101,142 @@ const json = (value: unknown): string => JSON.stringify(value);
  */
 export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueries {
   constructor(private readonly database?: SqliteStoreDatabase) {}
+
+  async nativeSubjectGuards(run: RunRecord): Promise<SqliteStatement[] | null> {
+    const principal = run.input.principal,
+      context = run.input.sessionContext;
+    if (
+      !this.database ||
+      !principal?.localOwnerAuthentication ||
+      principal.peerAccess ||
+      principal.subject.kind !== 'user' ||
+      !run.sessionId ||
+      context?.sessionId !== run.sessionId ||
+      !context.answeringInputSeq ||
+      run.parentRunId ||
+      run.binding?.agent ||
+      run.binding?.agentDebug
+    )
+      return null;
+    const read = {
+      sql: `SELECT i.*,s.submission_token,s.payload_digest FROM session_inputs i
+        JOIN session_submissions s ON s.tenant_id=i.tenant_id AND s.session_id=i.session_id
+          AND s.input_id=i.id AND s.actor_id=i.actor_id AND s.status='accepted'
+        WHERE i.tenant_id=? AND i.session_id=? AND i.input_seq=?
+          AND i.status IN ('accepted','queued','attached','runtime_received','applied')
+          AND i.kind IN ('advance','queue')`,
+      params: [run.tenantId, run.sessionId, context.answeringInputSeq]
+    };
+    const rows = (await this.database.query(read.sql, read.params)).rows;
+    if (rows.length !== 1) return null;
+    const row = rows[0]!;
+    const object = (value: unknown): Record<string, unknown> | undefined =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : undefined;
+    let ceiling: Record<string, unknown>,
+      content: Record<string, unknown>,
+      claim: Record<string, unknown>;
+    try {
+      ceiling = object(JSON.parse(String(row.authority_ceiling)))!;
+      content = object(JSON.parse(String(row.content)))!;
+      claim = object(JSON.parse(String(row.claim)))!;
+    } catch {
+      return null;
+    }
+    const acceptedBinding = object(ceiling?.executionBinding);
+    if (
+      !ceiling ||
+      !content ||
+      !claim ||
+      run.idempotencyKey !== `session-input:${row.id}` ||
+      claim.claimedByRun !== run.id ||
+      claim.requestRef !== run.idempotencyKey ||
+      ceiling.tenantId !== run.tenantId ||
+      ceiling.workspaceId !== run.workspaceId ||
+      !jsonDomainDeepEqual(acceptedBinding?.principal, principal) ||
+      acceptedBinding?.closureDigest !== run.binding?.closureDigest ||
+      !jsonDomainDeepEqual(
+        ceiling.executionOptions ?? { approvalMode: 'on_demand' },
+        context.executionOptions
+      )
+    )
+      return null;
+    const guards: SqliteStatement[] = [
+      {
+        sql: `SELECT 1 FROM (${read.sql}) WHERE id=? AND actor_type=? AND actor_id=?
+        AND authority_ceiling=? AND content=? AND claim=? AND submission_token=? AND payload_digest=?`,
+        params: [
+          ...read.params,
+          String(row.id),
+          String(row.actor_type),
+          String(row.actor_id),
+          String(row.authority_ceiling),
+          String(row.content),
+          String(row.claim),
+          String(row.submission_token),
+          String(row.payload_digest)
+        ],
+        expectRows: 1,
+        beforeCommit: true
+      }
+    ];
+    if (row.actor_type === 'human') {
+      return principal.source === 'trusted-local' &&
+        row.actor_id === principal.subject.id &&
+        jsonDomainDeepEqual(ceiling.localOwnerAuthentication, principal.localOwnerAuthentication)
+        ? guards
+        : null;
+    }
+    const fence = object(ceiling.goalContinuation),
+      represented = object(ceiling.onBehalfOf);
+    if (
+      row.actor_type !== 'service' ||
+      row.actor_id !== 'goal-continuation' ||
+      principal.source !== 'automation' ||
+      represented?.source !== 'automation' ||
+      represented.userId !== principal.subject.id ||
+      !fence ||
+      typeof fence.goalId !== 'string' ||
+      !Number.isSafeInteger(fence.wake) ||
+      Number(fence.wake) < 1 ||
+      row.submission_token !== `goal:${fence.goalId}:wake:${fence.wake}` ||
+      content.goalId !== fence.goalId ||
+      content.wake !== fence.wake
+    )
+      return null;
+    const goalRead = {
+      sql: `SELECT authorization FROM session_goals WHERE id=? AND tenant_id=? AND session_id=?
+        AND status IN ('active','budget_exhausted') AND stop_epoch=?`,
+      params: [fence.goalId, run.tenantId, run.sessionId, run.sessionStopEpoch ?? -1]
+    };
+    const goal = (await this.database.query(goalRead.sql, goalRead.params)).rows[0];
+    let authorization: Record<string, unknown> | undefined;
+    try {
+      authorization = object(JSON.parse(String(goal?.authorization)));
+    } catch {
+      return null;
+    }
+    if (
+      !authorization ||
+      authorization.principalId !== principal.subject.id ||
+      authorization.historyFromInputSeq !== ceiling.historyFromInputSeq ||
+      !jsonDomainDeepEqual(
+        authorization.localOwnerAuthentication,
+        principal.localOwnerAuthentication
+      )
+    )
+      return null;
+    // The accepted submission is the admission fact. A normal wake changes
+    // revision/nextWake and may exhaust future wakes before this Run finishes.
+    guards.push({
+      sql: `SELECT 1 FROM (${goalRead.sql}) WHERE authorization=?`,
+      params: [...goalRead.params, String(goal!.authorization)],
+      expectRows: 1,
+      beforeCommit: true
+    });
+    return guards;
+  }
 
   /** Sub-statements share the store's owner file; the database handle is kept
    * for future session-side helpers and never queried directly here. */
@@ -338,11 +477,19 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
   companionStatements(run: RunRecord): SqliteStatement[] {
     return [
       {
-        sql: `SELECT i.authority_ceiling,c.settings,c.revision,a.source_id AS account_id
+        sql: `SELECT i.authority_ceiling,c.settings,COALESCE(c.execution_revision,c.revision) AS revision,a.source_id AS owner_id,
+ (SELECT h.owner_id FROM host_owner_legacy_accounts l JOIN host_owners h ON h.owner_id=l.owner_id
+  JOIN sessions s ON s.id=a.session_id AND s.tenant_id=h.tenant_id AND s.owner_id=h.owner_user_id
+  WHERE l.account_id=json_extract(i.authority_ceiling,'$.companionPolicy.accountId') AND h.owner_id=a.source_id) AS legacy_owner_id
  FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=?
- LEFT JOIN companion_settings c ON c.account_id=a.source_id
+ LEFT JOIN companion_settings c ON c.owner_id=a.source_id
  WHERE a.session_id=? AND a.source_kind='personal-companion'`,
-        params: [run.input.sessionContext?.answeringInputSeq ?? run.input.sessionContext?.sourceInputSeq ?? -1, run.sessionId!]
+        params: [
+          run.input.sessionContext?.answeringInputSeq ??
+            run.input.sessionContext?.sourceInputSeq ??
+            -1,
+          run.sessionId!
+        ]
       }
     ];
   }

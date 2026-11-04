@@ -22,6 +22,7 @@ type Query = (sql: string, values: (string | number)[]) => Promise<Record<string
 export class PersistentCompanionSettings implements CompanionSettingsStore {
   constructor(
     private readonly query: Query,
+    private readonly ownership: 'account' | 'local-owner' = 'account',
     private readonly policyChanged = "(settings::jsonb - 'notifications') IS DISTINCT FROM (?::jsonb - 'notifications')"
   ) {}
 
@@ -30,7 +31,7 @@ export class PersistentCompanionSettings implements CompanionSettingsStore {
       let index = 0;
       return (
         await pool.query<Record<string, unknown>>(
-          sql.replace(/\?/g, () => `$${++index}`),
+          sql.replace(/\bsubject_id\b/g, 'account_id').replace(/\?/g, () => `$${++index}`),
           values
         )
       ).rows;
@@ -68,24 +69,49 @@ export class PersistentCompanionSettings implements CompanionSettingsStore {
       { sql: 'ALTER TABLE companion_settings_v2 RENAME TO companion_settings' }
     ]);
     await database.migrate('companion-execution-policy', 1, [
-      { sql: 'ALTER TABLE companion_settings ADD COLUMN execution_revision INTEGER NOT NULL DEFAULT 1' },
+      {
+        sql: 'ALTER TABLE companion_settings ADD COLUMN execution_revision INTEGER NOT NULL DEFAULT 1'
+      },
       { sql: 'UPDATE companion_settings SET execution_revision=revision' },
-      { sql: `CREATE TRIGGER companion_execution_policy_changed AFTER UPDATE OF settings ON companion_settings
+      {
+        sql: `CREATE TRIGGER companion_execution_policy_changed AFTER UPDATE OF settings ON companion_settings
         WHEN CASE WHEN json_valid(OLD.settings) AND json_valid(NEW.settings)
           THEN json_remove(OLD.settings,'$.notifications') IS NOT json_remove(NEW.settings,'$.notifications') ELSE 1 END
-        BEGIN UPDATE companion_settings SET execution_revision=OLD.execution_revision+1 WHERE account_id=NEW.account_id; END` }
+        BEGIN UPDATE companion_settings SET execution_revision=OLD.execution_revision+1 WHERE account_id=NEW.account_id; END`
+      }
+    ]);
+    await database.migrate('companion-owner-settings', 1, [
+      {
+        sql: 'SELECT s.account_id FROM companion_settings s LEFT JOIN host_owner_legacy_accounts m ON m.account_id=s.account_id WHERE m.owner_id IS NULL',
+        expectRows: 0
+      },
+      {
+        script: true,
+        sql: `
+        DROP TRIGGER companion_execution_policy_changed;
+        CREATE TABLE host_companion_settings_next(owner_id TEXT PRIMARY KEY REFERENCES host_owners(owner_id), revision INTEGER NOT NULL CHECK(revision>0),settings TEXT NOT NULL,updated_at TEXT NOT NULL,execution_revision INTEGER NOT NULL DEFAULT 1);
+        INSERT INTO host_companion_settings_next SELECT m.owner_id,s.revision,s.settings,s.updated_at,s.execution_revision FROM companion_settings s JOIN host_owner_legacy_accounts m ON m.account_id=s.account_id;
+        DROP TABLE companion_settings;
+        ALTER TABLE host_companion_settings_next RENAME TO companion_settings;
+        CREATE TRIGGER companion_execution_policy_changed AFTER UPDATE OF settings ON companion_settings
+          WHEN CASE WHEN json_valid(OLD.settings) AND json_valid(NEW.settings) THEN json_remove(OLD.settings,'$.notifications') IS NOT json_remove(NEW.settings,'$.notifications') ELSE 1 END
+          BEGIN UPDATE companion_settings SET execution_revision=OLD.execution_revision+1 WHERE owner_id=NEW.owner_id; END;
+      `
+      }
     ]);
     return new PersistentCompanionSettings(
-      async (sql, values) => (await database.query(sql, values)).rows,
+      async (sql, values) =>
+        (await database.query(sql.replace(/\bsubject_id\b/g, 'owner_id'), values)).rows,
+      'local-owner',
       "json_remove(settings,'$.notifications') IS NOT json_remove(?,'$.notifications')"
     );
   }
 
-  private account(accountId: string) {
-    if (!isEntityId(accountId)) throw new CompanionSettingsError('authentication_required', 401);
+  private account(subjectId: string) {
+    if (!isEntityId(subjectId)) throw new CompanionSettingsError('authentication_required', 401);
   }
 
-  private decode(accountId: string, row: Record<string, unknown>): CompanionSettingsRecord {
+  private decode(subjectId: string, row: Record<string, unknown>): CompanionSettingsRecord {
     try {
       const revision = Number(row['revision']);
       const updatedAt = row['updated_at'];
@@ -97,7 +123,7 @@ export class PersistentCompanionSettings implements CompanionSettingsStore {
       )
         throw new Error('invalid metadata');
       return {
-        accountId,
+        ...(this.ownership === 'local-owner' ? { ownerId: subjectId } : { accountId: subjectId }),
         revision,
         executionRevision: Number(row['execution_revision'] ?? revision),
         updatedAt,
@@ -108,27 +134,27 @@ export class PersistentCompanionSettings implements CompanionSettingsStore {
     }
   }
 
-  async read(accountId: string): Promise<CompanionSettingsRecord> {
-    this.account(accountId);
+  async read(subjectId: string): Promise<CompanionSettingsRecord> {
+    this.account(subjectId);
     const rows = await this.query(
-      'SELECT revision,execution_revision,settings,updated_at FROM companion_settings WHERE account_id=?',
-      [accountId]
+      'SELECT revision,execution_revision,settings,updated_at FROM companion_settings WHERE subject_id=?',
+      [subjectId]
     );
     return rows[0]
-      ? this.decode(accountId, rows[0])
+      ? this.decode(subjectId, rows[0])
       : {
-          accountId,
+          ...(this.ownership === 'local-owner' ? { ownerId: subjectId } : { accountId: subjectId }),
           revision: 0,
           updatedAt: null,
           settings: defaultCompanionSettings()
         };
   }
 
-  async save(accountId: string, body: CompanionSettingsUpdate): Promise<CompanionSettingsRecord> {
-    this.account(accountId);
+  async save(subjectId: string, body: CompanionSettingsUpdate): Promise<CompanionSettingsRecord> {
+    this.account(subjectId);
     const input = companionSettingsUpdateSchema.parse(body);
     // Corrupt rows cannot be silently overwritten with a default policy.
-    const current = await this.read(accountId);
+    const current = await this.read(subjectId);
     if (current.revision !== input.expectedRevision)
       throw new CompanionSettingsError('companion_settings_conflict', 409);
     const revision = input.expectedRevision + 1;
@@ -137,17 +163,17 @@ export class PersistentCompanionSettings implements CompanionSettingsStore {
     const rows =
       input.expectedRevision === 0
         ? await this.query(
-            `INSERT INTO companion_settings(account_id,revision,settings,updated_at)
-         VALUES(?,?,?,?) ON CONFLICT(account_id) DO NOTHING RETURNING revision,execution_revision,settings,updated_at`,
-            [accountId, revision, settings, updatedAt]
+            `INSERT INTO companion_settings(subject_id,revision,settings,updated_at)
+         VALUES(?,?,?,?) ON CONFLICT(subject_id) DO NOTHING RETURNING revision,execution_revision,settings,updated_at`,
+            [subjectId, revision, settings, updatedAt]
           )
         : await this.query(
             `UPDATE companion_settings SET execution_revision=execution_revision+CASE WHEN ${this.policyChanged} THEN 1 ELSE 0 END, revision=?,settings=?,updated_at=?
-         WHERE account_id=? AND revision=? RETURNING revision,execution_revision,settings,updated_at`,
-            [settings, revision, settings, updatedAt, accountId, input.expectedRevision]
+         WHERE subject_id=? AND revision=? RETURNING revision,execution_revision,settings,updated_at`,
+            [settings, revision, settings, updatedAt, subjectId, input.expectedRevision]
           );
     if (!rows[0]) throw new CompanionSettingsError('companion_settings_conflict', 409);
-    return this.decode(accountId, rows[0]);
+    return this.decode(subjectId, rows[0]);
   }
 }
 
@@ -156,29 +182,32 @@ export function registerCompanionSettingsRoutes(
   options: {
     service: CompanionSettingsService;
     cloudGoalHosting?: boolean;
-    accountId(request: FastifyRequest): string | undefined | Promise<string | undefined>;
+    subjectId(request: FastifyRequest): string | undefined | Promise<string | undefined>;
   }
 ) {
   const handle =
-    (work: (accountId: string, request: FastifyRequest) => Promise<unknown>) =>
+    (work: (subjectId: string, request: FastifyRequest) => Promise<unknown>) =>
     async (request: FastifyRequest, reply: import('fastify').FastifyReply) => {
       reply.header('cache-control', 'private, no-store');
       try {
-        const accountId = await options.accountId(request);
-        if (!accountId || !isEntityId(accountId))
+        const subjectId = await options.subjectId(request);
+        if (!subjectId || !isEntityId(subjectId))
           throw new CompanionSettingsError('authentication_required', 401);
-        return { ...(await work(accountId, request) as object), cloudGoalHosting: options.cloudGoalHosting ?? false };
+        return {
+          ...((await work(subjectId, request)) as object),
+          cloudGoalHosting: options.cloudGoalHosting ?? false
+        };
       } catch (error) {
         if (error instanceof z.ZodError)
           return reply
             .code(400)
-            .send({ error: { code: 'invalid_request', message: '请检查考拉设置。' } });
+            .send({ error: { code: 'invalid_request', message: '请检查常驻会话设置。' } });
         if (!(error instanceof CompanionSettingsError)) throw error;
         const messages: Record<string, string> = {
-          authentication_required: '请先验证账号身份。',
+          authentication_required: '请先完成身份验证。',
           companion_settings_conflict: '设置已在其他位置修改，请重新读取后再保存。',
-          companion_settings_corrupt: '考拉设置读取失败，原记录已保留。',
-          companion_runtime_not_connected: '此宿主尚未接通考拉运行，配置未启用。',
+          companion_settings_corrupt: '常驻会话设置读取失败，原记录已保留。',
+          companion_runtime_not_connected: '此宿主尚未接通常驻会话运行，配置未启用。',
           companion_information_denied: '所选信息来源的授权已失效。',
           companion_information_required: '请选择获准的信息来源。',
           companion_model_unavailable: '所选模型当前不可用。',
@@ -189,18 +218,18 @@ export function registerCompanionSettingsRoutes(
         return reply.code(error.status).send({
           error: {
             code: error.code,
-            message: messages[error.code] ?? '考拉设置暂不可用。'
+            message: messages[error.code] ?? '常驻会话设置暂不可用。'
           }
         });
       }
     };
   app.get(
     '/api/v1/personal-companion/settings',
-    handle((accountId) => options.service.read(accountId))
+    handle((subjectId) => options.service.read(subjectId))
   );
   app.post(
     '/api/v1/personal-companion/settings',
-    handle((accountId, request) => options.service.save(accountId, request.body))
+    handle((subjectId, request) => options.service.save(subjectId, request.body))
   );
 }
 
@@ -208,9 +237,21 @@ export function registerCompanionSettingsRoutes(
 export function manualCompanionRuntime(options: {
   inAppNotifications?: boolean;
   systemNotifications?(): Promise<boolean>;
-  notificationFailure?(accountId: string): Promise<boolean>;
-  available(accountId:string):Promise<boolean>;
-  model(accountId:string,selection:import('@keeco/contracts').CompanionSettings['model']):Promise<string|null>;
+  notificationFailure?(subjectId: string): Promise<boolean>;
+  available(subjectId: string): Promise<boolean>;
+  model(
+    subjectId: string,
+    selection: import('@keeco/contracts').CompanionSettings['model']
+  ): Promise<string | null>;
 }): import('@keeco/h2h').CompanionRuntimePorts {
-  return {...options, information:async()=>false, observation:async()=>false, notifications:async()=>[...(options.inAppNotifications?['in-app' as const]:[]), ...(await options.systemNotifications?.()?['system' as const]:[])], skill:async()=>null};
+  return {
+    ...options,
+    information: async () => false,
+    observation: async () => false,
+    notifications: async () => [
+      ...(options.inAppNotifications ? ['in-app' as const] : []),
+      ...((await options.systemNotifications?.()) ? ['system' as const] : [])
+    ],
+    skill: async () => null
+  };
 }

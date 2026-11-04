@@ -62,6 +62,7 @@ export function agentCreatorContribution(): CreatorContribution {
             key: 'agent',
             dependencies: keys,
             content: {
+              ...(data.sourceCandidate ? { sourceCandidate: data.sourceCandidate } : {}),
               ...(data.target ? { target: data.target } : {}),
               ...(data.authoringExecution ? { authoringExecution: data.authoringExecution } : {}),
               ...assetLocalization(data),

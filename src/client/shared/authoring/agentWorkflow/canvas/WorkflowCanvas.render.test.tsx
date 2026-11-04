@@ -36,6 +36,12 @@ import { FLOWGRAM_NODE_SIZE, flowgramNodeRegistries } from './flowgramNodeRegist
 import { flowgramPortID } from './flowgramPorts';
 import { WorkflowCanvas } from './WorkflowCanvas';
 
+async function expandSettings(container: HTMLElement, label = '更多设置') {
+  const summary = within(container).getByLabelText(`展开${label}`);
+  fireEvent.click(summary);
+  await waitFor(() => expect(summary.getAttribute('aria-label')).toBe(`收起${label}`));
+}
+
 vi.mock('@flowgram.ai/form-materials', async () => {
   const { JsonSchemaUtils } = await import('@flowgram.ai/json-schema');
   return {
@@ -437,7 +443,7 @@ describe('WorkflowCanvas render', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '展开生成首稿节点' }));
-    const nameInput = screen.getByRole('textbox', { name: '步骤名称 · 简体中文' });
+    const nameInput = screen.getByRole('textbox', { name: '步骤名称 · 标准字段' });
     fireEvent.change(nameInput, { target: { value: '复核最终答复' } });
     fireEvent.blur(nameInput);
 
@@ -446,7 +452,7 @@ describe('WorkflowCanvas render', () => {
         { spec: typeof initialSpec } | undefined;
       const renamed = latest?.spec.graph.nodes.find(({ id }) => id === 'compose-answer') as
         (typeof prompt & { displayName?: string }) | undefined;
-      expect(renamed?.displayName).toEqual({ zh: '复核最终答复' });
+      expect(renamed?.displayName).toBe('复核最终答复');
     });
     expect(screen.getByRole('button', { name: '折叠复核最终答复节点' })).toBeTruthy();
   });
@@ -1015,7 +1021,7 @@ describe('WorkflowCanvas render', () => {
     expect(document.activeElement).toBe(editor);
   });
 
-  it('shows enterprise and approval requirements at the control that resolves them', () => {
+  it('shows enterprise and approval requirements at the control that resolves them', async () => {
     const draft = createInitialWorkflowSpec({
       key: 'business-node-inline-validation',
       name: '业务节点就地校验',
@@ -1061,7 +1067,7 @@ describe('WorkflowCanvas render', () => {
       )
     ).toBeTruthy();
     expect(within(emailForm as HTMLElement).getByText('填写一个可用的企业连接标识。')).toBeTruthy();
-    fireEvent.click(within(emailForm as HTMLElement).getByRole('button', { name: '展开更多设置' }));
+    await expandSettings(emailForm as HTMLElement);
     expect(
       emailForm?.querySelector('[data-workflow-validation-reason="enterprise_input_required"]')
     ).toBeTruthy();
@@ -1164,8 +1170,8 @@ describe('WorkflowCanvas render', () => {
         operation: 'create'
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: '展开更多设置' }));
-    fireEvent.click(screen.getByRole('button', { name: '展开请求数据结构' }));
+    await expandSettings(document.body);
+    await expandSettings(document.body, '请求数据结构');
     const requestSchema = {
       type: 'object',
       enum: [],
@@ -1450,9 +1456,7 @@ describe('WorkflowCanvas render', () => {
       promptForm?.querySelector('.agent-flow-node-prompt-editor.flow-canvas-not-draggable')
     ).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '提示词模板' })).toBeTruthy();
-    fireEvent.click(
-      within(promptForm as HTMLElement).getByRole('button', { name: '展开更多设置' })
-    );
+    await expandSettings(promptForm as HTMLElement);
     expect(within(promptForm as HTMLElement).getByText('输入映射')).toBeTruthy();
     expect(within(promptForm as HTMLElement).getByText('输出定义')).toBeTruthy();
     expect(within(promptForm as HTMLElement).queryByText('运行保护')).toBeNull();
@@ -2381,7 +2385,7 @@ describe('WorkflowCanvas render', () => {
     expect(approval.config.humanApproval!.approverUserIds).toEqual([approverId]);
   });
 
-  it('renders materially different forms for representative node families', () => {
+  it('renders materially different forms for representative node families', async () => {
     const spec = createGuidedWorkflowSpec({
       key: 'semantic-forms',
       name: 'semantic-forms',
@@ -2441,7 +2445,7 @@ describe('WorkflowCanvas render', () => {
     expect(within(modelForm).queryByText('输出定义')).toBeNull();
     expect(within(modelForm).queryByText('运行保护')).toBeNull();
     expect(within(modelForm).queryByText('高级 JSON')).toBeNull();
-    fireEvent.click(within(modelForm).getByRole('button', { name: '展开更多设置' }));
+    await expandSettings(modelForm);
     expect(within(modelForm).queryByText('生成偏好')).toBeNull();
     expect(within(modelForm).queryByRole('combobox', { name: '回答风格' })).toBeNull();
     expect(within(modelForm).queryByRole('combobox', { name: '回答长度' })).toBeNull();
@@ -2465,7 +2469,7 @@ describe('WorkflowCanvas render', () => {
     expect(within(waitForm).getAllByRole('spinbutton')).toHaveLength(1);
     expect(within(waitForm).queryByRole('spinbutton', { name: '最长等待' })).toBeNull();
     expect(within(waitForm).queryByText('运行保护')).toBeNull();
-    fireEvent.click(within(waitForm).getByRole('button', { name: '展开更多设置' }));
+    await expandSettings(waitForm);
     expect(within(waitForm).getByRole('spinbutton', { name: '最长等待' })).toBeTruthy();
     expect(within(waitForm).getByText('超过后进入超时分支')).toBeTruthy();
     expect(within(waitForm).queryByText('输出定义')).toBeNull();
@@ -2484,9 +2488,7 @@ describe('WorkflowCanvas render', () => {
     expect(within(startForm as HTMLElement).queryByRole('button', { name: '添加输出' })).toBeNull();
     expect(within(startForm as HTMLElement).getByText('Request')).toBeTruthy();
     expect(within(startForm as HTMLElement).queryByText('运行保护')).toBeNull();
-    expect(
-      within(startForm as HTMLElement).queryByRole('button', { name: '展开更多设置' })
-    ).toBeNull();
+    expect(within(startForm as HTMLElement).queryByLabelText('展开更多设置')).toBeNull();
     expect(startForm?.querySelector('[data-node-form-signature]')).toBeNull();
 
     const endForm = container.querySelector<HTMLElement>('[data-flowgram-node-form="End"]');
@@ -2582,7 +2584,7 @@ describe('WorkflowCanvas render', () => {
     expect(canvasCatalogMaterials.some(({ kind }) => kind === 'ToolLoop')).toBe(false);
   });
 
-  it('shows only loop settings that the sequential runtime actually honors', () => {
+  it('shows only loop settings that the sequential runtime actually honors', async () => {
     const spec = createGuidedWorkflowSpec({
       key: 'sequential-loop-form',
       name: 'sequential-loop-form',
@@ -2616,11 +2618,7 @@ describe('WorkflowCanvas render', () => {
         name: '最多处理多少项'
       })
     ).toBeNull();
-    fireEvent.click(
-      within(loopForm as HTMLElement).getByRole('button', {
-        name: '展开更多设置'
-      })
-    );
+    await expandSettings(loopForm as HTMLElement);
     expect(
       within(loopForm as HTMLElement).getByRole('textbox', {
         name: '当前项变量名'

@@ -1,11 +1,14 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
-import type { DataInvocation } from './contracts.js';
+import { versionRefSchema, type DataInvocation } from './contracts.js';
+import type { DataCatalogEntry } from './repository.js';
 import { encodeDataArchive, decodeDataArchive, type DataArchiveOwner } from './archive.js';
 import { textDigest, type Representation, type UnifiedDataStore } from './store.js';
 import { readDataRepresentations, type DataReadView } from './exploration.js';
 import { dataGenerationInsert, readDataGeneration } from './generations.js';
+import { dataCollectionReadGuard, withDataCollectionScope } from './collections.js';
 
 const id = z
   .string()
@@ -93,11 +96,233 @@ interface Manifest {
   createdAt: number;
 }
 const key = (inv: DataInvocation) => [
-  inv.accountId,
+  inv.subjectId,
   inv.installationId,
   inv.collectionId ?? inv.sessionId ?? inv.operationId
 ];
 const readLeaseMs = 300000;
+const readLifecycle = (signal: AbortSignal) => ({
+  get active() {
+    return !signal.aborted;
+  },
+  onDispose: (revoke: () => void) => {
+    signal.addEventListener('abort', revoke, { once: true });
+    return () => signal.removeEventListener('abort', revoke);
+  }
+});
+
+// References only: no content/row/vector tables and no live-head selector.
+const readReferencesSql = `SELECT r.revision_id,p.manifest,
+  (SELECT json_group_array(json_array(source_id,generation_id,representation_id,name,kind,json(source))) FROM (
+    SELECT j.value AS source_id,g.id AS generation_id,json_extract(g.representation,'$.id') AS representation_id,
+      NULLIF(json_extract(g.representation,'$.name'),'') AS name,
+      json_extract(g.representation,'$.kind') AS kind,json_extract(g.representation,'$.source') AS source
+    FROM json_each(p.manifest,'$.sources') j
+    LEFT JOIN data_generations g ON g.id=j.value AND g.owner_id=r.owner_id
+    ORDER BY CAST(j.key AS INTEGER))) AS sources
+  FROM data_publication_readers r JOIN data_publications p
+    ON p.id=r.revision_id AND p.owner_id=r.owner_id
+      AND p.installation_id=r.installation_id AND p.scope_id=r.scope_id
+  WHERE r.id=? AND r.owner_id=? AND r.installation_id=? AND r.scope_id=? AND r.run_id=?
+    AND r.expires_at>(julianday('now')-2440587.5)*86400000
+    AND p.manifest IS NOT NULL AND json_array_length(p.manifest,'$.sources')<=1000`;
+
+const readReferencesSchema = z
+  .array(
+    z.tuple([
+      z.string(),
+      z.string().nullable(),
+      z.string().nullable(),
+      z.string().nullable(),
+      z.enum(['document', 'table', 'graph']).nullable(),
+      versionRefSchema.nullable()
+    ])
+  )
+  .max(1000);
+
+// The expressions below are local SQL constants, never caller-supplied SQL.
+const generationReferences = (owner: string, ids: string) => `(SELECT json_group_array(
+  json_array(source_id,generation_id,representation_id,name,kind,json(source))) FROM (
+    SELECT j.value AS source_id,g.id AS generation_id,json_extract(g.representation,'$.id') AS representation_id,
+      NULLIF(json_extract(g.representation,'$.name'),'') AS name,
+      json_extract(g.representation,'$.kind') AS kind,json_extract(g.representation,'$.source') AS source
+    FROM json_each(${ids}) j LEFT JOIN data_generations g ON g.id=j.value AND g.owner_id=${owner}
+    ORDER BY CAST(j.key AS INTEGER)))`;
+const buildReferencesSql = `SELECT b.state,b.frozen_digest,b.published_id,b.sources AS source_ids,
+  json_array(b.id,b.state,b.frozen_digest,b.published_id,b.sources) AS proof,
+  ${generationReferences('b.owner_id', 'b.sources')} AS sources
+  FROM data_publication_builds b WHERE b.id=? AND b.owner_id=? AND b.installation_id=? AND b.scope_id=?
+    AND b.state IN ('prepared','frozen') AND json_array_length(b.sources)<=1000
+    AND (b.state='frozen' OR b.published_id IS NULL OR EXISTS(
+      SELECT 1 FROM data_publications p WHERE p.id=b.published_id AND p.owner_id=b.owner_id
+        AND p.installation_id=b.installation_id AND p.scope_id=b.scope_id
+        AND p.manifest IS NOT NULL AND json_extract(p.manifest,'$.id')=p.id
+        AND json_extract(p.manifest,'$.sources')=b.sources))`;
+const revisionReferencesSql = `SELECT json_extract(p.manifest,'$.sources') AS source_ids,
+  json_array(p.id,p.manifest) AS proof,
+  ${generationReferences('p.owner_id', "json_extract(p.manifest,'$.sources')")} AS sources
+  FROM data_publications p WHERE p.id=? AND p.owner_id=? AND p.installation_id=? AND p.scope_id=?
+    AND p.manifest IS NOT NULL AND json_extract(p.manifest,'$.id')=p.id
+    AND json_array_length(p.manifest,'$.sources')<=1000`;
+
+// Preparing a diff consumes identity metadata, not the previous source's bytes.
+const diffReferences = (owner: string, ids: string) => `(SELECT json_group_array(
+  json_array(source_id,generation_id,representation_id,json(resource),kind,table_key)) FROM (
+    SELECT j.value AS source_id,g.id AS generation_id,json_extract(g.representation,'$.id') AS representation_id,
+      json_extract(g.representation,'$.source.resource') AS resource,
+      json_extract(g.representation,'$.kind') AS kind,json_extract(g.representation,'$.table.key') AS table_key
+    FROM json_each(${ids}) j LEFT JOIN data_generations g ON g.id=j.value AND g.owner_id=${owner}
+    ORDER BY CAST(j.key AS INTEGER)))`;
+const preparationReferencesSql = `WITH original AS (
+    SELECT b.id,b.parent,b.epoch,b.sources,p.manifest,
+      ${diffReferences('b.owner_id', 'b.sources')} AS current_sources,
+      ${diffReferences('b.owner_id', "json_extract(p.manifest,'$.sources')")} AS previous_sources
+    FROM data_publication_builds b LEFT JOIN data_publications p ON p.id=b.parent
+      AND p.owner_id=b.owner_id AND p.installation_id=b.installation_id AND p.scope_id=b.scope_id
+    WHERE b.id=? AND b.owner_id=? AND b.installation_id=? AND b.scope_id=?
+      AND json_array_length(b.sources)<=1000
+      AND (b.parent IS NULL OR (p.manifest IS NOT NULL AND json_extract(p.manifest,'$.id')=p.id
+        AND json_array_length(p.manifest,'$.sources')<=1000))
+  ) SELECT parent,epoch,current_sources,previous_sources,'[]' AS source_ids,'[]' AS sources,
+    json_array(id,parent,epoch,sources,manifest,current_sources,previous_sources) AS proof FROM original`;
+const diffReferencesSchema = z
+  .array(
+    z.tuple([
+      z.string().min(1),
+      z.string().nullable(),
+      z.string().nullable(),
+      versionRefSchema.shape.resource.nullable(),
+      z.enum(['document', 'table', 'graph']).nullable(),
+      z.string().nullable()
+    ])
+  )
+  .max(1000);
+function preparationIdentities(value: unknown) {
+  const entries = diffReferencesSchema.parse(JSON.parse(String(value)));
+  if (new Set(entries.map(([sourceId]) => sourceId)).size !== entries.length)
+    throw new Error('data_revision_source_missing');
+  return entries.map(([sourceId, generationId, representationId, resource, kind, tableKey]) => {
+    if (sourceId !== generationId || representationId !== generationId || !resource || !kind)
+      throw new Error('data_revision_source_missing');
+    return { id: sourceId, identity: JSON.stringify([resource, kind, tableKey ?? '']) };
+  });
+}
+
+const headReferencesSql = `WITH request AS (
+    SELECT ? AS owner_id,? AS installation_id,? AS scope_id
+  ) SELECT h.revision_id,
+  CASE WHEN h.revision_id IS NULL THEN '[]' ELSE json_extract(p.manifest,'$.sources') END AS source_ids,
+  json_array(h.scope_id,h.revision_id,h.epoch,p.manifest) AS proof,
+  ${generationReferences('p.owner_id', "json_extract(p.manifest,'$.sources')")} AS sources
+  FROM request r LEFT JOIN data_publication_heads h ON h.owner_id=r.owner_id
+    AND h.installation_id=r.installation_id AND h.scope_id=r.scope_id
+  LEFT JOIN data_publications p ON p.id=h.revision_id
+    AND p.owner_id=h.owner_id AND p.installation_id=h.installation_id AND p.scope_id=h.scope_id
+  WHERE h.revision_id IS NULL OR (p.manifest IS NOT NULL AND json_extract(p.manifest,'$.id')=p.id
+    AND json_array_length(p.manifest,'$.sources')<=1000)`;
+
+// The extra row is part of the pagination proof but contributes no source grant.
+const historyReferencesSql = `WITH request AS (
+    SELECT ? AS paging,? AS owner_id,? AS installation_id,? AS scope_id
+  ), page AS (
+    SELECT p.id,p.manifest,p.created_at,p.protected FROM data_publications p,request r
+    WHERE p.owner_id=r.owner_id AND p.installation_id=r.installation_id AND p.scope_id=r.scope_id
+    ORDER BY p.created_at DESC,p.id DESC
+    LIMIT (SELECT json_extract(paging,'$.limit')+1 FROM request)
+    OFFSET (SELECT json_extract(paging,'$.offset') FROM request)
+  ), snapshot AS (
+    SELECT json_group_array(json_array(id,manifest,created_at,protected)) AS revisions FROM page
+  ) SELECT '[]' AS source_ids,'[]' AS sources,revisions,
+    json_array(json(revisions),(SELECT json_array(h.revision_id,h.epoch,h.retention,h.keep_last)
+      FROM data_publication_heads h,request r WHERE h.owner_id=r.owner_id
+        AND h.installation_id=r.installation_id AND h.scope_id=r.scope_id)) AS proof FROM snapshot`;
+
+async function selectRetainedSources(
+  db: SqliteDatabase,
+  inv: DataInvocation,
+  sql: string,
+  selector: string | undefined,
+  unavailable: string
+) {
+  const scope = key(inv),
+    operationId = inv.operationId,
+    collectionId = inv.collectionId,
+    sessionId = inv.sessionId,
+    releaseDigest = inv.releaseDigest,
+    signal = inv.signal;
+  const checkScope = () => {
+    signal.throwIfAborted();
+    inv.signal.throwIfAborted();
+    if (
+      JSON.stringify(key(inv)) !== JSON.stringify(scope) ||
+      inv.operationId !== operationId ||
+      inv.collectionId !== collectionId ||
+      inv.sessionId !== sessionId ||
+      inv.releaseDigest !== releaseDigest
+    )
+      throw new Error(unavailable);
+  };
+  checkScope();
+  const params = selector === undefined ? scope : [selector, ...scope];
+  const row = (await db.query(sql, params)).rows[0];
+  checkScope();
+  if (!row) throw new Error(unavailable);
+  const collection = dataCollectionReadGuard(inv);
+  if (collection && !(await db.query(collection.sql, collection.params)).rows.length)
+    throw new Error('data_collection_unavailable');
+  checkScope();
+  const sourceIds = String(row.source_ids),
+    sources = String(row.sources),
+    proof = String(row.proof);
+  const ids = z.array(z.string().min(1)).max(1000).parse(JSON.parse(sourceIds));
+  const references = readReferencesSchema.parse(JSON.parse(sources));
+  if (ids.length !== references.length || new Set(ids).size !== ids.length)
+    throw new Error('data_revision_source_missing');
+  const catalog: DataCatalogEntry[] = references.map(
+    ([sourceId, generationId, representationId, name, kind, source], index) => {
+      if (
+        !generationId ||
+        ids[index] !== sourceId ||
+        sourceId !== generationId ||
+        representationId !== generationId ||
+        !kind ||
+        !source
+      )
+        throw new Error('data_revision_source_missing');
+      Object.freeze(source.resource);
+      if (source.extraction) Object.freeze(source.extraction);
+      Object.freeze(source);
+      return Object.freeze({ id: generationId, ...(name === null ? {} : { name }), kind, source });
+    }
+  );
+  const guard: SqliteStatement = {
+    sql: `SELECT 1 FROM (${sql}) WHERE source_ids=? AND sources=? AND proof=?`,
+    params: [...params, sourceIds, sources, proof],
+    expectRows: 1,
+    beforeCommit: true
+  };
+  return {
+    row,
+    guard,
+    selection: Object.freeze({
+      catalog: Object.freeze(catalog),
+      withRead: <T>(task: () => Promise<T>): Promise<T> => {
+        checkScope();
+        return db.withLifecycleCommitGuard(readLifecycle(signal), () =>
+          db.withReadConsumerGuard(() =>
+            db.withCommitGuard(collection ? [guard, collection] : [guard], async () => {
+              checkScope();
+              await db.query('SELECT 1');
+              const result = await db.withLifecycleCommitGuard(readLifecycle(signal), task);
+              checkScope();
+              return result;
+            })
+          )
+        );
+      }
+    })
+  };
+}
 
 /** Publication metadata references existing immutable generations; source bytes are not duplicated. */
 export class DataPublications {
@@ -106,6 +331,271 @@ export class DataPublications {
     private readonly data: UnifiedDataStore,
     private readonly archives?: DataArchiveOwner
   ) {}
+
+  /** Read-only original build references. Prepared builds still require live reads. */
+  static async selectBuildSources(db: SqliteDatabase, inv: DataInvocation, buildId: string) {
+    const { row, selection } = await selectRetainedSources(
+      db,
+      inv,
+      buildReferencesSql,
+      buildId,
+      'data_build_unavailable'
+    );
+    const state = z.enum(['prepared', 'frozen']).parse(row.state);
+    const digest = z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .nullable()
+      .parse(row.frozen_digest);
+    const revisionId = z.string().min(1).nullable().parse(row.published_id);
+    if (state === 'frozen' && !digest) throw new Error('data_build_digest_mismatch');
+    return Object.freeze({
+      ...selection,
+      buildId,
+      state,
+      digest,
+      revisionId,
+      frozen: state === 'frozen' || revisionId !== null
+    });
+  }
+
+  /** Original prepare facts. Previous sources only prove the diff and never enter the read catalog. */
+  static async selectPreparationSources(db: SqliteDatabase, inv: DataInvocation, buildId: string) {
+    const build = await DataPublications.selectBuildSources(db, inv, buildId);
+    const { row, selection } = await selectRetainedSources(
+      db,
+      inv,
+      preparationReferencesSql,
+      buildId,
+      'data_preparation_unavailable'
+    );
+    const current = preparationIdentities(row.current_sources);
+    const previous = preparationIdentities(row.previous_sources);
+    const before = new Map(previous.map((entry) => [entry.identity, entry.id]));
+    const after = new Map(current.map((entry) => [entry.identity, entry.id]));
+    if (after.size !== current.length) throw new Error('data_duplicate_source');
+    const changes = Object.freeze({
+      added: Object.freeze(
+        current.filter((entry) => !before.has(entry.identity)).map((entry) => entry.id)
+      ),
+      modified: Object.freeze(
+        current
+          .filter((entry) => before.has(entry.identity) && before.get(entry.identity) !== entry.id)
+          .map((entry) => entry.id)
+      ),
+      unchanged: Object.freeze(
+        current.filter((entry) => before.get(entry.identity) === entry.id).map((entry) => entry.id)
+      ),
+      removed: Object.freeze(
+        previous.filter((entry) => !after.has(entry.identity)).map((entry) => entry.id)
+      )
+    });
+    const withRead = <T>(task: () => Promise<T>): Promise<T> =>
+      build.withRead(() => selection.withRead(task));
+    await withRead(async () => {});
+    return Object.freeze({
+      ...build,
+      parentRevisionId: z.string().min(1).nullable().parse(row.parent),
+      parentEpoch: z.number().int().min(0).parse(row.epoch),
+      changes,
+      withRead
+    });
+  }
+
+  /** Select one retained revision without consulting or changing the current head. */
+  static async selectRevisionSources(db: SqliteDatabase, inv: DataInvocation, revisionId: string) {
+    const { selection } = await selectRetainedSources(
+      db,
+      inv,
+      revisionReferencesSql,
+      revisionId,
+      'data_revision_unavailable'
+    );
+    return Object.freeze({ ...selection, revisionId });
+  }
+
+  /** Revalidate exactly the revisions recorded by an original history receipt. */
+  static async selectRevisionSetSources(
+    db: SqliteDatabase,
+    inv: DataInvocation,
+    revisionIds: readonly string[]
+  ) {
+    const ids = z.array(z.string().min(1)).min(1).max(100).parse(revisionIds);
+    if (new Set(ids).size !== ids.length) throw new Error('data_revision_set_invalid');
+    const selections: Awaited<ReturnType<typeof selectRetainedSources>>[] = [];
+    const catalog = new Map<string, DataCatalogEntry>();
+    for (const revisionId of ids) {
+      const retained = await selectRetainedSources(
+        db,
+        inv,
+        revisionReferencesSql,
+        revisionId,
+        'data_revision_unavailable'
+      );
+      selections.push(retained);
+      for (const entry of retained.selection.catalog) catalog.set(entry.id, entry);
+    }
+    const guards = selections.map((retained) => retained.guard);
+    const withRead = <T>(task: () => Promise<T>): Promise<T> =>
+      selections[0]!.selection.withRead(() =>
+        db.withCommitGuard(guards, async () => {
+          await db.query('SELECT 1');
+          return task();
+        })
+      );
+    await withRead(async () => {});
+    return Object.freeze({
+      revisionIds: Object.freeze(ids),
+      catalog: Object.freeze([...catalog.values()]),
+      withRead
+    });
+  }
+
+  /** Resolve the default read target without opening or renewing a reader. */
+  static async selectHeadSources(db: SqliteDatabase, inv: DataInvocation) {
+    const { row, selection } = await selectRetainedSources(
+      db,
+      inv,
+      headReferencesSql,
+      undefined,
+      'data_no_published_revision'
+    );
+    return Object.freeze({
+      ...selection,
+      revisionId: z.string().min(1).nullable().parse(row.revision_id)
+    });
+  }
+
+  /** Read only the requested page's references; pruned and lookahead rows grant no sources. */
+  static async selectHistorySources(
+    db: SqliteDatabase,
+    inv: DataInvocation,
+    paging: { offset?: number; limit?: number } = {}
+  ) {
+    const { offset, limit } = dataPublicationSchemas['data.workspace.history'].parse(paging);
+    const { row, selection } = await selectRetainedSources(
+      db,
+      inv,
+      historyReferencesSql,
+      JSON.stringify({ offset, limit }),
+      'data_history_unavailable'
+    );
+    const revisions = z
+      .array(z.tuple([z.string().min(1), z.string().nullable(), z.number(), z.number()]))
+      .max(101)
+      .parse(JSON.parse(String(row.revisions)))
+      .slice(0, limit)
+      .filter((item) => item[1] !== null);
+    const retained = revisions.length
+      ? await DataPublications.selectRevisionSetSources(
+          db,
+          inv,
+          revisions.map(([revisionId]) => revisionId)
+        )
+      : null;
+    // Validate the combined snapshot after selecting all revisions, including an empty page.
+    const withRead = <T>(task: () => Promise<T>): Promise<T> =>
+      selection.withRead(() => (retained ? retained.withRead(task) : task()));
+    await withRead(async () => {});
+    return Object.freeze({
+      revisionIds: Object.freeze(revisions.map(([revisionId]) => revisionId)),
+      catalog: retained?.catalog ?? Object.freeze([]),
+      withRead
+    });
+  }
+
+  /** Trusted declaration selection, not a content read or access grant. The
+   * original reader still authorizes resources and alone renews its lease. */
+  static async selectReadSources(db: SqliteDatabase, inv: DataInvocation, readId: string) {
+    const scope = key(inv),
+      runId = inv.operationId,
+      signal = inv.signal,
+      collectionId = inv.collectionId,
+      sessionId = inv.sessionId,
+      releaseDigest = inv.releaseDigest;
+    const checkScope = () => {
+      signal.throwIfAborted();
+      inv.signal.throwIfAborted();
+      if (
+        JSON.stringify(key(inv)) !== JSON.stringify(scope) ||
+        inv.operationId !== runId ||
+        inv.collectionId !== collectionId ||
+        inv.sessionId !== sessionId ||
+        inv.releaseDigest !== releaseDigest
+      )
+        throw new Error('data_read_context_unavailable');
+    };
+    checkScope();
+    const params = [readId, ...scope, runId];
+    const row = (await db.query(readReferencesSql, params)).rows[0];
+    checkScope();
+    if (!row) throw new Error('data_read_context_unavailable');
+    const collectionGuard = dataCollectionReadGuard(inv);
+    if (
+      collectionGuard &&
+      !(await db.query(collectionGuard.sql, collectionGuard.params)).rows.length
+    )
+      throw new Error('data_collection_unavailable');
+    checkScope();
+    const revisionId = String(row.revision_id),
+      manifest = String(row.manifest),
+      sources = String(row.sources);
+    const parsedManifest = JSON.parse(manifest) as Manifest;
+    const references = readReferencesSchema.parse(JSON.parse(sources));
+    if (
+      parsedManifest.id !== revisionId ||
+      !Array.isArray(parsedManifest.sources) ||
+      parsedManifest.sources.length !== references.length ||
+      new Set(parsedManifest.sources).size !== references.length
+    )
+      throw new Error('data_revision_source_missing');
+    const catalog: DataCatalogEntry[] = references.map(
+      ([sourceId, generationId, representationId, name, kind, source], index) => {
+        if (
+          !generationId ||
+          generationId !== sourceId ||
+          representationId !== generationId ||
+          parsedManifest.sources[index] !== generationId ||
+          !kind ||
+          !source
+        )
+          throw new Error('data_revision_source_missing');
+        Object.freeze(source.resource);
+        if (source.extraction) Object.freeze(source.extraction);
+        Object.freeze(source);
+        return Object.freeze({
+          id: generationId,
+          ...(name === null ? {} : { name }),
+          kind,
+          source
+        });
+      }
+    );
+    const guard: SqliteStatement = {
+      sql: `SELECT 1 FROM (${readReferencesSql}) WHERE revision_id=? AND manifest=? AND sources=?`,
+      params: [...params, revisionId, manifest, sources],
+      expectRows: 1,
+      beforeCommit: true
+    };
+    return Object.freeze({
+      revisionId,
+      catalog: Object.freeze(catalog),
+      withRead: <T>(task: () => Promise<T>): Promise<T> => {
+        checkScope();
+        return db.withLifecycleCommitGuard(readLifecycle(signal), () =>
+          db.withReadConsumerGuard(() =>
+            db.withCommitGuard(collectionGuard ? [guard, collectionGuard] : [guard], async () => {
+              checkScope();
+              await db.query('SELECT 1');
+              const result = await db.withLifecycleCommitGuard(readLifecycle(signal), task);
+              checkScope();
+              return result;
+            })
+          )
+        );
+      }
+    });
+  }
   static async open(db: SqliteDatabase, data: UnifiedDataStore, archives?: DataArchiveOwner) {
     await db.migrate('data-publications', 1, [
       {
@@ -136,6 +626,13 @@ export class DataPublications {
         sql: 'CREATE TABLE data_publication_exports(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,installation_id TEXT NOT NULL,scope_id TEXT NOT NULL,revision_id TEXT NOT NULL,artifact_id TEXT NOT NULL,digest TEXT NOT NULL)'
       }
     ]);
+    await migrateLocalOwnerTables(db, 'data_publications', [
+      { table: 'data_publication_heads', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'data_publications', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'data_publication_builds', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'data_publication_readers', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'data_publication_exports', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
     return new DataPublications(db, data, archives);
   }
   private async authorize(inv: DataInvocation, write = false) {
@@ -145,7 +642,7 @@ export class DataPublications {
   private async head(inv: DataInvocation) {
     const row = (
       await this.db.query(
-        'SELECT * FROM data_publication_heads WHERE account_id=? AND installation_id=? AND scope_id=?',
+        'SELECT * FROM data_publication_heads WHERE owner_id=? AND installation_id=? AND scope_id=?',
         key(inv)
       )
     ).rows[0];
@@ -159,23 +656,44 @@ export class DataPublications {
   private async manifest(inv: DataInvocation, revisionId: string): Promise<Manifest> {
     const row = (
       await this.db.query(
-        'SELECT manifest FROM data_publications WHERE id=? AND account_id=? AND installation_id=? AND scope_id=?',
+        'SELECT manifest FROM data_publications WHERE id=? AND owner_id=? AND installation_id=? AND scope_id=?',
         [revisionId, ...key(inv)]
       )
     ).rows[0];
     if (!row?.manifest) throw new Error('data_revision_unavailable');
     return JSON.parse(String(row.manifest)) as Manifest;
   }
-  private async sources(inv: DataInvocation, manifest: Manifest, authorize = true) {
+  private async previousIdentities(inv: DataInvocation, revisionId: string) {
+    const row = (
+      await this.db.query(
+        `SELECT ${diffReferences('p.owner_id', "json_extract(p.manifest,'$.sources')")} AS sources
+        FROM data_publications p WHERE p.id=? AND p.owner_id=? AND p.installation_id=? AND p.scope_id=?
+          AND p.manifest IS NOT NULL AND json_extract(p.manifest,'$.id')=p.id
+          AND json_array_length(p.manifest,'$.sources')<=1000`,
+        [revisionId, ...key(inv)]
+      )
+    ).rows[0];
+    if (!row) throw new Error('data_revision_unavailable');
+    return preparationIdentities(row.sources);
+  }
+  private async withSourceRead<T>(inv: DataInvocation, task: () => Promise<T>): Promise<T> {
+    inv.signal.throwIfAborted();
+    const result = this.data.authority.withRead
+      ? await this.data.authority.withRead(inv, task)
+      : await task();
+    inv.signal.throwIfAborted();
+    return result;
+  }
+  private async sources(inv: DataInvocation, manifest: Manifest) {
+    return this.withSourceRead(inv, () => this.sourcesInRead(inv, manifest));
+  }
+  private async sourcesInRead(inv: DataInvocation, manifest: Manifest) {
     const result: Representation[] = [];
     for (const generationId of manifest.sources) {
-      const r = await readDataGeneration(this.db, inv.accountId, generationId);
+      const r = await readDataGeneration(this.db, inv.subjectId, generationId);
       if (!r) throw new Error('data_revision_source_missing');
-      if (authorize) {
-        if (this.data.resources.authorizeRead)
-          await this.data.resources.authorizeRead(inv, r.source);
-        else await this.data.resources.read(inv, r.source); // No separate authority port means historical access may fail, never bypass.
-      }
+      if (this.data.resources.authorizeRead) await this.data.resources.authorizeRead(inv, r.source);
+      else await this.data.resources.read(inv, r.source); // No separate authority port means historical access may fail, never bypass.
       inv.signal.throwIfAborted();
       result.push(r);
     }
@@ -184,7 +702,7 @@ export class DataPublications {
   private async build(inv: DataInvocation, buildId: string) {
     const build = (
       await this.db.query(
-        'SELECT * FROM data_publication_builds WHERE id=? AND account_id=? AND installation_id=? AND scope_id=?',
+        'SELECT * FROM data_publication_builds WHERE id=? AND owner_id=? AND installation_id=? AND scope_id=?',
         [buildId, ...key(inv)]
       )
     ).rows[0];
@@ -207,7 +725,7 @@ export class DataPublications {
     await this.authorize(inv);
     const active = (
       await this.db.query(
-        'SELECT id FROM data_publication_readers WHERE account_id=? AND installation_id=? AND scope_id=? AND run_id=? AND expires_at>? ORDER BY id LIMIT 2',
+        'SELECT id FROM data_publication_readers WHERE owner_id=? AND installation_id=? AND scope_id=? AND run_id=? AND expires_at>? ORDER BY id LIMIT 2',
         [...key(inv), inv.operationId, Date.now()]
       )
     ).rows;
@@ -226,16 +744,16 @@ export class DataPublications {
       const now = Date.now();
       const rows = (
         await this.db.query(
-          'UPDATE data_publication_readers SET expires_at=? WHERE id=? AND account_id=? AND installation_id=? AND scope_id=? AND run_id=? AND expires_at>? RETURNING revision_id',
+          'UPDATE data_publication_readers SET expires_at=? WHERE id=? AND owner_id=? AND installation_id=? AND scope_id=? AND run_id=? AND expires_at>? RETURNING revision_id',
           [now + readLeaseMs, readId, ...key(inv), inv.operationId, now]
         )
       ).rows;
       if (!rows[0]) throw new Error('data_read_context_unavailable');
       return String(rows[0].revision_id);
     };
-    const revisionId = await renew();
-    const manifest = await this.manifest(inv, revisionId);
-    const records = await this.sources(inv, manifest);
+    await withDataCollectionScope(this.db, inv, renew);
+    const selected = await DataPublications.selectReadSources(this.db, inv, readId);
+    const { revisionId } = selected;
     const checkRequest = (request: DataInvocation) => {
       if (
         JSON.stringify(key(request)) !== JSON.stringify(key(inv)) ||
@@ -244,39 +762,65 @@ export class DataPublications {
         throw new Error('data_read_context_unavailable');
       request.signal.throwIfAborted();
     };
+    const withRead = async <T>(request: DataInvocation, task: () => Promise<T>): Promise<T> => {
+      checkRequest(request);
+      const result = await selected.withRead(() =>
+        this.data.authority.withRead ? this.data.authority.withRead(inv, task) : task()
+      );
+      checkRequest(request);
+      return result;
+    };
+    const { manifest, records } = await withRead(inv, async () => {
+      const manifest = await this.manifest(inv, revisionId);
+      return { manifest, records: await this.sourcesInRead(inv, manifest) };
+    });
     return {
       revisionId,
       view: {
         list: async (request) => {
-          checkRequest(request);
-          await renew();
-          await this.sources(inv, manifest);
-          return records;
+          return withRead(request, async () => {
+            await renew();
+            await this.sourcesInRead(inv, manifest);
+            return records;
+          });
         },
         resources: {
           read: async (request, source) => {
-            checkRequest(request);
-            await renew();
-            const record = records.find((r) => JSON.stringify(r.source) === JSON.stringify(source));
-            if (!record) throw new Error('data_source_outside_revision');
-            if (this.data.resources.authorizeRead)
-              await this.data.resources.authorizeRead(inv, source);
-            else await this.data.resources.read(inv, source);
-            return record.text;
+            return withRead(request, async () => {
+              await renew();
+              const record = records.find(
+                (r) => JSON.stringify(r.source) === JSON.stringify(source)
+              );
+              if (!record) throw new Error('data_source_outside_revision');
+              if (this.data.resources.authorizeRead)
+                await this.data.resources.authorizeRead(inv, source);
+              else await this.data.resources.read(inv, source);
+              return record.text;
+            });
           }
         },
         authority: {
           authorize: async (request, operation) => {
             checkRequest(request);
             if (operation !== 'query') throw new Error('data_read_context_is_read_only');
-            await renew();
-            await this.sources(inv, manifest);
-          }
+            await withRead(request, async () => {
+              await renew();
+              await this.sourcesInRead(inv, manifest);
+            });
+          },
+          withRead
         }
       }
     };
   }
   async call(inv: DataInvocation, tool: DataPublicationTool, raw: unknown): Promise<unknown> {
+    return withDataCollectionScope(this.db, inv, () => this.callInCollection(inv, tool, raw));
+  }
+  private async callInCollection(
+    inv: DataInvocation,
+    tool: DataPublicationTool,
+    raw: unknown
+  ): Promise<unknown> {
     const writing = ![
       'data.workspace.history',
       'data.build.status',
@@ -291,7 +835,7 @@ export class DataPublications {
         const args = dataPublicationSchemas[tool].parse(raw);
         await this.db.transaction([
           {
-            sql: 'DELETE FROM data_publication_exports WHERE id=? AND account_id=? AND installation_id=? AND scope_id=?',
+            sql: 'DELETE FROM data_publication_exports WHERE id=? AND owner_id=? AND installation_id=? AND scope_id=?',
             params: [args.exportId, ...key(inv)]
           }
         ]);
@@ -306,7 +850,7 @@ export class DataPublications {
         const artifact = await this.archives.put(
           content,
           `data-${manifest.id}.json`,
-          `data-export:${inv.accountId}:${manifest.id}:${textDigest(content)}`
+          `data-export:${inv.subjectId}:${manifest.id}:${textDigest(content)}`
         );
         await this.authorize(inv, true);
         await this.sources(inv, manifest);
@@ -320,15 +864,19 @@ export class DataPublications {
       }
       if (tool === 'data.workspace.restore') {
         if (!this.archives) throw new Error('data_archive_owner_unavailable');
+        const archives = this.archives;
         const args = dataPublicationSchemas[tool].parse(raw);
-        const content = await this.archives.read(args.artifactId, args.digest);
-        if (textDigest(content) !== args.digest) throw new Error('data_archive_digest_mismatch');
-        const records = decodeDataArchive(content);
-        for (const r of records) {
-          if (this.data.resources.authorizeRead)
-            await this.data.resources.authorizeRead(inv, r.source);
-          else await this.data.resources.read(inv, r.source);
-        }
+        const records = await this.withSourceRead(inv, async () => {
+          const content = await archives.read(args.artifactId, args.digest);
+          if (textDigest(content) !== args.digest) throw new Error('data_archive_digest_mismatch');
+          const records = decodeDataArchive(content);
+          for (const r of records) {
+            if (this.data.resources.authorizeRead)
+              await this.data.resources.authorizeRead(inv, r.source);
+            else await this.data.resources.read(inv, r.source);
+          }
+          return records;
+        });
         await this.authorize(inv, true);
         const head = await this.head(inv),
           buildId = newEntityId();
@@ -337,13 +885,13 @@ export class DataPublications {
         await this.db.transaction([
           ...restored.flatMap((r) =>
             dataGenerationInsert(
-              inv.accountId,
+              inv.subjectId,
               JSON.stringify([r.source.resource, r.kind, r.table?.key ?? '']),
               r
             )
           ),
           {
-            sql: "INSERT INTO data_publication_builds(id,account_id,installation_id,scope_id,run_id,sources,parent,epoch,published_id,state,frozen_digest) VALUES(?,?,?,?,?,?,?,?,NULL,'frozen',?)",
+            sql: "INSERT INTO data_publication_builds(id,owner_id,installation_id,scope_id,run_id,sources,parent,epoch,published_id,state,frozen_digest) VALUES(?,?,?,?,?,?,?,?,NULL,'frozen',?)",
             params: [
               buildId,
               ...key(inv),
@@ -405,18 +953,16 @@ export class DataPublications {
         const args = dataPublicationSchemas[tool].parse(raw);
         const sources = await readDataRepresentations(this.data, inv, args.generationIds);
         const head = await this.head(inv),
-          previous = head.revisionId
-            ? await this.sources(inv, await this.manifest(inv, head.revisionId), false)
-            : [];
+          previous = head.revisionId ? await this.previousIdentities(inv, head.revisionId) : [];
         const identity = (r: Representation) =>
           JSON.stringify([r.source.resource, r.kind, r.table?.key ?? '']);
-        const before = new Map(previous.map((r) => [identity(r), r]));
+        const before = new Map(previous.map((r) => [r.identity, r]));
         const after = new Map(sources.map((r) => [identity(r), r]));
         if (after.size !== sources.length) throw new Error('data_duplicate_source');
         const buildId = newEntityId();
         await this.db.transaction([
           {
-            sql: 'INSERT INTO data_publication_builds(id,account_id,installation_id,scope_id,run_id,sources,parent,epoch,published_id) VALUES(?,?,?,?,?,?,?,?,NULL)',
+            sql: 'INSERT INTO data_publication_builds(id,owner_id,installation_id,scope_id,run_id,sources,parent,epoch,published_id) VALUES(?,?,?,?,?,?,?,?,NULL)',
             params: [
               buildId,
               ...key(inv),
@@ -436,7 +982,7 @@ export class DataPublications {
               .filter((r) => before.has(identity(r)) && before.get(identity(r))!.id !== r.id)
               .map((r) => r.id),
             unchanged: sources.filter((r) => before.get(identity(r))?.id === r.id).map((r) => r.id),
-            removed: previous.filter((r) => !after.has(identity(r))).map((r) => r.id)
+            removed: previous.filter((r) => !after.has(r.identity)).map((r) => r.id)
           }
         };
       }
@@ -463,7 +1009,7 @@ export class DataPublications {
         };
         await this.db.transaction([
           {
-            sql: 'INSERT OR IGNORE INTO data_publication_heads(account_id,installation_id,scope_id) VALUES(?,?,?)',
+            sql: 'INSERT OR IGNORE INTO data_publication_heads(owner_id,installation_id,scope_id) VALUES(?,?,?)',
             params: key(inv)
           },
           {
@@ -471,7 +1017,7 @@ export class DataPublications {
             params: [manifest.id, ...key(inv), JSON.stringify(manifest), manifest.createdAt]
           },
           {
-            sql: 'UPDATE data_publication_heads SET revision_id=?,epoch=epoch+1 WHERE account_id=? AND installation_id=? AND scope_id=? AND revision_id IS ? AND epoch=? RETURNING epoch',
+            sql: 'UPDATE data_publication_heads SET revision_id=?,epoch=epoch+1 WHERE owner_id=? AND installation_id=? AND scope_id=? AND revision_id IS ? AND epoch=? RETURNING epoch',
             params: [manifest.id, ...key(inv), head.revisionId, head.epoch],
             expectRows: 1
           },
@@ -502,7 +1048,7 @@ export class DataPublications {
         const args = dataPublicationSchemas[tool].parse(raw);
         await this.db.transaction([
           {
-            sql: 'DELETE FROM data_publication_readers WHERE id=? AND account_id=? AND installation_id=? AND scope_id=? AND run_id=?',
+            sql: 'DELETE FROM data_publication_readers WHERE id=? AND owner_id=? AND installation_id=? AND scope_id=? AND run_id=?',
             params: [args.readId, ...key(inv), inv.operationId]
           }
         ]);
@@ -512,7 +1058,7 @@ export class DataPublications {
         const args = dataPublicationSchemas[tool].parse(raw);
         const rows = (
           await this.db.query(
-            'SELECT * FROM data_publications WHERE account_id=? AND installation_id=? AND scope_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
+            'SELECT * FROM data_publications WHERE owner_id=? AND installation_id=? AND scope_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
             [...key(inv), args.limit + 1, args.offset]
           )
         ).rows;
@@ -534,7 +1080,7 @@ export class DataPublications {
         await this.sources(inv, await this.manifest(inv, args.revisionId));
         await this.db.transaction([
           {
-            sql: 'UPDATE data_publication_heads SET revision_id=?,epoch=epoch+1 WHERE account_id=? AND installation_id=? AND scope_id=? AND revision_id=? AND epoch=? RETURNING epoch',
+            sql: 'UPDATE data_publication_heads SET revision_id=?,epoch=epoch+1 WHERE owner_id=? AND installation_id=? AND scope_id=? AND revision_id=? AND epoch=? RETURNING epoch',
             params: [args.revisionId, ...key(inv), args.expectedRevisionId, args.expectedEpoch],
             expectRows: 1
           }
@@ -546,7 +1092,7 @@ export class DataPublications {
         await this.sources(inv, await this.manifest(inv, args.revisionId));
         await this.db.transaction([
           {
-            sql: 'UPDATE data_publications SET protected=? WHERE id=? AND account_id=? AND installation_id=? AND scope_id=?',
+            sql: 'UPDATE data_publications SET protected=? WHERE id=? AND owner_id=? AND installation_id=? AND scope_id=?',
             params: [args.protected ? 1 : 0, args.revisionId, ...key(inv)]
           }
         ]);
@@ -556,7 +1102,7 @@ export class DataPublications {
         const args = dataPublicationSchemas[tool].parse(raw);
         await this.db.transaction([
           {
-            sql: 'INSERT INTO data_publication_heads(account_id,installation_id,scope_id,retention,keep_last) VALUES(?,?,?,?,?) ON CONFLICT(account_id,installation_id,scope_id) DO UPDATE SET retention=excluded.retention,keep_last=excluded.keep_last',
+            sql: 'INSERT INTO data_publication_heads(owner_id,installation_id,scope_id,retention,keep_last) VALUES(?,?,?,?,?) ON CONFLICT(owner_id,installation_id,scope_id) DO UPDATE SET retention=excluded.retention,keep_last=excluded.keep_last',
             params: [...key(inv), args.mode, args.keepLast]
           }
         ]);
@@ -567,7 +1113,7 @@ export class DataPublications {
         now = Date.now();
       const rows = (
         await this.db.query(
-          'SELECT id,protected FROM data_publications WHERE account_id=? AND installation_id=? AND scope_id=? AND manifest IS NOT NULL AND NOT EXISTS(SELECT 1 FROM data_publication_exports e WHERE e.revision_id=data_publications.id) ORDER BY created_at DESC,id DESC',
+          'SELECT id,protected FROM data_publications WHERE owner_id=? AND installation_id=? AND scope_id=? AND manifest IS NOT NULL AND NOT EXISTS(SELECT 1 FROM data_publication_exports e WHERE e.revision_id=data_publications.id) ORDER BY created_at DESC,id DESC',
           key(inv)
         )
       ).rows;
@@ -594,7 +1140,7 @@ export class DataPublications {
       // can retry reclamation once references in other collections have been released.
       const ownedGenerations = (
         await this.db.query(
-          "SELECT DISTINCT j.value AS id FROM data_publication_builds b,json_each(b.sources) j WHERE b.account_id=? AND b.installation_id=? AND b.scope_id=? AND (b.published_id IS NOT NULL OR b.state='aborted')",
+          "SELECT DISTINCT j.value AS id FROM data_publication_builds b,json_each(b.sources) j WHERE b.owner_id=? AND b.installation_id=? AND b.scope_id=? AND (b.published_id IS NOT NULL OR b.state='aborted')",
           key(inv)
         )
       ).rows.map((row) => String(row.id));
@@ -606,8 +1152,8 @@ export class DataPublications {
       for (const generationId of ownedGenerations) {
         const row = (
           await this.db.query(
-            `SELECT payload_bytes AS bytes FROM data_generations g WHERE g.id=? AND g.account_id=? AND ${unreferenced}`,
-            [generationId, inv.accountId, JSON.stringify(candidates)]
+            `SELECT payload_bytes AS bytes FROM data_generations g WHERE g.id=? AND g.owner_id=? AND ${unreferenced}`,
+            [generationId, inv.subjectId, JSON.stringify(candidates)]
           )
         ).rows[0];
         if (row) {
@@ -627,8 +1173,8 @@ export class DataPublications {
         // publishers cannot acquire a new reference between this check and deletion.
         for (const generationId of eligible)
           statements.push({
-            sql: `DELETE FROM data_generations AS g WHERE id=? AND account_id=? AND ${unreferenced} RETURNING id,payload_bytes AS bytes`,
-            params: [generationId, inv.accountId, '[]']
+            sql: `DELETE FROM data_generations AS g WHERE id=? AND owner_id=? AND ${unreferenced} RETURNING id,payload_bytes AS bytes`,
+            params: [generationId, inv.subjectId, '[]']
           });
         statements.push({
           sql: 'DELETE FROM data_publication_readers WHERE expires_at<=?',

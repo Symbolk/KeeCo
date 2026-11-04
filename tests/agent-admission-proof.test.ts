@@ -118,6 +118,65 @@ async function legacyHistory(h: Awaited<ReturnType<typeof seed>>) {
   return { decision, revision: revision!, release, installation };
 }
 function contract(make: () => Promise<AgentPlatformStore>) {
+  it('proves the exact admitted release without creating a legacy installation or selecting the latest head', async () => {
+    const h = await seed(await make());
+    const first = await h.admission.requestAdmission(actor, h.target);
+    const published = await h.lifecycle.publishRelease({
+      tenantId: actor.tenantId,
+      agentId: h.agent.id,
+      revisionId: first.revision!.id,
+      channel: 'stable',
+      actor: actor.userId
+    });
+    const input = {
+      tenantId: actor.tenantId,
+      agentId: h.agent.id,
+      releaseId: published.release.id
+    };
+    expect(await h.store.getInstallation(actor.tenantId, h.agent.id)).toBeNull();
+    const resolved = await h.lifecycle.resolveReleaseConfig(input);
+    expect(resolved.decision.id).toBe(first.decision.id);
+    expect(resolved.release.id).toBe(published.release.id);
+    expect(resolved).not.toHaveProperty('installation');
+    const draft = (await h.store.getDraft(actor.tenantId, h.agent.id))!;
+    await new AgentAuthoringService(h.store, () => now).updateDraft({
+      tenantId: actor.tenantId,
+      agentId: h.agent.id,
+      actor: actor.userId,
+      expectedVersion: draft.version,
+      spec: { ...draft.spec, instructions: { system: 'Changed instruction.' } }
+    });
+    const next = await new NativeAgentBuildService(
+      h.store,
+      async () => true,
+      () => now
+    ).build(actor, { agentId: h.agent.id, expectedDraftVersion: draft.version + 1 });
+    const approved = await h.admission.requestAdmission(actor, {
+      agentId: h.agent.id,
+      candidateId: next.candidate.id
+    });
+    await h.lifecycle.publishRelease({
+      ...input,
+      revisionId: approved.revision!.id,
+      channel: 'stable',
+      actor: actor.userId
+    });
+    expect((await h.lifecycle.resolveReleaseConfig(input)).canonicalSpec.instructions.system).toBe(
+      'Help.'
+    );
+    await expect(
+      h.lifecycle.resolveReleaseConfig({ ...input, tenantId: 'other' })
+    ).rejects.toMatchObject({ code: 'agent_binding_drift' });
+    await expect(
+      h.lifecycle.resolveReleaseConfig({ ...input, agentId: 'other' })
+    ).rejects.toMatchObject({ code: 'agent_binding_drift' });
+    await h.lifecycle.revokeRelease({ ...input, reasonCode: 'test-revoked', actor: actor.userId });
+    await expect(h.lifecycle.resolveReleaseConfig(input)).rejects.toMatchObject({
+      code: 'agent_release_revoked'
+    });
+    expect(await h.store.getInstallation(actor.tenantId, h.agent.id)).toBeNull();
+  });
+
   it('accepts actual server evidence after reconstruction and checks expiry at approval time only', async () => {
     const h = await seed(await make());
     const { decision, revision } = await h.admission.requestAdmission(actor, h.target);
@@ -285,7 +344,10 @@ pg('admission consumption (PostgreSQL)', () => {
     const before = await Promise.all(
       tables.map(async (table) => (await pool.query(`SELECT * FROM ${table} ORDER BY id`)).rows)
     );
-    await cp('migrations/0100_agent_evidence_evaluation.sql', join(dir, '0100_agent_evidence_evaluation.sql'));
+    await cp(
+      'migrations/0100_agent_evidence_evaluation.sql',
+      join(dir, '0100_agent_evidence_evaluation.sql')
+    );
     await migrate(pool, dir, schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true
@@ -311,7 +373,13 @@ describe('SQLite native publication authority', () => {
   contract(async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-agent-platform-contract-'));
     const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    cleanup.push(async () => { try { await db.close(); } finally { await rm(root, { recursive: true, force: true }); } });
+    cleanup.push(async () => {
+      try {
+        await db.close();
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
     return SqliteAgentPlatformStore.open(db);
   });
 });

@@ -1,6 +1,3 @@
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
-import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -11,17 +8,20 @@ import {
   SaveButton,
   SearchInput
 } from '@keeco/components/basic';
-import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
 import {
   sessionPluginSelectionKey,
   sessionPluginSelectionSchema,
   type SessionPluginSelection
 } from '@keeco/contracts';
-import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { apiCommand } from '../../shared/api/client';
-import './sessionPluginComposer.css';
+import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
+import { PluginDocumentation } from '../../shared/pluginPresentation/PluginDocumentation';
+import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { PluginConfigEditor } from './PluginConfigEditor';
-import { PluginDocumentation } from '../../shared/pluginMarket/PluginDocumentation';
+import './sessionPluginComposer.css';
 
 /** One composition editor for every AgentInputComposer entrypoint. */
 export function SessionPluginComposer({
@@ -152,6 +152,7 @@ export function SessionPluginComposer({
             {interfaceCopy('取消')}
           </Button>
           <SaveButton
+            variant="solid"
             loading={checking}
             disabled={Boolean(error) || loading || Object.values(configErrors).some(Boolean)}
             onClick={() => void save()}
@@ -163,9 +164,7 @@ export function SessionPluginComposer({
       destroyOnHidden
     >
       <p className="session-plugin-composer__hint">
-        {interfaceCopy(
-          '将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。'
-        )}
+        {interfaceCopy('保存后用于后续任务，进行中的任务继续使用原组合。')}
       </p>
       {error ? (
         <Alert

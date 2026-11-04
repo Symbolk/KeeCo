@@ -2,11 +2,23 @@
 // They provide no networking or host authority.
 import './shared-utf8.js';
 import './realm-url.js';
+import { openTrustedOffice } from './trusted-office-entries.js';
+import { installMobileOfficeFacilities } from './office-platform.js';
 import { cloneRealmValue } from './realm-clone.js';
 import { openTrustedDevice } from './trusted-device-entries.js';
+import {
+  openTrustedDeviceExecution,
+  deviceCapabilityDefinitions
+} from './trusted-device-execution-entries.js';
 import { createTrustedResultTransfers } from './trusted-result-transfers.js';
 import { Context } from '@keeco/cordis';
-import { openComposition, mobileProfile, createUIPluginStateReader, type Composition } from '@keeco/plugins/composition/portable';
+import { SqliteAuthorityCeilingSource } from '@keeco/identity/portable';
+import {
+  openComposition,
+  mobileProfile,
+  createUIPluginStateReader,
+  type Composition
+} from '@keeco/plugins/composition/portable';
 import { openTrustedMemory } from './trusted-memory-entries.js';
 import { dialSpeechRelay } from '@keeco/asr/portable';
 import { mobileSocketDialer } from './socket-platform.js';
@@ -44,12 +56,12 @@ import { openTrustedMeetings } from './trusted-meeting-entries.js';
  *   everything acquired is released before the error crosses the ABI — and
  *   if the RELEASE itself fails, the handle is KEPT so the engine's close
  *   retry can still release it (the failure never swallows the handle);
- * - business entries: `account.bootstrap` (ONCE per engine instance — the
- *   first call creates the one default account and its session, CONCURRENT
+ * - business entries: `owner.bootstrap` (ONCE per engine instance — the
+ *   first call creates the host owner session, CONCURRENT
  *   calls join that single in-flight bootstrap instead of racing it, and
  *   later calls only revalidate: a revoked or expired session never
  *   silently re-authenticates because the caller retries) and
- *   `account.current` (a SANITIZED view revalidated through
+ *   `owner.current` (a SANITIZED view revalidated through
  *   `identity.resolve`). Payloads are validated exactly — garbage refuses
  *   typed, never coerced. The session token lives ONLY in this closure — it
  *   is never returned across the ABI.
@@ -60,7 +72,7 @@ import { openTrustedMeetings } from './trusted-meeting-entries.js';
  *   registered during initialize by `trusted-session-entries.ts` over the
  *   REAL SqliteRunStore / SqliteSessionStore / SqliteModelCatalogStore on
  *   the SAME driver (one owner file, per-domain schema versions). Every
- *   call revalidates the live account through `resolveCurrent`; no entry
+ *   call revalidates the live owner through `resolveCurrent`; no entry
  *   accepts a caller-supplied tenant/user/account. Provider API keys are
  *   WRITE-ONLY: sealed through the optional native secrets facility (OS
  *   keystore) inside model.provider.save, never read back across the ABI and
@@ -92,8 +104,8 @@ import {
   type TrustedEngineInstance
 } from './trusted-engine-core.js';
 import { MobileSqliteDriver, MobileSqliteOpenError } from './sqlite-driver.js';
-import { openMobileLocalIdentity, mobileLocalDefaultMetadata } from './local-identity.js';
-import type { SqliteAccountIdentityStore } from '@keeco/identity/portable';
+import { openMobileLocalIdentity, mobileLocalOwnerMetadata } from './local-identity.js';
+import type { SqliteLocalOwnerStore } from '@keeco/identity/portable';
 import {
   buildTrustedSessionEntries,
   openTrustedSessionStores,
@@ -108,33 +120,20 @@ import { buildTrustedModelEntries } from './trusted-model-entries.js';
 import { buildTrustedNavigationEntries } from './trusted-navigation-entries.js';
 import {
   buildTrustedAccountConnectionEntries,
+  MobileSecretsOutboundSealer,
   hasAadSecretsFace,
   openTrustedAccountConnections,
   type TrustedAccountConnectionServices
 } from './trusted-account-connection-entries.js';
 
-/**
- * Sanitized account view — the ONLY account data that crosses the ABI.
- *
- * Since the phase-5 chat slice (2026-10-23) the view additionally carries the
- * account's OWNER USER row, read through the identity authority itself
- * (`ownerUser`): userId/tenantId/email/status/roles are the REAL persisted
- * projection (the bootstrap's own `identity_user_roles` → `roles` column),
- * never a UI-facing guess or a fabricated admin grant. The session token,
- * session id, credential rows and every digest still NEVER cross the ABI.
- */
-export interface TrustedAccountView {
-  accountId: string;
-  displayName: string;
-  email: string;
-  ownerUser: {
-    userId: string;
-    tenantId: string;
-    email: string;
-    displayName: string;
-    status: string;
-    roles: string[];
-  } | null;
+/** Sanitized installation identity. Tokens and device secrets stay in the host. */
+export interface TrustedLocalOwnerView {
+  kind: 'local-owner';
+  ownerId: string;
+  deviceId: string;
+  deviceName: string;
+  accountLinks: readonly import('@keeco/contracts').AccountLinkView[];
+  scope: { userId: string; tenantId: string; status: 'active' };
 }
 
 /** Bundle global shape (pinned in TRUSTED-ABI.md). */
@@ -168,11 +167,14 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let resumePeers: (() => Promise<void>) | undefined;
     let driver: MobileSqliteDriver | undefined;
     let realmStandard: RealmStandardHandle | undefined;
-    let accounts: SqliteAccountIdentityStore | undefined;
+    let owners: SqliteLocalOwnerStore | undefined;
     let sessionStores: TrustedSessionStores | undefined;
     let chatServices: TrustedChatServices | undefined;
     let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
     let businessComposition: Composition | undefined;
+    let businessContext: Context | undefined;
+    let deviceExecution: Awaited<ReturnType<typeof openTrustedDeviceExecution>> | undefined;
+    let office: Awaited<ReturnType<typeof openTrustedOffice>> | undefined;
     let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
     let meetings: Awaited<ReturnType<typeof openTrustedMeetings>> | undefined;
     let speech: Awaited<ReturnType<typeof openTrustedSpeech>> | undefined;
@@ -182,7 +184,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let connectionServices: TrustedAccountConnectionServices | undefined;
     let sessionToken: string | null = null;
     let bootstrapped = false;
-    let bootstrapInFlight: Promise<TrustedAccountView> | null = null;
+    let bootstrapInFlight: Promise<TrustedLocalOwnerView> | null = null;
 
     const releaseHostedServices = async (): Promise<void> => {
       // Abort admission first; the shared Harness still needs timers and I/O
@@ -194,6 +196,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       await peers?.close();
       peers = undefined;
       resumePeers = undefined;
+      await office?.close();
+      office = undefined;
+      await deviceExecution?.close();
+      deviceExecution = undefined;
       await businessComposition?.dispose();
       businessComposition = undefined;
       memory = undefined;
@@ -202,59 +208,41 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       speech = undefined;
       sockets?.close();
       sockets = undefined;
-      device?.close(); device = undefined;
+      device?.close();
+      device = undefined;
       await attachments?.dispose();
       attachments = undefined;
       realmStandard?.dispose();
       realmStandard = undefined;
     };
 
-    const requireAccounts = (): SqliteAccountIdentityStore => {
-      if (!accounts) {
+    const requireOwners = (): SqliteLocalOwnerStore => {
+      if (!owners) {
         throw new TrustedEntryFailure(
           'trusted_not_initialized',
           'the trusted identity authority is not initialized'
         );
       }
-      return accounts;
+      return owners;
     };
 
-    const sanitized = async (principal: {
-      authentication: { accountId: string };
-      displayName: string;
-      email: string;
-    }): Promise<TrustedAccountView> => {
-      const store = requireAccounts();
-      const accountId = principal.authentication.accountId;
-      // A READ FAILURE IS NOT PROOF THE OWNER IS MISSING. It propagates as a
-      // typed entry failure (the engine core degrades it to a redacted
-      // `trusted_entry_failed` settlement); only a genuinely absent row is an
-      // honest `ownerUser: null` — never a silently degraded fake view.
-      const owner = await store.ownerUser(accountId);
-      return {
-        accountId,
-        displayName: principal.displayName,
-        email: principal.email,
-        ownerUser:
-          owner === null
-            ? null
-            : {
-                userId: owner.userId,
-                tenantId: owner.tenantId,
-                email: owner.email,
-                displayName: owner.displayName,
-                status: owner.status,
-                roles: [...owner.roles]
-              }
-      };
-    };
+    const sanitized = async (
+      principal: import('@keeco/identity/portable').LocalOwnerSession
+    ): Promise<TrustedLocalOwnerView> => ({
+      ...(await requireOwners().view(principal.owner)),
+      scope: {
+        userId: principal.owner.userId,
+        tenantId: principal.owner.tenantId,
+        status: 'active'
+      }
+    });
 
     /** Revalidate through the authority; null = no live session. */
-    const resolveCurrent = async (): Promise<TrustedAccountView | null> => {
+    const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
       if (sessionToken === null) return null;
-      const principal = await requireAccounts().resolve(sessionToken);
+      const principal = await requireOwners().resolve(sessionToken);
       if (principal === null) {
-        // Missing/revoked/expired: no current account, never a replacement.
+        // Missing/revoked/expired: no current owner, never a replacement.
         sessionToken = null;
         return null;
       }
@@ -271,7 +259,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       }
       if (bootstrapInFlight !== null) {
         // Concurrent bootstrap: JOIN the one in-flight attempt — a second
-        // localDefault would race the singleton and mint two sessions.
+        // bootstrap would race the singleton and mint two sessions.
         return bootstrapInFlight;
       }
       if (bootstrapped) {
@@ -280,25 +268,22 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
         if (current === null) {
           throw new TrustedEntryFailure(
             'trusted_entry_failed',
-            'the default account session is no longer active on this engine instance'
+            'the local host session is no longer active on this engine instance'
           );
         }
         return current;
       }
-      const attempt = (async (): Promise<TrustedAccountView> => {
+      const attempt = (async (): Promise<TrustedLocalOwnerView> => {
         try {
-          const login = await requireAccounts().localDefault(
-            mobileLocalDefaultMetadata(
+          const login = await requireOwners().bootstrap(
+            mobileLocalOwnerMetadata(
               accepted.userAgent === null ? {} : { userAgent: accepted.userAgent }
             )
           );
-          sessionToken = login.login.token; // stays in the trusted closure
-          return await sanitized(login.login.principal);
+          sessionToken = login.token; // stays in the trusted closure
+          return await sanitized(login);
         } catch {
-          throw new TrustedEntryFailure(
-            'trusted_entry_failed',
-            'the local default account bootstrap failed'
-          );
+          throw new TrustedEntryFailure('trusted_entry_failed', 'the local owner bootstrap failed');
         }
       })();
       bootstrapInFlight = attempt;
@@ -325,8 +310,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     };
 
     const entries = new Map<string, TrustedEntryHandler>([
-      ['account.bootstrap', bootstrap],
-      ['account.current', current]
+      ['owner.bootstrap', bootstrap],
+      ['owner.current', current]
     ]);
 
     return createTrustedEngineCore({
@@ -413,7 +398,14 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           }
           let initializeStep = 'identity';
           try {
-            accounts = await openMobileLocalIdentity(opened, {
+            if (!facilities.secrets || !hasAadSecretsFace(facilities.secrets))
+              throw new TrustedEntryFailure(
+                'trusted_facility_invalid',
+                'device key storage is unavailable'
+              );
+            owners = await openMobileLocalIdentity(opened, {
+              sealer: new MobileSecretsOutboundSealer(facilities.secrets),
+              deviceName: 'KeeCo mobile',
               sessionTtlMs: payload.settings.sessionTtlMs,
               rememberMeTtlMs: payload.settings.rememberMeTtlMs,
               crypto: {
@@ -448,16 +440,16 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               },
               async (tenantId, userId) => {
                 // Only the LIVE account's owner may resolve to its
-                // accountId — the identity authority decides, never a
+                // ownerId — the identity authority decides, never a
                 // caller-supplied pair.
                 const live = await resolveCurrent();
                 if (
                   live !== null &&
-                  live.ownerUser !== null &&
-                  live.ownerUser.tenantId === tenantId &&
-                  live.ownerUser.userId === userId
+                  live.scope !== null &&
+                  live.scope.tenantId === tenantId &&
+                  live.scope.userId === userId
                 ) {
-                  return live.accountId;
+                  return live.ownerId;
                 }
                 return null;
               }
@@ -534,10 +526,20 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               for (const [name, handler] of attachments.entries) entries.set(name, handler);
             }
             if (facilities.device && attachments) {
-              device = openTrustedDevice(facilities.device, attachments.attachments, resolveCurrent, () => facilities.clock.now(), async (run, tool, input, callId) => {
-                if (!chatServices || !(await requireSessionStores().runs.revalidateSessionRun(run.id)).ok) throw new Error('session_authorization_revoked');
-                await chatServices.permissions.assertCall(run, tool, input, callId);
-              });
+              device = openTrustedDevice(
+                facilities.device,
+                attachments.attachments,
+                resolveCurrent,
+                () => facilities.clock.now(),
+                async (run, tool, input, callId) => {
+                  if (
+                    !chatServices ||
+                    !(await requireSessionStores().runs.revalidateSessionRun(run.id)).ok
+                  )
+                    throw new Error('session_authorization_revoked');
+                  await chatServices.permissions.assertCall(run, tool, input, callId);
+                }
+              );
               for (const [name, handler] of device.entries) entries.set(name, handler);
             }
             // Identity-only hosts may omit the standard runtime facilities. Keep
@@ -547,7 +549,19 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               typeof setTimeout === 'function' &&
               typeof clearTimeout === 'function'
             ) {
-              businessComposition = openComposition(new Context(), mobileProfile);
+              businessContext = new Context();
+              businessComposition = openComposition(businessContext, mobileProfile);
+              if (attachments) {
+                installMobileOfficeFacilities(facilities.device);
+                office = await openTrustedOffice({
+                  context: businessContext,
+                  composition: businessComposition,
+                  driver: opened,
+                  attachments,
+                  resolve: resolveCurrent
+                });
+                for (const [name, handler] of office.entries) entries.set(name, handler);
+              }
               memory = await openTrustedMemory({
                 composition: businessComposition,
                 driver: opened,
@@ -572,7 +586,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               if (!(await resolveCurrent()))
                 throw new TrustedEntryFailure(
                   'trusted_entry_failed',
-                  'the account session is not active'
+                  'the local owner session is not active'
                 );
               return uiSnapshot();
             });
@@ -587,17 +601,69 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
               {
                 ...(memory ? { memory: memory.provider } : {}),
-                deviceTools: device?.tools ?? [],
+                deviceTools: [...(device?.tools ?? []), ...(office ? [office.tool] : [])],
                 ...(facilities.async?.fail
                   ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
                   : {})
               }
             );
+            if (facilities.deviceExecution && businessContext) {
+              // Identity creation remains with the original trusted owner authority.
+              await requireOwners().ensure();
+              let active = true;
+              deviceExecution = await openTrustedDeviceExecution({
+                driver: opened,
+                runs: requireSessionStores().runs,
+                permissions: chatServices.permissions,
+                resolve: resolveCurrent,
+                facility: facilities.deviceExecution,
+                randomToken: () => facilities.crypto.randomUrlSafeToken(),
+                active: () => active,
+                publishFrame: (owner, frame, source, authorize) => {
+                  if (!attachments) throw new Error('device_attachment_owner_unavailable');
+                  return attachments.publishDeviceFrame(owner.ownerId, frame, source, authorize);
+                },
+                validateObservation: async (owner, observation) => {
+                  if (!attachments) throw new Error('device_attachment_owner_unavailable');
+                  for (const part of observation.parts) {
+                    if (part.mode !== 'image') throw new Error('device_observation_unsupported');
+                    const metadata = await attachments.attachments.metadata(
+                      { tenantId: owner.scope.tenantId, userId: owner.scope.userId },
+                      part.attachmentRef
+                    );
+                    if (
+                      metadata.sizeBytes !== part.byteSize ||
+                      metadata.mediaType !== part.mimeType
+                    )
+                      throw new Error('device_attachment_mismatch');
+                  }
+                }
+              });
+              const owned = deviceExecution;
+              const unregister = chatServices.registerDeviceCapabilities(
+                deviceCapabilityDefinitions
+              );
+              businessContext.plugin({
+                name: 'keeco-device-execution',
+                apply(ctx) {
+                  ctx.effect(
+                    () => () => {
+                      active = false;
+                      unregister();
+                      return owned.close().then(() => undefined);
+                    },
+                    'keeco-device-execution'
+                  );
+                }
+              });
+              for (const [name, handler] of owned.entries) entries.set(name, handler);
+            }
             resultTransfers = createTrustedResultTransfers({
               now: () => facilities.clock.now(),
               authorize: async (entry, payload) =>
                 (await chatServices?.authorizeResultTransfer(entry, payload)) ??
                 (await memory?.authorizeResultTransfer(entry, payload)) ??
+                (await office?.authorizeResultTransfer(entry, payload)) ??
                 null
             });
             for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
@@ -639,10 +705,25 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             )) {
               entries.set(name, handler);
             }
+            const ownerAuthority = await SqliteAuthorityCeilingSource.open(opened, {
+              now: () => new Date(facilities.clock.now())
+            });
             for (const [name, handler] of buildTrustedChatEntries(
               requireChatServices,
               resolveCurrent,
-              'personal'
+              'personal',
+              async () => {
+                const owner = await resolveCurrent();
+                if (!owner)
+                  throw new TrustedEntryFailure('trusted_entry_failed', 'local owner unavailable');
+                const result = await ownerAuthority.ceiling({
+                  subject: { kind: 'local-owner', ownerId: owner.ownerId },
+                  workspaceId: 'personal'
+                });
+                if (!result.ok)
+                  throw new TrustedEntryFailure('trusted_entry_failed', result.message);
+                return result.facts;
+              }
             )) {
               entries.set(name, handler);
             }
@@ -721,7 +802,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               await releaseHostedServices();
               await opened.close();
               if (driver === opened) driver = undefined;
-              accounts = undefined;
+              owners = undefined;
               sessionStores = undefined;
               chatServices = undefined;
               connectionServices = undefined;
@@ -737,23 +818,33 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             );
           }
         },
+        async onDeviceWindow(): Promise<void> {
+          office?.suspend();
+          await chatServices?.suspend();
+          await peers?.close({ preserveAuthorization: true });
+          peers = undefined;
+        },
         async onSuspend(): Promise<void> {
+          await deviceExecution?.suspend();
+          office?.suspend();
           await chatServices?.suspend();
           await peers?.close({ preserveAuthorization: true });
           peers = undefined;
         },
         async onResume(): Promise<void> {
           // Revalidate on resume through the authority itself. A revoked or
-          // expired session reads back as no-current-account (no fallback);
+          // expired session reads back as no-current-owner (no fallback);
           // an authority ERROR fails the resume redacted with the cached
           // session revoked and the engine left suspended (recoverable) —
           // never a successful resume on unverifiable state.
-          if (sessionToken === null || !accounts) return;
+          if (sessionToken === null || !owners) return;
           try {
-            const principal = await accounts.resolve(sessionToken);
+            const principal = await owners.resolve(sessionToken);
             if (principal === null) sessionToken = null;
             else {
               await resumePeers?.();
+              await deviceExecution?.resume();
+              office?.resume();
               chatServices?.resume();
             }
           } catch {
@@ -774,7 +865,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             );
           }
           // Only drop identity and persistence ownership after all effects drain.
-          accounts = undefined;
+          owners = undefined;
           sessionStores = undefined;
           chatServices = undefined;
           connectionServices = undefined;

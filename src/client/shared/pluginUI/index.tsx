@@ -12,10 +12,12 @@ import {
 } from 'react';
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import type { SessionConnectionRequiredCardProps } from '../connections/SessionConnectionRequiredCard';
 
 /** Host facts only; surface presence never conveys resource authority. */
 export interface SurfaceProps {
-  settings?: { accountId?: string; models: { value: string; label: string; disabled?: boolean }[] };
+  connection?: SessionConnectionRequiredCardProps;
+  settings?: { subjectId?: string; models: { value: string; label: string; disabled?: boolean }[] };
   turn?: { calls: readonly { itemId: string; sessionId: string; kind?: string }[] };
   event?: { kind: 'memory'; sessionId: string; callItemId: string };
   project?: { id: string; active: boolean; onBrowse?: () => void };
@@ -27,6 +29,8 @@ export interface UIContribution {
   pluginKey: string;
   version: string;
   contractVersion: 1;
+  title?: string;
+  order?: number;
   matches?: (props: SurfaceProps) => boolean;
   load: () => Promise<ComponentType<SurfaceProps>>;
 }
@@ -170,7 +174,17 @@ export function PluginSurface({
       entry.slot === slot && (!id || entry.id === id) && (!entry.matches || entry.matches(props))
   );
   if (!bindings.length)
-    return id ? <p role="status">{interfaceCopy('插件已停用或暂不可用')}{availability?.managementHref ? <> <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a></> : null}</p> : null;
+    return id ? (
+      <p role="status">
+        {interfaceCopy('插件已停用或暂不可用')}
+        {availability?.managementHref ? (
+          <>
+            {' '}
+            <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
+          </>
+        ) : null}
+      </p>
+    ) : null;
   return (
     <>
       {availability?.error && id ? (

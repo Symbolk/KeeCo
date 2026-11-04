@@ -264,6 +264,7 @@ export class SessionArtifacts {
         const description = await this.authority.describe({
           ...scope,
           actor,
+          validate: () => this.resources.assertAccess(scope, actor, sessionId, 'resource.bind'),
           resourceId,
           versionRef
         });

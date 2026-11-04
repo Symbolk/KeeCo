@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { randomBytes } from 'node:crypto';
 import { access, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -19,7 +20,7 @@ import headless from '@xterm/headless';
 import { SerializeAddon } from '@xterm/addon-serialize';
 
 export interface TerminalActor {
-  accountId: string;
+  ownerId: string;
   tenantId: string;
   userId: string;
 }
@@ -82,6 +83,9 @@ export class UserTerminalService {
       await this.options.db.query(
         "ALTER TABLE user_terminal_events ADD COLUMN context_json TEXT NOT NULL DEFAULT '{}'"
       );
+    await migrateLocalOwnerTables(this.options.db, 'terminal_events', [
+      { table: 'user_terminal_events', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
     this.timer = setInterval(() => {
       void this.checkAuthority();
     }, 2000);
@@ -89,11 +93,11 @@ export class UserTerminalService {
   }
   private async audit(live: Live, event: string) {
     await this.options.db.query(
-      'INSERT INTO user_terminal_events (id, terminal_id, account_id, event, created_at, context_json) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO user_terminal_events (id, terminal_id, owner_id, event, created_at, context_json) VALUES (?, ?, ?, ?, ?, ?)',
       [
         newEntityId(),
         live.info.id,
-        live.actor.accountId,
+        live.actor.ownerId,
         event,
         new Date().toISOString(),
         JSON.stringify({
@@ -158,7 +162,7 @@ export class UserTerminalService {
       terminals: [...this.live.values()]
         .filter(
           (l) =>
-            l.actor.accountId === actor.accountId &&
+            l.actor.ownerId === actor.ownerId &&
             l.info.state !== 'closed' &&
             l.info.sessionId === target.sessionId &&
             l.info.projectId === target.projectId
@@ -167,7 +171,7 @@ export class UserTerminalService {
     };
   }
   create(actor: TerminalActor, input: TerminalTarget & { requestKey: string; shell: string }) {
-    const key = `${actor.accountId}:${input.requestKey}`;
+    const key = `${actor.ownerId}:${input.requestKey}`;
     const fingerprint = JSON.stringify([input.sessionId, input.projectId, input.shell]);
     const prior = this.requests.get(key);
     if (prior) {
@@ -338,7 +342,7 @@ export class UserTerminalService {
     operation: TerminalOperation
   ): Promise<UserTerminalFrame | { lease: string | null } | { info: UserTerminalInfo }> {
     const live = this.live.get(id);
-    if (!live || live.actor.accountId !== actor.accountId)
+    if (!live || live.actor.ownerId !== actor.ownerId)
       throw new UserTerminalError(
         'terminal_not_found',
         '终端已不可用，宿主重启后请明确新建。',

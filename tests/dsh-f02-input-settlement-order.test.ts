@@ -128,7 +128,11 @@ describe('F02.3 — settlement arms after the first delivered input, retries bou
   });
 
   it('attaches a late settlement observer to an existing loop and releases its writer', async () => {
-    const ownership = { ...ownershipFor('late'), runId: newEntityId(), runtimeSessionId: newEntityId() };
+    const ownership = {
+      ...ownershipFor('late'),
+      runId: newEntityId(),
+      runtimeSessionId: newEntityId()
+    };
     ledger.seedRun(ownership.runId);
     const input = { ownership, agentOptions: AGENT_OPTIONS, resume: false };
     const selected = await orchestrator.selectOrCreate(input);
@@ -139,10 +143,16 @@ describe('F02.3 — settlement arms after the first delivered input, retries bou
     client.release();
     await selected.run.whenIdle();
     let settled = 0;
-    const existing = await orchestrator.selectOrCreate(input, async () => { settled++; });
+    const existing = await orchestrator.selectOrCreate(input, async () => {
+      settled++;
+    });
     expect(existing.path).toBe('bridge');
     await until(() => settled === 1);
-    await untilFenceReleased(ownership.runId, ownership.runtimeSessionId, selected.run.ownership.writerFence);
+    await untilFenceReleased(
+      ownership.runId,
+      ownership.runtimeSessionId,
+      selected.run.ownership.writerFence
+    );
     expect(client.calls).toHaveLength(calls + 1);
     expect(orchestrator.bridgedRunIds()).not.toContain(ownership.runId);
   });

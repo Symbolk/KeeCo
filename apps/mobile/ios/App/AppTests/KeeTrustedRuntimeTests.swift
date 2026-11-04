@@ -647,7 +647,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     }
     let refused = expectation(description: "post-shutdown request refusal")
     var refusedOutcome: Result<String?, KeeCoHostError>?
-    runtime.invokeTrusted("account.current", payloadJSON: "null") { result in
+    runtime.invokeTrusted("owner.current", payloadJSON: "null") { result in
       refusedOutcome = result
       refused.fulfill()
     }
@@ -710,7 +710,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     }
     let refused = expectation(description: "post-shutdown request refusal")
     var refusedOutcome: Result<String?, KeeCoHostError>?
-    runtime.invokeTrusted("account.current", payloadJSON: "null") { result in
+    runtime.invokeTrusted("owner.current", payloadJSON: "null") { result in
       refusedOutcome = result
       refused.fulfill()
     }
@@ -1069,8 +1069,8 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
   """
 
   /**
-   * Gated REAL account.current (held revalidation): the FIRST
-   * account.current invoke defers calling the actual engine.invoke until
+   * Gated REAL owner.current (held revalidation): the FIRST
+   * owner.current invoke defers calling the actual engine.invoke until
    * the native test control releases it, then settles with the real
    * result — used to hold the post-resume revalidation mid-flight.
    */
@@ -1088,7 +1088,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
           state: function () { return engine.state(); },
           initialize: function (payload) { return engine.initialize(payload); },
           invoke: function (entry, payload, callId) {
-            if (entry === 'account.current' && !globalThis.keecoCurrentGated) {
+            if (entry === 'owner.current' && !globalThis.keecoCurrentGated) {
               globalThis.keecoCurrentGated = true;
               return new Promise(function (resolve) {
                 globalThis.keecoCarrierTestControl = function () {
@@ -1190,12 +1190,12 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     // The default account view through the runtime's content-free entry.
     guard
       case .success(let currentJSON) = invokeAndWait(
-        runtime, entry: "account.current", payloadJSON: "null"),
+        runtime, entry: "owner.current", payloadJSON: "null"),
       let view = parseAccountView(currentJSON),
       let accountId = view["accountId"] as? String,
       !accountId.isEmpty
     else {
-      XCTFail("account.current must return the sanitized view of the real account")
+      XCTFail("owner.current must return the sanitized view of the real account")
       return
     }
 
@@ -1207,7 +1207,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       suspendAndWait(runtime, deadline: 5.0), .drained,
       "the actual shared suspend+drain settles within the deadline")
     waitForAdmission(runtime, active: false)
-    switch invokeAndWait(runtime, entry: "account.current", payloadJSON: "null") {
+    switch invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null") {
     case .success:
       XCTFail("admission is closed while shared-suspended")
     case .failure(let error):
@@ -1217,7 +1217,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     waitForAdmission(runtime, active: true)
     guard
       case .success(let afterJSON) = invokeAndWait(
-        runtime, entry: "account.current", payloadJSON: "null"),
+        runtime, entry: "owner.current", payloadJSON: "null"),
       parseAccountView(afterJSON)?["accountId"] as? String == accountId
     else {
       XCTFail("the SAME account answers after the actual shared resume")
@@ -1237,7 +1237,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     XCTAssertTrue(reopenedFacts.identityReady)
     guard
       case .success(let reopenedJSON) = invokeAndWait(
-        reopened, entry: "account.current", payloadJSON: "null"),
+        reopened, entry: "owner.current", payloadJSON: "null"),
       parseAccountView(reopenedJSON)?["accountId"] as? String == accountId
     else {
       XCTFail("a fresh runtime over the same database keeps the SAME account id")
@@ -1365,7 +1365,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       drainOutcome, .drained,
       "the background during startup must drain the ACTUAL initialized engine")
     waitForAdmission(runtime, active: false)
-    switch invokeAndWait(runtime, entry: "account.current", payloadJSON: "null") {
+    switch invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null") {
     case .success:
       XCTFail("admission is closed while shared-suspended")
     case .failure(let error):
@@ -1375,7 +1375,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     runtime.resumeFromBackground()
     waitForAdmission(runtime, active: true)
     guard
-      case .success = invokeAndWait(runtime, entry: "account.current", payloadJSON: "null")
+      case .success = invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null")
     else {
       XCTFail("the revalidated identity answers after the real resume")
       return
@@ -1422,7 +1422,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     // Phase 4C1R1 finding 3: the shared onResume CLEARS the cached session
     // token when its authority resolves null and still returns success —
     // so expiry is observed through the ACTUAL suspend → resume path: the
-    // runtime revalidates account.current, clears identityReady, keeps
+    // runtime revalidates owner.current, clears identityReady, keeps
     // admission CLOSED with an honest reason, and invents no refresh or
     // automatic rebootstrap.
     let (container, directory) = try makeRealContainer("runtime-4c1r1-expiry")
@@ -1434,7 +1434,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     XCTAssertTrue(facts.identityReady)
     guard
       case .success(let liveJSON) = invokeAndWait(
-        runtime, entry: "account.current", payloadJSON: "null"),
+        runtime, entry: "owner.current", payloadJSON: "null"),
       parseAccountView(liveJSON) != nil
     else {
       XCTFail("the live session answers with a real sanitized view")
@@ -1471,13 +1471,13 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
 
     // Identity operations stay honestly unavailable — including bootstrap
     // (no automatic rebootstrap, ever).
-    switch invokeAndWait(runtime, entry: "account.current", payloadJSON: "null") {
+    switch invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null") {
     case .success:
       XCTFail("identity operations stay closed with the expired session")
     case .failure(let error):
       XCTAssertEqual(hostErrorCode(error), .hostSuspended)
     }
-    switch invokeAndWait(runtime, entry: "account.bootstrap", payloadJSON: "null") {
+    switch invokeAndWait(runtime, entry: "owner.bootstrap", payloadJSON: "null") {
     case .success:
       XCTFail("the runtime must not rebootstrap an expired identity")
     case .failure(let error):
@@ -1550,7 +1550,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     // responses) nulls the persisted owner binding. The real
     // suspend/resume/revalidation cycle then exercises the ACTUAL shared
     // code path — resolve(token) still reads the account/session while
-    // ownerUser(accountId) finds no owner user — so account.current returns
+    // ownerUser(accountId) finds no owner user — so owner.current returns
     // a real view with ownerUser null and the runtime must publish
     // owner_projection_unavailable, never ready, never a reopen.
     let (container, directory) = try makeRealContainer("runtime-4c1r4-owner-null")
@@ -1593,7 +1593,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     }
 
     // The real suspend/resume cycle forces revalidation through the actual
-    // shared account.current (the cached session token is cleared by the
+    // shared owner.current (the cached session token is cleared by the
     // shared onResume, so this is a genuine fresh resolve).
     XCTAssertEqual(
       suspendAndWait(runtime, deadline: 10.0), .drained,
@@ -1654,7 +1654,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     XCTAssertEqual(drainOutcome, .drained, "the waiter joins the ACTUAL chain")
     waitForAdmission(runtime, active: true)
     guard
-      case .success = invokeAndWait(runtime, entry: "account.current", payloadJSON: "null")
+      case .success = invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null")
     else {
       XCTFail("the revalidated identity answers after the deferred resume")
       return
@@ -1803,7 +1803,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
   }
 
   func testHeldRevalidationCannotReopenOnStaleReadiness() throws {
-    // Phase 4C1R2 finding 1: the post-resume account.current revalidation
+    // Phase 4C1R2 finding 1: the post-resume owner.current revalidation
     // is held mid-flight (its REAL engine.invoke deferred at the gate); a
     // newer background closes admission during the hold and the deferred
     // revalidation result must NOT reopen it — the reconciler honors the
@@ -1817,7 +1817,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
 
     XCTAssertEqual(suspendAndWait(runtime, deadline: 10.0), .drained)
     runtime.resumeFromBackground()
-    // The real engine.resume settled; the revalidation's account.current is
+    // The real engine.resume settled; the revalidation's owner.current is
     // deferred at the gate — the chain stays busy in the resuming phase.
     waitForFixtureControl(runtime)
     XCTAssertEqual(
@@ -1840,7 +1840,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       runtime.facts().admission, "suspended",
       "the newer background keeps admission closed")
 
-    // Release: the REAL account.current runs, readiness is recomputed from
+    // Release: the REAL owner.current runs, readiness is recomputed from
     // its actual result, and the reconciler applies the LATEST intent —
     // suspend + drain for real (never reopening on stale readiness).
     releaseFixtureControl(runtime)
@@ -1945,7 +1945,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       "the ACTUAL engine cancellation settlement, not a fabricated stop")
     // The bystander is untouched by the cancellation.
     guard
-      case .success = invokeAndWait(runtime, entry: "account.current", payloadJSON: "null")
+      case .success = invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null")
     else {
       XCTFail("a cancelled request abandons only itself")
       return

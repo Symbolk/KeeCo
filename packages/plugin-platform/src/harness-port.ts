@@ -1086,7 +1086,10 @@ export class HarnessInstallationService {
         reason: 'This tenant cannot host in-process plugins',
         retryable: false
       });
-    const resolver = new ModuleResolver({ mode: this.mode, packageStore: this.options.packageStore });
+    const resolver = new ModuleResolver({
+      mode: this.mode,
+      packageStore: this.options.packageStore
+    });
     const closure: PackageDescriptor[] = [];
     const layers: ProfileLayer[] = [];
     const legacyBase: LegacyCompositionEntry[] = [];

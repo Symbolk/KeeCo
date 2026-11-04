@@ -94,21 +94,25 @@ it('compacts through the SQLite model authority and retains original source on r
         }
       }
     );
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-compaction'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_compaction=${boot.login.token}`
+      cookie: `isolated_compaction=${boot.token}`
     };
     const post = async (url: string, payload: object) => {
       const result = await host!.app.inject({ method: 'POST', url, payload, headers });
       expect(result.statusCode, result.body).toBeLessThan(300);
       return result.json();
     };
-    const me = (await host.app.inject({ url: '/api/v1/me', headers })).json();
+    const owner = (
+      await host.runtime.context.sqliteDatabase.query(
+        'SELECT tenant_id, owner_user_id FROM host_owners WHERE singleton = 1'
+      )
+    ).rows[0]!;
     const provider = await post('/api/v1/model-providers?scope=own', {
       providerKey: 'compaction',
       name: 'Isolated compaction',
@@ -118,25 +122,25 @@ it('compacts through the SQLite model authority and retains original source on r
     const model = await post('/api/v1/models?scope=own', {
       providerId: provider.data.id,
       modelId: 'summary',
-      name: { zh: 'summary' },
+      name: 'summary',
       upstreamModelId: 'summary',
       protocol: 'openai.chat',
-      contextLength: 32768,
+      contextLength: 16384,
       maxOutputTokens: 4096
     });
     const catalog = host.runtime.context.personalLocalModelCatalog.catalog;
     const binding = await resolveAuthorizedModelById(
       catalog,
       new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]),
-      { tenantId: me.tenantId, userId: me.id },
+      { tenantId: String(owner.tenant_id), userId: String(owner.owner_user_id) },
       model.data.id
     );
     const identifier = 'compaction/summary';
     const persisted = vi.fn(async () => {});
     const input: SessionAutoCompactionInput = {
       principal: {
-        tenantId: me.tenantId,
-        subject: { kind: 'user', id: me.id }
+        tenantId: owner.tenant_id,
+        subject: { kind: 'user', id: owner.owner_user_id }
       } as SessionAutoCompactionInput['principal'],
       model: {
         identifier,
@@ -165,7 +169,7 @@ it('compacts through the SQLite model authority and retains original source on r
           {
             seq: 2,
             role: 'agent',
-            text: '测试失败，尚未发布。'.repeat(1500),
+            text: '测试失败，尚未发布。'.repeat(3000),
             sourceItemId: null,
             inputId: null,
             runId: null,
@@ -241,7 +245,7 @@ it('compacts through the SQLite model authority and retains original source on r
     const accepted = await post('/api/v1/session-inputs', {
       submissionToken: draft.submissionToken,
       kind: 'advance',
-      text: '项目测试失败，禁止发布。'.repeat(700)
+      text: '项目测试失败，禁止发布。'.repeat(1000)
     });
     const sessionId = accepted.sessionId;
     const settled = async (seq: number) =>

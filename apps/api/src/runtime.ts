@@ -1,4 +1,5 @@
-import { Context, type Fiber, type Plugin } from '@keeco/cordis';
+import { Context, Logger, createConsoleExporter, type Exporter, type Fiber } from '@keeco/cordis';
+import type { Plugin } from '@keeco/plugin-metadata';
 import cordisManifest from '@keeco/cordis/package.json' with { type: 'json' };
 import loaderManifest from '@keeco/cordis-plugin-loader/package.json' with { type: 'json' };
 import type { AgentContextService } from '@keeco/agent-context';
@@ -36,6 +37,8 @@ export interface PlatformRuntime {
    * it outlives their disposal.
    */
   readonly harness: HarnessBootstrap;
+  /** Live platform prerequisites, checked before admitting new API requests. */
+  healthIssues(): readonly string[];
   /** True once the foundation effect reported actual release; not a general disposal proof. */
   get released(): boolean;
   close(): Promise<void>;
@@ -59,7 +62,22 @@ interface PlatformRuntimeStart {
  */
 async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<PlatformRuntime> {
   const context = new Context();
-  const harness = new HarnessBootstrap({ role: 'api', ownerId: start.ownerId });
+  let diagnosticMonitor: MonitorService | undefined;
+  const processExporter = createConsoleExporter();
+  const logExporter: Exporter = {
+    export(message) {
+      processExporter.export(message);
+      diagnosticMonitor?.record({
+        layer: 'L4',
+        level: message.type === 'debug' ? 'info' : message.type,
+        component: 'cordis',
+        name: `cordis.${message.type}`,
+        message: `${message.name}: ${Logger.safeFormat(message)}`
+      });
+    }
+  };
+  context.logger.exporter(logExporter);
+  const harness = new HarnessBootstrap({ role: 'api', ownerId: start.ownerId, logExporter });
   let monitorFiber: Fiber | undefined;
   let agentContextFiber: Fiber | undefined;
   let foundationFiber: Fiber | undefined;
@@ -118,6 +136,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       extraFibers.push(fiber);
     }
     const monitor = context.monitor;
+    diagnosticMonitor = monitor;
     const agentContext = context.agentContext;
     let closing: Promise<void> | undefined;
     return {
@@ -128,6 +147,14 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       compositionProfile: profile,
       compositionRevisionId: profile.id,
       harness,
+      healthIssues() {
+        return composition!.healthIssues([
+          'keeco-monitor',
+          'keeco-agent-context',
+          'keeco-foundation',
+          ...start.extraFiberIds
+        ]);
+      },
       get released() {
         return released;
       },
@@ -156,6 +183,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
           // The harness closes LAST: every business composition above may hold
           // a lease on its generation until this point (B01 close order).
           await release(() => harness.close());
+          await release(() => context.fiber.dispose());
           if (failures.length) throw new AggregateError(failures, 'Platform Cordis cleanup failed');
         })();
         return closing;
@@ -180,6 +208,10 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     // Startup failed after the harness was created: release it too, in the
     // same reverse order the success path would have used (B01).
     const harnessSettled = await Promise.allSettled([harness.close()]);
+    const rootSettled = await Promise.allSettled([context.fiber.dispose()]);
+    for (const result of rootSettled) {
+      if (result.status === 'rejected') releaseFailures.push(result.reason);
+    }
     const harnessFailures = harnessSettled.filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
     );
@@ -243,9 +275,11 @@ export async function createLocalPlatformRuntime(
         ...personalLocalBundle,
         entries: [
           ...personalLocalBundle.entries.flatMap((entry) =>
-            options.admissionRuns === true && entry.id === 'personal-local-sessions'
-              ? [{ id: 'personal-local-runs', name: '@keeco/personal-local-runs' }, { ...entry }]
-              : [{ ...entry }]
+            options.localOwner && entry.id === 'personal-local-storage'
+              ? [{ ...entry }, { id: 'keeco-identity-device', name: '@keeco/identity/device' }]
+              : options.admissionRuns === true && entry.id === 'personal-local-sessions'
+                ? [{ id: 'personal-local-runs', name: '@keeco/personal-local-runs' }, { ...entry }]
+                : [{ ...entry }]
           ),
           ...(options.admissionRuns === true
             ? [{ id: 'keeco-office', name: '@keeco/plugins/builtin/office' }]

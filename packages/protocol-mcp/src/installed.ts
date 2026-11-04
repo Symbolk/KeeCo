@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 import type {
   StandardActor,
   StandardResourceContext,
+  StandardResourceFailureReason,
   StandardResourceOwner
 } from '@keeco/plugin-platform';
 import { McpClientRuntime, type McpCallOutcome } from './service.js';
@@ -801,6 +802,54 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   }
 
   // ----------------------------------------------------- acquire / resume
+
+  failureReason(cause: unknown): StandardResourceFailureReason | null {
+    if (!(cause instanceof McpBoundaryError)) return null;
+    switch (cause.code) {
+      case 'connection_not_approved':
+      case 'approval_missing':
+        return 'connection_approval_required';
+      case 'approval_changed':
+      case 'approval_binding_changed':
+      case 'endpoint_not_approved':
+      case 'network_not_approved':
+      case 'tool_not_approved':
+        return 'connection_approval_changed';
+      case 'connect_failed':
+      case 'http_transport_failure':
+      case 'process_failure':
+      case 'stdio_protocol_failure':
+      case 'stdout_pollution':
+        return 'connection_failed';
+      case 'version_mismatch':
+      case 'unsupported_profile':
+        return 'protocol_incompatible';
+      case 'credentials_unavailable':
+        return 'credentials_unavailable';
+      case 'stdio_host_missing':
+      case 'transport_not_enabled':
+      case 'closed':
+        return 'host_unavailable';
+      case 'not_authorized':
+      case 'principal_mismatch':
+        return 'permission_denied';
+      case 'installation_changed':
+      case 'component_binding_changed':
+      case 'component_config_changed':
+      case 'artifact_binding_changed':
+      case 'artifact_bytes_changed':
+        return 'package_changed';
+      case 'owner_cleanup_unconfirmed':
+      case 'cleanup_unconfirmed':
+      case 'cleanup_failed':
+      case 'release_not_fenced':
+        return 'cleanup_unconfirmed';
+      case 'canceled':
+        return 'operation_canceled';
+      default:
+        return null;
+    }
+  }
 
   acquire(
     context: StandardResourceContext

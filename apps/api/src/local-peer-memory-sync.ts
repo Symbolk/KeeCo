@@ -7,11 +7,11 @@ import type { SqliteCoreMemory } from '@keeco/plugins/builtin/memory';
 export function localPeerMemorySync(options: {
   query: SyncDomainQuery;
   core(): SqliteCoreMemory<ScopedMemoryActor> | undefined;
-  actor(): Promise<{ tenantId: string; userId: string; accountId?: string } | null>;
+  actor(): Promise<{ tenantId: string; userId: string; ownerId?: string } | null>;
 }) {
   const actor = async () => {
     const current = await options.actor();
-    if (!current?.accountId) throw new PeerTrustError('peer_local_auth_required', 401);
+    if (!current?.ownerId) throw new PeerTrustError('peer_local_auth_required', 401);
     return current;
   };
   return {

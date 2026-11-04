@@ -1,3 +1,5 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { createDocumentContentStore } from '@keeco/document';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -27,7 +29,7 @@ async function world() {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `document_membership_${randomBytes(8).toString('hex')}`;
-  const database = { ...loaded.database, schema };
+  const database = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
@@ -49,7 +51,7 @@ async function world() {
     })
   );
   cleanup.push(() => app.close());
-  const store = new PgDocumentStore(pool);
+  const store = new PgDocumentStore(pool, createDocumentContentStore({ directory, s3: null }));
   const signer = new HostTokenSigner(key, 120_000);
 
   async function register(name: string) {

@@ -238,7 +238,7 @@ export function registerCompanionCloudGoals(
             actor: human,
             expectedCompanionPolicy: {
               accountId: device.accountId,
-              revision: row.settings_revision
+              revision: record.executionRevision ?? record.revision
             },
             goalId: manifest.goalId,
             objective: manifest.objective,

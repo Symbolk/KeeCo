@@ -13,6 +13,9 @@ export function ComponentsProvider({
   density = 'comfortable',
   ...props
 }: ComponentsProviderProps) {
+  const fontSize = theme?.token?.fontSize ?? 14;
+  const titleSize = fontSize + 6;
+  const sectionSize = fontSize + 2;
   const compact = density === 'compact';
   const typeGrowth = Math.max(0, (theme?.token?.fontSize ?? 14) - 14) * 2;
   const solidInk = theme?.token?.colorPrimary
@@ -24,7 +27,7 @@ export function ComponentsProvider({
     controlHeightLG: 40 + typeGrowth,
     borderRadius: 8,
     borderRadiusSM: 6,
-    borderRadiusLG: 8
+    borderRadiusLG: 12
   };
   const focus = 'color-mix(in srgb, var(--ant-color-primary, #3264d6) 18%, transparent)';
   const fields = {
@@ -44,13 +47,18 @@ export function ComponentsProvider({
         token: {
           ...theme?.token,
           ...(solidInk ? { colorTextLightSolid: solidInk } : {}),
-          ...controls
+          ...controls,
+          fontSizeHeading1: titleSize,
+          fontSizeHeading2: sectionSize,
+          fontSizeHeading3: sectionSize,
+          fontSizeHeading4: sectionSize,
+          fontSizeHeading5: sectionSize
         },
         components: {
           ...theme?.components,
           Card: {
             headerBg: theme?.token?.colorBgContainer,
-            headerFontSize: Math.max(13, (theme?.token?.fontSize ?? 14) + 1)
+            headerFontSize: sectionSize
           },
           Table: {
             borderColor: theme?.token?.colorSplit,
@@ -76,7 +84,6 @@ export function ComponentsProvider({
             ...controls,
             fontWeight: 500,
             defaultBg: 'transparent',
-            defaultBorderColor: 'transparent',
             primaryShadow: 'none',
             defaultShadow: 'none',
             dangerShadow: 'none'

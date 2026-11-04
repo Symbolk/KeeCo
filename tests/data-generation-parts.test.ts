@@ -1,3 +1,5 @@
+import { seedLegacyLocalAccount, ensureTestLocalOwner } from './helpers/local-owner.js';
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +19,7 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-generation-parts-'));
   const path = join(root, 'data.sqlite');
   const db = await SqliteDatabase.open(path);
-  const accountId = newEntityId();
+  const accountId = await seedLegacyLocalAccount(db);
   const text = '原文😀\n甲与乙协作。';
   const base: Representation = {
     id: newEntityId(),
@@ -88,8 +90,17 @@ it('preserves exact legacy text, row values, locators and graph evidence across 
   try {
     const archiveDigest = textDigest(encodeDataArchive(f.records));
     await db.migrate('generation-parts-check', 1, dataGenerationPartsMigration);
+    const owner = await ensureTestLocalOwner(db);
+    await migrateLocalOwnerTables(db, 'data_generation_parts_test', [
+      {
+        table: 'data_generations',
+        legacyColumn: 'account_id',
+        ownerColumn: 'owner_id',
+        preserveChildren: ['data_generation_content', 'data_generation_rows']
+      }
+    ]);
     for (const expected of f.records) {
-      expect(await readDataGeneration(db, f.accountId, expected.id)).toEqual(expected);
+      expect(await readDataGeneration(db, owner.ownerId, expected.id)).toEqual(expected);
       const header = (await db.query('SELECT * FROM data_generations WHERE id=?', [expected.id]))
         .rows[0]!;
       const compact = JSON.parse(String(header.representation));
@@ -102,25 +113,25 @@ it('preserves exact legacy text, row values, locators and graph evidence across 
     await db.close();
     db = await SqliteDatabase.open(f.path);
     for (const expected of f.records)
-      expect(await readDataGeneration(db, f.accountId, expected.id)).toEqual(expected);
+      expect(await readDataGeneration(db, owner.ownerId, expected.id)).toEqual(expected);
     const restored = await Promise.all(
-      f.records.map((r) => readDataGeneration(db, f.accountId, r.id))
+      f.records.map((r) => readDataGeneration(db, owner.ownerId, r.id))
     );
     expect(textDigest(encodeDataArchive(restored as Representation[]))).toBe(archiveDigest);
     const failed = { ...f.records[1]!, id: newEntityId() };
     await expect(
       db.transaction([
-        ...dataGenerationInsert(f.accountId, 'failed-write', failed),
+        ...dataGenerationInsert(owner.ownerId, 'failed-write', failed),
         { sql: 'SELECT 1 WHERE 0', expectRows: 1 }
       ])
     ).rejects.toThrow();
-    expect(await readDataGeneration(db, f.accountId, failed.id)).toBeUndefined();
+    expect(await readDataGeneration(db, owner.ownerId, failed.id)).toBeUndefined();
     expect(
       (await db.query('SELECT * FROM data_generation_rows WHERE generation_id=?', [failed.id])).rows
     ).toEqual([]);
     const next = { ...f.records[1]!, id: newEntityId() };
-    await db.transaction(dataGenerationInsert(f.accountId, 'new-structural-source', next));
-    expect(await readDataGeneration(db, f.accountId, next.id)).toEqual(next);
+    await db.transaction(dataGenerationInsert(owner.ownerId, 'new-structural-source', next));
+    expect(await readDataGeneration(db, owner.ownerId, next.id)).toEqual(next);
     await db.query('DELETE FROM data_generations WHERE id=?', [next.id]);
     expect(
       (await db.query('SELECT * FROM data_generation_rows WHERE generation_id=?', [next.id])).rows

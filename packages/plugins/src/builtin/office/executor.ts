@@ -6,9 +6,9 @@ import type {
 import {
   documentDigest,
   type DocumentActor,
-  type DocumentAttachments,
+  type DocumentAttachmentsPort,
   type DocumentStore
-} from '@keeco/document';
+} from '@keeco/document/portable';
 import type { Pool } from 'pg';
 import {
   FORMATS,
@@ -25,7 +25,7 @@ import {
   type OfficeInvocationContext,
   type OfficeServiceOptions,
   type Operation
-} from '@keeco/office';
+} from '@keeco/office/portable';
 /**
  * P14-5b — the Office adapter for the E01 plugin execution seam
  * (`agent-runtime/execution/plugin-target.ts`). Everything the model can
@@ -156,7 +156,7 @@ export function firstPartyOfficeAuthorizer(
   };
 }
 
-function mediaTypeOfName(name: string): string {
+export function officeAttachmentMediaTypeOfName(name: string): string {
   const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
   if (extension === 'svg') return 'image/svg+xml';
   if (extension === 'png') return 'image/png';
@@ -168,8 +168,25 @@ function mediaTypeOfName(name: string): string {
 }
 
 /** Bridge Document Host attachments onto the Office AttachmentsPort. */
-export function officeAttachmentsFromDocumentHost(host: DocumentAttachments): AttachmentsPort {
+export function officeAttachmentsFromDocumentHost(
+  host: DocumentAttachmentsPort<Uint8Array>
+): AttachmentsPort {
   return {
+    ...(host.find
+      ? {
+          async find(actor: DocumentActor, id: string) {
+            const file = await host.find!(actor, id);
+            return file
+              ? {
+                  name: file.name,
+                  content: new Uint8Array(file.content),
+                  importKey: file.importKey ?? file.id,
+                  ...(file.artifactId ? { artifactId: file.artifactId } : {})
+                }
+              : null;
+          }
+        }
+      : {}),
     async read(actor, id) {
       const file = await host.read(actor, id);
       return {
@@ -183,8 +200,8 @@ export function officeAttachmentsFromDocumentHost(host: DocumentAttachments): At
       const published = await host.publish(actor, {
         id,
         name,
-        mediaType: mediaTypeOfName(name),
-        content: Buffer.from(content)
+        mediaType: officeAttachmentMediaTypeOfName(name),
+        content: new Uint8Array(content)
       });
       // The caller's stable key deduplicates publication. The attachment's
       // persistent identity belongs to the artifact authority, not that key.
@@ -199,6 +216,7 @@ export interface OfficeExecutorOptions {
   attachments: AttachmentsPort;
   compute: OfficeServiceOptions['compute'];
   installationAuthorizer: InstallationAuthorizer;
+  templates?: OfficeServiceOptions['templates'];
   /** Defaults to OFFICE_PLUGIN_KEY. */
   pluginKey?: string;
   /** Capability version the target declares; defaults to '1.1.0'. */
@@ -288,7 +306,8 @@ export function createOfficePluginExecutor(options: OfficeExecutorOptions): Offi
     store: options.store,
     attachments: options.attachments,
     compute: options.compute,
-    installationAuthorizer: options.installationAuthorizer
+    installationAuthorizer: options.installationAuthorizer,
+    ...(options.templates ? { templates: options.templates } : {})
   });
   const executor = officeExecutor(service, options.pluginKey, options.version);
   return {
@@ -345,7 +364,7 @@ function officeExecutor(
         arguments: {
           type: 'object',
           description:
-            'Use only fields accepted by the selected operation. capabilities: {}; create: {title,format,theme?}; inspect: {documentId}; compose: {documentId,baseVersion,baseDigest,plan}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId,baseVersion,baseDigest}. create.title determines the filename; the format extension is added automatically. Set the document heading separately in compose.plan. compose edits an existing file; it does not create one or change its format. Use documentId, version and digest from the latest actual receipt. Never supply principal, tenant or installation fields.',
+            'Use only fields accepted by the selected operation. capabilities: {}; create: {title,format,theme?,template?,variant?}; inspect: {documentId}; compose: {documentId,baseVersion,baseDigest,plan}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId,baseVersion,baseDigest}. create.title determines the filename; the format extension is added automatically. template is {templateId, revisionId?}. variant recolors a shipped theme and is refused for a content template or an unknown id. Set the document heading separately in compose.plan. compose edits an existing file; it does not create one or change its format. Use documentId, version and digest from the latest actual receipt. Never supply principal, tenant or installation fields.',
           properties: {
             title: {
               type: 'string',
@@ -360,7 +379,27 @@ function officeExecutor(
               description:
                 'For create only: text for .txt/plain text, markdown for .md, code for source code (not .txt/.md), docx for Word, xlsx for spreadsheets, pptx for slides. Choose explicitly; omission uses the legacy pptx default.'
             },
-            theme: { type: 'string', description: 'Optional presentation theme for create.' },
+            theme: {
+              type: 'string',
+              description:
+                'Optional shipped theme id for create. Presentation, Word and Excel each use the matching file.'
+            },
+            template: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['templateId'],
+              properties: {
+                templateId: { type: 'string' },
+                revisionId: { type: 'string' }
+              },
+              description:
+                'Optional template for create. Replaces the saved default theme. Pass variant only when this template is a shipped theme.'
+            },
+            variant: {
+              type: 'string',
+              description:
+                'Optional color id from the chosen shipped theme. It only changes colors. Refused for a content template or an unknown id. Omit it to keep the file colors.'
+            },
             documentId: {
               type: 'string',
               description: 'Exact documentId returned by create, open or inspect.'

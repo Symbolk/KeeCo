@@ -17,7 +17,7 @@ import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-deskto
 
 const filename = configPath(process.argv.slice(2));
 const config = await loadConfig(filename);
-const desktopLocal = config.identity.mode === 'local-default' && !!config.personal?.dataRoot;
+const desktopLocal = !!config.personal?.dataRoot;
 if (desktopLocal && config.database)
   throw new Error('Local desktop development must not configure a cloud database');
 if (

@@ -1,6 +1,7 @@
 import { documentDigest } from '@keeco/document';
 import {
   OfficeServiceError,
+  OfficeResourceError,
   isMutation,
   type OfficeErrorCode
 } from '@keeco/plugins/builtin/office';
@@ -59,39 +60,18 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Legacy frontend envelope (`OfficeDocument`): identity fields at the root,
- * inspect/render extras under `result` (capabilities reads `view.result`).
- */
-export function officeHttpEnvelope(payload: unknown): Record<string, unknown> {
-  if (!isPlainRecord(payload)) throw new Error('office: service returned a non-object result');
-  const { documentId, version, digest, format, sourceName, metadata, proposals, ...rest } = payload;
-  const inspect = isPlainRecord(metadata) ? metadata : undefined;
-  const result = {
-    ...(inspect ?? {}),
-    ...rest,
-    ...(inspect ? { inspect } : {})
-  };
-  return {
-    ...(typeof documentId === 'string' ? { documentId } : {}),
-    ...(typeof version === 'number' ? { version } : {}),
-    ...(typeof digest === 'string' ? { digest } : {}),
-    ...(typeof format === 'string' ? { format } : {}),
-    ...(typeof rest['attachmentId'] === 'string' ? { attachmentId: rest['attachmentId'] } : {}),
-    ...(typeof rest['name'] === 'string'
-      ? { name: rest['name'] }
-      : typeof sourceName === 'string'
-        ? { name: sourceName }
-        : {}),
-    ...(Array.isArray(proposals) ? { proposals } : {}),
-    result
-  };
-}
+export { officeHttpEnvelope } from '@keeco/office';
+import { officeHttpEnvelope } from '@keeco/office';
 
 function officeHttpFailure(error: unknown): never {
   if (error instanceof PluginToolFailure) throw error;
   if (error instanceof OfficeServiceError) {
-    throw new PluginToolFailure(OFFICE_HTTP_ERROR_STATUS[error.code], error.code, error);
+    throw new PluginToolFailure(
+      OFFICE_HTTP_ERROR_STATUS[error.code],
+      error.code,
+      error,
+      error instanceof OfficeResourceError ? error.message : undefined
+    );
   }
   if (
     typeof error === 'object' &&
@@ -141,7 +121,10 @@ export function createOfficePluginToolInvoker(
             installationId: invocation.installationId,
             callId,
             turnId: callId,
-            source: 'human'
+            source: 'human',
+            ...(invocation.principal && invocation.principal.kind !== 'agent-run'
+              ? { application: { kind: 'human' as const, principal: invocation.principal } }
+              : {})
           },
           invocation.toolName,
           JSON.stringify(invocation.input),

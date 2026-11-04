@@ -4,9 +4,9 @@
  * and the PG store shape is the same structural interface):
  *
  * - the personal binding stays byte-identical when no subject source is
- *   configured (submit carries no principal);
+ *   configured (submit carries principal:null, the original service default);
  * - a cloud order executes under the RESOLVED principal (the run service is
- *   called with `{ principal }`, so tenant/workspace and the idempotency
+ *   called with the exact `{ principal, includeConnectionTools:false }`, so tenant/workspace and the idempotency
  *   identity come from the proven subject, never the host default);
  * - an unprovable subject is a DURABLE authority refusal, and a subject
  *   authority that cannot answer is TRANSIENT (`unavailable`) — the two never
@@ -18,7 +18,6 @@
  * - the shared binding's outcome mapping is untouched (conflict /
  *   missing_service / other refusals).
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it } from 'vitest';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
@@ -119,8 +118,8 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
     const result = await port.submit(order());
     expect(result).toEqual({ outcome: 'submitted', runId: 'run-local' });
     expect(scripted.calls).toHaveLength(1);
-    // One-argument call: the host-scoped service keeps its configured scope.
-    expect(scripted.calls[0]!.context).toBeUndefined();
+    // Explicit null preserves the original host scope; the delegated ceiling stays exact.
+    expect(scripted.calls[0]!.context).toEqual({ principal: null, includeConnectionTools: false });
     expect(scripted.calls[0]!.input.idempotencyKey).toBe(ORDER_KEY);
   });
 
@@ -141,7 +140,10 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
     const result = await port.submit(order());
     expect(result).toEqual({ outcome: 'submitted', runId: 'run-cloud' });
     expect(seen).toEqual([`${TENANT}:${ORDER_KEY}`]);
-    expect(scripted.calls[0]!.context).toEqual({ principal: resolved });
+    expect(scripted.calls[0]!.context).toEqual({
+      principal: resolved,
+      includeConnectionTools: false
+    });
     // The deadline budget stays anchored to the durable order, never now():
     // hardDeadline − receivedAt, exactly (the 1s floor is a schema guard).
     expect(scripted.calls[0]!.input.budget?.runDeadlineMs).toBe(1_000_000);

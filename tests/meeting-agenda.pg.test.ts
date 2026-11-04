@@ -38,11 +38,8 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
       nativeLaunch: false
     });
     expect((await get('/api/v1/meeting-agenda/project')).json()).toEqual({ projectId: null });
-    const source = await command({ action: 'create-source', provider: 'feishu', label: '日程' });
-    expect(source.statusCode, source.body).toBe(200);
     const created = await command({
-      action: 'create-event',
-      sourceId: source.json().source.id,
+      action: 'create-personal-event',
       commandKey: 'agenda-request-1',
       event: { title: '产品稳定性讨论' }
     });

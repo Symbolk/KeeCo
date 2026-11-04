@@ -44,6 +44,20 @@ final class KeePeerTlsTests: XCTestCase {
     _ = try call(b, "respond", ["id": incoming["id"]!, "status": 200, "value": ["accepted": true]])
     let response = try await event(a, kind: "result", id: request)
     XCTAssertEqual((response["value"] as? [String: Any])?["accepted"] as? Bool, true)
+    var compactInput = input
+    compactInput.removeValue(forKey: "peerCertificate")
+    compactInput["peerFingerprint"] = certB["fingerprint"]!
+    compactInput["path"] = "/v1/pair/invitation"
+    compactInput["body"] = ["secret": "isolated-qr-secret"]
+    let compactRequest = try XCTUnwrap(call(a, "request", compactInput)["value"] as? Int)
+    let compactIncoming = try await event(b, kind: "incoming")
+    XCTAssertEqual(compactIncoming["path"] as? String, "/v1/pair/invitation")
+    _ = try call(b, "respond", ["id": compactIncoming["id"]!, "status": 200, "value": ["accepted": true]])
+    _ = try await event(a, kind: "result", id: compactRequest)
+    compactInput["peerFingerprint"] = String(repeating: "0", count: 64)
+    _ = try call(a, "request", compactInput)
+    do { _ = try await event(a, kind: "result"); XCTFail("wrong fingerprint was accepted") } catch { }
+    XCTAssertEqual((try call(b, "poll")["value"] as? [Any])?.count, 0)
     let wrong = try XCTUnwrap(call(a, "certificate-create", ["deviceId": ids[2]])["value"] as? [String: Any])
     _ = try call(a, "request", input.merging(["peerCertificate": wrong["certificate"]!]) { _, b in b })
     do { _ = try await event(a, kind: "result"); XCTFail("wrong pin was accepted") } catch { }

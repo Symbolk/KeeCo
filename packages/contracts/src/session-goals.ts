@@ -46,8 +46,14 @@ export type SessionGoalOptions = z.infer<typeof sessionGoalOptionsSchema>;
 
 export const sessionGoalAttentionSchema = z.strictObject({
   kind: z.enum(['admission_refused', 'execution_failed', 'blocked']),
-  reason: z.enum(['model_unavailable', 'project_unavailable', 'resources_unavailable',
-    'capability_unavailable', 'authorization_required', 'execution_unavailable']),
+  reason: z.enum([
+    'model_unavailable',
+    'project_unavailable',
+    'resources_unavailable',
+    'capability_unavailable',
+    'authorization_required',
+    'execution_unavailable'
+  ]),
   occurredAt: z.iso.datetime()
 });
 export type SessionGoalAttention = z.infer<typeof sessionGoalAttentionSchema>;
@@ -56,11 +62,16 @@ export type SessionGoalAttention = z.infer<typeof sessionGoalAttentionSchema>;
 export const sessionGoalCompletionReportSchema = z.strictObject({
   objective: z.string().trim().min(1).max(20_000),
   summary: z.string().trim().min(1).max(8000),
-  criteria: z.array(z.strictObject({
-    requirement: z.string().trim().min(1).max(2000),
-    purpose: z.enum(['verification', 'observation']).optional(),
-    callIds: z.array(z.string().min(1).max(200)).min(1).max(20)
-  })).min(1).max(50)
+  criteria: z
+    .array(
+      z.strictObject({
+        requirement: z.string().trim().min(1).max(2000),
+        purpose: z.enum(['verification', 'observation']).optional(),
+        callIds: z.array(z.string().min(1).max(200)).min(1).max(20)
+      })
+    )
+    .min(1)
+    .max(50)
 });
 export type SessionGoalCompletionReport = z.infer<typeof sessionGoalCompletionReportSchema>;
 export interface SessionGoalCompletionEvidence {
@@ -70,13 +81,15 @@ export interface SessionGoalCompletionEvidence {
   /** Observation alone does not establish success; omitted preserves existing verification receipts. */
   purpose?: 'observation';
 }
-export type SessionGoalCompletion = {
-  kind: 'agent_reported';
-  runId: string;
-  inputId: string;
-  finishCallId: string;
-  reportedAt: string;
-  objectiveDigest: string;
-  report: SessionGoalCompletionReport;
-  evidence: SessionGoalCompletionEvidence[];
-} | { kind: 'user_confirmed'; confirmedBy: string; reportedAt: string };
+export type SessionGoalCompletion =
+  | {
+      kind: 'agent_reported';
+      runId: string;
+      inputId: string;
+      finishCallId: string;
+      reportedAt: string;
+      objectiveDigest: string;
+      report: SessionGoalCompletionReport;
+      evidence: SessionGoalCompletionEvidence[];
+    }
+  | { kind: 'user_confirmed'; confirmedBy: string; reportedAt: string };

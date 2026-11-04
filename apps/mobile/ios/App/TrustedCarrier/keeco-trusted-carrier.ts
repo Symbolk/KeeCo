@@ -145,15 +145,15 @@ const BRIDGE_ENTRY = 'native.bridge';
 /**
  * The finite actual shared entry allowlist the bridge forwards — exactly the
  * trusted entries the shared owner registered (host/trusted-entries.ts:
- * account.bootstrap/current; trusted-session-entries.ts: the sessions/model
+ * owner.bootstrap/current; trusted-session-entries.ts: the sessions/model
  * catalog slice). `host.describe` is the dispatcher's OWN built-in handshake
  * and needs no handler; `host.events` is deliberately NOT registered (this
  * host has no event facility), so the dispatcher answers it honestly with
  * `operation_unavailable`.
  */
 const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
-  'account.bootstrap',
-  'account.current',
+  'owner.bootstrap',
+  'owner.current',
   'session.list',
   'session.create',
   'session.history',
@@ -177,7 +177,20 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'decision.preferences.set',
   'decision.account.preferences.get',
   'decision.account.preferences.set',
-  'device.describe', 'device.start', 'device.poll', 'device.cancel',
+  'office.read',
+  'device.execution.status',
+  'device.execution.permission.request',
+  'device.execution.disconnect',
+  'device.execution.query',
+  'device.execution.describe',
+  'device.execution.open',
+  'device.execution.observe',
+  'device.execution.act',
+  'device.execution.close',
+  'device.describe',
+  'device.start',
+  'device.poll',
+  'device.cancel',
   'attachment.begin',
   'attachment.append',
   'attachment.commit',
@@ -200,6 +213,7 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'project.get',
   'project.create',
   'project.sessions',
+  'project.sessionPages',
   'session.search',
   'session.draft.create',
   'session.input.submit',
@@ -583,12 +597,25 @@ function dispatchBridgeRequest(
         ) {
           const result = (settlement as { result?: unknown }).result;
           const descriptor = mobileResultTransferSchema.safeParse(result);
-          if (descriptor.success && (descriptor.data.sourceCallId !== (settlement as { callId?: unknown }).callId
-              || descriptor.data.sourceEntry !== (operation === 'session.events' ? 'session.events.poll' : operation))) {
+          if (
+            descriptor.success &&
+            (descriptor.data.sourceCallId !== (settlement as { callId?: unknown }).callId ||
+              descriptor.data.sourceEntry !==
+                (operation === 'session.events' ? 'session.events.poll' : operation))
+          ) {
             throw new Error('bridge transfer binding mismatch');
           }
           if (descriptor.success && (delivered || dueAt <= clockNow())) {
-            void active.invoke('result.release', { transferId: descriptor.data.transferId, sourceCallId: descriptor.data.sourceCallId }, { deadlineMs: 1000 }).catch(() => undefined);
+            void active
+              .invoke(
+                'result.release',
+                {
+                  transferId: descriptor.data.transferId,
+                  sourceCallId: descriptor.data.sourceCallId
+                },
+                { deadlineMs: 1000 }
+              )
+              .catch(() => undefined);
             throw new Error('bridge deadline consumed');
           }
           return result === undefined ? null : result;

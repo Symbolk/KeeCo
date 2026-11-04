@@ -22,7 +22,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -422,7 +422,9 @@ function hostPackageDirectory(name: string): string {
   }
   let dir = dirname(entry);
   for (;;) {
-    if (existsSync(join(dir, 'package.json'))) return dir;
+    const manifest = join(dir, 'package.json');
+    // CommonJS/ESM format markers inside a package may contain only "type".
+    if (existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).name) return dir;
     const parent = dirname(dir);
     if (parent === dir)
       throw new Error(`Host dependency ${name} has no package directory; it cannot be staged`);

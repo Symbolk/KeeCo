@@ -39,7 +39,16 @@ async function fixture(
   });
   const tools = generation.internalContext().get('tools') as ToolRuntime;
   for (const tool of definitions) tools.register(tool);
-  const bridge = new AgentRunBridge(generation, ledger, approvals);
+  // These cases exercise dispatch/replay, with explicit prior fixture consent.
+  // Approval refusal is exercised by cases supplying their own policy.
+  const bridge = new AgentRunBridge(
+    generation,
+    ledger,
+    approvals ?? {
+      port: {} as never,
+      policy: async () => ({ kind: 'allow' })
+    }
+  );
   const run = await bridge.start({
     ...(mode
       ? {
@@ -87,6 +96,7 @@ async function fixture(
       generationId: generation.id,
       createdAt: new Date().toISOString()
     },
+    executionGeneration: 0,
     agentOptions: { provider: 'not-used', model: 'not-used' },
     resume: false
   });
@@ -120,6 +130,26 @@ const definition = (
   },
   execute
 });
+
+// Control fixtures declare the arguments their handlers actually consume.
+// The production JSON Schema validator runs before dispatch and replay.
+const controlParameters = {
+  type: 'object',
+  properties: {
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { text: { type: 'string' }, status: { type: 'string' } },
+        required: ['text', 'status'],
+        additionalProperties: false
+      }
+    },
+    status: { type: 'string' },
+    fail: { type: 'boolean' }
+  },
+  additionalProperties: false
+};
 
 describe('native tools use durable intent and receipt under the held writer', () => {
   it.each([false, true])(
@@ -196,7 +226,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
             {
               id,
               description: 'Finalization fixture',
-              schema: { type: 'object', additionalProperties: true },
+              schema: controlParameters,
               sideEffect: 'none'
             }
           ],
@@ -265,7 +295,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
       const finalPlan = call('final-plan', 'agent.plan', { steps });
       const finish = call('finish', 'agent.finish');
       await model([finalPlan, finish]);
-      expect((await execute(finalPlan)).isError).toBe(false);
+      const planResult = await execute(finalPlan);
+      expect(planResult, JSON.stringify(planResult)).toMatchObject({ isError: false });
       const result = await execute(finish);
       expect(result).toMatchObject({ isError: false, concludesTurn: true });
       expect(await execute(finish)).toEqual(result);
@@ -285,6 +316,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       {
         ...definition(async (args) => args, 'none'),
         name: 'agent.plan',
+        parameters: controlParameters,
         executionPin: { capability: 'agent.plan' }
       },
       {
@@ -298,6 +330,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           'none'
         ),
         name: 'agent.finish',
+        parameters: controlParameters,
         executionPin: { capability: 'agent.finish' }
       }
     ]);
@@ -319,18 +352,16 @@ describe('native tools use durable intent and receipt under the held writer', ()
       };
       await h.ledger.beginDispatch({ ...record, ownership });
       await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls: calls } });
-      for (const call of calls)
-        expect(
-          (
-            await h.tools.execute({
-              callId: call.id as never,
-              name: call.name,
-              arguments: JSON.parse(call.arguments),
-              agent: h.run.agent,
-              signal: new AbortController().signal
-            })
-          ).isError
-        ).toBe(false);
+      for (const call of calls) {
+        const result = await h.tools.execute({
+          callId: call.id as never,
+          name: call.name,
+          arguments: JSON.parse(call.arguments),
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        });
+        expect(result, JSON.stringify(result)).toMatchObject({ isError: false });
+      }
     };
     try {
       expect(await reminder()).toEqual([]);
@@ -891,6 +922,59 @@ it('persists declared presentation on the admitted dispatch without changing too
       }
     });
     expect(await h.tools.execute(input)).toEqual(result);
+  } finally {
+    await h.close();
+  }
+});
+
+it('passes the original durable writer fence to native target handlers without borrowing a replacement hold', async () => {
+  let seen: unknown;
+  const tool = defineNativeToolDefinitions({
+    specs: [
+      {
+        id: 'connector.fixture.read',
+        description: 'Read',
+        schema: { type: 'object', properties: {} },
+        sideEffect: 'none'
+      }
+    ],
+    runFor: async () => {
+      await h.ledger.releaseWriter(original!);
+      const { writerFence: _old, ...claim } = original!;
+      const replacement = await h.ledger.claimWriter(claim);
+      expect(replacement.claimed).toBe(true);
+      expect(replacement.fence).not.toBe(original!.writerFence);
+      return { id: 'tool-run' } as never;
+    },
+    invoke: async (_id, _args, _run, _signal, dispatch) => {
+      seen = dispatch?.native;
+      return {};
+    }
+  })[0]!;
+  const h = await fixture('execute', [tool]);
+  const original = (await h.ledger.resolveRunForSession('tool-session'))!;
+  try {
+    // The stale holder may no longer commit a receipt; this test checks the
+    // evidence passed to the handler, not permission to execute an effect.
+    await h.tools
+      .execute({
+        callId: 'owner-call' as never,
+        name: 'connector.fixture.read',
+        arguments: {},
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      })
+      .catch(() => undefined);
+    expect(seen).toEqual({
+      kind: 'native-tool',
+      runId: 'tool-run',
+      runtimeSessionId: 'tool-session',
+      callId: 'tool:owner-call',
+      attemptId: 'tool:tool-run:owner-call',
+      writerFence: original!.writerFence,
+      generation: 1,
+      bindingDigest: expect.stringMatching(/^sha256:/)
+    });
   } finally {
     await h.close();
   }

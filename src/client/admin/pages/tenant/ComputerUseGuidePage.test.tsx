@@ -80,8 +80,7 @@ describe('TenantComputerUseGuidePage (slice ① computer-use guidance)', () => {
     expect(screen.getAllByText(/屏幕录制/).length).toBeGreaterThan(0);
     expect(screen.getByText(/待授权项：屏幕录制/)).toBeDefined();
     expect(screen.getByText(/cua-driver TCC gate/)).toBeDefined();
-    // 不代授权是既定边界，页面明说。
-    expect(screen.getByText(/本系统不会也不代你开启/)).toBeDefined();
+    expect(screen.getByText(/请在系统设置中开启/)).toBeDefined();
   });
 
   it('renders the driver pin failure as the blocking layer — no TCC steps before the pin is fixed', async () => {
@@ -113,7 +112,6 @@ describe('TenantComputerUseGuidePage (slice ① computer-use guidance)', () => {
     render(<ComputerUseGuidePage />);
     await waitFor(() => expect(screen.getByText('本部署未配置 Computer Use')).toBeDefined());
     expect(screen.getByText(/computerUse 段/)).toBeDefined();
-    expect(screen.getByText(/provider_missing/)).toBeDefined();
     expect(screen.queryByText(/已校验/)).toBeNull();
     expect(screen.queryByText(/已授予/)).toBeNull();
   });

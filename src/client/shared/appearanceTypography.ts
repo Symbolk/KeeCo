@@ -100,6 +100,16 @@ export function createTypographyCssVars(
     '--keeco-leading-process': `${fontSizePx + 10}px`,
     '--keeco-font-caption': `${Math.max(12, fontSizePx - 2)}px`,
     '--keeco-leading-caption': `${Math.max(18, fontSizePx + 4)}px`,
+    '--keeco-font-label': `${Math.max(12, fontSizePx - 1)}px`,
+    '--keeco-leading-label': `${fontSizePx + 6}px`,
+    '--keeco-font-body': `${fontSizePx}px`,
+    '--keeco-leading-body': `${fontSizePx + 8}px`,
+    '--keeco-font-section': `${fontSizePx + 2}px`,
+    '--keeco-leading-section': `${fontSizePx + 10}px`,
+    '--keeco-font-title': `${fontSizePx + 6}px`,
+    '--keeco-leading-title': `${fontSizePx + 14}px`,
+    '--keeco-font-display': `${fontSizePx + 10}px`,
+    '--keeco-leading-display': `${fontSizePx + 18}px`,
     fontFamily,
     fontSize: `${fontSizePx}px`
   } as CSSProperties;

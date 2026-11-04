@@ -1,10 +1,8 @@
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
-const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
-import {
-  eligibleWorkingSetResults,
-  workingSetStrategy
-} from '@keeco/agent-context/working-set';
+const isDeepStrictEqual = (left: unknown, right: unknown) =>
+  requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
+import { eligibleWorkingSetResults, workingSetStrategy } from '@keeco/agent-context/working-set';
 import type { AgentContextStrategy } from '@keeco/agent-context';
 import {
   historyContentDigest,

@@ -84,10 +84,7 @@ export function validateEmbeddingResponse(
           'Invalid embedding byte length'
         );
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      vector = Array.from(
-        { length: bytes.length / 4 },
-        (_, i) => view.getFloat32(i * 4, true)
-      );
+      vector = Array.from({ length: bytes.length / 4 }, (_, i) => view.getFloat32(i * 4, true));
     } else if (Array.isArray(embedding)) vector = embedding as number[];
     else
       throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding encoding');

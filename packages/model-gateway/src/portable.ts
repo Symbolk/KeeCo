@@ -16,7 +16,7 @@ export type {
   CatalogSqlStatement,
   CatalogSqlResult,
   CatalogSqlDatabase,
-  CatalogAccountResolver
+  CatalogOwnerResolver
 } from './catalog/sqlite.js';
 export { SqliteClaimPreferencePort } from './catalog/account-preferences.js';
 export type { ClaimPreferenceFact, ClaimPreferencePort } from './catalog/account-preferences.js';
@@ -55,6 +55,7 @@ export { resolveDefaultModelIdentifier } from './default-model.js';
 // (dispatch → resolver → native-binding → resolver-core → catalog) is
 // Node-free; metering/trace/quota wrappers stay Node-side (model-governance).
 export {
+  withModelInputValidation,
   createDispatchModelClient,
   createAdHocModelCall,
   type DispatchModelClientDeps,

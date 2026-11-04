@@ -277,7 +277,8 @@ describe('import API and the untrusted execution boundary', () => {
     const submitted = await service.submit({
       idempotencyKey: 'boundary-0001',
       prompt: 'please [use-tool] look this up',
-      tools: ['dsh.memory.search']
+      tools: ['dsh.memory.search'],
+      approvalMode: 'full_access'
     });
     await service.dispatchAll();
     const run = await store.getRun(runOf(submitted).id);
@@ -313,7 +314,8 @@ describe('import API and the untrusted execution boundary', () => {
     const submitted = await service.submit({
       idempotencyKey: 'boundary-0002',
       prompt: 'x',
-      tools: ['skill.unregistered.capability']
+      tools: ['skill.unregistered.capability'],
+      approvalMode: 'full_access'
     });
     await service.dispatchAll();
     const run = await store.getRun(runOf(submitted).id);

@@ -41,6 +41,8 @@ export interface SessionViewState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   error?: string | undefined;
   session: SessionView | null;
+  /** Original cancellation facts only; no title, messages or resource metadata. */
+  control: { sessionId: string; controlRevision: number; canStop: boolean } | null;
   role: string | null;
   /** Server-admitted inputs (queue/steer/advance) — admission facts only. */
   inputs: SessionInputView[];
@@ -63,6 +65,7 @@ export interface SessionViewState {
 export const initialSessionViewState: SessionViewState = {
   status: 'idle',
   session: null,
+  control: null,
   role: null,
   inputs: [],
   liveRun: null,
@@ -80,7 +83,13 @@ export type SessionViewAction =
   | { type: 'reset' }
   | { type: 'loadStarted' }
   | { type: 'loadFailed'; message: string }
-  | { type: 'detailLoaded'; detail: SessionDetail; items: SessionItemView[] }
+  | {
+      type: 'detailLoaded';
+      detail: SessionDetail;
+      items: SessionItemView[];
+      accessRestored?: boolean;
+    }
+  | { type: 'controlReceipt'; sessionId: string; controlRevision: number }
   | { type: 'eventsPage'; page: SessionEventsPageView }
   | { type: 'envelope'; envelope: SessionStreamEnvelope }
   | { type: 'itemsLoaded'; items: SessionItemView[] }
@@ -151,13 +160,36 @@ export function sessionViewReducer(
   state: SessionViewState,
   action: SessionViewAction
 ): SessionViewState {
+  // Only a fresh, authorized snapshot may reopen protected state. Late stream
+  // frames and network status changes cannot undo an access denial.
+  if (
+    state.connection === 'revoked' &&
+    !['reset', 'loadStarted', 'loadFailed', 'controlReceipt'].includes(action.type) &&
+    !(action.type === 'detailLoaded' && action.accessRestored)
+  )
+    return state;
   switch (action.type) {
     case 'reset':
       return { ...initialSessionViewState };
     case 'loadStarted':
       return { ...state, status: state.session ? 'ready' : 'loading', error: undefined };
     case 'loadFailed':
-      return { ...state, status: 'error', error: action.message, connection: 'offline' };
+      return {
+        ...state,
+        status: 'error',
+        error: action.message,
+        connection: state.connection === 'revoked' ? 'revoked' : 'offline'
+      };
+    case 'controlReceipt':
+      return state.control?.sessionId === action.sessionId
+        ? {
+            ...state,
+            control: {
+              ...state.control,
+              controlRevision: Math.max(state.control.controlRevision, action.controlRevision)
+            }
+          }
+        : state;
     case 'detailLoaded': {
       const { detail, items } = action;
       // A title event may arrive after the detail read and before its item
@@ -173,6 +205,14 @@ export function sessionViewReducer(
         ...initialSessionViewState,
         status: 'ready',
         session,
+        control: {
+          sessionId: session.id,
+          controlRevision: session.controlRevision,
+          canStop:
+            session.lifecycle === 'open' &&
+            ['owner', 'editor'].includes(detail.role) &&
+            (!session.remoteAccess || session.remoteAccess.actions.includes('control.stop'))
+        },
         role: detail.role,
         inputs: detail.inputs,
         liveRun: detail.liveRun,
@@ -197,7 +237,7 @@ export function sessionViewReducer(
               )
             : {},
         policyRevision: detail.session.policyRevision,
-        connection: state.connection === 'revoked' ? 'revoked' : 'live',
+        connection: 'live',
         needsResync: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         itemsBehind: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         resyncReason: undefined
@@ -239,7 +279,15 @@ export function sessionViewReducer(
       // Folds a refetched items page without disturbing session facts.
       return { ...state, ...foldItems(state, action.items) };
     case 'connection':
-      return { ...state, connection: action.value };
+      return action.value === 'revoked'
+        ? {
+            ...initialSessionViewState,
+            status: 'error',
+            error: state.error,
+            control: state.control,
+            connection: 'revoked'
+          }
+        : { ...state, connection: action.value };
     case 'resynced':
       return { ...state, needsResync: false, resyncReason: undefined };
     default:
@@ -359,7 +407,9 @@ export function settlementAnswer(payload: unknown): string {
   return text;
 }
 
-export function orderedItems(state: SessionViewState): SessionItemView[] {
+export function orderedItems(
+  state: Pick<SessionViewState, 'items' | 'itemOrder' | 'inputs'>
+): SessionItemView[] {
   const modelReplies = new Map<string, Set<string>>();
   for (const item of Object.values(state.items)) {
     const payload = item.payload as {
@@ -535,7 +585,11 @@ export function toolDraftActive(state: SessionViewState, itemId: string): boolea
 }
 
 /** Items of kind question that the fold has not marked answered/resolved. */
-export function openQuestions(state: SessionViewState): SessionItemView[] {
+export function openQuestions(
+  state: Pick<SessionViewState, 'items' | 'itemOrder' | 'inputs'> & {
+    session: Pick<SessionView, 'stopEpoch'> | null;
+  }
+): SessionItemView[] {
   return orderedItems(state).filter((item) => {
     if (item.kind !== 'question') return false;
     const payload = item.payload as {
@@ -567,6 +621,30 @@ export function hasPendingSessionInput(state: SessionViewState): boolean {
 /** Queue rows still waiting to be claimed (撤回 stays possible until claimed). */
 export function queuedInputs(state: SessionViewState): SessionInputView[] {
   return state.inputs.filter((input) => ['queued', 'accepted', 'attached'].includes(input.status));
+}
+
+/** Queue presentation excludes answer receipts already shown in the timeline.
+ * Keep queuedInputs unchanged: these inputs still participate in scheduling,
+ * pending state, and controls until the real dispatcher claims them. */
+export function inputQueuePresentation(state: SessionViewState): {
+  queued: SessionInputView[];
+  continuationPending: boolean;
+} {
+  const answerInputIds = new Set(
+    Object.values(state.items).flatMap((item) => {
+      const payload = item.payload as { origin?: string; inputId?: string } | null;
+      return item.kind === 'user_message' &&
+        payload?.origin === 'question-answer' &&
+        payload.inputId
+        ? [payload.inputId]
+        : [];
+    })
+  );
+  const pending = queuedInputs(state);
+  const queued = pending.filter(
+    (input) => !input.questionContinuation && !answerInputIds.has(input.id)
+  );
+  return { queued, continuationPending: pending.length > queued.length };
 }
 
 /** Steer inputs durably stored but not yet adopted by their run. */

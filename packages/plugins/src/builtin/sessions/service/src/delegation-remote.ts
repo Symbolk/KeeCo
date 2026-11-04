@@ -623,7 +623,12 @@ export class RemoteDelegationService {
       delegationRef: order.delegationRef
     });
     if (submitted.outcome === 'waiting') {
-      await this.options.inbox.recordPreparationWaiting?.(tenantId, orderKey, submitted.reason, this.now());
+      await this.options.inbox.recordPreparationWaiting?.(
+        tenantId,
+        orderKey,
+        submitted.reason,
+        this.now()
+      );
       const current = await this.options.inbox.getReceipt(tenantId, orderKey);
       return { kind: 'receipt', receipt: current ?? this.receiptOf(order) };
     }
@@ -662,9 +667,17 @@ export class RemoteDelegationService {
       this.now()
     );
     if (!accepted) {
-      // Not in `received` anymore — a cancel barred it mid-flight (R17): the
-      // standing receipt is the answer, and the just-submitted run converges
-      // through the execution port's own cancellation, not a second submit.
+      // A concurrent receive/recovery can have accepted the SAME idempotent
+      // Run. The failed CAS is not itself a cancellation intent. Keep that
+      // original receipt; a concurrent real cancel owns its separate path.
+      const standing = await this.options.inbox.getReceipt(tenantId, orderKey);
+      if (
+        standing?.runId === submitted.runId &&
+        (standing.state === 'accepted' || standing.state === 'completed')
+      )
+        return { kind: 'receipt', receipt: standing };
+      // A barrier, rejection, different Run or missing receipt still requires
+      // the original cancellation convergence of this unassociated submit.
       await this.options.execution.cancel(submitted.runId);
       const receipt = await this.options.inbox.getReceipt(tenantId, orderKey);
       return receipt

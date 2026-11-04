@@ -54,7 +54,7 @@ it('opens the main companion session directly without a second composer or passi
   const { container } = render(<CompanionWidget />);
   expect(mock.command).not.toHaveBeenCalled();
   expect(mock.ensure).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '打开考拉会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开KeeCo会话' }));
   await waitFor(() =>
     expect(mock.command).toHaveBeenCalledExactlyOnceWith({
       action: 'open',
@@ -67,18 +67,18 @@ it('opens the main companion session directly without a second composer or passi
 it('opens the single running session from its status and keeps keyboard movement', () => {
   mock.runningIds = ['owned-session'];
   render(<CompanionWidget />);
-  fireEvent.pointerEnter(screen.getByRole('button', { name: '打开考拉会话' }));
+  fireEvent.pointerEnter(screen.getByRole('button', { name: '打开KeeCo会话' }));
   fireEvent.click(screen.getByRole('button', { name: '1 个会话正在执行' }));
   expect(mock.command).toHaveBeenLastCalledWith({
     action: 'open',
     route: '/session/owned-session'
   });
-  fireEvent.keyDown(screen.getByRole('button', { name: '打开考拉会话' }), { key: 'ArrowUp' });
+  fireEvent.keyDown(screen.getByRole('button', { name: '打开KeeCo会话' }), { key: 'ArrowUp' });
   expect(mock.command).toHaveBeenLastCalledWith({ action: 'move', direction: 'up' });
 });
 it('opens the existing main todo view', async () => {
   render(<CompanionWidget />);
-  fireEvent.pointerEnter(screen.getByRole('button', { name: '打开考拉会话' }));
+  fireEvent.pointerEnter(screen.getByRole('button', { name: '打开KeeCo会话' }));
   fireEvent.click(screen.getByRole('button', { name: /查看待办/ }));
   await waitFor(() =>
     expect(mock.command).toHaveBeenCalledWith({ action: 'open', route: '/?homeTab=todos' })
@@ -88,10 +88,10 @@ it('opens the existing main todo view', async () => {
 it('allows retry after a failed session lookup without navigating to a broken route', async () => {
   mock.ensure.mockRejectedValueOnce(new Error('offline'));
   render(<CompanionWidget />);
-  fireEvent.click(screen.getByRole('button', { name: '打开考拉会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开KeeCo会话' }));
   await screen.findByRole('alert');
   expect(mock.command).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '打开考拉会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开KeeCo会话' }));
   await waitFor(() =>
     expect(mock.command).toHaveBeenCalledWith({
       action: 'open',
@@ -108,7 +108,7 @@ it('only reveals status from the character and retains it until leaving the whol
   expect(card.hasAttribute('hidden')).toBe(true);
   fireEvent.pointerEnter(area);
   expect(card.hasAttribute('hidden')).toBe(true);
-  fireEvent.pointerEnter(screen.getByRole('button', { name: '打开考拉会话' }));
+  fireEvent.pointerEnter(screen.getByRole('button', { name: '打开KeeCo会话' }));
   expect(card.hasAttribute('hidden')).toBe(false);
   fireEvent.pointerEnter(card);
   expect(card.hasAttribute('hidden')).toBe(false);
@@ -119,7 +119,7 @@ it('only reveals status from the character and retains it until leaving the whol
 it('opens the same account settings from the native menu', async () => {
   mock.showMenu.mockResolvedValueOnce('settings');
   render(<CompanionWidget />);
-  fireEvent.contextMenu(screen.getByRole('button', { name: '打开考拉会话' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: '打开KeeCo会话' }));
   await waitFor(() =>
     expect(mock.command).toHaveBeenCalledWith({ action: 'open', route: '/settings/companion' })
   );
@@ -129,7 +129,7 @@ it('opens the same account settings from the native menu', async () => {
 
 it('opens a native menu with the keyboard, restores focus on dismissal and handles its actions', async () => {
   const { container } = render(<CompanionWidget />);
-  const trigger = screen.getByRole('button', { name: '打开考拉会话' });
+  const trigger = screen.getByRole('button', { name: '打开KeeCo会话' });
   fireEvent.keyDown(trigger, { key: 'F10', shiftKey: true });
   await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
   expect(mock.showMenu).toHaveBeenCalledOnce();
@@ -153,7 +153,7 @@ it('shows the resident meeting through Koala and opens its original session', as
   ]);
   try {
     const { container } = render(<CompanionWidget />);
-    fireEvent.pointerEnter(screen.getByRole('button', { name: '打开考拉会话' }), {
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '打开KeeCo会话' }), {
       pointerType: 'mouse'
     });
     fireEvent.click(await screen.findByRole('button', { name: '会议录音中' }));

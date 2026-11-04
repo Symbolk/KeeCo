@@ -1,3 +1,4 @@
+import type { DocumentContentStore, DocumentContentReference } from './content-store.js';
 import type { Pool, PoolClient } from 'pg';
 import type { SqliteStatement } from '@keeco/storage';
 import {
@@ -11,6 +12,7 @@ import type { DocumentAuthorityHandoffPort } from './store.js';
 /** PostgreSQL persistence for the same document history/receipt snapshot as SQLite. */
 export function createPgDocumentHandoff(deps: {
   executor(): Pool | PoolClient;
+  contentStore(): DocumentContentStore;
   coordinate<T>(actor: DocumentActor, id: string, work: () => Promise<T>): Promise<T>;
   bindAccess: DocumentAuthorityHandoffPort['bindAccess'];
   checkAccess(actor: DocumentActor, id: string, write: boolean): Promise<void>;
@@ -47,8 +49,8 @@ export function createPgDocumentHandoff(deps: {
         const budget = (
           await q.query(
             `SELECT
-        coalesce((SELECT sum(4*((octet_length(content)+2)/3)+512) FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3),0) +
-        coalesce((SELECT sum(4*((octet_length(content)+2)/3)+octet_length(metadata::text)+512) FROM document_proposals WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3),0) +
+        coalesce((SELECT sum(4*((coalesce((content_ref->>'bytes')::bigint,octet_length(content))+2)/3)+512) FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3),0) +
+        coalesce((SELECT sum(4*((coalesce((content_ref->>'bytes')::bigint,octet_length(content))+2)/3)+octet_length(metadata::text)+512) FROM document_proposals WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3),0) +
         coalesce((SELECT sum(octet_length(response::text)+512) FROM document_receipts WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3),0) AS bytes`,
             params
           )
@@ -60,14 +62,14 @@ export function createPgDocumentHandoff(deps: {
           );
         const revisions = (
           await q.query(
-            `SELECT version,content,content_digest,format,source_name,created_at FROM document_revisions
+            `SELECT version,content,content_ref,content_digest,format,source_name,created_at FROM document_revisions
         WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version LIMIT 257`,
             params
           )
         ).rows;
         const proposals = (
           await q.query(
-            `SELECT proposal_id,base_version,proposal_digest,content,metadata,status FROM document_proposals
+            `SELECT proposal_id,base_version,proposal_digest,content,content_ref,metadata,status FROM document_proposals
         WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY proposal_id LIMIT 129`,
             params
           )
@@ -82,22 +84,32 @@ export function createPgDocumentHandoff(deps: {
         const snapshot = JSON.stringify({
           version: 1,
           documentId: id,
-          revisions: revisions.map((r) => ({
-            version: Number(r.version),
-            content: (r.content as Buffer).toString('base64'),
-            digest: r.content_digest,
-            format: r.format,
-            sourceName: r.source_name,
-            recordedAt: new Date(r.created_at).toISOString()
-          })),
-          proposals: proposals.map((r) => ({
-            id: r.proposal_id,
-            baseVersion: Number(r.base_version),
-            digest: r.proposal_digest,
-            content: (r.content as Buffer).toString('base64'),
-            metadata: r.metadata,
-            status: r.status
-          })),
+          revisions: await Promise.all(
+            revisions.map(async (r) => ({
+              version: Number(r.version),
+              content: (r.content_ref
+                ? await deps.contentStore().get(actor, id, r.content_ref)
+                : (r.content as Buffer)
+              ).toString('base64'),
+              digest: r.content_digest,
+              format: r.format,
+              sourceName: r.source_name,
+              recordedAt: new Date(r.created_at).toISOString()
+            }))
+          ),
+          proposals: await Promise.all(
+            proposals.map(async (r) => ({
+              id: r.proposal_id,
+              baseVersion: Number(r.base_version),
+              digest: r.proposal_digest,
+              content: (r.content_ref
+                ? await deps.contentStore().get(actor, id, r.content_ref)
+                : (r.content as Buffer)
+              ).toString('base64'),
+              metadata: r.metadata,
+              status: r.status
+            }))
+          ),
           receipts: receipts.map((r) => ({
             key: r.request_key,
             digest: r.request_digest,
@@ -110,12 +122,13 @@ export function createPgDocumentHandoff(deps: {
     stage: async (actor, id, transferId, snapshot) => {
       validate(actor, id, snapshot);
       const digest = documentDigest(Buffer.from(snapshot));
+      const reference = await deps.contentStore().put(actor, id, Buffer.from(snapshot));
       const result = await deps.executor().query(
         `INSERT INTO document_handoff_staging(transfer_id,tenant_id,owner_user_id,document_id,digest,snapshot)
         VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(transfer_id) DO UPDATE SET transfer_id=excluded.transfer_id
         WHERE document_handoff_staging.tenant_id=excluded.tenant_id AND document_handoff_staging.owner_user_id=excluded.owner_user_id
         AND document_handoff_staging.document_id=excluded.document_id AND document_handoff_staging.digest=excluded.digest RETURNING transfer_id`,
-        [transferId, actor.tenantId, actor.userId, id, digest, snapshot]
+        [transferId, actor.tenantId, actor.userId, id, digest, JSON.stringify(reference)]
       );
       if (result.rowCount !== 1) conflict();
       return digest;
@@ -130,18 +143,25 @@ export function createPgDocumentHandoff(deps: {
       ).rows[0];
       if (!row)
         throw new DocumentError('document_not_found', 'document: handoff staging unavailable');
-      if (documentDigest(Buffer.from(row.snapshot)) !== digest) conflict();
-      const data = validate(actor, id, row.snapshot);
+      const stored = JSON.parse(row.snapshot) as DocumentContentReference;
+      const snapshot =
+        stored.storage === 'document-object-v1'
+          ? new TextDecoder().decode(await deps.contentStore().get(actor, id, stored))
+          : String(row.snapshot);
+      if (documentDigest(Buffer.from(snapshot)) !== digest) conflict();
+      const data = validate(actor, id, snapshot);
       await assertVacant(actor, id);
       const prefix = [actor.tenantId, actor.userId, id];
       const statements: SqliteStatement[] = [];
       for (const r of data.revisions)
         statements.push({
-          sql: 'INSERT INTO document_revisions(tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          sql: 'INSERT INTO document_revisions(tenant_id,owner_user_id,document_id,version,content_ref,content_digest,format,source_name,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
           params: [
             ...prefix,
             r.version,
-            Buffer.from(r.content, 'base64'),
+            JSON.stringify(
+              await deps.contentStore().put(actor, id, Buffer.from(r.content, 'base64'))
+            ),
             r.digest,
             r.format,
             r.sourceName,
@@ -151,13 +171,15 @@ export function createPgDocumentHandoff(deps: {
         });
       for (const p of data.proposals)
         statements.push({
-          sql: 'INSERT INTO document_proposals(tenant_id,owner_user_id,document_id,proposal_id,base_version,proposal_digest,content,metadata,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          sql: 'INSERT INTO document_proposals(tenant_id,owner_user_id,document_id,proposal_id,base_version,proposal_digest,content_ref,metadata,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
           params: [
             ...prefix,
             p.id,
             p.baseVersion,
             p.digest,
-            Buffer.from(p.content, 'base64'),
+            JSON.stringify(
+              await deps.contentStore().put(actor, id, Buffer.from(p.content, 'base64'))
+            ),
             JSON.stringify(p.metadata),
             p.status
           ],

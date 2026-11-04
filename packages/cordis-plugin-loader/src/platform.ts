@@ -9,7 +9,13 @@ export interface LoaderPlatform {
 let platform: LoaderPlatform = {
   environment: () => ({ startTime: Date.now() }),
   internal: () => undefined,
-  importModule: async () => { throw new Error('dynamic_module_loading_unavailable'); }
+  importModule: async () => {
+    throw new Error('dynamic_module_loading_unavailable');
+  }
 };
-export function installLoaderPlatform(value: LoaderPlatform): void { platform = value; }
-export function loaderPlatform(): LoaderPlatform { return platform; }
+export function installLoaderPlatform(value: LoaderPlatform): void {
+  platform = value;
+}
+export function loaderPlatform(): LoaderPlatform {
+  return platform;
+}

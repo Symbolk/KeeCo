@@ -12,7 +12,7 @@ import {
   createArtifactOwnedAttachmentPort,
   createBrowserToolInvoker,
   createLedgerAuthoritySource,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
 import { mkLaunchRoot, rmLaunchRoot, siteDevService, startSite } from './helpers/browser-site.js';
 
@@ -33,10 +33,11 @@ const chromiumReady = existsSync(chromium.executablePath());
 // attributes to. The directory below is the only conversion point.
 const ACCOUNT = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8493';
 const OWNER_USER = '0192f6a1-9d3e-7c5b-8a2c-4d5e6f7a7777';
-const directory: InteractionAccountDirectory = {
-  accountOfAuthentication: async () => null,
-  accountOfUser: async (userId) => (userId === OWNER_USER ? ACCOUNT : null),
-  ownerContextOfAccount: async (accountId) =>
+const directory: InteractionIdentityDirectory = {
+  kind: 'account',
+  subjectOfAuthentication: async () => null,
+  subjectOfUser: async (userId) => (userId === OWNER_USER ? ACCOUNT : null),
+  ownerContextOfSubject: async (accountId) =>
     accountId === ACCOUNT ? { userId: OWNER_USER, tenantId: 'tenant' } : null
 };
 

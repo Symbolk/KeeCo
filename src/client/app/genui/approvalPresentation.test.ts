@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { describeApproval, pendingApprovals } from './approvalPresentation';
+import { describeApproval, describeApprovalResult, pendingApprovals } from './approvalPresentation';
 import type { SessionItemView } from '../session/types';
 
 const item = (itemId: string, payload: unknown, kind: SessionItemView['kind'] = 'call') =>
@@ -43,6 +43,39 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it.each([
+    ['office.create', '全景', 'pptx', '全景.pptx', []],
+    ['session.office', '报告.docx', 'docx', '报告.docx', []],
+    ['office.create', '报告.DOCX', 'docx', '报告.DOCX', []],
+    ['office.create', '计划', 'xlsx', '计划.xlsx', []],
+    ['office.create', '说明', 'markdown', '说明.md', []],
+    ['office.create', '记录', 'text', '记录.txt', []],
+    ['office.create', '文档', 'future', '文档', ['格式：FUTURE']],
+    ['office.export', '报告', 'docx', '报告', ['格式：DOCX']]
+  ])(
+    'keeps file format visible without a redundant create row: %s %s %s',
+    (tool, title, format, target, changes) => {
+      const pending = item('create', {
+        tool,
+        status: 'intended',
+        runId: 'run',
+        callId: 'create',
+        approval: { status: 'pending', requestDigest: digest },
+        receipt: {
+          parameters:
+            tool === 'session.office'
+              ? { operation: 'create', arguments: { title, format } }
+              : { title, format }
+        }
+      });
+      expect(describeApproval(pending, [])).toMatchObject({
+        target,
+        changes,
+        requestDigest: digest
+      });
+    }
+  );
+
   it('preserves mandatory confirmation reason after durable projection', () => {
     const request = describeApproval(
       item('mandatory', {
@@ -387,8 +420,7 @@ describe('describeApproval', () => {
       changes: ['替换文字：“旧标题” → “新标题”'],
       more: 0
     });
-    expect(request?.reason).toContain('将对「季度报告.docx」执行所列操作');
-    expect(request?.reason).not.toContain('不会开启持续授权');
+    expect(request?.reason).toBe('');
     expect(JSON.stringify(request)).not.toContain('doc-1');
   });
 
@@ -419,11 +451,10 @@ describe('describeApproval', () => {
     const request = describeApproval(fetch, [fetch]);
     expect(request?.action).toBe('阅读网页');
     expect(request?.changes).toEqual(['网址：https://example.com/guide']);
-    expect(request?.reason).toContain('访问所列网址');
-    expect(request?.reason).toContain('「请求批准」');
+    expect(request?.reason).toBe('你选择了「请求批准」，此类操作会先征得你的同意。');
   });
 
-  it('keeps a reason when an older approval did not record its mode', () => {
+  it('does not restate a command that the title already shows', () => {
     const edit = item('call:old', {
       tool: 'exec_command',
       status: 'intended',
@@ -436,11 +467,31 @@ describe('describeApproval', () => {
     expect(request?.mode).toBeUndefined();
     expect(request?.target).toBe('ls -la');
     expect(request?.changes).toEqual([]);
-    expect(request?.reason).toBe('将执行所列命令。');
+    expect(request?.reason).toBe('');
   });
 });
 
 describe('pendingApprovals', () => {
+  it.each(['superseded', 'refused', 'rejected', 'error'])(
+    'drops a terminal %s call with an older pending approval',
+    (status) => {
+      const call = officeEdit([]);
+      expect(
+        pendingApprovals([{ ...call, payload: { ...(call.payload as object), status } }])
+      ).toEqual([]);
+    }
+  );
+  it('includes the full change arguments when a meeting document edit exceeds the preview', () => {
+    const document = officeEdit(
+      Array.from({ length: 5 }, (_, index) => ({
+        type: 'insertParagraph',
+        text: '这一段的修改文字'.repeat(15) + index
+      }))
+    );
+    const [approval] = pendingApprovals([document]);
+    expect(approval?.more).toBe(1);
+    expect(approval?.fileContent).toContain('这一段的修改文字'.repeat(15) + '4');
+  });
   it('keeps only actionable pending calls', () => {
     const pending = officeEdit([]);
     const decided = item('call:done', {
@@ -466,5 +517,48 @@ describe('pendingApprovals', () => {
     expect(
       pendingApprovals([pending, decided, settled, unidentified, question]).map((r) => r.itemId)
     ).toEqual(['call:edit']);
+  });
+});
+
+describe('durable authorization results', () => {
+  it.each([
+    ['approved', '已允许'],
+    ['rejected', '已拒绝'],
+    ['cancelled', '已取消']
+  ])('shows %s independently of execution outcome', (status, result) => {
+    const decided = item('create', {
+      tool: 'office.create',
+      runId: 'run',
+      callId: 'call',
+      status: 'failed',
+      approval: { status, requestDigest: digest, decidedBy: 'human' },
+      receipt: { parameters: { title: '技术全景', format: 'pptx' } }
+    });
+    expect(describeApprovalResult(decided, [])).toEqual({
+      status,
+      title: '创建文档 · 技术全景.pptx',
+      result
+    });
+    expect(describeApproval(decided, [])).toBeNull();
+  });
+  it('does not invent a human decision from execution success, pending requests or policy grants', () => {
+    for (const approval of [
+      undefined,
+      { status: 'pending', requestDigest: digest },
+      { status: 'approved', requestDigest: digest, decidedBy: 'policy:persistent-grant' }
+    ]) {
+      expect(
+        describeApprovalResult(
+          item('call', {
+            tool: 'files.read',
+            runId: 'r',
+            callId: 'c',
+            status: 'succeeded',
+            approval
+          }),
+          []
+        )
+      ).toBeNull();
+    }
   });
 });

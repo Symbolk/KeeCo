@@ -132,7 +132,7 @@ export class LeaseManager {
    */
   async takeover(input: {
     resourceId: string;
-    accountId: string;
+    subjectId: string;
     ttlMs: number;
   }): Promise<
     | { status: 'granted'; lease: LeaseRecord; revokedLeaseId: string | null }
@@ -151,7 +151,7 @@ export class LeaseManager {
     }
     const granted = await this.acquire({
       resourceId: input.resourceId,
-      holder: { kind: 'controller', accountId: input.accountId },
+      holder: { kind: 'controller', subjectId: input.subjectId },
       mode: 'human',
       ttlMs: input.ttlMs
     });

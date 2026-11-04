@@ -52,8 +52,13 @@ async function packageAssets(root: string, packagePath: string): Promise<string[
     if (declared.includes(file) && existsSync(join(root, packagePath, file)))
       assets.push(`${packagePath}/${file}`);
   }
-  if (declared.includes('skills') && existsSync(join(root, packagePath, 'skills')))
-    assets.push(...(await filesUnder(root, `${packagePath}/skills`)));
+  for (const directory of declared) {
+    if (
+      typeof directory === 'string' &&
+      /^(?:skills|themes|src\/builtin\/[a-z0-9-]+\/skills)$/.test(directory)
+    )
+      assets.push(...(await filesUnder(root, join(packagePath, directory))));
+  }
   return assets;
 }
 

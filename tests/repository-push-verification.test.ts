@@ -1,16 +1,11 @@
+import { prepareLocalRepositoryPush } from './helpers/local-repository-push.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import {
-  RepositoryPushStore,
-  RepositoryPushVerifier,
-  repositoryPushSubmissionsTable,
-  repositoryPushVerificationsTable,
-  repositoryPushVerificationsIndex
-} from '@keeco/plugins/builtin/project-files';
+import { RepositoryPushStore, RepositoryPushVerifier } from '@keeco/plugins/builtin/project-files';
 import type { RemoteRepositoryView, RepositoryPushReview } from '@keeco/contracts';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -22,16 +17,11 @@ async function fixture() {
   const filename = join(root, 'state.sqlite');
   const db = await SqliteDatabase.open(filename);
   cleanup.push(() => db.close());
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
   const access = {
-    accountId: newEntityId(),
+    ownerId: (await prepareLocalRepositoryPush(db)).ownerId,
     connectionId: newEntityId(),
     validate: vi.fn(async () => {})
   };
-  await db.query('INSERT INTO identity_accounts(id) VALUES(?)', [access.accountId]);
-  await db.query(repositoryPushSubmissionsTable);
-  await db.query(repositoryPushVerificationsTable);
-  await db.query(repositoryPushVerificationsIndex);
   const store = new RepositoryPushStore(db, 'sqlite');
   const request = {
     projectId: newEntityId(),
@@ -133,7 +123,7 @@ it('retains differing observations as inconclusive and never converts read failu
 it('refuses foreign owners, connections, projects and replaced repository identity before reading the branch', async () => {
   const f = await fixture();
   for (const access of [
-    { ...f.access, accountId: newEntityId() },
+    { ...f.access, ownerId: newEntityId() },
     { ...f.access, connectionId: newEntityId() }
   ])
     await expect(f.verifier.verify(access, f.repository, f.lookup, f.read)).rejects.toMatchObject({

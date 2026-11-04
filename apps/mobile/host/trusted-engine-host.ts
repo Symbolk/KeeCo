@@ -84,10 +84,7 @@ const DEFAULT_DEADLINE_MS = 15_000;
 
 export class TrustedEngineHostError extends Error {
   constructor(
-    readonly code:
-      | 'trusted_abi_incompatible'
-      | 'trusted_bundle_invalid'
-      | 'trusted_host_invalid',
+    readonly code: 'trusted_abi_incompatible' | 'trusted_bundle_invalid' | 'trusted_host_invalid',
     message: string
   ) {
     super(message);

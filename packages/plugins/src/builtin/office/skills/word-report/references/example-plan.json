@@ -1,0 +1,10 @@
+{
+  "title": "项目方案",
+  "sections": [
+    { "style": "Title", "text": "项目方案" },
+    { "style": "Heading1", "text": "目标" },
+    { "style": "Normal", "text": "本季完成迁移并保留现有数据。" },
+    { "style": "Heading1", "text": "步骤" },
+    { "style": "ListNumber", "text": "先迁移只读副本，核对后再切换。" }
+  ]
+}

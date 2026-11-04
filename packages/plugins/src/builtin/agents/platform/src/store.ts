@@ -1,4 +1,7 @@
 import type { PoolClient } from 'pg';
+import type { AgentCreationEvidence } from './creation-evidence.js';
+import type { AgentDerivationSource } from './source-evidence.js';
+import type { AgentServiceLicense, AgentServiceLicenseRevocation } from './service-license.js';
 import type { AdmissionCommit } from './admission-commit.js';
 import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
@@ -71,12 +74,32 @@ export interface WorkflowListOptions {
 }
 
 export interface AgentPlatformStore {
+  /** Trusted source consumption only; absent adapters cannot issue guarded preparation receipts. */
+  withReadCommitGuard?<T>(task: () => Promise<T>): Promise<T>;
+  insertServiceLicense(record: AgentServiceLicense): Promise<AgentServiceLicense>;
+  replaceServiceLicense(
+    record: AgentServiceLicense,
+    revocation: AgentServiceLicenseRevocation
+  ): Promise<AgentServiceLicense>;
+  getServiceLicense(tenantId: string, id: string): Promise<AgentServiceLicense | null>;
+  findServiceLicenseByKey(tenantId: string, key: string): Promise<AgentServiceLicense | null>;
+  insertServiceLicenseRevocation(
+    record: AgentServiceLicenseRevocation
+  ): Promise<AgentServiceLicenseRevocation>;
+  getServiceLicenseRevocation(
+    tenantId: string,
+    licenseId: string
+  ): Promise<AgentServiceLicenseRevocation | null>;
   /** Atomic trio: agent + initial draft + initial editor document. */
   createAgent(
     agent: AgentRecord,
     draft: AgentDraftRecord,
-    editor: DraftEditorDocumentRecord
+    editor: DraftEditorDocumentRecord,
+    creation?: AgentCreationEvidence,
+    upstream?: AgentDerivationSource
   ): Promise<void>;
+  /** Immutable creation root; null is legacy/incomplete, never inferred from createdBy. */
+  getCreationEvidence(tenantId: string, agentId: string): Promise<AgentCreationEvidence | null>;
   getAgent(tenantId: string, id: string): Promise<AgentRecord | null>;
   findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null>;
   listAgents(tenantId: string, options?: { limit?: number }): Promise<AgentRecord[]>;
@@ -87,7 +110,11 @@ export interface AgentPlatformStore {
     options?: { client: PoolClient; lock: 'share' }
   ): Promise<AgentDraftRecord | null>;
   /** Throws agent_version_conflict when expectedVersion no longer matches. */
-  saveDraft(draft: AgentDraftRecord, expectedVersion: number): Promise<void>;
+  saveDraft(
+    draft: AgentDraftRecord,
+    expectedVersion: number,
+    source?: import('./source-evidence.js').DraftConstructionSource
+  ): Promise<void>;
   /**
    * T1 unified save transaction: draft CAS and agent identity columns
    * (workflow binding, avatar) commit together or not at all. Either CAS
@@ -116,7 +143,8 @@ export interface AgentPlatformStore {
 
   // P12b lifecycle: candidates and decisions are append-only; releases and
   // revocations are idempotent via uniqueness (insert returns null on replay).
-  insertCandidate(candidate: AgentCandidateRecord): Promise<void>;
+  /** A source-bearing candidate must bind the current draft under its original CAS. */
+  insertCandidate(candidate: AgentCandidateRecord, expectedDraftVersion?: number): Promise<void>;
   /** Atomically compare the draft version and persist native bytes, candidate and binding. */
   commitNativeBuild(command: NativeBuildCommand): Promise<NativeBuildResult>;
   commitNativeConstruction(command: NativeConstructionCommand): Promise<NativeConstructionResult>;
@@ -186,6 +214,19 @@ export interface AgentPlatformStore {
 
   /** Agent row CAS update (rename / workflow binding). */
   saveAgent(agent: AgentRecord, expectedVersion: number): Promise<void>;
+
+  getWorkflowInstallation(
+    accountId: string,
+    id: string
+  ): Promise<import('./workflow-installation.js').WorkflowInstallationRecord | null>;
+  listWorkflowInstallations(
+    accountId: string,
+    options?: import('./workflow-installation.js').WorkflowInstallationListOptions
+  ): Promise<import('./workflow-installation.js').WorkflowInstallationRecord[]>;
+  putWorkflowInstallation(
+    row: import('./workflow-installation.js').WorkflowInstallationRecord,
+    expectedVersion: number | null
+  ): Promise<void>;
 
   // P12c workflow authoring: same invariants as the agent side.
   createWorkflow(

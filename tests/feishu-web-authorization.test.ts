@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -28,8 +29,8 @@ async function world() {
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
-  const actor = { tenantId: newEntityId(), userId: newEntityId(), accountId: newEntityId() };
-  let active = actor.accountId;
+  const actor = await ensureTestLocalOwner(db);
+  let active = actor.ownerId;
   let now = Date.now();
   let registration: object = { error: 'authorization_pending' };
   let token: object = { error: 'authorization_pending' };
@@ -94,18 +95,18 @@ async function world() {
   const connections = new ConnectionsService({
     store,
     adapters: [createFeishuCalendarConnector(api)],
-    resolveAccountId: async () => active
+    resolveOwnerId: async () => active
   });
   clean.push(async () => connections.close());
   const options = {
     store,
     connections,
     api,
-    actor: async () => ({ ...actor, accountId: active }),
+    actor: async () => ({ ...actor, ownerId: active }),
     localOrigin: 'http://127.0.0.1:24319'
   };
   let auth = createFeishuAuth(options);
-  const account = actor.accountId;
+  const account = actor.ownerId;
   const approveApp = () => {
     registration = {
       client_id: 'cli_webtest',

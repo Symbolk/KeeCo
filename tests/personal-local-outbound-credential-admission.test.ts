@@ -44,8 +44,8 @@ import {
  *      not in the row, not in free pages/WAL, not in a VACUUM INTO backup,
  *      and the host master key itself is not in the database either;
  *   2. a REAL second process (a host restart) can read, rotate and revoke it;
- *   3. a tampered secret cell fails closed and rotation recovers the
- *      enrollment (the recovery window named in the repair mandate), and a
+ *   3. a tampered secret cell fails closed and a newly verified enrollment
+ *      restores access, and a
  *      ciphertext copied to another row fails its AAD;
  *   4. the keyring lock refuses reads and writes while endpoint facts (which
  *      never read the secret) keep working;
@@ -226,7 +226,9 @@ try {
   } else if (config.command.action === 'record') {
     result = await trust.recordOutboundCredential(config.command.input);
   } else if (config.command.action === 'rotate') {
-    result = await trust.rotateOutboundCredential(config.command.input);
+    const expected = await trust.outboundCredentialOf(config.command.input.targetScope);
+    if (expected?.kind !== 'ok') throw new Error('Expected a live rotation snapshot');
+    result = await trust.rotateOutboundCredential({ ...config.command.input, expected });
   } else {
     throw new Error('unknown child action');
   }
@@ -406,7 +408,7 @@ describe('admission: personal local outbound credential secrecy and restart', ()
     }
   });
 
-  it('fails closed on a tampered secret cell and recovers by rotation', async () => {
+  it('fails closed on a tampered secret cell and recovers by verified reenrollment', async () => {
     const root = await openRoot();
     try {
       const masterKey = generateMasterKey();
@@ -423,10 +425,13 @@ describe('admission: personal local outbound credential secrecy and restart', ()
           now: fixedNow,
           outboundSealer: sealerOf(keyringFixture(masterKey).access)
         });
-        await trust.recordOutboundCredential(credentialInput('device:tamper', live, 1));
-        await trust.rotateOutboundCredential(
-          credentialInput('device:tamper', uniqueKey('rotated-key'), 2)
+        const first = await trust.recordOutboundCredential(
+          credentialInput('device:tamper', live, 1)
         );
+        const second = await trust.rotateOutboundCredential({
+          ...credentialInput('device:tamper', uniqueKey('rotated-key'), 2),
+          expected: first
+        });
 
         // Find the cell(s) carrying the secret WITHOUT knowing the sealed
         // format: the columns that change when only the credential changes.
@@ -440,9 +445,10 @@ describe('admission: personal local outbound credential secrecy and restart', ()
             )
           ).rows[0];
         const before = await rowOf();
-        await trust.rotateOutboundCredential(
-          credentialInput('device:tamper', uniqueKey('rotated-key'), 3)
-        );
+        await trust.rotateOutboundCredential({
+          ...credentialInput('device:tamper', uniqueKey('rotated-key'), 3),
+          expected: second
+        });
         const after = await rowOf();
         const stable = new Set(['generation', 'expires_at', 'updated_at']);
         const carriers = columns.filter(
@@ -479,10 +485,9 @@ describe('admission: personal local outbound credential secrecy and restart', ()
         tamperedRead.error?.code
       );
 
-      // The enrollment facts are not the secret: rotation after tamper is the
-      // documented recovery window, and it must not need to read the old blob.
+      // Recovery requires a newly verified enrollment, not a blind rotation.
       const recovered = runProcess(root.dbPath, masterKey, {
-        action: 'rotate',
+        action: 'record',
         input: credentialInput('device:tamper', next, 4)
       });
       expect(recovered.ok, JSON.stringify(recovered.error)).toBe(true);
@@ -559,7 +564,9 @@ describe('admission: personal local outbound credential secrecy and restart', ()
           outboundSealer: sealerOf(keyring.access)
         });
         const key = uniqueKey('outbound-key');
-        await trust.recordOutboundCredential(credentialInput('device:locked', key, 1));
+        const expected = await trust.recordOutboundCredential(
+          credentialInput('device:locked', key, 1)
+        );
 
         keyring.lock();
         const lockedKey = uniqueKey('locked-key');
@@ -567,7 +574,10 @@ describe('admission: personal local outbound credential secrecy and restart', ()
           trust.recordOutboundCredential(credentialInput('device:locked-new', lockedKey, 1))
         ).rejects.toMatchObject({ code: 'OUTBOUND_SECRETS_UNAVAILABLE' });
         await expect(
-          trust.rotateOutboundCredential(credentialInput('device:locked', uniqueKey('rot'), 2))
+          trust.rotateOutboundCredential({
+            ...credentialInput('device:locked', uniqueKey('rot'), 2),
+            expected
+          })
         ).rejects.toMatchObject({ code: 'OUTBOUND_SECRETS_UNAVAILABLE' });
         await expect(trust.outboundCredentialOf('device:locked')).rejects.toMatchObject({
           code: 'OUTBOUND_SECRETS_UNAVAILABLE'

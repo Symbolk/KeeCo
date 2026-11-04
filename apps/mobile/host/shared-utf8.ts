@@ -60,9 +60,7 @@ export function encodeUtf8(text: string): Uint8Array {
 export class SharedTextEncoder {
   readonly encoding = 'utf-8';
   encode(input: unknown = ''): Uint8Array {
-    return encodeUtf8(
-      input === undefined ? '' : typeof input === 'string' ? input : String(input)
-    );
+    return encodeUtf8(input === undefined ? '' : typeof input === 'string' ? input : String(input));
   }
 }
 

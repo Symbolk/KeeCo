@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AgentImportStudioPage from './AgentImportStudioPage';
 
@@ -14,7 +14,10 @@ it('does not invite file selection or submission for unavailable source imports'
   const { container } = render(
     <MemoryRouter initialEntries={['/tenant/agent/source-studio?tid=tenant-a']}>
       <Routes>
-        <Route path="/tenant/agent/source-studio" element={<AgentImportStudioPage kind="source" />} />
+        <Route
+          path="/tenant/agent/source-studio"
+          element={<AgentImportStudioPage kind="source" />}
+        />
         <Route path="/tenant/agent" element={<Destination />} />
       </Routes>
     </MemoryRouter>

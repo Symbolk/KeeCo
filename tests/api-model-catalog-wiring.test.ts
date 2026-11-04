@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 
@@ -59,6 +60,7 @@ describe('model catalog wiring without a database', () => {
   });
 });
 
+const tenantId = newEntityId();
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
@@ -68,6 +70,7 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
     cookie: (email: string) => Promise<string>;
   }> {
     const { built, config, identity, accounts } = await accountWorld(cleanup, 'model_catalog', {
+      runtime: { tenantId },
       secrets: { masterKey: TEST_MASTER_KEY }
     });
     await identity.createUser({
@@ -91,7 +94,7 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
       if (!login) throw new Error('test login failed');
       const use = `${config.identity.cookieName}=${login.token}`;
       return email.startsWith('admin')
-        ? managementCookie(built.app, use, 'admin-password-1', 'local')
+        ? managementCookie(built.app, use, 'admin-password-1', tenantId)
         : use;
     };
     return { server: built.app, cookie };
@@ -212,10 +215,26 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
         providerId: provider['id'],
         modelId: 'wiring-model',
         upstreamModelId: 'wiring-model-upstream',
-        name: { zh: 'Wiring Model' }
+        name: 'Wiring Model'
       }
     });
     expect(modelResponse.statusCode).toBe(201);
+    const modelCatalogId = modelResponse.json().data.id;
+    const management = { cookie: adminCookie, 'x-keeco-credential-audience': 'management' };
+    const grant = await server.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants',
+      headers: management,
+      payload: { modelCatalogId, scope: 'tenant', subjectId: tenantId }
+    });
+    expect(grant.statusCode, grant.body).toBe(201);
+    const preferred = await server.inject({
+      method: 'POST',
+      url: '/api/v1/models/catalog-default',
+      headers: management,
+      payload: { modelCatalogId }
+    });
+    expect(preferred.statusCode, preferred.body).toBe(200);
 
     const submitted = await server.inject({
       method: 'POST',
@@ -223,7 +242,7 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
       headers: { cookie: adminCookie },
       payload: { idempotencyKey: 'wiring-loop-0001', prompt: 'hello catalog', tools: [] }
     });
-    expect(submitted.statusCode).toBe(202);
+    expect(submitted.statusCode, submitted.body).toBe(202);
     const { run } = submitted.json() as { run: { runId: string } };
     const settled = await waitForRun(server, run.runId, adminCookie);
     expect(settled.status).toBe('succeeded');

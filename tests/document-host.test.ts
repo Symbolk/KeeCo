@@ -531,6 +531,37 @@ describe('receipts, attachments and verification', () => {
     expect(wrongId.statusCode).toBe(400);
   });
 
+  it('publishes an attachment beyond 20 MiB through the authorized HTTP route', async () => {
+    const { app, attachments, signer } = await hostApp();
+    const token = claimsFor(
+      signer,
+      scope({
+        operation: 'export',
+        effect: 'write',
+        documentId: 'doc-1',
+        publishAttachmentId: 'large-file'
+      })
+    );
+    const content = Buffer.alloc(21 * 1024 * 1024, 65);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/host/v1/attachments',
+      headers: { ...bearer(token), 'idempotency-key': 'large-file' },
+      payload: {
+        id: 'large-file',
+        name: 'large.txt',
+        mediaType: 'text/plain',
+        content: content.toString('base64')
+      }
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(
+      attachments.stored
+        .get(`${actor.tenantId}/${actor.userId}/large-file`)!
+        .content.equals(content)
+    ).toBe(true);
+  });
+
   it('verifies invocation tokens strictly and forbids mismatches', async () => {
     const { app, signer } = await hostApp();
     const invocation = scope({ operation: 'transact', effect: 'write', documentId: 'doc-1' });
@@ -787,7 +818,9 @@ describePg('document host wiring (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const schema = `document_host_${randomBytes(8).toString('hex')}`;
-    const database = { ...fileConfig.database, schema };
+    const connection = new URL(fileConfig.database.connectionString);
+    connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+    const database = { ...fileConfig.database, connectionString: connection.toString(), schema };
     const setup = createPool(database, () => {});
     cleanup.push(async () => {
       try {

@@ -4,6 +4,8 @@ interface DesktopWindowValue {
   embedded: boolean;
   /** The unified host already supplies global and session navigation. */
   navigationProvided?: boolean;
+  /** The host supplies direct capability category navigation at this viewport. */
+  capabilityNavigationProvided?: boolean;
   /** Shared titlebar destination for the application's page title and toolbar. */
   titlebarElement?: HTMLElement | null;
   /** Development UX: expose the complete static menu catalog, never grant business access. */

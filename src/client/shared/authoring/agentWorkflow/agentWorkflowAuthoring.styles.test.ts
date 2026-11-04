@@ -34,7 +34,9 @@ describe('workflow canvas theme styles', () => {
 
   it('delegates editor sizing and theme states to the shared workflow fields', () => {
     expect(styles).not.toMatch(/\.cm-|\.gedit-m-prompt-editor/);
-    const shared = readStyles(resolve(__dirname, '../../../components/advanced/WorkflowFields.css'));
+    const shared = readStyles(
+      resolve(__dirname, '../../../components/advanced/WorkflowFields.css')
+    );
     expect(shared).toMatch(/caret-color\s*:\s*var\(\s*--ant-color-text\s*\)/);
     expect(shared).toMatch(/border-left-color\s*:\s*var\(\s*--ant-color-text\s*\)/);
     expect(shared).toContain('.keeco-workflow-editor');

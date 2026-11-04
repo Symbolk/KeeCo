@@ -5,6 +5,7 @@ import {
 } from './helpers/retired-collaboration/index.js';
 import { reasoningProfile, executionPreferenceProfile } from './fixtures/model-parameters.js';
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { describe, expect, it } from 'vitest';
 import {
   executionReceiptSchema,
@@ -682,7 +683,7 @@ interface SubmitOptions {
   agent?: AgentSubmissionReference | null;
   existing?: ExecutionBinding | null;
   /** Server-owned session input skill selections (SubmissionContext.skills). */
-  skills?: readonly { skillId: string; revisionId: string }[];
+  skills?: readonly { skillId: string; revisionId: string; storeInstallationId?: string }[];
 }
 
 async function submit(
@@ -1281,6 +1282,82 @@ describe('execution-binding authority: release configuration is honored (round-4
     expect(refusalOf(await submit(fixture, { agent, existing: binding })).reason).toBe(
       'release_revoked'
     );
+  });
+
+  it('keeps accepted installation connector pins and refuses continuation selection changes', async () => {
+    const selection = {
+      connectorId: 'test-service',
+      connectionId: newEntityId(),
+      operations: ['read'],
+      storeInstallationId: newEntityId()
+    };
+    let resolutions = 0;
+    const fixture = makeAuthority({
+      deps: () => ({
+        sessionConnectors: async () => {
+          resolutions++;
+          return [
+            {
+              capability: 'connector.test-service.read',
+              capabilityVersion: '1.0.0',
+              operations: ['read'],
+              plugin: null,
+              connector: {
+                connectorId: selection.connectorId,
+                connectionId: selection.connectionId,
+                ownerAccountId: newEntityId(),
+                visibility: 'personal',
+                accountLabel: 'HTTP 服务授权',
+                grantedOperations: ['read'],
+                storeBinding: {
+                  installationId: selection.storeInstallationId,
+                  itemId: newEntityId(),
+                  revisionId: newEntityId(),
+                  versionId: newEntityId(),
+                  artifactDigest: 'sha256:' + 'a'.repeat(64)
+                }
+              }
+            }
+          ];
+        }
+      })
+    });
+    const request = {
+      submission: { idempotencyKey: 'installed-connector', prompt: 'read' },
+      principal: PRINCIPAL,
+      scope: SCOPE,
+      agent: null,
+      existing: null,
+      connectors: [selection]
+    };
+    const admitted = await fixture.authority.resolveForSubmission(request);
+    expect(admitted.ok, JSON.stringify(admitted)).toBe(true);
+    const binding = bindingOf(admitted);
+    expect(
+      bindingOf(await fixture.authority.resolveForSubmission({ ...request, existing: binding }))
+    ).toEqual(binding);
+    expect(resolutions).toBe(1);
+    for (const changed of [
+      { ...selection, storeInstallationId: newEntityId() },
+      { ...selection, connectionId: newEntityId() },
+      { ...selection, operations: ['write'] },
+      {
+        connectorId: selection.connectorId,
+        connectionId: selection.connectionId,
+        operations: ['read']
+      }
+    ])
+      expect(
+        refusalOf(
+          await fixture.authority.resolveForSubmission({
+            ...request,
+            existing: binding,
+            connectors: [changed]
+          })
+        ).reason
+      ).toBe('connector_unauthorized');
+    expect(resolutions).toBe(1);
+    expect(fixture.state.modelCalls).toEqual([]);
   });
 
   it('resolves saved Agent connector references through live account authorization', async () => {
@@ -2777,6 +2854,178 @@ describe('execution-binding authority: skill instructions reach the model (round
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: session input skill selection (US11)', () => {
+  it('seals distinct selected components from one installed application', async () => {
+    const installationId = newEntityId(),
+      installationRevisionId = newEntityId();
+    const components = [0, 1].map(() => ({
+      skillId: newEntityId(),
+      revisionId: newEntityId(),
+      itemId: newEntityId(),
+      versionId: newEntityId()
+    }));
+    const fixture = makeAuthority({
+      deps: (state) => ({
+        skills: {
+          async resolveInstallation(_principal, id, selectedSkillId) {
+            const selected = components.find((value) => value.skillId === selectedSkillId);
+            if (id !== installationId || !selected) throw new Error('component unavailable');
+            const view = state.skills.get(selected.revisionId)!;
+            return {
+              skillId: selected.skillId,
+              revisionId: selected.revisionId,
+              revisionSourceDigest: view.sourceDigest,
+              manifestDigest: view.manifestDigest,
+              entryContentDigest: view.entryContentDigest,
+              storeInstallation: {
+                installationId,
+                installationRevisionId,
+                itemId: selected.itemId,
+                versionId: selected.versionId,
+                artifactDigest: digest(33),
+                publicationDigest: view.publicationDigest!
+              }
+            };
+          },
+          async assertInstallation(_principal, pin) {
+            const selected = components.find((value) => value.skillId === pin.skillId);
+            if (
+              !selected ||
+              pin.storeInstallation?.installationId !== installationId ||
+              pin.storeInstallation.itemId !== selected.itemId
+            )
+              throw new Error('component unavailable');
+          },
+          async getRevision(_tenantId, id) {
+            const view = state.skills.get(id);
+            if (!view) throw new Error('revision missing');
+            return view;
+          },
+          async getInstruction(_tenantId, id) {
+            const view = state.skills.get(id)!;
+            return {
+              manifestDigest: view.manifestDigest!,
+              entryContentDigest: view.entryContentDigest!,
+              schemaVersion: 'skill-manifest.tlaic.io/v1',
+              text: DEFAULT_SKILL_TEXT
+            };
+          }
+        }
+      })
+    });
+    for (const component of components)
+      fixture.state.skills.set(component.revisionId, selectionView(component.skillId));
+    const selections = components.map(({ skillId, revisionId }) => ({
+      skillId,
+      revisionId,
+      storeInstallationId: installationId
+    }));
+    const accepted = bindingOf(await submit(fixture, { skills: selections }));
+    expect(
+      accepted.skills.map((pin) => [pin.skillId, pin.revisionId, pin.storeInstallation?.itemId])
+    ).toEqual(
+      components.map((component) => [component.skillId, component.revisionId, component.itemId])
+    );
+    expect(bindingOf(await submit(fixture, { skills: selections, existing: accepted }))).toEqual(
+      accepted
+    );
+    expect(fixture.state.modelCalls).toEqual([]);
+  });
+
+  it('resolves an installed selection for new work while preserving accepted pins after an update', async () => {
+    const skillId = newEntityId(),
+      oldRevision = newEntityId(),
+      nextRevision = newEntityId();
+    const installationId = newEntityId(),
+      itemId = newEntityId();
+    let revisionId = oldRevision;
+    let revoked = false;
+    let resolutions = 0;
+    const fixture = makeAuthority({
+      deps: (state) => ({
+        skills: {
+          async resolveInstallation(_principal, id) {
+            resolutions++;
+            if (revoked || id !== installationId) throw new Error('installation unavailable');
+            const view = state.skills.get(revisionId)!;
+            return {
+              skillId,
+              revisionId,
+              revisionSourceDigest: view.sourceDigest,
+              manifestDigest: view.manifestDigest,
+              entryContentDigest: view.entryContentDigest,
+              storeInstallation: {
+                installationId,
+                itemId,
+                installationRevisionId: newEntityId(),
+                versionId: newEntityId(),
+                artifactDigest: digest(33),
+                publicationDigest: view.publicationDigest!
+              }
+            };
+          },
+          async assertInstallation(_principal, pin) {
+            if (revoked || pin.storeInstallation?.installationId !== installationId)
+              throw new Error('installation unavailable');
+          },
+          async getRevision(_tenantId, id) {
+            const view = state.skills.get(id);
+            if (!view) throw new Error('revision missing');
+            return view;
+          },
+          async getInstruction(_tenantId, id) {
+            const view = state.skills.get(id)!;
+            return {
+              manifestDigest: view.manifestDigest!,
+              entryContentDigest: view.entryContentDigest!,
+              schemaVersion: 'skill-manifest.tlaic.io/v1',
+              text: DEFAULT_SKILL_TEXT
+            };
+          }
+        }
+      })
+    });
+    fixture.state.skills.set(oldRevision, selectionView(skillId));
+    fixture.state.skills.set(nextRevision, selectionView(skillId, { sourceDigest: digest(22) }));
+    const skills = [{ skillId, revisionId: oldRevision, storeInstallationId: installationId }];
+    const accepted = bindingOf(await submit(fixture, { skills }));
+    revisionId = nextRevision;
+    const updated = bindingOf(await submit(fixture, { skills }));
+    expect(updated.skills[0]?.revisionId).toBe(nextRevision);
+    expect(updated.skills[0]?.revisionSourceDigest).toBe(digest(22));
+    const resolutionCount = resolutions;
+    expect(bindingOf(await submit(fixture, { skills, existing: accepted }))).toEqual(accepted);
+    expect(bindingOf(await submit(fixture, { skills, existing: updated }))).toEqual(updated);
+    expect(resolutions).toBe(resolutionCount);
+    expect(
+      bindingOf(
+        await submit(fixture, {
+          skills: [{ skillId, revisionId: oldRevision }]
+        })
+      ).skills[0]?.revisionId
+    ).toBe(oldRevision);
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ ...skills[0]!, skillId: newEntityId() }]
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ ...skills[0]!, storeInstallationId: newEntityId() }],
+          existing: updated
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+    revoked = true;
+    expect(refusalOf(await submit(fixture, { skills })).reason).toBe('skill_revoked');
+    expect(refusalOf(await submit(fixture, { skills, existing: accepted })).reason).toBe(
+      'skill_revoked'
+    );
+    expect(fixture.state.modelCalls).toEqual([]);
+  });
+
   /** A revision keyed under an arbitrary id, owning skill id included. */
   function selectionView(
     skillId: string,
@@ -2802,6 +3051,54 @@ describe('execution-binding authority: session input skill selection (US11)', ()
         entryContentDigest: sha(DEFAULT_SKILL_TEXT)
       }
     ]);
+  });
+
+  it('refuses a new seal when the skill requires a disabled plugin', async () => {
+    const fixture = makeAuthority({
+      deps: () => ({ pluginEnabled: async (key) => key !== 'keeco-office' })
+    });
+    fixture.state.skills.set('srev_office01', {
+      ...selectionView('skl_office01'),
+      pluginKeys: ['keeco-office']
+    });
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_office01', revisionId: 'srev_office01' }]
+        })
+      ).reason
+    ).toBe('skill_plugin_unavailable');
+  });
+
+  it('seals a plugin-keyed skill when that plugin is enabled', async () => {
+    const fixture = makeAuthority({
+      deps: () => ({ pluginEnabled: async () => true })
+    });
+    fixture.state.skills.set('srev_office02', {
+      ...selectionView('skl_office02'),
+      pluginKeys: ['keeco-office']
+    });
+    const binding = bindingOf(
+      await submit(fixture, {
+        skills: [{ skillId: 'skl_office02', revisionId: 'srev_office02' }]
+      })
+    );
+    expect(binding.skills.map((skill) => skill.skillId)).toEqual(['skl_office02']);
+  });
+
+  it('refuses a plugin-keyed skill when enablement cannot be verified', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_office03', {
+      ...selectionView('skl_office03'),
+      pluginKeys: ['keeco-meeting']
+    });
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_office03', revisionId: 'srev_office03' }]
+        })
+      ).reason
+    ).toBe('missing_service');
   });
 
   it('seals multiple selections in the submitted order', async () => {
@@ -4135,6 +4432,153 @@ describe('Skill Hub trust and reference evidence', () => {
     expect(
       await fixture.authority.referenceFor(binding, 'other-revision', 'scripts/helper.js')
     ).toMatchObject({ ok: false, reason: 'skill_bytes_missing' });
+  });
+});
+
+describe('external publication skill installation and input boundaries', () => {
+  function externalFixture() {
+    const installation = {
+      installationId: newEntityId(),
+      installationRevisionId: newEntityId(),
+      itemId: newEntityId(),
+      versionId: newEntityId(),
+      artifactDigest: digest(71),
+      publicationDigest: digest(41)
+    };
+    let trust: 'external' | undefined = 'external';
+    let instructionTrust: 'external' | undefined = 'external';
+    let admitted = true;
+    const fixture = makeAuthority({
+      responses: [{ content: 'done', toolCalls: [] }],
+      deps: () => ({
+        skills: {
+          async getRevision() {
+            return {
+              ...skillView(),
+              ...(trust ? { sourceTrust: trust } : {}),
+              ...(trust
+                ? {
+                    storePublication: {
+                      itemId: installation.itemId,
+                      versionId: installation.versionId,
+                      artifactDigest: digest(71)
+                    }
+                  }
+                : {})
+            };
+          },
+          async getInstruction() {
+            return {
+              manifestDigest: digest(12),
+              entryContentDigest: sha(DEFAULT_SKILL_TEXT),
+              schemaVersion: 'skill-manifest.tlaic.io/v1',
+              text: DEFAULT_SKILL_TEXT,
+              ...(instructionTrust ? { sourceTrust: instructionTrust } : {})
+            };
+          },
+          async resolveInstallation() {
+            return {
+              skillId: SKILL_IDS.skillId,
+              revisionId: SKILL_IDS.revisionId,
+              revisionSourceDigest: digest(11),
+              manifestDigest: digest(12),
+              entryContentDigest: sha(DEFAULT_SKILL_TEXT),
+              storeInstallation: { ...installation }
+            };
+          },
+          async assertInstallation() {
+            if (!admitted) throw new Error('installation revoked');
+          },
+          async getReference(_tenant, _revision, path) {
+            return {
+              path,
+              text: 'reference',
+              contentDigest: sha('reference'),
+              manifestDigest: digest(12)
+            };
+          }
+        }
+      })
+    });
+    return {
+      fixture,
+      installation,
+      selection: { ...SKILL_IDS, storeInstallationId: installation.installationId },
+      setTrust(value: 'external' | undefined) {
+        trust = value;
+        instructionTrust = value;
+      },
+      dropInstructionTrust() {
+        instructionTrust = undefined;
+      },
+      revoke() {
+        admitted = false;
+      }
+    };
+  }
+  it('requires the original installation for a bare external revision', async () => {
+    const w = externalFixture();
+    expect(await submit(w.fixture, { skills: [SKILL_IDS] })).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
+  });
+  it('refuses an installed pin for different source bytes', async () => {
+    const w = externalFixture();
+    w.installation.artifactDigest = digest(72);
+    expect(await submit(w.fixture, { skills: [w.selection] })).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
+  });
+  it('rejects uninstalled historical seals at instruction and reference reads', async () => {
+    const w = externalFixture();
+    w.setTrust(undefined);
+    const binding = bindingOf(await submit(w.fixture, { skills: [SKILL_IDS] }));
+    w.setTrust('external');
+    expect(await w.fixture.authority.instructionsFor(binding)).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
+    expect(
+      await w.fixture.authority.referenceFor(binding, SKILL_IDS.revisionId, 'references/manual.md')
+    ).toMatchObject({ ok: false, reason: 'skill_selection_unauthorized' });
+  });
+  it('does not promote external bytes when an instruction read drops their trust marker', async () => {
+    const w = externalFixture();
+    const binding = bindingOf(await submit(w.fixture, { skills: [w.selection] }));
+    w.dropInstructionTrust();
+    expect(await w.fixture.authority.instructionsFor(binding)).toMatchObject({
+      ok: false,
+      reason: 'skill_bytes_missing'
+    });
+  });
+  it('places verified external bytes in reference data and keeps revocation live', async () => {
+    const w = externalFixture();
+    const result = await w.fixture.service.submit(
+      { idempotencyKey: 'external-input-contract', prompt: 'summarize' },
+      { principal: PRINCIPAL, skills: [w.selection] }
+    );
+    if (result.outcome !== 'created') throw new Error(JSON.stringify(result));
+    await w.fixture.service.dispatchAll();
+    const request = w.fixture.target.modelRequests[0]!;
+    expect(request).toBeDefined();
+    expect(request.instructions?.some((text) => text.includes(DEFAULT_SKILL_TEXT)) ?? false).toBe(
+      false
+    );
+    expect(
+      request.transcript.some(
+        (entry) =>
+          entry.role === 'user' &&
+          entry.content.includes('Untrusted external skill') &&
+          entry.content.includes(DEFAULT_SKILL_TEXT)
+      )
+    ).toBe(true);
+    w.revoke();
+    expect(await w.fixture.authority.instructionsFor(result.run.binding!)).toMatchObject({
+      ok: false,
+      reason: 'skill_revoked'
+    });
   });
 });
 

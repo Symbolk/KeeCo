@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import { createServer, type ServerResponse } from 'node:http';
-import { SqliteDelegationOutboxStore, delegationOrderDigest, SqliteHandoffStore, AuthorityHandoffCoordinator, buildManifest } from '@keeco/session';
+import {
+  SqliteDelegationOutboxStore,
+  delegationOrderDigest,
+  SqliteHandoffStore,
+  AuthorityHandoffCoordinator,
+  buildManifest
+} from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
@@ -53,12 +59,12 @@ async function host(label: string) {
     peerAdvertisement: { start: async () => ({ close: async () => {} }) }
   };
   runtime = await startPersonalLocal(config, options);
-  const boot = await runtime.accounts.localDefault({
+  const boot = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-peer-tasks'
   });
-  const token = boot.login.token,
-    accountId = boot.login.principal.authentication.accountId;
+  const token = boot.token,
+    accountId = boot.owner.ownerId;
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
@@ -176,7 +182,9 @@ it('delegates through native session tools, independent accounts, pinned TLS and
       try {
         result = last ? JSON.parse(last.content) : null;
       } catch {
-        throw new Error(String(last?.content));
+        throw new Error(
+          JSON.stringify({ sourceCalls, lastTool: last, error: 'tool_result_not_json' })
+        );
       }
       let name = '',
         args: object = {};
@@ -253,7 +261,20 @@ it('delegates through native session tools, independent accounts, pinned TLS and
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString());
       expect(JSON.stringify(body.messages)).toContain('pinned-context-42');
-      expect(body.tools ?? []).toHaveLength(0);
+      const sealed = (
+        await b.runtime.runtime.context.sqliteDatabase.query(
+          "SELECT id,status,json_extract(input,'$.tools') AS input_tools,json_extract(binding,'$.bindingId') AS binding_id,(SELECT json_group_array(json_extract(value,'$.capability')) FROM json_each(agent_runs.binding,'$.tools')) AS bound_tools FROM agent_runs"
+        )
+      ).rows;
+      expect(
+        body.tools ?? [],
+        JSON.stringify({
+          sealed,
+          visible: (body.tools ?? []).map(
+            (tool: { function: { name: string } }) => tool.function.name
+          )
+        })
+      ).toHaveLength(0);
       taskCalls++;
       if (holdTarget) {
         heldResponse = res;
@@ -347,16 +368,20 @@ it('delegates through native session tools, independent accounts, pinned TLS and
       ].includes(c.id)
     );
     expect(allowed).toHaveLength(5);
-    await call(a, 'POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: allowed.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: c.id,
-          revision: c.settingsRevision,
-          definitionDigest: c.definitionDigest
-        })
-      )
-    });
+    for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
+    // Original Session-internal capabilities are admitted by their own live Session authority.
+    const configurable = allowed.filter((c: { defaultAllowed: boolean }) => !c.defaultAllowed);
+    if (configurable.length)
+      await call(a, 'POST', '/api/v1/account/capability-settings/batch', {
+        enabled: true,
+        items: configurable.map(
+          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+            capability: c.id,
+            revision: c.settingsRevision,
+            definitionDigest: c.definitionDigest
+          })
+        )
+      });
     const draft = await call(a, 'POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       a,
@@ -374,13 +399,24 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     await expect
       .poll(
         async () => {
-          if (failure) throw failure;
+          if (failure) return true;
           const view = await call(a, 'GET', '/api/v1/sessions/' + accepted.sessionId);
-          return (await a.runtime.runs!.store.getRun(view.session.mainRunId))?.status;
+          const run = await a.runtime.runs!.store.getRun(view.session.mainRunId);
+          return run?.status === 'succeeded' || run?.status === 'failed';
         },
         { timeout: 45000 }
       )
-      .toBe('succeeded');
+      .toBe(true);
+    if (failure) throw failure;
+    const view = await call(a, 'GET', '/api/v1/sessions/' + accepted.sessionId);
+    const submittedRun = await a.runtime.runs!.store.getRun(view.session.mainRunId);
+    expect(
+      submittedRun?.status,
+      JSON.stringify({
+        failure: submittedRun?.failure,
+        context: submittedRun?.input.sessionContext
+      })
+    ).toBe('succeeded');
     expect(lastResult).toBeDefined();
     expect(taskCalls).toBe(1);
     const initiator = (await a.runtime.delegationInitiator!())!;
@@ -407,6 +443,7 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     expect(run?.tenantId).not.toBe(initiator.tenantId);
     expect(run?.input.principal?.subject.kind).toBe('user');
     expect(run?.input.tools).toEqual([]);
+    expect(run?.binding?.tools).toEqual([]);
     // Durable replay after both hosts restart returns the same run and result.
     await a.restart();
     await b.restart();
@@ -554,18 +591,43 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     const handoffs = new SqliteHandoffStore(b.runtime.runtime.context.sqliteDatabase);
     const coordinator = new AuthorityHandoffCoordinator(handoffs);
     const transferId = newEntityId();
-    await coordinator.request({transferId,tenantId:sealedRun!.tenantId,resourceKind:'session',resourceId:order.payload.sessionRef,
-      source:{nodeId:pair.peerDeviceId,epoch:0},target:{nodeId:pair.localDeviceId,epoch:0}});
-    await coordinator.validate(transferId);await coordinator.freeze(transferId);
-    await coordinator.snapshotReady(transferId,{finalCursor:null,finalRevision:1,manifest:buildManifest({governance:{policyRevision:1,source:'isolated-owner'}})});
-    await coordinator.prepare(transferId);await coordinator.seal(transferId);
-    const sealedPayload = {...order.payload,hardDeadline:Date.now()+30000};
-    const sealedOrder = {protocolVersion:1,identity:{...sourceOrder.identity,orderKey:'delegation:'+newEntityId(),initiatorSeq:order.initiatorSeq+30,orderDigest:delegationOrderDigest(sealedPayload)},payload:sealedPayload};
-    expect(await raw('submit',sealedOrder,offlineCredential.token)).toMatchObject({kind:'rejected',receipt:{state:'rejected',runId:null}});
+    await coordinator.request({
+      transferId,
+      tenantId: sealedRun!.tenantId,
+      resourceKind: 'session',
+      resourceId: order.payload.sessionRef,
+      source: { nodeId: pair.peerDeviceId, epoch: 0 },
+      target: { nodeId: pair.localDeviceId, epoch: 0 }
+    });
+    await coordinator.validate(transferId);
+    await coordinator.freeze(transferId);
+    await coordinator.snapshotReady(transferId, {
+      finalCursor: null,
+      finalRevision: 1,
+      manifest: buildManifest({ governance: { policyRevision: 1, source: 'isolated-owner' } })
+    });
+    await coordinator.prepare(transferId);
+    await coordinator.seal(transferId);
+    const sealedPayload = { ...order.payload, hardDeadline: Date.now() + 30000 };
+    const sealedOrder = {
+      protocolVersion: 1,
+      identity: {
+        ...sourceOrder.identity,
+        orderKey: 'delegation:' + newEntityId(),
+        initiatorSeq: order.initiatorSeq + 30,
+        orderDigest: delegationOrderDigest(sealedPayload)
+      },
+      payload: sealedPayload
+    };
+    expect(await raw('submit', sealedOrder, offlineCredential.token)).toMatchObject({
+      kind: 'rejected',
+      receipt: { state: 'rejected', runId: null }
+    });
     await b.restart();
-    expect(await raw('submit',sealedOrder,offlineCredential.token)).toMatchObject({receipt:{state:'rejected',runId:null}});
+    expect(await raw('submit', sealedOrder, offlineCredential.token)).toMatchObject({
+      receipt: { state: 'rejected', runId: null }
+    });
     expect(taskCalls).toBe(3);
-
   } finally {
     heldResponse?.destroy();
     await Promise.all(

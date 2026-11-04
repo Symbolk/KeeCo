@@ -36,10 +36,7 @@ const mobileRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(dirname(mobileRoot));
 
 /** Every specifier Node itself treats as a builtin, both spellings. */
-const NODE_BUILTINS = new Set([
-  ...builtinModules,
-  ...builtinModules.map((name) => `node:${name}`)
-]);
+const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)]);
 
 /** Rejects Node builtins before resolution — rejection only, never a shim. */
 const rejectNodeBuiltins = {
@@ -66,13 +63,20 @@ const rejectNodeBuiltins = {
 // spellings.
 const FORBIDDEN_INPUT_PATTERNS = [
   { pattern: /(^|\/)node_modules\/pg\//u, label: 'pg (PostgreSQL client)' },
-  { pattern: /(^|\/)packages\/cordis(\/|$)/u, label: 'the workspace Cordis package (packages/cordis)' },
+  {
+    pattern: /(^|\/)packages\/cordis(\/|$)/u,
+    label: 'the workspace Cordis package (packages/cordis)'
+  },
   { pattern: /node_modules\/(@keeco\/)?cordis[^/]*\//u, label: 'a Cordis package' },
   // Defensive backstop for the onResolve guard above: if a builtin ever
   // slipped past resolution under its own name, its input path still names
   // it and is refused here rather than trusted.
   { pattern: /(^|\/)node:/u, label: 'a Node builtin import (node:)' },
-  { pattern: /node_modules\/(node-)?(fs|path|os|util|crypto|worker_threads|child_process|http|https|net|stream|buffer|events|url|zlib)[^/]*\//u, label: 'a Node builtin-named module' }
+  {
+    pattern:
+      /node_modules\/(node-)?(fs|path|os|util|crypto|worker_threads|child_process|http|https|net|stream|buffer|events|url|zlib)[^/]*\//u,
+    label: 'a Node builtin-named module'
+  }
 ];
 
 // The bundle must select the pinned `uuid` package (secure randomness via
@@ -123,14 +127,18 @@ try {
   }
   if (!output.includes('getRandomValues')) {
     console.error(
-      'identity closure verification FAILED: the bundle does not contain uuid\'s crypto.getRandomValues path — entity id minting would not use secure randomness'
+      "identity closure verification FAILED: the bundle does not contain uuid's crypto.getRandomValues path — entity id minting would not use secure randomness"
     );
     process.exit(1);
   }
 
   const moduleCount = inputs.length;
-  console.log(`identity closure verified: ${moduleCount} modules, no Node builtins, no pg, no Cordis`);
-  console.log('host facilities this bundle requires (see apps/mobile/LOCAL-IDENTITY-PORTABILITY.md):');
+  console.log(
+    `identity closure verified: ${moduleCount} modules, no Node builtins, no pg, no Cordis`
+  );
+  console.log(
+    'host facilities this bundle requires (see apps/mobile/LOCAL-IDENTITY-PORTABILITY.md):'
+  );
   console.log('  - crypto.getRandomValues (uuid v7 entity ids — trusted context only)');
   console.log('  - IdentityCryptoPort: sha256Hex + 32-byte base64url randomness (native bridge)');
   console.log('  - synchronous SQLite driver bound through SqliteDriverPort (native bridge)');

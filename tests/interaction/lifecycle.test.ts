@@ -28,7 +28,7 @@ describe('WP03 resource lifecycle', () => {
     const { resources, store } = await setup();
     const result = await resources.provision({
       scope: testScope(),
-      ownerAccountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
+      ownerSubjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -46,14 +46,14 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const first = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
     expect(first.status).toBe('ready');
     const second = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -67,7 +67,7 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -103,7 +103,7 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -127,7 +127,7 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -145,7 +145,7 @@ describe('WP03 resource lifecycle', () => {
     provider.failOpen = 'no signing identity';
     const result = await resources.provision({
       scope: testScope(),
-      ownerAccountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
+      ownerSubjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -170,7 +170,7 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -191,7 +191,7 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -212,7 +212,7 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -228,7 +228,7 @@ describe('WP03 resource lifecycle', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope,
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -249,13 +249,13 @@ describe('WP03 resource lifecycle', () => {
     const nodeId = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192';
     const isolated = await resources.provision({
       scope,
-      ownerAccountId: nodeId,
+      ownerSubjectId: nodeId,
       spec: makeSpec({ launchMode: 'isolated' }),
       exclusivityKey: null
     });
     const desktop = await resources.provision({
       scope,
-      ownerAccountId: nodeId,
+      ownerSubjectId: nodeId,
       spec: makeSpec({ kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });

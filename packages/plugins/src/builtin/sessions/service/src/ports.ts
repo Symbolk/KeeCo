@@ -163,6 +163,8 @@ export interface SessionStore {
     principalId: string,
     options?: {
       runningOnly?: boolean;
+      attentionOnly?: boolean;
+      sessionIds?: readonly string[];
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];

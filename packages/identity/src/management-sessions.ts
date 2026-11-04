@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken, verifyPasswordDetailed } from './password.js';
 import { hashSessionToken } from './store.js';
-import { readAuthenticatedAccount } from './account-authentication.js';
+import { readAuthenticatedAccount, type AccountAuthentication } from './account-authentication.js';
 import { readResourceIdentity } from './resource-identity.js';
 import { permissionOperationClass } from './operation-policy.js';
 import { LoginThrottle } from './throttle.js';
@@ -35,7 +35,7 @@ export class ManagementSessionService {
     private readonly directory: RoleDirectoryStore
   ) {}
 
-  async scopes(principal: AccountPrincipal): Promise<ManagementScope[]> {
+  async scopes(principal: Pick<AccountPrincipal, 'authentication'>): Promise<ManagementScope[]> {
     const identity = await readResourceIdentity(this.pool, { account: principal.authentication });
     const scopes: ManagementScope[] = [];
     for (const member of identity?.members ?? []) {
@@ -118,11 +118,11 @@ export class ManagementSessionService {
   async resolve(
     token: string,
     principal: AccountPrincipal
-  ): Promise<(ManagementScope & { expiresAt: string }) | null> {
+  ): Promise<(ManagementScope & { expiresAt: string; credentialReference: string }) | null> {
     if (!token.startsWith('mgs_')) return null;
     const row = (
-      await this.pool.query<{ user_id: string; tenant_id: string; expires_at: string }>(
-        `SELECT s.user_id,s.tenant_id,s.expires_at::text FROM identity_management_sessions s JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version WHERE s.token_hash=$1 AND s.account_id=$2 AND s.source_session_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now()`,
+      await this.pool.query<{ id: string; user_id: string; tenant_id: string; expires_at: string }>(
+        `SELECT s.id,s.user_id,s.tenant_id,s.expires_at::text FROM identity_management_sessions s JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version WHERE s.token_hash=$1 AND s.account_id=$2 AND s.source_session_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now()`,
         [
           hashSessionToken(token),
           principal.authentication.accountId,
@@ -136,7 +136,30 @@ export class ManagementSessionService {
         (item) => item.userId === row.user_id && item.tenantId === row.tenant_id
       ) ?? null;
     if (!scope) await this.revoke(token, principal);
-    return scope ? { ...scope, expiresAt: new Date(row.expires_at).toISOString() } : null;
+    return scope
+      ? { ...scope, expiresAt: new Date(row.expires_at).toISOString(), credentialReference: row.id }
+      : null;
+  }
+
+  /** Server-internal durable reference; callers still prove the EXACT live source account session. */
+  async resolveReference(
+    reference: string,
+    authentication: AccountAuthentication
+  ): Promise<(ManagementScope & { expiresAt: string; credentialReference: string }) | null> {
+    if (!(await readAuthenticatedAccount(this.pool, authentication))) return null;
+    const row = (
+      await this.pool.query<{ id: string; user_id: string; tenant_id: string; expires_at: string }>(
+        'SELECT s.id,s.user_id,s.tenant_id,s.expires_at::text FROM identity_management_sessions s JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version WHERE s.id=$1 AND s.account_id=$2 AND s.source_session_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now()',
+        [reference, authentication.accountId, authentication.sessionId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    const scope = (await this.scopes({ authentication })).find(
+      (item) => item.userId === row.user_id && item.tenantId === row.tenant_id
+    );
+    return scope
+      ? { ...scope, expiresAt: new Date(row.expires_at).toISOString(), credentialReference: row.id }
+      : null;
   }
 
   async permits(scope: ManagementScope, permission: string): Promise<boolean> {

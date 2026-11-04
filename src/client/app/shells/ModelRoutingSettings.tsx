@@ -1,6 +1,6 @@
 import { ApplicationSurface } from '../plugins/runtime';
 export function ModelRoutingSettings(props: {
-  accountId?: string;
+  subjectId?: string;
   models: {
     value: string;
     label: string;

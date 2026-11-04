@@ -111,6 +111,15 @@ async function fixture() {
       ])
     )
   });
+  generation.internalContext().provide('approval', {
+    check: async (execution) =>
+      execution.name === 'write_once'
+        ? { kind: 'allow' as const }
+        : { kind: 'deny' as const, reason: 'outside continuation fixture grant' },
+    request: async () => {
+      throw new Error('No approval interaction expected');
+    }
+  });
   const effect = vi.fn(async () => null);
   (generation.internalContext().get('tools') as ToolRuntime).register({
     name: 'write_once',

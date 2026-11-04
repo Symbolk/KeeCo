@@ -147,7 +147,10 @@ export default function WorkflowSessionActions({
           data.humanTasks.some((task) => task.status === 'rejected')
             ? interfaceCopy('审批已拒绝，工作流已停止')
             : interfaceCopy('工作流{{v0}}', {
-                v0: workflowExecutionStatusPresentation(execution.data?.status ?? '').label
+                v0: workflowExecutionStatusPresentation(
+                  execution.data?.status ?? '',
+                  execution.data?.attention
+                ).label
               })}
         </p>
       ) : null}

@@ -1,3 +1,4 @@
+import { AppStoreError } from '@keeco/app-store';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
@@ -36,6 +37,10 @@ export function requireServerValidationRequest(body: unknown): void {
 export interface AgentLifecycleRouteOptions {
   lifecycle: AgentLifecycleService;
   admission?: AgentAdmissionService | null;
+  publish?: (
+    request: FastifyRequest,
+    command: Parameters<AgentLifecycleService['publishRelease']>[0]
+  ) => Promise<{ release: AgentReleaseRecord; replayed: boolean; store: unknown }>;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
 }
 
@@ -74,6 +79,24 @@ function fail(
 }
 
 function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (error instanceof AppStoreError) {
+    fail(
+      reply,
+      request,
+      error.code === 'app_store_invalid'
+        ? 400
+        : error.code === 'app_store_unauthenticated'
+          ? 401
+          : error.code === 'app_store_forbidden'
+            ? 403
+            : error.code === 'app_store_unavailable'
+              ? 503
+              : 409,
+      error.code,
+      error.message
+    );
+    return true;
+  }
   if (!(error instanceof AgentPlatformError)) return false;
   fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
   return true;
@@ -279,7 +302,12 @@ export function registerAgentLifecycleRoutes(
       rolloutConstraints?: string[];
     };
     try {
-      const { release, replayed } = await lifecycle.publishRelease({
+      const result = await (
+        options.publish
+          ? (command: Parameters<AgentLifecycleService['publishRelease']>[0]) =>
+              options.publish!(request, command)
+          : lifecycle.publishRelease.bind(lifecycle)
+      )({
         tenantId: who.tenantId,
         agentId: queryOf(request, 'agentId'),
         revisionId: body.revisionId ?? '',
@@ -291,7 +319,10 @@ export function registerAgentLifecycleRoutes(
           : {}),
         actor: who.userId
       });
-      return reply.code(replayed ? 200 : 201).send(toReleaseView(release));
+      return reply.code(result.replayed ? 200 : 201).send({
+        ...toReleaseView(result.release),
+        ...('store' in result ? { store: result.store } : {})
+      });
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

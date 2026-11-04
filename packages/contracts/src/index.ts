@@ -1,4 +1,9 @@
 import { z } from 'zod';
+export * from './app-store.js';
+export type {
+  NativeToolDispatchReference,
+  NativeToolPreparationReference
+} from './native-tool-dispatch.js';
 export * from './model-origin.js';
 export * from './product-rum.js';
 export * from './session-commands.js';
@@ -526,6 +531,13 @@ export * from './delegation-view.js';
 export * from './human-decisions.js';
 export * from './enterprise-access.js';
 
+// 身份、设备与连接器的插件设计（2026-10-30）：统一主体、授权端口、
+// 连接器注册表与平台事实的数据契约。
+export * from './principal.js';
+export * from './authorization.js';
+export * from './connector-registry.js';
+export * from './host-facts.js';
+
 export * from './meeting.js';
 export * from './meeting-agenda.js';
 export * from './meeting-links.js';
@@ -561,3 +573,12 @@ export * from './notification-push.js';
 export * from './desktop-companion.js';
 export * from './business-workflow.js';
 export * from './connection-code.js';
+export * from './peer-connection-reference.js';
+
+export * from './session-attention.js';
+
+export * from './connection-interaction.js';
+
+export * from './application-invocation.js';
+
+export * from './agent-authoring-path.js';

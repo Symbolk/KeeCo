@@ -76,12 +76,8 @@ export function CollaborationReentry({
               <ChevronRight size={14} aria-hidden />
             </Disclosure.Summary>
             <div className="collaboration-reentry-content">
-              {changed ? (
-                <p>
-                  {requiresReadRefresh
-                    ? interfaceCopy('此前的阅读进度无法完整还原。请核对这些变更后再标记已读。')
-                    : interfaceCopy('这里记录了新增信息和状态变化，标签表示当前状态。')}
-                </p>
+              {changed && requiresReadRefresh ? (
+                <p>{interfaceCopy('此前的阅读进度无法完整还原。请核对这些变更后再标记已读。')}</p>
               ) : null}
               <ul>
                 {entries.map((entry, index) => (

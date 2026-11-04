@@ -58,7 +58,7 @@ class PeerSessionInstrumentedTest {
         fun command(action: String, input: Map<String, Any?> = emptyMap()): Map<*, *> = invoke("peer.command", mapOf("action" to action, "input" to input))
         try {
             host.initialize().get(60, TimeUnit.SECONDS)
-            val account = invoke("account.bootstrap", mapOf("userAgent" to "isolated-peer-native"))
+            val account = invoke("owner.bootstrap", mapOf("userAgent" to "isolated-peer-native"))
             val interfaces = command("interfaces")["addresses"] as List<*>
             val network = interfaces.map { it as Map<*, *> }.first { it["family"] == "IPv4" && it["internal"] == false }
             val configured = command("configure", mapOf("label" to "Native phone", "interfaceName" to network["interfaceName"], "address" to network["address"], "port" to 0, "enabled" to true))

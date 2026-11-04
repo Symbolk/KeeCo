@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema } from '@keeco/config';
-import type { ModelClient } from '@keeco/agent-runtime';
+import { EchoModelAdapter, type ModelClient } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
 
 const config = () => configSchema.parse({ logging: { level: 'silent' } });
@@ -11,7 +11,7 @@ afterEach(async () => {
 });
 
 async function app(): Promise<FastifyInstance> {
-  const built = await buildApp(config());
+  const built = await buildApp(config(), { modelClient: new EchoModelAdapter() });
   cleanup.push(() => built.app.close());
   return built.app;
 }
@@ -265,7 +265,9 @@ describe('run API', () => {
   });
 
   it('bridges run observations into the monitor diagnostics ring', async () => {
-    const { app: server, monitor } = await buildApp(config());
+    const { app: server, monitor } = await buildApp(config(), {
+      modelClient: new EchoModelAdapter()
+    });
     cleanup.push(() => server.close());
     const submitted = await server.inject({
       method: 'POST',

@@ -200,12 +200,13 @@ export default function GatewayRequestTracesPage() {
 
   const syncUrl = (filters: GatewayTraceQueryForm) => {
     const next = gatewayTraceSearchParams({ filters });
+    if (tenantId) next.set('tid', tenantId);
     if (gatewayTraceSearchEquals(next, searchParams)) return;
     setSearchParams(next, { replace: true });
   };
 
   const openTraceDetail = (requestId: string) => {
-    navigate(traceDetailPath(tenantId, requestId));
+    navigate(traceDetailPath(tenantId, requestId), {state:{traceListSearch:searchParams.toString()}});
   };
 
   const handleTraceQuery = (values: GatewayTraceQueryFormValues) => {
@@ -242,7 +243,7 @@ export default function GatewayRequestTracesPage() {
       order: 7,
       fieldProps: {
         allowClear: true,
-        placeholder: 'request-id / trace-id / agent-id / 用户名 / 模型'
+        placeholder: '请求 ID / 链路 ID / 智能体 / 模型'
       }
     },
     {
@@ -420,12 +421,6 @@ export default function GatewayRequestTracesPage() {
         />
       ) : null}
       <TraceStatisticsSummary statistics={statistics} loading={statisticsQuery.isLoading} />
-      <TraceStatisticsCharts
-        statistics={statistics}
-        loading={statisticsQuery.isLoading}
-        error={Boolean(statisticsQuery.error)}
-      />
-
       <DataProTable<GatewayRequestTrace, GatewayTraceQueryFormValues>
         rowKey="requestId"
         className="gateway-request-table"
@@ -485,6 +480,12 @@ export default function GatewayRequestTracesPage() {
           emptyText: '暂无网关请求记录，请调整筛选条件或稍后刷新'
         }}
       />
+      <TraceStatisticsCharts
+        statistics={statistics}
+        loading={statisticsQuery.isLoading}
+        error={Boolean(statisticsQuery.error)}
+      />
+
     </ProPageContainer>
   );
 }
@@ -1093,7 +1094,7 @@ function LLMPayloadViewer({
           type="info"
           showIcon
           title="二进制原始载荷"
-          description="该载荷不是有效 UTF-8 文本，请下载原始字节查看；下载内容不会被转码或截断。"
+          description="该载荷不是有效 UTF-8 文本，请下载原始文件查看。"
         />
       ) : (
         <Tabs
@@ -3076,7 +3077,7 @@ function TraceStatisticsCharts({
   if (error) {
     return (
       <ProCard className="gateway-trace-charts" variant="borderless">
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="统计接口不可用，未渲染趋势图" />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请求趋势暂时无法加载" />
       </ProCard>
     );
   }
@@ -3328,6 +3329,7 @@ function TraceStageChain({ stages }: { stages: NonNullable<GatewayRequestTrace['
 
 const callerTypeOptions = [
   { label: '全部调用方', value: 'all' },
+  { label: 'KeeCo 原生智能体', value: 'platform' },
   { label: 'TL-Agent', value: 'tl_agent' },
   { label: 'Coding Agent', value: 'coding_agent' },
   { label: 'API', value: 'gateway_api' },
@@ -3336,6 +3338,7 @@ const callerTypeOptions = [
 
 function callerTypeLabel(value?: string) {
   switch (normalizeCallerType(value)) {
+    case 'platform': return 'KeeCo 原生智能体';
     case 'tl_agent':
       return 'TL-Agent';
     case 'coding_agent':

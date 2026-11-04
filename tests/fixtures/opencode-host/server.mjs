@@ -61,13 +61,32 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     if (mode === 'presentation') {
-      const activity = (update) => emit({ method: 'session/update', params: { sessionId, update } });
-      update('正在'); update('检查');
-      activity({ sessionUpdate: 'plan', entries: [{ content: '检查文件', priority: 'medium', status: 'in_progress' }] });
-      activity({ sessionUpdate: 'tool_call', toolCallId: 'read', title: '读取', kind: 'read', rawInput: { path: 'a.ts' } });
-      await new Promise(done => setTimeout(done, 250));
-      activity({ sessionUpdate: 'tool_call_update', toolCallId: 'read', status: 'completed', rawOutput: '文件内容' });
-      activity({ sessionUpdate: 'plan', entries: [{ content: '检查文件', priority: 'medium', status: 'completed' }] });
+      const activity = (update) =>
+        emit({ method: 'session/update', params: { sessionId, update } });
+      update('正在');
+      update('检查');
+      activity({
+        sessionUpdate: 'plan',
+        entries: [{ content: '检查文件', priority: 'medium', status: 'in_progress' }]
+      });
+      activity({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'read',
+        title: '读取',
+        kind: 'read',
+        rawInput: { path: 'a.ts' }
+      });
+      await new Promise((done) => setTimeout(done, 250));
+      activity({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'read',
+        status: 'completed',
+        rawOutput: '文件内容'
+      });
+      activity({
+        sessionUpdate: 'plan',
+        entries: [{ content: '检查文件', priority: 'medium', status: 'completed' }]
+      });
     }
     update('unrelated output', 'unowned-session');
     update(`result: ${params.prompt[0].text}`);

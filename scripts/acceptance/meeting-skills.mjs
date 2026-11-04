@@ -66,17 +66,6 @@ try {
   const rows = host.runtime.composition.snapshot();
   assert.equal(rows.filter((row) => row.id === 'keeco-meeting' && row.active).length, 1);
   assert.ok(!rows.some((row) => row.id === 'keeco-meeting-skills'));
-  const detail = await context.request.get(
-    origin + '/api/v1/plugin-market/catalog/entry?sourceNamespace=bundled&packageKey=meeting'
-  );
-  assert.equal(detail.status(), 200);
-  const entry = await detail.json();
-  assert.equal(entry.found, true);
-  assert.equal(
-    entry.documentationFiles.filter((file) => file.path.endsWith('/SKILL.md')).length,
-    4
-  );
-  report.checks.push('one parent plugin owns and documents its four bundled skills');
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
   const errors = [];

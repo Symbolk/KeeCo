@@ -123,7 +123,10 @@ export class SyncOutbox {
           payload: entry.payload
         });
       } catch (error) {
-        failure = { requestKey: entry.requestKey, code: error instanceof SyncOutboxError ? error.code : 'transport_unavailable' };
+        failure = {
+          requestKey: entry.requestKey,
+          code: error instanceof SyncOutboxError ? error.code : 'transport_unavailable'
+        };
         // Transport down mid-walk: order discipline stops the flush here.
         break;
       }
@@ -134,7 +137,10 @@ export class SyncOutbox {
         'error' in envelope &&
         typeof envelope.error === 'object'
       ) {
-        failure = { requestKey: entry.requestKey, code: typeof envelope.error?.code === 'string' ? envelope.error.code : 'server_refused' };
+        failure = {
+          requestKey: entry.requestKey,
+          code: typeof envelope.error?.code === 'string' ? envelope.error.code : 'server_refused'
+        };
         // A server refusal (scope mismatch, authorization stale, ...) is not
         // retryable by re-sending the same body — stop and keep the order.
         break;

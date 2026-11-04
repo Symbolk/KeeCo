@@ -110,49 +110,52 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-it.each(externalAgentProviderSchema.options)('%s rebuilds snapshots without duplication or stale regression', async provider => {
-  const sessionId = newEntityId();
-  await create(sessionId);
-  const scope = { tenantId: 'tenant-a' };
-  const activity = {
-    provider,
-    id: newEntityId(),
-    sessionId,
-    externalCallId: null,
-    revision: 2,
-    createdAt: T0.toISOString(),
-    value: {
-      threadId: 'thread',
-      turnId: 'turn',
-      itemRef: 'message',
-      kind: 'message' as const,
-      status: 'succeeded' as const,
-      phase: 'final_answer' as const,
-      text: 'Finished'
-    }
-  };
-  await projectExternalActivity(store, scope, activity);
-  await projectExternalActivity(store, scope, activity);
-  await projectExternalActivity(store, scope, {
-    ...activity,
-    revision: 1,
-    value: { ...activity.value, status: 'running', text: 'Partial' }
-  });
-  const projection = new SessionItemProjection({ store });
-  await projection.advance(scope, sessionId);
-  const first = await store.listItems(scope, sessionId);
-  expect(first).toHaveLength(1);
-  expect(first[0]?.payload).toMatchObject({
-    text: 'Finished',
-    status: 'succeeded',
-    externalRevision: 2,
-    externalActivity: { provider }
-  });
-  await projection.rebuild(scope, sessionId);
-  expect((await store.listItems(scope, sessionId)).map((x) => [x.itemId, x.payload])).toEqual(
-    first.map((x) => [x.itemId, x.payload])
-  );
-});
+it.each(externalAgentProviderSchema.options)(
+  '%s rebuilds snapshots without duplication or stale regression',
+  async (provider) => {
+    const sessionId = newEntityId();
+    await create(sessionId);
+    const scope = { tenantId: 'tenant-a' };
+    const activity = {
+      provider,
+      id: newEntityId(),
+      sessionId,
+      externalCallId: null,
+      revision: 2,
+      createdAt: T0.toISOString(),
+      value: {
+        threadId: 'thread',
+        turnId: 'turn',
+        itemRef: 'message',
+        kind: 'message' as const,
+        status: 'succeeded' as const,
+        phase: 'final_answer' as const,
+        text: 'Finished'
+      }
+    };
+    await projectExternalActivity(store, scope, activity);
+    await projectExternalActivity(store, scope, activity);
+    await projectExternalActivity(store, scope, {
+      ...activity,
+      revision: 1,
+      value: { ...activity.value, status: 'running', text: 'Partial' }
+    });
+    const projection = new SessionItemProjection({ store });
+    await projection.advance(scope, sessionId);
+    const first = await store.listItems(scope, sessionId);
+    expect(first).toHaveLength(1);
+    expect(first[0]?.payload).toMatchObject({
+      text: 'Finished',
+      status: 'succeeded',
+      externalRevision: 2,
+      externalActivity: { provider }
+    });
+    await projection.rebuild(scope, sessionId);
+    expect((await store.listItems(scope, sessionId)).map((x) => [x.itemId, x.payload])).toEqual(
+      first.map((x) => [x.itemId, x.payload])
+    );
+  }
+);
 
 describe('session identity', () => {
   it('creates an open session with an owner membership and its aliases', async () => {

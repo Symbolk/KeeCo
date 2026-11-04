@@ -41,6 +41,30 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('keeps explicit zero paragraph spacing and indentation from the saved Word document', async () => {
+  const doc = version();
+  doc.result!.inspect!.blocks![0]!.format = {
+    firstLineChars: 0,
+    spaceBeforePt: 0,
+    spaceAfterPt: 0,
+    lineSpacingPercent: (20 / 12) * 100
+  };
+  vi.mocked(readSessionOfficeSnapshot).mockResolvedValue(doc);
+  render(
+    <OfficeSnapshotPreview
+      sessionId="session"
+      resourceId="document:doc"
+      versionRef="v1"
+      description={description}
+    />
+  );
+  const paragraph = (await screen.findByText('第一版的原始内容')).closest('p')!;
+  expect(paragraph.style.marginTop).toBe('0pt');
+  expect(paragraph.style.marginBottom).toBe('0pt');
+  expect(paragraph.style.textIndent).toBe('0em');
+  expect(Number(paragraph.style.lineHeight)).toBeCloseTo(20 / 12);
+});
+
 it('shows the exact read-only Word revision and opens its existing live document only when requested', async () => {
   render(
     <OfficeSnapshotPreview

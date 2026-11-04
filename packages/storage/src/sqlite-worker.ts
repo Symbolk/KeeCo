@@ -3,9 +3,11 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync, backup, type SQLInputValue } from 'node:sqlite';
 import { chmodSync, openSync, closeSync, statSync } from 'node:fs';
 import { classifySqliteFailure, isSqliteOwnerErrorCode } from './sqlite-errors.js';
+import { SqliteStatements } from './sqlite-statements.js';
 
 const port = parentPort!;
 let db: DatabaseSync | undefined, owner: DatabaseSync | undefined;
+let statements: SqliteStatements | undefined;
 try {
   for (const path of [workerData.path, `${workerData.path}.owner`]) {
     closeSync(openSync(path, 'a', 0o600));
@@ -31,6 +33,7 @@ try {
   );
   chmodSync(workerData.path, 0o600);
   chmodSync(`${workerData.path}.owner`, 0o600);
+  statements = new SqliteStatements((sql) => db!.prepare(sql));
   port.postMessage({ ready: true });
 } catch (error) {
   db?.close();
@@ -53,6 +56,7 @@ port.on(
     hostFacts?: { diskType?: string };
     statements: { sql: string; params?: SQLInputValue[]; expectRows?: number; script?: boolean }[];
     transaction?: boolean;
+    lifecycleFences?: Int32Array[];
   }) => {
     commandTail = commandTail.then(async () => {
       try {
@@ -116,6 +120,7 @@ port.on(
           return;
         }
         if (request.close) {
+          statements!.clear();
           db!.exec('PRAGMA wal_checkpoint(TRUNCATE)');
           db!.close();
           owner!.close();
@@ -123,18 +128,30 @@ port.on(
           port.close();
           return;
         }
-        if (request.transaction) db!.exec('BEGIN IMMEDIATE');
+        const assertLifecycle = () => {
+          if (request.lifecycleFences?.some((fence) => Atomics.load(fence, 0) !== 0))
+            throw Error('sqlite_lifecycle_revoked');
+        };
+        assertLifecycle();
+        if (request.transaction) {
+          // query_only forbids acquiring a write transaction even for SELECTs.
+          // Keep one consistent snapshot and all final predicates; SQLite itself
+          // still rejects every write while the owner has selected read-only mode.
+          const readOnly = Number(db!.prepare('PRAGMA query_only').get()?.['query_only']) === 1;
+          db!.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+        }
         const results = [];
         let bytes = 0;
         for (const statement of request.statements) {
           if (statement.script) {
             if (statement.params?.length || statement.expectRows !== undefined)
               throw Error('sqlite_script_parameters_forbidden');
+            statements!.clear();
             db!.exec(statement.sql);
             results.push({ rows: [], changes: 0 });
             continue;
           }
-          const prepared = db!.prepare(statement.sql);
+          const prepared = statements!.prepare(statement.sql);
           const params = statement.params ?? [];
           if (prepared.columns().length) {
             const rows = [];
@@ -175,6 +192,9 @@ port.on(
             results.push({ rows: [], changes: Number(result.changes) });
           }
         }
+        // Final atomic active check is the commit linearization point. There is
+        // no await before COMMIT; a later revoke cannot undo an accepted commit.
+        assertLifecycle();
         if (request.transaction) db!.exec('COMMIT');
         port.postMessage({ id: request.id, result: results });
       } catch (error) {

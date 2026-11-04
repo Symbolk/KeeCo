@@ -72,7 +72,9 @@ describe('plugin combination footer styles', () => {
 
   it('leaves modal geometry and close affordance to the shared overlay', () => {
     expect(pluginCombinationStyles).not.toMatch(/\.ant-modal-(?:close|container|body)\b/);
-    expect(pluginCombinationStyles).not.toMatch(/\.plugin-combination-modal\s*\{[^}]*(?:width|height|padding):/s);
+    expect(pluginCombinationStyles).not.toMatch(
+      /\.plugin-combination-modal\s*\{[^}]*(?:width|height|padding):/s
+    );
   });
 
   it('renders a quiet market end state instead of page buttons', () => {

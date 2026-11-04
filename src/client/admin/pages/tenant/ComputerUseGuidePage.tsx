@@ -97,18 +97,10 @@ export default function TenantComputerUseGuidePage() {
           <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
             刷新
           </Button>
-          <Text type="secondary">
-            TCC 状态为经驱动本身的只读活探测（约 5 秒缓存）；授权后刷新即可复检，无需重启后端。
-          </Text>
         </Space>
 
         {error ? (
-          <Alert
-            type="error"
-            showIcon
-            message="无法加载 Computer Use 状态"
-            description={`${error}——此时不展示任何“正常”状态。`}
-          />
+          <Alert type="error" showIcon message="无法加载 Computer Use 状态" description={error} />
         ) : status ? (
           <>
             {!status.configured ? (
@@ -123,7 +115,6 @@ export default function TenantComputerUseGuidePage() {
                       driverVersion、driverSha256 三项必填，sha256 为在盘 binary 的 sha256
                       小写十六进制）。配置并重启后，本页才会出现驱动与 TCC 引导。
                     </span>
-                    <span>computer.* 工具在未配置时如实回答 provider_missing，不会假装可用。</span>
                   </Space>
                 }
               />
@@ -145,7 +136,7 @@ export default function TenantComputerUseGuidePage() {
                 message="驱动已校验，但 computer.* 家族未完成组合"
                 description={
                   (status.composeBlockers ?? ['附件或账号目录平面缺失']).join('；') +
-                  '——这是部署事实，修复后重启后端即可。'
+                  '；请修复配置后重启服务。'
                 }
               />
             ) : null}
@@ -155,7 +146,7 @@ export default function TenantComputerUseGuidePage() {
                 type="warning"
                 showIcon
                 message="能力探测失败"
-                description={`${status.probeError}——以下不展示任何能力或权限状态。`}
+                description={status.probeError}
               />
             ) : null}
 
@@ -301,7 +292,7 @@ export default function TenantComputerUseGuidePage() {
                               .map(
                                 (entry) => PERMISSION_LABELS[entry.permission] ?? entry.permission
                               )
-                              .join('、')}。授权是你在系统设置里的操作；本系统不会也不代你开启。`
+                              .join('、')}，请在系统设置中开启。`
                     }
                   ]}
                 />

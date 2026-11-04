@@ -4,14 +4,18 @@ import { createServer } from 'node:net';
 import { HostControlServer } from '../apps/desktop/src/host-control.js';
 
 vi.mock('node:fs/promises', () => ({
-  mkdir: vi.fn(async () => undefined), chmod: vi.fn(async () => undefined),
-  writeFile: vi.fn(async () => undefined), rm: vi.fn(async () => undefined)
+  mkdir: vi.fn(async () => undefined),
+  chmod: vi.fn(async () => undefined),
+  writeFile: vi.fn(async () => undefined),
+  rm: vi.fn(async () => undefined)
 }));
 vi.mock('node:net', async () => {
   const { EventEmitter } = await import('node:events');
   class PipeServer extends EventEmitter {
     listen = vi.fn(() => this.emit('listening'));
-    close(callback: () => void) { callback(); }
+    close(callback: () => void) {
+      callback();
+    }
   }
   return { createServer: vi.fn(() => new PipeServer()) };
 });
@@ -20,11 +24,25 @@ it('treats a Windows named pipe as a kernel endpoint while retaining the nonce f
   const socketPath = '\\\\.\\pipe\\keeco-desktop-isolated';
   const noncePath = '/isolated/run/host-control.nonce';
   const server = await HostControlServer.start({
-    socketPath, noncePath, platform: 'win32',
+    socketPath,
+    noncePath,
+    platform: 'win32',
     vault: {
-      async status() { return { state: 'unavailable', backend: 'unavailable', keyCount: 0, reason: null }; },
-      async list() { return []; }, async get() { throw new Error('unexpected key read'); },
-      async put() { throw new Error('unexpected key write'); }, async remove() { throw new Error('unexpected key removal'); }
+      async status() {
+        return { state: 'unavailable', backend: 'unavailable', keyCount: 0, reason: null };
+      },
+      async list() {
+        return [];
+      },
+      async get() {
+        throw new Error('unexpected key read');
+      },
+      async put() {
+        throw new Error('unexpected key write');
+      },
+      async remove() {
+        throw new Error('unexpected key removal');
+      }
     },
     files: { resolve: () => null },
     hostInfo: { appVersion: 'test', platform: 'win32', arch: 'x64', packaged: false, protocol: 1 },

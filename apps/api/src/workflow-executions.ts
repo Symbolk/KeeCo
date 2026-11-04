@@ -3,7 +3,8 @@ import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import type {
   WorkflowRuntime,
   WorkflowExecutionStore,
-  WorkflowExecutionRecord
+  WorkflowExecutionRecord,
+  WorkflowExecutionAttention
 } from '@keeco/execution-plane';
 import { z } from 'zod';
 
@@ -15,6 +16,12 @@ export interface WorkflowExecutionRouteOptions {
   wakeWorkflow?: () => void;
   authorize(actor: Actor, permission: string): Promise<boolean>;
   resolveActor(request: FastifyRequest): Actor | null | Promise<Actor | null>;
+  /** Resolve the account-owned installation and recheck its current resource authority. */
+  resolveInstallation?(
+    request: FastifyRequest,
+    id: string,
+    version: number
+  ): Promise<{ workflowId: string; runtimeRevisionId: string }>;
   /** Host verifies the current session membership before exposing a link. */
   sessionId?(actor: Actor, execution: WorkflowExecutionRecord): Promise<string | null>;
 }
@@ -31,15 +38,27 @@ const admissionBody = z
     workflowId: z.string().trim().max(256).optional(),
     workflow_id: z.string().trim().max(256).optional(),
     runtimeRevisionId: z.string().trim().max(256).optional(),
+    installationId: z.string().trim().min(1).max(256).optional(),
+    installationVersion: z.number().int().positive().max(2147483646).optional(),
     deliveryKey: z.string().max(512).optional(),
     triggerId: z.string().trim().max(256).optional(),
     kind: z.string().trim().max(256).optional(),
     payload: z.unknown()
   })
-  .refine(
-    (body) =>
-      Boolean(body.workflowId || body.workflow_id || body.runtimeRevisionId) && body.payload != null
-  );
+  .refine((body) => {
+    if (body.payload === undefined) return false;
+    if (body.installationId !== undefined)
+      return (
+        body.installationVersion !== undefined &&
+        body.workflowId === undefined &&
+        body.workflow_id === undefined &&
+        body.runtimeRevisionId === undefined
+      );
+    return (
+      body.installationVersion === undefined &&
+      Boolean(body.workflowId || body.workflow_id || body.runtimeRevisionId)
+    );
+  });
 
 /** Observation result's execution projection → the wire view (camelCase). */
 function wfExecWireOf(execution: {
@@ -90,6 +109,12 @@ function wfExecWireOf(execution: {
 }
 
 const ADMISSION_STATUS: Record<string, number> = {
+  workflow_installation_not_found: 404,
+  workflow_installation_conflict: 409,
+  workflow_installation_removed: 409,
+  workflow_installation_not_authorized: 403,
+  workflow_release_not_found: 404,
+  agent_binding_drift: 409,
   workflow_not_found: 404,
   workflow_runtime_revision_not_found: 404,
   agent_installation_not_found: 404,
@@ -151,9 +176,20 @@ export function registerWorkflowExecutionRoutes(
     }
     return row;
   };
-  const wire = async (actor: Actor, row: WorkflowExecutionRecord) => {
+  const wire = async (
+    actor: Actor,
+    row: WorkflowExecutionRecord,
+    attention?: WorkflowExecutionAttention
+  ) => {
     const sessionId = await options.sessionId?.(actor, row);
-    return { ...wfExecWireOf(row), ...(sessionId ? { sessionId } : {}) };
+    const currentAttention =
+      attention ??
+      (await workflowRuntime?.attention(actor.tenantId, actor.userId, [row.id]))?.get(row.id);
+    return {
+      ...wfExecWireOf(row),
+      ...(sessionId ? { sessionId } : {}),
+      ...(currentAttention ? { attention: currentAttention } : {})
+    };
   };
 
   // ==================== workflow executions ====================
@@ -172,8 +208,13 @@ export function registerWorkflowExecutionRoutes(
       beforeId: cursor
     });
     const items = rows.slice(0, limit);
+    const attention = await workflowRuntime?.attention(
+      actor.tenantId,
+      actor.userId,
+      items.map((row) => row.id)
+    );
     return reply.send({
-      items: await Promise.all(items.map((row) => wire(actor, row))),
+      items: await Promise.all(items.map((row) => wire(actor, row, attention?.get(row.id)))),
       nextCursor: rows.length > limit ? items.at(-1)!.id : null
     });
   });
@@ -195,12 +236,28 @@ export function registerWorkflowExecutionRoutes(
         error: {
           code: 'invalid_request',
           message:
-            'A workflow or runtime revision and payload are required; identifiers and deliveryKey must be strings.'
+            'Provide a workflow or runtime revision, or an installation with its version, and a payload.'
         }
       });
     const body = parsed.data;
-    const runtimeRevisionId = body.runtimeRevisionId ?? '';
-    const workflowId = body.workflowId || body.workflow_id || '';
+    let runtimeRevisionId = body.runtimeRevisionId ?? '';
+    let workflowId = body.workflowId || body.workflow_id || '';
+    if (body.installationId) {
+      if (!options.resolveInstallation)
+        return reply.code(503).send({ error: { code: 'workflow_installation_unavailable' } });
+      try {
+        const pin = await options.resolveInstallation(
+          request,
+          body.installationId,
+          body.installationVersion!
+        );
+        runtimeRevisionId = pin.runtimeRevisionId;
+        workflowId = pin.workflowId;
+      } catch (error) {
+        if (sendAdmissionError(error, reply)) return reply;
+        throw error;
+      }
+    }
     const deliveryKey = body.deliveryKey ?? '';
     const triggerId = body.triggerId ?? '';
     const triggerKind = body.kind || 'manual';
@@ -264,6 +321,25 @@ export function registerWorkflowExecutionRoutes(
     }
   });
 
+  // Read-only recovery survives installation update/removal. It never admits a
+  // new run and still requires live resource authority and execution ownership.
+  app.get('/api/runtime/v1/executions/delivery', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    const query = z
+      .strictObject({
+        deliveryKey: z.string().min(1).max(512),
+        runtimeRevisionId: z.string().min(1).max(256)
+      })
+      .safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
+    const row = await executions.findDelivery(actor.tenantId, query.data.deliveryKey);
+    if (!row) return reply.send({ execution: null });
+    if (row.createdBy !== actor.userId || row.runtimeRevisionId !== query.data.runtimeRevisionId)
+      return reply.code(404).send({ error: { code: 'not_found' } });
+    return reply.send({ execution: await wire(actor, row) });
+  });
+
   app.get('/api/runtime/v1/executions/detail', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
@@ -284,7 +360,8 @@ export function registerWorkflowExecutionRoutes(
         }
       });
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
-    if (!(await ownedExecution(actor, id, reply))) return reply;
+    const owned = await ownedExecution(actor, id, reply);
+    if (!owned) return reply;
     // Real ledger projection only: node runs from the driver-injected call
     // envelopes, checkpoints/events from the run store, summary derived.
     // Unimplemented token and node-I/O projections remain empty; waits,
@@ -295,7 +372,7 @@ export function registerWorkflowExecutionRoutes(
         .code(404)
         .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     return reply.send({
-      execution: wfExecWireOf(observed.execution),
+      execution: { ...(await wire(actor, owned)), ...wfExecWireOf(observed.execution) },
       nodeRuns: observed.nodeRuns,
       tokens: [],
       checkpoints: observed.checkpoints,
@@ -339,7 +416,19 @@ export function registerWorkflowExecutionRoutes(
         }
       });
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const id = String(body['executionID'] ?? '').trim();
+    const queryId = (request.query as { executionID?: unknown }).executionID;
+    const bodyId = body['executionID'];
+    // Shared clients use the query contract; retain the existing body entry
+    // without allowing two different targets in the same cancellation.
+    if (
+      (queryId !== undefined && (typeof queryId !== 'string' || !queryId.trim())) ||
+      (bodyId !== undefined && (typeof bodyId !== 'string' || !bodyId.trim())) ||
+      (typeof queryId === 'string' &&
+        typeof bodyId === 'string' &&
+        queryId.trim() !== bodyId.trim())
+    )
+      return reply.code(400).send({ error: { code: 'invalid_request' } });
+    const id = String(queryId ?? bodyId ?? '').trim();
     if (!(await ownedExecution(actor, id, reply))) return reply;
     // Cancel is a REQUEST, never a direct state write: the marker converges
     // through the ledger run's own cancel path and the execution reaches

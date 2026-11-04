@@ -146,7 +146,7 @@ describeRealMcp('Browser Use ④-3 — real @playwright/mcp compatibility', () =
   function runContext(): RunContext {
     return {
       runId: newEntityId(),
-      accountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a82',
+      subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a82',
       policyRevision: 'policy-wp05',
       grantRef: 'grant-wp05'
     };

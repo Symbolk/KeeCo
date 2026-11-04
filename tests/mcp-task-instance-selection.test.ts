@@ -175,6 +175,23 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
         callId: newEntityId() as never,
         agent
       });
+    const firstResult = await execute(b.agent, { term: 'correct' });
+    expect(firstResult).toMatchObject({
+      isError: true,
+      error: { message: 'tool_approval_unavailable' }
+    });
+    expect(call).not.toHaveBeenCalled();
+    // This protocol fixture explicitly grants its one tool to its own runs.
+    // Actual installation/binding checks still run below; no model is invoked.
+    generation.internalContext().provide('approval', {
+      check: async (execution) =>
+        execution.name === name && runs.has(execution.agent?.id ?? '')
+          ? { kind: 'allow' as const }
+          : { kind: 'deny' as const, reason: 'outside MCP selection fixture grant' },
+      request: async () => {
+        throw new Error('No interactive approval expected in this protocol fixture');
+      }
+    });
     expect((await execute(b.agent, { term: 'correct' })).isError).toBe(false);
     expect(call).toHaveBeenCalledTimes(1);
     expect(call.mock.calls[0]![0]).toMatchObject({
@@ -202,6 +219,22 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     }));
     expect(tools.get(name, wrongWorkspace.agent)).toBeUndefined();
     const permissions = new CapabilityPermissions({} as never, host.capabilityCatalog.list);
+    const selectedDefinition = (component: InstalledMcpReadyComponent) =>
+      permissions.definition(name, { binding: binding(component) } as RunRecord);
+    expect(host.capabilityCatalog.list(name)).toEqual(
+      host.capabilityCatalog.list().filter((entry) => entry.id === name)
+    );
+    expect(selectedDefinition(first)).toMatchObject({ schema: first.tools[0]!.inputSchema });
+    expect(selectedDefinition(second)).toMatchObject({ schema: second.tools[0]!.inputSchema });
+    expect(selectedDefinition(stranger)?.description).toContain('bob');
+    expect(
+      permissions.definition(name, {
+        binding: {
+          ...binding(first),
+          principal: { ...binding(first).principal, workspaceId: 'other' }
+        }
+      } as RunRecord)
+    ).toBeUndefined();
     const own = permissions.definitionsFor([{ id: 'alice', tenantId: 'tenant' }]);
     expect(own).toHaveLength(1);
     expect(JSON.stringify(own)).not.toContain('bob');
@@ -209,6 +242,8 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     expect(permissions.definitionsFor([{ id: 'nobody', tenantId: 'tenant' }])).toHaveLength(0);
     components = [first, stranger];
     sync.resync();
+    expect(selectedDefinition(second)).toBeUndefined();
+    expect(selectedDefinition(first)).toMatchObject({ schema: first.tools[0]!.inputSchema });
     expect((await execute(b.agent, { term: 'withdrawn' })).isError).toBe(true);
     expect(call).toHaveBeenCalledTimes(2);
     const withdrawn = await start(second);
@@ -217,6 +252,7 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     // Reconnect the same sealed installation, without rebinding the running task.
     components.push(second);
     sync.resync();
+    expect(selectedDefinition(second)).toMatchObject({ schema: second.tools[0]!.inputSchema });
     expect((await execute(b.agent, { term: 'reconnected' })).isError).toBe(false);
     const child = await start(second, undefined, a.agent);
     expect(tools.get(name, child.agent)?.parameters).toEqual(second.tools[0]!.inputSchema);
@@ -229,6 +265,7 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     // Configuration drift still cannot rebind an existing task to a new generation.
     components = components.map((c) => (c === second ? { ...c, controlVersion: 2 } : c));
     sync.resync();
+    expect(selectedDefinition(second)).toBeUndefined();
     expect((await execute(b.agent, { term: 'old generation' })).isError).toBe(true);
   } finally {
     sync.stop();

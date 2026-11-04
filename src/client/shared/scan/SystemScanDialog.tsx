@@ -24,9 +24,20 @@ export function SystemScanDialog({
 }) {
   const [action, setAction] = useState<ScanAction | null>(null);
   const client = useQueryClient();
-  const remoteCode = action?.kind === 'connection' && action.connection.kind === 'device' && action.connection.remote ? action.connection.code : undefined;
-  const host = useQuery({ queryKey: ['local-peer-connections'], enabled: Boolean(remoteCode), retry: false,
-    queryFn: () => apiRequest<PeerConnectionsStatus>('/api/v1/connectors/devices/lan/status', { method: 'POST', body: {} }) });
+  const remoteCode =
+    action?.kind === 'connection' && action.connection.kind === 'device' && action.connection.remote
+      ? action.connection.code
+      : undefined;
+  const host = useQuery({
+    queryKey: ['local-peer-connections'],
+    enabled: Boolean(remoteCode),
+    retry: false,
+    queryFn: () =>
+      apiRequest<PeerConnectionsStatus>('/api/v1/connectors/devices/lan/status', {
+        method: 'POST',
+        body: {}
+      })
+  });
   const [value, setValue] = useState('');
   const [manual, setManual] = useState(!startCamera || !nativeCodeScanner());
   const [error, setError] = useState('');
@@ -78,9 +89,18 @@ export function SystemScanDialog({
     };
     // A system scan owns one native request until closed or dispatched.
   }, [open]);
-  if (remoteCode) return <PeerConnectDialog initialCode={remoteCode} remoteAvailable={Boolean(host.data?.remoteAvailable)}
-    name={host.data?.device?.label ?? '我的电脑'} onClose={onClose}
-    onChanged={() => { void client.invalidateQueries({ queryKey: ['local-peer-connections'] }); }} />;
+  if (remoteCode)
+    return (
+      <PeerConnectDialog
+        initialCode={remoteCode}
+        remoteAvailable={Boolean(host.data?.remoteAvailable)}
+        name={host.data?.device?.label ?? '我的电脑'}
+        onClose={onClose}
+        onChanged={() => {
+          void client.invalidateQueries({ queryKey: ['local-peer-connections'] });
+        }}
+      />
+    );
   if (action?.kind === 'connection')
     return (
       <ConnectionConfirmation

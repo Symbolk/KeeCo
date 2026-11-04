@@ -1,3 +1,4 @@
+import { buildBrowserClient } from './helpers/build-browser-client.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
-it('imports a portable Skill + stdio package through the shared UI and executes both in an isolated local session', async () => {
+it('imports a private Skill + stdio package and displays its isolated session result after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agentplugins-mixed-'));
   const desktopMode = process.env.KEECO_TEST_AGENT_PLUGIN_DESKTOP === '1';
   const evidence = desktopMode
@@ -83,7 +84,6 @@ it('imports a portable Skill + stdio package through the shared UI and executes 
   const origin = `http://127.0.0.1:${port}`;
   const config = configSchema.parse({
     server: { port },
-    dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
     personal: {
       dataRoot: join(root, 'data'),
       admissionRuns: true,
@@ -104,7 +104,9 @@ it('imports a portable Skill + stdio package through the shared UI and executes 
     logging: { level: 'silent' }
   });
   const key = randomBytes(32);
+  const assets = join(root, 'client');
   const options = {
+    staticRoot: assets,
     admissionRuns: true,
     hostKey: {
       id: 'mixed-isolated',
@@ -152,20 +154,19 @@ it('imports a portable Skill + stdio package through the shared UI and executes 
     } else await host?.close();
   };
   try {
+    buildBrowserClient(assets);
     await startHost();
     const boot = desktopMode
       ? {
-          login: {
-            token: (await desktopPage!.context().cookies()).find(
-              (cookie) => cookie.name === config.identity.cookieName
-            )!.value
-          }
+          token: (await desktopPage!.context().cookies()).find(
+            (cookie) => cookie.name === config.identity.cookieName
+          )!.value
         }
-      : await host!.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated-mixed' });
+      : await host!.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-mixed' });
     const headers = {
       host: `127.0.0.1:${port}`,
       origin,
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const result = await fetch(origin + url, {
@@ -177,8 +178,6 @@ it('imports a portable Skill + stdio package through the shared UI and executes 
       expect(result.status, body).toBe(status);
       return JSON.parse(body);
     };
-    const directory = join(root, 'portable-mixed');
-    await mkdir(join(directory, 'skills', 'portable-echo'), { recursive: true });
     const instruction =
       'PORTABLE_SKILL_INSTRUCTION: Use the approved echo tool to return portable-skill-echo.';
     const script = `import {Server} from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/server'))};
@@ -221,7 +220,11 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
       { path: 'settings.json', content: '{}' },
       { path: 'server.mjs', content: script }
     ];
-    for (const file of bundle()) await writeFile(join(directory, file.path), file.content);
+    const packageFiles = (version: string) =>
+      bundle(version).map(({ path, content }) => ({
+        path,
+        contentBase64: Buffer.from(content).toString('base64')
+      }));
     let page: import('playwright').Page;
     if (desktopPage) page = desktopPage;
     else {
@@ -229,39 +232,47 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
       browser = await chromium.launch({ headless: true });
       const context = await browser.newContext({ viewport: { width: 1440, height: 1080 } });
       await context.addCookies([
-        { name: config.identity.cookieName, value: boot.login.token, url: origin }
+        { name: config.identity.cookieName, value: boot.token, url: origin }
       ]);
       page = await context.newPage();
     }
     inspected = page;
     page.setDefaultTimeout(10000);
     page.on('pageerror', (error) => pageErrors.push(error.message));
-    await page.goto(`${origin}/market`);
-    await page.getByRole('button', { name: '先看看工作台', exact: true }).click();
-    await page.getByRole('button', { name: '创建', exact: true }).click();
-    await page.getByText('导入插件', { exact: true }).click();
-    await page.getByLabel('插件目录', { exact: true }).setInputFiles(directory);
-    await page.getByRole('button', { name: '导入插件目录', exact: true }).click();
-    await page.waitForURL(/\/market\/plugin\?.*portable-mixed/);
-    await page.getByRole('button', { name: '安装', exact: true }).click();
-    await page.getByRole('button', { name: '确认安装', exact: true }).click();
-    await page.getByRole('heading', { name: '安装与连接', exact: true }).waitFor();
-    await page.getByLabel('local 允许的工具名', { exact: true }).fill('echo');
-    await page
-      .getByLabel('local 连接凭据', { exact: true })
-      .fill(JSON.stringify({ SECRET_TOKEN: 'isolated-stdio-secret' }));
-    const [approvalResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/api/v1/mcp/approvals') && response.request().method() === 'POST'
-      ),
-      page.getByRole('button', { name: '保存连接授权', exact: true }).click()
-    ]);
-    expect(approvalResponse.status(), await approvalResponse.text()).toBe(201);
-    await page.getByText('连接已授权', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '启用插件', exact: true }).click();
-    await page.getByRole('button', { name: '停用插件', exact: true }).waitFor();
-    await page.screenshot({ path: `${evidence}/mixed-management.png`, fullPage: true });
+    expect(await call('GET', '/api/v1/standard-plugins/capabilities')).toEqual({
+      import: true,
+      catalog: false
+    });
+    const initial = await call('POST', '/api/v1/standard-plugins/imports', {
+      idempotencyKey: 'mixed-import',
+      files: packageFiles('1.0.0')
+    });
+    const installed = await call('POST', '/api/v1/standard-plugins/installations', {
+      idempotencyKey: 'mixed-install',
+      packageId: initial.revision.packageId
+    });
+    const id = installed.id as string;
+    await call(
+      'POST',
+      '/api/v1/mcp/approvals',
+      {
+        installationId: id,
+        componentId: 'mcp:local',
+        packageDigest: initial.revision.digest,
+        expectedRevision: null,
+        url: '',
+        addresses: [],
+        allowPrivateNetwork: false,
+        tools: ['echo'],
+        headers: {},
+        environment: { SECRET_TOKEN: 'isolated-stdio-secret' }
+      },
+      201
+    );
+    const enabled = await call('POST', `/api/v1/standard-plugins/installations/${id}/enable`, {
+      expectedControlVersion: installed.controlVersion
+    });
+    expect(enabled.observedState).toBe('active');
     const catalog = await call('GET', '/api/v1/session-plugins');
     const selection = catalog.items.find(
       (item: { cordisDocument?: { product: { packageKey: string } } }) =>
@@ -293,7 +304,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
         {
           providerId: provider.id,
           modelId: 'mixed',
-          name: { zh: '隔离模型' },
+          name: '隔离模型',
           upstreamModelId: 'mixed',
           protocol: 'openai.chat'
         },
@@ -303,9 +314,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
     const grants = (
       await call('GET', '/api/v1/account/capability-authorizations')
-    ).capabilities.filter(
-      (item: { id: string }) => item.id.startsWith('mcp.') || item.id === 'agent.capabilities'
-    );
+    ).capabilities.filter((item: { id: string }) => item.id.startsWith('mcp.'));
     await call('POST', '/api/v1/account/capability-settings/batch', {
       enabled: true,
       items: grants.map(
@@ -334,6 +343,20 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
         .poll(
           async () => {
             const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
+            const runId = session.session.mainRunId;
+            if (!runId) return undefined;
+            const { approvals } = await call('GET', `/api/v1/runs/${runId}/approvals`);
+            const approval = approvals.find(
+              (row: { actionable: boolean; capabilityId: string }) =>
+                row.actionable && row.capabilityId === 'mcp.portable-mixed.mcp:local.echo'
+            );
+            if (approval) {
+              expect(approval.arguments).toEqual({ value: 'portable-skill-echo' });
+              await call('POST', `/api/v1/runs/${runId}/approvals/${approval.callId}`, {
+                decision: 'approved',
+                requestDigest: approval.requestDigest
+              });
+            }
             const value = (await call('GET', '/api/v1/runs/' + session.session.mainRunId)).run;
             return value?.status === 'failed' ? JSON.stringify(value) : value?.status;
           },
@@ -354,7 +377,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
       .first()
       .waitFor();
     await page.screenshot({ path: `${evidence}/mixed-session.png`, fullPage: true });
-    const id = selection.installationId as string;
+    expect(selection.installationId).toBe(id);
     await closeHost();
     await startHost();
     if (desktopPage) {
@@ -379,10 +402,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
     const imported = await call('POST', '/api/v1/standard-plugins/imports', {
       idempotencyKey: 'mixed-upgrade',
       expectedHeadDigest: before.revision.digest,
-      files: bundle('1.1.0').map((file) => ({
-        path: file.path,
-        contentBase64: Buffer.from(file.content).toString('base64')
-      }))
+      files: packageFiles('1.1.0')
     });
     await call('POST', `/api/v1/standard-plugins/installations/${id}/upgrade`, {
       expectedControlVersion: before.installation.controlVersion,

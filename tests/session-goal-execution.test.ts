@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import type { SessionGoalExecution } from '@keeco/contracts';
+import type { SessionGoalExecution, LocalOwnerExecutionProof } from '@keeco/contracts';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import {
@@ -14,12 +14,19 @@ import {
 import { authorizeGoalExecution } from '../packages/execution-plane/src/session-goal-execution.js';
 
 type Input = Parameters<SessionExecutionPort['preflight']>[0];
-async function fixture(selection?: Partial<SessionGoalExecution>) {
+async function fixture(
+  selection?: Partial<SessionGoalExecution>,
+  localOwnerAuthentication?: LocalOwnerExecutionProof
+) {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core),
     admission = new InMemorySessionAdmission(core);
   const scope = { tenantId: newEntityId(), workspaceId: newEntityId() };
-  const actor = { type: 'human' as const, id: newEntityId() };
+  const actor = {
+    type: 'human' as const,
+    id: newEntityId(),
+    ...(localOwnerAuthentication ? { authorityCeiling: { localOwnerAuthentication } } : {})
+  };
   const sessions = new SessionService({
     store,
     admission,
@@ -74,6 +81,7 @@ async function fixture(selection?: Partial<SessionGoalExecution>) {
       id: 'goal-continuation',
       authorityCeiling: {
         ...scope,
+        ...(localOwnerAuthentication ? { localOwnerAuthentication } : {}),
         onBehalfOf: { userId: actor.id, source: 'automation' },
         historyFromInputSeq: goal.authorization!.historyFromInputSeq,
         goalContinuation: {
@@ -98,6 +106,27 @@ it('uses current durable human choices without relabeling the service actor or t
   expect(await authorizeGoalExecution(f.store, f.input, 'different-workspace')).toBe(false);
   const missing = { ...f.input, actor: { type: 'service' as const, id: 'goal-continuation' } };
   expect(await f.valid(missing)).toBe(false);
+});
+
+it('retains trusted local owner proof and refuses a substituted or missing wake identity', async () => {
+  const proof: LocalOwnerExecutionProof = {
+    kind: 'local-owner',
+    ownerId: newEntityId(),
+    deviceId: newEntityId(),
+    proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
+  };
+  const f = await fixture(undefined, proof);
+  expect(f.goal.authorization?.localOwnerAuthentication).toEqual(proof);
+  expect(await f.valid()).toBe(true);
+  for (const altered of [
+    undefined,
+    { ...proof, ownerId: newEntityId() },
+    { ...proof, deviceId: newEntityId() }
+  ]) {
+    const input = structuredClone(f.input);
+    (input.actor.authorityCeiling as Record<string, unknown>).localOwnerAuthentication = altered;
+    expect(await f.valid(input)).toBe(false);
+  }
 });
 
 const mutations: [string, (input: Input) => Input][] = [

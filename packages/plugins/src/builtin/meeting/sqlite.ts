@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import type { SessionMeeting } from '@keeco/contracts';
 import { publicMeeting, type MeetingStore, type MeetingResearchDelivery } from './store.js';
@@ -35,6 +36,26 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
       }
     ]);
   await db.migrate('session-meetings', 3, meetingPartsSqliteMigration);
+  await migrateLocalOwnerTables(db, 'meetings', [
+    {
+      table: 'session_meetings',
+      legacyColumn: 'account_id',
+      ownerColumn: 'owner_id',
+      preserveChildren: ['session_meeting_sources', 'session_meeting_revisions']
+    },
+    { table: 'session_meeting_calls', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+  ]);
+  await db.migrate('meeting_owner_metadata', 1, [
+    {
+      script: true,
+      sql: `
+    UPDATE session_meetings SET body=json_remove(json_set(body,'$._researchDelivery.actor.ownerId',owner_id),'$._researchDelivery.actor.accountId')
+      WHERE json_type(body,'$._researchDelivery.actor.accountId')='text';
+    UPDATE session_meetings SET body=json_remove(json_set(body,'$.research.task.basis.ownerId',owner_id),'$.research.task.basis.accountId')
+      WHERE json_type(body,'$.research.task.basis.accountId')='text';
+  `
+    }
+  ]);
   await db.query(
     "UPDATE session_meeting_calls SET status='interrupted', finished_at=? WHERE status='running'",
     [new Date().toISOString()]
@@ -74,14 +95,19 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
     });
   };
   const store: MeetingStore = {
-    coordinate: (id, action) => db.coordinate(`meeting:${id}`, () => action(store)),
+    coordinate: (id, action, beforeCommit) =>
+      db.coordinate(`meeting:${id}`, async () => {
+        const result = await action(store);
+        await beforeCommit?.();
+        return result;
+      }),
     async read(id, options) {
       const row = (
-        await db.query('SELECT account_id,body FROM session_meetings WHERE session_id=?', [id])
+        await db.query('SELECT owner_id,body FROM session_meetings WHERE session_id=?', [id])
       ).rows[0];
       return row
         ? {
-            accountId: String(row['account_id']),
+            subjectId: String(row['owner_id']),
             meeting: await hydrate(JSON.parse(String(row['body'])), options?.history !== false)
           }
         : null;
@@ -95,7 +121,7 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
       ).rows[0];
       return row ? JSON.parse(String(row['body'])) : null;
     },
-    async save(accountId, record, delivery) {
+    async save(subjectId, record, delivery, beforeCommit) {
       const counts = (
         await db.query(
           `SELECT
@@ -111,12 +137,13 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
         Number(counts['revision']),
         Number(counts['current_revision'] ?? 0)
       );
+      await beforeCommit?.();
       await db.transaction([
         {
-          sql: "INSERT INTO session_meetings(session_id,account_id,body) VALUES(?,?,?) ON CONFLICT(session_id) DO UPDATE SET body=CASE WHEN json_type(excluded.body,'$._researchDelivery') IS NOT NULL THEN excluded.body ELSE json_set(excluded.body,'$._researchDelivery',json_extract(session_meetings.body,'$._researchDelivery')) END WHERE session_meetings.account_id=excluded.account_id RETURNING session_id",
+          sql: "INSERT INTO session_meetings(session_id,owner_id,body) VALUES(?,?,?) ON CONFLICT(session_id) DO UPDATE SET body=CASE WHEN json_type(excluded.body,'$._researchDelivery') IS NOT NULL THEN excluded.body ELSE json_set(excluded.body,'$._researchDelivery',json_extract(session_meetings.body,'$._researchDelivery')) END WHERE session_meetings.owner_id=excluded.owner_id RETURNING session_id",
           params: [
             record.sessionId,
-            accountId,
+            subjectId,
             JSON.stringify({
               ...parts.body,
               ...(delivery !== undefined ? { _researchDelivery: delivery } : {})
@@ -134,11 +161,11 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
         }))
       ]);
     },
-    async list(accountId, after, limit, all = false, time = {}) {
+    async list(subjectId, after, limit, all = false, time = {}) {
       const rows = await db.query(
-        "SELECT body FROM session_meetings WHERE account_id=? AND (? IS NULL OR session_id<?) AND (?=1 OR json_extract(body,'$.research.enabled')=1) AND (? IS NULL OR json_extract(body,'$.createdAt')>=?) AND (? IS NULL OR json_extract(body,'$.createdAt')<?) ORDER BY session_id DESC LIMIT ?",
+        "SELECT body FROM session_meetings WHERE owner_id=? AND (? IS NULL OR session_id<?) AND (?=1 OR json_extract(body,'$.research.enabled')=1) AND (? IS NULL OR json_extract(body,'$.createdAt')>=?) AND (? IS NULL OR json_extract(body,'$.createdAt')<?) ORDER BY session_id DESC LIMIT ?",
         [
-          accountId,
+          subjectId,
           after ?? null,
           after ?? null,
           all ? 1 : 0,

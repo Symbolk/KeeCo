@@ -57,29 +57,24 @@ import {
   type ToolInvoke as ComputerToolInvoke
 } from '@keeco/plugins/builtin/computer';
 
-/**
- * Identity surface the adapters need — the authoritative account directory
- * (AGENTS.md accountId 边界): identity_accounts.id is the ONLY account
- * identifier inside the interaction domain. The legacy user id appears at
- * exactly one place — the attachment compat boundary below — and only after
- * an explicit server-side conversion. AccountParticipationService satisfies
- * this structurally. Every method fails closed: null means unresolvable and
- * callers refuse, never fall back to another id space.
- */
-export interface InteractionAccountDirectory {
+/** Trusted composition chooses the identity authority. Local hosts resolve
+ * host owners; Web resolves cloud accounts. Neither accepts a caller's ID as
+ * proof. The attachment boundary maps the verified subject to tenant/user. */
+export interface InteractionIdentityDirectory {
+  readonly kind: 'account' | 'local-owner';
   /** Server-side recheck of an account-session proof → authoritative account. */
-  accountOfAuthentication(auth: {
+  subjectOfAuthentication(auth: {
     kind: 'account-session';
     accountId: string;
     sessionId: string;
   }): Promise<string | null>;
   /** Compat resolution: legacy user subject → authoritative account. */
-  accountOfUser(userId: string): Promise<string | null>;
+  subjectOfUser(userId: string): Promise<string | null>;
   /**
    * The account's canonical owner context {userId, tenantId} — the explicit
    * conversion the legacy USER-scoped artifact plane requires.
    */
-  ownerContextOfAccount(accountId: string): Promise<{ userId: string; tenantId: string } | null>;
+  ownerContextOfSubject(subjectId: string): Promise<{ userId: string; tenantId: string } | null>;
 }
 
 /**
@@ -96,7 +91,7 @@ export interface InteractionAccountDirectory {
  */
 export function createArtifactOwnedAttachmentPort(input: {
   artifacts: ArtifactService;
-  identity: InteractionAccountDirectory;
+  identity: InteractionIdentityDirectory;
 }): OwnedAttachmentPort {
   const { artifacts, identity } = input;
   // Coalesce concurrent captures within one execution/preview lifetime.
@@ -112,7 +107,7 @@ export function createArtifactOwnedAttachmentPort(input: {
   >();
   return {
     async write(write) {
-      const owner = await identity.ownerContextOfAccount(write.ownerAccountId);
+      const owner = await identity.ownerContextOfSubject(write.ownerSubjectId);
       if (!owner) throw new Error('interaction_attachment_owner_unknown');
       const digest = write.digest.replace(/^sha256:/, '');
       const name = `browser-${digest.slice(0, 12)}`;
@@ -121,7 +116,7 @@ export function createArtifactOwnedAttachmentPort(input: {
         createHash('sha256').update(write.bytes).digest('hex') !== digest
       )
         throw new Error('interaction_attachment_integrity_mismatch');
-      const cacheKey = `${write.ownerAccountId}:${write.runId}:${digest}`;
+      const cacheKey = `${write.ownerSubjectId}:${write.runId}:${digest}`;
       let entry = writes.get(cacheKey);
       if (!entry) {
         const key = newEntityId();
@@ -133,7 +128,7 @@ export function createArtifactOwnedAttachmentPort(input: {
             yield write.bytes;
           })(),
           createdBy: owner.userId,
-          idempotencyKey: `interaction:${write.ownerAccountId}:${write.runId}:${key}:sha256:${digest}`,
+          idempotencyKey: `interaction:${write.ownerSubjectId}:${write.runId}:${key}:sha256:${digest}`,
           expectedDigest: `sha256:${digest}`
         });
         entry = { key, pending };
@@ -167,7 +162,7 @@ export function createArtifactOwnedAttachmentPort(input: {
       return { attachmentId: record.id };
     },
     async open(open) {
-      const reader = await identity.ownerContextOfAccount(open.asAccountId);
+      const reader = await identity.ownerContextOfSubject(open.asSubjectId);
       if (!reader) return { refused: 'not-found' as const };
       let opened: Awaited<ReturnType<ArtifactService['open']>>;
       try {
@@ -198,7 +193,7 @@ export function createArtifactOwnedAttachmentPort(input: {
       };
     },
     async remove(input) {
-      const owner = await identity.ownerContextOfAccount(input.ownerAccountId);
+      const owner = await identity.ownerContextOfSubject(input.ownerSubjectId);
       if (!owner) throw new Error('interaction_attachment_owner_unknown');
       const record = await artifacts.get(owner.tenantId, input.attachmentId);
       if (record.createdBy !== owner.userId) throw new Error('interaction_attachment_not_owner');
@@ -212,56 +207,47 @@ export function createArtifactOwnedAttachmentPort(input: {
 /** Authority facts derived from one ledger run — shared by the source below
  *  and the tool bridge so envelopes and admissions never drift apart. */
 export interface LedgerAuthorityFacts {
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly policyRevision: string;
   readonly grantRef: string;
 }
 
-/**
- * Derive the interaction authority account for one ledger run — always the
- * AUTHORITATIVE identity_accounts id, resolved server-side (AGENTS.md
- * accountId 边界):
- *
- * - an account-session proof wins and is RE-CHECKED against the live
- *   account/session rows (a stale or revoked proof refuses);
- * - otherwise a legacy user subject resolves through the directory's
- *   explicit compat path (user → linked account);
- * - anything else, or any resolution failure, refuses. The legacy user id
- *   is NEVER used as the interaction accountId, and there is no fallback
- *   between id spaces.
- */
+/** Resolve authority from a live run through its configured identity owner.
+ * Local runs cannot substitute a cloud account proof; Web proofs are rechecked
+ * by AccountParticipation. Legacy user IDs are only lookup inputs. */
 export async function ledgerAuthorityFacts(
   run: RunRecord,
-  directory: InteractionAccountDirectory
+  directory: InteractionIdentityDirectory
 ): Promise<LedgerAuthorityFacts | null> {
   const principal = run.input.principal;
   if (!principal) return null;
+  if (directory.kind === 'local-owner' && principal.accountAuthentication) return null;
   // Device resource use does not authorize remote browser/computer control.
   if (principal.accountAuthentication?.kind === 'device-resource') return null;
-  let accountId: string | null = null;
+  let subjectId: string | null = null;
   if (principal.accountAuthentication) {
-    accountId = await directory.accountOfAuthentication(principal.accountAuthentication);
+    subjectId = await directory.subjectOfAuthentication(principal.accountAuthentication);
   } else if (principal.subject.kind === 'user') {
-    accountId = await directory.accountOfUser(principal.subject.id);
+    subjectId = await directory.subjectOfUser(principal.subject.id);
   }
-  if (!accountId) return null;
+  if (!subjectId) return null;
   const policyRevision = run.input.sessionContext
     ? `session-policy:${run.input.sessionContext.policyRevision}`
     : `run-authority:${run.authority}`;
   // P1 personal use: the run's sealed ledger binding IS the grant. A future
   // grant plane replaces this string, never the derivation path.
-  return { accountId, policyRevision, grantRef: `run:${run.id}` };
+  return { subjectId, policyRevision, grantRef: `run:${run.id}` };
 }
 
 async function liveLedgerRun(
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
-  directory: InteractionAccountDirectory,
+  directory: InteractionIdentityDirectory,
   runId: string
 ): Promise<{ run: RunRecord; facts: LedgerAuthorityFacts; epoch: string } | null> {
   const run = await runStore.getRun(runId);
   if (!run?.binding || run.status !== 'running') return null;
   // Principal-less runs prove nothing (E01 H1); neither does a principal
-  // whose authoritative account cannot be resolved (AGENTS.md accountId
+  // whose authoritative account cannot be resolved (AGENTS.md subjectId
   // boundary — refuse, never fall back to another id space).
   const facts = await ledgerAuthorityFacts(run, directory);
   if (!facts) return null;
@@ -282,8 +268,8 @@ async function liveLedgerRun(
  */
 export function createLedgerAuthoritySource(input: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
-  /** Authoritative account resolution (AGENTS.md accountId 边界). */
-  directory: InteractionAccountDirectory;
+  /** Authoritative account resolution (trusted identity boundary). */
+  directory: InteractionIdentityDirectory;
 }): AuthoritySource {
   return {
     async resolve({ runId }) {
@@ -324,8 +310,8 @@ export function createLedgerAuthoritySource(input: {
  */
 export function createLedgerPreRunFacts(input: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
-  /** Authoritative account resolution (AGENTS.md accountId 边界). */
-  directory: InteractionAccountDirectory;
+  /** Authoritative account resolution (trusted identity boundary). */
+  directory: InteractionIdentityDirectory;
   /** The node this process serves; liveness is re-checked per call. */
   localNodeId: string;
   /** True while this process holds a live interaction provider. */
@@ -496,10 +482,10 @@ export function createSessionResourceRehydrator(input: {
   /** Narrow read face only — the session pane's discovery query. */
   store: Pick<InteractionStore, 'listSessionResources'>;
   kind: InteractionKind;
-}): (input: { sessionId: string; ownerAccountId: string }) => Promise<string | null> {
-  return async ({ sessionId, ownerAccountId }) => {
+}): (input: { sessionId: string; ownerSubjectId: string }) => Promise<string | null> {
+  return async ({ sessionId, ownerSubjectId }) => {
     const records = await input.store.listSessionResources({
-      ownerAccountId,
+      ownerSubjectId,
       sessionId,
       limit: 8
     });
@@ -583,13 +569,13 @@ export function createBrowserToolInvoker(input: {
   permissions?: Pick<CapabilityPermissions, 'assertCall'>;
   invoke: ToolInvoke;
   activeResources: ActiveBrowserResources;
-  /** Authoritative account resolution (AGENTS.md accountId 边界). */
-  directory: InteractionAccountDirectory;
+  /** Authoritative account resolution (trusted identity boundary). */
+  directory: InteractionIdentityDirectory;
   /** WP09 文件接收: persists per-file delivery rows for the owner surfaces. */
   recordDeliveries?: (input: {
     callId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     files: Array<{ attachmentId: string; filename: string; byteSize: number }>;
   }) => Promise<void>;
   /**
@@ -602,7 +588,7 @@ export function createBrowserToolInvoker(input: {
   recordSessionResource?: (input: {
     sessionId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
   }) => Promise<void>;
   /**
    * Pointer rehydration from the DURABLE ④-2 association (run-11 lesson): the
@@ -615,7 +601,7 @@ export function createBrowserToolInvoker(input: {
    */
   rehydrateResource?: (input: {
     sessionId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
   }) => Promise<string | null>;
   /**
    * WP13 step 2 (A24): pre-TASK gate at browser.open — node online, run
@@ -656,7 +642,7 @@ export function createBrowserToolInvoker(input: {
           try {
             const rehydrated = await rehydrateResource({
               sessionId,
-              ownerAccountId: facts.accountId
+              ownerSubjectId: facts.subjectId
             });
             if (rehydrated) {
               activeResources.set(pointerKey, rehydrated);
@@ -709,7 +695,7 @@ export function createBrowserToolInvoker(input: {
             await recordSessionResource({
               sessionId,
               resourceId,
-              ownerAccountId: facts.accountId
+              ownerSubjectId: facts.subjectId
             });
           } catch {
             // Association write only — see the doc comment above.
@@ -725,7 +711,7 @@ export function createBrowserToolInvoker(input: {
           await recordDeliveries({
             callId: dispatch.callId,
             resourceId,
-            ownerAccountId: facts.accountId,
+            ownerSubjectId: facts.subjectId,
             files
           });
         } catch {
@@ -935,7 +921,7 @@ export const computerCapabilityIds: readonly string[] = COMPUTER_TOOL_WHITELIST.
 
 /**
  * The native invoke path for computer.* — the browser invoker's shape over
- * the computer whitelist: ledger facts (authoritative accountId, §account
+ * the computer whitelist: ledger facts (authoritative subjectId, §account
  * boundary), pointer routing for resourceId-less calls (§8), durable
  * session↔resource association at computer.open. No delivery recording (no
  * file surface), no pre-run gate yet (see the block comment above).
@@ -944,8 +930,8 @@ export function createComputerToolInvoker(input: {
   permissions?: Pick<CapabilityPermissions, 'assertCall'>;
   invoke: ComputerToolInvoke;
   activeResources: ActiveBrowserResources;
-  /** Authoritative account resolution (AGENTS.md accountId 边界). */
-  directory: InteractionAccountDirectory;
+  /** Authoritative account resolution (trusted identity boundary). */
+  directory: InteractionIdentityDirectory;
   /**
    * Browser Use ④-2 discipline applied family-wide: persist the explicit
    * session ↔ resource association at computer.open. Best-effort AFTER the
@@ -955,7 +941,7 @@ export function createComputerToolInvoker(input: {
   recordSessionResource?: (input: {
     sessionId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
   }) => Promise<void>;
   /**
    * Pointer rehydration from the durable ④-2 association — the browser
@@ -967,7 +953,7 @@ export function createComputerToolInvoker(input: {
    */
   rehydrateResource?: (input: {
     sessionId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
   }) => Promise<string | null>;
 }): NativeToolInvoker {
   const { invoke, activeResources, directory, recordSessionResource, rehydrateResource } = input;
@@ -990,7 +976,7 @@ export function createComputerToolInvoker(input: {
           try {
             const rehydrated = await rehydrateResource({
               sessionId,
-              ownerAccountId: facts.accountId
+              ownerSubjectId: facts.subjectId
             });
             if (rehydrated) {
               activeResources.set(pointerKey, rehydrated);
@@ -1026,7 +1012,7 @@ export function createComputerToolInvoker(input: {
             await recordSessionResource({
               sessionId,
               resourceId: openedId,
-              ownerAccountId: facts.accountId
+              ownerSubjectId: facts.subjectId
             });
           } catch {
             // Association write only — see the doc comment above.

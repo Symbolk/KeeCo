@@ -41,13 +41,14 @@ export class InteractionState implements InteractionStore {
   private readonly deliveries = new Map<string, DeliveryRecord>();
   private readonly sessionLinks = new Map<
     string,
-    { sessionId: string; resourceId: string; ownerAccountId: string; associatedAt: string }
+    { sessionId: string; resourceId: string; ownerSubjectId: string; associatedAt: string }
   >();
   private queueSeq = 0;
   /** A transaction working copy; durable adapters persist this before returning. */
   exportState(): string {
     return JSON.stringify(
       {
+        schemaVersion: 2,
         resources: [...this.resources],
         activations: [...this.activations],
         leases: [...this.leases],
@@ -64,6 +65,7 @@ export class InteractionState implements InteractionStore {
   }
   importState(serialized: string): void {
     const s = JSON.parse(serialized) as {
+      schemaVersion: number;
       resources: [string, ResourceRecord][];
       activations: [string, ActivationRecord][];
       leases: [string, LeaseRecord][];
@@ -74,10 +76,11 @@ export class InteractionState implements InteractionStore {
       deliveries: [string, DeliveryRecord][];
       sessionLinks: [
         string,
-        { sessionId: string; resourceId: string; ownerAccountId: string; associatedAt: string }
+        { sessionId: string; resourceId: string; ownerSubjectId: string; associatedAt: string }
       ][];
       queueSeq: number;
     };
+    if (s.schemaVersion !== 2) throw new Error('interaction_snapshot_version_unsupported');
     for (const [k, v] of s.resources) this.resources.set(k, { ...v, fence: BigInt(v.fence) });
     for (const [k, v] of s.activations) this.activations.set(k, v);
     for (const [k, v] of s.leases) this.leases.set(k, { ...v, fence: BigInt(v.fence) });
@@ -104,7 +107,7 @@ export class InteractionState implements InteractionStore {
   openResource(input: {
     resourceId: string;
     scope: { tenantId: string; workspaceId: string };
-    ownerAccountId: string;
+    ownerSubjectId: string;
     nodeId: string;
     kind: 'browser' | 'computer';
     exclusivityKey: string | null;
@@ -118,7 +121,7 @@ export class InteractionState implements InteractionStore {
       const record: ResourceRecord = {
         id: input.resourceId,
         scope: { tenantId: input.scope.tenantId, workspaceId: input.scope.workspaceId },
-        ownerAccountId: input.ownerAccountId,
+        ownerSubjectId: input.ownerSubjectId,
         nodeId: input.nodeId,
         kind: input.kind,
         exclusivityKey: input.exclusivityKey,
@@ -163,14 +166,14 @@ export class InteractionState implements InteractionStore {
   }
 
   listResourcesByOwner(
-    ownerAccountId: string,
+    ownerSubjectId: string,
     filter?: { kind?: InteractionKind; statuses?: readonly ResourceStatus[] }
   ): Promise<ResourceRecord[]> {
     return this.serialize(() =>
       [...this.resources.values()]
         .filter(
           (row) =>
-            row.ownerAccountId === ownerAccountId &&
+            row.ownerSubjectId === ownerSubjectId &&
             (!filter?.kind || row.kind === filter.kind) &&
             (!filter?.statuses || filter.statuses.includes(row.status))
         )
@@ -861,7 +864,7 @@ export class InteractionState implements InteractionStore {
   recordAnnotation(input: {
     annotationId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     targetRef: string;
     observationId: string;
     revision: number;
@@ -873,7 +876,7 @@ export class InteractionState implements InteractionStore {
       const record: TargetAnnotationRecord = {
         id: input.annotationId,
         resourceId: input.resourceId,
-        ownerAccountId: input.ownerAccountId,
+        ownerSubjectId: input.ownerSubjectId,
         targetRef: input.targetRef,
         observationId: input.observationId,
         revision: input.revision,
@@ -887,14 +890,14 @@ export class InteractionState implements InteractionStore {
   }
 
   listAnnotations(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     resourceId?: string;
     limit?: number;
   }): Promise<TargetAnnotationRecord[]> {
     return this.serialize(() => {
       const rows = [...this.annotations.values()].filter(
         (row) =>
-          row.ownerAccountId === input.ownerAccountId &&
+          row.ownerSubjectId === input.ownerSubjectId &&
           (input.resourceId === undefined || row.resourceId === input.resourceId)
       );
       const limited = input.limit === undefined ? rows : rows.slice(0, input.limit);
@@ -906,7 +909,7 @@ export class InteractionState implements InteractionStore {
     deliveryId: string;
     callId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     attachmentId: string;
     filename: string;
     byteSize: number;
@@ -917,7 +920,7 @@ export class InteractionState implements InteractionStore {
         id: input.deliveryId,
         callId: input.callId,
         resourceId: input.resourceId,
-        ownerAccountId: input.ownerAccountId,
+        ownerSubjectId: input.ownerSubjectId,
         attachmentId: input.attachmentId,
         filename: input.filename,
         byteSize: input.byteSize,
@@ -928,23 +931,23 @@ export class InteractionState implements InteractionStore {
     });
   }
 
-  deliveriesForCall(input: { callId: string; ownerAccountId: string }): Promise<DeliveryRecord[]> {
+  deliveriesForCall(input: { callId: string; ownerSubjectId: string }): Promise<DeliveryRecord[]> {
     return this.serialize(() =>
       [...this.deliveries.values()]
-        .filter((row) => row.callId === input.callId && row.ownerAccountId === input.ownerAccountId)
+        .filter((row) => row.callId === input.callId && row.ownerSubjectId === input.ownerSubjectId)
         .sort((a, b) => a.attachmentId.localeCompare(b.attachmentId))
     );
   }
 
   listDeliveries(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     resourceId?: string;
     limit?: number;
   }): Promise<DeliveryRecord[]> {
     return this.serialize(() => {
       const rows = [...this.deliveries.values()].filter(
         (row) =>
-          row.ownerAccountId === input.ownerAccountId &&
+          row.ownerSubjectId === input.ownerSubjectId &&
           (input.resourceId === undefined || row.resourceId === input.resourceId)
       );
       const limited = input.limit === undefined ? rows : rows.slice(0, input.limit);
@@ -955,7 +958,7 @@ export class InteractionState implements InteractionStore {
   associateSessionResource(input: {
     sessionId: string;
     resourceId: string;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     now: Date;
   }): Promise<void> {
     return this.serialize(() => {
@@ -965,14 +968,14 @@ export class InteractionState implements InteractionStore {
       this.sessionLinks.set(key, {
         sessionId: input.sessionId,
         resourceId: input.resourceId,
-        ownerAccountId: input.ownerAccountId,
+        ownerSubjectId: input.ownerSubjectId,
         associatedAt: input.now.toISOString()
       });
     });
   }
 
   listSessionResources(input: {
-    ownerAccountId: string;
+    ownerSubjectId: string;
     sessionId: string;
     limit?: number;
   }): Promise<ResourceRecord[]> {
@@ -980,7 +983,7 @@ export class InteractionState implements InteractionStore {
       const links = [...this.sessionLinks.values()]
         .filter(
           (link) =>
-            link.sessionId === input.sessionId && link.ownerAccountId === input.ownerAccountId
+            link.sessionId === input.sessionId && link.ownerSubjectId === input.ownerSubjectId
         )
         .sort((a, b) => Date.parse(b.associatedAt) - Date.parse(a.associatedAt));
       const limited = input.limit === undefined ? links : links.slice(0, input.limit);

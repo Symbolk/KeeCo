@@ -1,3 +1,8 @@
+import { saveSpeechModel, subscribeSpeechModel } from '../../shared/api/speechModelPreference';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { localizedAssetField } from '@keeco/contracts';
+import { useSpeechModelPreferenceKey } from '../../shared/hooks/useSpeechModelPreferenceKey';
+import { fetchSpeechModels, type SpeechModelChoice } from '@keeco/shared/api/asrStream';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   AppearanceRow,
@@ -40,6 +45,93 @@ const modes = [
   }
 ] as const;
 
+function SpeechModelSetting({
+  storageKey,
+  value,
+  onSelect
+}: {
+  storageKey: string;
+  value: string;
+  onSelect(value: string): void;
+}) {
+  const { i18n } = useTranslation();
+  const [models, setModels] = useState<SpeechModelChoice[]>([]);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    void (async () => {
+      const selected = localStorage.getItem(storageKey) || '';
+      onSelect(selected);
+      const list = await fetchSpeechModels();
+      if (active) setModels(list);
+    })()
+      .catch(() => {
+        if (active) setError(interfaceCopy('无法读取转写模型，请重试。'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    const refreshSelection = () => {
+      try {
+        onSelect(localStorage.getItem(storageKey) || '');
+      } catch {
+        setError(interfaceCopy('无法读取转写模型，请重试。'));
+      }
+    };
+    const unsubscribe = subscribeSpeechModel(storageKey, refreshSelection);
+    return () => {
+      unsubscribe();
+      active = false;
+    };
+  }, [storageKey, reload, onSelect]);
+  return (
+    <>
+      <AppearanceRow title={interfaceCopy('转写模型')}>
+        <Select
+          {...appearanceSelectProps}
+          aria-label={interfaceCopy('转写模型')}
+          value={value}
+          disabled={loading}
+          options={[
+            { value: '', label: interfaceCopy('个人语音服务') },
+            ...(value && !models.some((item) => item.modelId === value)
+              ? [{ value, label: interfaceCopy('所选模型暂不可用'), disabled: true }]
+              : []),
+            ...models.map((item) => ({
+              value: item.modelId,
+              label:
+                localizedAssetField(item, 'name', i18n.language) +
+                ' · ' +
+                localizedAssetField(item, 'source', i18n.language)
+            }))
+          ]}
+          onChange={(next: string) => {
+            try {
+              saveSpeechModel(storageKey, next);
+              onSelect(next);
+              setError('');
+            } catch {
+              setError(interfaceCopy('转写模型保存失败，请重试。'));
+            }
+          }}
+        />
+      </AppearanceRow>
+      {error && (
+        <div role="alert">
+          {error}
+          <Button type="text" onClick={() => setReload((n) => n + 1)}>
+            {interfaceCopy('重试')}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function VoiceInputSettings({
   purpose = 'dictation',
   showIntro = true
@@ -48,6 +140,9 @@ export function VoiceInputSettings({
   showIntro?: boolean;
 }) {
   useInterfaceLanguage();
+  const modelKey = useSpeechModelPreferenceKey();
+  const [speechModel, setSpeechModel] = useState('');
+  const nativeMobile = hasMobileNativeCarrier();
   const desktopHost = Boolean(readHostBridge());
   const { t } = useTranslation();
   const fieldId = useId();
@@ -169,7 +264,6 @@ export function VoiceInputSettings({
       ) : showIntro ? (
         <header className="voice-settings-intro">
           <h3>{interfaceCopy('语音输入')}</h3>
-          <p>{interfaceCopy('在输入框中点击麦克风，将语音转换为文字。')}</p>
         </header>
       ) : null}
       {error ? (
@@ -193,7 +287,15 @@ export function VoiceInputSettings({
         <p role="status">{interfaceCopy('正在读取语音设置…')}</p>
       ) : saved ? (
         <>
-          {purpose !== 'meeting' ? (
+          {modelKey && (saved.mode === 'stream' || purpose === 'meeting') && (
+            <SpeechModelSetting
+              key={modelKey}
+              storageKey={modelKey}
+              value={speechModel}
+              onSelect={setSpeechModel}
+            />
+          )}
+          {purpose !== 'meeting' && !(nativeMobile && modelKey) ? (
             <AppearanceRow
               title={interfaceCopy('识别方式')}
               description={
@@ -228,7 +330,7 @@ export function VoiceInputSettings({
                     '首次使用时，请允许浏览器访问麦克风。如果当前浏览器不支持语音识别，可切换为流式识别。'
                   )}
             </p>
-          ) : (
+          ) : modelKey && speechModel ? null : (
             <section className="voice-settings-section" aria-labelledby={`${fieldId}-service`}>
               <div className="voice-settings-heading">
                 <strong id={`${fieldId}-service`}>{interfaceCopy('个人语音服务')}</strong>
@@ -245,13 +347,9 @@ export function VoiceInputSettings({
                   ? interfaceCopy('当前使用：{{v0}}。个人配置优先用于语音输入。', {
                       v0: providerName(saved.provider)
                     })
-                  : desktopHost
-                    ? interfaceCopy(
-                        '配置自己的语音服务即可使用。录音仅在你启动语音输入后发送到所选服务，密钥加密保存在本机。'
-                      )
-                    : interfaceCopy(
-                        '配置自己的语音服务即可使用。未配置时，系统会尝试使用已授权的语音服务。'
-                      )}
+                  : desktopHost || nativeMobile
+                    ? interfaceCopy('启动语音输入后，录音将发送到所选服务。密钥加密保存在本机。')
+                    : interfaceCopy('未配置个人服务时，将尝试使用已授权的语音服务。')}
               </p>
               <form
                 className="voice-settings-form"
@@ -322,7 +420,12 @@ export function VoiceInputSettings({
                 })}
                 <footer className="voice-settings-footer">
                   <p>{interfaceCopy('已保存的密钥留空可保留原值。更换服务后需重新填写。')}</p>
-                  <SaveButton htmlType="submit" loading={saving} disabled={!complete || !dirty}>
+                  <SaveButton
+                    variant="solid"
+                    htmlType="submit"
+                    loading={saving}
+                    disabled={!complete || !dirty}
+                  >
                     {interfaceCopy('保存语音服务')}
                   </SaveButton>
                 </footer>

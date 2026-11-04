@@ -7,6 +7,7 @@ import { InMemorySessionStore } from '@keeco/session';
 import { Context } from '@keeco/cordis';
 import { InMemorySkillStore, SkillService, upsertInstructionSkill } from '@keeco/skills';
 import { newEntityId } from '@keeco/ids';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   createMeetingPlugin,
   createSqliteMeetingStore,
@@ -20,6 +21,7 @@ let store: MeetingStore;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-meeting-bundled-skills-'));
   db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  await ensureTestLocalOwner(db);
   store = await createSqliteMeetingStore(db);
 });
 afterEach(async () => {
@@ -80,6 +82,9 @@ it('publishes the shipped skill bytes once and retains old revisions after an ap
     expect(original.createdBy).toBe(MEETING_SKILL_ACTOR);
     const bytes = (await service.readInstruction(tenantId, original.latestRevisionId!)).text;
     expect(bytes).toBe(meetingSkillDefinitions[0]!.instruction);
+    expect(
+      (await service.getRevision(tenantId, original.latestRevisionId!)).manifest
+    ).toMatchObject({ pluginKeys: ['keeco-meeting'] });
     const catalog = ctx.meetingSkills;
     await first.dispose();
     await expect(catalog.ensure(tenantId)).rejects.toThrow('停用');

@@ -6,7 +6,12 @@ import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, HostNetworkAddress } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
 import { allocateLoopbackPort } from '../../apps/desktop/src/config-bootstrap.js';
-export async function createIsolatedPeerHost(root: string, label: string, nativeAddress?: HostNetworkAddress, uiUpstream?: string) {
+export async function createIsolatedPeerHost(
+  root: string,
+  label: string,
+  nativeAddress?: HostNetworkAddress,
+  uiUpstream?: string
+) {
   const directory = join(root, label);
   await mkdir(join(directory, 'project', 'shared'), { recursive: true });
   const key = randomBytes(32);
@@ -27,6 +32,7 @@ export async function createIsolatedPeerHost(root: string, label: string, native
   });
   const options = {
     admissionRuns: true,
+    userTerminalHome: join(directory, 'home'),
     hostKey: {
       id: label,
       state: async () => 'available' as const,
@@ -50,12 +56,12 @@ export async function createIsolatedPeerHost(root: string, label: string, native
     peerAdvertisement: { start: async () => ({ close: async () => {} }) }
   };
   runtime = await startPersonalLocal(config, options);
-  const boot = await runtime.accounts.localDefault({
+  const boot = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-peer-tasks'
   });
-  const token = boot.login.token,
-    accountId = boot.login.principal.authentication.accountId;
+  const token = boot.token,
+    accountId = boot.owner.ownerId;
   const headers = {
     host: new URL(origin).host,
     origin,
@@ -85,6 +91,7 @@ export async function createIsolatedPeerHost(root: string, label: string, native
   expect(created.statusCode, created.body).toBe(200);
   const h = {
     directory,
+    owner: boot.owner,
     accountId,
     headers,
     token,

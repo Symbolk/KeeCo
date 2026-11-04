@@ -404,46 +404,117 @@
     white-space: nowrap;
   }
 }
+.sess-project-create .sess-project-form {
+  gap: 20px;
+  padding-top: 4px;
+}
+.sess-project-create .sess-project-name-field .ant-input-affix-wrapper {
+  align-items: stretch;
+  min-height: 44px;
+  padding-block: 0;
+  padding-inline: 0 12px;
+  border-radius: 10px;
+}
+.sess-project-create .sess-project-name-field .ant-input-prefix {
+  display: inline-flex;
+  align-items: stretch;
+  margin-inline-end: 0;
+}
+.sess-project-create .sess-project-name-field .ant-input-prefix::after {
+  content: '';
+  width: 1px;
+  background: var(--ant-color-border-secondary, var(--ant-color-split));
+}
+.sess-project-create .sess-project-name-field .ant-input {
+  padding-inline-start: 12px;
+}
+.sess-project-create .sess-project-name-field .sess-project-appearance-trigger.ant-btn {
+  width: 44px;
+  min-width: 44px;
+  height: auto;
+  min-height: 42px;
+  border-radius: 9px 0 0 9px;
+}
 .sess-project-folder-path {
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 14px;
 }
 .sess-project-folder-selection {
   display: grid;
   gap: 8px;
 }
 .sess-project-field-label {
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
 }
-.sess-project-folder-selection p {
+.sess-project-folder-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 168px;
+  padding: 28px 24px;
+  border: 1px solid var(--ant-color-border-secondary, var(--ant-color-split));
+  border-radius: 12px;
+  background: var(--ant-color-bg-container, transparent);
+  text-align: center;
+}
+.sess-project-folder-panel p,
+.sess-project-folder-source-label {
+  margin: 0;
+  max-width: 100%;
+}
+.sess-project-folder-source-label {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.sess-project-folder-panel .sess-muted {
   margin: 0;
 }
-.sess-project-folder-source,
-.sess-project-selected-folder {
+.sess-project-folder-panel .sess-project-folder-path {
+  margin: 0;
+  color: var(--ant-color-text);
+}
+.sess-project-folder-panel[data-filled='true'] {
+  align-items: stretch;
+  text-align: start;
+}
+.sess-project-folder-panel[data-filled='true'] .sess-project-folder-panel-actions {
+  justify-content: flex-start;
+}
+.sess-project-folder-panel-status,
+.sess-project-folder-panel-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  min-width: 0;
 }
-.sess-project-folder-source > svg,
-.sess-project-selected-folder > button {
-  flex-shrink: 0;
+.sess-project-folder-add.keeco-button.ant-btn {
+  gap: 6px;
+  min-height: 32px;
+  padding-inline: 14px;
+  border-radius: 999px;
+  background: var(--ant-color-fill-tertiary);
+  color: var(--ant-color-text);
 }
-.sess-project-folder-source > span,
-.sess-project-selected-folder > p {
-  flex: 1;
-  min-width: 0;
+.sess-project-folder-add.keeco-button.ant-btn:not(:disabled):not(.ant-btn-disabled):hover {
+  background: var(--ant-color-fill-secondary);
+  color: var(--ant-color-text);
 }
-.sess-project-description-disclosure > summary {
-  cursor: pointer;
-  font-size: 13px;
-  padding-block: 8px;
-  min-height: 36px;
-}
-.sess-project-description-disclosure > summary:focus-visible {
-  outline: 2px solid var(--sess-accent, #7c3aed);
+.sess-project-folder-add.keeco-button.ant-btn:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
   outline-offset: 2px;
-  border-radius: 4px;
+}
+@media (max-width: 767px) {
+  .sess-project-folder-panel {
+    min-height: 148px;
+    padding: 20px 16px;
+  }
+  .sess-project-folder-add.keeco-button.ant-btn {
+    min-height: 40px;
+  }
 }
 .sess-project-context > .sess-text-button {
   margin-left: auto;
@@ -476,7 +547,7 @@
   gap: 8px;
   padding: 5px 10px;
 }
-.sess-project-picker .sess-project-option > span {
+.sess-project-picker .sess-project-option > span:not(.sess-project-mark) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -508,7 +579,7 @@
 .sess-project-option > svg {
   flex-shrink: 0;
 }
-.sess-project-option > span {
+.sess-project-option > span:not(.sess-project-mark) {
   flex: 1;
   min-width: 0;
 }

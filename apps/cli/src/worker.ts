@@ -13,7 +13,7 @@ import {
 import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { randomUUID } from 'node:crypto';
-import { Context, type Fiber } from '@keeco/cordis';
+import { Context, createConsoleExporter, type Fiber } from '@keeco/cordis';
 import cordisManifest from '@keeco/cordis/package.json' with { type: 'json' };
 import loaderManifest from '@keeco/cordis-plugin-loader/package.json' with { type: 'json' };
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
@@ -194,6 +194,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       })
     );
   const context = new Context();
+  context.logger.exporter(createConsoleExporter());
   await context.plugin(createGenuiPlugin());
   // B01: the Worker owns the same unified host bootstrap as the API — one
   // HarnessHost per process, closed after every composition and before the
@@ -409,7 +410,9 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   // this worker's ask decisions persist and survive its restarts.
   const workerToolApprovals = bootstrapPool ? new PgRunToolApprovalPort(bootstrapPool) : null;
   const workerDecisionRuns = bootstrapPool ? new PgRunStore(bootstrapPool) : null;
-  const workerDecisions = bootstrapPool ? new PgHumanDecisions(bootstrapPool, workerDecisionRuns!) : null;
+  const workerDecisions = bootstrapPool
+    ? new PgHumanDecisions(bootstrapPool, workerDecisionRuns!)
+    : null;
   if (workerDecisions) harness.registerDecisionProvider(workerDecisions.provider);
   const workerRunOrchestrator =
     lifecycleSurface && workerRunLedger
@@ -511,7 +514,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       });
       const steerPort = createSessionSteerDelivery({
         getRun: (id) => runStore.getRun(id),
-        legacy: (run) => run.binding?.graph ? lane.graphRuns ?? null : lane.service,
+        legacy: (run) => (run.binding?.graph ? (lane.graphRuns ?? null) : lane.service),
         ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
       });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
@@ -843,11 +846,18 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             observeFailure('session_scheduler.advance_failed', sessionId, error)
         }),
         goals: new SessionGoalContinuation({
-          store, goals: store, sessions,
-          canWake: (goal) => !goal.authorization?.companionPolicy || !config.companionWorkerAuthority || config.companionWorkerAuthority === config.runtime.authority,
-          capturePolicy: (scope, actor, sessionId) => lane.h2h.execution.captureGoal(
-            { tenantId: scope.tenantId, userId: actor.id }, sessionId
-          )
+          store,
+          goals: store,
+          sessions,
+          canWake: (goal) =>
+            !goal.authorization?.companionPolicy ||
+            !config.companionWorkerAuthority ||
+            config.companionWorkerAuthority === config.runtime.authority,
+          capturePolicy: (scope, actor, sessionId) =>
+            lane.h2h.execution.captureGoal(
+              { tenantId: scope.tenantId, userId: actor.id },
+              sessionId
+            )
         }),
         notifications: CompanionNotifications.postgres(bootstrapPool, {
           ...(companionPush ? { push: companionPush } : {}),
@@ -869,14 +879,23 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     try {
       await workerSessionLanes.notifications.pump();
     } catch {
-      console.error(JSON.stringify({ layer: 'L3', component: 'notifications', name: 'companion_notification.sweep_failed' }));
+      console.error(
+        JSON.stringify({
+          layer: 'L3',
+          component: 'notifications',
+          name: 'companion_notification.sweep_failed'
+        })
+      );
     }
     await workerSessionLanes.repairDocuments();
     await workerSessionLanes.delivery?.recoverPending();
     await workerSessionLanes.scheduler.pump();
     if (config.companionWorkerAuthority === config.runtime.authority)
-      await bootstrapPool.query(`INSERT INTO companion_worker_presence(authority,seen_at) VALUES($1,now())
-        ON CONFLICT(authority) DO UPDATE SET seen_at=excluded.seen_at`,[config.runtime.authority]);
+      await bootstrapPool.query(
+        `INSERT INTO companion_worker_presence(authority,seen_at) VALUES($1,now())
+        ON CONFLICT(authority) DO UPDATE SET seen_at=excluded.seen_at`,
+        [config.runtime.authority]
+      );
     const woken = await workerSessionLanes.goals.wakeDue();
     for (const outcome of woken) {
       if (outcome.outcome === 'error') {
@@ -920,6 +939,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     authority: {
       instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null;
       historyContext?: import('@keeco/execution-plane').NativeSessionHistoryContext;
+      toolPreparation: import('@keeco/execution-plane').BridgeToolPreparation;
     }
   ): Promise<'bridge' | 'legacy' | 'unrouted'> => {
     if (!workerRunOrchestrator || !workerRunLedger || !bootstrapPool) return 'legacy';
@@ -1006,7 +1026,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       | readonly {
           revisionId: string;
           text: string;
-          sourceTrust?: 'hub';
+          sourceTrust?: 'hub' | 'external';
         }[]
       | null = null;
     if (pinnedSkills.length > 0 || facts.binding?.agent) {
@@ -1048,6 +1068,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     try {
       selection = await workerRunOrchestrator.selectOrCreate(
         {
+          toolPreparation: authority.toolPreparation,
           agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
           ...(facts.binding ? { executionBinding: facts.binding } : {}),
           ...(facts.input?.sessionContext
@@ -1205,6 +1226,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   const adoptWorkerRecoverableRuns = async (authority: {
     instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null;
     historyContext?: import('@keeco/execution-plane').NativeSessionHistoryContext;
+    toolPreparation: import('@keeco/execution-plane').BridgeToolPreparation;
   }): Promise<void> => {
     const generation = harness.activeGeneration;
     if (!workerRunOrchestrator || !bootstrapPool || !generation) return;

@@ -1,5 +1,46 @@
+import {
+  withConnectionRequestQuery,
+  preparedConnectionRequestSnapshot,
+  nativeConnectionChoiceSnapshot,
+  type ConnectionRequestRow,
+  type PreparedConnectionRequestObservation,
+  type NativeConnectionChoice,
+  admitConnectionResponse,
+  connectionResponseStatements,
+  type RespondConnectionRequestInput,
+  connectionPreparationQuery,
+  admitConnectionRequest,
+  toConnectionRequest,
+  type RecordConnectionRequestInput,
+  type RunConnectionRequestRecord,
+  type ConnectionPreparationRow
+} from '../connection-request.js';
+import {
+  nativeToolDispatchQuery,
+  nativeToolDispatchSnapshot,
+  type NativeToolDispatchRow
+} from '../native-tool-dispatch.js';
+import { applyDomainMigrations } from '@keeco/storage/driver';
+import { buildExecutionBinding, isBindingIntact } from '../execution/binding.js';
+import {
+  RUN_CONNECTION_REQUEST_SCHEMA_SQL,
+  RUN_CONNECTION_SCHEMA_SQL,
+  RUN_CONNECTION_PROTOCOL_SCHEMA_SQL
+} from './run-connection-schema.js';
+import {
+  nativeRunConnectionAdmission,
+  nativeRunConnectionFence,
+  runConnectionAdmission,
+  runConnectionFence,
+  type BindRunConnectionInput,
+  type RunConnectionSelection
+} from '../run-connection-binding.js';
 import { authorizeMeetingResearch } from './meeting-research-authorization.js';
-import { readRemoteRunContinuation, sealRemoteRunContinuation, type SealRemoteRunContinuationInput } from '../remote-continuation.js';
+import {
+  readRemoteRunContinuation,
+  sealRemoteRunContinuation,
+  type SealRemoteRunContinuationInput
+} from '../remote-continuation.js';
 import type { SqliteStatement, SqliteValue } from '@keeco/storage';
 // Node-free portable port (the Node transport stays the desktop authority):
 // structural typing is what lets a mobile/restricted host inject its own
@@ -23,6 +64,7 @@ import { runHistorySource, type RunHistorySource } from '../context-evidence.js'
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import { PeerTaskLimitsSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
   checkAttemptBudget,
@@ -373,7 +415,12 @@ export class SqliteRunStore implements RunStore {
       sessions?: SqliteSessionLedgerQueries;
     } = {}
   ): Promise<SqliteRunStore> {
-    await database.migrate('agent-runtime', RUN_STORE_SCHEMA_VERSION, runStoreMigrateStatements());
+    await applyDomainMigrations(database, 'agent-runtime', [
+      { version: RUN_STORE_SCHEMA_VERSION, statements: runStoreMigrateStatements() },
+      { version: 2, statements: [{ sql: RUN_CONNECTION_SCHEMA_SQL, script: true }] },
+      { version: 3, statements: [{ sql: RUN_CONNECTION_PROTOCOL_SCHEMA_SQL, script: true }] },
+      { version: 4, statements: [{ sql: RUN_CONNECTION_REQUEST_SCHEMA_SQL, script: true }] }
+    ]);
     return new SqliteRunStore(database, options.composition, options.sessions);
   }
 
@@ -448,17 +495,7 @@ export class SqliteRunStore implements RunStore {
   /** loadRunForUpdate equivalent, including the composition admission check. */
   private async loadRun(runId: string): Promise<RunRow | null> {
     const row = await this.readRunRow(runId);
-    const admission = this.compositionAdmission;
-    const expectedScope = row && admission?.scopeFor?.(row.tenant_id, row.workspace_id);
-    if (
-      row &&
-      admission &&
-      (row.composition_generation === null ||
-        row.composition_publication_id !== admission.localPublicationId ||
-        row.composition_scope !== (expectedScope ?? admission.scope) ||
-        (admission.localPublicationId !== null && expectedScope !== admission.scope))
-    )
-      throw new RunCompositionAdmissionError();
+    this.assertCompositionRow(row);
     return row ?? null;
   }
 
@@ -577,6 +614,43 @@ export class SqliteRunStore implements RunStore {
         if ('reason' in verdict) throw new SessionRunAdmissionError(verdict.reason);
         runRole = verdict.runRole === 'child' ? 'root' : verdict.runRole;
       }
+      const bindingSourceGuard: SqliteStatement[] = input.bindingSource
+        ? [
+            {
+              sql: 'SELECT id FROM agent_runs WHERE id=? AND tenant_id=? AND workspace_id=? AND binding=?',
+              params: [
+                input.bindingSource.runId,
+                input.tenantId,
+                input.workspaceId,
+                json(input.bindingSource.binding)
+              ],
+              expectRows: 1
+            }
+          ]
+        : [];
+      const childBudget = input.bindingSource?.childBudget;
+      if (childBudget) {
+        bindingSourceGuard.push(...(await this.retainedChildSessionGuards(input)));
+        bindingSourceGuard.push({
+          sql: `SELECT 1 FROM agent_runs r,json_each(r.usage,'$.childBudgets') b
+            WHERE r.id=? AND r.tenant_id=? AND r.workspace_id=?
+              AND json_extract(r.input,'$.sessionContext.sessionId')=?
+              AND r.status IN ('pending','running')
+              AND json_extract(r.barrier,'$.active')=0 AND b.key=? AND b.value=?
+              AND (? IS NULL OR ? > (julianday('now')-2440587.5)*86400000)`,
+          params: [
+            input.bindingSource!.runId,
+            input.tenantId,
+            input.workspaceId,
+            childBudget.sessionId,
+            childBudget.delegationId,
+            json(childBudget.reservation),
+            childBudget.reservation.deadlineAt,
+            childBudget.reservation.deadlineAt
+          ],
+          expectRows: 1
+        });
+      }
       const statements: SqliteStatement[] = [
         // submitRun's owner gate is strict 'active' (PG asserts twice).
         ...this.ownerGuardStatements(false),
@@ -594,6 +668,7 @@ export class SqliteRunStore implements RunStore {
         ...(admission && admission.role !== 'child'
           ? this.sessions!.claimStatements(input, runRole)
           : []),
+        ...bindingSourceGuard,
         {
           sql: `INSERT INTO agent_runs (id, tenant_id, workspace_id, authority, idempotency_key, idempotency_digest,
             status, input, output, failure, budget, usage, lease_generation, barrier, driver_state, driver_version,
@@ -619,6 +694,9 @@ export class SqliteRunStore implements RunStore {
               tools: input.tools,
               principal: input.principal,
               history: input.history,
+              ...(input.materialProvenance
+                ? { materialProvenance: structuredClone(input.materialProvenance) }
+                : {}),
               ...(input.materialParts?.length
                 ? { materialParts: structuredClone(input.materialParts) }
                 : {}),
@@ -631,7 +709,9 @@ export class SqliteRunStore implements RunStore {
             json(input.budget),
             json({ callsCreated: 0, attemptsCreated: 0 }),
             json({ active: false, reason: null, targetCheckpointId: null }),
-            json(input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null),
+            json(
+              input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null
+            ),
             input.binding === null ? null : json(input.binding),
             ...(this.compositionAdmission ? ([scope, scope, scope] as SqliteValue[]) : []),
             input.executionKind ?? 'legacy',
@@ -650,10 +730,15 @@ export class SqliteRunStore implements RunStore {
           expectRows: 1
         },
         {
+          sql: "INSERT INTO agent_run_connection_protocols (run_id,version) VALUES (?,'run-connection/v1')",
+          params: [input.runId]
+        },
+        {
           sql: "INSERT INTO agent_tasks (id, run_id, status, checkpoint_id, created_at, updated_at) VALUES (?, ?, 'pending', NULL, ?, ?)",
           params: [input.taskId, input.runId, iso(input.now), iso(input.now)]
         },
-        this.emitStatements(input.runId, 'run.created', { prompt: input.prompt }, input.now)
+        this.emitStatements(input.runId, 'run.created', { prompt: input.prompt }, input.now),
+        ...bindingSourceGuard
       ];
       try {
         await this.database.transaction(statements);
@@ -760,6 +845,305 @@ export class SqliteRunStore implements RunStore {
     } as Parameters<typeof runHistorySource>[0]);
   }
 
+  private assertCompositionRow(row: RunRow | null | undefined): void {
+    const admission = this.compositionAdmission;
+    const expectedScope = row && admission?.scopeFor?.(row.tenant_id, row.workspace_id);
+    if (
+      row &&
+      admission &&
+      (row.composition_generation === null ||
+        row.composition_publication_id !== admission.localPublicationId ||
+        row.composition_scope !== (expectedScope ?? admission.scope) ||
+        (admission.localPublicationId !== null && expectedScope !== admission.scope))
+    )
+      throw new RunCompositionAdmissionError();
+  }
+
+  async listSessionConnectionRequestRunIds(
+    scope: RunScope & { sessionId: string; userId: string }
+  ): Promise<string[]> {
+    const result = await this.database.query(
+      `SELECT DISTINCT r.id FROM agent_runs r JOIN agent_run_connection_requests q ON q.run_id=r.id
+       WHERE r.tenant_id=? AND r.workspace_id=? AND r.session_id=? AND r.status='running'
+       AND json_extract(r.input,'$.principal.subject.kind')='user'
+       AND json_extract(r.input,'$.principal.subject.id')=?
+       AND q.status IN ('pending','selected')
+       AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id AND c.call_id=q.call_id)
+       ORDER BY r.id`,
+      [scope.tenantId, scope.workspaceId, scope.sessionId, scope.userId]
+    );
+    return result.rows.map((row) => String(row.id));
+  }
+
+  async listConnectionRequests(runId: string): Promise<RunConnectionRequestRecord[]> {
+    const result = await this.database.query(
+      'SELECT * FROM agent_run_connection_requests WHERE run_id=? ORDER BY created_at,id',
+      [runId]
+    );
+    return result.rows.map((row) => toConnectionRequest(row));
+  }
+
+  async recordConnectionRequest(
+    input: RecordConnectionRequestInput
+  ): Promise<RunConnectionRequestRecord | null> {
+    return this.writeConnectionRequest(input);
+  }
+  async respondConnectionRequest(
+    input: RespondConnectionRequestInput
+  ): Promise<RunConnectionRequestRecord | null> {
+    return this.writeConnectionRequest(input.preparation, input);
+  }
+  private async writeConnectionRequest(
+    input: RecordConnectionRequestInput,
+    answer?: RespondConnectionRequestInput
+  ): Promise<RunConnectionRequestRecord | null> {
+    return this.runLock(input.reference.runId, async () => {
+      const query = connectionPreparationQuery(input.reference, true);
+      const observed = await this.database.query(query.sql, query.params);
+      const row = observed.rows[0] as unknown as (RunRow & ConnectionPreparationRow) | undefined;
+      if (!row) return null;
+      this.assertCompositionRow(row);
+      const admitted = admitConnectionRequest(input, toRun(row), row);
+      if (!admitted) return null;
+      const response = answer ? admitConnectionResponse(answer, admitted.details) : null;
+      if (answer && !response) return null;
+      const fence = {
+        sql: `${query.sql} AND julianday(?)>julianday('now') AND r.binding=? AND r.input=? AND r.budget=?`,
+        params: [...query.params, admitted.runDeadline, row.binding, row.input, row.budget],
+        expectRows: 1
+      };
+      try {
+        const result = await this.database.transaction([
+          ...this.ownerGuardStatements(false),
+          {
+            sql: 'SELECT 1 FROM agent_runs WHERE id=? AND composition_publication_id IS ? AND composition_scope IS ? AND composition_generation IS ?',
+            params: [
+              input.reference.runId,
+              row.composition_publication_id,
+              row.composition_scope,
+              row.composition_generation
+            ],
+            expectRows: 1
+          },
+          fence,
+          ...(answer && response
+            ? connectionResponseStatements(answer, response, admitted.requestDigest, true)
+            : [
+                {
+                  sql: `INSERT INTO agent_run_connection_requests (id,run_id,call_id,binding_digest,request_digest,details,expires_at)
+              VALUES (?,?,?,?,?,?,?) ON CONFLICT (run_id,call_id) DO NOTHING`,
+                  params: [
+                    newEntityId(),
+                    input.reference.runId,
+                    input.reference.callId,
+                    input.reference.bindingDigest,
+                    admitted.requestDigest,
+                    json(admitted.details),
+                    admitted.expiresAt
+                  ]
+                },
+                {
+                  sql: `UPDATE agent_run_connection_requests SET status='expired',revision=revision+1
+              WHERE run_id=? AND call_id=? AND status='pending' AND julianday(expires_at)<=julianday('now')`,
+                  params: [input.reference.runId, input.reference.callId]
+                },
+                {
+                  sql: 'SELECT * FROM agent_run_connection_requests WHERE run_id=? AND call_id=? AND binding_digest=? AND request_digest=?',
+                  params: [
+                    input.reference.runId,
+                    input.reference.callId,
+                    input.reference.bindingDigest,
+                    admitted.requestDigest
+                  ],
+                  expectRows: 1
+                }
+              ]),
+          fence
+        ]);
+        return toConnectionRequest(result[result.length - 2]!.rows[0]!);
+      } catch (error) {
+        if (isCasFailure(error)) return null;
+        throw error;
+      }
+    });
+  }
+
+  async readPreparedConnectionRequest(
+    reference: import('@keeco/contracts').NativeToolPreparationReference
+  ): Promise<PreparedConnectionRequestObservation | null> {
+    const query = withConnectionRequestQuery(
+      connectionPreparationQuery(reference, true),
+      reference.callId,
+      true
+    );
+    const result = await this.database.query(query.sql, query.params);
+    const row = result.rows[0] as unknown as
+      (RunRow & ConnectionRequestRow & ConnectionPreparationRow) | undefined;
+    if (!row) return null;
+    this.assertCompositionRow(row);
+    return preparedConnectionRequestSnapshot(reference, toRun(row), row);
+  }
+  async readNativeConnectionChoice(
+    reference: import('@keeco/contracts').NativeToolDispatchReference
+  ): Promise<NativeConnectionChoice | null> {
+    const query = withConnectionRequestQuery(
+      nativeToolDispatchQuery(reference, true),
+      reference.callId,
+      true
+    );
+    const result = await this.database.query(query.sql, query.params);
+    const row = result.rows[0] as unknown as
+      (RunRow & ConnectionRequestRow & NativeToolDispatchRow) | undefined;
+    if (!row) return null;
+    this.assertCompositionRow(row);
+    const run = toRun(row);
+    return nativeConnectionChoiceSnapshot(
+      nativeToolDispatchSnapshot(reference, run, row),
+      run,
+      row
+    );
+  }
+
+  async readNativeToolDispatch(reference: import('@keeco/contracts').NativeToolDispatchReference) {
+    if (reference.kind !== 'native-tool') return null;
+    const query = nativeToolDispatchQuery(reference, true);
+    const result = await this.database.query(query.sql, query.params);
+    if (result.rows.length !== 1) return null;
+    const row = result.rows[0] as unknown as RunRow & NativeToolDispatchRow;
+    this.assertCompositionRow(row);
+    return nativeToolDispatchSnapshot(reference, toRun(row), row);
+  }
+  async isDispatchCurrent(input: {
+    runId: string;
+    callId: string;
+    attemptId: string;
+    generation: number;
+    bindingDigest: string;
+  }): Promise<boolean> {
+    const result = await this.database.query(
+      `SELECT 1 FROM agent_runs r JOIN agent_calls c ON c.run_id=r.id
+       JOIN agent_attempts a ON a.run_id=r.id AND a.call_id=c.id
+       WHERE r.id=? AND c.id=? AND a.id=? AND r.status='running'
+         AND r.lease_generation=? AND c.generation=r.lease_generation AND a.generation=r.lease_generation
+         AND json_extract(r.barrier,'$.active')=0 AND json_extract(r.binding,'$.closureDigest')=?
+         AND c.status='dispatched' AND a.status='in-flight'
+         AND julianday(a.lease_expires_at)>julianday('now')
+         AND (c.deadline_at IS NULL OR julianday(c.deadline_at)>julianday('now'))`,
+      [input.runId, input.callId, input.attemptId, input.generation, input.bindingDigest]
+    );
+    return result.rows.length === 1;
+  }
+
+  async getRunConnection(
+    runId: string,
+    connectorId: string
+  ): Promise<RunConnectionSelection | null> {
+    const result = await this.database.query(
+      `SELECT p.selection FROM agent_run_connections p JOIN agent_runs r ON r.id=p.run_id
+       WHERE p.run_id=? AND p.connector_id=? AND p.binding_digest=json_extract(r.binding,'$.closureDigest')`,
+      [runId, connectorId]
+    );
+    const row = result.rows[0] as { selection: string } | undefined;
+    return row ? (JSON.parse(row.selection) as RunConnectionSelection) : null;
+  }
+  async bindRunConnection(input: BindRunConnectionInput): Promise<RunConnectionSelection | null> {
+    return this.runLock(input.runId, async () => {
+      let row: RunRow | null;
+      let fence: { sql: string; params: SqliteValue[] };
+      if (input.native) {
+        const query = nativeToolDispatchQuery(input.native, true);
+        const observed = await this.database.query(query.sql, query.params);
+        const nativeRow = observed.rows[0] as unknown as
+          (RunRow & NativeToolDispatchRow) | undefined;
+        if (!nativeRow) return null;
+        this.assertCompositionRow(nativeRow);
+        row = nativeRow;
+        const run = toRun(row);
+        if (
+          !nativeRunConnectionAdmission(
+            input,
+            run,
+            nativeToolDispatchSnapshot(input.native, run, nativeRow)
+          )
+        )
+          return null;
+        const live = nativeRunConnectionFence(input, runDeadlineAt(run), true);
+        // JS validated this exact intent and immutable binding. Recheck the snapshot
+        // inside the SQLite write transaction, including mutations outside coordinate().
+        fence = {
+          sql: `${live.sql} AND c.intent=? AND r.binding=? AND r.input=?`,
+          params: [...live.params, nativeRow.native_intent as string, row.binding, row.input]
+        };
+      } else {
+        row = await this.loadRun(input.runId);
+        const run = row ? toRun(row) : null;
+        const calls = await this.database.query('SELECT * FROM agent_calls WHERE id=?', [
+          input.callId
+        ]);
+        const attempt = await this.getAttempt(input.attemptId);
+        if (
+          !runConnectionAdmission(
+            input,
+            run,
+            calls.rows[0] ? toCall(calls.rows[0] as CallRow) : null,
+            attempt,
+            Date.now()
+          )
+        )
+          return null;
+        fence = runConnectionFence(input, runDeadlineAt(run!), true);
+      }
+      const composition = {
+        sql: 'SELECT 1 FROM agent_runs WHERE id=? AND composition_publication_id IS ? AND composition_scope IS ? AND composition_generation IS ?',
+        params: [
+          input.runId,
+          row!.composition_publication_id,
+          row!.composition_scope,
+          row!.composition_generation
+        ],
+        expectRows: 1
+      };
+      try {
+        const result = await this.database.transaction([
+          ...this.ownerGuardStatements(false),
+          composition,
+          {
+            sql: `SELECT 1 WHERE EXISTS (SELECT 1 FROM agent_run_connection_protocols WHERE run_id=? AND version='run-connection/v1')
+              OR EXISTS (SELECT 1 FROM agent_run_connections WHERE run_id=? AND connector_id=? AND binding_digest=?)`,
+            params: [input.runId, input.runId, input.connectorId, input.bindingDigest],
+            expectRows: 1
+          },
+          { ...fence, expectRows: 1 },
+          {
+            sql: `INSERT INTO agent_run_connections (run_id,connector_id,binding_digest,selection)
+              VALUES (?,?,?,?) ON CONFLICT (run_id,connector_id) DO NOTHING`,
+            params: [input.runId, input.connectorId, input.bindingDigest, json(input.selection)]
+          },
+          {
+            sql: 'SELECT selection FROM agent_run_connections WHERE run_id=? AND connector_id=? AND binding_digest=?',
+            params: [input.runId, input.connectorId, input.bindingDigest],
+            expectRows: 1
+          },
+          { ...fence, expectRows: 1 }
+        ]);
+        return JSON.parse(
+          (result[result.length - 2]!.rows[0] as { selection: string }).selection
+        ) as RunConnectionSelection;
+      } catch (error) {
+        if (isCasFailure(error)) return null;
+        throw error;
+      }
+    });
+  }
+
+  async getAttempt(attemptId: string): Promise<AttemptRecord | null> {
+    const result = await this.database.query('SELECT * FROM agent_attempts WHERE id = ?', [
+      attemptId
+    ]);
+    const row = result.rows[0] as AttemptRow | undefined;
+    return row ? toAttempt(row) : null;
+  }
+
   async getRun(runId: string): Promise<RunRecord | null> {
     const row = await this.readRunRow(runId);
     return row ? toRun(row) : null;
@@ -772,6 +1156,121 @@ export class SqliteRunStore implements RunStore {
     );
     const row = result.rows[0] as RunRow | undefined;
     return row ? toRun(row) : null;
+  }
+
+  async findAcceptedBinding(
+    scope: RunScope,
+    binding: import('../execution/binding.js').ExecutionBinding
+  ): Promise<{ runId: string } | null> {
+    const row = (
+      await this.database.query(
+        'SELECT id FROM agent_runs WHERE tenant_id=? AND workspace_id=? AND binding=? LIMIT 1',
+        [scope.tenantId, scope.workspaceId, json(binding)]
+      )
+    ).rows[0];
+    return row ? { runId: String(row['id']) } : null;
+  }
+
+  async findAcceptedChildBinding(
+    scope: RunScope,
+    binding: import('../execution/binding.js').ExecutionBinding,
+    admission: import('./port.js').SessionRunAdmission,
+    context: import('../context.js').RunSessionContext
+  ): Promise<SubmitRunInput['bindingSource'] | null> {
+    if (
+      admission.role !== 'child' ||
+      !admission.parentRunId ||
+      context.parentRunId !== admission.parentRunId ||
+      context.sessionId !== admission.sessionId ||
+      !isBindingIntact(binding)
+    )
+      return null;
+    const parent = await this.getRun(admission.parentRunId);
+    const reservation = parent?.usage.childBudgets?.[admission.inputId];
+    if (
+      !parent?.binding ||
+      !isBindingIntact(parent.binding) ||
+      !reservation ||
+      parent.tenantId !== scope.tenantId ||
+      parent.workspaceId !== scope.workspaceId ||
+      parent.input.sessionContext?.sessionId !== admission.sessionId ||
+      !['pending', 'running'].includes(parent.status) ||
+      parent.barrier.active ||
+      (reservation.deadlineAt !== null && reservation.deadlineAt <= Date.now()) ||
+      (context.budgetDeadlineAt ?? null) !== reservation.deadlineAt ||
+      !(await this.revalidateSessionRun(parent.id)).ok
+    )
+      return null;
+    const expected = buildExecutionBinding({
+      ...parent.binding,
+      tools: parent.binding.tools.filter((tool) => tool.capability !== 'session.question'),
+      budget: reservation.budget
+    });
+    if (json(binding) !== json(expected)) return null;
+    return {
+      runId: parent.id,
+      binding: parent.binding,
+      childBudget: { sessionId: admission.sessionId, delegationId: admission.inputId, reservation }
+    };
+  }
+
+  /** Seal the original Session authority's evaluated read set into the child
+   * INSERT transaction. No cached authorization survives this transaction. */
+  private async retainedChildSessionGuards(input: SubmitRunInput): Promise<SqliteStatement[]> {
+    const parent = input.bindingSource && (await this.getRun(input.bindingSource.runId));
+    const admission = input.sessionAdmission;
+    if (!parent?.sessionId || !this.sessions || !admission || !input.sessionContext)
+      throw new SessionRunAdmissionError('session_input_unavailable');
+    const guards: SqliteStatement[] = [];
+    const observe = async (statement: SqliteStatement) => {
+      const result = await this.database.query(statement.sql, statement.params);
+      if (!result.rows.length) guards.push({ ...statement, expectRows: 0 });
+      else {
+        const columns = Object.keys(result.rows[0]!);
+        if (columns.some((column) => !/^[a-z_][a-z0-9_]*$/.test(column)))
+          throw new Error('session_guard_columns_invalid');
+        const aggregate = `SELECT json_group_array(json_object(${columns.map((column) => `'${column}',${column}`).join(',')})) AS snapshot FROM (${statement.sql})`;
+        guards.push({
+          sql: `SELECT 1 FROM (${aggregate}) WHERE snapshot=?`,
+          params: [...(statement.params ?? []), json(result.rows)],
+          expectRows: 1
+        });
+      }
+      return result;
+    };
+    const results = [];
+    for (const statement of this.sessions.revalidateStatements(parent))
+      results.push(await observe(statement));
+    // A local SQL snapshot cannot fence an external peer authorization authority.
+    if (results[0]?.rows[0]?.['peer_access'] != null || parent.input.principal?.peerAccess)
+      throw new Error('application_execution_subject_unavailable');
+    if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
+      for (const statement of this.sessions.companionStatements(parent))
+        results.push(await observe(statement));
+    if (!this.sessions.interpretRevalidate(parent, results).ok)
+      throw new SessionRunAdmissionError('session_input_unavailable');
+    const context = parent.input.sessionContext!;
+    if (
+      !(await authorizeMeetingResearch(
+        async (sql, params) => (await observe({ sql, params })).rows,
+        parent.sessionId,
+        context.answeringInputSeq ?? context.sourceInputSeq,
+        context.executionOptions?.taskMode
+      ))
+    )
+      throw new SessionRunAdmissionError('session_input_unavailable');
+    guards.push({
+      sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND lifecycle='open'
+        AND NOT dispatch_paused AND stop_epoch=? AND policy_revision=?`,
+      params: [
+        admission.sessionId,
+        input.tenantId,
+        admission.stopEpoch,
+        input.sessionContext.policyRevision
+      ],
+      expectRows: 1
+    });
+    return guards;
   }
 
   async listRuns(
@@ -1343,76 +1842,197 @@ export class SqliteRunStore implements RunStore {
     };
   }
 
-  async installSessionAuthorityHandoffFence(migrations: Pick<SqliteDriverPort,'migrate'>):Promise<void> {
-    await migrations.migrate('run-session-authority-fence',1,['INSERT','UPDATE'].map(operation=>({
-      sql:`CREATE TRIGGER agent_runs_session_authority_${operation.toLowerCase()} BEFORE ${operation} ON agent_runs
+  async installSessionAuthorityHandoffFence(
+    migrations: Pick<SqliteDriverPort, 'migrate'>
+  ): Promise<void> {
+    await migrations.migrate(
+      'run-session-authority-fence',
+      1,
+      ['INSERT', 'UPDATE'].map((operation) => ({
+        sql: `CREATE TRIGGER agent_runs_session_authority_${operation.toLowerCase()} BEFORE ${operation} ON agent_runs
         WHEN NEW.session_id IS NOT NULL AND EXISTS(
           SELECT 1 FROM sync_handoffs h JOIN sync_handoff_local_owners o ON o.transfer_id=h.transfer_id
           WHERE h.resource_kind='session' AND h.resource_id=NEW.session_id AND o.tenant_id=NEW.tenant_id AND o.role='source'
           AND h.phase IN ('freezing','snapshot-ready','target-prepared','source-sealed','target-active','completed'))
         BEGIN SELECT RAISE(ABORT,'session_authority_frozen_or_sealed'); END`
-    })));
+      }))
+    );
   }
 
   /** The original execution owner attests that resource migration cannot leave a live writer behind. */
-  async assertSessionAuthorityHandoffReady(tenantId:string,sessionId:string):Promise<void> {
-    const rows=(await this.database.query('SELECT id FROM agent_runs WHERE tenant_id=? AND session_id=?',[tenantId,sessionId])).rows;
-    for(const row of rows)await this.runLock(String(row.id),async()=>{
-      const run=await this.getRun(String(row.id));
-      if(!run || !['canceled','failed','succeeded'].includes(run.status) || run.barrier.active)
-        throw new Error('session_handoff_runs_unsettled');
-      const checks=await this.database.transaction([
-        {sql:"SELECT 1 FROM agent_attempts WHERE run_id=? AND status IN ('in-flight','external-unknown') LIMIT 1",params:[run.id]},
-        {sql:"SELECT 1 FROM agent_call_correlations WHERE run_id=? AND (dispatch_state NOT IN ('completed','refused','superseded') OR (kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='cancelled')) LIMIT 1",params:[run.id]},
-        {sql:"SELECT 1 FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL LIMIT 1",params:[run.id]},
-        {sql:"SELECT 1 FROM agent_calls WHERE run_id=? AND status IN ('intended','dispatched','unknown') LIMIT 1",params:[run.id]}
-      ]);
-      if(checks.some(result=>result.rows.length))throw new Error('session_handoff_reconciliation_required');
-    });
+  async assertSessionAuthorityHandoffReady(tenantId: string, sessionId: string): Promise<void> {
+    const rows = (
+      await this.database.query('SELECT id FROM agent_runs WHERE tenant_id=? AND session_id=?', [
+        tenantId,
+        sessionId
+      ])
+    ).rows;
+    for (const row of rows)
+      await this.runLock(String(row.id), async () => {
+        const run = await this.getRun(String(row.id));
+        if (!run || !['canceled', 'failed', 'succeeded'].includes(run.status) || run.barrier.active)
+          throw new Error('session_handoff_runs_unsettled');
+        const checks = await this.database.transaction([
+          {
+            sql: "SELECT 1 FROM agent_attempts WHERE run_id=? AND status IN ('in-flight','external-unknown') LIMIT 1",
+            params: [run.id]
+          },
+          {
+            sql: "SELECT 1 FROM agent_call_correlations WHERE run_id=? AND (dispatch_state NOT IN ('completed','refused','superseded') OR (kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='cancelled')) LIMIT 1",
+            params: [run.id]
+          },
+          {
+            sql: 'SELECT 1 FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL LIMIT 1',
+            params: [run.id]
+          },
+          {
+            sql: "SELECT 1 FROM agent_calls WHERE run_id=? AND status IN ('intended','dispatched','unknown') LIMIT 1",
+            params: [run.id]
+          }
+        ]);
+        if (checks.some((result) => result.rows.length))
+          throw new Error('session_handoff_reconciliation_required');
+      });
   }
 
   async sealRemoteContinuation(input: SealRemoteRunContinuationInput) {
-    return this.runLock(input.runId,async()=>{
-      const run=await this.getRun(input.runId);
-      if(!run || run.tenantId!==input.tenantId || run.input.principal?.subject.kind!=='user' || run.input.principal.subject.id!==input.userId)
+    return this.runLock(input.runId, async () => {
+      const run = await this.getRun(input.runId);
+      if (
+        !run ||
+        run.tenantId !== input.tenantId ||
+        run.input.principal?.subject.kind !== 'user' ||
+        run.input.principal.subject.id !== input.userId
+      )
         throw new Error('run_continuation_not_owned');
-      const prior=(await this.database.query("SELECT state FROM agent_checkpoints WHERE run_id=? AND reason='sealed-remote-continuation-v1' ORDER BY created_at LIMIT 1",[run.id])).rows[0];
-      if(prior) {
-        const snapshot=readRemoteRunContinuation(JSON.parse(String(prior.state)));
-        if(snapshot.sourceGrantId!==input.sourceGrantId || snapshot.targetScope!==input.targetScope || snapshot.delegationId!==input.delegationId || snapshot.sourceDeviceId!==input.sourceDeviceId || snapshot.targetDeviceId!==input.targetDeviceId)
+      const prior = (
+        await this.database.query(
+          "SELECT state FROM agent_checkpoints WHERE run_id=? AND reason='sealed-remote-continuation-v1' ORDER BY created_at LIMIT 1",
+          [run.id]
+        )
+      ).rows[0];
+      if (prior) {
+        const snapshot = readRemoteRunContinuation(JSON.parse(String(prior.state)));
+        if (
+          snapshot.sourceGrantId !== input.sourceGrantId ||
+          snapshot.targetScope !== input.targetScope ||
+          snapshot.delegationId !== input.delegationId ||
+          snapshot.sourceDeviceId !== input.sourceDeviceId ||
+          snapshot.targetDeviceId !== input.targetDeviceId
+        )
           throw new Error('run_continuation_already_sealed');
         return snapshot;
       }
-      if(!run.sessionId || !['canceled','failed','succeeded'].includes(run.status) || run.barrier.active)
+      const targetCapabilities = new Set(
+        PeerTaskLimitsSchema.shape.capabilities.unwrap().parse(input.targetCapabilities)
+      );
+      if (
+        !run.sessionId ||
+        !['canceled', 'failed', 'succeeded'].includes(run.status) ||
+        run.barrier.active
+      )
         throw new Error('run_continuation_not_stopped');
-      const unresolved=await this.database.transaction([
-        {sql:"SELECT 1 FROM agent_attempts WHERE run_id=? AND status IN ('in-flight','external-unknown') LIMIT 1",params:[run.id]},
-        {sql:"SELECT 1 FROM agent_call_correlations WHERE run_id=? AND (dispatch_state NOT IN ('completed','refused','superseded') OR (kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='cancelled')) LIMIT 1",params:[run.id]},
-        {sql:"SELECT 1 FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL LIMIT 1",params:[run.id]},
-        {sql:"SELECT 1 FROM agent_runs WHERE parent_run_id=? AND status IN ('pending','running','canceling') LIMIT 1",params:[run.id]},
-        {sql:"SELECT 1 FROM agent_calls WHERE run_id=? AND status IN ('intended','dispatched','unknown') LIMIT 1",params:[run.id]}
+      const unresolved = await this.database.transaction([
+        {
+          sql: "SELECT 1 FROM agent_attempts WHERE run_id=? AND status IN ('in-flight','external-unknown') LIMIT 1",
+          params: [run.id]
+        },
+        {
+          sql: "SELECT 1 FROM agent_call_correlations WHERE run_id=? AND (dispatch_state NOT IN ('completed','refused','superseded') OR (kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='cancelled')) LIMIT 1",
+          params: [run.id]
+        },
+        {
+          sql: 'SELECT 1 FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL LIMIT 1',
+          params: [run.id]
+        },
+        {
+          sql: "SELECT 1 FROM agent_runs WHERE parent_run_id=? AND status IN ('pending','running','canceling') LIMIT 1",
+          params: [run.id]
+        },
+        {
+          sql: "SELECT 1 FROM agent_calls WHERE run_id=? AND status IN ('intended','dispatched','unknown') LIMIT 1",
+          params: [run.id]
+        }
       ]);
-      if(unresolved.some(page=>page.rows.length)) throw new Error('run_continuation_reconciliation_required');
-      const working=await this.getWorkingSnapshot(run.id);
-      if(!working || working.inputAdoption.pending.length || working.calls.some(call=>!['succeeded','failed','canceled','refused'].includes(call.status)))
+      if (unresolved.some((page) => page.rows.length))
         throw new Error('run_continuation_reconciliation_required');
-      if(!Number.isSafeInteger(input.maxCalls) || input.maxCalls<1) throw new Error('run_continuation_budget_invalid');
-      const remaining=run.budget.maxCalls===null?Infinity:run.budget.maxCalls-run.usage.callsCreated-(run.usage.childCallsReserved ?? 0);
-      const maxCalls=Math.min(input.maxCalls,remaining);
-      const deadlineAt=Math.min(input.deadlineAt,runDeadlineAt(run) ?? Infinity);
-      if(maxCalls<1 || deadlineAt<Date.now()+1000) throw new Error('run_continuation_budget_exhausted');
-      const receipts=[];
-      for(const call of working.calls) {
-        const evidence=call.status==='succeeded'?await this.readToolEvidence(run.id,call.callId):null;
-        if(call.status==='succeeded' && !evidence) throw new Error('run_continuation_evidence_unavailable');
-        receipts.push({callId:call.callId,tool:call.tool,status:call.status as 'succeeded'|'failed'|'canceled'|'refused',recordedAt:call.recordedAt,evidence});
+      const working = await this.getWorkingSnapshot(run.id);
+      if (
+        !working ||
+        working.inputAdoption.pending.length ||
+        working.calls.some(
+          (call) => !['succeeded', 'failed', 'canceled', 'refused'].includes(call.status)
+        )
+      )
+        throw new Error('run_continuation_reconciliation_required');
+      if (!Number.isSafeInteger(input.maxCalls) || input.maxCalls < 1)
+        throw new Error('run_continuation_budget_invalid');
+      const remaining =
+        run.budget.maxCalls === null
+          ? Infinity
+          : run.budget.maxCalls - run.usage.callsCreated - (run.usage.childCallsReserved ?? 0);
+      const maxCalls = Math.min(input.maxCalls, remaining);
+      const deadlineAt = Math.min(input.deadlineAt, runDeadlineAt(run) ?? Infinity);
+      if (maxCalls < 1 || deadlineAt < Date.now() + 1000)
+        throw new Error('run_continuation_budget_exhausted');
+      const receipts = [];
+      for (const call of working.calls) {
+        const evidence =
+          call.status === 'succeeded' ? await this.readToolEvidence(run.id, call.callId) : null;
+        if (call.status === 'succeeded' && !evidence)
+          throw new Error('run_continuation_evidence_unavailable');
+        receipts.push({
+          callId: call.callId,
+          tool: call.tool,
+          status: call.status as 'succeeded' | 'failed' | 'canceled' | 'refused',
+          recordedAt: call.recordedAt,
+          evidence
+        });
       }
-      const snapshot=sealRemoteRunContinuation({version:'sealed-remote-continuation-v1',checkpointId:newEntityId(),sourceRunId:run.id,sourceSessionId:run.sessionId,sourceGrantId:input.sourceGrantId,
-        sourceDeviceId:input.sourceDeviceId,targetDeviceId:input.targetDeviceId,targetScope:input.targetScope,delegationId:input.delegationId,sealedAt:new Date().toISOString(),
-        prompt:working.prompt,history:input.history,...(input.contentRefs?{contentRefs:input.contentRefs}:{}),receipts,adoptedInputs:[...working.inputAdoption.adopted],
-        capabilities:run.binding?.tools.map(tool=>tool.capability) ?? [],maxCalls,maxAttemptsPerCall:run.budget.maxAttemptsPerCall,deadlineAt});
-      await this.database.transaction([{sql:'SELECT id FROM agent_runs WHERE id=? AND status=? AND driver_version=?',params:[run.id,run.status,run.driverVersion],expectRows:1},
-        {sql:'INSERT INTO agent_checkpoints(id,run_id,generation,state,reason,created_at) VALUES(?,?,?,?,?,?)',params:[snapshot.checkpointId,run.id,run.leaseGeneration,JSON.stringify(snapshot),snapshot.version,snapshot.sealedAt]}]);
+      const snapshot = sealRemoteRunContinuation({
+        version: 'sealed-remote-continuation-v1',
+        checkpointId: newEntityId(),
+        sourceRunId: run.id,
+        sourceSessionId: run.sessionId,
+        sourceGrantId: input.sourceGrantId,
+        sourceDeviceId: input.sourceDeviceId,
+        targetDeviceId: input.targetDeviceId,
+        targetScope: input.targetScope,
+        delegationId: input.delegationId,
+        sealedAt: new Date().toISOString(),
+        prompt: working.prompt,
+        history: input.history,
+        ...(input.contentRefs ? { contentRefs: input.contentRefs } : {}),
+        receipts,
+        adoptedInputs: [...working.inputAdoption.adopted],
+        // Preserve the full source binding in its original ledger. Only authority
+        // available on this explicitly selected target can continue on this seal.
+        capabilities:
+          run.binding?.tools
+            .map((tool) => tool.capability)
+            .filter((capability) => targetCapabilities.has(capability)) ?? [],
+        maxCalls,
+        maxAttemptsPerCall: run.budget.maxAttemptsPerCall,
+        deadlineAt
+      });
+      await this.database.transaction([
+        {
+          sql: 'SELECT id FROM agent_runs WHERE id=? AND status=? AND driver_version=?',
+          params: [run.id, run.status, run.driverVersion],
+          expectRows: 1
+        },
+        {
+          sql: 'INSERT INTO agent_checkpoints(id,run_id,generation,state,reason,created_at) VALUES(?,?,?,?,?,?)',
+          params: [
+            snapshot.checkpointId,
+            run.id,
+            run.leaseGeneration,
+            JSON.stringify(snapshot),
+            snapshot.version,
+            snapshot.sealedAt
+          ]
+        }
+      ]);
       return snapshot;
     });
   }
@@ -1742,13 +2362,24 @@ export class SqliteRunStore implements RunStore {
     });
   }
 
-  async decideApprovalWithAuthorization(input: ApprovalDecisionInput, persist: (run: RunRecord, call: CallRecord, outcome: 'decided' | 'duplicate') => Promise<import('@keeco/storage/driver').SqliteDriverStatement[]>) {
+  async decideApprovalWithAuthorization(
+    input: ApprovalDecisionInput,
+    persist: (
+      run: RunRecord,
+      call: CallRecord,
+      outcome: 'decided' | 'duplicate'
+    ) => Promise<import('@keeco/storage/driver').SqliteDriverStatement[]>
+  ) {
     return this.decideApproval(input, persist);
   }
 
   async decideApproval(
     input: ApprovalDecisionInput,
-    persistAuthorization?: (run: RunRecord, call: CallRecord, outcome: 'decided' | 'duplicate') => Promise<import('@keeco/storage/driver').SqliteDriverStatement[]>
+    persistAuthorization?: (
+      run: RunRecord,
+      call: CallRecord,
+      outcome: 'decided' | 'duplicate'
+    ) => Promise<import('@keeco/storage/driver').SqliteDriverStatement[]>
   ): Promise<ApprovalDecisionResult> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const outcome = await this.runLock(
@@ -1765,8 +2396,10 @@ export class SqliteRunStore implements RunStore {
             callRow ? toCall(callRow) : null,
             input
           );
-          const authorization = (result.outcome === 'decided' || result.outcome === 'duplicate') && persistAuthorization
-            ? await persistAuthorization(toRun(row!), toCall(callRow!), result.outcome) : [];
+          const authorization =
+            (result.outcome === 'decided' || result.outcome === 'duplicate') && persistAuthorization
+              ? await persistAuthorization(toRun(row!), toCall(callRow!), result.outcome)
+              : [];
           if (result.outcome !== 'decided') {
             if (authorization.length) await this.database.transaction(authorization);
             return result;
@@ -1823,7 +2456,10 @@ export class SqliteRunStore implements RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -1896,12 +2532,29 @@ export class SqliteRunStore implements RunStore {
             return { advanced: false };
           const runRecord = toRun(runRow);
           const callRecord = toCall(callRow);
-          if (callRecord.approval?.status === 'pending' && input.recheckApproval &&
-            reconcilePendingCallApproval(runRecord,callRecord,await input.recheckApproval(runRecord,callRecord),input.now)) {
-            await this.database.transaction([{
-              sql: "UPDATE agent_calls SET approval=?,updated_at=? WHERE id=? AND json_extract(approval,'$.status')='pending'",
-              params: [json(callRecord.approval),iso(input.now),callRecord.id],expectRows: 1
-            },this.emitStatements(runRecord.id,'call.approval_decided',{callId: callRecord.id,...callRecord.approval},input.now)]);
+          if (
+            callRecord.approval?.status === 'pending' &&
+            input.recheckApproval &&
+            reconcilePendingCallApproval(
+              runRecord,
+              callRecord,
+              await input.recheckApproval(runRecord, callRecord),
+              input.now
+            )
+          ) {
+            await this.database.transaction([
+              {
+                sql: "UPDATE agent_calls SET approval=?,updated_at=? WHERE id=? AND json_extract(approval,'$.status')='pending'",
+                params: [json(callRecord.approval), iso(input.now), callRecord.id],
+                expectRows: 1
+              },
+              this.emitStatements(
+                runRecord.id,
+                'call.approval_decided',
+                { callId: callRecord.id, ...callRecord.approval },
+                input.now
+              )
+            ]);
           }
           if (
             callRecord.approval?.status === 'pending' ||
@@ -2161,15 +2814,100 @@ export class SqliteRunStore implements RunStore {
   private sessionPeerAuthorization: ((evidence: unknown) => Promise<boolean>) | undefined;
   bindPeerSessionAuthorization(check: (evidence: unknown) => Promise<boolean>) {
     this.sessionPeerAuthorization = check;
-    return () => { if (this.sessionPeerAuthorization === check) this.sessionPeerAuthorization = undefined; };
+    return () => {
+      if (this.sessionPeerAuthorization === check) this.sessionPeerAuthorization = undefined;
+    };
+  }
+
+  /** SQL guards for an already admitted native local operation. Session predicates stay
+   * with their existing ledger owner and are rechecked in each resource write batch. */
+  async nativeSessionSubjectGuards(run: RunRecord): Promise<SqliteStatement[] | null> {
+    return (await this.sessions?.nativeSubjectGuards?.(run)) ?? null;
+  }
+
+  async nativeUseGuards(
+    reference: import('@keeco/contracts').NativeToolDispatchReference,
+    subjectPolicy?: (run: RunRecord) => Promise<readonly SqliteStatement[] | null>
+  ): Promise<SqliteStatement[]> {
+    const run = await this.getRun(reference.runId);
+    if (
+      !run ||
+      !(await this.readNativeToolDispatch(reference)) ||
+      !(await this.revalidateSessionRun(run.id)).ok
+    )
+      throw new Error('native_tool_dispatch_stale');
+    if (run.input.principal?.peerAccess)
+      throw new Error('application_execution_subject_unavailable');
+    const needsSubject =
+      run.input.sessionContext?.executionOptions?.taskMode ||
+      run.input.principal?.source === 'automation';
+    const subjectGuards = needsSubject
+      ? ((await this.nativeSessionSubjectGuards(run)) ?? (await subjectPolicy?.(run)))
+      : undefined;
+    if (needsSubject && !subjectGuards?.length)
+      throw new Error('application_execution_subject_unavailable');
+    const guards: SqliteStatement[] = [
+      { ...nativeToolDispatchQuery(reference, true), expectRows: 1 },
+      ...(subjectGuards ?? [])
+    ];
+    const row = await this.readRunRow(run.id);
+    if (!row) throw new Error('native_tool_dispatch_stale');
+    guards.push({
+      sql: 'SELECT id FROM agent_runs WHERE id=? AND approval_policy IS ?',
+      params: [run.id, row.approval_policy],
+      expectRows: 1
+    });
+    if (run.sessionId) {
+      if (!this.sessions) throw new Error('session_ledger_unavailable');
+      const statements = this.sessions.revalidateStatements(run);
+      const results = await this.database.transaction(statements);
+      if (results[0]?.rows[0]?.['peer_access'] != null)
+        throw new Error('application_execution_subject_unavailable');
+      if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
+        statements.push(...this.sessions.companionStatements(run));
+      for (const statement of statements) {
+        const result = await this.database.query(statement.sql, statement.params);
+        if (!result.rows.length) {
+          guards.push({ ...statement, expectRows: 0 });
+          continue;
+        }
+        const columns = Object.keys(result.rows[0]!);
+        if (columns.some((column) => !/^[a-z_][a-z0-9_]*$/.test(column)))
+          throw new Error('session_guard_columns_invalid');
+        const aggregate = `SELECT json_group_array(json_object(${columns.map((column) => `'${column}',${column}`).join(',')})) AS snapshot FROM (${statement.sql})`;
+        const snapshot = (await this.database.query(aggregate, statement.params)).rows[0]![
+          'snapshot'
+        ];
+        guards.push({
+          sql: `SELECT 1 FROM (${aggregate}) WHERE snapshot=?`,
+          params: [...(statement.params ?? []), snapshot!],
+          expectRows: 1
+        });
+      }
+    }
+    const deadline = runDeadlineAt(run);
+    if (deadline !== null)
+      guards.push({
+        sql: "SELECT 1 WHERE julianday('now')<julianday(?)",
+        params: [new Date(deadline).toISOString()],
+        expectRows: 1
+      });
+    return guards;
   }
 
   async revalidateSessionRun(
-    runId: string
+    runId: string,
+    expectedSessionId?: string
   ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
     const row = await this.readRunRow(runId);
     if (!row)
       return { ok: false, reason: 'run_missing', message: '会话执行授权已失效，已停止继续派发。' };
+    if (expectedSessionId !== undefined && row.session_id !== expectedSessionId)
+      return {
+        ok: false,
+        reason: 'session_binding_mismatch',
+        message: '会话执行授权已失效，已停止继续派发。'
+      };
     if (row.session_id === null) return { ok: true };
     if (!this.sessions)
       // Fail-closed: session runs need the session ledger queries.
@@ -2182,18 +2920,38 @@ export class SqliteRunStore implements RunStore {
     const results = await this.database.transaction(this.sessions.revalidateStatements(record));
     const peerEvidence = results[0]?.rows[0]?.['peer_access'];
     if (peerEvidence != null && !this.sessionPeerAuthorization)
-      return { ok: false, reason: 'peer_session_authorization_unavailable', message: '暂时无法核验远端会话授权，请恢复连接后重试。' };
-    if (peerEvidence != null && !(await this.sessionPeerAuthorization!(JSON.parse(String(peerEvidence)))))
-      return { ok: false, reason: 'peer_session_authorization_revoked', message: '远端会话授权已失效，已停止继续派发。' };
-    if(results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements) results.push(...await this.database.transaction(this.sessions.companionStatements(record)));
+      return {
+        ok: false,
+        reason: 'peer_session_authorization_unavailable',
+        message: '暂时无法核验远端会话授权，请恢复连接后重试。'
+      };
+    if (
+      peerEvidence != null &&
+      !(await this.sessionPeerAuthorization!(JSON.parse(String(peerEvidence))))
+    )
+      return {
+        ok: false,
+        reason: 'peer_session_authorization_revoked',
+        message: '远端会话授权已失效，已停止继续派发。'
+      };
+    if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
+      results.push(...(await this.database.transaction(this.sessions.companionStatements(record))));
     const verdict = this.sessions.interpretRevalidate(record, results);
     if (!verdict.ok) return verdict;
     const context = record.input.sessionContext!;
-    if (!(await authorizeMeetingResearch(async (sql, values) =>
-      (await this.database.query(sql, values)).rows,
-      row.session_id, context.answeringInputSeq ?? context.sourceInputSeq,
-      context.executionOptions?.taskMode)))
-      return { ok: false, reason: 'meeting_research_source_changed', message: '会议依据或考拉跟进授权已变化。' };
+    if (
+      !(await authorizeMeetingResearch(
+        async (sql, values) => (await this.database.query(sql, values)).rows,
+        row.session_id,
+        context.answeringInputSeq ?? context.sourceInputSeq,
+        context.executionOptions?.taskMode
+      ))
+    )
+      return {
+        ok: false,
+        reason: 'meeting_research_source_changed',
+        message: '会议依据或考拉跟进授权已变化。'
+      };
     return verdict;
   }
 
@@ -2634,7 +3392,10 @@ export class SqliteRunStore implements RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     const composition = this.compositionWhere('r.');
     const candidates = await this.database.query(

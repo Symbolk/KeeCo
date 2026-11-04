@@ -14,7 +14,7 @@ export function createModelRoutingUIPlugin(): Plugin.Object {
         load: async () => {
           const { ModelRoutingSettings } = await import('./ModelRoutingSettings');
           return ({ settings }: SurfaceProps) => (
-            <ModelRoutingSettings accountId={settings?.accountId} models={settings?.models ?? []} />
+            <ModelRoutingSettings subjectId={settings?.subjectId} models={settings?.models ?? []} />
           );
         }
       });

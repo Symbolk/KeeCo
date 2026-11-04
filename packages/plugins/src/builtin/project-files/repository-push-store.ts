@@ -1,3 +1,4 @@
+import { type PersonalDataOwner } from '@keeco/identity/portable';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type {
@@ -11,12 +12,11 @@ import type {
 import type { RepositorySubmissionDatabase } from '@keeco/connections';
 import { ProjectError } from '../sessions/index.js';
 
-export interface RepositoryPushAccess {
-  accountId: string;
+export type RepositoryPushAccess = PersonalDataOwner & {
   connectionId: string;
   /** Revalidates project access and the connection's current operation grant. */
   validate(): Promise<void>;
-}
+};
 /** Claim before dispatch. A lost result is retained and must never automatically resend. */
 export class RepositoryPushStore {
   constructor(
@@ -25,10 +25,16 @@ export class RepositoryPushStore {
   ) {}
   private query(sql: string, values: (string | number | null)[]) {
     let index = 0;
+    if (this.dialect === 'sqlite') sql = sql.replace(/\baccount_id\b/g, 'owner_id');
     return this.db.query(
       this.dialect === 'postgres' ? sql.replace(/\?/g, () => `$${++index}`) : sql,
       values
     );
+  }
+  private subject(access: RepositoryPushAccess): string {
+    const id = this.dialect === 'sqlite' ? access.ownerId : access.accountId;
+    if (!id) throw new ProjectError('project_denied', 'Repository owner does not match this host');
+    return id;
   }
   private digest(request: RepositoryPushRequest, identity: string) {
     return createHash('sha256')
@@ -61,7 +67,7 @@ export class RepositoryPushStore {
       AND ${field('provider')}=? AND ${field('repository')}=? AND ${field('projectId')}=?
       ${target.commandKey ? 'AND p.command_key=?' : ''} ORDER BY p.id DESC LIMIT 50`,
       [
-        access.accountId,
+        this.subject(access),
         access.connectionId,
         provider,
         `${target.owner}/${target.repo}`,
@@ -85,7 +91,7 @@ export class RepositoryPushStore {
     const row = (
       await this.query(
         'SELECT digest,record FROM repository_push_submissions WHERE account_id=? AND connection_id=? AND command_key=?',
-        [access.accountId, access.connectionId, request.commandKey]
+        [this.subject(access), access.connectionId, request.commandKey]
       )
     ).rows[0];
     if (!row) return null;
@@ -119,7 +125,7 @@ export class RepositoryPushStore {
       VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,connection_id,command_key) DO NOTHING RETURNING id`,
       [
         record.id,
-        access.accountId,
+        this.subject(access),
         access.connectionId,
         request.commandKey,
         this.digest(request, identity),
@@ -137,7 +143,7 @@ export class RepositoryPushStore {
       [
         JSON.stringify({ ...record, verification: undefined }),
         record.id,
-        access.accountId,
+        this.subject(access),
         access.connectionId
       ]
     );
@@ -163,7 +169,7 @@ export class RepositoryPushStore {
         verification.id,
         JSON.stringify(verification),
         record.id,
-        access.accountId,
+        this.subject(access),
         access.connectionId
       ]
     );

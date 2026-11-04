@@ -510,8 +510,20 @@
   .unified-workspace > .sess-history {
     background: color-mix(in srgb, var(--sess-accent) 3%, var(--sess-surface));
   }
+  .unified-workspace > .sess-history .sess-companion-session {
+    margin-bottom: var(--keeco-space-1);
+  }
+  .unified-workspace > .sess-history .sess-history-scroll {
+    padding-top: 0;
+  }
+  .unified-workspace > .sess-history .sess-project-nav {
+    padding: var(--keeco-space-1) 0 var(--keeco-space-2);
+  }
   .unified-workspace > .sess-history .sess-project-heading {
-    padding: 8px;
+    padding: 0 var(--keeco-space-2);
+  }
+  .unified-workspace > .sess-history .sess-project-heading h2 {
+    margin: 0;
   }
   .unified-workspace > .sess-history .sess-project-heading .sess-section-toggle {
     color: var(--sess-text);

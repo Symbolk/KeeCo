@@ -133,7 +133,13 @@ describe('builtin module catalogue', () => {
       builtinModules.length
     );
     expect(
-      builtinModules.every((entry) => entry.entrypoint === (entry.module === 'automation' ? '@keeco/automation' : `@keeco/plugins/builtin/${entry.module}`))
+      builtinModules.every(
+        (entry) =>
+          entry.entrypoint ===
+          (entry.module === 'automation'
+            ? '@keeco/automation'
+            : `@keeco/plugins/builtin/${entry.module}`)
+      )
     ).toBe(true);
   });
 
@@ -250,7 +256,11 @@ describe('builtin module catalogue', () => {
       'automation'
     ]);
     for (const entry of migrated) {
-      expect(entry.owner).toBe(entry.module === 'automation' ? 'packages/automation' : `packages/plugins/src/builtin/${entry.module}`);
+      expect(entry.owner).toBe(
+        entry.module === 'automation'
+          ? 'packages/automation'
+          : `packages/plugins/src/builtin/${entry.module}`
+      );
       expect(entry.capabilities?.length).toBe(entry.operationCount);
       await expect(entry.load()).resolves.toBeTypeOf('object');
     }
@@ -842,6 +852,17 @@ describe('builtin agent authoring tools', () => {
     expect(createAgent).not.toHaveBeenCalled();
   });
 
+  it('refuses a create with only a caller-supplied call id and no ledger provenance reader', async () => {
+    const createAgent = vi.fn();
+    const create = agentAuthoringTools(host({ createAgent })).find(
+      (entry) => entry.id === 'agent-authoring.create'
+    )!;
+    await expect(
+      create.run({ displayName: 'Draft' }, runRecord(), undefined, { callId: 'unproven' })
+    ).rejects.toThrow('agent_creation_execution_unavailable');
+    expect(createAgent).not.toHaveBeenCalled();
+  });
+
   it('re-verifies the actor after a read and refuses a revoked context', async () => {
     let calls = 0;
     const tools = agentAuthoringTools(
@@ -1232,12 +1253,26 @@ describe('builtin automation tools', () => {
     expect(automationCreatorTools.map((entry) => entry.id)).toEqual([
       'automation.catalog',
       'automation.list',
-      'automation.create', 'automation.guide', 'automation.get', 'automation.update', 'automation.pause', 'automation.resume', 'automation.delete', 'automation.runs'
+      'automation.create',
+      'automation.guide',
+      'automation.get',
+      'automation.update',
+      'automation.pause',
+      'automation.resume',
+      'automation.delete',
+      'automation.runs'
     ]);
     expect(automationCreatorTools.map((entry) => entry.sideEffect)).toEqual([
       'none',
       'none',
-      'idempotent', 'none', 'none', 'idempotent', 'idempotent', 'idempotent', 'idempotent', 'none'
+      'idempotent',
+      'none',
+      'none',
+      'idempotent',
+      'idempotent',
+      'idempotent',
+      'idempotent',
+      'none'
     ]);
   });
 

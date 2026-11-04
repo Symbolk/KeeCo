@@ -1,3 +1,7 @@
+import {
+  approveLocalToolCall,
+  grantLocalApplicationPermissions
+} from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -126,6 +130,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         workbuddy: null
       }
     },
+    artifacts: { directory: join(root, 'attachments') },
     identity: {
       mode: 'local-default',
       localOrigin: 'http://127.0.0.1',
@@ -145,17 +150,22 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         close: async () => {}
       }
     });
-    const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+    const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const r = await host!.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
       expect(r.statusCode, r.body).toBe(status);
       return r.json();
     };
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+      'sessions.create',
+      'sessions.send',
+      'sessions.read'
+    ]);
     const p = await call(
       'POST',
       '/api/v1/model-providers?scope=own',
@@ -178,7 +188,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         {
           providerId: p.data.id,
           modelId: name,
-          name: { zh: name },
+          name,
           upstreamModelId: name,
           protocol
         },
@@ -192,9 +202,9 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
     const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
     const selected = capabilities.filter((c: { id: string }) =>
-      ['agent.capabilities', 'session.model.media', 'session.model.embed'].includes(c.id)
+      ['session.model.media', 'session.model.embed'].includes(c.id)
     );
-    expect(selected).toHaveLength(3);
+    expect(selected).toHaveLength(2);
     await call('POST', '/api/v1/account/capability-settings/batch', {
       enabled: true,
       items: selected.map(
@@ -205,6 +215,9 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         })
       )
     });
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'files', [
+      'files.read'
+    ]);
     const ids: string[] = [];
     for (const op of ['session.model.media', 'session.model.embed']) {
       operation = op;
@@ -224,6 +237,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
           )
         ).rows[0];
         run = row ? await host.runs!.store.getRun(String(row.id)) : null;
+        if (run?.status === 'running') await approveLocalToolCall(host, headers, run.id, op);
         if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) break;
         await new Promise((done) => setTimeout(done, 30));
       }
@@ -241,10 +255,10 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
     const me = await call('GET', '/api/v1/me');
     const files = await host.runtime.context.sqliteDatabase.query(
       "SELECT id,tenant_id,created_by FROM artifacts WHERE created_by=? AND media_type='image/png'",
-      [me.id]
+      [me.scope.userId]
     );
     expect(files.rows).toHaveLength(1);
-    expect(files.rows[0]?.tenant_id).toBe(me.tenantId);
+    expect(files.rows[0]?.tenant_id).toBe(me.scope.tenantId);
     const beforeImages = imageInputs;
     operation = 'none';
     const imageDraft = await call('POST', '/api/v1/session-drafts', {}, 201);

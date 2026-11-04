@@ -1,3 +1,4 @@
+import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -55,12 +56,12 @@ async function host(label: string) {
     peerAdvertisement: { start: async () => ({ close: async () => {} }) }
   };
   runtime = await startPersonalLocal(config, options);
-  const boot = await runtime.accounts.localDefault({
+  const boot = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-peer-tasks'
   });
-  const token = boot.login.token,
-    accountId = boot.login.principal.authentication.accountId;
+  const token = boot.token,
+    accountId = boot.owner.ownerId;
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
@@ -212,6 +213,8 @@ it('delegates tools and fixed materials through native plugins with remote appro
     delegationId = '',
     lastResult: unknown;
   let failure: unknown;
+  const sourceApprovals = expectedToolApprovals(['session.delegation.respond']);
+  const humanApproved = new Set<string>();
 
   const source = createServer(async (req, res) => {
     try {
@@ -233,7 +236,9 @@ it('delegates tools and fixed materials through native plugins with remote appro
       try {
         result = last ? JSON.parse(last.content) : null;
       } catch {
-        throw new Error(String(last?.content));
+        throw new Error(
+          JSON.stringify({ sourceCalls, lastTool: last, error: 'tool_result_not_json' })
+        );
       }
       let name = '',
         args: object = {};
@@ -346,6 +351,11 @@ it('delegates tools and fixed materials through native plugins with remote appro
             ]
           }
         : { role: 'assistant', content: '委托结果已核验' };
+      if (name)
+        sourceApprovals.observe({
+          name: name.replaceAll('.', '_'),
+          arguments: JSON.stringify(args)
+        });
       res.write(
         `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`
       );
@@ -369,7 +379,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       const expiryCase = JSON.stringify(body.messages).includes('isolated-expiry-case');
       const toolStep = expiryCase ? 1 : taskCalls;
       const names = (body.tools ?? []).map((t: { function: { name: string } }) => t.function.name);
-      expect(names).toContain('agent_capabilities');
+      expect(names.slice().sort()).toEqual(['agent_capabilities', 'agent_plan']);
       if (taskCalls === 2) expect(names).toContain('agent_plan');
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta =
@@ -473,32 +483,42 @@ it('delegates tools and fixed materials through native plugins with remote appro
       ].includes(c.id)
     );
     expect(allowed).toHaveLength(8);
-    await call(a, 'POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: allowed.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: c.id,
-          revision: c.settingsRevision,
-          definitionDigest: c.definitionDigest
-        })
-      )
-    });
+    for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
+    // Original Session-internal capabilities are admitted by their own live Session authority.
+    const configurable = allowed.filter((c: { defaultAllowed: boolean }) => !c.defaultAllowed);
+    if (configurable.length)
+      await call(a, 'POST', '/api/v1/account/capability-settings/batch', {
+        enabled: true,
+        items: configurable.map(
+          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+            capability: c.id,
+            revision: c.settingsRevision,
+            definitionDigest: c.definitionDigest
+          })
+        )
+      });
     const targetCaps = (await call(b, 'GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
     const enabledTargetCaps = targetCaps.filter((c: { id: string }) =>
       ['agent.capabilities', 'agent.plan'].includes(c.id)
     );
     expect(enabledTargetCaps).toHaveLength(2);
-    await call(b, 'POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: enabledTargetCaps.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: c.id,
-          revision: c.settingsRevision,
-          definitionDigest: c.definitionDigest
-        })
-      )
-    });
+    for (const capability of enabledTargetCaps)
+      expect(capability.registered, capability.id).toBe(true);
+    const targetConfigurable = enabledTargetCaps.filter(
+      (c: { defaultAllowed: boolean }) => !c.defaultAllowed
+    );
+    if (targetConfigurable.length)
+      await call(b, 'POST', '/api/v1/account/capability-settings/batch', {
+        enabled: true,
+        items: targetConfigurable.map(
+          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+            capability: c.id,
+            revision: c.settingsRevision,
+            definitionDigest: c.definitionDigest
+          })
+        )
+      });
     const draft = await call(a, 'POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       a,
@@ -516,13 +536,94 @@ it('delegates tools and fixed materials through native plugins with remote appro
     await expect
       .poll(
         async () => {
-          if (failure) throw failure;
+          if (failure) return true;
           const view = await call(a, 'GET', '/api/v1/sessions/' + accepted.sessionId);
-          return (await a.runtime.runs!.store.getRun(view.session.mainRunId))?.status;
+          const sourceRunId = view.session.mainRunId;
+          // Observe the exact pending item answered by the human HTTP call, not an earlier polling snapshot.
+          await sourceApprovals.answer(async (method, url, payload) => {
+            if (method !== 'POST') return call(a, method, url, payload);
+            const callId = url.slice(url.lastIndexOf('/') + 1);
+            const pending = await a.runtime.runtime.context.sqliteDatabase.query(
+              "SELECT call_id,tool_name,reason,arguments_digest FROM agent_run_tool_approvals WHERE run_id=? AND call_id=? AND status='pending'",
+              [sourceRunId, callId]
+            );
+            expect(pending.rows).toHaveLength(1);
+            const item = pending.rows[0]!;
+            expect(item.tool_name).toBe('session.delegation.respond');
+            expect(item.reason).toBe('operation-confirmation');
+            expect(payload).toMatchObject({
+              requestDigest: item.arguments_digest,
+              decision: 'approved'
+            });
+            expect(taskCalls).toBeLessThan(3);
+            const dispatch = await a.runtime.runtime.context.sqliteDatabase.query(
+              'SELECT call_id FROM agent_call_correlations WHERE run_id=? AND call_id=?',
+              [sourceRunId, 'tool:' + callId]
+            );
+            expect(dispatch.rows).toHaveLength(0);
+            const response = await call(a, method, url, payload);
+            const decided = await a.runtime.runtime.context.sqliteDatabase.query(
+              'SELECT status,arguments_digest,decided_by FROM agent_run_tool_approvals WHERE run_id=? AND call_id=?',
+              [sourceRunId, callId]
+            );
+            expect(decided.rows[0]).toMatchObject({
+              status: 'approved',
+              arguments_digest: item.arguments_digest
+            });
+            expect(decided.rows[0]?.decided_by).toBeTruthy();
+            humanApproved.add(callId);
+            return response;
+          }, sourceRunId);
+          const run = await a.runtime.runs!.store.getRun(sourceRunId);
+          return run?.status === 'succeeded' || run?.status === 'failed';
         },
         { timeout: 45000 }
       )
-      .toBe('succeeded');
+      .toBe(true)
+      .catch(async (cause) => {
+        const facts = async (host: Host) => ({
+          runs: (
+            await host.runtime.runtime.context.sqliteDatabase.query(
+              "SELECT id,status,failure,json_extract(input,'$.tools') AS input_tools,json_extract(binding,'$.bindingId') AS binding_id,(SELECT json_group_array(json_extract(value,'$.capability')) FROM json_each(agent_runs.binding,'$.tools')) AS bound_tools FROM agent_runs"
+            )
+          ).rows,
+          approvals: (
+            await host.runtime.runtime.context.sqliteDatabase.query(
+              'SELECT run_id,call_id,tool_name,status,reason,requested_at,expires_at,decided_at,decided_by FROM agent_run_tool_approvals'
+            )
+          ).rows,
+          calls: (
+            await host.runtime.runtime.context.sqliteDatabase.query(
+              'SELECT run_id,call_id,kind,provider_or_tool,dispatch_state FROM agent_call_correlations'
+            )
+          ).rows,
+          inbox: (
+            await host.runtime.runtime.context.sqliteDatabase.query(
+              'SELECT order_key,state,reject_reason,run_id FROM delegation_inbox_orders'
+            )
+          ).rows
+        });
+        throw new Error(
+          JSON.stringify({
+            cause: String(cause),
+            sourceCalls,
+            taskCalls,
+            phase,
+            source: await facts(a),
+            target: await facts(b)
+          })
+        );
+      });
+    if (failure) throw failure;
+    const view = await call(a, 'GET', '/api/v1/sessions/' + accepted.sessionId);
+    const submittedRun = await a.runtime.runs!.store.getRun(view.session.mainRunId);
+    expect(
+      submittedRun?.status,
+      JSON.stringify({
+        failure: submittedRun?.failure,
+        context: submittedRun?.input.sessionContext
+      })
+    ).toBe('succeeded');
     expect(lastResult).toBeDefined();
     expect(taskCalls).toBe(3);
     const initiator = (await a.runtime.delegationInitiator!())!;
@@ -648,6 +749,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
     expect(firstChunkReads).toBe(1);
     expect(decisionSent).toBe(true);
     expect(responded.size).toBe(2);
+    expect(humanApproved.size).toBe(3);
     expect(badDecisionSent).toBe(true);
     const eventPage = (await raw(
       'events',
@@ -665,6 +767,10 @@ it('delegates tools and fixed materials through native plugins with remote appro
     ).toMatchObject({ snapshotRequired: true });
     const targetRun = await b.runtime.runs!.store.getRun(run!.id);
     expect(targetRun?.input.tools).toEqual(['agent.capabilities', 'agent.plan']);
+    expect(targetRun?.binding?.tools.map((tool) => tool.capability)).toEqual([
+      'agent.capabilities',
+      'agent.plan'
+    ]);
     expect(targetRun?.input.prompt).toContain('authorized-p3-material');
     const events = await b.runtime.runs!.store.listEvents(run!.id, 0, 100);
     expect(events.events.length).toBeGreaterThan(0);

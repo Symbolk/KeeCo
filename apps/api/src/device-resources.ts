@@ -372,6 +372,9 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
       };
       reply.raw.once('close', disconnect);
       const streaming = request.headers.accept === DEVICE_MODEL_STREAM_TYPE;
+      const startedAt = Date.now();
+      let firstProgressMs: number | undefined;
+      let lastProgressMs: number | undefined;
       const write = (frame: Record<string, unknown>) => {
         controller.signal.throwIfAborted();
         if (reply.raw.destroyed || reply.raw.writableLength > 1_048_576) {
@@ -405,7 +408,21 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
             ...(body.responseFormat ? { responseFormat: body.responseFormat } : {}),
             stream: streaming,
             ...(streaming
-              ? { onDelta: (delta: ModelStreamDelta) => write({ type: 'delta', delta }) }
+              ? {
+                  onDelta: (delta: ModelStreamDelta) => {
+                    if (
+                      delta.text ||
+                      delta.reasoning ||
+                      delta.toolCall?.arguments ||
+                      delta.toolCall?.name ||
+                      delta.toolCall?.id
+                    ) {
+                      lastProgressMs = Date.now() - startedAt;
+                      firstProgressMs ??= lastProgressMs;
+                    }
+                    write({ type: 'delta', delta });
+                  }
+                }
               : {}),
             signal: controller.signal,
             auditRequestId: requestId,
@@ -450,7 +467,17 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         write({ type: 'result', data: result });
       } catch (error) {
         const code = deviceModelErrorCode(error);
-        request.log.warn({ requestId, code }, 'Device model call failed');
+        request.log.warn(
+          {
+            requestId,
+            code,
+            streaming,
+            elapsedMs: Date.now() - startedAt,
+            firstProgressMs,
+            lastProgressMs
+          },
+          'Device model call failed'
+        );
         if (!streaming) {
           if (error instanceof ResourceError) throw error;
           return reply.code(code === 'provider_timeout' ? 504 : 502).send({ error: { code } });

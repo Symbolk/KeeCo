@@ -281,6 +281,8 @@ export interface PluginBinding {
   id: string;
   pluginDependencyId: string;
   operations: string[];
+  /** Exact installed component chosen by the author; version pins remain in the candidate resolution. */
+  packageSource?: { installationHandle: string; componentKey: string };
 }
 
 export interface StateContract {

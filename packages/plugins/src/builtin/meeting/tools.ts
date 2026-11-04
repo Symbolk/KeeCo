@@ -57,7 +57,13 @@ export function meetingToolContributions(
       async run(input, run, signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
         if (!owners.meetingTask || !signal) throw new Error('会议整理暂不可用。');
-        return owners.meetingTask.update(run, meetingUpdateSchema.parse(input), signal, ctx.callId);
+        return owners.meetingTask.update(
+          run,
+          meetingUpdateSchema.parse(input),
+          signal,
+          ctx.callId,
+          dispatch?.native
+        );
       }
     }
   ];

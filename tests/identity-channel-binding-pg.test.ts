@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { PgExternalIdentityBindingRepository, PgIdentityStore } from '@keeco/identity';
 
 /**
@@ -25,14 +25,7 @@ describePg('PG external identity binding repository (PostgreSQL)', () => {
   it('binds, resolves tenancy by join, and moves the binding on re-bind', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
+    const pool = await openMigratedTestPool(fileConfig.database, cleanup);
     const store = new PgIdentityStore(pool);
     const repository = new PgExternalIdentityBindingRepository(pool);
 
@@ -101,8 +94,5 @@ describePg('PG external identity binding repository (PostgreSQL)', () => {
     });
     const taken = await repository.findByOpenId('telegram', 'tg-pg-7777');
     expect(taken).toMatchObject({ userId: other.id, tenantId: other.tenantId });
-
-    await pool.query(`DELETE FROM identity_external_identities WHERE provider = 'telegram'`);
-    await pool.query(`DELETE FROM identity_users WHERE id IN ('b41-user-1','b41-user-2')`);
   });
 });

@@ -15,7 +15,8 @@ import {
 } from './helpers/retired-collaboration/index.js';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
-import { RUNTIME_PROTOCOL } from './helpers/retired-api/collaboration-ws.js';
+import { withRetiredTables } from './helpers/retired-execution/historical-schema.js';
+import { RUNTIME_PROTOCOL, toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
 import { executionPreferenceProfile } from './fixtures/model-parameters.js';
 
 async function until(check: () => Promise<boolean>) {
@@ -26,48 +27,16 @@ async function until(check: () => Promise<boolean>) {
   throw new Error('Execution did not converge');
 }
 
-async function command(
-  socket: WebSocket,
-  collaborationId: string,
-  type: string,
-  payload: unknown
-): Promise<Record<string, unknown>> {
-  const id = randomBytes(8).toString('hex');
-  return new Promise((done, reject) => {
-    const receive = (data: WebSocket.RawData) => {
-      const frame = JSON.parse(String(data)) as Record<string, unknown>;
-      if (frame['correlationId'] !== id) return;
-      clearTimeout(timer);
-      socket.off('message', receive);
-      done(frame);
-    };
-    const timer = setTimeout(() => {
-      socket.off('message', receive);
-      reject(new Error('WS command timed out'));
-    }, 5000);
-    socket.on('message', receive);
-    socket.send(
-      JSON.stringify({
-        version: 1,
-        kind: 'command',
-        id,
-        type,
-        scope: 'collaboration',
-        collaborationId,
-        payload
-      })
-    );
-  });
-}
-
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
-describePg('persisted preferences through production API and independent worker', () => {
+describePg('archived preferences with the current execution worker', () => {
   it('consumes actor defaults, explicit overrides and frozen plans without rereading settings on recovery', async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `defaults_${randomBytes(8).toString('hex')}`;
     const database = { ...loaded.database, schema };
-    const pool = createPool(database, () => {});
+    const current = createPool(database, () => {});
+    const history = await withRetiredTables(database, configSchema.parse({}).runtime.authority);
+    const pool = history.reader;
     const requests: Record<string, unknown>[] = [];
     const provider = createServer(async (request, response) => {
       let raw = '';
@@ -88,7 +57,7 @@ describePg('persisted preferences through production API and independent worker'
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     let socket: WebSocket | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrate(current, resolve('migrations'), schema);
       const config = configSchema.parse({
         database,
         logging: { level: 'silent' },
@@ -114,11 +83,15 @@ describePg('persisted preferences through production API and independent worker'
       const { headers } = owner;
       const canonical = '/api/v1/collaboration-defaults';
       const legacy = '/api/self/v1/collaboration-defaults';
-      expect((await api.app.inject({ url: canonical })).statusCode).toBe(401);
-      expect((await api.app.inject({ url: canonical, headers })).json()).toMatchObject({
-        modelPreference: '',
-        pluginIds: []
-      });
+      const defaults = new PgCollaborationDefaultsStore(pool);
+      for (const url of [canonical, legacy]) {
+        expect((await api.app.inject({ url, headers })).statusCode).toBe(404);
+        expect(
+          (await api.app.inject({ method: 'POST', url: url + '/update', headers, payload: {} }))
+            .statusCode
+        ).toBe(404);
+      }
+      expect(await defaults.read(owner)).toBeNull();
       const connected = await api.app.inject({
         method: 'POST',
         url: '/api/v1/model-providers?scope=own',
@@ -140,7 +113,7 @@ describePg('persisted preferences through production API and independent worker'
             providerId: connected.json().data.id,
             modelId: `model-${model}`,
             upstreamModelId: `upstream-${model}`,
-            name: { zh: model },
+            name: model,
             protocolCapabilities: {
               'openai.chat': { parameterProfile: executionPreferenceProfile }
             }
@@ -162,28 +135,9 @@ describePg('persisted preferences through production API and independent worker'
         speedPreference: 'stable' as const,
         pluginIds: []
       };
-      expect(
-        (
-          await api.app.inject({
-            method: 'POST',
-            url: `${legacy}/update`,
-            headers,
-            payload: initial
-          })
-        ).json()
-      ).toEqual(initial);
-      expect((await api.app.inject({ url: canonical, headers })).json()).toEqual(initial);
-      expect(
-        (await api.app.inject({ url: legacy, headers: other.headers })).json().modelPreference
-      ).toBe('');
-      // US11 slice (b): the legacy WS is now the session-backed translator and
-      // refuses writes on seeded historical rows, so the defaults fixtures
-      // seed the transitional store directly. The refusal below is the REAL
-      // end-to-end retirement pin over PostgreSQL (collaboration-ws-p06 pins
-      // the same contract against a canned pool); every defaults proof that
-      // rode the WS run.start/plan faces rides the WORKER LANE — the
-      // transitional outer-run authority until slice (c) moves the
-      // capabilities — which consumes the same actor defaults in submitRun.
+      expect(await defaults.write(owner, initial)).toEqual(initial);
+      expect(await defaults.read(owner)).toEqual(initial);
+      expect(await defaults.read(other)).toBeNull();
       const store = new PgCollaborationStore(pool);
       const ledger = new PgRunStore(pool);
       const collaborationId = `colb_defaults_${randomBytes(6).toString('hex')}`;
@@ -203,22 +157,20 @@ describePg('persisted preferences through production API and independent worker'
         RUNTIME_PROTOCOL,
         { headers: { ...headers, origin } }
       );
-      await new Promise<void>((done, reject) => {
-        socket!.once('open', done);
-        socket!.once('error', reject);
+      const refused = await new Promise<number | 'ECONNRESET' | undefined>((done, reject) => {
+        socket!.once('open', () => reject(new Error('Retired collaboration channel is mounted')));
+        socket!.once('error', (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ECONNRESET') done(error.code);
+          else reject(error);
+        });
+        socket!.once('unexpected-response', (_request, response) => {
+          response.resume();
+          done(response.statusCode);
+        });
       });
-      const refused = await command(socket, collaborationId, 'run.start', {
-        requestKey: 'retired-defaults-write',
-        input: { text: '旧偏好空间的请求' }
-      });
-      expect(refused['kind'], JSON.stringify(refused)).toBe('error');
-      expect(refused['payload']).toMatchObject({ code: 'collaboration_retired' });
+      expect([404, 'ECONNRESET']).toContain(refused);
       expect((await pool.query('SELECT 1 FROM agent_runs')).rowCount).toBe(0);
       expect(requests).toHaveLength(0);
-      socket.close();
-      await new Promise<void>((done) => socket!.once('close', () => done()));
-      socket = undefined;
-      const defaults = new PgCollaborationDefaultsStore(pool);
       worker = await composeExecutionWorker({ context: new Context(), config });
       const scope = { tenantId: owner.tenantId, workspaceId: config.runtime.workspaceId };
       const principal = {
@@ -260,16 +212,7 @@ describePg('persisted preferences through production API and independent worker'
       const admitted = await store.getOuterRun(plainRunId);
       expect(admitted?.approvalMode).toBe('always_ask');
       expect((await ledger.getRun(admitted!.innerRunId!))?.input.approvalMode).toBe('always_ask');
-      expect(
-        (
-          await api.app.inject({
-            method: 'POST',
-            url: `${canonical}/update`,
-            headers,
-            payload: changed
-          })
-        ).statusCode
-      ).toBe(200);
+      expect(await defaults.write(owner, changed)).toEqual(changed);
       // Replay through the same authority: identical request identity returns
       // the original run without rereading the (already changed) settings —
       // request identity is checked before consulting mutable settings.
@@ -324,8 +267,8 @@ describePg('persisted preferences through production API and independent worker'
         url: `/api/self/v1/collaboration-run?collaborationId=${collaborationId}&runId=${overrideRun!.id}`,
         headers
       });
-      expect(reopened.statusCode).toBe(200);
-      expect(reopened.json()).toMatchObject({
+      expect(reopened.statusCode).toBe(404);
+      expect(toLegacyRunView(overrideRun!)).toMatchObject({
         modelPreference: 'model-a',
         thinkingEffort: 'standard',
         speedPreference: 'balanced',
@@ -429,8 +372,9 @@ describePg('persisted preferences through production API and independent worker'
       await worker?.close();
       await api?.app.close();
       await new Promise<void>((done) => provider.close(() => done()));
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      await pool.end();
+      await history.close();
+      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await current.end();
     }
   }, 30_000);
 });

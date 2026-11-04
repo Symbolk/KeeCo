@@ -11,9 +11,16 @@ export function mountLocalAgentAttachments(
   app: FastifyInstance,
   service: ArtifactService,
   meta: ArtifactMetaStore,
-  extractAttachmentText?: AgentAttachmentRouteOptions['extractAttachmentText']
+  extractAttachmentText?: AgentAttachmentRouteOptions['extractAttachmentText'],
+  admission?: AgentAttachmentRouteOptions['admission'],
+  documentAccess?: AgentAttachmentRouteOptions['documentAccess'],
+  publication?: AgentAttachmentRouteOptions['publication']
 ): void {
-  const owner = new DocumentHostAttachments(service, meta);
+  const owner = new DocumentHostAttachments(
+    service,
+    meta,
+    admission ? 'retire-on-interruption' : undefined
+  );
   app.register(async (routes) => {
     routes.addContentTypeParser(
       /^multipart\/form-data/i,
@@ -27,6 +34,9 @@ export function mountLocalAgentAttachments(
           .send({ error: { code: 'local_origin_required', message: '需要本机应用来源。' } });
     });
     registerAgentAttachmentRoutes(routes, {
+      ...(admission ? { admission } : {}),
+      ...(publication ? { publication } : {}),
+      ...(documentAccess ? { documentAccess } : {}),
       ...(extractAttachmentText ? { extractAttachmentText } : {}),
       resolveActor: (request) => request.localActor ?? null,
       attachments: {

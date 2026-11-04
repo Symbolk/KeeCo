@@ -125,6 +125,7 @@
       "orgApply": "执行同步",
       "orgReplaceConfirmTitle": "确认以本次来源数据为准？",
       "orgReplaceConfirmDesc": "只会停用同一权威来源中本次未出现的部门、关系和角色；未被接管的本地数据会保留。",
+      "orgOnlineReplaceConfirmDesc": "仅移除本次来源中已不存在、且未由其他来源保留的团队成员关系；保留团队、成员及人工添加的关系。",
       "orgExcelFormat": "工作簿需要“部门/Departments”和“人员/People”工作表；“角色/Roles”可选。内部 ID 由系统自动生成。",
       "orgExcelFileRequired": "请先选择 .xlsx 文件",
       "orgSyncSummary": "已处理 {{departments}} 个部门、{{users}} 人、{{memberships}} 条关系、{{roles}} 个角色和 {{assignments}} 条角色分配",
@@ -172,6 +173,7 @@
       "orgTargetHint": "选择同步后的组织架构挂载到哪个团队下；默认作为租户一级团队。",
       "orgStrategyLabel": "同步策略",
       "orgStrategyHint": "合并更新：保留现有团队与成员，仅新增与更新；以来源为准：来源中未出现的部门、成员将被停用。",
+      "orgOnlineStrategyHint": "合并更新保留已有关系；以来源为准会移除本次来源中已不存在的团队成员关系。",
       "orgPreviewReady": "预览已生成，确认无误后点击「执行同步」。",
       "orgStatDepartmentsCreated": "新增部门",
       "orgStatDepartmentsUpdated": "更新部门",
@@ -430,7 +432,6 @@
       "agentCenter": "智能体管理",
       "agentStudio": "智能体工作室",
       "workflows": "工作流管理",
-      "pluginMarket": "插件治理",
       "agentRuntimeObservability": "运行监控",
       "plugins": "插件管理",
       "skills": "技能管理",
@@ -451,42 +452,6 @@
       "quotas": "预算与配额",
       "audit": "操作审计",
       "speechRecognition": "语音识别"
-    }
-  },
-  "pluginMarket": {
-    "page": {
-      "kicker": "智能体与应用 / 插件治理",
-      "title": "插件治理",
-      "description": "查看租户成员能发现哪些插件、当前是否可用，以及它们会在什么时候参与运行。",
-      "hero": "让成员找到能用的插件。",
-      "bindingNotice": "目录状态变化不会偷偷替换已经发布的插件组合",
-      "bindingNoticeDetail": "不可用或状态异常的插件仍可查看，但新的组合必须通过服务端检查。",
-      "loadFailed": "插件目录加载失败",
-      "empty": "当前过滤条件下没有插件条目"
-    },
-    "filters": {
-      "search": "搜索名称、Offer ID 或插件摘要",
-      "kind": "插件类型",
-      "source": "来源",
-      "availability": "可用状态"
-    },
-    "intent": {
-      "inherit": "沿用推荐",
-      "explicit": "换一个插件",
-      "disabled": "不装这个"
-    },
-    "selector": {
-      "title": "装配插件",
-      "description": "每一类都是一个插槽。沿用推荐、换一个，或把可选插槽留空；保存前会检查冲突、依赖和可用状态。",
-      "loadFailed": "无法加载插件组合策略",
-      "publishSuccess": "插件装配已保存",
-      "runtimeAttachable": "运行时可调整",
-      "versionConflict": "组合已被其他编辑者更新",
-      "versionConflictHint": "请比较或重新载入当前组合；系统不会自动覆盖。",
-      "reload": "重新载入",
-      "issueSummary": "发现 {{count}} 个组合问题",
-      "disabledHint": "新任务不会预装这类插件；已启动任务的插件配置保持不变。",
-      "publish": "检查并保存装配"
     }
   },
   "observability": {
@@ -1159,6 +1124,9 @@
       },
       "bluegray": {
         "name": "灰蓝色"
+      },
+      "black": {
+        "name": "黑色"
       }
     }
   },
@@ -1177,7 +1145,7 @@
     "logoutHint": "结束当前会话"
   },
   "errors": {
-    "network_unavailable": "网络请求失败，请检查网络和后端服务。",
+    "network_unavailable": "网络请求失败，请检查网络连接后重试。",
     "authentication_required": "请先登录。",
     "terminal_unavailable": "当前环境未提供本机终端。",
     "terminal_control_lost": "当前窗口没有输入控制权，请重新接管。",

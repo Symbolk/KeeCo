@@ -62,6 +62,24 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun projectSessionPagesValidateBeforeTrustedDispatch() {
+        val id = "019a0245-3b42-7000-8000-000000000001"
+        val query = mapOf("projectIds" to listOf(id))
+        val valid = mapOf("queries" to listOf(query))
+        assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(envelope("nb-0123abcd", "project.sessionPages", valid))))
+        for (invalid in listOf(
+            mapOf("queries" to emptyList<Any>()),
+            mapOf("queries" to listOf(mapOf("projectIds" to listOf(id, id)))),
+            mapOf("queries" to listOf(mapOf("projectIds" to listOf("invalid")))),
+            mapOf("queries" to List(33) { query }),
+            valid + mapOf("accountId" to id),
+            mapOf("queries" to listOf(query + mapOf("before" to mapOf("id" to id))))
+        )) {
+            assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(envelope("nb-0123abcd", "project.sessionPages", invalid))))
+        }
+    }
+
+    @Test
     fun transferredResultsRemainBoundToTheNativeInvocation() {
         val descriptor = mapOf("kind" to "keeco.result-transfer", "sourceCallId" to "host-1", "sourceEntry" to "session.items")
         assertTrue(KeecoNativeBridge.validTransferBinding(descriptor, "host-1", "session.items"))
@@ -209,7 +227,7 @@ class KeecoNativeBridgeTest {
     fun accountCurrentPayloadMustBeNull() {
         assertEquals(
             "mobile_bridge_malformed_envelope",
-            failureCode(exchange(envelope("nb-0123abcd", "account.current", mapOf("x" to 1))))
+            failureCode(exchange(envelope("nb-0123abcd", "owner.current", mapOf("x" to 1))))
         )
     }
 
@@ -220,15 +238,15 @@ class KeecoNativeBridgeTest {
         // code — the ladder order is part of the contract.
         assertEquals(
             "mobile_bridge_malformed_envelope",
-            failureCode(exchange(envelope("nb-0123abcd", "account.bootstrap", mapOf("other" to 1))))
+            failureCode(exchange(envelope("nb-0123abcd", "owner.bootstrap", mapOf("other" to 1))))
         )
         assertEquals(
             "mobile_bridge_malformed_envelope",
             failureCode(
-                exchange(envelope("nb-0123abcd", "account.bootstrap", mapOf("userAgent" to "x".repeat(257))))
+                exchange(envelope("nb-0123abcd", "owner.bootstrap", mapOf("userAgent" to "x".repeat(257))))
             )
         )
-        val honest = exchange(envelope("nb-0123abcd", "account.bootstrap", mapOf("userAgent" to "jvm-test")))
+        val honest = exchange(envelope("nb-0123abcd", "owner.bootstrap", mapOf("userAgent" to "jvm-test")))
         if (TrustedHostHolder.currentReadiness() != TrustedHostHolder.Readiness.READY) {
             assertEquals("mobile_bridge_operation_unavailable", failureCode(honest))
         } else {
@@ -246,11 +264,11 @@ class KeecoNativeBridgeTest {
         if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
         assertEquals(
             "mobile_bridge_operation_unavailable",
-            failureCode(exchange(envelope("nb-0123abcd", "account.current")))
+            failureCode(exchange(envelope("nb-0123abcd", "owner.current")))
         )
         assertEquals(
             "mobile_bridge_operation_unavailable",
-            failureCode(exchange(envelope("nb-0123abcd", "account.bootstrap")))
+            failureCode(exchange(envelope("nb-0123abcd", "owner.bootstrap")))
         )
     }
 

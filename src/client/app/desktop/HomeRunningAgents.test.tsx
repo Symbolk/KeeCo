@@ -45,6 +45,41 @@ it('opens grouped task sessions from keyboard and touch, closes on Escape, and l
 function Location() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
+it('limits the inline preview across agents without changing original conversation targets', () => {
+  render(
+    <MemoryRouter>
+      <HomeRunningAgents
+        inline
+        maxSessions={3}
+        agents={[
+          {
+            key: 'keeco',
+            name: 'KeeCo',
+            taskCount: 2,
+            scope: 'keeco',
+            sessions: [
+              { sessionId: 'one', title: '任务一', taskCount: 1 },
+              { sessionId: 'two', title: '任务二', taskCount: 1 }
+            ]
+          },
+          {
+            key: 'codex',
+            name: 'Codex',
+            taskCount: 2,
+            scope: 'keeco',
+            sessions: [
+              { sessionId: 'three', title: '任务三', taskCount: 1 },
+              { sessionId: 'four', title: '任务四', taskCount: 1 }
+            ]
+          }
+        ]}
+      />
+    </MemoryRouter>
+  );
+  expect(screen.getAllByRole('link')).toHaveLength(3);
+  expect(screen.getByRole('link', { name: '任务三' }).getAttribute('href')).toBe('/session/three');
+  expect(screen.queryByRole('link', { name: '任务四' })).toBeNull();
+});
 it('opens an original-app session through the host, preserves failures for retry and then navigates', async () => {
   vi.mocked(apiCommand)
     .mockRejectedValueOnce(new Error('temporary'))

@@ -9,11 +9,8 @@ import {
 } from '../apps/api/src/channels-wechat.js';
 
 /**
- * P19 batch 38: fidelity port of the legacy Go
- * `plugins/builtin/channel/wechat` golden vector (plaintext decode) plus the
- * encrypted-callback chain, the binding-code regex, event ignores, the
- * URL-verification echo and the send shape — the exact behaviors of
- * handleDecode/handleVerify/handleSend in the deployed plugin.
+ * Authenticated plaintext and encrypted callbacks retain the original message
+ * identity, binding detection, ignored event kinds and verified challenge echo.
  */
 
 const AES_KEY = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'; // 43 chars
@@ -21,13 +18,18 @@ const APP_ID = 'app-1';
 const TOKEN = 'callback-token';
 
 const FULL = { appId: APP_ID, appSecret: 'secret', token: TOKEN, encodingAesKey: AES_KEY };
-const PLAINTEXT_ONLY = { appId: APP_ID, appSecret: '', token: '', encodingAesKey: '' };
+const PLAINTEXT_ONLY = { appId: APP_ID, appSecret: '', token: TOKEN, encodingAesKey: '' };
 
 const PLAIN_TEXT_XML = `<xml><ToUserName>gh</ToUserName><FromUserName>ou-1</FromUserName><CreateTime>1</CreateTime><MsgType>text</MsgType><Content>hello</Content><MsgId>9</MsgId></xml>`;
 
 function signedQuery(timestamp: string, nonce: string, encrypted: string) {
-  return { timestamp, nonce, signature: wechatSignature(TOKEN, timestamp, nonce, encrypted) };
+  return { timestamp, nonce, msg_signature: wechatSignature(TOKEN, timestamp, nonce, encrypted) };
 }
+const plaintextQuery = {
+  timestamp: '1',
+  nonce: 'plaintext',
+  signature: wechatSignature(TOKEN, '1', 'plaintext', '')
+};
 
 function codeOf(error: unknown): string {
   expect(error).toBeInstanceOf(ChannelError);
@@ -43,9 +45,13 @@ function capture(fn: () => unknown): unknown {
   throw new Error('expected the call to throw');
 }
 
-describe('wechat channel adapter — legacy protocol fidelity', () => {
-  it('decodes a PLAINTEXT message without any signature check (legacy golden vector)', () => {
-    const outcome = decodeWechatEvent(PLAINTEXT_ONLY, {}, Buffer.from(PLAIN_TEXT_XML, 'utf8'));
+describe('wechat channel adapter — authenticated callback protocol', () => {
+  it('decodes a signed plaintext message with its original message identity', () => {
+    const outcome = decodeWechatEvent(
+      PLAINTEXT_ONLY,
+      plaintextQuery,
+      Buffer.from(PLAIN_TEXT_XML, 'utf8')
+    );
     expect(outcome.message?.text).toBe('hello');
     expect(outcome.message?.accountId).toBe(APP_ID);
     expect(outcome.message?.providerTenantId).toBe(APP_ID);
@@ -86,11 +92,13 @@ describe('wechat channel adapter — legacy protocol fidelity', () => {
       '<MsgType>text</MsgType>',
       '<MsgType>event</MsgType><Event>subscribe</Event>'
     );
-    expect(decodeWechatEvent(PLAINTEXT_ONLY, {}, Buffer.from(subscribe, 'utf8'))).toEqual({
+    expect(
+      decodeWechatEvent(PLAINTEXT_ONLY, plaintextQuery, Buffer.from(subscribe, 'utf8'))
+    ).toEqual({
       ignored: 'subscribe_event'
     });
     const image = PLAIN_TEXT_XML.replace('<MsgType>text</MsgType>', '<MsgType>image</MsgType>');
-    expect(decodeWechatEvent(PLAINTEXT_ONLY, {}, Buffer.from(image, 'utf8'))).toEqual({
+    expect(decodeWechatEvent(PLAINTEXT_ONLY, plaintextQuery, Buffer.from(image, 'utf8'))).toEqual({
       ignored: 'unsupported_message_type'
     });
   });
@@ -100,7 +108,7 @@ describe('wechat channel adapter — legacy protocol fidelity', () => {
       '<Content>hello</Content>',
       '<Content>绑定 ab12cd</Content>'
     );
-    const outcome = decodeWechatEvent(PLAINTEXT_ONLY, {}, Buffer.from(binding, 'utf8'));
+    const outcome = decodeWechatEvent(PLAINTEXT_ONLY, plaintextQuery, Buffer.from(binding, 'utf8'));
     expect(outcome.binding).toEqual({
       providerUserId: 'ou-1',
       providerTenantId: APP_ID,
@@ -110,9 +118,9 @@ describe('wechat channel adapter — legacy protocol fidelity', () => {
     });
     // Near-misses stay plain messages.
     const near = PLAIN_TEXT_XML.replace('<Content>hello</Content>', '<Content>bind zz!</Content>');
-    expect(decodeWechatEvent(PLAINTEXT_ONLY, {}, Buffer.from(near, 'utf8')).message?.text).toBe(
-      'bind zz!'
-    );
+    expect(
+      decodeWechatEvent(PLAINTEXT_ONLY, plaintextQuery, Buffer.from(near, 'utf8')).message?.text
+    ).toBe('bind zz!');
   });
 
   it('echoes the decrypted echostr on URL verification', () => {
@@ -122,7 +130,8 @@ describe('wechat channel adapter — legacy protocol fidelity', () => {
         echostr: echoCipher,
         timestamp: '1',
         nonce: '2',
-        signature: wechatSignature(TOKEN, '1', '2', echoCipher)
+        encrypt_type: 'aes',
+        msg_signature: wechatSignature(TOKEN, '1', '2', echoCipher)
       })
     ).toEqual({ echo: 'echo-42', ok: true });
     expect(verifyWechatEvent(FULL, {})).toEqual({ echo: '', ok: false });

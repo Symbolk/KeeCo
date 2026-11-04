@@ -2,6 +2,7 @@ import type { EvaluationPlan, EvaluationEvidence } from '@keeco/evaluation';
 import type { AuthoringRequirements } from '@keeco/authoring-guidance';
 import type { z } from 'zod';
 import type { OptimizationPin } from '@keeco/optimization-runtime';
+import type { CreatorCreationEvidence } from './creation-evidence.js';
 
 /** A bounded repair lane, not an independent holdout evaluation or publication grant. */
 export const creatorRepairBudget = {
@@ -203,6 +204,8 @@ export interface CreatorConfirmation {
 }
 
 export interface CreatorJob extends CreatorActor {
+  /** Immutable admission provenance. It is not permission to resume or publish. */
+  creation?: CreatorCreationEvidence;
   /** Model-authored task notes; never trusted human authorization. */
   requirements?: AuthoringRequirements;
   reviewChoice?: {
@@ -298,6 +301,8 @@ export interface CreatorStore {
 
 export interface CreatorDraftInput {
   actor: CreatorActor;
+  /** Supplied by the original durable job, never by the capability's model-authored content. */
+  creation?: CreatorCreationEvidence;
   operationKey: string;
   content: Record<string, unknown>;
   dependencies: CreatorArtifact[];

@@ -1,3 +1,4 @@
+import { openTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,30 +38,12 @@ import type { FastifyInstance } from 'fastify';
 const HOST = '127.0.0.1';
 const ORIGIN = `http://${HOST}`;
 const COOKIE = 'keeco_session';
-const TOKEN = 'tok-sync-0123456789abcdef';
-const TENANT = 'tenant-local';
-const USER = 'user-1';
+let TOKEN = 'tok-sync-0123456789abcdef';
+let TENANT = 'tenant-local';
+let USER = 'user-1';
 /** The authenticated caller every scope must name. */
 const SCOPE_PRINCIPAL = { type: 'user' as const, id: USER };
 const AUTH = { host: HOST, origin: ORIGIN, cookie: `${COOKIE}=${TOKEN}` };
-
-const principalOf = (accountId: string) => ({
-  authentication: {
-    kind: 'account-session' as const,
-    accountId,
-    sessionId: `ses-${accountId}`
-  },
-  email: 'local@example.test',
-  displayName: 'Local',
-  session: {
-    id: `ses-${accountId}`,
-    createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    rememberMe: false,
-    ip: null,
-    userAgent: null
-  }
-});
 
 const scopeOf = (resourceKind: SyncResourceKind, resourceId = ''): object => ({
   tenantId: TENANT,
@@ -130,13 +113,13 @@ describe('sync transport routes (local wiring)', () => {
       pageLimit: 1
     });
 
-    const accounts = {
-      localDefault: async () => ({
-        login: { token: TOKEN, principal: principalOf('acc-1') },
-        tenantId: TENANT
-      }),
-      resolve: async (token: string) => (token === TOKEN ? principalOf('acc-1') : null)
-    };
+    const owners = await openTestLocalOwner(database);
+    const bootstrap = await owners.bootstrap({ ip: HOST, userAgent: 'isolated-transport' });
+    TOKEN = bootstrap.token;
+    TENANT = bootstrap.owner.tenantId;
+    USER = bootstrap.owner.userId;
+    AUTH.cookie = `${COOKIE}=${TOKEN}`;
+    SCOPE_PRINCIPAL.id = USER;
     app = createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
@@ -147,8 +130,8 @@ describe('sync transport routes (local wiring)', () => {
         stage: 'data',
         capabilities: [{ domain: 'sessions', state: 'available' }]
       }),
-      accounts,
-      resolveActor: async () => ({ tenantId: TENANT, userId: USER })
+      owners,
+      resolveActor: async () => bootstrap.owner
     });
     mountLocalSessionRoutes(app, { store: sessions, admission, workspaceId: 'ws-1' });
     registerSyncTransportRoutes(app, {

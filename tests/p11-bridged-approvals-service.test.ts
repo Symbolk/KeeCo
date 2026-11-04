@@ -417,11 +417,16 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     expect(await service.request(ask())).toBe('rejected');
     port.nextRecord = { outcome: 'replay', record: recordOf('cancelled') };
     expect(await service.request(ask())).toBe('cancelled');
+    port.nextRecord = {
+      outcome: 'replay',
+      record: { ...recordOf('cancelled'), decidedBy: 'expired' }
+    };
+    expect(await service.request(ask())).toBe('expired');
     port.nextRecord = { outcome: 'refused', reason: 'digest-mismatch' };
     expect(await service.request(ask())).toBe('unavailable');
   });
 
-  it('maps wait outcomes without inventing a human rejection — expired denies as cancelled', async () => {
+  it('distinguishes expiry, cancellation and human rejection', async () => {
     port.nextRecord = { outcome: 'recorded', record: recordOf('pending') };
     port.nextAwait = 'approved';
     expect(await service.request(ask())).toBe('allowed-once');
@@ -430,7 +435,7 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     port.nextAwait = 'cancelled';
     expect(await service.request(ask())).toBe('cancelled');
     port.nextAwait = 'expired';
-    expect(await service.request(ask())).toBe('cancelled');
+    expect(await service.request(ask())).toBe('expired');
   });
 
   it('races the wait against BOTH the caller signal and the hold-loss signal', async () => {

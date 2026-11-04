@@ -46,6 +46,7 @@ export async function performMobileDeviceAction(
   try {
     const deadline = Date.now() + 5 * 60 * 1000;
     while (Date.now() < deadline) {
+      await waitForMobileForeground(signal);
       signal?.throwIfAborted();
       const result = (await bridge.request(
         'device.poll',
@@ -85,4 +86,30 @@ export function deviceErrorMessage(code?: string): string {
     default:
       return '手机操作未完成，请重试。';
   }
+}
+
+/** Park while the system picker or another app is foreground; no background polling. */
+export function waitForMobileForeground(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  if (!document.hidden) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', changed);
+      signal?.removeEventListener('abort', aborted);
+    };
+    const changed = () => {
+      if (!document.hidden) {
+        cleanup();
+        resolve();
+      }
+    };
+    const aborted = () => {
+      cleanup();
+      reject(signal?.reason ?? new Error('操作已取消'));
+    };
+    document.addEventListener('visibilitychange', changed);
+    signal?.addEventListener('abort', aborted, { once: true });
+    if (signal?.aborted) aborted();
+    else changed();
+  });
 }

@@ -59,7 +59,7 @@ class KeecoDeviceFacilities {
     private class Job(val action: String, val input: JSONObject) {
         @Volatile var alive = true
         @Volatile var result = JSONObject().put("status", "pending")
-        var bytes = ByteArrayOutputStream()
+        var bytes = KeecoChunkBuffer(LIMIT)
         var dialog: AlertDialog? = null
         var presented = false
     }
@@ -72,18 +72,29 @@ class KeecoDeviceFacilities {
         main.post { if (uiOwner === job) uiOwner = null }
     }
     @Synchronized fun call(operation: String, raw: String): String = try {
-        require(raw.length <= 100000)
+        require(raw.length <= if (operation == "inspect-image") 6 * 1024 * 1024 else 100000)
         val input = JSONObject(raw)
         val value: Any? = when (operation) {
-            "describe" -> JSONObject().put("actions", org.json.JSONArray(listOf("media.pick", "file.pick", "file.export", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open") + if (Build.VERSION.SDK_INT >= 29) listOf("photo.save") else emptyList<String>()))
+            "inspect-image" -> {
+                check(!closed)
+                val bytes = android.util.Base64.decode(input.getString("data"), android.util.Base64.NO_WRAP)
+                require(bytes.size <= 4 * 1024 * 1024)
+                val format = if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte()) "png" else if (bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) "jpeg" else error("image")
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth in 1..16384 && bounds.outHeight in 1..16384 && bounds.outWidth.toLong() * bounds.outHeight <= 16000000)
+                val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("decode")
+                try { JSONObject().put("format", format).put("width", decoded.width).put("height", decoded.height) } finally { decoded.recycle() }
+            }
+            "describe" -> JSONObject().put("actions", org.json.JSONArray(listOf("media.pick", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open") + if (Build.VERSION.SDK_INT >= 29) listOf("photo.save") else emptyList<String>()))
             "close" -> { closed = true; jobs.values.toList().forEach { release(it) }; jobs.clear(); null }
             "start" -> {
                 check(!closed && jobs.size < 4)
                 val action = input.getString("action")
-                require(action in setOf("media.pick", "photo.save", "file.pick", "file.export", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"))
+                require(action in setOf("media.pick", "photo.save", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"))
                 val job = Job(action, input.getJSONObject("input")); val id = ++sequence; jobs[id] = job
                 main.postDelayed({ synchronized(this) { if (jobs[id] === job) { jobs.remove(id); release(job) } } }, 300000)
-                if (action != "photo.save" && action != "file.export") main.post { present(job) }
+                if (action != "photo.save" && action != "file.export" && action != "file.share") main.post { present(job) }
                 id
             }
             "release" -> { jobs.remove(input.getInt("id"))?.let { release(it) }; null }
@@ -93,18 +104,16 @@ class KeecoDeviceFacilities {
                 when (operation) {
                     "poll" -> job.result
                     "append" -> {
-                        check(job.action in setOf("photo.save", "file.export") && !job.presented)
+                        check(job.action in setOf("photo.save", "file.export", "file.share") && !job.presented)
                         val data = android.util.Base64.decode(input.getString("data"), android.util.Base64.DEFAULT)
                         synchronized(job) { require(input.getInt("offset") == job.bytes.size() && data.size <= 65536 && job.bytes.size() + data.size <= LIMIT); job.bytes.write(data) }; null
                     }
                     "read" -> synchronized(job) {
                         check(job.action in setOf("media.pick", "file.pick") && job.result.optString("status") == "completed")
-                        val bytes = job.bytes.toByteArray(); val offset = input.getInt("offset")
-                        require(offset >= 0 && offset < bytes.size)
-                        android.util.Base64.encodeToString(bytes.copyOfRange(offset, minOf(offset + 65536, bytes.size)), android.util.Base64.NO_WRAP)
+                        android.util.Base64.encodeToString(job.bytes.copyChunk(input.getInt("offset")), android.util.Base64.NO_WRAP)
                     }
                     "present" -> {
-                        check(job.action in setOf("photo.save", "file.export") && !job.presented && job.bytes.size() > 0)
+                        check(job.action in setOf("photo.save", "file.export", "file.share") && !job.presented && job.bytes.size() > 0)
                         val type = input.getString("mediaType"); require(type.length <= 128 && Regex("^[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+$").matches(type))
                         if (job.action == "photo.save") require(type in setOf("image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"))
                         job.input.put("mediaType", type); job.input.put("name", input.optString("name", "file").map { if (it == '/' || it == '\\' || it.code < 32) '_' else it }.joinToString("").take(180)); job.presented = true; main.post { present(job) }; null
@@ -155,6 +164,26 @@ class KeecoDeviceFacilities {
                     }
                     if (job.action == "media.pick") picker?.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) ?: error("picker")
                     else systemPicker?.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)) ?: error("picker")
+                }
+                "file.share" -> {
+                    // A system URI grant exposes only this user-selected export file.
+                    val root = java.io.File(host.filesDir, "exports/office-share").apply { mkdirs() }
+                    root.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600000 }?.forEach { it.deleteRecursively() }
+                    val directory = java.io.File.createTempFile("share-", "", root).apply {
+                        if (!delete() || !mkdir()) throw java.io.IOException("share directory unavailable")
+                    }
+                    val name = job.input.optString("name", "file").map { if (it == '/' || it == '\\' || it.code < 32) '_' else it }.joinToString("").take(180).ifBlank { "file" }
+                    require(name.isNotBlank() && name != "." && name != "..")
+                    val file = java.io.File(directory, name)
+                    file.writeBytes(synchronized(job) { job.bytes.toByteArray() })
+                    val uri = androidx.core.content.FileProvider.getUriForFile(host, host.packageName + ".fileprovider", file)
+                    val share = Intent(Intent.ACTION_SEND).setType(job.input.getString("mediaType"))
+                        .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    share.clipData = android.content.ClipData.newRawUri(name, uri)
+                    try { host.startActivity(Intent.createChooser(share, null)); finish(job, "opened") }
+                    catch (failure: Exception) { directory.deleteRecursively(); throw failure }
+                    // Do not delete on UI job release: the chosen recipient may still be reading.
+                    main.postDelayed({ host.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); directory.deleteRecursively() }, 3600000)
                 }
                 "file.export" -> {
                     pickResult = { uri ->
@@ -258,7 +287,7 @@ class KeecoDeviceFacilities {
                     }
                 }
             }
-        } catch (_: Exception) { if (job.action in setOf("media.pick", "file.pick", "file.export", "contact.pick")) pickResult = null; finish(job, "failed", "handler_unavailable") }
+        } catch (_: Exception) { if (job.action in setOf("media.pick", "file.pick", "file.export", "file.share", "contact.pick")) pickResult = null; finish(job, "failed", "handler_unavailable") }
     }
     private fun completeData(job: Job, result: JSONObject) {
         if (job.alive) job.result = result

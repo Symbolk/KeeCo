@@ -5,7 +5,8 @@ import { Context } from '@keeco/cordis';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { createTeamSpacesPlugin, PgIdentityStore, TeamSpaceService } from '@keeco/identity';
+import { createTeamSpacesPlugin, TeamSpaceService } from '@keeco/identity';
+import { managementCookie } from './helpers/account-world.js';
 import { buildApp } from '../apps/api/src/app.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
@@ -83,7 +84,13 @@ describePg('independent team spaces', () => {
         )
       ).rows[0].count
     ).toBe(0);
-    const owner = { cookie: alice.cookie, 'x-keeco-context': team.contextId as string };
+    const target = '?resourceTenantId=' + encodeURIComponent(team.id);
+    const owner = { cookie: alice.cookie };
+    const manage = async (cookie: string) => ({
+      cookie: await managementCookie(app, cookie, 'fixture-password-123', team.id),
+      'x-keeco-credential-audience': 'management'
+    });
+    const manager = await manage(alice.cookie);
     const contexts = (
       await app.inject({ url: '/api/v1/account/contexts', headers: { cookie: alice.cookie } })
     ).json();
@@ -94,7 +101,7 @@ describePg('independent team spaces', () => {
     );
     // Team governance cannot be bypassed with old organization admin routes.
     expect((await app.inject({ url: '/api/v1/users', headers: owner })).json().error.code).toBe(
-      'team_space'
+      'management_session_required'
     );
     const legacyRole = await app.inject({
       method: 'POST',
@@ -134,8 +141,8 @@ describePg('independent team spaces', () => {
       headers: owner,
       payload: { roles: ['tenant_admin'] }
     });
-    expect(bypass.statusCode, bypass.body).toBe(404);
-    expect(bypass.json().code).toBe('team_space');
+    expect(bypass.statusCode, bypass.body).toBe(403);
+    expect(bypass.json().error.code).toBe('management_session_required');
     expect(accepted[1]!.json().contextId).toBe(memberId);
     expect(
       (
@@ -147,7 +154,7 @@ describePg('independent team spaces', () => {
         })
       ).statusCode
     ).toBe(409);
-    const member = { cookie: bob.cookie, 'x-keeco-context': memberId };
+    const member = { cookie: bob.cookie };
     expect(
       (
         await app.inject({
@@ -160,8 +167,8 @@ describePg('independent team spaces', () => {
     ).toBe(403);
     const provider = await app.inject({
       method: 'POST',
-      url: '/api/v1/model-providers',
-      headers: owner,
+      url: '/api/v1/model-providers' + target,
+      headers: manager,
       payload: {
         providerKey: 'team',
         name: 'Team provider',
@@ -180,16 +187,27 @@ describePg('independent team spaces', () => {
     ).toEqual({ tenant_id: team.id, owner_user_id: null });
     const model = await app.inject({
       method: 'POST',
-      url: '/api/v1/models',
-      headers: owner,
+      url: '/api/v1/models' + target,
+      headers: manager,
       payload: {
         providerId: provider.json().data.id,
         modelId: 'team-model',
         upstreamModelId: 'upstream',
-        name: { zh: 'Team model' }
+        name: 'Team model'
       }
     });
     expect(model.statusCode, model.body).toBe(201);
+    expect(
+      (await app.inject({ url: '/api/v1/models/available', headers: member })).json().data
+    ).toEqual([]);
+    const grant = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants' + target,
+      headers: manager,
+      payload: { modelCatalogId: model.json().data.id, scope: 'user', subjectId: memberId }
+    });
+    expect(grant.statusCode, grant.body).toBe(201);
+
     expect(
       (await app.inject({ url: '/api/v1/models/available', headers: member })).json().data
     ).toEqual(expect.arrayContaining([expect.objectContaining({ modelId: 'team-model' })]));
@@ -198,7 +216,7 @@ describePg('independent team spaces', () => {
     );
     expect(
       (
-        await app.inject({ url: '/api/v1/models/available', headers: { cookie: bob.cookie } })
+        await app.inject({ url: '/api/v1/models/available', headers: { cookie: outsider.cookie } })
       ).json().data
     ).toEqual([]);
     expect(
@@ -241,11 +259,19 @@ describePg('independent team spaces', () => {
         })
       ).statusCode
     ).toBe(200);
-    expect((await app.inject({ url: '/api/v1/models/available', headers: owner })).statusCode).toBe(
-      403
-    );
     expect(
-      (await app.inject({ url: '/api/v1/model-providers', headers: member })).json().data
+      (await app.inject({ url: '/api/v1/models/available', headers: owner })).json().data
+    ).toEqual([]);
+    expect(
+      (await app.inject({ url: '/api/v1/model-providers' + target, headers: manager })).statusCode
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          url: '/api/v1/model-providers' + target,
+          headers: await manage(bob.cookie)
+        })
+      ).json().data
     ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: provider.json().data.id, ownerUserId: null })
@@ -292,9 +318,12 @@ describePg('independent team spaces', () => {
         })
       ).statusCode
     ).toBe(200);
-    expect((await app.inject({ url: '/api/v1/models/available', headers: owner })).statusCode).toBe(
-      403
-    );
+    expect(
+      (await app.inject({ url: '/api/v1/models/available', headers: owner })).json().data
+    ).toEqual([]);
+    expect(
+      (await app.inject({ url: '/api/v1/model-providers' + target, headers: manager })).statusCode
+    ).toBe(403);
     const events = (
       await pool.query("SELECT action FROM identity_audit_log WHERE resource_type='team_space'")
     ).rows.map((row) => row.action);
@@ -362,19 +391,13 @@ describePg('independent team spaces', () => {
     await expect(service.accept(eve.sourceId, stale.token)).rejects.toMatchObject({
       code: 'invitation_unavailable'
     });
-    const foreign = new PgIdentityStore(pool);
-    await foreign.createPersonalAccount({
-      userId: 'same-email',
-      tenantId: 'another-personal',
-      tenantName: 'Other Bob',
-      email: 'legacy-bob@example.test',
-      displayName: 'Other Bob',
-      passwordHash: 'unusable:fixture'
-    });
+    const foreign = await register('legacy-bob');
     // Imported identities can have colliding emails; that is never a link proof.
-    await pool.query("UPDATE identity_users SET email='bob@example.test' WHERE id='same-email'");
+    await pool.query("UPDATE identity_users SET email='bob@example.test' WHERE id=$1", [
+      foreign.sourceId
+    ]);
     const collision = await service.invite(bob.sourceId, team.id);
-    await expect(service.accept('same-email', collision.token)).rejects.toMatchObject({
+    await expect(service.accept(foreign.sourceId, collision.token)).rejects.toMatchObject({
       code: 'identity_conflict'
     });
     await service.accept(eve.sourceId, collision.token); // Failed acceptance did not consume the invitation.

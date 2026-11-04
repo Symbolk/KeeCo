@@ -1,0 +1,80 @@
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.7/source/node_modules", "reason": "old snapshot dependencies", "KiB": 1566536, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.7/source/node_modules", "reason": "old snapshot dependencies", "KiB": 1566536, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/darwin-arm64-r2/release/mac-arm64", "reason": "unpacked build", "KiB": 509180, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/darwin-arm64-r2/release/mac-arm64", "reason": "unpacked build", "KiB": 509180, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/darwin-arm64-r3/release/mac-arm64", "reason": "unpacked build", "KiB": 509104, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/darwin-arm64-r3/release/mac-arm64", "reason": "unpacked build", "KiB": 509104, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 542908, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 542908, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/win32-x64/release/win-arm64-unpacked", "reason": "unpacked build", "KiB": 542060, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/win32-x64/release/win-arm64-unpacked", "reason": "unpacked build", "KiB": 542060, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/darwin-arm64-closure/release/mac-arm64", "reason": "unpacked build", "KiB": 756348, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.1/darwin-arm64-closure/release/mac-arm64", "reason": "unpacked build", "KiB": 756348, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.8/source/node_modules", "reason": "old snapshot dependencies", "KiB": 1566532, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.8/source/node_modules", "reason": "old snapshot dependencies", "KiB": 1566532, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.11-beta/darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 983028, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.11-beta/darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 983028, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.5/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 777920, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.5/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 777920, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.5/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 763124, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.1.0-beta.5/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 763124, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.10-beta/installed-final-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1088524, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.10-beta/installed-final-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1088524, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.10-beta/installed-final-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1103216, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.10-beta/installed-final-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1103216, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.9-beta/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1092172, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.9-beta/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1092172, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.9-beta/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1077408, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.9-beta/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1077408, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.8-beta/source/node_modules", "reason": "old snapshot dependencies", "KiB": 2421260, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/desktop-release/0.0.8-beta/source/node_modules", "reason": "old snapshot dependencies", "KiB": 2421260, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1142468, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1142468, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1127776, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1127776, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/build-darwin-x64/release/mac", "reason": "unpacked build", "KiB": 1142584, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/build-darwin-x64/release/mac", "reason": "unpacked build", "KiB": 1142584, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/build-darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 1127892, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/build-darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 1127892, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/build-win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 1188532, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.12-beta/build-win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 1188532, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/source/node_modules", "reason": "old snapshot dependencies", "KiB": 2765980, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/source/node_modules", "reason": "old snapshot dependencies", "KiB": 2765980, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/ios-derived", "reason": "iOS derived build", "KiB": 903968, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/ios-derived", "reason": "iOS derived build", "KiB": 903968, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1216820, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1216820, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1202128, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1202128, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-x64/inputs", "reason": "packaging intermediate", "KiB": 796756, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-x64/inputs", "reason": "packaging intermediate", "KiB": 796756, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-x64/staging", "reason": "packaging intermediate", "KiB": 796860, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-x64/staging", "reason": "packaging intermediate", "KiB": 796860, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-x64/release/mac", "reason": "unpacked build", "KiB": 1216944, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-x64/release/mac", "reason": "unpacked build", "KiB": 1216944, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-arm64/inputs", "reason": "packaging intermediate", "KiB": 789652, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-arm64/inputs", "reason": "packaging intermediate", "KiB": 789652, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-arm64/staging", "reason": "packaging intermediate", "KiB": 789756, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-arm64/staging", "reason": "packaging intermediate", "KiB": 789756, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 1202252, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 1202252, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-win32-x64/inputs", "reason": "packaging intermediate", "KiB": 802072, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-win32-x64/inputs", "reason": "packaging intermediate", "KiB": 802072, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-win32-x64/staging", "reason": "packaging intermediate", "KiB": 802180, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-win32-x64/staging", "reason": "packaging intermediate", "KiB": 802180, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 1261340, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.13-beta/final/build-win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 1261340, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.16-beta/source/node_modules", "reason": "old snapshot dependencies", "KiB": 1799268, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-0.0.16-beta/source/node_modules", "reason": "old snapshot dependencies", "KiB": 1799268, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1142388, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/installed-x64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1142388, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1127696, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/installed-arm64/KeeCo.app", "reason": "installed acceptance binary", "KiB": 1127696, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/build-darwin-x64/release/mac", "reason": "unpacked build", "KiB": 1142500, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/build-darwin-x64/release/mac", "reason": "unpacked build", "KiB": 1142500, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/build-darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 1127808, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/build-darwin-arm64/release/mac-arm64", "reason": "unpacked build", "KiB": 1127808, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/ios-derived", "reason": "iOS derived build", "KiB": 854600, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/ios-derived", "reason": "iOS derived build", "KiB": 854600, "status": "removed"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/build-win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 1188452, "status": "deleting"}
+{"path": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/release-20261026/build-win32-x64/release/win-unpacked", "reason": "unpacked build", "KiB": 1188452, "status": "removed"}

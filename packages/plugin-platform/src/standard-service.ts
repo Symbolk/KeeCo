@@ -24,6 +24,23 @@ const hash = (bytes: Uint8Array | string): string =>
 const fail = (code: StandardPluginError['code'], message: string): never => {
   throw new StandardPluginError(code, message);
 };
+async function ownerOperation<T>(
+  owner: StandardResourceOwner,
+  phase: 'activation_failed' | 'release_failed',
+  run: () => Promise<T>
+): Promise<T> {
+  try {
+    return await run();
+  } catch (cause) {
+    if (cause instanceof StandardPluginError || cause instanceof StandardResourceDrainPending)
+      throw cause;
+    throw new StandardPluginError(
+      phase,
+      'Plugin component operation failed',
+      owner.failureReason?.(cause) ?? 'component_failed'
+    );
+  }
+}
 function revision(state: StandardState, packageId: string): StandardRevision {
   return (
     state.revisions.find((row) => row.packageId === packageId) ??
@@ -567,7 +584,7 @@ export class StandardPluginService {
         await this.checkAssets(actor, rev.assets);
         const ctx = this.context(actor, id, acquisition, rev);
         const owner = this.owner(ctx.component.kind);
-        const receipt = await owner.acquire(ctx);
+        const receipt = await ownerOperation(owner, 'activation_failed', () => owner.acquire(ctx));
         if (receipt.acquisitionKey !== acquisition.key || !receipt.resourceId)
           fail('activation_failed', 'Invalid owner receipt');
         await this.store.transactStandard(actor.tenantId, (state) => {
@@ -607,8 +624,11 @@ export class StandardPluginService {
           if (control.operationId === operationId) {
             control.phase = 'activation_failed';
             row.observedState = 'failed';
-            row.lastError = 'activation_failed';
-            this.audit(state, actor, 'activation_failed', row);
+            row.lastError =
+              error instanceof StandardPluginError
+                ? (error.reason ?? error.code)
+                : 'activation_failed';
+            this.audit(state, actor, 'activation_failed', row, { reason: row.lastError });
           }
         })
         .catch(() => {});
@@ -744,10 +764,13 @@ export class StandardPluginService {
       // A pinned Skill can keep an entire package in use. Ask every owner
       // before releasing the first component, so a later drain refusal does
       // not strand an earlier component of that same package.
-      for (const item of pending) await item.owner.prepareRelease?.(item.ctx);
+      for (const item of pending)
+        await ownerOperation(item.owner, 'release_failed', async () =>
+          item.owner.prepareRelease?.(item.ctx)
+        );
       for (const { acquisition, ctx, owner } of pending) {
         // Release does not need available bytes; revoked/deleted assets must not prevent cleanup.
-        await owner.release(ctx);
+        await ownerOperation(owner, 'release_failed', () => owner.release(ctx));
         await this.store.transactStandard(actor.tenantId, (state) => {
           const { control } = installation(state, id);
           if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
@@ -831,8 +854,11 @@ export class StandardPluginService {
           if (control.operationId === operationId) {
             control.phase = 'release_failed';
             row.observedState = 'failed';
-            row.lastError = 'release_failed';
-            this.audit(state, actor, 'release_failed', row);
+            row.lastError =
+              error instanceof StandardPluginError
+                ? (error.reason ?? error.code)
+                : 'release_failed';
+            this.audit(state, actor, 'release_failed', row, { reason: row.lastError });
           }
         })
         .catch(() => {});

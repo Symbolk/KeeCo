@@ -28,12 +28,14 @@ import {
   type AgentRunStartInput,
   type BridgedAgentRun,
   type BridgeApprovals,
+  type BridgeToolPreparation,
   type SessionPreviewPort
 } from './runs.js';
 import type { RunLedgerPort } from '@keeco/harness';
 import { isRunInputAccepted, isRunInputProcessed, waitingHumanDecision } from '@keeco/harness';
 
 export interface RunOrchestratorOptions {
+  readonly preparation?: BridgeToolPreparation;
   readonly maxConcurrentRuns?: number;
   readonly onReleased?: (runId: string) => void;
   /** Verify explicit executor receipts before projecting successful completion. */
@@ -383,11 +385,11 @@ export class AgentRunOrchestrator {
               ? { controlFailure: end.data.reason.error.message }
               : end?.type === 'turn/end' && end.data.reason.kind === 'blocked'
                 ? { controlFailure: end.data.reason.reason ?? 'execution_blocked' }
-              : end?.type === 'decision/settled' && end.data.outcome === 'error'
-                ? { controlFailure: end.data.reason ?? 'human_decision_failed' }
-                : completionFailure
-                  ? { controlFailure: completionFailure }
-                  : {})
+                : end?.type === 'decision/settled' && end.data.outcome === 'error'
+                  ? { controlFailure: end.data.reason ?? 'human_decision_failed' }
+                  : completionFailure
+                    ? { controlFailure: completionFailure }
+                    : {})
           });
           if (this.currentWatch(runId, armed)) this.releasing.add(armed.run);
           return true;
@@ -405,13 +407,17 @@ export class AgentRunOrchestrator {
       armed.attempts++;
       if (armed.attempts >= MAX_SETTLEMENT_ATTEMPTS) {
         this.recordSettlementFailure(runId, error, armed.attempts);
-        if (await this.options.ledger.failUnrecoverableRun?.(
-          armed.run.ownership,
-          `settlement_unavailable: ${error instanceof Error ? error.message : String(error)}`
-        ).catch((failure: unknown) => {
-          this.recordSettlementFailure(runId, failure, armed.attempts);
-          return false;
-        })) {
+        if (
+          await this.options.ledger
+            .failUnrecoverableRun?.(
+              armed.run.ownership,
+              `settlement_unavailable: ${error instanceof Error ? error.message : String(error)}`
+            )
+            .catch((failure: unknown) => {
+              this.recordSettlementFailure(runId, failure, armed.attempts);
+              return false;
+            })
+        ) {
           await this.releaseRun(runId, armed.run).catch((failure: unknown) => {
             this.recordSettlementFailure(runId, failure, armed.attempts);
           });
@@ -510,19 +516,21 @@ export class AgentRunOrchestrator {
     if (this.bridged.get(runId) !== run) return;
     this.releasing.add(run);
     this.clearSettlement(runId);
-    try { await this.withRunOperation(run, async () => {
-      if (this.bridged.get(runId) !== run) return;
-      this.settlementCallbacks.delete(runId);
-      await run.dispose();
-      const retry = this.releaseRetries.get(run);
-      if (retry) clearTimeout(retry);
-      this.releaseRetries.delete(run);
-      this.bridged.delete(runId);
-      this.slots.get(runId)?.();
-      this.slots.delete(runId);
-      this.releasing.delete(run);
-      this.options.onReleased?.(runId);
-    }); } catch (error) {
+    try {
+      await this.withRunOperation(run, async () => {
+        if (this.bridged.get(runId) !== run) return;
+        this.settlementCallbacks.delete(runId);
+        await run.dispose();
+        const retry = this.releaseRetries.get(run);
+        if (retry) clearTimeout(retry);
+        this.releaseRetries.delete(run);
+        this.bridged.delete(runId);
+        this.slots.get(runId)?.();
+        this.slots.delete(runId);
+        this.releasing.delete(run);
+        this.options.onReleased?.(runId);
+      });
+    } catch (error) {
       // Retry only disposal: no input, model, tool or settlement is replayed.
       if (!this.closing && this.bridged.get(runId) === run && !this.releaseRetries.has(run)) {
         const retry = setTimeout(() => {
@@ -608,7 +616,8 @@ export class AgentRunOrchestrator {
         this.options.approvals,
         this.options.preview,
         this.options.sessionPlugins,
-        this.options.decisionSetup
+        this.options.decisionSetup,
+        this.options.preparation
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

@@ -98,14 +98,15 @@ export const companionSettingsUpdateSchema = z.strictObject({
 });
 export type CompanionSettingsUpdate = z.infer<typeof companionSettingsUpdateSchema>;
 
-export interface CompanionSettingsRecord {
-  accountId: string;
+export type CompanionSettingsRecord = (
+  { accountId: string; ownerId?: never } | { ownerId: string; accountId?: never }
+) & {
   revision: number;
   /** Execution policy epoch; notification-only edits do not invalidate running work. */
   executionRevision?: number;
   updatedAt: string | null;
   settings: CompanionSettings;
-}
+};
 
 /** Each caller receives a fresh value; first read does not create an entity. */
 export function defaultCompanionSettings(): CompanionSettings {

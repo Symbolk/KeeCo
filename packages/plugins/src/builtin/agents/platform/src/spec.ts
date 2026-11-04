@@ -143,6 +143,9 @@ export const legacyAgentSpecSchema = z.strictObject({
       z.strictObject({
         id: z.string(),
         pluginDependencyId: z.string().default(''),
+        packageSource: z
+          .strictObject({ installationHandle: z.string().min(1), componentKey: z.string().min(1) })
+          .optional(),
         operations: z.array(z.string()).default([])
       })
     )

@@ -40,6 +40,8 @@ export interface DesktopAgentConnectionConfig {
   resourceRoot: string;
   home: string;
   workspaceRoot: string;
+  /** Validated historical directory locator; never an identity or credential. */
+  profileDirectoryKey?: string;
   model?: string | undefined;
   apiCredentials?: { apiKey: string; baseUrl: string };
   writable: boolean;
@@ -138,6 +140,13 @@ export class DesktopAgentConnection {
     store: ExternalAgentStore,
     private readonly factory: DesktopHostFactory = createDesktopAgentHost
   ) {
+    if (
+      config.profileDirectoryKey &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        config.profileDirectoryKey
+      )
+    )
+      throw new Error('external_agent_profile_reference_invalid');
     if (![config.executable, config.home, config.workspaceRoot].every(isAbsolute))
       throw new Error('external_agent_absolute_paths_required');
     if (
@@ -172,11 +181,11 @@ export class DesktopAgentConnection {
     this.store = store.forProvider(config.provider);
   }
 
-  async status(accountId?: string): Promise<Record<string, unknown>> {
+  async status(ownerId?: string): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('external_agent_plugin_closed');
     if (
-      accountId &&
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(accountId)
+      ownerId &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ownerId)
     )
       throw new Error('external_agent_identity_required');
     const installed = await access(this.config.executable, constants.X_OK).then(
@@ -207,7 +216,9 @@ export class DesktopAgentConnection {
       authenticated: 'not_checked',
       modelConfigured: !!this.config.model,
       egressHosts: this.config.egressHosts,
-      profileDirectory: accountId ? join(this.config.home, accountId) : null,
+      profileDirectory: ownerId
+        ? join(this.config.home, this.config.profileDirectoryKey ?? ownerId)
+        : null,
       profileRoot: this.config.home,
       executable: this.config.executable,
       writable: this.config.writable,
@@ -242,11 +253,11 @@ export class DesktopAgentConnection {
   }
   reconcile(input: Omit<DesktopAgentInvocation, 'prompt'>): Promise<Record<string, unknown>> {
     return this.track(
-      this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+      this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
         if (this.closed) throw new Error('external_agent_plugin_closed');
         input.signal.throwIfAborted();
         await input.authorize();
-        const pending = await this.store.uncertain(input.accountId, input.sessionId);
+        const pending = await this.store.uncertain(input.ownerId, input.sessionId);
         await input.authorize();
         return {
           provider: this.config.provider,
@@ -274,7 +285,7 @@ export class DesktopAgentConnection {
     if (this.closed) throw new Error('external_agent_plugin_closed');
     const entity = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     if (
-      ![input.accountId, input.sessionId, input.runId].every((id) => entity.test(id)) ||
+      ![input.ownerId, input.sessionId, input.runId].every((id) => entity.test(id)) ||
       !input.callId ||
       !input.executionScope?.tenantId ||
       !input.executionScope.workspaceId
@@ -298,7 +309,7 @@ export class DesktopAgentConnection {
     signal.throwIfAborted();
     await input.authorize();
     const scope = { ...input.executionScope };
-    return this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+    return this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
       signal.throwIfAborted();
       await input.authorize();
       await mkdir(this.config.home, { recursive: true, mode: 0o700 });
@@ -318,7 +329,7 @@ export class DesktopAgentConnection {
       }
       if (contains(homeRoot, root) || contains(root, homeRoot))
         throw new Error('external_agent_dedicated_home_required');
-      const home = join(homeRoot, input.accountId);
+      const home = join(homeRoot, this.config.profileDirectoryKey ?? input.ownerId);
       await mkdir(home, { recursive: true, mode: 0o700 });
       if ((await realpath(home)) !== home)
         throw new Error('external_agent_profile_symlink_refused');
@@ -352,7 +363,7 @@ export class DesktopAgentConnection {
       const prior = await this.store.find(input.runId, input.callId);
       if (prior) {
         if (
-          prior.accountId !== input.accountId ||
+          prior.ownerId !== input.ownerId ||
           prior.sessionId !== input.sessionId ||
           prior.digest !== digest
         )
@@ -362,15 +373,17 @@ export class DesktopAgentConnection {
         signal.throwIfAborted();
         return this.result(prior, true, !!input.nativeSessionRef);
       }
-      if ((await this.store.uncertain(input.accountId, input.sessionId)).length)
+      if ((await this.store.uncertain(input.ownerId, input.sessionId)).length)
         throw unknownOutcome();
-      const cwd = input.project?.path ?? join(root, input.accountId, input.sessionId);
+      const cwd =
+        input.project?.path ??
+        join(root, this.config.profileDirectoryKey ?? input.ownerId, input.sessionId);
       if (!input.project) await mkdir(cwd, { recursive: true, mode: 0o700 });
       if ((await realpath(cwd)) !== cwd)
         throw new Error('external_agent_workspace_symlink_refused');
       const call: ExternalCall = {
         id: newEntityId(),
-        accountId: input.accountId,
+        ownerId: input.ownerId,
         sessionId: input.sessionId,
         runId: input.runId,
         callId: input.callId,
@@ -404,7 +417,7 @@ export class DesktopAgentConnection {
       const files = workspaceFilesFromGrant({
         sessionId: input.sessionId,
         turnId: call.id,
-        principal: { ...scope, subject: `user:${input.accountId}` },
+        principal: { ...scope, subject: `user:${input.ownerId}` },
         workspaceRoot: cwd,
         allow: ['read', 'write'],
         maxReadBytes: 64 * 1024,
@@ -446,24 +459,36 @@ export class DesktopAgentConnection {
           );
         }
         const fileIO = approvedWorkspaceFileIO(
-            { ...input, provider: this.config.provider, writable: this.config.writable },
-            cwd,
-            call,
-            active,
-            files,
-            approvedFiles
-          );
+          { ...input, provider: this.config.provider, writable: this.config.writable },
+          cwd,
+          call,
+          active,
+          files,
+          approvedFiles
+        );
         // These resource events describe operations performed through KeeCo's own gate.
         // A2A peers need not expose internal tool telemetry to show these observations.
         if (this.config.provider === 'openclaw') {
           let resourceSequence = 0;
-          const observe = async <T>(method: 'read' | 'write', path: string, operation: () => Promise<T>): Promise<T> => {
+          const observe = async <T>(
+            method: 'read' | 'write',
+            path: string,
+            operation: () => Promise<T>
+          ): Promise<T> => {
             const id = `resource:${++resourceSequence}`;
             const report = (status: string, output?: unknown) => {
               if (!dispatched || !call.threadId) return;
               presentation ??= new AgentPresentation(call.threadId, call.turnId || call.id);
-              publisher.push(presentation.resource({ id, title: method === 'read' ? '读取文件' : '写入文件',
-                type: method === 'read' ? 'read' : 'edit', input: { path }, status, output }));
+              publisher.push(
+                presentation.resource({
+                  id,
+                  title: method === 'read' ? '读取文件' : '写入文件',
+                  type: method === 'read' ? 'read' : 'edit',
+                  input: { path },
+                  status,
+                  output
+                })
+              );
             };
             report('running');
             try {
@@ -475,12 +500,13 @@ export class DesktopAgentConnection {
               throw error;
             }
           };
-          const read = fileIO.read.bind(fileIO), write = fileIO.write.bind(fileIO);
+          const read = fileIO.read.bind(fileIO),
+            write = fileIO.write.bind(fileIO);
           fileIO.read = (path, line, limit) => observe('read', path, () => read(path, line, limit));
           fileIO.write = (path, text) => observe('write', path, () => write(path, text));
         }
         managed = await this.factory({
-          onActivity: event => {
+          onActivity: (event) => {
             if (!dispatched || !call.threadId) return;
             presentation ??= new AgentPresentation(call.threadId, call.turnId || call.id);
             publisher.push(presentation.event(event));
@@ -500,7 +526,7 @@ export class DesktopAgentConnection {
           ...(this.config.apiCredentials ? { apiCredentials: this.config.apiCredentials } : {}),
           ...(this.config.nativeConfiguration ? { nativeConfiguration: true } : {}),
           fileIO,
-          scope: { ...scope, accountId: input.accountId, connectionId: call.id },
+          scope: { ...scope, ownerId: input.ownerId, connectionId: call.id },
           timeoutMs: this.config.timeoutMs,
           signal: active,
           writable: this.config.writable && !!input.approveFile,
@@ -598,7 +624,10 @@ export class DesktopAgentConnection {
           (changed.length
             ? `\n\nKeeCo 已观察到文件变更（${input.project ? '已授权项目目录' : '当前会话任务目录'}）：\n${changed.map((path) => `- ${path}`).join('\n')}`
             : '');
-        presentation ??= new AgentPresentation(call.threadId ?? input.sessionId, call.turnId || call.id);
+        presentation ??= new AgentPresentation(
+          call.threadId ?? input.sessionId,
+          call.turnId || call.id
+        );
         const final = presentation.finish(result.state, call.output);
         publisher.push(final.changes);
         call.output = final.output;
@@ -634,7 +663,9 @@ export class DesktopAgentConnection {
         if (presentation) publisher.push(presentation.finish('unknown').changes);
         try {
           if (executionHome && released) await rm(executionHome, { recursive: true, force: true });
-        } finally { await publisher.close(); }
+        } finally {
+          await publisher.close();
+        }
       }
     });
   }
@@ -665,7 +696,11 @@ export class DesktopAgentConnection {
       state: call.state,
       output: call.output ?? '',
       duplicate,
-      workspaceDirectory: join(this.config.workspaceRoot, call.accountId, call.sessionId),
+      workspaceDirectory: join(
+        this.config.workspaceRoot,
+        this.config.profileDirectoryKey ?? call.ownerId,
+        call.sessionId
+      ),
       provenance: 'external-agent-reported',
       memoryWrite: 'not-performed'
     };

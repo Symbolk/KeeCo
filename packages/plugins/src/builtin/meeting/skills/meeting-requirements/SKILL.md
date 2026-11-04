@@ -3,7 +3,8 @@ name: meeting-requirements
 description: 从原文提炼目标、需求、范围与验收条件，区分明确要求和建议。
 metadata:
   version: 1.0.3
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"会议需求分析","description":"从原文提炼目标、需求、范围与验收条件，区分明确要求和建议。","tags.0":"会议","tags.1":"办公"},"en":{"name":"Meeting
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"会议需求分析","description":"从原文提炼目标、需求、范围与验收条件，区分明确要求和建议。","tags.0":"会议","tags.1":"办公"},"en":{"name":"Meeting
     requirements analysis","description":"Extract goals, requirements, scope and
     acceptance criteria while distinguishing requests from
     suggestions.","tags.0":"Meetings","tags.1":"Office"}}}'

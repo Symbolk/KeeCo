@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
-import { setDefaultAgentProtocolDeepEqual, setDefaultAgentProtocolHash } from './platform-facilities.js';
+import {
+  setDefaultAgentProtocolDeepEqual,
+  setDefaultAgentProtocolHash
+} from './platform-facilities.js';
 
 /**
  * Node reference implementations of the agent-protocol facility ports,

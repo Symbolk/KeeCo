@@ -74,7 +74,7 @@ export const evidenceBundleSchema = z.strictObject({
 });
 export type EvidenceBundle = z.infer<typeof evidenceBundleSchema>;
 export interface DataInvocation {
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly operationId: string;
   readonly installationId: string;
   readonly releaseDigest: string;

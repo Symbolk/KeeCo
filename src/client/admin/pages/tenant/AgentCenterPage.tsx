@@ -1,9 +1,18 @@
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { App, Button, Drawer, Modal, Space, Tag, Typography } from '@keeco/components/basic';
-import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { Code2, GitBranch, Pencil, Plus, Rocket } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Drawer,
+  Input,
+  Modal,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
+import { type ProColumns } from '@keeco/components/advanced/ProControls';
+import { Code2, GitBranch, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api';
 import { useAgents, useTenantAgentGrants } from '@keeco/shared/hooks';
@@ -82,6 +91,9 @@ export function AgentIdentityCell({ agent }: { agent: Agent }) {
     <div className="agent-table-name-cell">
       <div className="agent-table-name-main">
         <strong title={name}>{name}</strong>
+        <Text type="secondary">
+          {presentAgentSourceKind(agent.sourceKind)} · v{agent.version}
+        </Text>
         {description && (
           <Text type="secondary" ellipsis={{ tooltip: description }}>
             {description}
@@ -95,13 +107,12 @@ export function AgentIdentityCell({ agent }: { agent: Agent }) {
 export default function AgentCenterPage() {
   const navigate = useNavigate();
   const { tid: tenantId } = useAdminRouteQuery();
-  const { message } = App.useApp();
+
   const agentsQuery = useAgents();
   const grantsQuery = useTenantAgentGrants();
   const [createOpen, setCreateOpen] = useState(false);
   const [grantAgentId, setGrantAgentId] = useState<string>();
   const [keyword, setKeyword] = useState('');
-  const queryFormRef = useRef<ProFormInstance<AgentQueryForm> | undefined>(undefined);
 
   const agents = agentsQuery.error ? [] : (agentsQuery.data ?? []);
   const filteredAgents = useMemo(
@@ -127,22 +138,11 @@ export default function AgentCenterPage() {
 
   function openPublish(agent: Agent) {
     if (!canPublishAgentFromLibrary(agent)) return;
-    void message.info('打开发布流程');
     navigate(agentStudioPath(tenantId, agent.id, { publish: true }));
   }
 
   const columns: ProColumns<Agent>[] = useMemo(
     () => [
-      {
-        title: '搜索',
-        dataIndex: 'keyword',
-        key: 'keyword',
-        hideInTable: true,
-        fieldProps: {
-          allowClear: true,
-          placeholder: '搜索名称、简介或来源'
-        }
-      },
       {
         title: '智能体',
         dataIndex: 'name',
@@ -151,33 +151,18 @@ export default function AgentCenterPage() {
         render: (_dom, agent) => <AgentIdentityCell agent={agent} />
       },
       {
-        title: '来源',
-        dataIndex: 'sourceKind',
-        key: 'sourceKind',
+        title: '运行准备',
+        key: 'readiness',
         search: false,
-        width: 120,
-        render: (_dom, agent) => <Tag>{presentAgentSourceKind(agent.sourceKind)}</Tag>
-      },
-      {
-        title: '检查',
-        dataIndex: 'inspectionStatus',
-        key: 'inspectionStatus',
-        search: false,
-        width: 120,
         render: (_dom, agent) => {
-          const status = presentAgentInspectionStatus(agent.inspectionStatus);
-          return <Tag color={status.color}>{status.label}</Tag>;
-        }
-      },
-      {
-        title: '环境',
-        dataIndex: 'environmentStatus',
-        key: 'environmentStatus',
-        search: false,
-        width: 120,
-        render: (_dom, agent) => {
-          const status = presentAgentEnvironmentStatus(agent.environmentStatus);
-          return <Tag color={status.color}>{status.label}</Tag>;
+          const inspection = presentAgentInspectionStatus(agent.inspectionStatus);
+          const environment = presentAgentEnvironmentStatus(agent.environmentStatus);
+          return (
+            <div className="agent-readiness">
+              <span>检查 · {inspection.label}</span>
+              <span>环境 · {environment.label}</span>
+            </div>
+          );
         }
       },
       {
@@ -197,6 +182,8 @@ export default function AgentCenterPage() {
         search: false,
         width: 140,
         render: (_dom, agent) => {
+          if (grantsQuery.error || grantsQuery.isLoading)
+            return <Text type="secondary">{grantsQuery.error ? '读取失败' : '加载中…'}</Text>;
           const auth = presentAgentAuthorization(agent.id, grantsQuery.data);
           return (
             <Space size={4} orientation="vertical">
@@ -211,18 +198,10 @@ export default function AgentCenterPage() {
         }
       },
       {
-        title: '版本',
-        dataIndex: 'version',
-        key: 'version',
-        search: false,
-        width: 88,
-        render: (_dom, agent) => <Tag variant="filled">v{agent.version}</Tag>
-      },
-      {
         title: '操作',
         key: 'actions',
         valueType: 'option',
-        width: 180,
+        width: 280,
         fixed: 'right',
         disable: true,
         render: (_dom, agent) => {
@@ -231,16 +210,7 @@ export default function AgentCenterPage() {
             actions.push({
               key: 'edit',
               label: '编辑',
-              icon: <Pencil size={14} />,
               onClick: () => openEdit(agent)
-            });
-          }
-          if (canPublishAgentFromLibrary(agent)) {
-            actions.push({
-              key: 'publish',
-              label: '发布',
-              icon: <Rocket size={14} />,
-              onClick: () => openPublish(agent)
             });
           }
           if (
@@ -253,8 +223,19 @@ export default function AgentCenterPage() {
               onClick: () => setGrantAgentId(agent.id)
             });
           }
-          if (actions.length === 0) return null;
-          return <TableActionGroup actions={actions} maxVisible={3} />;
+          actions.push({
+            key: 'requests',
+            label: '模型请求',
+            onClick: () => navigate(tenantRoute(tenantId, 'traces', { agentId: agent.id }))
+          });
+          if (canPublishAgentFromLibrary(agent)) {
+            actions.push({
+              key: 'publish',
+              label: '发布',
+              onClick: () => openPublish(agent)
+            });
+          }
+          return <TableActionGroup className="agent-directory-actions" actions={actions} maxVisible={3} />;
         }
       }
     ],
@@ -263,24 +244,48 @@ export default function AgentCenterPage() {
 
   return (
     <ProPageContainer surface="admin" className="agent-governance-page">
+      {grantsQuery.error && (
+        <Alert
+          type="warning"
+          title="智能体授权记录读取失败"
+          action={<Button onClick={() => void grantsQuery.refetch()}>重试</Button>}
+        />
+      )}
+      <header className="agent-directory-toolbar">
+        <h2>
+          智能体{' '}
+          <Text type="secondary">
+            {agentsQuery.isLoading || agentsQuery.error ? '' : filteredAgents.length}
+          </Text>
+        </h2>
+        <div>
+          <Input
+            aria-label="搜索智能体"
+            placeholder="名称、简介或来源"
+            value={keyword}
+            allowClear
+            onChange={(event) => setKeyword(event.target.value)}
+          />
+          <Button onClick={() => void Promise.all([agentsQuery.refetch(), grantsQuery.refetch()])}>
+            刷新
+          </Button>
+          <Button type="primary" icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
+            新建智能体
+          </Button>
+        </div>
+      </header>
       <DataProTable<Agent, AgentQueryForm>
         rowKey="id"
         className="agent-lifecycle-agent-table"
-        formRef={queryFormRef}
+        search={false}
+        cardBordered={false}
         columns={columns}
         dataSource={filteredAgents}
         loading={agentsQuery.isLoading}
-        listTitle="智能体"
-        total={filteredAgents.length}
-        totalUnit="个"
         columnsStateKey="tenant-agent-center-v2"
         scroll={{ x: 'max-content' }}
         pagination={{ defaultPageSize: 20 }}
-        onSubmit={(values) => setKeyword(values.keyword?.trim() ?? '')}
-        onReset={() => {
-          queryFormRef.current?.setFieldsValue({ keyword: undefined });
-          setKeyword('');
-        }}
+
         loadError={
           agentsQuery.error
             ? {
@@ -289,21 +294,12 @@ export default function AgentCenterPage() {
               }
             : null
         }
-        options={{ reload: () => void agentsQuery.refetch() }}
-        toolBarRender={() => [
-          <Button
-            key="create-agent"
-            type="primary"
-            icon={<Plus size={15} />}
-            onClick={() => setCreateOpen(true)}
-          >
-            新建智能体
-          </Button>
-        ]}
+        options={false}
+        toolBarRender={false}
         locale={{
           emptyText: (
             <Text type="secondary">
-              {keyword.trim() ? '没有匹配的智能体，请调整搜索条件' : '暂无智能体，点击右上角新建'}
+              {keyword.trim() ? '没有匹配的智能体，请调整搜索条件' : '暂无智能体'}
             </Text>
           )
         }}

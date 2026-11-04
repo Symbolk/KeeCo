@@ -29,9 +29,7 @@ export default function AuditPage() {
   return (
     <main className="tenant-data-page admin-ui-page tenant-audit-page">
       <AdminPageHeader
-        kicker="设置与集成"
         title="操作审计"
-        description="追踪租户内配置、人员、模型和运行资源的关键操作。"
         extra={
           isFiltered ? (
             <Button size="small" onClick={() => setSearchParams({})}>

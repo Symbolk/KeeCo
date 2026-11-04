@@ -1,29 +1,29 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
 import {
-  assetLocalization,
-  localizedAssetTags,
-  localizedAsset,
-  assetSearchText,
-  migrateAssetRecord,
-  mergeAssetLocalization,
-  assetLocalizationSchema,
   ASSET_I18N_NAMESPACE,
-  documentAssetLocalization
+  assetLocalization,
+  assetLocalizationSchema,
+  assetSearchText,
+  documentAssetLocalization,
+  localizedAsset,
+  localizedAssetTags,
+  mergeAssetLocalization,
+  migrateAssetRecord
 } from '@keeco/contracts';
-import { SqliteDatabase } from '@keeco/storage';
 import {
+  SkillImportService,
   SkillService,
   SqliteSkillStore,
   canonicalSkillManifest,
   sha256Digest
 } from '@keeco/skills';
-import { SkillImportService } from '@keeco/skills';
+import { SqliteDatabase } from '@keeco/storage';
+import Fastify from 'fastify';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { projectPluginDisplay } from '../apps/api/src/plugin-display.js';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
-import { projectDisplay } from '../apps/api/src/plugin-market-display.js';
 
 const translated = {
   name: 'project-files',
@@ -68,7 +68,7 @@ describe('asset localization', () => {
       description: translated.description,
       extensions: { [ASSET_I18N_NAMESPACE]: { i18n: translated.i18n } }
     });
-    const projected = projectDisplay(
+    const projected = projectPluginDisplay(
       'example',
       'files',
       { product: { name: 'files', ...imported } },
@@ -78,8 +78,13 @@ describe('asset localization', () => {
     expect(projected.product).toMatchObject(translated);
     expect(projected.schemaVersion).toBe('keeco.plugin.display/v4');
     expect(
-      projectDisplay('example', 'legacy', { product: { name: 'Legacy' } }, 'revision', 'digest')
-        .schemaVersion
+      projectPluginDisplay(
+        'example',
+        'legacy',
+        { product: { name: 'Legacy' } },
+        'revision',
+        'digest'
+      ).schemaVersion
     ).toBe('keeco.plugin.display/v4');
   });
 

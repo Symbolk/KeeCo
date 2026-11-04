@@ -46,6 +46,39 @@ export class SqliteCoreMemoryOwner<Actor> {
       }
     ]);
     await SqliteMemoryHandoff.initialize(db);
+    await db.migrate('core-memory-local-owner', 1, [
+      { sql: 'SELECT owner_id FROM host_owners WHERE singleton=1', expectRows: 1 },
+      {
+        sql: `SELECT scope_id FROM memory_records WHERE scope_kind='personal'
+          AND scope_id NOT IN (SELECT account_id FROM host_owner_legacy_accounts)
+          AND scope_id NOT IN (SELECT owner_id FROM host_owners)`,
+        expectRows: 0
+      },
+      {
+        sql: `CREATE TABLE memory_owner_legacy_commands AS SELECT c.* FROM memory_commands c
+          JOIN host_owner_legacy_accounts m ON m.account_id=c.scope_id WHERE c.scope_kind='personal'`
+      },
+      {
+        sql: `UPDATE memory_records SET
+          facts=json_set(facts,'$.scope.id',(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=scope_id)),
+          scope_id=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=scope_id)
+          WHERE scope_kind='personal' AND scope_id IN (SELECT account_id FROM host_owner_legacy_accounts)`
+      },
+      {
+        sql: `UPDATE memory_versions SET data=json_set(data,'$.scope.id',
+          (SELECT scope_id FROM memory_records WHERE id=record_id)) WHERE record_id IN
+          (SELECT id FROM memory_records WHERE scope_kind='personal')`
+      },
+      {
+        sql: `UPDATE memory_commands SET scope_id=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=scope_id)
+          WHERE scope_kind='personal' AND scope_id IN (SELECT account_id FROM host_owner_legacy_accounts)`
+      },
+      // The signed transfer snapshot/digest remain immutable; only the local target scope changes.
+      {
+        sql: `UPDATE memory_handoff_staging SET scope_id=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=scope_id)
+          WHERE scope_kind='personal' AND scope_id IN (SELECT account_id FROM host_owner_legacy_accounts)`
+      }
+    ]);
     return new SqliteCoreMemoryOwner(db, authority, gate);
   }
   close() {
@@ -149,38 +182,76 @@ export class SqliteCoreMemoryOwner<Actor> {
       });
     });
   }
-  historyIndex(actor: Actor, scope: MemoryScopeRef, options: { beforeRevision?: number; limit?: number } = {}): Promise<MemoryDocumentHistoryIndex> {
+  historyIndex(
+    actor: Actor,
+    scope: MemoryScopeRef,
+    options: { beforeRevision?: number; limit?: number } = {}
+  ): Promise<MemoryDocumentHistoryIndex> {
     const limit = options.limit ?? 20;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 || (options.beforeRevision !== undefined && (!Number.isSafeInteger(options.beforeRevision) || options.beforeRevision < 1))) throw new CoreMemoryError('memory_invalid');
-    return this.use(actor, false, async scopes => {
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 50 ||
+      (options.beforeRevision !== undefined &&
+        (!Number.isSafeInteger(options.beforeRevision) || options.beforeRevision < 1))
+    )
+      throw new CoreMemoryError('memory_invalid');
+    return this.use(actor, false, async (scopes) => {
       this.allowed(scopes, scope);
-      const rows = (await this.db.query(
-        `SELECT v.revision,v.command_id,json_extract(v.data,'$.enabled') AS enabled,
+      const rows = (
+        await this.db.query(
+          `SELECT v.revision,v.command_id,json_extract(v.data,'$.enabled') AS enabled,
          json_extract(v.data,'$.updatedAt') AS updated_at,
          COALESCE(json_extract(v.data,'$.erased'),json_extract(v.data,'$.deleted'),0) AS erased
          FROM memory_versions v JOIN memory_records r ON r.id=v.record_id
          WHERE r.scope_kind=? AND r.scope_id=? AND (? IS NULL OR v.revision<?)
          ORDER BY v.revision DESC LIMIT ?`,
-        [scope.kind, scope.id, options.beforeRevision ?? null, options.beforeRevision ?? null, limit + 1]
-      )).rows;
+          [
+            scope.kind,
+            scope.id,
+            options.beforeRevision ?? null,
+            options.beforeRevision ?? null,
+            limit + 1
+          ]
+        )
+      ).rows;
       this.allowed(await this.authority(actor, false), scope);
-      const items = rows.slice(0, limit).map(row => ({ revision: Number(row.revision), enabled: Boolean(row.enabled), updatedAt: String(row.updated_at), commandId: row.command_id === null ? null : String(row.command_id), erased: Boolean(row.erased) }));
+      const items = rows.slice(0, limit).map((row) => ({
+        revision: Number(row.revision),
+        enabled: Boolean(row.enabled),
+        updatedAt: String(row.updated_at),
+        commandId: row.command_id === null ? null : String(row.command_id),
+        erased: Boolean(row.erased)
+      }));
       return { items, nextBeforeRevision: rows.length > limit ? items.at(-1)!.revision : null };
     });
   }
-  historyVersion(actor: Actor, scope: MemoryScopeRef, revision: number): Promise<MemoryDocumentHistory | null> {
-    if (!Number.isSafeInteger(revision) || revision < 1) throw new CoreMemoryError('memory_invalid');
-    return this.use(actor, false, async scopes => {
+  historyVersion(
+    actor: Actor,
+    scope: MemoryScopeRef,
+    revision: number
+  ): Promise<MemoryDocumentHistory | null> {
+    if (!Number.isSafeInteger(revision) || revision < 1)
+      throw new CoreMemoryError('memory_invalid');
+    return this.use(actor, false, async (scopes) => {
       this.allowed(scopes, scope);
-      const row = (await this.db.query(
-        'SELECT v.revision,v.data,v.command_id FROM memory_versions v JOIN memory_records r ON r.id=v.record_id WHERE r.scope_kind=? AND r.scope_id=? AND v.revision=? LIMIT 1',
-        [scope.kind, scope.id, revision]
-      )).rows[0];
+      const row = (
+        await this.db.query(
+          'SELECT v.revision,v.data,v.command_id FROM memory_versions v JOIN memory_records r ON r.id=v.record_id WHERE r.scope_kind=? AND r.scope_id=? AND v.revision=? LIMIT 1',
+          [scope.kind, scope.id, revision]
+        )
+      ).rows[0];
       this.allowed(await this.authority(actor, false), scope);
       if (!row) return null;
       const data = JSON.parse(String(row.data)) as ScopedMemoryRecord & { erased?: boolean };
-      return { revision: Number(row.revision), memory: { text: data.body ?? '' }, enabled: data.enabled,
-        updatedAt: data.updatedAt, commandId: row.command_id === null ? null : String(row.command_id), erased: data.erased ?? data.deleted };
+      return {
+        revision: Number(row.revision),
+        memory: { text: data.body ?? '' },
+        enabled: data.enabled,
+        updatedAt: data.updatedAt,
+        commandId: row.command_id === null ? null : String(row.command_id),
+        erased: data.erased ?? data.deleted
+      };
     });
   }
   save(actor: Actor, input: SaveScopedMemory, _source?: { sessionId?: string }) {
@@ -217,7 +288,29 @@ export class SqliteCoreMemoryOwner<Actor> {
           )
         ).rows[0];
         if (prior) {
-          if (prior.digest !== digest) throw new CoreMemoryError('memory_conflict');
+          if (prior.digest !== digest) {
+            const legacy = (
+              await this.db.query(
+                `SELECT c.scope_id,c.digest FROM memory_owner_legacy_commands c
+               JOIN host_owner_legacy_accounts m ON m.account_id=c.scope_id
+               WHERE m.owner_id=? AND c.command_id=? AND c.record_id=? AND c.revision=?`,
+                [input.scope.id, commandId, String(prior.record_id), Number(prior.revision)]
+              )
+            ).rows;
+            if (
+              !legacy.some(
+                (row) =>
+                  row.digest ===
+                  sha256Hex(
+                    JSON.stringify([
+                      forgotten,
+                      { ...semantic, scope: { ...semantic.scope, id: String(row.scope_id) } }
+                    ])
+                  )
+              )
+            )
+              throw new CoreMemoryError('memory_conflict');
+          }
           return { id: String(prior.record_id), revision: Number(prior.revision), replayed: true };
         }
         const current = await this.row(input.scope);

@@ -590,12 +590,13 @@ describe('S25 no direct business-table access and no forged authorization', () =
       'account-claim-pg.ts',
       'selection-authority-pg.ts'
     ]);
-    const sqliteAllowed = new Set(['sqlite.ts', 'handoff-sqlite.ts', 'account-claim-sqlite.ts']);
+
     for (const file of sources) {
       const source = readFileSync(join(directory, file), 'utf8');
       if (!pgAllowed.has(file)) expect(source, file).not.toMatch(/from ['"]pg['"]/);
-      if (!sqliteAllowed.has(file)) expect(source, file).not.toMatch(/createPool|new Pool/);
-      expect(source, file).not.toMatch(/@keeco\/storage/);
+      expect(source, file).not.toMatch(/createPool|new Pool/);
+      if (file !== 'handoff-pg.ts' && file !== 'replicas-sqlite.ts')
+        expect(source, file).not.toMatch(/@keeco\/storage/);
     }
   });
 

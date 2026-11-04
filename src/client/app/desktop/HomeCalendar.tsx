@@ -110,14 +110,12 @@ export function HomeCalendar({
                 }}
               >
                 <span className="home-week-weekday">
-                  {day.toLocaleDateString(interfaceLocale(), { weekday: 'short' })}
+                  {interfaceLocale() === 'zh-CN'
+                    ? '一二三四五六日'[(day.getDay() + 6) % 7]
+                    : day.toLocaleDateString(interfaceLocale(), { weekday: 'narrow' })}
                 </span>
-                <span className="home-week-number">
-                  {day.getMonth() + 1}/{day.getDate()}
-                </span>
-                <span className="home-week-count">
-                  {count ? interfaceCopy('{{count}}项', { count }) : '\u00a0'}
-                </span>
+                <span className="home-week-number">{day.getDate()}</span>
+                <span className={count ? 'home-week-dot is-marked' : 'home-week-dot'} />
               </button>
             );
           })}

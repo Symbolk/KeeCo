@@ -717,23 +717,44 @@ describePg('reviewed plan admission', () => {
   it('fences source state under the PostgreSQL Session lock and replays a successful approval', async () => {
     const pool = await freshSchema('0202');
     const c = { pool, store: new PgSessionStore(pool), admission: new PgSessionAdmission(pool) };
-    const first = await c.admission.accept(acceptInput(await newToken(c), {
-      kind: 'context', actor: { ...actor, authorityCeiling: { executionOptions: { taskMode: 'plan' } } }
-    }));
+    const first = await c.admission.accept(
+      acceptInput(await newToken(c), {
+        kind: 'context',
+        actor: { ...actor, authorityCeiling: { executionOptions: { taskMode: 'plan' } } }
+      })
+    );
     if (first.outcome !== 'accepted') throw new Error(first.outcome);
-    expect((await c.admission.getInput(scope, first.sessionId, first.inputId))?.authorityCeiling)
-      .toMatchObject({ planningProjectId: null });
+    expect(
+      (await c.admission.getInput(scope, first.sessionId, first.inputId))?.authorityCeiling
+    ).toMatchObject({ planningProjectId: null });
     const session = (await c.store.getSession(scope, first.sessionId))!;
-    const reviewedPlan = { sourceInputId: first.inputId, runId: newEntityId(), digest: 'a'.repeat(64), projectId: null,
-      nextInputSeq: session.nextInputSeq, 
-      controlRevision: session.controlRevision, policyRevision: session.policyRevision };
+    const reviewedPlan = {
+      sourceInputId: first.inputId,
+      runId: newEntityId(),
+      digest: 'a'.repeat(64),
+      projectId: null,
+      nextInputSeq: session.nextInputSeq,
+      controlRevision: session.controlRevision,
+      policyRevision: session.policyRevision
+    };
     const request = acceptInput(await newToken(c), { sessionId: first.sessionId, reviewedPlan });
-    for (const change of [{ nextInputSeq: 100 }, { policyRevision: 100 }, { controlRevision: 100 }, { projectId: newEntityId() }]) {
-      expect(await c.admission.accept({ ...request, reviewedPlan: { ...reviewedPlan, ...change } }))
-        .toEqual({ outcome: 'plan_review_stale' });
-      expect(await c.admission.draftIsLive(TENANT, actor.id, request.submissionToken, new Date())).toBe(true);
+    for (const change of [
+      { nextInputSeq: 100 },
+      { policyRevision: 100 },
+      { controlRevision: 100 },
+      { projectId: newEntityId() }
+    ]) {
+      expect(
+        await c.admission.accept({ ...request, reviewedPlan: { ...reviewedPlan, ...change } })
+      ).toEqual({ outcome: 'plan_review_stale' });
+      expect(
+        await c.admission.draftIsLive(TENANT, actor.id, request.submissionToken, new Date())
+      ).toBe(true);
     }
-    expect(await c.admission.accept(request)).toMatchObject({ outcome: 'accepted', disposition: 'scheduled' });
+    expect(await c.admission.accept(request)).toMatchObject({
+      outcome: 'accepted',
+      disposition: 'scheduled'
+    });
     expect(await c.admission.accept(request)).toMatchObject({ outcome: 'replay' });
   });
 });

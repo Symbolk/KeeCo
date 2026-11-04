@@ -25,6 +25,7 @@ import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
 import { AccountLoginMethods } from '../../shared/auth/AccountLoginMethods';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 import './ConnectionCardPage.css';
+import { ConnectionVerification } from '../../shared/connections/ConnectionVerification';
 
 export default function ConnectionCardPage() {
   useInterfaceLanguage();
@@ -40,59 +41,61 @@ export default function ConnectionCardPage() {
   return (
     <div className="connection-card-page">
       <div className="profile-overview-grid">
-        <div className="profile-overview-person">
-          <header className="profile-card-person">
-            <NameAvatar fullText={user?.name || 'KeeCo'} size={64} />
-            <div className="profile-card-person-text">
-              <strong>{user?.name || 'KeeCo'}</strong>
-              <span>{user?.email || interfaceCopy('未绑定邮箱')}</span>
-            </div>
-          </header>
-          <Disclosure className="profile-card-account">
-            <Disclosure.Summary>
-              <ShieldCheck size={20} aria-hidden />
-              <span>{interfaceCopy('账号与安全')}</span>
-              <ChevronRight className="profile-card-chevron" size={18} aria-hidden />
-            </Disclosure.Summary>
-            <div className="profile-card-account-content">
-              <div className="profile-card-account-id">
-                <span>{interfaceCopy('账号 ID')}</span>
-                <div>
-                  <code>{user?.accountId || interfaceCopy('账号 ID 暂不可用')}</code>
-                  {user?.accountId ? (
-                    <Button
-                      type="text"
-                      aria-label={interfaceCopy('复制账号 ID')}
-                      icon={<Copy size={16} />}
-                      onClick={async () =>
-                        setNotice(
-                          (await copyTextToClipboard(user.accountId!))
-                            ? '账号 ID 已复制'
-                            : '复制失败，请重试。'
-                        )
-                      }
-                    />
-                  ) : (
-                    <Button
-                      type="text"
-                      onClick={async () => {
-                        try {
-                          await refreshUser();
-                        } catch {
-                          setNotice('账号读取失败，请重试。');
-                        }
-                      }}
-                    >
-                      {interfaceCopy('重试')}
-                    </Button>
-                  )}
-                </div>
+        {cloud && (
+          <div className="profile-overview-person">
+            <header className="profile-card-person">
+              <NameAvatar fullText={user?.name || 'KeeCo'} size={64} />
+              <div className="profile-card-person-text">
+                <strong>{user?.name || 'KeeCo'}</strong>
+                <span>{user?.email || interfaceCopy('未绑定邮箱')}</span>
               </div>
-              {notice && <p role="status">{interfaceCopy(notice)}</p>}
-              <AccountLoginMethods />
-            </div>
-          </Disclosure>
-        </div>
+            </header>
+            <Disclosure className="profile-card-account">
+              <Disclosure.Summary>
+                <ShieldCheck size={20} aria-hidden />
+                <span>{interfaceCopy('账号与安全')}</span>
+                <ChevronRight className="profile-card-chevron" size={18} aria-hidden />
+              </Disclosure.Summary>
+              <div className="profile-card-account-content">
+                <div className="profile-card-account-id">
+                  <span>{interfaceCopy('账号 ID')}</span>
+                  <div>
+                    <code>{user?.accountId || interfaceCopy('账号 ID 暂不可用')}</code>
+                    {user?.accountId ? (
+                      <Button
+                        type="text"
+                        aria-label={interfaceCopy('复制账号 ID')}
+                        icon={<Copy size={16} />}
+                        onClick={async () =>
+                          setNotice(
+                            (await copyTextToClipboard(user.accountId!))
+                              ? '账号 ID 已复制'
+                              : '复制失败，请重试。'
+                          )
+                        }
+                      />
+                    ) : (
+                      <Button
+                        type="text"
+                        onClick={async () => {
+                          try {
+                            await refreshUser();
+                          } catch {
+                            setNotice('账号读取失败，请重试。');
+                          }
+                        }}
+                      >
+                        {interfaceCopy('重试')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {notice && <p role="status">{interfaceCopy(notice)}</p>}
+                <AccountLoginMethods />
+              </div>
+            </Disclosure>
+          </div>
+        )}
         <div className="profile-overview-resources">
           <section className="profile-current-device">
             <h2>{interfaceCopy(cloud ? '设备' : '当前设备')}</h2>
@@ -203,19 +206,21 @@ function CurrentDeviceName() {
 
 function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
   const client = useQueryClient();
+  const [pairing, setPairing] = useState(false);
   const status = useQuery({
     queryKey: ['local-peer-connections'],
     queryFn: () => peerCommand<PeerConnectionsStatus>('status'),
     retry: false,
-    refetchInterval: 2000
+    refetchInterval: pairing ? 2000 : false
   });
-  const [issued, setIssued] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [issued, setIssued] = useState<{ code: string; qrCode?: string; expiresAt: string } | null>(
+    null
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [now, setNow] = useState(Date.now());
   const lock = useRef(false);
-  const attempted = useRef(false);
   const renewed = useRef<string | undefined>(undefined);
   const baseline = useRef<Set<string>>(new Set());
   const services = [
@@ -262,19 +267,14 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
       const ready = await preparePeerConnection();
       client.setQueryData(['local-peer-connections'], ready);
       baseline.current = new Set(ready.pairs.map((pair) => pair.id));
-      setIssued(await peerCommand<{ code: string; expiresAt: string }>('invite'));
+      setIssued(await peerCommand<{ code: string; qrCode?: string; expiresAt: string }>('invite'));
       await status.refetch();
     });
   useEffect(() => {
-    if (status.data?.available && !attempted.current) {
-      attempted.current = true;
-      void issue();
-    }
-  }, [status.data?.available]);
-  useEffect(() => {
+    if (!pairing) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [pairing]);
   useEffect(() => {
     if (!issued || busy || error || renewed.current === issued.code) return;
     const used = status.data?.pairs.some(
@@ -304,13 +304,26 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
     (pair) => !baseline.current.has(pair.id) && pair.direction === 'incoming'
   );
   const expires = !!issued && Date.parse(issued.expiresAt) <= now;
-  const value = issued ? deviceConnectionCard(issued.code, origin || undefined) : '';
+  const value = issued
+    ? deviceConnectionCard(issued.qrCode ?? issued.code, origin || undefined)
+    : '';
   return (
     <>
       {error && <Alert type="error" title={error} />}
       {notice && <p role="status">{notice}</p>}
       <div className="connection-card-body">
         <h2>{interfaceCopy('连接设备')}</h2>
+        {!pairing && (
+          <Button
+            type="text"
+            onClick={() => {
+              setPairing(true);
+              void issue();
+            }}
+          >
+            {interfaceCopy('添加设备')}
+          </Button>
+        )}
         {latestRequest && busy ? (
           <p role="status">
             {interfaceCopy(
@@ -370,14 +383,12 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
         <div className="connection-card-request" key={pair.id}>
           <strong>{pair.label}</strong>
           <p>{interfaceCopy('请求连接此设备，文件和会话需另行授权。')}</p>
-          <Disclosure>
-            <Disclosure.Summary>{interfaceCopy('核对设备')}</Disclosure.Summary>
-            <code>{pair.fingerprint}</code>
-          </Disclosure>
+          <ConnectionVerification code={pair.verificationCode} />
           <div className="connection-card-tools">
             <Button
-              type="text"
+              type="primary"
               loading={busy}
+              disabled={!pair.verificationCode}
               onClick={() =>
                 void run(async () => {
                   await peerCommand('decide', { pairingId: pair.id, approve: true });
@@ -387,7 +398,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
                 })
               }
             >
-              {interfaceCopy('允许连接')}
+              {interfaceCopy('一致，允许连接')}
             </Button>
             <Button
               type="text"

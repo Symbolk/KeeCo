@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
-import { Heart, Settings, Plus } from 'lucide-react';
+import { Settings, Plus } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
@@ -61,12 +61,6 @@ export function WorkspaceMobileNav({
               <span>{label}</span>
             </Link>
           ))}
-          {!native && (
-            <Link to="/session/companion" onClick={guardLink}>
-              <Heart size={22} aria-hidden />
-              <span>{interfaceCopy('考拉')}</span>
-            </Link>
-          )}
         </nav>
         {history?.mobileSidebarHistory && (
           <nav className="sess-history sess-history-sheet" aria-label={interfaceCopy('会话历史')}>

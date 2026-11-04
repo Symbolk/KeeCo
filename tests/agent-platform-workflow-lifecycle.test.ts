@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import {
   AgentPlatformError,
   InMemoryAgentPlatformStore,
@@ -400,23 +400,7 @@ describePg('workflow production chain (PostgreSQL)', () => {
   async function makePg(): Promise<Harness> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    await pool.query(
-      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, workflow_debug_runtime_revisions, workflow_runtime_revisions, workflow_release_revocations,
-       workflow_production_releases, workflow_admission_decisions,
-       workflow_validation_evidence, workflow_candidates, workflow_authoring_snapshots,
-       workflow_revisions, workflow_editor_documents, workflow_drafts, workflows,
-       agent_installations, agent_release_revocations, agent_releases,
-       agent_admission_decisions, agent_candidates, agent_revisions,
-       agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-    );
+    const pool = await openMigratedTestPool(fileConfig.database, cleanup);
     const store = new PgAgentPlatformStore(pool);
     return {
       authoring: new WorkflowAuthoringService(store),

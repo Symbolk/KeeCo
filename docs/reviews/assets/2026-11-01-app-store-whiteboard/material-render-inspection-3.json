@@ -1,0 +1,11 @@
+{
+  "checkpoint": "task-7/build-final-02",
+  "image": "material-render-attempt-3.png",
+  "sha256": "45b5654071087a87e8a28de4b77634f43eff7ba3f043861d9a3f689e2ab92245",
+  "actualViewImage": true,
+  "browserExecuted": false,
+  "realModel": false,
+  "sourceLabels": ["源图 A", "源图 B", "图片 C"],
+  "observed": "Embedded red image visible; 图 rendered as missing-glyph box in all labels.",
+  "accepted": false
+}

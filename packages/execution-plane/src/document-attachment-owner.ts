@@ -7,7 +7,6 @@ import { isEntityId } from '@keeco/ids';
 import {
   DocumentError,
   documentDigest,
-  MAX_DOCUMENT_BYTES,
   validActor,
   validId,
   type DocumentActor,
@@ -24,11 +23,15 @@ export class DocumentAttachmentOwner<
   constructor(
     private readonly service: ArtifactService,
     private readonly meta: ArtifactMetaStore,
-    private readonly bytes: (source: Uint8Array) => TBytes
+    private readonly bytes: (source: Uint8Array) => TBytes,
+    private readonly checkResources: (bytes: number) => void = () => {},
+    private readonly namespace = 'document-host',
+    private readonly recoveryPolicy?: 'retire-on-interruption',
+    private readonly personalSource?: 'personal-file-v1'
   ) {}
 
   private key(actor: DocumentActor, id: string): string {
-    return `document-host:${actor.userId}:${id}`;
+    return `${this.namespace}:${actor.userId}:${id}`;
   }
 
   /** Historical public aliases stay readable; new receipts expose the byte owner's UUID. */
@@ -39,7 +42,7 @@ export class DocumentAttachmentOwner<
   }
   private async importKey(actor: DocumentActor, artifactId: string): Promise<string> {
     const key = await this.meta.readPublicationKey(actor.tenantId, artifactId);
-    const prefix = `document-host:${actor.userId}:`;
+    const prefix = `${this.namespace}:${actor.userId}:`;
     return key?.startsWith(prefix) ? key.slice(prefix.length) : artifactId;
   }
 
@@ -74,6 +77,16 @@ export class DocumentAttachmentOwner<
     return { metadata, reader };
   }
 
+  /** A missing optional record is a value, so a normal cache miss does not fail
+   * the caller's retained read guard. A present record uses the original reader. */
+  async find(actor: DocumentActor, id: string): Promise<DocumentAttachmentBytes<TBytes> | null> {
+    if (!validActor(actor) || !validId(id))
+      throw new DocumentError('document_invalid', 'document: invalid request');
+    const record = await this.ownedRecord(actor, id);
+    if (!record || record.status === 'deleted') return null;
+    return this.read(actor, id);
+  }
+
   async read(actor: DocumentActor, id: string): Promise<DocumentAttachmentBytes<TBytes>> {
     if (!validActor(actor) || !validId(id)) {
       throw new DocumentError('document_invalid', 'document: invalid request');
@@ -89,9 +102,7 @@ export class DocumentAttachmentOwner<
       let total = 0;
       for await (const chunk of stream) {
         total += chunk.length;
-        if (total > MAX_DOCUMENT_BYTES) {
-          throw new DocumentError('document_invalid', 'document: invalid request');
-        }
+        this.checkResources(total);
         chunks.push(new Uint8Array(chunk));
       }
       const joined = new Uint8Array(total);
@@ -111,6 +122,17 @@ export class DocumentAttachmentOwner<
       }
       throw error;
     }
+    // The publication owns immutable byte facts even when an older caller has
+    // no digest in its reference. Never return damaged storage as that version.
+    if (
+      !record.digest ||
+      content.byteLength !== record.sizeBytes ||
+      documentDigest(content) !== record.digest.replace(/^sha256:/, '')
+    )
+      throw new ArtifactError(
+        'artifact_digest_mismatch',
+        'Attachment bytes differ from the stored publication'
+      );
     return {
       id,
       artifactId: record.id,
@@ -130,11 +152,11 @@ export class DocumentAttachmentOwner<
       !validId(attachment.id) ||
       attachment.name === '' ||
       attachment.mediaType === '' ||
-      attachment.content.length === 0 ||
-      attachment.content.length > MAX_DOCUMENT_BYTES
+      attachment.content.length === 0
     ) {
       throw new DocumentError('document_invalid', 'document: invalid request');
     }
+    this.checkResources(attachment.content.length);
     actor = { ...actor };
     attachment = { ...attachment, content: this.bytes(attachment.content) };
     const digest = `sha256:${documentDigest(attachment.content)}`;
@@ -148,7 +170,9 @@ export class DocumentAttachmentOwner<
         })(),
         createdBy: actor.userId,
         idempotencyKey: this.key(actor, attachment.id),
-        expectedDigest: digest
+        expectedDigest: digest,
+        ...(this.recoveryPolicy ? { recoveryPolicy: this.recoveryPolicy } : {}),
+        ...(this.personalSource ? { personalSource: this.personalSource } : {})
       });
       // The artifact service can replay a key without consuming the new stream.
       // An attachment ID denotes immutable bytes and metadata, so a different
@@ -181,7 +205,17 @@ export class DocumentAttachmentOwner<
 }
 
 export class PortableDocumentHostAttachments extends DocumentAttachmentOwner<Uint8Array> {
-  constructor(service: ArtifactService, meta: ArtifactMetaStore) {
-    super(service, meta, (bytes) => new Uint8Array(bytes));
+  constructor(
+    service: ArtifactService,
+    meta: ArtifactMetaStore,
+    options: { namespace?: string; checkResources?: (bytes: number) => void } = {}
+  ) {
+    super(
+      service,
+      meta,
+      (bytes) => new Uint8Array(bytes),
+      options.checkResources,
+      options.namespace
+    );
   }
 }

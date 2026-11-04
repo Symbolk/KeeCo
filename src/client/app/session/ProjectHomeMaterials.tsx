@@ -84,9 +84,7 @@ export function ProjectHomeMaterials({
           </ControlButton>
         ))
       ) : (
-        <p className="sess-muted">
-          {interfaceCopy('把参考文档加入项目，让后续会话可以继续使用。')}
-        </p>
+        <p className="sess-muted">{interfaceCopy('暂无项目参考')}</p>
       )}
     </section>
   );

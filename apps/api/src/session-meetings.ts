@@ -84,6 +84,11 @@ export function mountSessionMeetings(
     }
   );
   return {
+    async notices(actor: MeetingActor, sessionId: string) {
+      const current = resolve();
+      if (!current) return [];
+      return current.notices(actor, sessionId);
+    },
     async context(actor: MeetingActor, sessionId: string): Promise<readonly string[]> {
       // Optional plugin context must not become a dependency of ordinary chat.
       const current = resolve();

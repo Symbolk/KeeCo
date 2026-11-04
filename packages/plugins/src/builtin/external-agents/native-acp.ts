@@ -67,8 +67,12 @@ export function nativeAcpProtocol(
     if (!active || method !== 'session/update' || params.sessionId !== sessionId) return;
     const update = record(params.update),
       content = record(update.content);
-    try { input.onActivity?.({ protocol: 'acp', value: update }); }
-    catch { rpc.fail(); return; }
+    try {
+      input.onActivity?.({ protocol: 'acp', value: update });
+    } catch {
+      rpc.fail();
+      return;
+    }
     if (
       update.sessionUpdate === 'tool_call' &&
       typeof update.toolCallId === 'string' &&
@@ -124,7 +128,8 @@ export function nativeAcpProtocol(
       );
       if (init.protocolVersion !== 1) throw new Error('external_agent_acp_version_unsupported');
       await authenticateNativeAcp(input.provider ?? '', init, (method, params) =>
-        rpc.request(method, params, 30_000));
+        rpc.request(method, params, 30_000)
+      );
       const capabilities = record(init.agentCapabilities);
       if (record(capabilities.mcpCapabilities).http !== true && !input.httpMcpCompatibility)
         throw new Error('external_agent_acp_workspace_mcp_unsupported');

@@ -102,8 +102,12 @@ an object whose `channel` field is an ephemeral `nbc-` generation minted by
 the host dispatcher for this subscription:
 
 ```json
-{ "kind": "result", "protocol": { "major": 1, "minor": 0 }, "key": "nb-…",
-  "result": { "channel": "nbc-9f1e2d3c4b5a69788796a5b4" } }
+{
+  "kind": "result",
+  "protocol": { "major": 1, "minor": 0 },
+  "key": "nb-…",
+  "result": { "channel": "nbc-9f1e2d3c4b5a69788796a5b4" }
+}
 ```
 
 Event (host → UI, streams only):
@@ -187,20 +191,20 @@ additive and the effective minor is `min(client, host)`.
 
 ## Failure codes
 
-| code | meaning |
-| --- | --- |
-| `mobile_bridge_unavailable` | no carrier exists (every browser/desktop build — the honest default) |
-| `mobile_bridge_protocol_incompatible` | different protocol majors |
-| `mobile_bridge_malformed_envelope` | envelope failed structural or per-operation schema validation |
-| `mobile_bridge_envelope_too_large` | over the 256 KiB control bound (symmetric, all directions) |
-| `mobile_bridge_unknown_operation` | operation outside the vocabulary |
-| `mobile_bridge_operation_unavailable` | known operation, no native handler registered yet |
-| `mobile_bridge_operation_failed` | a registered handler ran and failed (fixed detail) |
-| `mobile_bridge_cancelled` | caller aborted; detail states whether the host was notified |
-| `mobile_bridge_transport_failed` | the carrier rejected the call, never answered, or flooded pre-acceptance |
-| `mobile_bridge_cursor_invalid` | host refused a stream resume cursor |
-| `mobile_bridge_response_invalid` | response failed validation for this request (incl. missing channel generation) |
-| `mobile_bridge_deadline_exceeded` | no answer within the deadline; host asked to cancel |
+| code                                  | meaning                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| `mobile_bridge_unavailable`           | no carrier exists (every browser/desktop build — the honest default)           |
+| `mobile_bridge_protocol_incompatible` | different protocol majors                                                      |
+| `mobile_bridge_malformed_envelope`    | envelope failed structural or per-operation schema validation                  |
+| `mobile_bridge_envelope_too_large`    | over the 256 KiB control bound (symmetric, all directions)                     |
+| `mobile_bridge_unknown_operation`     | operation outside the vocabulary                                               |
+| `mobile_bridge_operation_unavailable` | known operation, no native handler registered yet                              |
+| `mobile_bridge_operation_failed`      | a registered handler ran and failed (fixed detail)                             |
+| `mobile_bridge_cancelled`             | caller aborted; detail states whether the host was notified                    |
+| `mobile_bridge_transport_failed`      | the carrier rejected the call, never answered, or flooded pre-acceptance       |
+| `mobile_bridge_cursor_invalid`        | host refused a stream resume cursor                                            |
+| `mobile_bridge_response_invalid`      | response failed validation for this request (incl. missing channel generation) |
+| `mobile_bridge_deadline_exceeded`     | no answer within the deadline; host asked to cancel                            |
 
 `detail` is bounded to 200 characters and is ALWAYS a fixed string produced by
 the bridge modules themselves. Native/carrier/handler `Error` messages,
@@ -217,8 +221,8 @@ import {
   type MobileNativeHandshake
 } from '@keeco/mobile'; // apps/mobile/src/index.js barrel
 
-const bridge = createMobileNativeBridge();      // reads window.__keecoNativeBridge
-bridge.available;                               // false everywhere until a real native shell exists
+const bridge = createMobileNativeBridge(); // reads window.__keecoNativeBridge
+bridge.available; // false everywhere until a real native shell exists
 
 const handshake: MobileNativeHandshake = await bridge.describe();
 // handshake.protocol = { major: 1, minor: 0 }
@@ -229,11 +233,15 @@ const answer: unknown = await bridge.request('host.describe', null, {
   timeoutMs: 5_000
 });
 
-await bridge.stream('host.events', { topic: 'runs' }, {
-  afterCursor: previousOutcome?.lastCursor ?? null,
-  onEvent: (event, cursor) => render(event),
-  signal: myAbortController.signal
-}); // → { lastCursor } when the host sends done
+await bridge.stream(
+  'host.events',
+  { topic: 'runs' },
+  {
+    afterCursor: previousOutcome?.lastCursor ?? null,
+    onEvent: (event, cursor) => render(event),
+    signal: myAbortController.signal
+  }
+); // → { lastCursor } when the host sends done
 ```
 
 ## Using the host half (trusted side of the shim)

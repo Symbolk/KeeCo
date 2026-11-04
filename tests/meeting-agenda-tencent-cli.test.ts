@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,6 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import { createTencentMeetingConnectionPlugin } from '../packages/plugins/src/builtin/connections/tencent-meeting/index.js';
-import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -57,7 +57,7 @@ async function world() {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'agenda.sqlite'));
   cleanup.push(() => db.close());
-  const actor = { accountId: newEntityId(), userId: newEntityId(), tenantId: newEntityId() };
+  const actor = await ensureTestLocalOwner(db);
   let active = true,
     openId = 'provider_user';
   const store = await SqliteCredentialStore.open(
@@ -66,7 +66,7 @@ async function world() {
   );
   const connections = new ConnectionsService({
     store,
-    resolveAccountId: async () => actor.accountId
+    resolveOwnerId: async () => actor.ownerId
   });
   cleanup.push(async () => connections.close());
   let finish: () => void = () => {};
@@ -94,25 +94,23 @@ async function world() {
   });
   cleanup.push(() => auth.dispose());
   connections.registerAdapter(auth.adapter);
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
-  await db.query('INSERT INTO identity_accounts VALUES(?)', [actor.accountId]);
   const agendaStore = await createSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
     tencentCli: auth,
     validateAccount: async (id) => {
-      if (!active || id !== actor.accountId) throw new Error('denied');
+      if (!active || id !== actor.ownerId) throw new Error('denied');
     }
   });
   cleanup.push(async () => agenda.dispose());
   async function login() {
-    await auth.begin(actor.accountId);
+    await auth.begin(actor.ownerId);
     await vi.waitFor(() => expect(driver.login).toHaveBeenCalledOnce());
     finish();
     await vi.waitFor(async () =>
-      expect((await auth.status(actor.accountId)).phase).toBe('connected')
+      expect((await auth.status(actor.ownerId)).phase).toBe('connected')
     );
-    return (await auth.status(actor.accountId)).connections[0]!.id;
+    return (await auth.status(actor.ownerId)).connections[0]!.id;
   }
   return {
     actor,
@@ -175,58 +173,58 @@ it('normalizes recurring instances, discards enrichments and rejects incomplete 
 });
 it('serializes authorization, reuses persisted standard cards and disconnects without deleting history', async () => {
   const w = await world();
-  await Promise.all([w.auth.begin(w.actor.accountId), w.auth.begin(w.actor.accountId)]);
+  await Promise.all([w.auth.begin(w.actor.ownerId), w.auth.begin(w.actor.ownerId)]);
   await vi.waitFor(() => expect(w.driver.login).toHaveBeenCalledOnce());
   w.finish();
   await vi.waitFor(async () =>
-    expect((await w.auth.status(w.actor.accountId)).connections).toHaveLength(1)
+    expect((await w.auth.status(w.actor.ownerId)).connections).toHaveLength(1)
   );
-  const id = (await w.auth.status(w.actor.accountId)).connections[0]!.id;
-  expect((await w.agenda.discoverCalendars(w.actor.accountId)).calendars[0]?.reference).toEqual({
+  const id = (await w.auth.status(w.actor.ownerId)).connections[0]!.id;
+  expect((await w.agenda.discoverCalendars(w.actor.ownerId)).calendars[0]?.reference).toEqual({
     provider: 'tencent-meeting',
     connectionId: id,
     calendarId: TENCENT_CLI_CALENDAR
   });
   const source = await w.agenda.connectProviderCalendar(
-    w.actor.accountId,
+    w.actor.ownerId,
     'tencent-meeting',
     id,
     TENCENT_CLI_CALENDAR
   );
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  const first = (await w.agenda.snapshot(w.actor.accountId)).events[0]!;
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  expect((await w.agenda.snapshot(w.actor.accountId)).events[0]!.id).toBe(first.id);
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  const first = (await w.agenda.snapshot(w.actor.ownerId)).events[0]!;
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  expect((await w.agenda.snapshot(w.actor.ownerId)).events[0]!.id).toBe(first.id);
   expect(first.id).toMatch(/^[a-f0-9-]{14}7/);
   expect(first.title).toBe('Existing meeting');
   expect(first.meetingCode).toBe('12345678901');
-  await w.auth.disconnect(w.actor.accountId, id);
-  expect((await w.auth.status(w.actor.accountId)).phase).toBe('idle');
-  expect((await w.agenda.snapshot(w.actor.accountId)).sources[0]!.connection).toBe('disconnected');
-  await expect(w.agenda.syncCalendar(w.actor.accountId, source.id)).rejects.toThrow();
+  await w.auth.disconnect(w.actor.ownerId, id);
+  expect((await w.auth.status(w.actor.ownerId)).phase).toBe('idle');
+  expect((await w.agenda.snapshot(w.actor.ownerId)).sources[0]!.connection).toBe('disconnected');
+  await expect(w.agenda.syncCalendar(w.actor.ownerId, source.id)).rejects.toThrow();
 });
 it('cancels a pending login and never publishes credentials or a connection', async () => {
   const w = await world();
-  await w.auth.begin(w.actor.accountId);
+  await w.auth.begin(w.actor.ownerId);
   await vi.waitFor(() => expect(w.driver.login).toHaveBeenCalledOnce());
-  await w.auth.cancel(w.actor.accountId);
-  expect((await w.auth.status(w.actor.accountId)).connections).toEqual([]);
+  await w.auth.cancel(w.actor.ownerId);
+  expect((await w.auth.status(w.actor.ownerId)).connections).toEqual([]);
   expect(w.driver.remove).toHaveBeenCalled();
 });
 it('revalidates provider identity and KeeCo ownership before publishing fetched meetings', async () => {
   const w = await world(),
     id = await w.login();
   const source = await w.agenda.connectProviderCalendar(
-    w.actor.accountId,
+    w.actor.ownerId,
     'tencent-meeting',
     id,
     TENCENT_CLI_CALENDAR
   );
   w.switchIdentity();
-  await expect(w.agenda.syncCalendar(w.actor.accountId, source.id)).rejects.toThrow('账号已变化');
+  await expect(w.agenda.syncCalendar(w.actor.ownerId, source.id)).rejects.toThrow('账号已变化');
   expect(w.driver.read).not.toHaveBeenCalled();
   w.revoke();
-  await expect(w.auth.status(w.actor.accountId)).rejects.toThrow();
+  await expect(w.auth.status(w.actor.ownerId)).rejects.toThrow();
 });
 it('keeps CLI authorization behind the same account and origin checks as agenda writes', async () => {
   const w = await world(),
@@ -235,12 +233,12 @@ it('keeps CLI authorization behind the same account and origin checks as agenda 
   mountMeetingAgenda(
     app,
     () => w.agenda,
-    () => w.actor.accountId
+    () => w.actor.ownerId
   );
   mountTencentMeetingConnection(
     app,
     () => ({ cli: w.auth, calendar: w.calendar }),
-    () => w.actor.accountId
+    () => w.actor.ownerId
   );
   expect(
     (
@@ -271,7 +269,7 @@ it('keeps Tencent authorization and sync independent of the agenda consumer life
     ctx = new Context();
   cleanup.push(() => ctx.fiber.dispose());
   await ctx.plugin(createCredentialsPlugin(w.store));
-  await ctx.plugin(createConnectionsPlugin({ resolveAccountId: async () => w.actor.accountId }));
+  await ctx.plugin(createConnectionsPlugin({ resolveOwnerId: async () => w.actor.ownerId }));
   const connector = ctx.plugin(
     createTencentMeetingConnectionPlugin({
       root: '/unused-isolated-driver',
@@ -281,13 +279,13 @@ it('keeps Tencent authorization and sync independent of the agenda consumer life
   );
   await connector;
   const auth = ctx.tencentMeetingConnection.cli;
-  await auth.begin(w.actor.accountId);
+  await auth.begin(w.actor.ownerId);
   await vi.waitFor(() => expect(w.driver.login).toHaveBeenCalledOnce());
   w.finish();
   await vi.waitFor(async () =>
-    expect((await auth.status(w.actor.accountId)).phase).toBe('connected')
+    expect((await auth.status(w.actor.ownerId)).phase).toBe('connected')
   );
-  const id = (await auth.status(w.actor.accountId)).connections[0]!.id;
+  const id = (await auth.status(w.actor.ownerId)).connections[0]!.id;
   const consumer = ctx.plugin(
     createMeetingAgendaPlugin({
       store: w.agendaStore,
@@ -303,7 +301,7 @@ it('keeps Tencent authorization and sync independent of the agenda consumer life
   expect(
     (
       await auth.read(
-        w.actor.accountId,
+        w.actor.ownerId,
         id,
         TENCENT_CLI_CALENDAR,
         '2026-10-25T00:00:00Z',
@@ -312,5 +310,5 @@ it('keeps Tencent authorization and sync independent of the agenda consumer life
     ).events
   ).toHaveLength(1);
   await connector.dispose();
-  await expect(auth.status(w.actor.accountId)).rejects.toThrow();
+  await expect(auth.status(w.actor.ownerId)).rejects.toThrow();
 });

@@ -50,7 +50,9 @@ export interface CordisPluginDocument {
     entryId: string;
   };
   /** Server-owned executable projection; never part of the public display schema. */
-  sessionExecution?: { selection: SessionPluginSelection; version?: string; defaultForSession?: boolean } | undefined;
+  sessionExecution?:
+    | { selection: SessionPluginSelection; version?: string; defaultForSession?: boolean }
+    | undefined;
   /** Standard installations retain their identity without claiming a Cordis module. */
   sessionInstallation?: {
     id: string;
@@ -213,10 +215,7 @@ export async function cordisPluginCatalog(options: {
           summary:
             assetLocalization(pkg.manifest['product'] ?? pkg.manifest).summary ??
             assetLocalization({
-              summary:
-                entry.name === '@keeco/text-tools'
-                  ? 'Cordis 插件：规范化 Unicode、空白和大小写。'
-                  : '通过原生 Cordis Loader 装载的插件。'
+              summary: entry.name === '@keeco/text-tools' ? '规范化 Unicode、空白和大小写。' : ''
             }).summary ??
             '',
           documentation:
@@ -224,7 +223,7 @@ export async function cordisPluginCatalog(options: {
               ? bundledPluginDocumentation('text-tools')[0]!.content
               : typeof pkg.manifest['documentation'] === 'string'
                 ? pkg.manifest['documentation'].slice(0, 128 * 1024)
-                : '## 发布者说明尚未提供\n\n当前包没有随发布提供详细说明。请先核对发布者提供的用途、配置、依赖和权限说明，再决定是否使用。装载状态只能证明插件是否运行，不能替代功能说明。',
+                : '发布者尚未提供用途、配置、依赖和权限说明。',
           publisher:
             pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
               ? 'KeeCo'

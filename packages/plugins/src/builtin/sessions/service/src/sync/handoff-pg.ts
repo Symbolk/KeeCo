@@ -48,6 +48,7 @@ export class PgHandoffStore implements OwnedHandoffStore {
   }
 
   private async bindOwner(client: PoolClient, owner: HandoffLocalOwner): Promise<void> {
+    if (!owner.accountId) throw new Error('handoff_account_required');
     const result = await client.query(
       `INSERT INTO sync_handoff_local_owners
       (transfer_id,tenant_id,user_id,account_id,pairing_id,grant_id,role) VALUES($1,$2,$3,$4,$5,$6,$7)

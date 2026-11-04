@@ -1,3 +1,4 @@
+import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 /**
  * US05-5 (docs/plans/2026-09-29-unified-session-runtime-implementation.md §US05;
  * runtime/HARNESS-EXECUTION-CONTRACTS.md): the capability-freeze contract — a
@@ -45,6 +46,7 @@ const CLOSED_PARAMETERS = { type: 'object', properties: {}, additionalProperties
 describe('US05 CapabilityView.pin — frozen definition across the whole call', () => {
   it('a hot re-registration during the lease cannot hijack a pinned call', async () => {
     const { host, generation, tools } = await preparedGeneration('pub-us05-pin');
+    approveFixtureTools(generation.internalContext(), 'cap_probe');
     try {
       const v1 = versionedTool('cap_probe', 'v1', CLOSED_PARAMETERS);
       const disposeV1 = tools.register(v1);
@@ -96,6 +98,7 @@ describe('US05 CapabilityView.pin — frozen definition across the whole call', 
 
   it('a swap landing inside a policy wait cannot swap any in-flight call (pinned or by-name)', async () => {
     const { host, generation, tools } = await preparedGeneration('pub-us05-wait');
+    approveFixtureTools(generation.internalContext(), 'cap_wait');
     try {
       const ctx = generation.internalContext();
       let current: ToolDefinition = versionedTool('cap_wait', 'v1', CLOSED_PARAMETERS);
@@ -152,6 +155,7 @@ describe('US05 CapabilityView.pin — frozen definition across the whole call', 
 
   it('governance still applies to pinned calls: a guard denial is final', async () => {
     const { host, generation, tools } = await preparedGeneration('pub-us05-guard');
+    approveFixtureTools(generation.internalContext(), 'cap_guarded');
     try {
       let bodyRuns = 0;
       const v1 = {

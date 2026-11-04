@@ -26,6 +26,10 @@ import {
 
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
+  sourceAuthor?: (
+    request: FastifyRequest,
+    actor: CatalogActor
+  ) => Promise<import('@keeco/model-gateway').ModelSourceAuthor | undefined>;
   /** Real inference through the composition's authorized, metered gateway. */
   checkModel?: (actor: CatalogActor, identifier: string, signal: AbortSignal) => Promise<void>;
   validateGrantSubject?: (
@@ -255,13 +259,23 @@ export function registerModelCatalogRoutes(
   options: ModelCatalogRouteOptions
 ): void {
   const { service, resolveActor } = options;
+  const sourceAuthors = new WeakMap<
+    FastifyRequest,
+    import('@keeco/model-gateway').ModelSourceAuthor
+  >();
 
   const actor = async (
     request: FastifyRequest
   ): Promise<CatalogActor & { managementScope: 'own' | 'platform' }> => {
     const who = await resolveActor(request);
     const query = request.query as QueryParams;
-    return { ...who, managementScope: query['scope'] === 'own' ? 'own' : 'platform' };
+    const selected = {
+      ...who,
+      managementScope: query['scope'] === 'own' ? ('own' as const) : ('platform' as const)
+    };
+    const sourceAuthor = sourceAuthors.get(request);
+    if (sourceAuthor) return { ...selected, sourceAuthor };
+    return selected;
   };
 
   // A legacy alias only maps its fixed query; authorization stays in the shared handler.
@@ -270,6 +284,12 @@ export function registerModelCatalogRoutes(
     async (request: FastifyRequest, reply: FastifyReply): Promise<void | FastifyReply> => {
       const query = { ...(request.query as QueryParams), ...fixed };
       request.query = query;
+      const targetBody = request.body as { enterpriseId?: unknown } | undefined;
+      if (
+        targetBody?.enterpriseId !== undefined &&
+        targetBody.enterpriseId !== query['enterpriseId']
+      )
+        return invalidBody(request, reply);
       if (
         query['scope'] !== undefined &&
         query['scope'] !== 'own' &&
@@ -284,6 +304,27 @@ export function registerModelCatalogRoutes(
         });
       }
     };
+
+  // Management authentication selects the resource actor in an earlier preHandler.
+  app.addHook('preHandler', async (request, reply) => {
+    // Only semantic CRUD authors source evidence; checks/defaults/grants keep their existing authority.
+    const path = request.url.split('?')[0]!;
+    if (
+      request.method === 'POST' &&
+      options.sourceAuthor &&
+      /^\/api\/(?:v1\/(?:model-providers|models|model-routes)|self\/v1\/maas\/(?:providers|models))(?:\/(?:update|delete|routes))?$/.test(
+        path
+      )
+    ) {
+      try {
+        const author = await options.sourceAuthor(request, await actor(request));
+        if (author) sourceAuthors.set(request, author);
+      } catch (error) {
+        if (sendCatalogError(error, request, reply)) return reply;
+        throw error;
+      }
+    }
+  });
 
   const handle = async <T>(
     request: FastifyRequest,
@@ -316,7 +357,11 @@ export function registerModelCatalogRoutes(
         return invalidBody(request, reply);
       const { id } = request.params as { id: string };
       const revision = await options.revisions.capture(
-        { tenantId: who.tenantId, userId: who.userId },
+        {
+          tenantId: who.tenantId,
+          userId: who.userId,
+          ...(who.accountAuthentication ? { accountAuthentication: who.accountAuthentication } : {})
+        },
         id
       );
       // Use authorization permits publishing a reference, not revealing a
@@ -621,7 +666,7 @@ export function registerModelCatalogRoutes(
 
   const onPOSTModelsRoutes: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);
-    if (!requireAdmin(who, request, reply)) return reply;
+    if (who.managementScope === 'platform' && !requireAdmin(who, request, reply)) return reply;
     const id = requireQueryId(request, reply, 'id');
     if (!id) return reply;
     const body = parseBody(routeCreateBodySchema, request, reply);
@@ -646,7 +691,7 @@ export function registerModelCatalogRoutes(
 
   const onPOSTModelRoutesUpdate: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);
-    if (!requireAdmin(who, request, reply)) return reply;
+    if (who.managementScope === 'platform' && !requireAdmin(who, request, reply)) return reply;
     const routeId = requireQueryId(request, reply, 'routeId');
     if (!routeId) return reply;
     const body = parseBody(routePatchSchema, request, reply);
@@ -664,7 +709,7 @@ export function registerModelCatalogRoutes(
 
   const onPOSTModelRoutesDelete: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);
-    if (!requireAdmin(who, request, reply)) return reply;
+    if (who.managementScope === 'platform' && !requireAdmin(who, request, reply)) return reply;
     const routeId = requireQueryId(request, reply, 'routeId');
     if (!routeId) return reply;
     return handle(request, reply, async () => {

@@ -24,12 +24,12 @@ export async function openLocalMemoryOwner(options: {
   sessions: SessionStore;
   permissions: Pick<CapabilityPermissions, 'identity'>;
   projects: SqliteProjects;
-  actor(): Promise<{ accountId?: string; tenantId: string; userId: string } | null>;
+  actor(): Promise<{ ownerId?: string; tenantId: string; userId: string } | null>;
 }) {
   const resolve = async (source: ScopedMemoryActor) => {
     const actor = await options.actor();
     if (
-      !actor?.accountId ||
+      !actor?.ownerId ||
       (!source.account &&
         (!source.user ||
           source.user.id !== actor.userId ||
@@ -39,8 +39,8 @@ export async function openLocalMemoryOwner(options: {
     const identity = await options.permissions
       .identity(source.account ?? actor.userId)
       .catch(() => null);
-    if (identity?.accountId !== actor.accountId) throw new CoreMemoryError('memory_denied');
-    return actor as typeof actor & { accountId: string };
+    if (identity?.ownerId !== actor.ownerId) throw new CoreMemoryError('memory_denied');
+    return actor as typeof actor & { ownerId: string };
   };
   const resourceRequests = new WeakMap<
     ScopedMemoryActor,
@@ -56,10 +56,10 @@ export async function openLocalMemoryOwner(options: {
         const scopes = [
           {
             kind: 'personal' as const,
-            id: actor.accountId,
+            id: actor.ownerId,
             label: '个人记忆',
             writable: true,
-            accountId: actor.accountId,
+            ownerId: actor.ownerId,
             tenantId: actor.tenantId
           },
           ...projects.projects
@@ -69,7 +69,7 @@ export async function openLocalMemoryOwner(options: {
               id: p.id,
               label: p.name,
               writable: true,
-              accountId: actor.accountId,
+              ownerId: actor.ownerId,
               tenantId: actor.tenantId
             }))
         ];
@@ -154,10 +154,8 @@ export async function openLocalMemoryOwner(options: {
   ) => {
     const run = request.runId ? await options.runs.getRun(request.runId) : null;
     const proof = run?.input.principal?.accountAuthentication;
-    if (proof && proof.kind !== 'account-session') throw new CoreMemoryError('memory_denied');
-    const source: ScopedMemoryActor = proof
-      ? { account: proof }
-      : { user: { id: request.userId, tenantId: request.tenantId } };
+    if (proof) throw new CoreMemoryError('memory_denied');
+    const source: ScopedMemoryActor = { user: { id: request.userId, tenantId: request.tenantId } };
     resourceRequests.set(source, { request, inspection });
     const actor = await resolve(source);
     const scopes = await boundScopes(request, actor, await core.scopes(source), write, inspection);

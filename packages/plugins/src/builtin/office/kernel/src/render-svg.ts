@@ -1,3 +1,4 @@
+import { chartLayout } from './chart-layout.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
 import {
   paragraphLineHeight,
@@ -181,16 +182,39 @@ function croppedImage(
 }
 
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
-  const pad = { l: 28, t: chart.title ? 22 : 10, r: 10, b: 22 };
-  const x = item.x + pad.l,
-    y = item.y + pad.t;
-  const w = Math.max(8, item.width - pad.l - pad.r),
-    h = Math.max(8, item.height - pad.t - pad.b);
-  const max = Math.max(1, ...chart.series.flatMap((series) => series.values));
+  const geometry = chartLayout(
+    item.width,
+    item.height,
+    chart.kind,
+    chart.title,
+    chart.categories,
+    chart.series
+  );
+  const x = item.x + geometry.left,
+    y = item.y + geometry.top;
+  const w = geometry.plotWidth,
+    h = geometry.plotHeight;
+  const max = chart.series.reduce(
+    (value, series) => series.values.reduce((best, current) => Math.max(best, current), value),
+    1
+  );
   let body = `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="#F8FAFC" stroke="#D5DCE6"/>`;
-  if (chart.title) {
-    body += `<text x="${(item.x + item.width / 2).toFixed(2)}" y="${(item.y + 16).toFixed(2)}" text-anchor="middle" font-size="12" fill="#19344B">${escape(chart.title)}</text>`;
-  }
+  geometry.titles.forEach((line, index) => {
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + 16 + index * 17}" text-anchor="middle" font-size="16" fill="#19344B">${escape(line)}</text>`;
+  });
+  geometry.legends.forEach((line, index) => {
+    body += `<text x="${item.x + 8}" y="${item.y + item.height - geometry.legends.length * 14 + index * 14}" font-size="13.33" fill="#5B6B7C">${escape(line)}</text>`;
+  });
+  geometry.labels.forEach((lines, index) =>
+    lines.forEach((line, lineIndex) => {
+      const horizontal = chart.kind === 'bar';
+      const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
+      const labelY = horizontal
+        ? y + (index * h) / chart.categories.length + 12 + lineIndex * 13
+        : y + h + 13 + lineIndex * 13;
+      body += `<text x="${labelX}" y="${labelY}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="12" fill="#5B6B7C">${escape(line)}</text>`;
+    })
+  );
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
     const values = chart.series[0]?.values ?? [];
     const total = values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
@@ -222,14 +246,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   if (chart.kind === 'bar') {
     const slot = h / groups,
       barH = slot / (seriesCount + 0.6);
-    chart.categories.forEach((label, index) => {
+    chart.categories.forEach((_label, index) => {
       chart.series.forEach((series, seriesIndex) => {
         const value = series.values[index] ?? 0;
         const width = (Math.max(0, value) / max) * w;
         const top = y + index * slot + barH * seriesIndex;
         body += `<rect x="${x}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${series.color}"/>`;
       });
-      body += `<text x="${item.x + 4}" y="${(y + index * slot + slot / 2).toFixed(2)}" font-size="9" fill="#5B6B7C">${escape(label)}</text>`;
     });
     return body;
   }
@@ -249,14 +272,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     return body;
   }
   const barW = slot / (seriesCount + 0.6);
-  chart.categories.forEach((label, index) => {
+  chart.categories.forEach((_label, index) => {
     chart.series.forEach((series, seriesIndex) => {
       const value = series.values[index] ?? 0;
       const height = (Math.max(0, value) / max) * h;
       const left = x + index * slot + barW * seriesIndex;
       body += `<rect x="${left.toFixed(2)}" y="${(y + h - height).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${series.color}"/>`;
     });
-    body += `<text x="${(x + index * slot + slot / 2).toFixed(2)}" y="${(item.y + item.height - 6).toFixed(2)}" text-anchor="middle" font-size="9" fill="#5B6B7C">${escape(label)}</text>`;
   });
   return body;
 }

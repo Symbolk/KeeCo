@@ -182,7 +182,15 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
         if (!Regex("/v1/[a-z/]+").matches(path)) throw Refusal("peer_request_invalid", 400)
         val payload = input.get("body").toString().toByteArray(Charsets.UTF_8)
         if (payload.size > (if (path == "/v1/sessions/attachments") 393216 else 32768)) throw Refusal("peer_request_too_large", 413)
-        val expected = fingerprint(readCertificate(input.getString("peerCertificate")))
+        val expected = if (input.has("peerCertificate")) {
+            val pin = fingerprint(readCertificate(input.getString("peerCertificate")))
+            if (input.has("peerFingerprint") && input.getString("peerFingerprint") != pin) throw Refusal("peer_certificate_mismatch")
+            pin
+        } else {
+            val pin = input.optString("peerFingerprint", "")
+            if (!Regex("[a-f0-9]{64}").matches(pin)) throw Refusal("peer_certificate_required", 400)
+            pin
+        }
         val socket = context(input, expected).socketFactory.createSocket() as SSLSocket
         val id = ids.incrementAndGet(); sockets[id] = socket
         try { workers.execute {

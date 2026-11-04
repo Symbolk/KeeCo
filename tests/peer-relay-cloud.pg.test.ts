@@ -83,11 +83,11 @@ it('uses the full cloud upgrade and original device authorization for paired TLS
         }
       );
       hosts.push(host);
-      const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: label });
+      const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: label });
       const headers = {
         host: '127.0.0.1',
         origin: 'http://127.0.0.1',
-        cookie: `isolated_relay_${label}=${boot.login.token}`
+        cookie: `isolated_relay_${label}=${boot.token}`
       };
       const command = async <T>(action: string, payload: object = {}) => {
         const r = await host.app.inject({
@@ -138,8 +138,8 @@ it('uses the full cloud upgrade and original device authorization for paired TLS
         host,
         command,
         headers,
-        token: boot.login.token,
-        accountId: boot.login.principal.authentication.accountId,
+        token: boot.token,
+        accountId: boot.owner.ownerId,
         cookie,
         connectionId: String(rows.rows[0]!.id),
         cloudDeviceId: String(rows.rows[0]!.device_id),
@@ -217,10 +217,16 @@ it('uses the full cloud upgrade and original device authorization for paired TLS
     b.network(false);
     // The original NIC monitor ticks every second; polling must include a complete tick and listener cleanup.
     await expect
-      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('unavailable');
     await expect
-      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('unavailable');
     const read = () =>
       service.call(
@@ -290,10 +296,16 @@ it('uses the full cloud upgrade and original device authorization for paired TLS
     a.network(true);
     b.network(true);
     await expect
-      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('listening');
     await expect
-      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('listening');
     await a.command('webrtc', { pairingId, expiresAt });
     await b.command('webrtc', { pairingId, expiresAt });
@@ -327,10 +339,16 @@ it('uses the full cloud upgrade and original device authorization for paired TLS
     b.network(false);
     // The original NIC monitor ticks every second; polling must include a complete tick and listener cleanup.
     await expect
-      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('unavailable');
     await expect
-      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('unavailable');
 
     // Source-side consent removal immediately closes this route; no unrelated cloud fallback.
@@ -340,10 +358,16 @@ it('uses the full cloud upgrade and original device authorization for paired TLS
     b.network(true);
     // The same approved interface is recovered without human reconfiguration.
     await expect
-      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await a.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('listening');
     await expect
-      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {timeout:5000,interval:100})
+      .poll(async () => (await b.command<PeerConnectionsStatus>('status')).listener, {
+        timeout: 5000,
+        interval: 100
+      })
       .toBe('listening');
     await expect(read()).resolves.toEqual(expect.objectContaining({ deviceId: pair.peerDeviceId }));
     expect(await task('submit', request)).toMatchObject({

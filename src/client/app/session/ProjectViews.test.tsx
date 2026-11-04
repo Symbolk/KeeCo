@@ -10,6 +10,7 @@ import {
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
+import { ApiError } from '@keeco/shared/api';
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
@@ -38,11 +39,18 @@ vi.mock('../../shared/api/projectMemory', () => ({
       .mockResolvedValue({ memory: { text: '' }, revision: 0, enabled: true, updatedAt: null })
   }
 }));
-vi.mock('./projectSessionQueries', async original => ({
+vi.mock('./projectSessionQueries', async (original) => ({
   ...(await original<typeof import('./projectSessionQueries')>()),
   readProjectSessionPage: async (query: { projectIds: string[] }) => {
     const result = await mocks.sessions();
-    return { ok: true, ...result, sessions: result.sessions.map((session: object) => ({ ...session, projectId: query.projectIds[0] })) };
+    return {
+      ok: true,
+      ...result,
+      sessions: result.sessions.map((session: object) => ({
+        ...session,
+        projectId: query.projectIds[0]
+      }))
+    };
   }
 }));
 vi.mock('./projectApi', async (original) => ({
@@ -412,13 +420,58 @@ it('reports an unconfigured workspace honestly instead of fake controls', async 
       <ProjectWorkspacePanel projectId="project-a" />
     </MemoryRouter>
   );
-  expect(
-    await screen.findByText(
-      /未配置项目执行工作区目录（projects\.workspacesDirectory），进程与 Git 能力未开启。/
-    )
-  ).toBeTruthy();
+  expect(await screen.findByText(/项目执行目录未配置，暂不能运行程序或使用 Git。/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '查看差异' })).toBeNull();
 });
+
+it.each([401, 403])(
+  'clears project session titles on HTTP %s without removing the project',
+  async (status) => {
+    mocks.sessions.mockResolvedValue({
+      sessions: [
+        {
+          id: 'child',
+          title: '受保护的项目会话',
+          lifecycle: 'open',
+          revision: 1,
+          updatedAt: '2026-10-10T01:00:00Z'
+        }
+      ]
+    });
+    const view = render(
+      <MemoryRouter>
+        <ProjectNavigation onOpen={() => {}} activeId="child" reload={0} />
+      </MemoryRouter>
+    );
+    await screen.findByRole('link', { name: '受保护的项目会话' });
+    mocks.sessions.mockRejectedValue(new ApiError(status, '会话读取已拒绝'));
+    view.rerender(
+      <MemoryRouter>
+        <ProjectNavigation onOpen={() => {}} activeId="child" reload={1} />
+      </MemoryRouter>
+    );
+    await screen.findByText('会话读取已拒绝');
+    expect(screen.queryByRole('link', { name: '受保护的项目会话' })).toBeNull();
+    expect(screen.getByRole('button', { name: '收起项目 个人产品' })).toBeTruthy();
+    mocks.sessions.mockResolvedValue({
+      sessions: [
+        {
+          id: 'child',
+          title: '重新授权的会话',
+          lifecycle: 'open',
+          revision: 2,
+          updatedAt: '2026-10-10T01:00:00Z'
+        }
+      ]
+    });
+    view.rerender(
+      <MemoryRouter>
+        <ProjectNavigation onOpen={() => {}} activeId="child" reload={2} />
+      </MemoryRouter>
+    );
+    await screen.findByRole('link', { name: '重新授权的会话' });
+  }
+);
 
 it('nests sessions in the project tree and collapsing does not navigate', async () => {
   mocks.sessions.mockResolvedValue({

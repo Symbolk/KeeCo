@@ -53,7 +53,8 @@ async function harness(): Promise<Harness> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  // Replay the historical contract before migration 0203 archives its tables and aliases.
+  await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
   const store = new PgSessionStore(pool);
   const compat = new CollaborationCompat({ store, pool });
   const app = Fastify({ logger: false });

@@ -10,8 +10,7 @@ import { fileEntryKey, projectFileTabKey } from './FileOpenContext';
 import type { EditorScopeContinuation } from '../../shared/agent/editorDraftStorage';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 
-export type SessionTool =
-  'changes' | 'goals' | 'participants' | 'fork' | 'browser' | 'computer';
+export type SessionTool = 'changes' | 'goals' | 'participants' | 'fork' | 'browser' | 'computer';
 export interface PersonalFilesView {
   folderId: string;
   layout: 'grid' | 'list';

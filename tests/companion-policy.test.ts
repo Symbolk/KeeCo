@@ -2,6 +2,38 @@ import { expect, it } from 'vitest';
 import { companionBindingAllowed, defaultCompanionSettings } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 
+it('checks local ownership independently of cloud accounts and accepts only a verified legacy mapping', () => {
+  const ownerId = newEntityId(),
+    accountId = newEntityId();
+  const binding = { tools: [{ capability: 'agent.plan' }] };
+  const facts = {
+    owner_id: ownerId,
+    revision: 3,
+    settings: JSON.stringify({ ...defaultCompanionSettings(), enabled: true }),
+    authority_ceiling: { companionPolicy: { ownerId, revision: 3 } }
+  };
+  expect(companionBindingAllowed(binding, facts)).toBe(true);
+  expect(companionBindingAllowed(binding, { ...facts, owner_id: newEntityId() })).toBe(false);
+  const historical = {
+    ...facts,
+    authority_ceiling: { companionPolicy: { accountId, revision: 3 } }
+  };
+  expect(companionBindingAllowed(binding, historical)).toBe(false);
+  expect(companionBindingAllowed(binding, { ...historical, legacy_owner_id: ownerId })).toBe(true);
+  expect(companionBindingAllowed(binding, { ...historical, legacy_owner_id: newEntityId() })).toBe(
+    false
+  );
+  expect(
+    companionBindingAllowed(binding, {
+      ...facts,
+      authority_ceiling: { companionPolicy: { accountId, ownerId, revision: 3 } }
+    })
+  ).toBe(false);
+  expect(
+    companionBindingAllowed(binding, { ...facts, owner_id: undefined, account_id: ownerId })
+  ).toBe(false);
+});
+
 it('both ledgers use the same versioned task ceiling, with legacy chat remaining narrow', () => {
   const accountId = newEntityId();
   const binding = { tools: [{ capability: 'agent.plan' }, { capability: 'agent.finish' }] };

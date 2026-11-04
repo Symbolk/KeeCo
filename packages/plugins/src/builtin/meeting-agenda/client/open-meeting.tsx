@@ -203,7 +203,7 @@ export function OpenMeetingButton({
       >
         <div className="meeting-agenda-open-actions">
           <Button
-            type="text"
+            type="primary"
             disabled={disabled || busy}
             loading={busy && !recordingRequested}
             onClick={() => void open()}
@@ -211,7 +211,7 @@ export function OpenMeetingButton({
             仅打开会议
           </Button>
           <Button
-            type="text"
+            variant="outlined"
             className="meeting-agenda-open"
             disabled={disabled || busy || !onRecord || systemAudio === undefined}
             loading={busy && recordingRequested}

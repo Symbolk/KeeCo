@@ -35,11 +35,11 @@ export async function listOrganizationTeams(pool: Pool, tenantId: string) {
   }));
 }
 
-export async function listOrganizationMembers(pool: Pool, tenantId: string) {
+export async function listOrganizationMembers(pool: Pool, tenantId: string, asOf = new Date()) {
   const quota = (await pool.query('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [tenantId]))
     .rows[0];
   if (!quota) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
-  const month = billingPeriod(new Date(), quota.billing_cycle_day).key;
+  const month = billingPeriod(asOf, quota.billing_cycle_day).key;
   const rows = await pool.query<QueryResultRow>(
     `SELECT u.id,u.tenant_id,ba.account_id,u.email,u.display_name,u.status,u.roles,u.created_at,u.updated_at,
       COALESCE(m.team_ids,ARRAY[]::text[]) AS team_ids,COALESCE(m.team_names,ARRAY[]::text[]) AS team_names,

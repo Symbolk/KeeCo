@@ -126,16 +126,23 @@ export class PackageStore {
     const deadline = Date.now() + 15000;
     try {
       for (;;) {
-        try { lock.exec('BEGIN IMMEDIATE'); break; }
-        catch (error) {
+        try {
+          lock.exec('BEGIN IMMEDIATE');
+          break;
+        } catch (error) {
           if ((error as { errcode?: number }).errcode !== 5) throw error;
           if (Date.now() >= deadline) throw new Error('package_store_busy', { cause: error });
           await delay(25);
         }
       }
-      try { return await work(); }
-      finally { lock.exec('ROLLBACK'); }
-    } finally { lock.close(); }
+      try {
+        return await work();
+      } finally {
+        lock.exec('ROLLBACK');
+      }
+    } finally {
+      lock.close();
+    }
   }
 
   /** A live process pin survives publication removal; stale pins are conservative. */
@@ -146,7 +153,13 @@ export class PackageStore {
       const root = join(this.root, 'usage');
       await mkdir(root, { recursive: true });
       const path = await mkdtemp(join(root, `${process.pid}-`));
-      await writeFile(join(path, 'pin.json'), JSON.stringify({ pid: process.pid, directories: packages.map((item) => this.contentDir(item)) }));
+      await writeFile(
+        join(path, 'pin.json'),
+        JSON.stringify({
+          pid: process.pid,
+          directories: packages.map((item) => this.contentDir(item))
+        })
+      );
       return path;
     });
     return () => this.exclusive(() => rm(pin, { recursive: true, force: true }));
@@ -171,13 +184,18 @@ export class PackageStore {
   ): Promise<boolean> {
     try {
       const manifest = await this.contentManifest(descriptor);
-      if (manifest.name !== descriptor.name || manifest.version !== descriptor.version || manifest.contentDigest !== descriptor.contentDigest) return false;
+      if (
+        manifest.name !== descriptor.name ||
+        manifest.version !== descriptor.version ||
+        manifest.contentDigest !== descriptor.contentDigest
+      )
+        return false;
       const directory = this.contentDir(descriptor);
       const fingerprint = await contentFingerprint(directory);
       const key = directory + ':' + descriptor.contentDigest;
       if (this.verifiedContent.get(key) === fingerprint) return true;
       if ((await digestTree(directory)) !== descriptor.contentDigest) return false;
-      if (await contentFingerprint(directory) !== fingerprint) return false;
+      if ((await contentFingerprint(directory)) !== fingerprint) return false;
       this.verifiedContent.set(key, fingerprint);
       return true;
     } catch {
@@ -357,7 +375,10 @@ export class PackageStore {
     return this.exclusive(() => this.pinClosureLocked(publicationId, packages));
   }
 
-  private async pinClosureLocked(publicationId: string, packages: readonly PackageDescriptor[]): Promise<void> {
+  private async pinClosureLocked(
+    publicationId: string,
+    packages: readonly PackageDescriptor[]
+  ): Promise<void> {
     const dir = this.publicationDir(publicationId);
     await mkdir(dir, { recursive: true });
     const record = {
@@ -446,7 +467,9 @@ export class PackageStore {
 
   /** Release a publication's references so its content becomes sweepable. */
   async releasePublication(publicationId: string): Promise<void> {
-    await this.exclusive(() => rm(this.publicationDir(publicationId), { recursive: true, force: true }));
+    await this.exclusive(() =>
+      rm(this.publicationDir(publicationId), { recursive: true, force: true })
+    );
   }
 
   /**
@@ -463,11 +486,19 @@ export class PackageStore {
     const usageRoot = join(this.root, 'usage');
     await mkdir(usageRoot, { recursive: true });
     for (const entry of await readdir(usageRoot)) {
-      const pin = JSON.parse(await readFile(join(usageRoot, entry, 'pin.json'), 'utf8')) as { pid: number; directories: string[] };
-      if (!Number.isSafeInteger(pin.pid) || pin.pid <= 0 || !Array.isArray(pin.directories)) throw new Error('package_usage_pin_invalid');
-      try { process.kill(pin.pid, 0); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ESRCH') { await rm(join(usageRoot, entry), { recursive: true, force: true }); continue; }
+      const pin = JSON.parse(await readFile(join(usageRoot, entry, 'pin.json'), 'utf8')) as {
+        pid: number;
+        directories: string[];
+      };
+      if (!Number.isSafeInteger(pin.pid) || pin.pid <= 0 || !Array.isArray(pin.directories))
+        throw new Error('package_usage_pin_invalid');
+      try {
+        process.kill(pin.pid, 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+          await rm(join(usageRoot, entry), { recursive: true, force: true });
+          continue;
+        }
         throw error;
       }
       for (const directory of pin.directories) referenced.add(resolve(directory));
@@ -532,11 +563,15 @@ export class PackageStore {
 async function contentFingerprint(root: string): Promise<string> {
   const hash = createHash('sha256');
   const visit = async (directory: string): Promise<void> => {
-    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    )) {
       const path = join(directory, entry.name);
       if (entry.isSymbolicLink()) throw new Error('package_content_symlink');
       const facts = await stat(path, { bigint: true });
-      hash.update(`${relative(root, path)}:${facts.ino}:${facts.ctimeNs}:${facts.mtimeNs}:${facts.size}\n`);
+      hash.update(
+        `${relative(root, path)}:${facts.ino}:${facts.ctimeNs}:${facts.mtimeNs}:${facts.size}\n`
+      );
       if (entry.isDirectory()) await visit(path);
     }
   };
@@ -893,7 +928,12 @@ export async function buildClosure(
         const child = join(directory, entry.name);
         if (entry.name === 'node_modules')
           for (const peer of harnessHostPeers)
-            if (await stat(join(child, ...peer.name.split('/'), 'package.json')).then(() => true, () => false))
+            if (
+              await stat(join(child, ...peer.name.split('/'), 'package.json')).then(
+                () => true,
+                () => false
+              )
+            )
               throw new Error(`package ${descriptor.name} bundles host peer ${peer.name}`);
         await inspect(child);
       }

@@ -1,19 +1,19 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { Context } from '@keeco/cordis';
-import Fastify from 'fastify';
-import { expect, it } from 'vitest';
 import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
 import { loadConfig } from '@keeco/config';
+import { Context } from '@keeco/cordis';
 import {
   compositionArtifactVerifier,
   executionCompositionScope,
-  prepareOwnedPublishedComposition,
   PgCompositionPublicationStore,
+  prepareOwnedPublishedComposition,
   type CompositionOwnerClaim
 } from '@keeco/plugins';
 import { createPool, migrate } from '@keeco/storage';
+import Fastify from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, it } from 'vitest';
 import { registerPluginCompositionPublicationRoutes } from '../apps/api/src/plugin-composition-publications.js';
 import { trustedWorkerModules } from '../apps/cli/src/trusted-worker-modules.js';
 
@@ -96,24 +96,24 @@ it.skipIf(!existsSync(configPath))(
       await app.ready();
       const unauthenticated = await app.inject({
         method: 'GET',
-        url: `/api/v1/plugin-market/compositions/publications/head?workspaceId=${workspaceId}`
+        url: `/api/v1/runtime-compositions/publications/head?workspaceId=${workspaceId}`
       });
       expect(unauthenticated.statusCode).toBe(401);
       const forbidden = await app.inject({
         method: 'GET',
-        url: `/api/v1/plugin-market/compositions/publications/head?workspaceId=${workspaceId}`,
+        url: `/api/v1/runtime-compositions/publications/head?workspaceId=${workspaceId}`,
         headers: { 'x-test-user': 'viewer' }
       });
       expect(forbidden.statusCode).toBe(403);
       const wrongTenant = await app.inject({
         method: 'GET',
-        url: `/api/v1/plugin-market/compositions/publications/head?workspaceId=${workspaceId}&tenantId=other`,
+        url: `/api/v1/runtime-compositions/publications/head?workspaceId=${workspaceId}&tenantId=other`,
         headers
       });
       expect(wrongTenant.statusCode).toBe(403);
       const initial = await app.inject({
         method: 'GET',
-        url: `/api/v1/plugin-market/compositions/publications/head?workspaceId=${workspaceId}`,
+        url: `/api/v1/runtime-compositions/publications/head?workspaceId=${workspaceId}`,
         headers
       });
       expect(initial.json()).toEqual({ scope, generation: 0, publicationId: null });
@@ -121,7 +121,7 @@ it.skipIf(!existsSync(configPath))(
       const save = async (capacity: number) =>
         app.inject({
           method: 'POST',
-          url: '/api/v1/plugin-market/compositions/publications',
+          url: '/api/v1/runtime-compositions/publications',
           headers,
           payload: {
             entries: [{ id: 'published-monitor', name: module.name, config: { capacity } }],
@@ -134,7 +134,7 @@ it.skipIf(!existsSync(configPath))(
         });
       const injected = await app.inject({
         method: 'POST',
-        url: '/api/v1/plugin-market/compositions/publications',
+        url: '/api/v1/runtime-compositions/publications',
         headers,
         payload: {
           entries: [
@@ -157,7 +157,7 @@ it.skipIf(!existsSync(configPath))(
         (
           await app.inject({
             method: 'POST',
-            url: '/api/v1/plugin-market/compositions/publications',
+            url: '/api/v1/runtime-compositions/publications',
             headers,
             payload: {
               entries: [{ id: 'published-monitor', name: module.name, config: { capacity: 32 } }],
@@ -168,7 +168,7 @@ it.skipIf(!existsSync(configPath))(
       ).toBe(400);
       const invalidBytes = await app.inject({
         method: 'POST',
-        url: '/api/v1/plugin-market/compositions/publications',
+        url: '/api/v1/runtime-compositions/publications',
         headers,
         payload: {
           entries: [{ id: 'published-monitor', name: module.name, config: { capacity: 32 } }],
@@ -183,13 +183,13 @@ it.skipIf(!existsSync(configPath))(
       const publish = async (publicationId: string, expectedGeneration: number) =>
         app.inject({
           method: 'POST',
-          url: '/api/v1/plugin-market/compositions/publications/publish',
+          url: '/api/v1/runtime-compositions/publications/publish',
           headers,
           payload: { workspaceId, publicationId, expectedGeneration }
         });
       const noOwner = await publish(firstId, 0);
       expect(noOwner.statusCode).toBe(409);
-      expect(noOwner.json().code).toBe('plugin_market_conflict');
+      expect(noOwner.json().code).toBe('plugin_management_conflict');
       expect((await store.head(scope)).generation).toBe(0);
 
       const prepare = async (publicationId: string, role: 'api' | 'worker') => {
@@ -258,7 +258,7 @@ it.skipIf(!existsSync(configPath))(
         (
           await app.inject({
             method: 'GET',
-            url: `/api/v1/plugin-market/compositions/publications/head?workspaceId=${workspaceId}`,
+            url: `/api/v1/runtime-compositions/publications/head?workspaceId=${workspaceId}`,
             headers
           })
         ).json()

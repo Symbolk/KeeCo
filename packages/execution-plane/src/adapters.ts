@@ -21,6 +21,7 @@ import {
 import {
   type AccountAuthority,
   type AgentPinAuthority,
+  type InstalledReleaseView,
   type ReleaseConfigurationView,
   type SkillAuthority
 } from '@keeco/agent-runtime';
@@ -145,6 +146,21 @@ export function serviceAccountLivenessAuthorityOf(
  * releaseId pin); the candidate-configuration service supplies the durable
  * release configuration (model/skill/plugin pins) when one exists.
  */
+export type InstalledAgentRuntimeResolution = Awaited<
+  ReturnType<AgentLifecycleService['resolveReleaseConfig']>
+> & {
+  installation: InstalledReleaseView['installation'];
+  configurationActor: string;
+  storeInstallation: NonNullable<InstalledReleaseView['storeInstallation']>;
+  installedSkills: NonNullable<InstalledReleaseView['installedSkills']>;
+};
+export interface InstalledAgentRuntime {
+  resolve(
+    input: Parameters<AgentPinAuthority['resolveInstalledRelease']>[0]
+  ): Promise<InstalledAgentRuntimeResolution | null>;
+  withBindingCommitGuard: NonNullable<AgentPinAuthority['withBindingCommitGuard']>;
+}
+
 export function agentPinAuthorityOf(
   lifecycle: AgentLifecycleService,
   configurations: CandidateConfigurationService | null,
@@ -153,15 +169,36 @@ export function agentPinAuthorityOf(
   workflows?: () => Pick<
     import('./harness/workflow-runtime.js').PgWorkflowRuntime,
     'admitProduction' | 'admitProductionRevision'
-  > | null
+  > | null,
+  installed?: InstalledAgentRuntime
 ): AgentPinAuthority {
   return {
-    async resolveInstalledRelease({ tenantId, agentId, workflowPins }) {
-      const resolved = await lifecycle.resolveInstalledConfig({
-        tenantId,
-        agentId,
-        allowGraph: true
-      });
+    ...(installed
+      ? { withBindingCommitGuard: installed.withBindingCommitGuard.bind(installed) }
+      : {}),
+    async resolveInstalledRelease(input) {
+      const { tenantId, agentId, workflowPins } = input;
+      const runtime = installed ? await installed.resolve(input) : null;
+      if (input.pinned?.storeInstallation && !runtime)
+        throw new AgentPlatformError('agent_binding_drift', 'Installed Agent runtime unavailable');
+      let resolved: Awaited<ReturnType<AgentLifecycleService['resolveReleaseConfig']>> & {
+        installation: InstalledReleaseView['installation'];
+        configurationActor: string;
+      };
+      if (runtime) resolved = runtime;
+      else {
+        const legacy = await lifecycle.resolveInstalledConfig({
+          tenantId,
+          agentId,
+          allowGraph: true
+        });
+        resolved = { ...legacy, configurationActor: legacy.installation.installedBy };
+      }
+      if (input.installationId && resolved.installation.id !== input.installationId)
+        throw new AgentPlatformError(
+          'agent_binding_drift',
+          'The selected installation does not match'
+        );
       // Graph facts are explicit in the binding. AgentRunService refuses
       // submission without its graph port, so the normal loop cannot silently
       // interpret this publication as a plain prompt.
@@ -177,8 +214,8 @@ export function agentPinAuthorityOf(
       if (configurations && resolved.revision.candidateId !== null) {
         try {
           const row = await configurations.getCandidateConfiguration(
-            { tenantId, userId: resolved.installation.installedBy },
-            resolved.installation.agentId,
+            { tenantId, userId: resolved.configurationActor },
+            agentId,
             resolved.revision.candidateId
           );
           configuration = {
@@ -201,6 +238,7 @@ export function agentPinAuthorityOf(
                 revisionDigest: dep.revisionDigest
               })),
             plugins: row.plugins.map((pin) => ({
+              bindingId: pin.bindingId,
               dependencyId: pin.dependencyId,
               pluginKey: pin.pluginKey,
               resolutionDigest: pin.resolutionDigest,
@@ -252,6 +290,12 @@ export function agentPinAuthorityOf(
         configuration = { ...configuration, workflows: [admitted] };
       } else if (workflowPins?.length) throw new Error('发布配置未授权工作流');
       return {
+        ...(runtime
+          ? {
+              storeInstallation: runtime.storeInstallation,
+              installedSkills: runtime.installedSkills
+            }
+          : {}),
         installation: resolved.installation,
         release: resolved.release,
         revision: resolved.revision,
@@ -352,21 +396,54 @@ export function artifactsSkillAccess(service: {
  * Code-carrying failures ('skill_revoked' / 'skill_bytes_missing') let the
  * authority refuse with the precise vocabulary.
  */
-export function skillAuthorityOf(service: SkillService): SkillAuthority {
+function pluginKeysOf(manifest: unknown): string[] {
+  if (manifest === null || typeof manifest !== 'object' || !('pluginKeys' in manifest)) return [];
+  const keys = manifest.pluginKeys;
+  return Array.isArray(keys) && keys.every((key) => typeof key === 'string') ? keys : [];
+}
+
+export function skillAuthorityOf(
+  service: SkillService,
+  installations?: Pick<SkillAuthority, 'resolveInstallation' | 'assertInstallation'>
+): SkillAuthority {
   return {
+    ...(installations?.resolveInstallation
+      ? {
+          resolveInstallation: (principal, id, skillId, installationRevisionId) =>
+            installations.resolveInstallation!(principal, id, skillId, installationRevisionId)
+        }
+      : {}),
+    ...(installations?.assertInstallation
+      ? {
+          assertInstallation: (principal, pin) => installations.assertInstallation!(principal, pin)
+        }
+      : {}),
     async getRevision(tenantId, revisionId) {
       const revision = await service.getRevision(tenantId, revisionId);
       const entryContentDigest = instructionEntryDigest(revision.manifest);
       // B07/V92: the owning skill's lifecycle status reaches the authority —
       // archive withdraws the skill from NEW seals (existing pins freeze).
       const skill = await service.getSkill(tenantId, { id: revision.skillId });
+      const pluginKeys = pluginKeysOf(revision.manifest);
       return {
         ...assetLocalization(revision.manifest),
+        ...(pluginKeys.length > 0 ? { pluginKeys } : {}),
         skillId: revision.skillId,
         status: revision.status,
         revoked: revision.revoked,
         skillStatus: skill.status,
-        ...(skill.key.startsWith('linkee.') ? { sourceTrust: 'hub' as const } : {}),
+        ...(revision.externalSource
+          ? {
+              sourceTrust: 'external' as const,
+              storePublication: {
+                itemId: revision.externalSource.itemId,
+                versionId: revision.externalSource.versionId,
+                artifactDigest: revision.externalSource.artifactDigest
+              }
+            }
+          : skill.key.startsWith('linkee.')
+            ? { sourceTrust: 'hub' as const }
+            : {}),
         sourceDigest: revision.sourceDigest,
         manifestDigest: revision.manifestDigest,
         entryContentDigest,
@@ -408,7 +485,11 @@ export function skillAuthorityOf(service: SkillService): SkillAuthority {
       const revision = await service.getRevision(tenantId, revisionId);
       const skill = await service.getSkill(tenantId, { id: revision.skillId });
       return {
-        ...(skill.key.startsWith('linkee.') ? { sourceTrust: 'hub' as const } : {}),
+        ...(revision.externalSource
+          ? { sourceTrust: 'external' as const }
+          : skill.key.startsWith('linkee.')
+            ? { sourceTrust: 'hub' as const }
+            : {}),
         manifestDigest: document.manifestDigest,
         entryContentDigest: document.entry.contentDigest,
         schemaVersion: document.schemaVersion,

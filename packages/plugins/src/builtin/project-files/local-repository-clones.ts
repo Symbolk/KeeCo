@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage/local';
@@ -17,6 +18,10 @@ import {
 import type { Context, Plugin } from '@keeco/cordis';
 
 type Authority = NonNullable<ConnectorInvokeContext['authority']>;
+function localOwnerId(authority: Authority): string {
+  if (!authority.ownerId) throw new ProjectError('project_denied', '本机所有者不可用。');
+  return authority.ownerId;
+}
 export interface RepositoryCloneStart {
   request: RepositoryCloneRequest;
   repository: RemoteRepositoryView;
@@ -50,6 +55,9 @@ export class LocalRepositoryClones {
       { sql: 'ALTER TABLE repository_clones ADD COLUMN repository_metadata TEXT' },
       { sql: 'ALTER TABLE repository_clones ADD COLUMN download_receipt TEXT' }
     ]);
+    await migrateLocalOwnerTables(this.db, 'repository_clones', [
+      { table: 'repository_clones', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
     for (const row of (
       await this.db.query(
         "SELECT id,record FROM repository_clones WHERE json_extract(record,'$.status') IN ('queued','running','canceling')"
@@ -69,7 +77,7 @@ export class LocalRepositoryClones {
     await this.projects.list(actor);
     return this.db.query(
       `SELECT c.id,c.record,c.repository_metadata,c.download_receipt FROM repository_clones c
-      JOIN identity_accounts a ON a.id=c.account_id AND a.status='active'
+      JOIN host_owners a ON a.owner_id=c.owner_id AND a.singleton=1
       JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
       WHERE c.tenant_id=? AND c.user_id=? AND u.id=? AND u.tenant_id=? ${id ? 'AND c.id=?' : ''} ORDER BY c.id DESC LIMIT 50`,
       [actor.tenantId, actor.userId, actor.userId, actor.tenantId, ...(id ? [id] : [])]
@@ -240,8 +248,13 @@ export class LocalRepositoryClones {
             };
             return [
               {
-                sql: 'UPDATE repository_clones SET record=? WHERE id=? AND record=? AND account_id=? RETURNING id',
-                params: [JSON.stringify(completed), record.id, row.record!, authority.accountId],
+                sql: 'UPDATE repository_clones SET record=? WHERE id=? AND record=? AND owner_id=? RETURNING id',
+                params: [
+                  JSON.stringify(completed),
+                  record.id,
+                  row.record!,
+                  localOwnerId(authority)
+                ],
                 expectRows: 1
               }
             ];
@@ -308,12 +321,12 @@ export class LocalRepositoryClones {
         updatedAt: at
       };
       await this.db.query(
-        'INSERT INTO repository_clones(id,tenant_id,user_id,account_id,command_key,digest,record,repository_metadata) VALUES(?,?,?,?,?,?,?,?)',
+        'INSERT INTO repository_clones(id,tenant_id,user_id,owner_id,command_key,digest,record,repository_metadata) VALUES(?,?,?,?,?,?,?,?)',
         [
           record.id,
           actor.tenantId,
           actor.userId,
-          authority.accountId,
+          localOwnerId(authority),
           request.commandKey,
           digest,
           JSON.stringify(record),

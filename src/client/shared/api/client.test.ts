@@ -1,7 +1,7 @@
-import { setManagementCredentialActive, MANAGEMENT_SESSION_EXPIRED } from './credentialAudience';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiBaseUrl, apiQuery, apiRequest, apiResponse } from './client';
 import { getClientApp, setClientApp } from './clientApp';
+import { MANAGEMENT_SESSION_EXPIRED, setManagementCredentialActive } from './credentialAudience';
 import { ApiError } from './errors';
 import {
   clearSessionHint,
@@ -448,7 +448,7 @@ describe('apiRequest', () => {
       })
     );
 
-    await expect(apiRequest('/api/v1/plugin-market/offers')).rejects.toMatchObject({
+    await expect(apiRequest('/api/v1/app-store/items')).rejects.toMatchObject({
       status: 500,
       code: 'server_error',
       message: '服务暂时异常，请稍后重试',

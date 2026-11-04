@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
-import type { PeerConnectionsStatus, PeerNetworkService } from '@keeco/contracts';
+import {
+  readPeerConnectionReference,
+  type PeerConnectionsStatus,
+  type PeerNetworkService
+} from '@keeco/contracts';
 import { PeerPairingStatus } from './PeerPairingStatus';
 import { nativeCodeScanner, scannerError } from '../../shared/scan/codeScanner';
 import { resolveScanContent } from '../../shared/scan/scanContent';
@@ -49,7 +53,18 @@ export function PeerConnectDialog({
   const [serviceId, setServiceId] = useState('');
   const [ttl, setTtl] = useState(3600);
   const [code, setCode] = useState(initialCode ?? '');
-  const [invitation, setInvitation] = useState<{ code: string; expiresAt: string }>();
+  const [invitation, setInvitation] = useState<{
+    code: string;
+    qrCode?: string;
+    expiresAt: string;
+  }>();
+  let reference;
+  try {
+    reference = readPeerConnectionReference(code.trim());
+  } catch {
+    /* Invalid input is reported on preview. */
+  }
+  const remoteReference = reference?.relay ? reference : undefined;
   const [preview, setPreview] = useState<InvitationPreview>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -119,14 +134,15 @@ export function PeerConnectDialog({
   }, []);
   const services = useQuery({
     queryKey: ['peer-network-services'],
-    enabled: remoteAvailable && (remote || Boolean(preview?.remote)),
+    enabled: remoteAvailable && (remote || Boolean(preview?.remote || remoteReference)),
     queryFn: () => command<{ services: PeerNetworkService[] }>('remote-services'),
     retry: false
   });
   const matching = (services.data?.services ?? []).filter(
     (service) =>
-      !preview?.service ||
-      (service.baseUrl === preview.service.baseUrl &&
+      (!preview?.service && (!remoteReference || service.baseUrl === remoteReference.endpoint)) ||
+      (preview?.service &&
+        service.baseUrl === preview.service.baseUrl &&
         service.instanceId === preview.service.instanceId)
   );
   const selected =
@@ -285,7 +301,7 @@ export function PeerConnectDialog({
               )}
               {activePair && (
                 <Button
-                  type="primary"
+                  color="primary"
                   disabled={busy}
                   onClick={() => {
                     onChanged();
@@ -306,13 +322,7 @@ export function PeerConnectDialog({
                 <p>{label}</p>
                 <p>{interfaceCopy('在另一台设备上打开“连接设备”，扫描或输入此连接码。')}</p>
                 {Date.parse(invitation.expiresAt) > now ? (
-                  <QRCode
-                    value={`keeco-peer:${invitation.code}`}
-                    errorLevel="L"
-                    size={240}
-                    color="#111111"
-                    bgColor="#ffffff"
-                  />
+                  <QRCode value={invitation.qrCode ?? `keeco-peer:${invitation.code}`} />
                 ) : (
                   <p role="status">{interfaceCopy('连接码已过期，请重新生成。')}</p>
                 )}
@@ -329,7 +339,7 @@ export function PeerConnectDialog({
                     disabled={busy || Date.parse(invitation.expiresAt) <= now}
                     onClick={() =>
                       void work(async () => {
-                        if (!(await copyTextToClipboard(invitation.code)))
+                        if (!(await copyTextToClipboard(invitation.qrCode ?? invitation.code)))
                           throw new Error(interfaceCopy('复制失败，请重试'));
                         setNotice(interfaceCopy('连接码已复制'));
                       })
@@ -383,7 +393,7 @@ export function PeerConnectDialog({
                 )}
                 {remote && serviceFields}
                 <Button
-                  type="text"
+                  type="primary"
                   loading={busy}
                   disabled={!label.trim() || (remote && !selected)}
                   onClick={() => void work(createInvitation)}
@@ -435,6 +445,13 @@ export function PeerConnectDialog({
                   }}
                 />
               </label>
+              {!preview &&
+                remoteReference &&
+                (remoteAvailable ? (
+                  serviceFields
+                ) : (
+                  <Alert type="warning" title={interfaceCopy('此设备暂不支持跨网络连接')} />
+                ))}
               {preview && (
                 <>
                   <p>
@@ -453,14 +470,20 @@ export function PeerConnectDialog({
                 type="text"
                 loading={busy}
                 disabled={
-                  !code.trim() || Boolean(preview?.remote && (!remoteAvailable || !selected))
+                  !code.trim() ||
+                  Boolean((preview?.remote || remoteReference) && (!remoteAvailable || !selected))
                 }
                 onClick={() =>
                   void work(async () => {
                     const cleanCode = code.trim().replace(/^keeco-peer:/, '');
                     if (!preview) {
                       previewVersion.current += 1;
-                      setPreview(await command('preview', { code: cleanCode }));
+                      setPreview(
+                        await command('preview', {
+                          code: cleanCode,
+                          ...(remoteReference && selected ? { connectionId: selected.id } : {})
+                        })
+                      );
                       return;
                     }
                     let result: { pairingId: string };
@@ -487,7 +510,7 @@ export function PeerConnectDialog({
       {authorizing && (
         <LocalDeviceAuthorization
           open
-          initialOrigin={preview?.service?.baseUrl ?? ''}
+          initialOrigin={preview?.service?.baseUrl ?? remoteReference?.endpoint ?? ''}
           onClose={() => setAuthorizing(false)}
           onConnected={() => {
             setAuthorizing(false);

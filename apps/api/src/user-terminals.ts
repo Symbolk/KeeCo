@@ -17,13 +17,9 @@ export function registerUserTerminalRoutes(
   service: () => UserTerminalService | undefined
 ) {
   const actor = (request: FastifyRequest): TerminalActor => {
-    if (
-      !request.localActor?.accountId ||
-      !request.accountPrincipal ||
-      request.accountPrincipal.authentication.accountId !== request.localActor.accountId
-    )
-      throw new UserTerminalError('authentication_required', '请先登录。', 401);
-    return { ...request.localActor, accountId: request.localActor.accountId };
+    if (!request.localActor?.ownerId)
+      throw Object.assign(new Error('Local owner required'), { statusCode: 401 });
+    return request.localActor;
   };
   const use =
     (
@@ -50,17 +46,15 @@ export function registerUserTerminalRoutes(
             : error instanceof z.ZodError
               ? 400
               : 403;
-        return reply
-          .code(status)
-          .send({
-            error: {
-              code: error instanceof UserTerminalError ? error.code : 'terminal_request_refused',
-              message:
-                error instanceof UserTerminalError
-                  ? error.message
-                  : '终端操作未完成，请检查资源权限或宿主状态。'
-            }
-          });
+        return reply.code(status).send({
+          error: {
+            code: error instanceof UserTerminalError ? error.code : 'terminal_request_refused',
+            message:
+              error instanceof UserTerminalError
+                ? error.message
+                : '终端操作未完成，请检查资源权限或宿主状态。'
+          }
+        });
       }
     };
   app.get(

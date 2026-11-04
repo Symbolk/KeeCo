@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
 import { newEntityId } from '@keeco/ids';
@@ -30,7 +30,11 @@ let runtime: PersonalLocalRuntime;
 let root: string, directory: string, nextPath: string | null;
 let headers: Record<string, string>;
 let projectId: string;
+let localOwner: { ownerId: string; tenantId: string; userId: string };
 let chooserFailure: Error | null = null;
+let chooserResponse: Promise<string | null> | undefined;
+let chooserOpened: (() => void) | undefined;
+let chooserCalls = 0;
 const key = randomBytes(32);
 const get = (url: string) => runtime.app.inject({ url, headers });
 const post = (url: string, payload: object, customHeaders = headers) =>
@@ -57,21 +61,29 @@ async function boot() {
         historical: async () => null,
         close: async () => {},
         chooseProjectDirectory: async () => {
+          chooserCalls++;
           if (chooserFailure) throw chooserFailure;
-          return nextPath;
+          chooserOpened?.();
+          return chooserResponse ?? nextPath;
         }
       }
     }
   );
-  const bootstrap = await runtime.accounts.localDefault({
+  const bootstrap = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-folder-projects'
   });
+  localOwner = (await runtime.owners.current())!;
   headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `isolated_folder_projects=${bootstrap.login.token}`
+    cookie: `isolated_folder_projects=${bootstrap.token}`
   };
+  await vi.waitFor(async () => {
+    expect(
+      (await runtime.runtime.context.appStore.projectsHost?.admitted())?.installation.admissionOpen
+    ).toBe(true);
+  });
 }
 beforeAll(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-folder-projects-')));
@@ -139,6 +151,61 @@ it('reports a recoverable chooser timeout without allocating a project and permi
   );
 });
 
+it('applies the real application policy to direct selection and revocation while the chooser waits', async () => {
+  const folders = runtime.runtime.context.localProjectFolders;
+  const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
+  const admitted = await runtime.runtime.context.appStore.projectsHost!.admitted();
+  const path = `/api/v1/app-store/items/${admitted!.plan.itemId}/permissions`;
+  const mode = async (value: 'allow' | 'deny') => {
+    const permission = (await get(path))
+      .json()
+      .capabilities.find((entry: { id: string }) => entry.id === 'projects.manage');
+    const saved = await post(`${path}/mode`, {
+      capability: permission.id,
+      mode: value,
+      revision: permission.settingsRevision,
+      definitionDigest: permission.definitionDigest
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+  };
+  let release: ((path: string | null) => void) | undefined;
+  let result: Promise<unknown> | undefined;
+  try {
+    await mode('deny');
+    const before = chooserCalls;
+    await expect(folders.choose(actor)).rejects.toMatchObject({
+      applicationCapability: 'projects.manage'
+    });
+    expect(chooserCalls).toBe(before);
+    await mode('allow');
+    const entered = new Promise<void>((resolve) => {
+      chooserOpened = resolve;
+    });
+    chooserResponse = new Promise((resolve) => {
+      release = resolve;
+    });
+    result = folders.choose(actor).then(
+      () => null,
+      (error: unknown) => error
+    );
+    await entered;
+    await mode('deny');
+    release!(directory);
+    expect(await result).toMatchObject({ applicationCapability: 'projects.manage' });
+    chooserResponse = undefined;
+    chooserOpened = undefined;
+    await mode('allow');
+    expect(await folders.choose(actor)).toMatchObject({ path: directory });
+    expect((await get('/api/v1/projects')).json().projects).toHaveLength(0);
+  } finally {
+    release?.(null);
+    await result;
+    chooserResponse = undefined;
+    chooserOpened = undefined;
+    await mode('allow');
+  }
+});
+
 it('creates an authoritative project atomically, retries safely and deduplicates folders', async () => {
   const chosen = await post('/api/v1/projects/local-folder/choose', {});
   expect(chosen.statusCode, chosen.body).toBe(200);
@@ -197,10 +264,9 @@ it('reads real Git status, diff and history and rejects foreign project identiti
   expect(
     (await get(`/api/v1/projects/${projectId}/workspace/diff?path=../secret`)).statusCode
   ).toBe(400);
-  const me = (await get('/api/v1/me')).json();
   await expect(
     runtime.runtime.context.localProjectFolders.status(
-      { tenantId: me.tenantId, userId: newEntityId() },
+      { tenantId: localOwner.tenantId, userId: newEntityId() },
       projectId
     )
   ).rejects.toThrow();
@@ -408,7 +474,6 @@ it('excludes secrets, metadata, links and traversal from native source access', 
 });
 
 it('persists command receipts, rejects changed invocations and does not replay interrupted work', async () => {
-  const me = (await get('/api/v1/me')).json();
   const files = runtime.runtime.context.localCoding.files;
   let calls = 0;
   const sandbox: CodeSandboxPort = {
@@ -435,7 +500,7 @@ it('persists command receipts, rejects changed invocations and does not replay i
   );
   await service.initialize();
   const input = {
-    actor: { tenantId: me.tenantId, userId: me.id },
+    actor: { tenantId: localOwner.tenantId, userId: localOwner.userId },
     projectId,
     sessionId: newEntityId(),
     runId: newEntityId(),
@@ -473,8 +538,7 @@ it('persists command receipts, rejects changed invocations and does not replay i
 
 const realSnapshotRuntime = process.env.KEECO_TEST_PROJECT_RUNTIME === '1';
 it(`executes in empty directories and retains directory and legacy evidence (${realSnapshotRuntime ? 'Docker' : 'snapshot port'})`, async () => {
-  const me = (await get('/api/v1/me')).json();
-  const actor = { tenantId: me.tenantId, userId: me.id };
+  const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
   const files = runtime.runtime.context.localCoding.files;
   await files.createDirectory(actor, projectId, { path: 'empty-build/cache/nested' });
   const snapshot = await files.snapshot(actor, projectId);
@@ -706,8 +770,7 @@ it('copies observed trees between local directories and database projects withou
 }, 30000);
 
 it('pages durable execution history without repeating rows when newer records arrive and reads an older receipt by ID', async () => {
-  const me = (await get('/api/v1/me')).json();
-  const actor = { tenantId: me.tenantId, userId: me.id };
+  const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
   const files = runtime.runtime.context.localCoding.files;
   const execution = runtime.runtime.context.localCoding.execution;
   const snapshot = await files.snapshot(actor, projectId);
@@ -797,8 +860,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
   await mkdir(second);
   await writeFile(join(first, 'same.txt'), 'same');
   await writeFile(join(second, 'same.txt'), 'same');
-  const me = (await get('/api/v1/me')).json();
-  const actor = { tenantId: me.tenantId, userId: me.userId ?? me.id };
+  const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
   const choose = async (path: string) => {
     nextPath = path;
     return (await post('/api/v1/projects/local-folder/choose', {})).json().selection.token;
@@ -871,9 +933,9 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
     expect(boundRead.formatClass === 'text' ? boundRead.text : '').toBe('same');
     const grants = new ExternalProjectGrants(context.localCoding.files.db, runtime.layout.root);
     await grants.initialize();
-    const grant = await grants.propose(me.accountId, 'codex', first);
-    await grants.decide(me.accountId, 'codex', grant.id, true);
-    const granted = await grants.resolve(me.accountId, 'codex', grant.id, session.id);
+    const grant = await grants.propose(localOwner.ownerId, 'codex', first);
+    await grants.decide(localOwner.ownerId, 'codex', grant.id, true);
+    const granted = await grants.resolve(localOwner.ownerId, 'codex', grant.id, session.id);
     const questionId = newEntityId();
     await context.sqliteDatabase.query(
       "INSERT INTO session_questions(tenant_id,session_id,question_id,question,blocking,status,created_at) VALUES(?,?,?,?,?,'asked',?)",
@@ -983,16 +1045,15 @@ it('refuses folder changes while a project has a running command', async () => {
 it('persists bindings after restart and fences replaced directories and disposed plugins', async () => {
   const previous = runtime.runtime.context.localProjectFolders;
   const code = runtime.runtime.context.localCoding.files;
-  const me = (await get('/api/v1/me')).json();
   await runtime.close();
-  await expect(code.list({ tenantId: me.tenantId, userId: me.userId }, projectId)).rejects.toThrow(
-    '停用'
-  );
+  await expect(
+    code.list({ tenantId: localOwner.tenantId, userId: localOwner.userId }, projectId)
+  ).rejects.toThrow('停用');
   await expect(previous.choose({ tenantId: 'x', userId: 'y' })).rejects.toThrow();
   await boot();
-  expect((await get(`/api/v1/projects/${projectId}`)).json().project.localFolder.path).toBe(
-    directory
-  );
+  const restored = await get(`/api/v1/projects/${projectId}`);
+  expect(restored.statusCode, restored.body).toBe(200);
+  expect(restored.json().project.localFolder.path).toBe(directory);
   expect((await get(`/api/v1/projects/${projectId}/workspace`)).statusCode).toBe(200);
   await rename(directory, join(root, 'original'));
   await mkdir(directory);

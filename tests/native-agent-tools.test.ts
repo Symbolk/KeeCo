@@ -185,9 +185,12 @@ describe('native Agent tools through the execution ledger', () => {
         )
       ).rejects.toThrow();
       expect(handler).toHaveBeenCalledTimes(1);
-      expect(observed).toMatchObject({ runId: submitted.run.id, callId: 'named-call',
+      expect(observed).toMatchObject({
+        runId: submitted.run.id,
+        callId: 'named-call',
         bindingDigest: submitted.run.binding?.closureDigest,
-        principal: { tenantId: principal.tenantId, subjectId: principal.subject.id } });
+        principal: { tenantId: principal.tenantId, subjectId: principal.subject.id }
+      });
       expect(currentModelInvocationOrigin()).toBeUndefined();
     } finally {
       await target.close();

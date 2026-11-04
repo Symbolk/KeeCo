@@ -44,12 +44,12 @@
 
 ## 0. 结论摘要
 
-| 模块 | 现有基础 | 本设计的核心增量 | 明确不做 |
-| --- | --- | --- | --- |
-| Harness | 双执行路径共享 Context 端口、账本权威、取消收敛 | 用现有账本/事件/检查点契约定義"第二执行器"验收面；恢复能力显式声明 `restart-only` | 不新建巨型 `HarnessAdapter` 接口；不做执行中热迁移 |
-| Context | 中立三端口 + 策略注册 + 采纳复核已完备 | 组装请求接入 `ContextModelCapacity`；组装结果显式 `exclusions`；策略演进仅经注册表 | 不建各范围召回服务；不先做语义筛选（先测 `full` 基线） |
-| Memory | `CoreMemory` 四范围引擎 + `ResourceMemoryProvider` 读取端口 | 抽取窄写端口 `MemoryCommands`；血缘守卫与原生工具改为注入；每进程单实例 | 不抽存储/事务端口（等第二种实现需求）；不恢复旧记忆链路 |
-| Model | `agent-protocol` 契约 + `model-adapters` 协议 + 网关 prepare/generate 语义 | 从绑定派生中立能力事实供组装消费；native 跨协议禁止重放固化为测试 | 不重建记忆所有权规则；不承诺跨模型重放私有状态 |
+| 模块    | 现有基础                                                                   | 本设计的核心增量                                                                   | 明确不做                                                |
+| ------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Harness | 双执行路径共享 Context 端口、账本权威、取消收敛                            | 用现有账本/事件/检查点契约定義"第二执行器"验收面；恢复能力显式声明 `restart-only`  | 不新建巨型 `HarnessAdapter` 接口；不做执行中热迁移      |
+| Context | 中立三端口 + 策略注册 + 采纳复核已完备                                     | 组装请求接入 `ContextModelCapacity`；组装结果显式 `exclusions`；策略演进仅经注册表 | 不建各范围召回服务；不先做语义筛选（先测 `full` 基线）  |
+| Memory  | `CoreMemory` 四范围引擎 + `ResourceMemoryProvider` 读取端口                | 抽取窄写端口 `MemoryCommands`；血缘守卫与原生工具改为注入；每进程单实例            | 不抽存储/事务端口（等第二种实现需求）；不恢复旧记忆链路 |
+| Model   | `agent-protocol` 契约 + `model-adapters` 协议 + 网关 prepare/generate 语义 | 从绑定派生中立能力事实供组装消费；native 跨协议禁止重放固化为测试                  | 不重建记忆所有权规则；不承诺跨模型重放私有状态          |
 
 方向文档 §6 的五条契约中，三条已有实现（`AgentContextComposer.assemble`、`ResourceMemoryProvider.readMaterials`、prepare/generate 对应 `resolveAuthorizedModel` + `createDispatchModelClient`/`validateModelDispatch`）；本设计只补两条缺口（`MemoryCommands`、能力事实前置到组装），并为 `HarnessAdapter` 给出"以现有账本契约为验收面"的替代方案。
 
@@ -90,13 +90,13 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
 
 ### 2.2 现有资产
 
-| 资产 | 位置 | 作用 |
-| --- | --- | --- |
-| 原生循环 | `packages/harness/src/runtime/agent-loop.ts` | 原生执行路径的模型循环 |
-| SystemPrompt 注册表 | `packages/harness/src/runtime/context.ts`（`AssembleContext`、`SystemPrompt`） | 每次 generation 的单一 assembly 入口；section/context/variable 三类注册 |
-| 共享桥 | `packages/execution-plane/src/harness/context.ts` | `nativeSessionHistoryContext`、`nativeCurrentRunContext`、`registerReferenceComposer`、信任分类 `PromptSourceTrust`、required/optional contributor 语义 |
-| 执行账本 | `packages/agent-runtime`（runs/calls/attempts/checkpoints、事件日志、租约、取消收敛、Run 级回滚屏障） | 唯一权威运行状态；进程内状态从不权威 |
-| 组合层 | `packages/execution-plane`：`HarnessBootstrap`、`AgentRunOrchestrator` | 业务关注点与运行宿主的交汇处 |
+| 资产                | 位置                                                                                                  | 作用                                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 原生循环            | `packages/harness/src/runtime/agent-loop.ts`                                                          | 原生执行路径的模型循环                                                                                                                                  |
+| SystemPrompt 注册表 | `packages/harness/src/runtime/context.ts`（`AssembleContext`、`SystemPrompt`）                        | 每次 generation 的单一 assembly 入口；section/context/variable 三类注册                                                                                 |
+| 共享桥              | `packages/execution-plane/src/harness/context.ts`                                                     | `nativeSessionHistoryContext`、`nativeCurrentRunContext`、`registerReferenceComposer`、信任分类 `PromptSourceTrust`、required/optional contributor 语义 |
+| 执行账本            | `packages/agent-runtime`（runs/calls/attempts/checkpoints、事件日志、租约、取消收敛、Run 级回滚屏障） | 唯一权威运行状态；进程内状态从不权威                                                                                                                    |
+| 组合层              | `packages/execution-plane`：`HarnessBootstrap`、`AgentRunOrchestrator`                                | 业务关注点与运行宿主的交汇处                                                                                                                            |
 
 两条执行路径（普通 driver 与原生 harness）已消费同一 Context 端口：普通路径走 `AgentContextComposer.assemble`；原生路径经 `AgentHistoryComposer.projectHistory`（`nativeSessionHistoryContext` / `nativeCurrentRunContext` 两处适配），身份均从运行账本解析（`nativeReferenceRequest(createLedgerNativeRunResolver(...))`），不由模型参数提供。
 
@@ -129,14 +129,14 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
 
 ### 3.2 现有资产
 
-| 资产 | 位置 | 作用 |
-| --- | --- | --- |
-| 三端口 | `packages/agent-protocol/src/context.ts`：`AgentContextComposer.assemble`（整包组装）、`AgentHistoryComposer.projectHistory`（历史投影 + `validateHistory`）、`AgentReferenceComposer.assembleReferences`（参考资料，含 `validateReferences`） | 中立契约；普通与原生路径共用 |
-| 组装事实 | 同文件 `AgentContextAssemblyRequest`（账本 transcript、技能 pin、principal/scope、工具描述、historicalEvidence、signal）与 `AgentContextAssembly`（transcript、instructions、来源清单 references、采纳 historyAdoption、策略版本、估算） | 请求/结果封装 |
-| 策略服务 | `packages/agent-context/src/index.ts`：`AgentContextService`（contributor/strategy/inputGuard 注册、超时与撤销传播、`ReferenceMaterialChangedError` 驱动的整组重取） | 策略注册表 + 复核循环 |
-| 现有策略 | `full`（默认）、`original-first-v1`、`working-set-v1`（`working-set.ts`；app/worker 各自注册） | 已实现的选择策略 |
-| 采纳保护 | `context-references/history/evidence/pack`（digest、隔离对、`contextPack` 派发复核、readback 工具 schema digest） | "采用即复核"的执行边界 |
-| 原生信任桥 | `execution-plane/src/harness/context.ts`：`PromptSourceTrust` 四级；`authorized-reference` 拒绝进入系统段，只能作为 CONTEXT 用户侧快照 | 信任层级不由内容决定 |
+| 资产       | 位置                                                                                                                                                                                                                                           | 作用                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| 三端口     | `packages/agent-protocol/src/context.ts`：`AgentContextComposer.assemble`（整包组装）、`AgentHistoryComposer.projectHistory`（历史投影 + `validateHistory`）、`AgentReferenceComposer.assembleReferences`（参考资料，含 `validateReferences`） | 中立契约；普通与原生路径共用 |
+| 组装事实   | 同文件 `AgentContextAssemblyRequest`（账本 transcript、技能 pin、principal/scope、工具描述、historicalEvidence、signal）与 `AgentContextAssembly`（transcript、instructions、来源清单 references、采纳 historyAdoption、策略版本、估算）       | 请求/结果封装                |
+| 策略服务   | `packages/agent-context/src/index.ts`：`AgentContextService`（contributor/strategy/inputGuard 注册、超时与撤销传播、`ReferenceMaterialChangedError` 驱动的整组重取）                                                                           | 策略注册表 + 复核循环        |
+| 现有策略   | `full`（默认）、`original-first-v1`、`working-set-v1`（`working-set.ts`；app/worker 各自注册）                                                                                                                                                 | 已实现的选择策略             |
+| 采纳保护   | `context-references/history/evidence/pack`（digest、隔离对、`contextPack` 派发复核、readback 工具 schema digest）                                                                                                                              | "采用即复核"的执行边界       |
+| 原生信任桥 | `execution-plane/src/harness/context.ts`：`PromptSourceTrust` 四级；`authorized-reference` 拒绝进入系统段，只能作为 CONTEXT 用户侧快照                                                                                                         | 信任层级不由内容决定         |
 
 ### 3.3 目标契约增量（C 系列，最小改动）
 
@@ -163,14 +163,14 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
 
 ### 4.2 现有资产
 
-| 资产 | 位置 | 作用 |
-| --- | --- | --- |
-| 引擎 | `packages/memory/src/core-memory.ts`：`CoreMemory<Actor>` | 单记录/版本/命令事务：CAS（`expectedRevision`）、`commandId` 幂等（`memory_commands` 表）、advisory lock、事务前后双重 authority 复核、墓碑 + 版本清除 |
-| 权限端口 | 同文件 `MemoryScopeAuthority<Actor>`（`scopes(db, actor, write)`） | 组合根注入的身份/资源权威；四范围判定在 authority 边界 |
-| 读取端口 | `packages/memory/src/materials.ts`：`ResourceMemoryProvider.readMaterials` + `parseResourceMemoryMaterials` | 中立读取；材料带 provider/resourceType/id/part/revision/digest，原文保留、完整性校验 |
-| Cordis host | `packages/memory/src/plugin.ts`（`KeeCoMem`） | 引擎生命周期归 Cordis；close 先于 drain |
-| 读取实现 + 写入 | `packages/execution-plane/src/core-memory-provider.ts`：`PgCoreMemoryProvider` | `readMaterials`（含个人/团队/智能体范围的目的地政策：private 任务判定、team audience、agentIds 归属）与 `command()`（写入目的地政策 + 引擎调用） |
-| 消费点 | `agent-memory-context.ts`（读贡献者）、`native-agent-tools.ts`（`memory.read`/`memory.write` 工具）、`scoped-memory-lineage.ts`（血缘输入守卫）、`core-memory-input.ts`/`core-memory-evidence.ts`（证据授权）、app/worker 接线 | — |
+| 资产            | 位置                                                                                                                                                                                                                           | 作用                                                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 引擎            | `packages/memory/src/core-memory.ts`：`CoreMemory<Actor>`                                                                                                                                                                      | 单记录/版本/命令事务：CAS（`expectedRevision`）、`commandId` 幂等（`memory_commands` 表）、advisory lock、事务前后双重 authority 复核、墓碑 + 版本清除 |
+| 权限端口        | 同文件 `MemoryScopeAuthority<Actor>`（`scopes(db, actor, write)`）                                                                                                                                                             | 组合根注入的身份/资源权威；四范围判定在 authority 边界                                                                                                 |
+| 读取端口        | `packages/memory/src/materials.ts`：`ResourceMemoryProvider.readMaterials` + `parseResourceMemoryMaterials`                                                                                                                    | 中立读取；材料带 provider/resourceType/id/part/revision/digest，原文保留、完整性校验                                                                   |
+| Cordis host     | `packages/memory/src/plugin.ts`（`KeeCoMem`）                                                                                                                                                                                  | 引擎生命周期归 Cordis；close 先于 drain                                                                                                                |
+| 读取实现 + 写入 | `packages/execution-plane/src/core-memory-provider.ts`：`PgCoreMemoryProvider`                                                                                                                                                 | `readMaterials`（含个人/团队/智能体范围的目的地政策：private 任务判定、team audience、agentIds 归属）与 `command()`（写入目的地政策 + 引擎调用）       |
+| 消费点          | `agent-memory-context.ts`（读贡献者）、`native-agent-tools.ts`（`memory.read`/`memory.write` 工具）、`scoped-memory-lineage.ts`（血缘输入守卫）、`core-memory-input.ts`/`core-memory-evidence.ts`（证据授权）、app/worker 接线 | —                                                                                                                                                      |
 
 ### 4.3 现存耦合点（2026-10-08 源码核对，本设计要收敛的对象）
 
@@ -190,7 +190,7 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
   /** Four-scope write target. Write permission is checked at the owner
    * boundary, separately from read authorization. */
   export interface MemoryWriteTarget {
-    readonly scope: MemoryScope;        // 'global' | 'team' | 'personal' | 'agent'
+    readonly scope: MemoryScope; // 'global' | 'team' | 'personal' | 'agent'
     readonly scopeId?: string;
     /** Existing record id for correction/forget; omit to create. */
     readonly id?: string;
@@ -219,19 +219,20 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
   ```
 
   `PgCoreMemoryProvider.command` 的现有签名即此形状（参数逐字段一致），改为 `implements MemoryCommands`；`native-agent-tools.ts:49` 与 `capability-modules.ts` 的类型改为 `MemoryCommands`。写入权限与读取权限保持分开：写端口内部完成 `authority.scopes(db, actor, write)` + 目的地政策（personal 私有任务、team 范围、agent 归属），消费者拿不到引擎或池。
+
 - **M-2 血缘守卫改为注入**：`scopedMemoryLineageGuard(pool, runs)` 改为 `scopedMemoryLineageGuard(runs, memory: ResourceMemoryProvider, pool: Pool)` —— provider 由组合层传入（同一个实例）；`pool` 仅保留给守卫内对账本历史采纳的只读 SQL（该查询属执行账本域，不动）。后续如 `RunStore` 扩展历史采纳读取端口，再去掉 `pool` 参数；本期不强制。
 - **M-3 每进程单实例**：组合根（`app.ts`、`execution-plane/src/worker.ts`）创建唯一 `PgCoreMemoryProvider`，`memory`（读）、`memoryCommands`（写）、血缘守卫、`createMemoryPlugin({ core })` 的 Cordis host 共用同一实例；`close/drain` 由 host 的 `release()` 统一（先 close 准入再 drain 在途写）。`capability-modules.ts` 删除自建实例，经 `bindNativeRefs` 惰性持有者接收（该文件已有 `memoryHolder` 惰性注入模式，`memoryCommands` 改为同一方式）。
 - **M-4 读取、写入、历史校验一起验收**：替换 Memory 实现（如果未来出现）必须同时满足 `readMaterials` 授权语义、`MemoryCommands` 版本/幂等/墓碑语义、血缘守卫的"历史采用材料仍被当前授权与版本覆盖"检查。只替换读取而留另一套写入权威不算替换成功（方向文档优先级二原文的验收化）。
 
 ### 4.5 失败语义（现有错误码即契约）
 
-| 场景 | 现有错误码 | 语义 |
-| --- | --- | --- |
-| 范围不可读/不可写 | `memory_denied` | 停止操作；不降级到更宽范围 |
-| 版本冲突/非法参数 | `memory_conflict` / `memory_invalid` / `memory_deleted` | 明确回执；`commandId` 重放幂等 |
-| 写入目的地不允许 | `memory_write_destination_denied` / `memory_write_scope_required` | 个人写入需用户私有任务；团队/智能体写入限本任务资源 |
-| 历史采用材料失效 | `memory_history_changed`（血缘守卫，面向用户的中文提示） | 后续调用重验权限与版本；已发送内容不承诺撤回 |
-| 材料完整性 | `memory_material_integrity_invalid`（`parseResourceMemoryMaterials`） | digest 与原文不符即拒绝 |
+| 场景              | 现有错误码                                                            | 语义                                                |
+| ----------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
+| 范围不可读/不可写 | `memory_denied`                                                       | 停止操作；不降级到更宽范围                          |
+| 版本冲突/非法参数 | `memory_conflict` / `memory_invalid` / `memory_deleted`               | 明确回执；`commandId` 重放幂等                      |
+| 写入目的地不允许  | `memory_write_destination_denied` / `memory_write_scope_required`     | 个人写入需用户私有任务；团队/智能体写入限本任务资源 |
+| 历史采用材料失效  | `memory_history_changed`（血缘守卫，面向用户的中文提示）              | 后续调用重验权限与版本；已发送内容不承诺撤回        |
+| 材料完整性        | `memory_material_integrity_invalid`（`parseResourceMemoryMaterials`） | digest 与原文不符即拒绝                             |
 
 ## 5. Model 模块设计
 
@@ -242,13 +243,13 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
 
 ### 5.2 现有资产与 §6 契约的对应
 
-| 方向文档契约 | 现有实现 | 状态 |
-| --- | --- | --- |
-| `ModelGateway.prepare` | `model-gateway/src/resolver.ts`：`resolveAuthorizedModel`（标识符 → 启用模型 → 策略检查 → 优先路由 → 活动供应商+凭证，typed 错误 404/403/503）+ `AuthorizedModelBinding` | 已有 |
-| `ModelGateway.generate` | `model-gateway/src/dispatch.ts`：`createDispatchModelClient`（每次 generate：Run principal、单次精确解析、封存语义在出线前复核——路由/供应商/授权任何变化零上游请求拒绝、配额、计量、空补全有界重试）+ `agent-protocol` `validateModelDispatch`（每次 HTTP 尝试前复核 contextPack/invocation） | 已有 |
-| 中立内容表示 | `agent-protocol/src/messages.ts`（`DriverTranscriptEntry`/`ModelResponse`）+ `model-adapters` 各协议适配 | 已有 |
-| 容量/预算 | `agent-protocol/src/context-budget.ts`（`ContextModelCapacity`、`ContextTokenCounter`、`ContextBudgetAssessment` 三态）+ `model-gateway/src/context-budget.ts`（`checkModelContextBudget`） | 已有（派发时点） |
-| 外发治理 | `model-gateway/src/security-policy.ts`（`GatewaySecurityPolicyService`、provider counting 需显式同意） | 已有 |
+| 方向文档契约            | 现有实现                                                                                                                                                                                                                                                                                      | 状态             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `ModelGateway.prepare`  | `model-gateway/src/resolver.ts`：`resolveAuthorizedModel`（标识符 → 启用模型 → 策略检查 → 优先路由 → 活动供应商+凭证，typed 错误 404/403/503）+ `AuthorizedModelBinding`                                                                                                                      | 已有             |
+| `ModelGateway.generate` | `model-gateway/src/dispatch.ts`：`createDispatchModelClient`（每次 generate：Run principal、单次精确解析、封存语义在出线前复核——路由/供应商/授权任何变化零上游请求拒绝、配额、计量、空补全有界重试）+ `agent-protocol` `validateModelDispatch`（每次 HTTP 尝试前复核 contextPack/invocation） | 已有             |
+| 中立内容表示            | `agent-protocol/src/messages.ts`（`DriverTranscriptEntry`/`ModelResponse`）+ `model-adapters` 各协议适配                                                                                                                                                                                      | 已有             |
+| 容量/预算               | `agent-protocol/src/context-budget.ts`（`ContextModelCapacity`、`ContextTokenCounter`、`ContextBudgetAssessment` 三态）+ `model-gateway/src/context-budget.ts`（`checkModelContextBudget`）                                                                                                   | 已有（派发时点） |
+| 外发治理                | `model-gateway/src/security-policy.ts`（`GatewaySecurityPolicyService`、provider counting 需显式同意）                                                                                                                                                                                        | 已有             |
 
 ### 5.3 目标契约增量（D 系列）
 
@@ -286,37 +287,37 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
 
 ### 6.2 调用流程（方向文档 §5 的现状对照）
 
-| 方向文档步骤 | 现状落点 | 本设计增量 |
-| --- | --- | --- |
-| 1 服务端确定身份/归属/audience | Run 提交准入：principal、scope、sessionContext 快照；原生路径 `createLedgerNativeRunResolver` | 无 |
-| 2 网关解析绑定与能力 | `resolveAuthorizedModel` | + `contextModelCapacityOf` 输出（D-1） |
-| 3 Harness 请求 Context 组装 | `AgentContextComposer.assemble` / 原生 `projectHistory` | + `capacity` 入参（C-1） |
-| 4 Context 从 Memory 等来源取材料 | 共享 reference composer → `agentMemoryContributor` → `readMaterials`（授权在所有者边界） | 无（授权语义已达标） |
-| 5 保存组装结果并派发前复核 | contextPack + `validateModelDispatch` + `checkModelContextBudget` | + `exclusions` 落组装记录（C-2） |
-| 6 处理结果/调度工具/下轮重组装 | 循环 + 账本事件 | 无 |
+| 方向文档步骤                     | 现状落点                                                                                      | 本设计增量                             |
+| -------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 1 服务端确定身份/归属/audience   | Run 提交准入：principal、scope、sessionContext 快照；原生路径 `createLedgerNativeRunResolver` | 无                                     |
+| 2 网关解析绑定与能力             | `resolveAuthorizedModel`                                                                      | + `contextModelCapacityOf` 输出（D-1） |
+| 3 Harness 请求 Context 组装      | `AgentContextComposer.assemble` / 原生 `projectHistory`                                       | + `capacity` 入参（C-1）               |
+| 4 Context 从 Memory 等来源取材料 | 共享 reference composer → `agentMemoryContributor` → `readMaterials`（授权在所有者边界）      | 无（授权语义已达标）                   |
+| 5 保存组装结果并派发前复核       | contextPack + `validateModelDispatch` + `checkModelContextBudget`                             | + `exclusions` 落组装记录（C-2）       |
+| 6 处理结果/调度工具/下轮重组装   | 循环 + 账本事件                                                                               | 无                                     |
 
 ## 7. 失败语义映射（方向文档 §7 → 本设计）
 
-| 方向文档要求 | 落点 | 状态 |
-| --- | --- | --- |
-| 授权失败即停，不降级 | `memory_denied`、`memory_write_destination_denied`、`native_history_context_unauthorized`、`native_current_context_unauthorized`、`memory_lineage_destination_denied`；解析失败 typed 404/403/503 | 已有；测试保持 |
-| 可选来源不可用带诊断继续，必需来源阻止 | native contributor `required`/`optional` + 超时 | 已有；C-2 使排除进入组装结果 |
-| 记忆更新/成员退出后重验 | `ReferenceMaterialChangedError` 整组重取、血缘守卫 `memory_history_changed`、`memory_lineage_run_changed` | 已有 |
-| 预算不足按策略取舍并记录遗漏 | 三态 `ContextBudgetAssessment`；确定超限拒绝派发（`ContextCapacityError`） | 已有（派发时）；C-1/C-2 后组装期也可见 |
-| 工具调用与回执关系不得裁成无效消息 | 策略替换绑定 evidence + 隔离对检查（`context_history_source_invalid`、`context_history_pair_not_isolated`）、readback 工具 schema digest | 已有 |
-| 模型重试归模型层，工具幂等归账本 | `generateWithEmptyCompletionRetry` / 账本 commandId+CAS | 已有 |
-| 恢复不兼容 | H-1 `restart-only` 声明 + 后续 Run 从标准历史开始 | **本设计新增** |
-| 删除记忆后派生失效 | 血缘守卫阻断；快照留存按独立保留规则 | 已有；不承诺撤回已发送内容 |
+| 方向文档要求                           | 落点                                                                                                                                                                                              | 状态                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 授权失败即停，不降级                   | `memory_denied`、`memory_write_destination_denied`、`native_history_context_unauthorized`、`native_current_context_unauthorized`、`memory_lineage_destination_denied`；解析失败 typed 404/403/503 | 已有；测试保持                         |
+| 可选来源不可用带诊断继续，必需来源阻止 | native contributor `required`/`optional` + 超时                                                                                                                                                   | 已有；C-2 使排除进入组装结果           |
+| 记忆更新/成员退出后重验                | `ReferenceMaterialChangedError` 整组重取、血缘守卫 `memory_history_changed`、`memory_lineage_run_changed`                                                                                         | 已有                                   |
+| 预算不足按策略取舍并记录遗漏           | 三态 `ContextBudgetAssessment`；确定超限拒绝派发（`ContextCapacityError`）                                                                                                                        | 已有（派发时）；C-1/C-2 后组装期也可见 |
+| 工具调用与回执关系不得裁成无效消息     | 策略替换绑定 evidence + 隔离对检查（`context_history_source_invalid`、`context_history_pair_not_isolated`）、readback 工具 schema digest                                                          | 已有                                   |
+| 模型重试归模型层，工具幂等归账本       | `generateWithEmptyCompletionRetry` / 账本 commandId+CAS                                                                                                                                           | 已有                                   |
+| 恢复不兼容                             | H-1 `restart-only` 声明 + 后续 Run 从标准历史开始                                                                                                                                                 | **本设计新增**                         |
+| 删除记忆后派生失效                     | 血缘守卫阻断；快照留存按独立保留规则                                                                                                                                                              | 已有；不承诺撤回已发送内容             |
 
 ## 8. 替换验收矩阵 → 测试设计
 
-| 改动 | 现有测试（保留/扩展） | 新增测试（2026-10-09 已写，统一验证阶段运行） |
-| --- | --- | --- |
-| 换模型 | `tests/model-component-independence.test.ts`（两种协议、两种 Context 组合、来源撤销阻止派发、禁止导入执行引擎） | `tests/context-model-capacity.test.ts`：同 Run 工具轮后的第二次模型调用重新解析 capacity、旧容量事实不沿用（能力重估触发重组装）；D-2 换协议重试被拒由 `tests/dispatch-model-client.test.ts` 固化 |
-| 换 Context 策略 | Context 策略套件（`full`/`original-first`/`working-set`） | `tests/context-history-adoption.test.ts`：采纳记录显式携带 `strategy: {id, version}`（策略版本入采纳记录）；`tests/native-context-identity.test.ts`：optional 贡献者失败成为 `keeco.context-exclusions` 证据（exclusions 断言） |
-| 换 Memory 实现 | `tests/core-memory.pg.test.ts`（四范围读写/权限/版本/遗忘） | `tests/memory-command-port.test.ts`：`MemoryCommands` 端口替身（M-1）+ 单实例生命周期（close→drain 一次、Cordis host release 组合）；`tests/scoped-memory-lineage-port.test.ts`：替换 provider 以自有 provider 名保持采纳历史有效（中立身份键 provider/resourceType/id/part，2026-10-09 审查修复 #3） |
-| 换 Harness | `tests/native-context-identity.test.ts`、`tests/production-execution-wiring.test.ts` | `tests/native-executor-swap.test.ts`：H-2 同 Session 后续 Run 普通↔原生双向互换、H-3 取消传播与回执落位/迟到回执归档/fence 释放；`tests/driver-recovery-declaration.test.ts`：H-1 `restart-only` 执行器不伪装恢复 |
-| 加入/退出企业 | 现有身份/授权测试范围 | 企业授权增减后的材料可用性变化（按优先级一排序：先无企业个人闭环，再团队与撤销）；**未写**——依赖企业身份场景夹具，随优先级一推进 |
+| 改动            | 现有测试（保留/扩展）                                                                                           | 新增测试（2026-10-09 已写，统一验证阶段运行）                                                                                                                                                                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 换模型          | `tests/model-component-independence.test.ts`（两种协议、两种 Context 组合、来源撤销阻止派发、禁止导入执行引擎） | `tests/context-model-capacity.test.ts`：同 Run 工具轮后的第二次模型调用重新解析 capacity、旧容量事实不沿用（能力重估触发重组装）；D-2 换协议重试被拒由 `tests/dispatch-model-client.test.ts` 固化                                                                                                     |
+| 换 Context 策略 | Context 策略套件（`full`/`original-first`/`working-set`）                                                       | `tests/context-history-adoption.test.ts`：采纳记录显式携带 `strategy: {id, version}`（策略版本入采纳记录）；`tests/native-context-identity.test.ts`：optional 贡献者失败成为 `keeco.context-exclusions` 证据（exclusions 断言）                                                                       |
+| 换 Memory 实现  | `tests/core-memory.pg.test.ts`（四范围读写/权限/版本/遗忘）                                                     | `tests/memory-command-port.test.ts`：`MemoryCommands` 端口替身（M-1）+ 单实例生命周期（close→drain 一次、Cordis host release 组合）；`tests/scoped-memory-lineage-port.test.ts`：替换 provider 以自有 provider 名保持采纳历史有效（中立身份键 provider/resourceType/id/part，2026-10-09 审查修复 #3） |
+| 换 Harness      | `tests/native-context-identity.test.ts`、`tests/production-execution-wiring.test.ts`                            | `tests/native-executor-swap.test.ts`：H-2 同 Session 后续 Run 普通↔原生双向互换、H-3 取消传播与回执落位/迟到回执归档/fence 释放；`tests/driver-recovery-declaration.test.ts`：H-1 `restart-only` 执行器不伪装恢复                                                                                     |
+| 加入/退出企业   | 现有身份/授权测试范围                                                                                           | 企业授权增减后的材料可用性变化（按优先级一排序：先无企业个人闭环，再团队与撤销）；**未写**——依赖企业身份场景夹具，随优先级一推进                                                                                                                                                                      |
 
 验收比较事实保留、权限与调用行为，不要求输出逐字相同；记录首片延迟、组装耗时、输入量、额外模型调用与恢复失败率，阈值先测基线再定。
 
@@ -333,11 +334,11 @@ agent-protocol ───┘（中立契约：context 三端口、ModelClient、C
 
 ## 10. 架构决策记录（承接方向文档 ADR）
 
-| ADR | 本设计的具体化 | 状态 |
-| --- | --- | --- |
-| SEP-01 进程内分离 | §1.1 分层不变、不新增依赖边 | 设计 |
+| ADR                      | 本设计的具体化                                                                  | 状态 |
+| ------------------------ | ------------------------------------------------------------------------------- | ---- |
+| SEP-01 进程内分离        | §1.1 分层不变、不新增依赖边                                                     | 设计 |
 | SEP-02 中立契约+组合注入 | M-1/M-2/M-3（Memory 侧最后一处具体依赖收敛）；D-1/C-1（能力事实经中立类型流动） | 设计 |
-| SEP-03 CoreMemory 单引擎 | 写端口只是窄化消费者视野，引擎与事务不变 | 设计 |
-| SEP-04 后续 Run 可替换 | H-1/H-2 显式化，热迁移明确不支持 | 设计 |
-| SEP-05 权限随材料与任务 | 目的地政策留在 provider 实现，端口不放宽；写入与读取权限分离 | 设计 |
-| SEP-06 不迁移旧记忆 | 无任何旧数据/旧 writer 复活路径 | 设计 |
+| SEP-03 CoreMemory 单引擎 | 写端口只是窄化消费者视野，引擎与事务不变                                        | 设计 |
+| SEP-04 后续 Run 可替换   | H-1/H-2 显式化，热迁移明确不支持                                                | 设计 |
+| SEP-05 权限随材料与任务  | 目的地政策留在 provider 实现，端口不放宽；写入与读取权限分离                    | 设计 |
+| SEP-06 不迁移旧记忆      | 无任何旧数据/旧 writer 复活路径                                                 | 设计 |

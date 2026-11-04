@@ -1,4 +1,7 @@
-import { useSessionApi } from './SessionAccess';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { ContentState } from '@keeco/components/basic';
+import { useSessionConnectionRequests } from './useSessionConnectionRequests';
+import { useSessionApi, useRemoteSession } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import McpInputRequests from '../genui/McpInputRequests';
@@ -65,7 +68,9 @@ export default function SessionAgentDebugConversation({
   resolvePluginSelections,
   onClose
 }: SessionAgentDebugConversationProps): JSX.Element {
- const { answerSessionQuestions, decideRunApproval } = useSessionApi();
+  const sessionApi = useSessionApi();
+  const remoteSession = useRemoteSession();
+  const { answerSessionQuestions, decideRunApproval } = sessionApi;
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -90,6 +95,12 @@ export default function SessionAgentDebugConversation({
   const [generation, setGeneration] = useState(0);
   const scope = `agent-debug:${agentId ?? 'unsaved'}:${generation}`;
   const session = useSessionView(sessionId, { scope, onCreated: setSessionId });
+  const connectionRequests = useSessionConnectionRequests({
+    sessionId,
+    scopeKey: user ? `${user.tenantId}:${authSubjectId(user) ?? ''}` : undefined,
+    enabled: !remoteSession && !!authSubjectId(user) && session.state.connection !== 'revoked',
+    api: sessionApi
+  });
   const [value, setValue] = useState('');
   const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
   const sessionPlugins = useSessionPlugins(plugins, setPlugins);
@@ -307,7 +318,20 @@ export default function SessionAgentDebugConversation({
                   sessionId={session.state.session.id}
                 />
               ) : null}
+              {connectionRequests.error && (
+                <ContentState
+                  tone="error"
+                  title={connectionRequests.error}
+                  actions={
+                    <ControlButton onClick={() => void connectionRequests.refresh()}>
+                      {interfaceCopy('重试')}
+                    </ControlButton>
+                  }
+                />
+              )}
               <InteractionDock
+                connections={connectionRequests.requests}
+                onDecideConnection={connectionRequests.respond}
                 questions={questions}
                 approvals={approvals}
                 onAnswer={async (answers) => {
@@ -323,11 +347,12 @@ export default function SessionAgentDebugConversation({
                   );
                   await session.refresh();
                 }}
-                onDecideApproval={async (request, decision) => {
+                onDecideApproval={async (request, decision, offerDigest) => {
                   try {
                     await decideRunApproval(request.runId, request.callId, {
                       requestDigest: request.requestDigest,
-                      decision
+                      decision,
+                      offerDigest
                     });
                   } finally {
                     await session.refresh();
@@ -371,6 +396,7 @@ export default function SessionAgentDebugConversation({
               />
               {previewAttachment ? (
                 <SessionAttachmentPreview
+                  purpose="input"
                   attachment={previewAttachment}
                   onClose={() => setPreviewAttachment(undefined)}
                 />

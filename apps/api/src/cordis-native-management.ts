@@ -1,19 +1,21 @@
 import type { PluginPlatformService } from '@keeco/plugin-platform';
-import type { NativeTextOptions } from './cordis-native-text.js';
 import { nativePluginKey, ownedNativePlugin } from './cordis-native-executor.js';
-import { digestOf, marketFail, MarketError } from './plugin-market-shared.js';
+import type { NativeTextOptions } from './cordis-native-text.js';
+import { digestOf, pluginFail, PluginHttpError } from './plugin-http.js';
 
 type Actor = { tenantId: string; userId: string };
 const assetSchema = {
   type: 'object',
-  title: 'Cordis 安装配置',
-  description: '此表单修改该安装的共享 Cordis Profile，不是单个会话参数。先验证配置，再保存；以返回的生效、待启用或需要重启状态为准。已启动任务保留原执行绑定，权限撤销仍会检查。',
+  title: '安装配置',
+  description:
+    '修改影响此安装的后续任务，已启动任务沿用原配置；权限撤销仍会检查。请先验证再保存，保存后查看生效、待启用或需重启状态。',
   properties: {
     configurationAsset: {
       type: 'string',
       title: 'Profile 配置（YAML）',
       format: 'multiline',
-      description: '填写 YAML 条目列表：id 必须是此插件包中已有的条目标识，config 填插件说明声明的参数。空列表 [] 使用包默认配置；字段类型、范围和依赖由真实 Cordis 装配校验。不要填入可执行表达式或把 API Key 写在普通配置中。'
+      description:
+        '填写 YAML 条目列表：id 使用包内已有条目标识，config 使用插件说明声明的参数。空列表 [] 使用包默认配置。禁止填写可执行表达式或 API Key。'
     }
   },
   additionalProperties: false
@@ -28,13 +30,13 @@ export class CordisNativeManagement {
 
   async installation(actor: Actor, id: string) {
     const installation = await this.options.lifecycle.store.findInstallation(actor.tenantId, id);
-    if (!installation || installation.revokedAt) throw marketFail.notFound();
+    if (!installation || installation.revokedAt) throw pluginFail.notFound();
     const pkg = await this.options.lifecycle.store.findPackage(
       actor.tenantId,
       installation.packageId
     );
     if (!pkg || !Array.isArray(pkg.manifest['entries']) || !pkg.manifest['entries'].length)
-      throw marketFail.notFound();
+      throw pluginFail.notFound();
     return { installation, pkg };
   }
 
@@ -52,13 +54,13 @@ export class CordisNativeManagement {
         releaseHandle: `native:${pkg.id}`,
         packageKey: pkg.packageKey,
         name: `${pkg.sourceNamespace}/${pkg.packageKey} ${pkg.version}`,
-        description: 'Cordis 原生插件，安装后配置并启用。'
+        description: '安装后需配置并启用。'
       }));
   }
 
   async install(actor: Actor, release: string, key: string) {
     if (!(await this.installable(actor)).some((pkg) => pkg.releaseHandle === release))
-      throw marketFail.notFound();
+      throw pluginFail.notFound();
     const result = await this.platform.install({
       tenantId: actor.tenantId,
       packageId: release.slice(7),
@@ -67,7 +69,7 @@ export class CordisNativeManagement {
       idempotencyKey: key
     });
     if (result.installation.packageId !== release.slice(7))
-      throw marketFail.conflict('The idempotency key belongs to a different package.');
+      throw pluginFail.conflict('The idempotency key belongs to a different package.');
     return {
       operationHandle: `native:${result.installation.id}`,
       installationHandle: result.installation.id,
@@ -128,16 +130,16 @@ export class CordisNativeManagement {
   async asset(actor: Actor, id: string, values: unknown): Promise<string> {
     await this.installation(actor, id);
     if (!values || typeof values !== 'object' || Array.isArray(values))
-      throw marketFail.invalid('Configuration values must be an object.');
+      throw pluginFail.invalid('Configuration values must be an object.');
     const fields = values as Record<string, unknown>;
     if (Object.keys(fields).some((key) => key !== 'configurationAsset'))
-      throw marketFail.invalid('Unknown configuration field.');
+      throw pluginFail.invalid('Unknown configuration field.');
     const asset = fields['configurationAsset'];
     if (asset === undefined)
       return (await this.options.lifecycle.service.readConfigurationAsset(id, 'desired')) ?? '[]';
     if (asset === null || asset === '') return '[]';
     if (typeof asset !== 'string' || Buffer.byteLength(asset) > 1_000_000)
-      throw marketFail.invalid('Profile YAML must be a string of at most 1 MB.');
+      throw pluginFail.invalid('Profile YAML must be a string of at most 1 MB.');
     return asset;
   }
 
@@ -164,7 +166,7 @@ export class CordisNativeManagement {
   ) {
     await this.installation(actor, id);
     if (!Number.isSafeInteger(version) || Number(version) < 1)
-      throw marketFail.invalid('Current controlVersion is required.');
+      throw pluginFail.invalid('Current controlVersion is required.');
     const asset =
       action === 'reset'
         ? '[]'
@@ -181,9 +183,9 @@ export class CordisNativeManagement {
       }
     );
     if (outcome.kind === 'failed' || outcome.kind === 'rejected')
-      throw new MarketError(
+      throw new PluginHttpError(
         409,
-        'plugin_market_conflict',
+        'plugin_management_conflict',
         `Cordis ${outcome.kind}: ${outcome.fact.code} (${outcome.fact.phase})`
       );
     return { ...(await this.configuration(actor, id)), applyOutcome: outcome.kind };
@@ -217,13 +219,13 @@ export class CordisNativeManagement {
       !Number.isSafeInteger(body['expectedControlVersion']) ||
       Number(body['expectedControlVersion']) < 1
     )
-      throw marketFail.invalid('Current controlVersion is required.');
+      throw pluginFail.invalid('Current controlVersion is required.');
     const action = body['action'];
     if (action !== 'upgrade' && action !== 'rollback')
-      throw marketFail.invalid('Invalid version action.');
+      throw pluginFail.invalid('Invalid version action.');
     const target = body[action === 'upgrade' ? 'targetPackageId' : 'rollbackVersionId'];
     if (typeof target !== 'string' || !target)
-      throw marketFail.invalid('A target version is required.');
+      throw pluginFail.invalid('A target version is required.');
     const asset =
       body['values'] === undefined ? undefined : await this.asset(actor, id, body['values']);
     const result = await this.options.lifecycle.service.changeVersion({
@@ -235,7 +237,7 @@ export class CordisNativeManagement {
       ...(action === 'upgrade' ? { targetPackageId: target } : { rollbackVersionId: target })
     });
     if (result.kind === 'failed' || result.kind === 'rejected')
-      throw marketFail.conflict(`Version change refused: ${result.fact.code}`);
+      throw pluginFail.conflict(`Version change refused: ${result.fact.code}`);
     return { data: result };
   }
 
@@ -247,14 +249,14 @@ export class CordisNativeManagement {
       installation.desiredState !== 'disabled' ||
       this.options.bootstrap.installationGeneration(id)
     )
-      throw marketFail.conflict('Disable and release the plugin before uninstalling.');
+      throw pluginFail.conflict('Disable and release the plugin before uninstalling.');
     if (!Number.isSafeInteger(version) || Number(version) < 1)
-      throw marketFail.invalid('Current controlVersion is required.');
+      throw pluginFail.invalid('Current controlVersion is required.');
     const associations = await this.options.pool.query(
       "SELECT 1 FROM plugin_instance_associations WHERE installation_id=$1 AND state='active'",
       [id]
     );
-    if (associations.rowCount) throw marketFail.conflict('Plugin still has a runtime owner.');
+    if (associations.rowCount) throw pluginFail.conflict('Plugin still has a runtime owner.');
     return this.platform.uninstall(
       actor.tenantId,
       id,

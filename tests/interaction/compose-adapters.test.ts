@@ -14,7 +14,7 @@ import {
   createArtifactOwnedAttachmentPort,
   createBrowserToolInvoker,
   createLedgerAuthoritySource,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
 
 /**
@@ -37,23 +37,24 @@ function fakeAccountDirectory(world: {
   accounts?: Record<string, { userId: string; tenantId: string }>;
   users?: Record<string, string>;
   proofs?: Array<{ accountId: string; sessionId: string }>;
-}): InteractionAccountDirectory {
+}): InteractionIdentityDirectory {
   const accounts = world.accounts ?? {};
   const users = world.users ?? {};
   const proofs = new Set(
     (world.proofs ?? []).map((proof) => `${proof.accountId}:${proof.sessionId}`)
   );
   return {
-    async accountOfAuthentication(auth) {
+    kind: 'account',
+    async subjectOfAuthentication(auth) {
       return proofs.has(`${auth.accountId}:${auth.sessionId}`) && accounts[auth.accountId]
         ? auth.accountId
         : null;
     },
-    async accountOfUser(userId) {
+    async subjectOfUser(userId) {
       const accountId = users[userId];
       return accountId && accounts[accountId] ? accountId : null;
     },
-    async ownerContextOfAccount(accountId) {
+    async ownerContextOfSubject(accountId) {
       return accounts[accountId] ?? null;
     }
   };
@@ -61,7 +62,7 @@ function fakeAccountDirectory(world: {
 
 function portWithAccounts(accounts: Record<string, { userId: string; tenantId: string }>): {
   port: ReturnType<typeof createArtifactOwnedAttachmentPort>;
-  identity: InteractionAccountDirectory;
+  identity: InteractionIdentityDirectory;
 } {
   const identity = fakeAccountDirectory({ accounts });
   return {
@@ -88,14 +89,14 @@ describe('createArtifactOwnedAttachmentPort', () => {
     const { port } = portWithAccounts(accounts);
     const bytes = new Uint8Array([1, 2, 3, 4]);
     const written = await port.write({
-      ownerAccountId: owner,
+      ownerSubjectId: owner,
       runId: newEntityId(),
       mimeType: 'image/png',
       byteSize: bytes.length,
       digest: sha256(bytes),
       bytes
     });
-    const opened = await port.open({ attachmentId: written.attachmentId, asAccountId: owner });
+    const opened = await port.open({ attachmentId: written.attachmentId, asSubjectId: owner });
     if ('refused' in opened) throw new Error(`refused: ${opened.refused}`);
     expect([...opened.bytes]).toEqual([1, 2, 3, 4]);
     expect(opened.mimeType).toBe('image/png');
@@ -106,7 +107,7 @@ describe('createArtifactOwnedAttachmentPort', () => {
     const { port } = portWithAccounts(accounts);
     const bytes = new TextEncoder().encode('same-bytes');
     const input = {
-      ownerAccountId: owner,
+      ownerSubjectId: owner,
       runId: newEntityId(),
       mimeType: 'text/plain',
       byteSize: bytes.length,
@@ -122,7 +123,7 @@ describe('createArtifactOwnedAttachmentPort', () => {
     const { port } = portWithAccounts(accounts);
     const bytes = new TextEncoder().encode('concurrent-frame');
     const input = {
-      ownerAccountId: owner,
+      ownerSubjectId: owner,
       runId: newEntityId(),
       mimeType: 'image/png',
       byteSize: bytes.length,
@@ -133,14 +134,14 @@ describe('createArtifactOwnedAttachmentPort', () => {
     expect(new Set(writes.map((w) => w.attachmentId)).size).toBe(1);
     const independent = await port.write({ ...input, runId: newEntityId() });
     expect(independent.attachmentId).not.toBe(writes[0]!.attachmentId);
-    await port.remove!({ ownerAccountId: owner, attachmentId: writes[0]!.attachmentId });
+    await port.remove!({ ownerSubjectId: owner, attachmentId: writes[0]!.attachmentId });
     const reappeared = await port.write(input);
     expect(reappeared.attachmentId).not.toBe(writes[0]!.attachmentId);
     expect(
-      await port.open({ asAccountId: owner, attachmentId: reappeared.attachmentId })
+      await port.open({ asSubjectId: owner, attachmentId: reappeared.attachmentId })
     ).toHaveProperty('bytes');
     expect(
-      await port.open({ asAccountId: owner, attachmentId: independent.attachmentId })
+      await port.open({ asSubjectId: owner, attachmentId: independent.attachmentId })
     ).toHaveProperty('bytes');
   });
 
@@ -148,7 +149,7 @@ describe('createArtifactOwnedAttachmentPort', () => {
     const { port } = portWithAccounts(accounts);
     await expect(
       port.write({
-        ownerAccountId: newEntityId(),
+        ownerSubjectId: newEntityId(),
         runId: newEntityId(),
         mimeType: 'image/png',
         byteSize: 1,
@@ -159,7 +160,7 @@ describe('createArtifactOwnedAttachmentPort', () => {
 
     const bytes = new Uint8Array([7]);
     const written = await port.write({
-      ownerAccountId: owner,
+      ownerSubjectId: owner,
       runId: newEntityId(),
       mimeType: 'image/png',
       byteSize: 1,
@@ -168,23 +169,23 @@ describe('createArtifactOwnedAttachmentPort', () => {
     });
     const strangerView = await port.open({
       attachmentId: written.attachmentId,
-      asAccountId: stranger
+      asSubjectId: stranger
     });
     expect('refused' in strangerView && strangerView.refused).toBe('not-owner');
     // Cross-tenant reads see nothing at all — no existence leak (A11).
     const otherTenantView = await port.open({
       attachmentId: written.attachmentId,
-      asAccountId: crossTenant
+      asSubjectId: crossTenant
     });
     expect('refused' in otherTenantView && otherTenantView.refused).toBe('not-found');
     const unknown = await port.open({
       attachmentId: newEntityId(),
-      asAccountId: owner
+      asSubjectId: owner
     });
     expect('refused' in unknown && unknown.refused).toBe('not-found');
     const unknownAccount = await port.open({
       attachmentId: written.attachmentId,
-      asAccountId: newEntityId()
+      asSubjectId: newEntityId()
     });
     expect('refused' in unknownAccount && unknownAccount.refused).toBe('not-found');
   });
@@ -281,7 +282,7 @@ describe('createLedgerAuthoritySource', () => {
     if ('refused' in resolved) throw new Error('unexpected refusal');
     expect(resolved.facts).toEqual({
       // The AUTHORITATIVE account id, never the legacy user id in the subject.
-      accountId: 'acct-user-1',
+      subjectId: 'acct-user-1',
       policyRevision: 'session-policy:7',
       grantRef: `run:${run.id}`,
       selection: {}
@@ -412,7 +413,7 @@ describe('createBrowserToolInvoker', () => {
       scope: { tenantId: 'tenant-a', workspaceId: 'workspace-a' },
       run: {
         runId: run.id,
-        accountId: 'acct-user-9',
+        subjectId: 'acct-user-9',
         policyRevision: 'run-authority:harness',
         grantRef: `run:${run.id}`
       }
@@ -442,7 +443,7 @@ describe('createBrowserToolInvoker', () => {
     const recorded: Array<{
       callId: string;
       resourceId: string;
-      ownerAccountId: string;
+      ownerSubjectId: string;
       files: Array<{ attachmentId: string; filename: string; byteSize: number }>;
     }> = [];
     let failRecording = false;
@@ -480,7 +481,7 @@ describe('createBrowserToolInvoker', () => {
       {
         callId: 'call-77',
         resourceId: 'res-1',
-        ownerAccountId: 'acct-user-9',
+        ownerSubjectId: 'acct-user-9',
         files: [{ attachmentId: 'att-1', filename: 'a.pdf', byteSize: 10 }]
       }
     ]);
@@ -553,7 +554,7 @@ describe('createBrowserToolInvoker', () => {
 
   it('records the explicit session ↔ resource association at browser.open; session-less runs never do (④-2)', async () => {
     const active = new ActiveBrowserResources();
-    const recorded: Array<{ sessionId: string; resourceId: string; ownerAccountId: string }> = [];
+    const recorded: Array<{ sessionId: string; resourceId: string; ownerSubjectId: string }> = [];
     let failRecording = false;
     let opened = 0;
     const invoke: ToolInvoke = async (id) => {
@@ -589,7 +590,7 @@ describe('createBrowserToolInvoker', () => {
     // A session open records the durable link with the authoritative account.
     await invoker('browser.open', {}, sessionRun);
     expect(recorded).toEqual([
-      { sessionId: 's1', resourceId: 'res-1', ownerAccountId: 'acct-user-1' }
+      { sessionId: 's1', resourceId: 'res-1', ownerSubjectId: 'acct-user-1' }
     ]);
 
     // A re-open (new resource) records the new link — both stay queryable.
@@ -597,7 +598,7 @@ describe('createBrowserToolInvoker', () => {
     expect(recorded.at(-1)).toEqual({
       sessionId: 's1',
       resourceId: 'res-2',
-      ownerAccountId: 'acct-user-1'
+      ownerSubjectId: 'acct-user-1'
     });
 
     // Session-less runs keep per-run identity: never associated.

@@ -1,0 +1,18 @@
+{
+  "origin": "http://127.0.0.1:49647",
+  "pid": 78458,
+  "isolated": true,
+  "checkpoint": "task-6/audio-build",
+  "browserExecuted": false,
+  "realModel": false,
+  "realMicrophone": false,
+  "checks": [
+    "foreign original capture refused before publication",
+    "stopped original capture can publish after restore; capture denial alone does not revoke read",
+    "persisted unbound meeting audio denies metadata/download after read revocation; ordinary audio remains independent",
+    "same-store service close/reopen retains read denial and exact byte identity after restore",
+    "original audio binding preserves current read denial and restoration"
+  ],
+  "passed": true,
+  "attachmentId": "01a194e1-dfc2-772c-bbf5-4d4444a5b728"
+}

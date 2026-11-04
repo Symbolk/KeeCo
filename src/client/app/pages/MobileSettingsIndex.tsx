@@ -1,3 +1,5 @@
+import { useManagementScopes } from '../../shared/auth/useManagementScopes';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLayoutEffect, useRef } from 'react';
@@ -5,7 +7,6 @@ import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { NameAvatar } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { translatedSettingsGroups } from '../settings/settingsNavigation';
-import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import './MobileSettingsIndex.css';
 
@@ -13,10 +14,10 @@ export function MobileSettingsIndex() {
   useInterfaceLanguage();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
-  const connection = useAccountConnection({ enabled: status === 'authenticated' });
   const native = hasMobileNativeCarrier();
+  const local = native || user?.kind === 'local-owner';
   const scroll = useRef<HTMLDivElement>(null);
-  const scrollKey = `keeco.mobile.settings-scroll:${user?.accountId ?? user?.id ?? 'guest'}`;
+  const scrollKey = `keeco.mobile.settings-scroll:${authSubjectId(user) ?? user?.id ?? 'guest'}`;
   useLayoutEffect(() => {
     const node = scroll.current;
     if (!node) return;
@@ -33,36 +34,40 @@ export function MobileSettingsIndex() {
       }
     };
   }, [scrollKey]);
-  const groups = translatedSettingsGroups({ native, local: connection.data?.mode === 'local' }).map((group) => ({
-    title: group.label,
-    rows: group.items.map((item) => ({
-      label: item.label,
-      href: item.href === '/settings' ? '/settings?section=general' : item.href,
-      Icon: item.Icon
-    }))
-  }));
+  const { scopes } = useManagementScopes(user);
+  const groups = translatedSettingsGroups({ native, local, management: scopes.length > 0 }).map(
+    (group) => ({
+      title: group.label,
+      rows: group.items.map((item) => ({
+        label: item.label,
+        href: item.href === '/settings' ? '/settings?section=general' : item.href,
+        Icon: item.Icon
+      }))
+    })
+  );
   const location = useLocation();
   return (
     <div ref={scroll} className="mobile-settings-index">
-      <header className="mobile-settings-identity">
-        {status === 'authenticated' && native ? (
-          <div>
-            <NameAvatar fullText={user?.name} size={72} />
-            <strong>{user?.name || interfaceCopy('我的账号')}</strong>
-          </div>
-        ) : status === 'authenticated' ? (
-          <Link to="/profile" state={location.state} aria-label={interfaceCopy('个人中心')}>
-            <NameAvatar fullText={user?.name} size={72} />
-            <strong>{user?.name || interfaceCopy('我的账号')}</strong>
-          </Link>
-        ) : (
-          <button type="button" onClick={() => requestLogin('manual')}>
-            <NameAvatar fallbackText="K" size={72} />
-            <strong>{interfaceCopy('登录 KeeCo')}</strong>
-          </button>
-        )}
-      </header>
-      {groups.map((group) => <SettingsGroup key={group.title} {...group} />)}
+      {!local && (
+        <header className="mobile-settings-identity">
+          {status === 'authenticated' ? (
+            <Link to="/profile" state={location.state} aria-label={interfaceCopy('个人中心')}>
+              <NameAvatar fullText={user?.name} size={72} />
+              <strong>{user?.name || interfaceCopy('我的账号')}</strong>
+            </Link>
+          ) : status === 'loading' ? (
+            <p role="status">{interfaceCopy('正在读取…')}</p>
+          ) : (
+            <button type="button" onClick={() => requestLogin('manual')}>
+              <NameAvatar fallbackText="K" size={72} />
+              <strong>{interfaceCopy('登录 KeeCo')}</strong>
+            </button>
+          )}
+        </header>
+      )}
+      {groups.map((group) => (
+        <SettingsGroup key={group.title} {...group} />
+      ))}
     </div>
   );
 }

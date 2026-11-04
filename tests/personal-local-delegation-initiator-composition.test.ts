@@ -1,3 +1,4 @@
+import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,22 +7,8 @@ import { loadConfig } from '@keeco/config';
 import type { CreateDelegationInput } from '@keeco/session';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
-/**
- * Initiator composition root (A04 request 13 second half, user 03:53
- * priority 1) — WRITTEN, NOT RUN; A05 executes it in the unified isolated
- * verification phase.
- *
- * What this suite pins is the COMPOSITION, not A04's initiator semantics
- * (those live in the delegation-initiator suites): that the local entry
- * composes `RemoteDelegationInitiator` over the same outbox the target
- * block owns, resolves its scope LAZILY from the singleton actor (null
- * before first bootstrap — never a placeholder scope), routes through the
- * injected directory per dispatch (absent ⇒ unrouted 'unreachable' with
- * the durable facts intact), and that a wired directory reaches the wire
- * with the per-call Bearer credential (the first-half transport behavior
- * at the composition level).
- */
-
+// The real host resolves the initiator scope from its persisted owner before a
+// session opens, then consults the target directory and credential per dispatch.
 describe('delegation initiator composition root (local entry)', () => {
   let directory: string;
   const runtimes: PersonalLocalRuntime[] = [];
@@ -31,7 +18,9 @@ describe('delegation initiator composition root (local entry)', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
+  let hostKey: ReturnType<typeof isolatedHostKey>;
   beforeEach(async () => {
+    hostKey = isolatedHostKey();
     directory = await mkdtemp(join(tmpdir(), 'keeco-initiator-root-'));
     await writeFile(
       join(directory, 'local.yaml'),
@@ -41,8 +30,11 @@ describe('delegation initiator composition root (local entry)', () => {
         'identity:',
         '  mode: local-default',
         '  localOrigin: http://127.0.0.1',
+        '  cookieName: isolated_personal_local_delegation_initiator_composition',
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
+        'artifacts:',
+        `  directory: ${join(directory, 'attachments')}`,
         ''
       ].join('\n'),
       'utf8'
@@ -54,7 +46,7 @@ describe('delegation initiator composition root (local entry)', () => {
   ): Promise<PersonalLocalRuntime> => {
     while (runtimes.length) await runtimes.pop()!.close();
     const config = await loadConfig(join(directory, 'local.yaml'));
-    const runtime = await startPersonalLocal(config, options);
+    const runtime = await startPersonalLocal(config, { hostKey, ...options });
     runtimes.push(runtime);
     return runtime;
   };
@@ -80,22 +72,26 @@ describe('delegation initiator composition root (local entry)', () => {
     now: new Date()
   });
 
-  it('answers null before first bootstrap — no tenant, no initiator, no placeholder scope', async () => {
+  it('uses the persisted device owner scope even before the first access session', async () => {
     const runtime = await boot({ admissionRuns: true });
     expect(runtime.delegationInitiator).toBeDefined();
-    await expect(runtime.delegationInitiator!()).resolves.toBeNull();
+    const owner = await runtime.owners.current();
+    expect(owner).not.toBeNull();
+    const initial = await runtime.delegationInitiator!();
+    expect(initial?.tenantId).toBe(owner!.tenantId);
+    expect(initial?.initiatorScope).toBe(`local:${owner!.tenantId}`);
   });
 
   it('resolves the lazy singleton from the bootstrap tenant and memoizes it', async () => {
     const runtime = await boot({ admissionRuns: true });
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'initiator-composition-test'
     });
     const first = await runtime.delegationInitiator!();
     expect(first).not.toBeNull();
-    expect(first!.initiatorScope).toBe(`local:${bootstrap.tenantId}`);
-    expect(first!.tenantId).toBe(bootstrap.tenantId);
+    expect(first!.initiatorScope).toBe(`local:${bootstrap.owner.tenantId}`);
+    expect(first!.tenantId).toBe(bootstrap.owner.tenantId);
     // Lazy memoization: the SAME handle answers every later call — one
     // initiator per host, never re-composed per dispatch.
     const second = await runtime.delegationInitiator!();
@@ -108,7 +104,7 @@ describe('delegation initiator composition root (local entry)', () => {
     // outbox row BEFORE the wire) must survive that — R01 reconcile's
     // exact retry state, surfaced through the read view like any order.
     const runtime = await boot({ admissionRuns: true });
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'initiator-composition-test'
     });
@@ -131,7 +127,7 @@ describe('delegation initiator composition root (local entry)', () => {
       headers: {
         host: '127.0.0.1',
         origin: 'http://127.0.0.1',
-        cookie: `keeco_session=${bootstrap.login.token}`
+        cookie: `isolated_personal_local_delegation_initiator_composition=${bootstrap.token}`
       }
     });
     expect(response.statusCode).toBe(200);
@@ -189,11 +185,11 @@ describe('delegation initiator composition root (local entry)', () => {
         }) as typeof fetch
       }
     });
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'initiator-composition-test'
     });
-    wiredTenantId = bootstrap.tenantId;
+    wiredTenantId = bootstrap.owner.tenantId;
     const { initiator, tenantId } = (await runtime.delegationInitiator!())!;
     const outcome = await initiator.delegate(
       { tenantId },
@@ -209,6 +205,6 @@ describe('delegation initiator composition root (local entry)', () => {
     expect(seen[0]!.url).toBe('http://deleg-target.example/api/v1/delegation-orders');
     expect(seen[0]!.authorization).toBe('Bearer dev-key-live');
     expect(seen[0]!.body['protocolVersion']).toBe(1);
-    expect(seen[0]!.body['tenantId']).toBe(bootstrap.tenantId);
+    expect(seen[0]!.body['tenantId']).toBe(bootstrap.owner.tenantId);
   });
 });

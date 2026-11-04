@@ -15,7 +15,7 @@ import {
 import { TranslationOutlined } from '@ant-design/icons';
 import { ChevronDown, Lock, Mail, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   authApi,
@@ -27,7 +27,7 @@ import { languageOptions, type LanguageCode } from '../i18n';
 import { auroraTokens, type ResolvedThemeMode } from '../theme';
 import { resolveBrandingAsset, useBranding } from '../branding';
 import { useAuth } from './useCurrentUser';
-import { loginActivationCandidates, readRememberedEmail } from './loginFlow';
+import { loginActivationCandidates, readRememberedEmail, safeLoginReturnPath } from './loginFlow';
 import { AUTH_PROCESSING_PATH, createOAuthState, saveOAuthAttempt } from './authProcessing';
 import { BrandLogoAvatar, resolveCommunicationLogo, type BrandLogoRecord } from '../brandLogos';
 
@@ -114,6 +114,8 @@ export function LoginPage({
   const { profile: branding } = useBranding();
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = safeLoginReturnPath(`${location.pathname}${location.search}${location.hash}`);
   const [form] = Form.useForm<LoginForm>();
   const [rememberedEmail] = useState(() => readRememberedEmail());
   const [remember, setRemember] = useState(() => Boolean(rememberedEmail));
@@ -125,13 +127,13 @@ export function LoginPage({
   const [loginConfig, setLoginConfig] = useState<PublicLoginConfig | null>(null);
   const [loginMode, setLoginMode] = useState<LoginMode>('password');
   const [error, setError] = useState<string | null>(null);
-  const [localDefault, setLocalDefault] = useState(false);
+  const [localHost, setLocalHost] = useState(false);
   useEffect(() => {
     let active = true;
     void authApi
       .getAuthMode()
       .then((mode) => {
-        if (active) setLocalDefault(mode.mode === 'local-default');
+        if (active) setLocalHost(mode.mode === 'local-host' || mode.mode === 'local-default');
       })
       .catch(() => {});
     return () => {
@@ -186,7 +188,7 @@ export function LoginPage({
     }
     navigate(AUTH_PROCESSING_PATH, {
       replace: true,
-      state: { kind: 'password', email, remember, candidates }
+      state: { kind: 'password', email, remember, candidates, returnTo }
     });
   };
 
@@ -198,7 +200,7 @@ export function LoginPage({
     }
     navigate(AUTH_PROCESSING_PATH, {
       replace: true,
-      state: { kind: 'password', email, remember, candidates }
+      state: { kind: 'password', email, remember, candidates, returnTo }
     });
   };
 
@@ -303,7 +305,7 @@ export function LoginPage({
     }
     setError(null);
     const state = createOAuthState();
-    saveOAuthAttempt(provider, { state, remember });
+    saveOAuthAttempt(provider, { state, remember, returnTo });
     const url =
       provider === 'wecom'
         ? authApi.wecomAuthorizeUrl(state)
@@ -320,12 +322,11 @@ export function LoginPage({
     form.setFieldsValue({ password: undefined, code: undefined });
   };
 
-  if (localDefault)
+  if (localHost)
     return (
       <div className="tm-login-shell">
-        <section aria-label={interfaceCopy('恢复本地账号')}>
-          <h1>{interfaceCopy('继续使用本地账号')}</h1>
-          <p>{interfaceCopy('本地会话已结束。重新进入后继续使用原来的账号和数据。')}</p>
+        <section aria-label={interfaceCopy('恢复本机会话')}>
+          <h1>{interfaceCopy('本机会话已结束')}</h1>
           {error && <p role="alert">{error}</p>}
           <PrimaryActionButton
             loading={submitting}
@@ -333,16 +334,15 @@ export function LoginPage({
               setSubmitting(true);
               setError(null);
               try {
-                await authApi.logout();
-                await authApi.localDefault();
+                await authApi.localHost();
                 window.location.assign('/');
               } catch {
-                setError('本地账号暂不可用，请检查服务状态后重试。');
+                setError('本机服务暂不可用，请重新打开 KeeCo 后重试。');
                 setSubmitting(false);
               }
             }}
           >
-            {interfaceCopy('进入本地账号')}
+            {interfaceCopy('继续使用')}
           </PrimaryActionButton>
         </section>
       </div>

@@ -12,10 +12,18 @@ const require = createRequire(resolve('src/client/package.json'));
 const { createServer } = await import(require.resolve('vite'));
 const { default: react } = await import(require.resolve('@vitejs/plugin-react'));
 const client = resolve('src/client');
-const output = resolve('.local/profile-card-logo');
+const output = resolve(process.argv[2] || '.local/profile-card-logo');
 await mkdir(output, { recursive: true });
 const fixture = await mkdtemp(resolve('.local/connection-card-ui-'));
-const report = { passed: false, cleaned: false, checks: [], pageErrors: [], physicalCamera: false };
+const report = {
+  passed: false,
+  cleaned: false,
+  checks: [],
+  pageErrors: [],
+  physicalCamera: false,
+  apiFixture: true,
+  modelCalls: 0
+};
 let server, browser;
 try {
   const entry = join(fixture, 'entry.tsx');
@@ -202,7 +210,8 @@ function Fixture(){const [mode,setMode]=React.useState('light');setFixtureTheme=
                   direction: issuer ? 'incoming' : 'outgoing',
                   state: approved ? 'paired' : 'pending',
                   acknowledged: approved,
-                  fingerprint: 'verified-fingerprint'
+                  fingerprint: 'verified-fingerprint',
+                  verificationCode: '12345 23456 34567 45678 56789'
                 }
               ]
             : []
@@ -237,12 +246,18 @@ function Fixture(){const [mode,setMode]=React.useState('light');setFixtureTheme=
     await desktop.setViewportSize({ width: 1280, height: 850 });
     await desktop.goto(`${origin}/__scan?view=card`);
     await desktop.getByText('办公电脑', { exact: true }).waitFor();
-    await desktop.locator('.profile-card-account > summary').waitFor();
+    assert.equal(await desktop.locator('.profile-card-account > summary').count(), 0);
+    assert.equal(
+      calls.some((call) => /\/lan\/(prepare|invite)$/.test(call.path)),
+      false
+    );
+    await desktop.getByRole('button', { name: '添加设备', exact: true }).focus();
+    await desktop.keyboard.press('Enter');
     await desktop.getByRole('heading', { name: '企业', exact: true }).waitFor();
     assert.equal(
       await desktop
         .getByRole('navigation', { name: '设置分类' })
-        .getByRole('link', { name: '我的 KeeCo' })
+        .getByRole('link', { name: '账号' })
         .count(),
       1
     );
@@ -306,12 +321,18 @@ function Fixture(){const [mode,setMode]=React.useState('light');setFixtureTheme=
       linked = true;
     }
     await phone.getByText('配对申请已发送，请在对方设备确认。', { exact: true }).waitFor();
-    await desktop.getByRole('button', { name: '允许连接' }).waitFor();
+    await desktop.getByRole('button', { name: '一致，允许连接' }).waitFor();
+    await desktop.getByText('12345 23456 34567 45678 56789', { exact: true }).waitFor();
+    await phone.getByText('12345 23456 34567 45678 56789', { exact: true }).waitFor();
+    await phone.screenshot({
+      path: join(output, `phone-verification-${alreadyConnected}.png`),
+      animations: 'disabled'
+    });
     await desktop.screenshot({
       path: join(output, `desktop-request-${alreadyConnected}.png`),
       animations: 'disabled'
     });
-    await desktop.getByRole('button', { name: '允许连接' }).click();
+    await desktop.getByRole('button', { name: '一致，允许连接' }).click();
     await phone.getByText('设备已连接', { exact: true }).waitFor();
     await desktop.locator('.ant-qrcode').waitFor();
     assert.ok(calls.filter((call) => call.issuer && call.path.endsWith('/invite')).length >= 2);
@@ -347,6 +368,8 @@ function Fixture(){const [mode,setMode]=React.useState('light');setFixtureTheme=
     }
     report.checks.push({
       alreadyConnected,
+      explicitPairingStart: true,
+      verificationDigitsOnBothScreens: true,
       automaticNetwork: true,
       singlePairRequest: true,
       accountAuthorizationCount: alreadyConnected ? 0 : 1,

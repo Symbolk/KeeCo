@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ it('local workflow HTTP: persistence, CAS, publication and owner boundaries', as
   const path = join(root, 'authoring.sqlite');
   let db = await SqliteDatabase.open(path);
   let app = Fastify();
-  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  let actor = await ensureTestLocalOwner(db);
   let authenticated = true;
   const register = async () => {
     const store = await SqliteAgentPlatformStore.open(db);
@@ -57,6 +58,9 @@ it('local workflow HTTP: persistence, CAS, publication and owner boundaries', as
   };
   try {
     const { store, service } = await register();
+    const directory = await request('/api/v1/workflows/approvers');
+    expect(directory.members.map((member: { id: string }) => member.id)).toEqual([actor.userId]);
+    expect((await db.query('SELECT id FROM identity_accounts')).rows).toEqual([]);
     const created = await request(
       '/api/v1/workflows',
       { name: 'Authoring check', spec, idempotencyKey: 'owner-create' },
@@ -244,7 +248,7 @@ it('local workflow HTTP: persistence, CAS, publication and owner boundaries', as
       { reasonCode: 'withdrawn' }
     );
     // Independent runtime revision lookup must resolve the workflow's owner, even with a decoy workflowId.
-    actor.userId = foreignActor;
+    actor = { ...actor, userId: foreignActor };
     await request(
       '/api/v1/workflows/runtime-revisions/detail?workflowRuntimeRevisionId=' +
         publication.runtimeRevision.id +

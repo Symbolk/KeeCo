@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useContext } from 'react';
 import { QueryClientContext, useQuery } from '@tanstack/react-query';
 import { Link, useInRouterContext, useLocation } from 'react-router-dom';
@@ -5,7 +6,6 @@ import { AuthContext } from '../../shared/auth/AuthContext';
 import { apiGet } from '../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
 import { queryKeys } from '../../shared/hooks/queryKeys';
-import { marketPluginHref } from '../pages/marketRoutes';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { useRemoteSession } from './SessionAccess';
 
@@ -16,7 +16,7 @@ export function toolPluginHref(identity: string, items: ExecutionPluginCatalogIt
     matches.map((item) => {
       const product = item.cordisDocument?.product;
       return product?.packageKey && product.sourceNamespace
-        ? marketPluginHref(product.packageKey, product.sourceNamespace)
+        ? `/market/plugins?search=${encodeURIComponent(item.name)}`
         : undefined;
     })
   );
@@ -35,7 +35,7 @@ export function ToolPluginLink({ name, identity }: { name: string; identity: str
     <CatalogLink
       name={name}
       identity={identity}
-      accountId={auth.user?.id ?? ''}
+      subjectId={authSubjectId(auth.user) ?? ''}
       tenantId={auth.user?.tenantId ?? ''}
     />
   );
@@ -44,17 +44,17 @@ export function ToolPluginLink({ name, identity }: { name: string; identity: str
 function CatalogLink({
   name,
   identity,
-  accountId,
+  subjectId,
   tenantId
 }: {
   name: string;
   identity: string;
-  accountId: string;
+  subjectId: string;
   tenantId: string;
 }) {
   const location = useLocation();
   const catalog = useQuery({
-    queryKey: [...queryKeys.sessionPluginCatalog.current, tenantId, accountId],
+    queryKey: [...queryKeys.sessionPluginCatalog.current, tenantId, subjectId],
     queryFn: ({ signal }) =>
       apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins', { signal }),
     staleTime: 60_000

@@ -380,7 +380,18 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 10,
     status: 'migrated',
     owner: 'packages/automation',
-    capabilities: ["automation.catalog","automation.list","automation.create","automation.guide","automation.get","automation.update","automation.pause","automation.resume","automation.delete","automation.runs"],
+    capabilities: [
+      'automation.catalog',
+      'automation.list',
+      'automation.create',
+      'automation.guide',
+      'automation.get',
+      'automation.update',
+      'automation.pause',
+      'automation.resume',
+      'automation.delete',
+      'automation.runs'
+    ],
     load: lazy(() => import('@keeco/automation'))
   }
 ];

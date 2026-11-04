@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
@@ -20,6 +21,7 @@ import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { EntryModeControl, type EntryMode } from './EntryModeControl';
 import { EntryContextControl } from './EntryContextControl';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
+import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
 
 export interface AgentConversationEntryProps {
   className?: string;
@@ -54,11 +56,18 @@ export function AgentConversationEntry({
   const [defaults, updateDefaults] = useUserTaskDefaults();
   const defaultModel = useUserDefaultModel();
   const [modelId, setModelId] = useState('auto');
-  const [modelSetupOpen, setModelSetupOpen] = useState(false);
+  const [modelSetupOpen, setModelSetupOpen] = useModelSetupPrompt(
+    authSubjectId(user),
+    signedIn &&
+      modelId === 'auto' &&
+      defaultModel.isSuccess &&
+      !defaultModel.data?.available &&
+      (!defaultModel.data?.defaultModelId || defaultModel.data.defaultModelId === 'auto')
+  );
   const models = useSelfExecutionModels({
     enabled: signedIn,
     includePersonalProviders: true,
-    scopeKey: user?.accountId,
+    scopeKey: authSubjectId(user),
     selectedModelId:
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId
   });

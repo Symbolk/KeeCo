@@ -121,7 +121,7 @@ export function PublishAgentModal({
         <Result
           status="success"
           title={interfaceCopy('发布完成')}
-          subTitle="已创建经过验证的正式版本；商店可见范围仍保持原设置。"
+          subTitle={interfaceCopy('商店可见范围保持原设置。')}
           extra={
             <>
               {onUsePersonal ? (
@@ -156,9 +156,7 @@ export function PublishAgentModal({
           <div>
             <Text strong>{agentName}</Text>
             <Paragraph type="secondary">
-              {interfaceCopy(
-                '确认后会先保存当前配置，再由平台完成版本固化和发布检查。成员可见范围不会自动改变。'
-              )}
+              {interfaceCopy('发布会保存当前配置。成员可见范围保持原设置。')}
             </Paragraph>
           </div>
 
@@ -189,11 +187,7 @@ export function PublishAgentModal({
           />
 
           <Form form={form} layout="vertical" requiredMark={false}>
-            <Form.Item
-              name="releaseNotes"
-              label={interfaceCopy('发布说明（可选）')}
-              extra={interfaceCopy('记录本次主要变化，便于后续审计和回滚判断。')}
-            >
+            <Form.Item name="releaseNotes" label={interfaceCopy('发布说明（可选）')}>
               <LocalizedTextInput
                 field="releaseNotes"
                 label={interfaceCopy('版本说明')}

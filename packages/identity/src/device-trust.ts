@@ -34,6 +34,7 @@ export type DeviceTrustErrorCode =
   | 'ENDPOINT_INVALID'
   | 'OUTBOUND_RECORD_INVALID'
   | 'OUTBOUND_NOT_REGISTERED'
+  | 'OUTBOUND_CREDENTIAL_CHANGED'
   /** No usable host keyring (locked/missing/unsupported/shape): sealing and
    * unsealing refuse — never a dev-key or plaintext fallback on this path. */
   | 'OUTBOUND_SECRETS_UNAVAILABLE'
@@ -65,6 +66,7 @@ export class DeviceTrustError extends Error {
         DEVICE_KEY_ALREADY_BOUND: '该设备密钥已绑定其他设备身份，不能重复使用。',
         ENDPOINT_INVALID: '设备端点必须是含主机名的 http(s) 绝对地址，且不含凭据或查询串。',
         OUTBOUND_RECORD_INVALID: '出站登记记录无效：目标 scope、租户、代次或硬期限字段不合法。',
+        OUTBOUND_CREDENTIAL_CHANGED: '出站凭据或账号连接已改变，不能应用旧轮换结果。',
         OUTBOUND_NOT_REGISTERED: '该目标没有在案的出站登记，无法就地轮换。',
         OUTBOUND_SECRETS_UNAVAILABLE:
           '本机主密钥环不可用（密钥库锁定、未配置或形状不符），出站凭据无法加解密。',
@@ -281,7 +283,14 @@ export interface DeviceEndpointPort {
  * executionScope face — this registry treats it as an opaque identity and
  * never parses it.
  */
+/** Identity attested by the verified account-device consume flow, never inferred from a target URL. */
+export interface OutboundAccountLink {
+  readonly linkId: string;
+  readonly accountId: string;
+  readonly deviceId: string;
+}
 export interface OutboundTargetCredential {
+  readonly accountLink?: OutboundAccountLink;
   readonly targetScope: string;
   readonly deviceKey: string;
   /** Credential generation at the target (1 after consume, +1 per rotation). */
@@ -314,6 +323,7 @@ export type OutboundCredentialLookup =
 
 /** Full-row upsert — lands after a remote consume succeeded (per-call live). */
 export interface OutboundCredentialRecordInput {
+  accountLink?: OutboundAccountLink;
   targetScope: string;
   deviceKey: string;
   generation: number;
@@ -325,6 +335,8 @@ export interface OutboundCredentialRecordInput {
 /** Credential-swap update — lands after the target's rotate succeeded; the
  * enrollment facts (baseUrl, tenant) are preserved, only the key advances. */
 export interface OutboundCredentialRotateInput {
+  /** Snapshot captured before requesting rotation from the remote authority. */
+  expected: OutboundTargetCredential;
   targetScope: string;
   deviceKey: string;
   generation: number;
@@ -422,4 +434,34 @@ export interface OutboundResealResult {
   resealed: number;
   /** Rows already authenticated by the active key (no-op). */
   alreadyActive: number;
+}
+
+/** Host-internal compare: never include keys or this snapshot in audit payloads. */
+export function assertOutboundRotationSnapshot(
+  input: OutboundCredentialRotateInput,
+  current: OutboundTargetCredential
+): void {
+  const expected = input.expected;
+  const fields = [
+    'targetScope',
+    'deviceKey',
+    'generation',
+    'expiresAt',
+    'baseUrl',
+    'targetTenantId',
+    'learnedAt',
+    'updatedAt'
+  ] as const;
+  if (
+    !expected ||
+    input.generation !== current.generation + 1 ||
+    fields.some((field) => expected[field] !== current[field]) ||
+    ['linkId', 'accountId', 'deviceId'].some(
+      (field) =>
+        expected.accountLink?.[field as keyof OutboundAccountLink] !==
+        current.accountLink?.[field as keyof OutboundAccountLink]
+    )
+  ) {
+    throw new DeviceTrustError('OUTBOUND_CREDENTIAL_CHANGED', 409);
+  }
 }

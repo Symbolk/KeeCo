@@ -112,6 +112,96 @@ const OPENAI_BODY = {
   usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 }
 };
 
+it('retries a provider-declared output range once and rechecks authorization for both transmissions', async () => {
+  const mock = await mockServer((request, response) => {
+    if (Number(request.body?.max_tokens) > 131072)
+      respondJson(
+        response,
+        { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,131072]' } },
+        400
+      );
+    else respondJson(response, OPENAI_BODY);
+  });
+  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
+  let authorized = 0,
+    accounted = 0;
+  await adapter.generate({
+    transcript: [{ role: 'user', content: 'hello' }],
+    tools: [],
+    beforeDispatch: async () => {
+      authorized++;
+    },
+    beforeInferenceDispatch: async () => {
+      accounted++;
+    }
+  });
+  expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual([256000, 131072]);
+  expect(authorized).toBe(4);
+  expect(accounted).toBe(2);
+});
+
+it.each([
+  ['1210', 'max_tokens参数非法：限制数值范围[1,0]'],
+  ['1210', 'max_tokens参数非法：限制数值范围[1,256000]'],
+  ['1210', 'invalid parameter; private-token'],
+  ['other', 'max_tokens参数非法：限制数值范围[1,131072]']
+])('does not retry an unverified output range %s / %s', async (code, message) => {
+  const mock = await mockServer((_request, response) =>
+    respondJson(response, { error: { code, message } }, 400)
+  );
+  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
+  const pending = adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
+  await expect(pending).rejects.toBeInstanceOf(ProviderHttpError);
+  await expect(pending).rejects.not.toThrow('private-token');
+  expect(mock.requests).toHaveLength(1);
+});
+
+it('stops after one output-limit retry even when the provider rejects it again', async () => {
+  let attempts = 0;
+  const mock = await mockServer((_request, response) =>
+    respondJson(
+      response,
+      {
+        error: {
+          code: '1210',
+          message: `max_tokens参数非法：限制数值范围[1,${++attempts === 1 ? 131072 : 64000}]`
+        }
+      },
+      400
+    )
+  );
+  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
+  await expect(
+    adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] })
+  ).rejects.toMatchObject({ code: 'provider_output_limit_exceeded' });
+  expect(mock.requests).toHaveLength(2);
+});
+
+it('does not transmit an output-limit retry after authorization has been revoked', async () => {
+  let allowed = true;
+  const mock = await mockServer((_request, response) => {
+    allowed = false;
+    respondJson(
+      response,
+      {
+        error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,131072]' }
+      },
+      400
+    );
+  });
+  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
+  await expect(
+    adapter.generate({
+      transcript: [{ role: 'user', content: 'hello' }],
+      tools: [],
+      beforeDispatch: async () => {
+        if (!allowed) throw Error('authorization_revoked');
+      }
+    })
+  ).rejects.toThrow('authorization_revoked');
+  expect(mock.requests).toHaveLength(1);
+});
+
 const ANTHROPIC_BODY = {
   stop_reason: 'tool_use',
   content: [
@@ -1595,4 +1685,65 @@ describe('parameter profiles at the serialized provider boundary', () => {
       expect(JSON.stringify(request.body)).toContain('preserve this prompt');
     }
   );
+});
+
+it('rechecks the local provider send fence after the inference reservation awaits', async () => {
+  const transport = await mockServer((_request, response) =>
+    respondJson(response, { error: { code: 'unexpected_send' } }, 503)
+  );
+  const adapter = new OpenAIChatModelAdapter({
+    baseUrl: transport.baseUrl,
+    model: 'm',
+    apiKey: 'isolated-key'
+  });
+  let allowed = true,
+    entered = 0;
+  await expect(
+    adapter.generate({
+      transcript: [{ role: 'user', content: 'private text' }],
+      tools: [],
+      beforeDispatch: async () => {
+        if (!allowed) throw new Error('files_read_denied');
+      },
+      beforeInferenceDispatch: async () => {
+        entered++;
+        await Promise.resolve();
+        allowed = false;
+      }
+    })
+  ).rejects.toThrow('files_read_denied');
+  expect(entered).toBe(1);
+  expect(transport.requests).toHaveLength(0);
+});
+
+it('does not retry a local provider transmission after file permission is revoked', async () => {
+  let allowed = true,
+    entered = 0;
+  const transport = await mockServer((_request, response) => {
+    allowed = false;
+    respondJson(
+      response,
+      { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,131072]' } },
+      400
+    );
+  });
+  const adapter = new OpenAIChatModelAdapter({
+    baseUrl: transport.baseUrl,
+    model: 'm',
+    apiKey: 'isolated-key'
+  });
+  await expect(
+    adapter.generate({
+      transcript: [{ role: 'user', content: 'private text' }],
+      tools: [],
+      beforeDispatch: async () => {
+        if (!allowed) throw new Error('files_read_denied');
+      },
+      beforeInferenceDispatch: async () => {
+        entered++;
+      }
+    })
+  ).rejects.toThrow('files_read_denied');
+  expect(entered).toBe(1);
+  expect(transport.requests).toHaveLength(1);
 });

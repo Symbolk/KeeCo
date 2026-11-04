@@ -1,15 +1,9 @@
 {
   "node": "v24.18.0",
   "jsonIndependentOwners": {
-    "aSees": [
-      "a"
-    ],
-    "bSees": [
-      "b"
-    ],
-    "diskContains": [
-      "b"
-    ],
+    "aSees": ["a"],
+    "bSees": ["b"],
+    "diskContains": ["b"],
     "diskBytes": 166
   },
   "sqliteIndependentDomains": {

@@ -1,6 +1,9 @@
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { z } from 'zod';
-import type { SqliteDriverPort, SqliteDriverStatement as SqliteStatement } from '@keeco/storage/driver';
+import type {
+  SqliteDriverPort,
+  SqliteDriverStatement as SqliteStatement
+} from '@keeco/storage/driver';
 import { scopedMemoryRecordSchema, type MemoryScopeRef } from '@keeco/contracts';
 import { CoreMemoryError, type MemoryScopeAccess } from './core-memory-contract.js';
 
@@ -32,7 +35,8 @@ const schema = z.strictObject({
   )
 });
 export function memoryHandoffSnapshot(id: string, serialized: string) {
-  if (new TextEncoder().encode(serialized).byteLength > 32 * 1024 * 1024) throw new CoreMemoryError('memory_invalid');
+  if (new TextEncoder().encode(serialized).byteLength > 32 * 1024 * 1024)
+    throw new CoreMemoryError('memory_invalid');
   const body = schema.parse(JSON.parse(serialized));
   if (
     body.record.id !== id ||
@@ -61,7 +65,9 @@ export class SqliteMemoryHandoff<Actor> {
     private readonly db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'>,
     private readonly authority: (actor: Actor, write: boolean) => Promise<MemoryScopeAccess[]>
   ) {}
-  static async initialize(db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'>) {
+  static async initialize(
+    db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'>
+  ) {
     await db.migrate('memory-authority-staging', 1, [
       {
         sql: `CREATE TABLE memory_handoff_staging(
@@ -228,4 +234,7 @@ export class SqliteMemoryHandoff<Actor> {
   }
 }
 
-export type MemoryAuthorityHandoffPort<Actor> = Pick<SqliteMemoryHandoff<Actor>, keyof SqliteMemoryHandoff<Actor>>;
+export type MemoryAuthorityHandoffPort<Actor> = Pick<
+  SqliteMemoryHandoff<Actor>,
+  keyof SqliteMemoryHandoff<Actor>
+>;

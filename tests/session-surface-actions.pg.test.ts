@@ -22,7 +22,13 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { sessionA2uiCatalogId } from '@keeco/contracts/session-a2ui';
-import { PgSessionAdmission, PgSessionStore, SessionService, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
+import {
+  PgSessionAdmission,
+  PgSessionStore,
+  SessionService,
+  type SessionActorRef,
+  type SessionExecutionPort
+} from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;

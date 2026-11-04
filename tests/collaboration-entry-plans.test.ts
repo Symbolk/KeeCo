@@ -6,6 +6,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   AgentRunService,
   ExecutionBindingAuthority,
@@ -30,9 +31,13 @@ import {
 
 /**
  * P06 entry plan store + service contract, run against BOTH backends (the
- * in-memory store and the real PostgreSQL store on migration 0068): revision
+ * in-memory store and the real PostgreSQL store before retirement at 0203): revision
  * chaining, draft idempotency, exact-ref reads, single-run confirm binding
  * and pin-proven participants.
+ * These test-only legacy writers use schema 0202. Current forward retirement
+ * and rejection of legacy writes are covered by collaboration-retirement.pg.
+ * The current RunStore uses its own fully migrated schema; the retired product
+ * store never shares a SQL transaction with the execution ledger.
  */
 
 interface StackHandle {
@@ -1129,19 +1134,26 @@ if (existsSync(databaseConfig)) {
       const config = await loadConfig(databaseConfig);
       if (!config.database) throw new Error('Integration database is not configured');
       const schema = `entry_plans_${randomBytes(8).toString('hex')}`;
-      const pool = createPool({ ...config.database, schema, maxConnections: 5 }, () => {});
+      const pool = createPool(
+        { ...boundedTestDatabase(config.database, schema), maxConnections: 5 },
+        () => {}
+      );
       handles.push({ pool, schema });
-      await migrate(pool, resolve('migrations'), schema);
+      await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
+      const runtimeSchema = `entry_runtime_${randomBytes(8).toString('hex')}`;
+      const runtimePool = createPool(boundedTestDatabase(config.database, runtimeSchema), () => {});
+      handles.push({ pool: runtimePool, schema: runtimeSchema });
+      await migrate(runtimePool, resolve('migrations'), runtimeSchema);
       return {
         collab: new PgCollaborationStore(pool, { pollIntervalMs: 25 }),
-        runs: new PgRunStore(pool),
+        runs: new PgRunStore(runtimePool),
         pool
       };
     },
     async () => {
       for (const { pool, schema } of handles.splice(0)) {
         try {
-          await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
         }

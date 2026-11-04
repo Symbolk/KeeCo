@@ -1,10 +1,11 @@
 import { ProCard, ProDescriptions } from '@ant-design/pro-components';
 import type { ProCardProps, ProDescriptionsProps } from '@ant-design/pro-components';
-import { Grid, Space } from '@keeco/components/basic';
+import { Grid } from '@keeco/components/basic';
 import { Children, Fragment, isValidElement } from 'react';
 import type { ReactNode } from 'react';
 import type { ApiError } from '@keeco/shared/api';
 import { QueryState } from '@keeco/components/basic';
+import { PageHeader } from './PageSkeletons';
 import './DataProDetail.css';
 
 export type DataProDetailProps<T> = {
@@ -48,13 +49,9 @@ export function DataProDetail<T>({
       errorMessage={errorMessage}
     >
       {(record) => (
-        <Space
-          orientation="vertical"
-          size={16}
-          className={['data-pro-detail-stack', className].filter(Boolean).join(' ')}
-        >
+        <div className={['data-pro-detail-stack', className].filter(Boolean).join(' ')}>
           {children(record)}
-        </Space>
+        </div>
       )}
     </QueryState>
   );
@@ -69,20 +66,24 @@ export type DataProDetailHeaderProps = {
 
 export function DataProDetailHeader({ title, meta, extra, className }: DataProDetailHeaderProps) {
   return (
-    <div className={['data-pro-detail-header', className].filter(Boolean).join(' ')}>
-      <Space size={8} wrap align="center">
-        {title}
-        {meta}
-      </Space>
-      {extra}
-    </div>
+    <PageHeader
+      className={['data-pro-detail-header', className].filter(Boolean).join(' ')}
+      title={title}
+      actions={extra}
+    >
+      {meta && <div className="data-pro-detail-meta">{meta}</div>}
+    </PageHeader>
   );
 }
 
 export type DataProSectionProps = ProCardProps;
 
-/** Section card for detail pages — ProCard with headerBordered by default. */
-export function DataProSection({ headerBordered = true, className, ...rest }: DataProSectionProps) {
+/** Detail section with an unboxed heading; explicit header borders remain supported. */
+export function DataProSection({
+  headerBordered = false,
+  className,
+  ...rest
+}: DataProSectionProps) {
   return (
     <ProCard
       headerBordered={headerBordered}

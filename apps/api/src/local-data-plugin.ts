@@ -26,7 +26,7 @@ export async function openLocalDataPluginHost(options: {
   sealedContext?: ConstructorParameters<typeof TrustedServiceOwner>[1]['sealedContext'];
   ports(pin: TrustedServicePin): Record<string, unknown>;
   owners?: ConstructorParameters<typeof StandardPluginService>[1]['owners'];
-  catalogAvailable?: boolean;
+  isMcpOwnedReady?(bindingId: string): boolean;
   onService?(service: StandardPluginService): void;
 }) {
   const store = await SqliteStandardPluginStore.open(options.database);
@@ -58,7 +58,7 @@ export async function openLocalDataPluginHost(options: {
   registerStandardPluginRoutes(options.app, {
     service,
     resolveActor: options.resolveActor,
-    catalogAvailable: options.catalogAvailable ?? false
+    ...(options.isMcpOwnedReady ? { isMcpOwnedReady: options.isMcpOwnedReady } : {})
   });
   options.app.addHook('onClose', () => owner.close());
   return { store, service, owner };

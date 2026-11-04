@@ -100,7 +100,8 @@ const api = {
   clearCaches: () => ipcRenderer.invoke(CHANNELS.clearCaches),
   acquireCaptureWakeLock: () => ipcRenderer.invoke(CHANNELS.acquireCaptureWakeLock),
   releaseCaptureWakeLock: (id) => {
-    if (!Number.isSafeInteger(id) || id < 0) return Promise.reject(new Error('invalid_capture_lock'));
+    if (!Number.isSafeInteger(id) || id < 0)
+      return Promise.reject(new Error('invalid_capture_lock'));
     return ipcRenderer.invoke(CHANNELS.releaseCaptureWakeLock, id);
   },
   getStatus: () => ipcRenderer.invoke(CHANNELS.getStatus),

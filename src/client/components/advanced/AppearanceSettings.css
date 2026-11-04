@@ -1,48 +1,20 @@
 .tlaic-appearance {
   container: appearance-settings / inline-size;
-  --tlaic-appearance-accent: var(
-    --tlaic-color-primary,
-    var(--admin-color-primary, var(--settings-accent, #3264d6))
-  );
-  --tlaic-appearance-accent-soft: var(
-    --tlaic-color-primary-soft,
-    var(
-      --admin-color-primary-soft,
-      color-mix(in srgb, var(--tlaic-appearance-accent) 12%, transparent)
-    )
-  );
-  --tlaic-appearance-accent-border: color-mix(
-    in srgb,
-    var(--tlaic-appearance-accent) 32%,
-    transparent
-  );
-  --tlaic-appearance-panel: var(
-    --tlaic-color-bg-container,
-    var(--admin-color-bg-container, var(--settings-panel, #ffffff))
-  );
-  --tlaic-appearance-border: var(
-    --tlaic-color-border,
-    var(--admin-color-border, var(--settings-border, #cbd5e1))
-  );
-  --tlaic-appearance-text: var(
-    --tlaic-color-text-heading,
-    var(--admin-color-text-heading, var(--settings-text, #0f172a))
-  );
-  --tlaic-appearance-muted: var(
-    --tlaic-color-text-secondary,
-    var(--admin-color-text-secondary, var(--settings-muted, #64748b))
-  );
-  --tlaic-appearance-split: var(
-    --tlaic-color-split,
-    var(--admin-color-split, var(--settings-border, #e2e8f0))
-  );
+  --tlaic-appearance-accent: var(--tlaic-color-primary);
+  --tlaic-appearance-accent-soft: var(--tlaic-color-primary-soft);
+  --tlaic-appearance-accent-border: color-mix(in srgb, var(--tlaic-color-primary) 32%, transparent);
+  --tlaic-appearance-panel: var(--tlaic-color-bg-container);
+  --tlaic-appearance-border: var(--tlaic-color-border);
+  --tlaic-appearance-text: var(--tlaic-color-text-heading);
+  --tlaic-appearance-muted: var(--tlaic-color-text-secondary);
+  --tlaic-appearance-split: var(--tlaic-color-split);
   display: grid;
   gap: 0;
   min-width: 0;
 }
 
 .tlaic-appearance-row-panel {
-  padding: 14px 0 16px;
+  padding: var(--keeco-space-4) 0 var(--keeco-space-4);
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--tlaic-appearance-split);
@@ -58,39 +30,39 @@
   border-bottom: 0;
 }
 
-.tlaic-appearance-row {
+.tlaic-appearance-row-panel .keeco-settings-row {
   display: grid;
-  gap: 10px;
+  gap: var(--keeco-space-3);
 }
 
-.tlaic-appearance-row-heading {
+.tlaic-appearance-row-panel .keeco-settings-row-heading {
   min-width: 0;
 }
 
-.tlaic-appearance-row-heading small {
+.tlaic-appearance-row-panel .keeco-settings-row-description {
   display: block;
   margin-top: 2px;
   color: var(--tlaic-appearance-muted);
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
   line-height: 1.45;
 }
 
-.tlaic-appearance-row-heading strong {
+.tlaic-appearance-row-panel .keeco-settings-row-heading > label {
   color: var(--tlaic-appearance-text);
-  font-size: 13px;
-  font-weight: 650;
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
   line-height: 1.4;
 }
 
-.tlaic-appearance-row-control {
+.tlaic-appearance-row-panel .keeco-settings-row-control {
   min-width: 0;
 }
 
 .tlaic-appearance-choice-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--keeco-space-2);
 }
 
 .tlaic-appearance-theme-card {
@@ -103,8 +75,8 @@
 }
 
 .tlaic-appearance-theme-card strong {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .tlaic-appearance-theme-tone {
@@ -133,7 +105,7 @@
 .tlaic-appearance-theme-package-custom-controls {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--keeco-space-2);
 }
 
 @container appearance-settings (max-width: 480px) {
@@ -143,19 +115,20 @@
 }
 
 /* General preferences share one readable label / description / control layout. */
-.tlaic-appearance-row-panel:has(.tlaic-appearance-row-control) .tlaic-appearance-row {
-  grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
+.tlaic-appearance-row-panel > .keeco-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--keeco-width-side));
   align-items: center;
-  gap: 24px;
+  gap: var(--keeco-space-6);
 }
 
-.tlaic-appearance-row-control {
+.tlaic-appearance-row-panel .keeco-settings-row-control {
   display: flex;
   justify-content: flex-end;
 }
 
-.tlaic-appearance-row-heading small {
-  margin-top: 6px;
+.tlaic-appearance-row-panel .keeco-settings-row-description {
+  margin-top: var(--keeco-space-2);
   line-height: 1.6;
 }
 
@@ -171,7 +144,7 @@
 
 .tlaic-appearance-color-controls {
   display: grid;
-  gap: 10px;
+  gap: var(--keeco-space-3);
 }
 
 .tlaic-appearance-color-option {
@@ -185,26 +158,26 @@
   height: 12px;
   flex: none;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(127 127 127 / 15%);
+  border: 1px solid var(--tlaic-color-split);
 }
 
-.tlaic-appearance-mode-panel .tlaic-appearance-row-control {
+.tlaic-appearance-mode-panel .keeco-settings-row-control {
   display: block;
 }
 
-.tlaic-appearance-mode-panel.tlaic-appearance-row-panel .tlaic-appearance-row {
+.tlaic-appearance-mode-panel.tlaic-appearance-row-panel .keeco-settings-row {
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--keeco-space-4);
 }
 
 .tlaic-appearance-theme-card {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  gap: 10px;
+  gap: var(--keeco-space-3);
   min-height: 98px;
-  padding: 16px 10px;
+  padding: var(--keeco-space-4) var(--keeco-space-3);
   border: 1px solid var(--tlaic-appearance-border);
-  border-radius: 12px;
+  border-radius: var(--keeco-radius-lg);
   text-align: center;
 }
 
@@ -227,14 +200,19 @@
 }
 
 @container appearance-settings (max-width: 480px) {
-  .tlaic-appearance-row-panel:has(.tlaic-appearance-row-control) .tlaic-appearance-row {
+  .tlaic-appearance-row-panel > .keeco-settings-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--keeco-space-3);
   }
-  .tlaic-appearance-row-control {
+  .tlaic-appearance-row-panel .keeco-settings-row-control {
     justify-content: flex-start;
   }
   .tlaic-appearance-select {
     max-width: 100%;
   }
+}
+
+.tlaic-appearance-row-panel > .keeco-settings-row {
+  padding: 0;
+  border: 0;
 }

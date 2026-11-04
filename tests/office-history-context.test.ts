@@ -8,7 +8,8 @@ import {
   officeHistoryView,
   officeHistoryFact,
   officeReceipt,
-  officeEvidenceAuthorizer
+  officeEvidenceAuthorizer,
+  verifyOfficeUndoRevisions
 } from '@keeco/execution-plane';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
@@ -72,6 +73,50 @@ describe('replaceable Office history strategy', () => {
         arguments: JSON.stringify({ operation: 'transact', arguments: {} })
       })
     ).toBeNull();
+  });
+
+  it('verifies both revisions of a historical undo before disclosing its receipt', async () => {
+    const f = await evidenceFixture();
+    const args = {
+      documentId: 'doc',
+      baseVersion: 4,
+      baseDigest: 'b'.repeat(64),
+      targetVersion: 2
+    };
+    const result = {
+      documentId: 'doc',
+      format: 'docx',
+      version: 5,
+      restoredVersion: 2,
+      digest: 'c'.repeat(64)
+    };
+    const parse = (arguments_: Record<string, unknown>) =>
+      officeReceipt({
+        ...f.evidence,
+        arguments: JSON.stringify({ operation: 'undo', arguments: arguments_ }),
+        content: JSON.stringify({ outcome: 'succeeded', result })
+      });
+    expect(parse({ ...args, targetVersion: 3 })).toBeNull();
+    expect(parse({ ...args, baseVersion: 5 })).toBeNull();
+    expect(parse({ documentId: 'doc', targetVersion: 2 })).toBeNull();
+    const receipt = parse(args)!;
+    const actor = { userId: 'alice', tenantId: 'tenant' };
+    const revisions = {
+      readRevisionMetadata: async (_: typeof actor, documentId: string, version: number) => ({
+        actor,
+        documentId,
+        version,
+        format: 'docx' as const,
+        recordedAt: new Date(0),
+        digest: version === 4 ? args.baseDigest : result.digest
+      })
+    };
+    expect(await verifyOfficeUndoRevisions(receipt, actor, revisions)).toBe(true);
+    args.baseDigest = 'a'.repeat(64);
+    expect(await verifyOfficeUndoRevisions(receipt, actor, revisions)).toBe(false);
+    args.baseDigest = 'b'.repeat(64);
+    result.digest = 'd'.repeat(64);
+    expect(await verifyOfficeUndoRevisions(receipt, actor, revisions)).toBe(false);
   });
 
   it('preserves selection and delegated selection ceilings, including changes during a batch', async () => {

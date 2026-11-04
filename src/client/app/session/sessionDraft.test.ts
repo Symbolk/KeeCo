@@ -16,10 +16,26 @@ import {
   loadSessionAttachmentRefs,
   saveSessionAttachmentRefs
 } from './sessionDraft';
+import { loadSessionSkillSelections, saveSessionSkillSelections } from './sessionDraft';
 
 beforeEach(() => {
   window.localStorage.clear();
 });
+
+it.each([undefined, '019f0000-0000-7000-8000-000000000004'])(
+  'keeps the original store installation across skill draft restore (%s)',
+  (storeInstallationRevisionId) => {
+    const skill = {
+      skillId: '019f0000-0000-7000-8000-000000000001',
+      revisionId: '019f0000-0000-7000-8000-000000000002',
+      storeInstallationId: '019f0000-0000-7000-8000-000000000003',
+      ...(storeInstallationRevisionId ? { storeInstallationRevisionId } : {})
+    };
+    saveSessionSkillSelections('user-a', 'new', [skill]);
+    expect(loadSessionSkillSelections('user-a', 'new')).toEqual([skill]);
+    expect(loadSessionSkillSelections('user-b', 'new')).toEqual([]);
+  }
+);
 
 describe('session draft storage', () => {
   it('round-trips text per user and scope', () => {
@@ -121,7 +137,12 @@ describe('session draft storage', () => {
     expect(loadSessionCapabilities('user-a', 'session:s1')).toEqual(capabilities);
     const officeCapabilities = {
       ...capabilities,
-      plugins: [{ cordis: { sourceNamespace: 'bundled', packageKey: 'office' } as const, operations: ['create', 'inspect'] }]
+      plugins: [
+        {
+          cordis: { sourceNamespace: 'bundled', packageKey: 'office' } as const,
+          operations: ['create', 'inspect']
+        }
+      ]
     };
     saveSessionCapabilities('user-a', 'session:office', officeCapabilities);
     expect(loadSessionCapabilities('user-a', 'session:office')).toEqual(officeCapabilities);

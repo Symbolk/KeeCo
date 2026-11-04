@@ -1,3 +1,4 @@
+import { mobileTestOwnerOptions } from './helpers/mobile-secrets.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,7 +37,11 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  * verification.
  */
 
-const ttl = { sessionTtlMs: 60_000, rememberMeTtlMs: 600_000 };
+const ttl = {
+  ...mobileTestOwnerOptions('mobile-app'),
+  sessionTtlMs: 60_000,
+  rememberMeTtlMs: 600_000
+};
 const metadata = { ip: null, userAgent: 'keeco-mobile-app-test' };
 const scope = { tenantId: 'tenant-mobile', workspaceId: 'ws-mobile' } as const;
 
@@ -242,9 +247,8 @@ describe('data: mobile app assembly', () => {
         deviceLocalLedger: false
       });
       expect(app.queue).not.toBeNull();
-      const accountId = (await app.identity.localDefault(metadata)).login.principal.authentication
-        .accountId;
-      expect(accountId.length).toBeGreaterThan(0);
+      const ownerId = (await app.identity.bootstrap(metadata)).owner.ownerId;
+      expect(ownerId.length).toBeGreaterThan(0);
 
       await app.close();
       await app.close();

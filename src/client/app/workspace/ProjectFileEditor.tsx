@@ -480,7 +480,7 @@ function EditableProjectFile({
             <Button
               htmlType="button"
               className="office-source-save"
-              type="primary"
+              color="primary"
               aria-label={interfaceCopy('保存')}
               title={interfaceCopy('保存 ⌘/Ctrl+S')}
               disabled={!dirty || busy || conflict}

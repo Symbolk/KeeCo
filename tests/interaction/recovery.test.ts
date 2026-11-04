@@ -19,7 +19,7 @@ import { activateAction, desktopSurfaceKey, makeSpec, testScope } from './helper
 describe('WP03 recovery', () => {
   const RUN = { kind: 'run' as const, runId: '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192' };
   const CONTEXT = {
-    accountId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
+    subjectId: '0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81',
     policyRevision: 'policy-1',
     grantRef: 'grant:run-1'
   };
@@ -36,7 +36,7 @@ describe('WP03 recovery', () => {
     });
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: CONTEXT.accountId,
+      ownerSubjectId: CONTEXT.subjectId,
       spec: makeSpec(),
       exclusivityKey
     });

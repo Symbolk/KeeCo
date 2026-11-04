@@ -1,3 +1,4 @@
+import { generateWithEmptyCompletionRetry } from '@keeco/model-adapters';
 import { verifyConnectionInstance } from './device-authorization.js';
 import { assetI18nSchema } from '@keeco/contracts';
 
@@ -84,7 +85,7 @@ export class LocalConnectedModels {
     protected readonly deps: {
       links: Pick<SqliteAccountConnections, 'list' | 'finish'>;
       credentials: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
-      actor(): Promise<(ConnectedPrincipal & { accountId?: string }) | null>;
+      actor(): Promise<(ConnectedPrincipal & { ownerId?: string }) | null>;
       fetchImpl?: typeof fetch;
     }
   ) {}
@@ -92,12 +93,12 @@ export class LocalConnectedModels {
   protected async owner(principal: ConnectedPrincipal) {
     const actor = await this.deps.actor();
     if (
-      !actor?.accountId ||
+      !actor?.ownerId ||
       actor.tenantId !== principal.tenantId ||
       actor.userId !== principal.userId
     )
       throw new ModelAuthorityError('model_not_authorized', '当前账号不能使用此连接。');
-    return { ...actor, accountId: actor.accountId };
+    return { ...actor, ownerId: actor.ownerId };
   }
 
   protected async request(
@@ -108,7 +109,7 @@ export class LocalConnectedModels {
     stream?: { onDelta?: (delta: ModelStreamDelta) => void },
     beforeDispatch?: () => Promise<void>
   ) {
-    const current = (await this.deps.links.list(connection.localAccountId)).find(
+    const current = (await this.deps.links.list(connection.ownerId)).find(
       (item) =>
         item.id === connection.id &&
         item.deviceId === connection.deviceId &&
@@ -177,7 +178,7 @@ export class LocalConnectedModels {
         ...(stream?.onDelta ? { onDelta: stream.onDelta } : {}),
         assertCurrent: async () => {
           if (
-            !(await this.deps.links.list(current.localAccountId)).some(
+            !(await this.deps.links.list(current.ownerId)).some(
               (item) =>
                 item.id === current.id &&
                 item.deviceId === current.deviceId &&
@@ -194,7 +195,7 @@ export class LocalConnectedModels {
 
   async list(principal: ConnectedPrincipal): Promise<ConnectedModel[]> {
     const actor = await this.owner(principal);
-    const connections = (await this.deps.links.list(actor.accountId)).filter(
+    const connections = (await this.deps.links.list(actor.ownerId)).filter(
       (item) => item.state === 'connected'
     );
     const lists = await Promise.all(
@@ -292,7 +293,7 @@ export class LocalConnectedModels {
     local: ModelClient,
     governance?: PersonalLocalModelTargetOptions['governance']
   ): ModelClient {
-    return {
+    const client: ModelClient = {
       id: 'personal-and-connected-models',
       generate: async (request) => {
         const invocation = request.invocation;
@@ -388,7 +389,8 @@ export class LocalConnectedModels {
                   request.signal,
                   request.stream
                     ? { ...(request.onDelta ? { onDelta: request.onDelta } : {}) }
-                    : undefined
+                    : undefined,
+                  () => validateModelDispatch(request, request.signal)
                 )
               );
             // The native session driver persists the normal response and tool calls.
@@ -424,6 +426,17 @@ export class LocalConnectedModels {
           ).generate(boundedRequest);
         }
         return remote.generate(request);
+      }
+    };
+    return {
+      id: client.id,
+      generate: (request) => {
+        if (!isConnectedModel(request.invocation?.modelIdentifier ?? ''))
+          return local.generate(request);
+        // Each terminal-failure retry re-resolves grants, checks the sealed
+        // binding and allocates its own goal reservation. The remote endpoint
+        // still executes exactly one inference per authorized request.
+        return generateWithEmptyCompletionRetry(client.generate, request);
       }
     };
   }

@@ -43,17 +43,23 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
   }
 
   async function submit(values: WorkflowCreateFormValues) {
-    const name = localizedAsset(values, 'zh-CN').name;
-    const description = localizedAsset(values, 'zh-CN').description;
+    const localized = assetLocalization(values);
+    const localization = {
+      ...localized,
+      name: localized.name?.trim(),
+      description: localized.description?.trim()
+    };
+    const name = localizedAsset(localization, 'zh-CN').name;
+    const description = localizedAsset(localization, 'zh-CN').description;
     const tags = normalizeWorkflowTags(values.tags);
 
     try {
       const workflow = await createWorkflow.mutateAsync({
-        name: assetLocalization(values).name!,
+        name: localization.name!,
         spec: createInitialWorkflowSpec({
-          ...assetLocalization(values),
+          ...localization,
           key: buildWorkflowKey(name),
-          name: assetLocalization(values).name!,
+          name: localization.name!,
           goal: description,
           tags,
           sandbox: false

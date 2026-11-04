@@ -44,14 +44,14 @@ export interface InteractionViewRouteOptions {
   /** Throttle window passed through to the lane session (default 2000ms). */
   readonly useRecheckIntervalMs?: number;
   /** The authenticated account for this connection — never from the wire. */
-  resolveAccountId(request: FastifyRequest): string;
+  resolveSubjectId(request: FastifyRequest): string;
 }
 
 export function registerInteractionViewRoute(
   app: FastifyInstance,
   options: InteractionViewRouteOptions
 ): void {
-  const { gateway, control, hub, resolveAccountId } = options;
+  const { gateway, control, hub, resolveSubjectId } = options;
 
   app.get(INTERACTION_VIEW_PATH, { websocket: true }, (socket: WebSocket, request) => {
     const offered = (request.headers['sec-websocket-protocol'] ?? '')
@@ -91,13 +91,13 @@ export function registerInteractionViewRoute(
       ...(options.verifyResourceUse
         ? {
             verifyResourceUse: (resourceId: string) => {
-              const accountId = resolveAccountId(request);
-              return options.verifyResourceUse!(accountId, resourceId);
+              const subjectId = resolveSubjectId(request);
+              return options.verifyResourceUse!(subjectId, resourceId);
             },
             useRecheckIntervalMs: options.useRecheckIntervalMs
           }
         : {}),
-      accountId: resolveAccountId(request),
+      subjectId: resolveSubjectId(request),
       sink: {
         send: (message) => {
           if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));

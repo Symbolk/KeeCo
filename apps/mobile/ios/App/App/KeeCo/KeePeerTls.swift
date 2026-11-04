@@ -222,7 +222,14 @@ final class KeePeerTls {
     guard matches(path, "^/v1/[a-z/]+$") else { throw Refusal(code: "peer_request_invalid", status: 400) }
     let body = try JSONSerialization.data(withJSONObject: input["body"] ?? NSNull(), options: [.fragmentsAllowed])
     guard body.count <= (path == "/v1/sessions/attachments" ? 393216 : 32768) else { throw Refusal(code: "peer_request_too_large", status: 413) }
-    let pin = try certificate(string(input, "peerCertificate")).view["fingerprint"] as! String
+    let pin: String
+    if let pem = input["peerCertificate"] as? String {
+      pin = try certificate(pem).view["fingerprint"] as! String
+      if let supplied = input["peerFingerprint"] as? String, supplied != pin { throw Refusal(code: "peer_certificate_mismatch", status: 403) }
+    } else {
+      pin = try string(input, "peerFingerprint")
+      guard matches(pin, "^[a-f0-9]{64}$") else { throw Refusal(code: "peer_certificate_required", status: 400) }
+    }
     let params = try parameters(input, expected: pin)
     if let local = input["localAddress"] as? String { params.requiredLocalEndpoint = .hostPort(host: .ipv4(try ip(local)), port: .any) }
     let token = input["token"] as? String ?? ""

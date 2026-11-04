@@ -1,27 +1,26 @@
-import type { FastifyInstance } from 'fastify';
-import { join } from 'node:path';
-import type { SqliteDatabase } from '@keeco/storage';
-import type { ArtifactService } from '@keeco/artifacts';
-import type { SecretsBox } from '@keeco/secrets';
-import type { AppConfig } from '@keeco/config';
-import type { StandardPluginService } from '@keeco/plugin-platform';
 import { createPluginTarget } from '@keeco/agent-runtime';
+import type { ArtifactService } from '@keeco/artifacts';
+import type { AppConfig } from '@keeco/config';
+import { startMcpDshToolSync, type NativeRunResolver } from '@keeco/execution-plane';
+import { SqliteStandardPluginStore, type StandardPluginService } from '@keeco/plugin-platform';
 import {
   InstalledMcpOwner,
   SqliteInstalledMcpStore,
-  SqliteMcpIntentStore,
   SqliteMcpInputDecisionStore,
+  SqliteMcpIntentStore,
   createMcpPluginExecutorResolver,
   createStandardStdioHost,
   mcpRuntimeCapabilityStatement
 } from '@keeco/protocol-mcp';
-import { startMcpDshToolSync, type NativeRunResolver } from '@keeco/execution-plane';
-import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
-import { registerPluginMarketCatalog } from './plugin-market-catalog.js';
-import { registerPluginMarketLifecycle } from './plugin-market-lifecycle.js';
-import { SqliteStandardMarketStore } from './standard-market-store.js';
-import { StandardMcpSession } from './standard-mcp-session.js';
+import type { SecretsBox } from '@keeco/secrets';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { join } from 'node:path';
+import { registerAgentPluginRoutes } from './agent-plugins.js';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
+import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
+import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
+import { StandardMcpSession } from './standard-mcp-session.js';
 
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
  * API routes, execution target and tool bridge are the shared implementations. */
@@ -101,6 +100,11 @@ export async function openLocalStandardPlugins(options: {
       app.log.warn({ bindingId: event.bindingId, name: event.name }, 'MCP owner diagnostic')
   });
   const target = createPluginTarget([], 'standard-mcp', [createMcpPluginExecutorResolver(owner)]);
+  const catalog = new StandardMcpPluginCatalog({
+    standard: await SqliteStandardPluginStore.open(database),
+    installed: store,
+    isOwnedReady: (id) => owner.isOwnedReady(id)
+  });
   app.addHook('onClose', async () => {
     sync?.stop();
     try {
@@ -115,6 +119,7 @@ export async function openLocalStandardPlugins(options: {
     store,
     intents,
     target,
+    catalog,
     get session() {
       return session;
     },
@@ -122,36 +127,19 @@ export async function openLocalStandardPlugins(options: {
       service = current;
       session = new StandardMcpSession(current, owner, store, target, config.runtime.workspaceId);
     },
-    async mount(catalog: CordisCatalogReader) {
+    async mount(cordisCatalog: CordisCatalogReader) {
       const standard = requireService();
-      const management = await SqliteStandardMarketStore.open(database, standard);
-      const resolveActor = (
-        request: Parameters<
-          NonNullable<Parameters<typeof registerPluginMarketCatalog>[1]['resolveActor']>
-        >[0]
-      ) => request.localActor ?? null;
-      const authorize = async (actor: { tenantId: string; userId: string }, permission: string) =>
-        [
-          'workspace.access',
-          'agent.manage',
-          'plugin.read',
-          'plugin.manage',
-          'plugin.import',
-          'plugin.recover'
-        ].includes(permission) && (await options.authorize(actor));
-      const common = {
-        management,
-        standard,
-        resolveActor,
-        authorize,
-        cordis: async (actor: { tenantId: string; userId: string }) =>
-          (await catalog(actor)).filter((d) => d.product.sourceNamespace !== 'agent-plugins')
-      };
-      registerPluginMarketCatalog(app, common);
-      registerPluginMarketLifecycle(app, {
-        ...common,
-        ...(options.skillReady ? { isSkillReady: options.skillReady } : {}),
-        isOwnedReady: (id) => owner.isOwnedReady(id) || Boolean(options.commandReady?.(id))
+      const resolveActor = (request: FastifyRequest) => request.localActor ?? null;
+      registerAgentPluginRoutes(app, {
+        catalog,
+        cordis: cordisCatalog,
+        authorize: (actor) => options.authorize(actor),
+        resolveActor: async (request) => {
+          const actor = resolveActor(request);
+          if (!actor || !(await options.authorize(actor)))
+            throw Object.assign(new Error('authentication_required'), { statusCode: 401 });
+          return { ...actor, admin: false };
+        }
       });
       registerMcpAdminRoutes(app, {
         owner,

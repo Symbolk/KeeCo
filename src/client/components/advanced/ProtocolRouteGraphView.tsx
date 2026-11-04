@@ -178,8 +178,10 @@ function buildPairStrategyMenuItems(options: {
       key: option.value,
       label: option.label,
       disabled: !valid,
-      icon:
-        current === option.value ? <Check size={14} aria-hidden /> : <span style={{ width: 14 }} />
+      extra:
+        current === option.value ? (
+          <Check size={14} aria-hidden className="keeco-menu-check" />
+        ) : undefined
     };
   });
 }

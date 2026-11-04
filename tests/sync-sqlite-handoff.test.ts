@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -31,6 +32,7 @@ let state: SqliteSyncStateStore;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-'));
   db = await SqliteDatabase.open(join(dir, 'sync.db'));
+  await ensureTestLocalOwner(db);
   state = new SqliteSyncStateStore(db);
   await state.initialize();
 });

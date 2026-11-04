@@ -1,15 +1,15 @@
-import path from 'node:path';
-import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
-import YAML from 'yaml';
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { defineConfig } from 'vite';
+import YAML from 'yaml';
 import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './apiProxyTarget';
-import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe';
 import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets';
 import { pdfAssetsPlugin } from './pdfAssets';
 import { appearanceTypographyCss } from './shared/appearanceTypographyCss';
+import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(__dirname, '../..');
@@ -25,7 +25,7 @@ const sharedAliases = [
     'api',
     'auth',
     'branding',
-    'pluginMarket',
+    'pluginPresentation',
     'domain',
     'hooks',
     'sandbox',
@@ -95,7 +95,8 @@ export default defineConfig(() => {
                 '/ux/enterprise-access/',
                 '/ux/enterprise-access/index.html'
               ].includes(pathname ?? '')
-            ) return next();
+            )
+              return next();
             try {
               const html = readFileSync(
                 path.join(repoRoot, 'docs/design/enterprise-access-ux/index.html'),

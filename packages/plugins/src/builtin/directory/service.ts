@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { pgExecutor } from '@keeco/storage';
 import { directorySearchSchema } from './capabilities.js';
 
 export interface DirectorySearchInput {
@@ -44,7 +45,7 @@ export class DirectoryService {
   ): Promise<DirectoryPage<DirectoryPerson>> {
     const input = directorySearchSchema.parse(raw);
     return this.page<DirectoryPerson>(input, (limit, offset) =>
-      this.pool
+      pgExecutor(this.pool)
         .query<DirectoryPerson>(
           `SELECT u.id AS "memberId", m.account_id AS "accountId",u.tenant_id AS "organizationId",u.display_name AS name,u.email
               FROM identity_users u JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked'
@@ -64,7 +65,7 @@ export class DirectoryService {
   ): Promise<DirectoryPage<DirectoryTeam>> {
     const input = directorySearchSchema.parse(raw);
     return this.page<DirectoryTeam>(input, (limit, offset) =>
-      this.pool
+      pgExecutor(this.pool)
         .query<DirectoryTeam>(
           `SELECT id,name,description,tenant_id AS "organizationId",parent_team_id AS "parentTeamId" FROM teams
               WHERE tenant_id=ANY($1::text[]) AND NOT deleted AND status='active' AND ($2='' OR position(lower($2) in lower(name))>0)

@@ -1,3 +1,5 @@
+import { Select } from '@keeco/components/basic';
+import { NewDocumentButton } from './NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -56,6 +58,12 @@ export function PersonalFilesBrowser({
       if (Object.keys(change).length) onCompactViewChange?.(change);
     }
   };
+  const type =
+    params.get('type') === 'document'
+      ? 'document'
+      : params.get('type') === 'attachment'
+        ? 'attachment'
+        : 'all';
   const folderId = params.get('folderId') ?? '';
   const fileId = params.get('fileId') ?? '';
   const fileKind = params.get('fileKind') ?? '';
@@ -89,12 +97,12 @@ export function PersonalFilesBrowser({
     setOffset(0);
     setDirectory(undefined);
     setLoading(true);
-  }, [folderId]);
+  }, [folderId, type]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    void readFileDirectory(folderId, offset, controller.signal)
+    void readFileDirectory(folderId, offset, controller.signal, type)
       .then((data) => {
         if (!controller.signal.aborted)
           setDirectory((current) =>
@@ -111,7 +119,7 @@ export function PersonalFilesBrowser({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [folderId, offset, revision]);
+  }, [folderId, offset, revision, type]);
   useEffect(() => {
     setOpened(undefined);
     if (!fileId || (fileKind !== 'attachment' && fileKind !== 'document')) return;
@@ -188,22 +196,59 @@ export function PersonalFilesBrowser({
     folder: entry.kind === 'folder',
     entry,
     icon: <FileEntryArtwork entry={entry} />,
-    modified: new Date(entry.updatedAt).toLocaleDateString(interfaceLocale()),
+    modified: entry.updatedAt
+      ? new Date(entry.updatedAt).toLocaleDateString(interfaceLocale())
+      : '—',
     type: entry.kind === 'document' ? interfaceCopy('文档') : interfaceCopy('附件'),
-    size: formatFileSize(entry.sizeBytes)
+    size: entry.sizeBytes === undefined ? '—' : formatFileSize(entry.sizeBytes)
   }));
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
       <FileSystemExplorer
-        label={interfaceCopy('我的文件')}
+        label={interfaceCopy(type === 'document' ? '文档' : '我的文件')}
+        toolbar={
+          <>
+            <Select
+              aria-label={interfaceCopy('文件类型')}
+              value={type}
+              options={[
+                { value: 'all', label: interfaceCopy('全部文件') },
+                { value: 'document', label: interfaceCopy('文档') },
+                { value: 'attachment', label: interfaceCopy('附件') }
+              ]}
+              onChange={(value) => {
+                const next = new URLSearchParams(params);
+                if (value === 'all') next.delete('type');
+                else next.set('type', value);
+                setDirectory(undefined);
+                setOffset(0);
+                setLoading(true);
+                setParams(next);
+              }}
+            />
+            {type === 'document' && (
+              <NewDocumentButton
+                onOpen={async (entry) => {
+                  if (!(await canLeave())) return false;
+                  refresh();
+                  if (openInWorkspace) return openInWorkspace(entry);
+                  setOpened(entry);
+                  return true;
+                }}
+              />
+            )}
+          </>
+        }
         compact={compact}
         items={items}
         path={directory?.ancestors ?? []}
         onNavigate={(id) => navigate(id.startsWith('file:') ? folderId : id)}
         onOpen={open}
         onRefresh={refresh}
-        onOperation={directory?.directoriesReady ? operate : undefined}
+        onOperation={
+          directory?.directoriesReady && directory.access?.manage !== false ? operate : undefined
+        }
         onDownload={(item) => downloadFileEntry(item.entry)}
         layout={layout}
         onLayoutChange={(value) => {

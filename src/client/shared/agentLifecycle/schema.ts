@@ -360,10 +360,23 @@ function validateInstructions(value: unknown): void {
 function validatePluginBindings(value: unknown): void {
   for (const [index, item] of arrayValue(value, '/pluginBindings').entries()) {
     const path = `/pluginBindings/${index}`;
-    const object = closedObject(item, path, ['id', 'pluginDependencyId', 'operations']);
+    const object = closedObject(
+      item,
+      path,
+      ['id', 'pluginDependencyId', 'operations', 'packageSource'],
+      ['id', 'pluginDependencyId', 'operations']
+    );
     identifier(object.id, `${path}/id`);
     identifier(object.pluginDependencyId, `${path}/pluginDependencyId`);
     stringArray(object.operations, `${path}/operations`, identifier);
+    if (object.packageSource !== undefined) {
+      const source = closedObject(object.packageSource, `${path}/packageSource`, [
+        'installationHandle',
+        'componentKey'
+      ]);
+      stringValue(source.installationHandle, `${path}/packageSource/installationHandle`);
+      stringValue(source.componentKey, `${path}/packageSource/componentKey`);
+    }
   }
 }
 

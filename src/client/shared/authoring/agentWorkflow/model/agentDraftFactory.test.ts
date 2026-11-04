@@ -144,8 +144,8 @@ describe('createInitialAgentSpec', () => {
 
     expect(spec.metadata).toEqual({
       key: 'expense-review',
-      name: { zh: '报销审批流' },
-      description: { zh: '校验单据并完成分级审批' },
+      name: '报销审批流',
+      description: '校验单据并完成分级审批',
       tags: ['finance', 'approval']
     });
     expect(spec.evaluationPolicy.requiredSuites).toEqual([]);

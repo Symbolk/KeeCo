@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 import { homedir } from 'node:os';
@@ -39,6 +40,9 @@ export class ExternalProjectGrants {
     )`
       }
     ]);
+    await migrateLocalOwnerTables(this.db, 'external_project_grants', [
+      { table: 'external_project_grants', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
   }
   private async identity(selected: string) {
     if (!isAbsolute(selected)) throw new Error('project_directory_denied');
@@ -70,34 +74,36 @@ export class ExternalProjectGrants {
     return { path, device: String(stat.dev), inode: String(stat.ino) };
   }
   async propose(
-    accountId: string,
+    ownerId: string,
     provider: DesktopProvider | 'codex',
     hostSelectedPath: string,
     sessionId?: string
   ) {
-    if (!uuid.test(accountId)) throw new Error('project_grant_owner_required');
+    if (!uuid.test(ownerId)) throw new Error('project_grant_owner_required');
     if (sessionId && !uuid.test(sessionId)) throw new Error('project_grant_session_required');
     const selected = await this.identity(hostSelectedPath);
     // Only restore consent already bound to this exact trusted session and
     // directory identity. Unbound legacy grants cannot authorize another session.
     if (sessionId) {
-      const existing = (await this.db.query(
-        `SELECT id FROM external_project_grants
-         WHERE account_id=? AND provider=? AND session_id=? AND state='active'
+      const existing = (
+        await this.db.query(
+          `SELECT id FROM external_project_grants
+         WHERE owner_id=? AND provider=? AND session_id=? AND state='active'
            AND path=? AND device=? AND inode=?
          ORDER BY decided_at DESC, id DESC LIMIT 1`,
-        [accountId, provider, sessionId, selected.path, selected.device, selected.inode]
-      )).rows[0];
-      if (existing) return this.view(accountId, provider, String(existing.id));
+          [ownerId, provider, sessionId, selected.path, selected.device, selected.inode]
+        )
+      ).rows[0];
+      if (existing) return this.view(ownerId, provider, String(existing.id));
     }
     const id = newEntityId();
     await this.db.query(
       `INSERT INTO external_project_grants
-      (id,account_id,provider,path,device,inode,state,created_at,session_id)
+      (id,owner_id,provider,path,device,inode,state,created_at,session_id)
       VALUES (?,?,?,?,?,?,'pending',?,?)`,
       [
         id,
-        accountId,
+        ownerId,
         provider,
         selected.path,
         selected.device,
@@ -106,24 +112,24 @@ export class ExternalProjectGrants {
         sessionId ?? null
       ]
     );
-    return this.view(accountId, provider, id);
+    return this.view(ownerId, provider, id);
   }
-  private async row(accountId: string, provider: DesktopProvider | 'codex', id: string) {
+  private async row(ownerId: string, provider: DesktopProvider | 'codex', id: string) {
     const row = (
       await this.db.query(
-        'SELECT * FROM external_project_grants WHERE id=? AND account_id=? AND provider=?',
-        [id, accountId, provider]
+        'SELECT * FROM external_project_grants WHERE id=? AND owner_id=? AND provider=?',
+        [id, ownerId, provider]
       )
     ).rows[0];
     if (!row) throw new Error('project_grant_unavailable');
     return row;
   }
   async view(
-    accountId: string,
+    ownerId: string,
     provider: DesktopProvider | 'codex',
     id: string
   ): Promise<ProjectGrantView> {
-    const row = await this.row(accountId, provider, id);
+    const row = await this.row(ownerId, provider, id);
     return {
       id,
       provider,
@@ -133,12 +139,12 @@ export class ExternalProjectGrants {
     };
   }
   async decide(
-    accountId: string,
+    ownerId: string,
     provider: DesktopProvider | 'codex',
     id: string,
     activate: boolean
   ) {
-    const row = await this.row(accountId, provider, id);
+    const row = await this.row(ownerId, provider, id);
     if (activate) {
       if (row.state !== 'pending' || Date.now() - Date.parse(String(row.created_at)) > 300_000)
         throw new Error('project_grant_expired');
@@ -148,13 +154,13 @@ export class ExternalProjectGrants {
     }
     await this.db.query(
       `UPDATE external_project_grants SET state=?,decided_at=?
-      WHERE id=? AND account_id=? AND provider=? AND state ${activate ? "= 'pending'" : "!= 'revoked'"}`,
-      [activate ? 'active' : 'revoked', new Date().toISOString(), id, accountId, provider]
+      WHERE id=? AND owner_id=? AND provider=? AND state ${activate ? "= 'pending'" : "!= 'revoked'"}`,
+      [activate ? 'active' : 'revoked', new Date().toISOString(), id, ownerId, provider]
     );
-    return this.view(accountId, provider, id);
+    return this.view(ownerId, provider, id);
   }
   async resolve(
-    accountId: string,
+    ownerId: string,
     provider: DesktopProvider | 'codex',
     id: string,
     sessionId: string
@@ -162,11 +168,11 @@ export class ExternalProjectGrants {
     if (!uuid.test(sessionId)) throw new Error('project_grant_session_required');
     await this.db.query(
       `UPDATE external_project_grants SET session_id=?
-      WHERE id=? AND account_id=? AND provider=? AND state='active' AND session_id IS NULL`,
-      [sessionId, id, accountId, provider]
+      WHERE id=? AND owner_id=? AND provider=? AND state='active' AND session_id IS NULL`,
+      [sessionId, id, ownerId, provider]
     );
     const validate = async () => {
-      const row = await this.row(accountId, provider, id);
+      const row = await this.row(ownerId, provider, id);
       if (row.state !== 'active' || row.session_id !== sessionId)
         throw new Error('project_grant_revoked');
       const current = await this.identity(String(row.path));

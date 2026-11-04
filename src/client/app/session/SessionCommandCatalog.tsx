@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionCommandDefinition } from '@keeco/contracts';
@@ -9,7 +10,11 @@ import { ComposerCommandCatalog } from '@keeco/components/advanced/ComposerComma
 export default function SessionCommandCatalog({ children }: { children: ReactNode }) {
   const { user, status } = useAuth();
   const query = useQuery({
-    queryKey: [...queryKeys.sessionPluginCatalog.current, 'commands', user?.accountId ?? user?.id],
+    queryKey: [
+      ...queryKeys.sessionPluginCatalog.current,
+      'commands',
+      authSubjectId(user) ?? user?.id
+    ],
     queryFn: ({ signal }) =>
       apiGet<{ commands: SessionCommandDefinition[]; reservedCommands: string[] }>(
         '/api/v1/session-commands/standard',

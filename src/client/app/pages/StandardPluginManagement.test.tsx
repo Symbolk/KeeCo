@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '../../shared/api/client';
+import { ApiError } from '../../shared/api/errors';
 import { selectOption } from '../../shared/test/selectOption';
 import { StandardPluginManagement } from './StandardPluginManagement';
 
@@ -152,4 +153,94 @@ it('retains a failed authorization draft for retry', async () => {
     '/api/v1/mcp/approvals',
     expect.objectContaining({ headers: { 'X-API-Key': 'retry-secret' } })
   );
+});
+
+it('reloads a failed transition before recovering and retains the failure across remounts', async () => {
+  let current = structuredClone(snapshot) as typeof snapshot & {
+    installation: { lastError?: string | null };
+  };
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path.includes('approvals') ? ({ data: [] } as never) : ([current] as never)
+  );
+  vi.mocked(apiCommand).mockImplementation(async (path) => {
+    if (path.endsWith('/enable')) {
+      current = {
+        ...current,
+        installation: {
+          ...current.installation,
+          controlVersion: 4,
+          observedState: 'failed',
+          lastError: 'connection_failed'
+        },
+        control: { phase: 'activation_failed' }
+      };
+      throw new ApiError(502, 'not safe to render', {
+        error: { code: 'activation_failed', reason: 'connection_failed' }
+      });
+    }
+    current = {
+      ...current,
+      installation: {
+        ...current.installation,
+        controlVersion: 5,
+        observedState: 'installed_disabled',
+        lastError: null
+      },
+      control: { phase: 'idle' }
+    };
+    return {} as never;
+  });
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: '启用插件' }));
+  await screen.findByText(
+    '无法连接插件服务或启动插件程序。请检查服务和程序配置，恢复安装后再启用。'
+  );
+  await screen.findByRole('button', { name: '恢复安装' });
+  expect(screen.queryByText('not safe to render')).toBeNull();
+  cleanup();
+  show();
+  await screen.findByText(
+    '无法连接插件服务或启动插件程序。请检查服务和程序配置，恢复安装后再启用。'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '恢复安装' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenLastCalledWith(
+      '/api/v1/standard-plugins/installations/installation/recover',
+      { expectedControlVersion: 4 }
+    )
+  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: '恢复安装' })).toBeNull());
+  expect(screen.getByRole('button', { name: '启用插件' })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps the authorization draft when the post-command state read fails and requires refresh', async () => {
+  let readFailure = false;
+  vi.mocked(apiGet).mockImplementation(async (path) => {
+    if (path.includes('approvals')) return { data: [] } as never;
+    if (readFailure) throw new Error('offline');
+    return [snapshot] as never;
+  });
+  vi.mocked(apiCommand).mockImplementation(async () => {
+    readFailure = true;
+    throw new ApiError(0, 'offline');
+  });
+  show();
+  fireEvent.change(await screen.findByLabelText('Calendar 允许的工具名'), {
+    target: { value: 'kept_draft' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '启用插件' }));
+  await screen.findByText('无法确认最新安装状态。已有内容已保留，请刷新后继续。');
+  expect(screen.getByDisplayValue('kept_draft')).toBeTruthy();
+  expect((screen.getByRole('button', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  readFailure = false;
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+  expect(screen.getByDisplayValue('kept_draft')).toBeTruthy();
 });

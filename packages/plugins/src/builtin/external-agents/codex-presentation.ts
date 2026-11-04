@@ -241,7 +241,9 @@ export class CodexPresentation {
                       ? 'nonzero_exit'
                       : failed
                         ? 'error'
-                      : status === 'unknown' ? 'unknown' : 'success'
+                        : status === 'unknown'
+                          ? 'unknown'
+                          : 'success'
               }
             }
           : {}),

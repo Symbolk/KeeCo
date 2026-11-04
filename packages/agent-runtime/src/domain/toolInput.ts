@@ -12,6 +12,7 @@ export const RESERVED_TOOL_INPUT_KEYS = [
   'name',
   'round',
   'rawArguments',
+  'declaredNameArgument',
   'admission',
   // Dispatch-time trusted metadata (E01): constructed by the service from the
   // claimed attempt after claimDispatch, overlaid onto every command, and
@@ -45,7 +46,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * properties for the executor. Invalid payloads become a recorded admission
  * error; they are never silently replaced with `{}`.
  */
-export function prepareToolInput(tool: DriverPendingTool, round: number): PreparedToolInput {
+export function prepareToolInput(
+  tool: DriverPendingTool,
+  round: number,
+  inputSchema?: Record<string, unknown>
+): PreparedToolInput {
   const input: Record<string, unknown> = {
     toolCallId: tool.toolCallId,
     name: tool.name,
@@ -73,12 +78,22 @@ export function prepareToolInput(tool: DriverPendingTool, round: number): Prepar
       message: 'Tool arguments must be a JSON object'
     });
   }
-  const reserved = RESERVED_TOOL_INPUT_KEYS.filter((key) => key in parsed);
+  const properties = inputSchema?.properties;
+  const declaresName = isPlainObject(properties) && Object.hasOwn(properties, 'name');
+  const reserved = RESERVED_TOOL_INPUT_KEYS.filter(
+    (key) => key in parsed && !(key === 'name' && declaresName)
+  );
   if (reserved.length > 0) {
     return refused({
       code: 'reserved_tool_argument',
       message: `Tool arguments may not set reserved key(s): ${reserved.join(', ')}`
     });
+  }
+  // The target's schema may declare a business name. Keep it separate from
+  // the driver-owned capability name through admission, approval and replay.
+  if (declaresName && Object.hasOwn(parsed, 'name')) {
+    const { name, ...args } = parsed;
+    return { input: { ...input, ...args, declaredNameArgument: name } };
   }
   return { input: { ...input, ...parsed } };
 }
@@ -96,6 +111,7 @@ export function toolUserArguments(input: Record<string, unknown>): Record<string
     if (reserved.has(key)) continue;
     args[key] = value;
   }
+  if (Object.hasOwn(input, 'declaredNameArgument')) args.name = input.declaredNameArgument;
   return args;
 }
 

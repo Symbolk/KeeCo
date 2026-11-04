@@ -14,7 +14,10 @@ import {
   type ModelResponse,
   type ToolCapability
 } from '@keeco/agent-runtime';
-import { CollaborationService, PgCollaborationStore } from './helpers/retired-collaboration/index.js';
+import {
+  CollaborationService,
+  PgCollaborationStore
+} from './helpers/retired-collaboration/index.js';
 import { reportResourceCleanup } from '@keeco/execution-plane';
 
 /**
@@ -45,7 +48,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function isolatedPool(): Promise<Pool> {
+async function isolatedPool(throughVersion?: string): Promise<Pool> {
   const config = await loadConfig(databaseConfig);
   if (!config.database) throw new Error('Integration database is not configured');
   const schema = `joint_failure_${randomBytes(8).toString('hex')}`;
@@ -57,7 +60,7 @@ async function isolatedPool(): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrate(pool, resolve('migrations'), schema, throughVersion ? { throughVersion } : {});
   return pool;
 }
 
@@ -168,7 +171,12 @@ async function makeCrashStack(
 
 async function submitToolRun(service: AgentRunService, capabilityId: string, key: string) {
   const submitted = await service.submit(
-    { idempotencyKey: key, prompt: `run ${capabilityId}`, tools: [capabilityId] },
+    {
+      idempotencyKey: key,
+      prompt: `run ${capabilityId}`,
+      tools: [capabilityId],
+      approvalMode: 'full_access'
+    },
     { principal: null }
   );
   if (submitted.outcome !== 'created') throw new Error(`submit: ${submitted.outcome}`);
@@ -281,8 +289,10 @@ describe.skipIf(!hasDatabase)(
   'F3 collaboration rollback barrier with in-flight branches (PostgreSQL)',
   () => {
     let pool: Pool;
+    let legacyPool: Pool;
     beforeEach(async () => {
       pool = await isolatedPool();
+      legacyPool = await isolatedPool('0202');
     });
 
     it('rewinds a two-branch outer run mid-flight: old completions never advance the new generation', async () => {
@@ -301,7 +311,7 @@ describe.skipIf(!hasDatabase)(
         makeId
       });
       const collab = new CollaborationService({
-        store: new PgCollaborationStore(pool, { pollIntervalMs: 25 }),
+        store: new PgCollaborationStore(legacyPool, { pollIntervalMs: 25 }),
         runs,
         runLedger: runStore,
         scope: SCOPE,

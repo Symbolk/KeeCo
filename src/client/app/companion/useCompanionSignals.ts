@@ -48,10 +48,21 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
   const companion = useQuery({
     ...defaults,
     queryKey: ['companion-signals', actor, 'identity'],
-    queryFn: ({ signal }) => apiGet<{ companion: { sessionId: string } | null; handoffs: { id: string }[] }>('/api/v1/personal-companion', { signal }),
+    queryFn: ({ signal }) =>
+      apiGet<{ companion: { sessionId: string } | null; handoffs: { id: string }[] }>(
+        '/api/v1/personal-companion',
+        { signal }
+      ),
     refetchInterval: 30_000
   });
-  const ownedSessions = new Set(companion.isSuccess ? [companion.data.companion?.sessionId, ...companion.data.handoffs.map((item) => item.id)].filter(Boolean) : []);
+  const ownedSessions = new Set(
+    companion.isSuccess
+      ? [
+          companion.data.companion?.sessionId,
+          ...companion.data.handoffs.map((item) => item.id)
+        ].filter(Boolean)
+      : []
+  );
   const running = useQuery({
     ...defaults,
     enabled: enabled && ownedSessions.size > 0,
@@ -66,11 +77,26 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
   const pending = useQuery({
     ...defaults,
     enabled: enabled && ownedSessions.size > 0,
-    queryKey: ['companion-signals', actor, 'pending'],
-    queryFn: ({ signal }) => loadHomeTodos(undefined, signal),
+    queryKey: ['companion-signals', actor, 'pending', [...ownedSessions].sort()],
+    queryFn: async ({ signal }) => {
+      const ids = [...ownedSessions] as string[];
+      const todos: Awaited<ReturnType<typeof loadHomeTodos>>['todos'] = [];
+      let failed = 0;
+      for (let offset = 0; offset < ids.length; offset += 200) {
+        let cursor: string | undefined;
+        do {
+          const page = await loadHomeTodos(cursor, signal, ids.slice(offset, offset + 200));
+          todos.push(...page.todos);
+          failed += page.failed;
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+      }
+      return { todos, failed };
+    },
     refetchInterval: 30_000
   });
-  const ownedPending = pending.data?.todos.filter((todo) => ownedSessions.has(todo.sessionId)) ?? [];
+  const ownedPending =
+    pending.data?.todos.filter((todo) => ownedSessions.has(todo.sessionId)) ?? [];
   useEffect(() => {
     if (!enabled) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
@@ -98,25 +124,30 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
     setNotice((previous) => {
       const ids =
         previous.actor === actor
-          ? previous.ids.filter(
-              (id) =>
-                active.has(id) ||
-                !pending.isSuccess
-            )
+          ? previous.ids.filter((id) => active.has(id) || !pending.isSuccess)
           : [];
       const next = [...new Set([...ids, ...added])];
       if (previous.actor === actor && next.join('|') === previous.ids.join('|')) return previous;
       return { actor, ids: next, until: added.length ? Date.now() + 8_000 : previous.until };
     });
   }, [actor, enabled, companion.data, companion.isSuccess, pending.data, pending.isSuccess]);
-  const runningIds = enabled && companion.isSuccess && running.isSuccess ? runningSessionIds(running.data).filter((id) => ownedSessions.has(id)) : [];
+  const runningIds =
+    enabled && companion.isSuccess && running.isSuccess
+      ? runningSessionIds(running.data).filter((id) => ownedSessions.has(id))
+      : [];
   const todoCount = enabled && companion.isSuccess && pending.isSuccess ? ownedPending.length : 0;
   return {
     visible: enabled,
     sessionIds: [...ownedSessions],
-    loading: enabled && (companion.isPending || (ownedSessions.size > 0 && [running, pending].some((query) => query.isPending))),
+    loading:
+      enabled &&
+      (companion.isPending ||
+        (ownedSessions.size > 0 && [running, pending].some((query) => query.isPending))),
     runningReady: enabled && companion.isSuccess && (!ownedSessions.size || running.isSuccess),
-    todosReady: enabled && companion.isSuccess && (!ownedSessions.size || (pending.isSuccess && !pending.data.failed)),
+    todosReady:
+      enabled &&
+      companion.isSuccess &&
+      (!ownedSessions.size || (pending.isSuccess && !pending.data.failed)),
     observedAt: running.isSuccess ? running.dataUpdatedAt : 0,
     runningIds,
     next: undefined,
@@ -125,14 +156,10 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
     newTodoCount: enabled && notice.actor === actor ? notice.ids.length : 0,
     todoPulse: enabled && notice.actor === actor && notice.until > now && notice.ids.length > 0,
     acknowledgeTodos: () => setNotice({ actor, until: 0, ids: [] }),
-    partialTodos: !!(
-      pending.isError ||
-      pending.data?.failed
-    ),
+    partialTodos: !!(pending.isError || pending.data?.failed),
     unavailable:
       enabled &&
       ([companion, running, pending].some((query) => query.isError) || !!pending.data?.failed),
-    retry: () =>
-      Promise.all([companion.refetch(), running.refetch(), pending.refetch()])
+    retry: () => Promise.all([companion.refetch(), running.refetch(), pending.refetch()])
   };
 }

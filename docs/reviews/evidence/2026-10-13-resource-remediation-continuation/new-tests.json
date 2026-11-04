@@ -1,1 +1,124 @@
-{"numTotalTestSuites":3,"numPassedTestSuites":3,"numFailedTestSuites":0,"numPendingTestSuites":0,"numTotalTests":6,"numPassedTests":6,"numFailedTests":0,"numPendingTests":0,"numTodoTests":0,"snapshot":{"added":0,"failure":false,"filesAdded":0,"filesRemoved":0,"filesRemovedList":[],"filesUnmatched":0,"filesUpdated":0,"matched":0,"total":0,"unchecked":0,"uncheckedKeysByFile":[],"unmatched":0,"updated":0,"didUpdate":false},"startTime":1791855120711,"success":true,"testResults":[{"assertionResults":[{"ancestorTitles":[],"fullName":"refuses a missing bounded mount instead of accepting the larger parent filesystem","status":"passed","title":"refuses a missing bounded mount instead of accepting the larger parent filesystem","duration":2.0497079999999954,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791855125341,"endTime":1791855125343.0498,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/persistent-mount-limits.test.ts"},{"assertionResults":[{"ancestorTitles":[],"fullName":"kills a CPU-stalled plugin host, keeps admission alive, and replaces only after exit","status":"passed","title":"kills a CPU-stalled plugin host, keeps admission alive, and replaces only after exit","duration":1135.87175,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791855124138,"endTime":1791855125273.8718,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/plugin-process-isolation.test.ts"},{"assertionResults":[{"ancestorTitles":[],"fullName":"persists canonical history and minimal checkpoints; CAS rollback, backup restore and owner restart remain exact","status":"passed","title":"persists canonical history and minimal checkpoints; CAS rollback, backup restore and owner restart remain exact","duration":72.36216699999989,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"rejects modified migration text and newer schemas before changing business tables","status":"passed","title":"rejects modified migration text and newer schemas before changing business tables","duration":18.521624999999858,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"mounts the SQLite port in the real AgentFactory and flushes disposal before resume","status":"passed","title":"mounts the SQLite port in the real AgentFactory and flushes disposal before resume","duration":2233.968125,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":[],"fullName":"composes the desktop-lite storage slice with one file owner and releases it on profile disposal","status":"passed","title":"composes the desktop-lite storage slice with one file owner and releases it on profile disposal","duration":48.70191599999998,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1791855121703,"endTime":1791855124075.702,"status":"passed","message":"","name":"/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/sqlite-session-persistence.test.ts"}]}
+{
+  "numTotalTestSuites": 3,
+  "numPassedTestSuites": 3,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 6,
+  "numPassedTests": 6,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1791855120711,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "refuses a missing bounded mount instead of accepting the larger parent filesystem",
+          "status": "passed",
+          "title": "refuses a missing bounded mount instead of accepting the larger parent filesystem",
+          "duration": 2.0497079999999954,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791855125341,
+      "endTime": 1791855125343.0498,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/persistent-mount-limits.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "kills a CPU-stalled plugin host, keeps admission alive, and replaces only after exit",
+          "status": "passed",
+          "title": "kills a CPU-stalled plugin host, keeps admission alive, and replaces only after exit",
+          "duration": 1135.87175,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791855124138,
+      "endTime": 1791855125273.8718,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/plugin-process-isolation.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "persists canonical history and minimal checkpoints; CAS rollback, backup restore and owner restart remain exact",
+          "status": "passed",
+          "title": "persists canonical history and minimal checkpoints; CAS rollback, backup restore and owner restart remain exact",
+          "duration": 72.36216699999989,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "rejects modified migration text and newer schemas before changing business tables",
+          "status": "passed",
+          "title": "rejects modified migration text and newer schemas before changing business tables",
+          "duration": 18.521624999999858,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "mounts the SQLite port in the real AgentFactory and flushes disposal before resume",
+          "status": "passed",
+          "title": "mounts the SQLite port in the real AgentFactory and flushes disposal before resume",
+          "duration": 2233.968125,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "composes the desktop-lite storage slice with one file owner and releases it on profile disposal",
+          "status": "passed",
+          "title": "composes the desktop-lite storage slice with one file owner and releases it on profile disposal",
+          "duration": 48.70191599999998,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1791855121703,
+      "endTime": 1791855124075.702,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/zhpeng/workspace/projects/code/company/KeeCo/tests/sqlite-session-persistence.test.ts"
+    }
+  ]
+}

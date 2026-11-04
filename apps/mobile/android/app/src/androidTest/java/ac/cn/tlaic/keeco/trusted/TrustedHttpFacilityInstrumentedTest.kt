@@ -407,7 +407,7 @@ class TrustedHttpFacilityInstrumentedTest {
             assertTrue("replacement document must read without waiting for TTL", replacement.ok)
             val nextDescriptor = replacement.result as Map<*, *>
             f.invoke("result.release", TrustedWire.write(mapOf("transferId" to nextDescriptor["transferId"], "sourceCallId" to replacement.callId))) { }
-            val account = f.invoke("account.current", null) { it as Map<*, *> }
+            val account = f.invoke("owner.current", null) { it as Map<*, *> }
             assertTrue(account["accountId"] is String)
             println("NATIVE_PRODUCTION_TRANSFER PASS bytes=$length private=true revision=1 subsequentAccount=true heap=${f.engine.memoryForTest(true)}")
         } finally { f.host.close().get(30, TimeUnit.SECONDS); cleanup(file) }
@@ -506,7 +506,7 @@ class TrustedHttpFacilityInstrumentedTest {
         f.engine.setSocketFactoryForTest(SSLContext.getInstance("TLS").apply { init(null, managers, null) }.socketFactory)
         fun call(entry: String, payload: Map<String, Any?> = emptyMap()): Map<*, *> = if(entry == "session.events.poll") pollRealEvents(f, payload["sessionId"]) else f.invoke(entry, TrustedWire.write(payload)) { it as Map<*, *> }
         try {
-            call("account.bootstrap", mapOf("userAgent" to "isolated-real-audio"))
+            call("owner.bootstrap", mapOf("userAgent" to "isolated-real-audio"))
             call("speech.preference.save", mapOf("mode" to "stream", "provider" to "openai_compatible", "providerConfig" to mapOf("baseUrl" to config.getString("url"), "apiKey" to config.getString("apiKey"))))
             val opened = call("speech.open")
             val stream = opened["streamId"] as? String ?: throw AssertionError("speech open: $opened")
@@ -596,7 +596,7 @@ class TrustedHttpFacilityInstrumentedTest {
             f.host.close().get(30, TimeUnit.SECONDS)
             val reopened = open(audioFile, bundleSource = bundle)
             try {
-                reopened.invoke("account.bootstrap", null) { it }
+                reopened.invoke("owner.bootstrap", null) { it }
                 val recovered = reopened.invoke("meeting.get", TrustedWire.write(mapOf("sessionId" to sessionId))) { it as Map<*, *> }["meeting"] as Map<*, *>
                 assertEquals(listOf(artifactId), recovered["audioIds"]); assertEquals(true, recovered["finalized"])
             } finally { reopened.host.close().get(30, TimeUnit.SECONDS) }
@@ -628,7 +628,7 @@ class TrustedHttpFacilityInstrumentedTest {
         val file = fixture("authorized-real-chat.sqlite")
         fun call(f: Fixture, entry: String, payload: Map<String, Any?>? = null): Map<*, *> =
             if(entry == "session.events.poll") pollRealEvents(f, payload?.get("sessionId")) else f.invoke(entry, payload?.let { TrustedWire.write(it) }) { it as Map<*, *> }
-        fun boot(): Fixture = open(file, testPinnedConnectionFactory(), bundle).also { call(it, "account.bootstrap") }
+        fun boot(): Fixture = open(file, testPinnedConnectionFactory(), bundle).also { call(it, "owner.bootstrap") }
         fun awaitReply(f: Fixture, id: Any?, inputSeq: Int): String {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
             while (System.nanoTime() < deadline) {
@@ -758,7 +758,7 @@ class TrustedHttpFacilityInstrumentedTest {
         val file = fixture("meeting-recovery.sqlite")
         fun call(f: Fixture, entry: String, payload: Map<String, Any?>? = null): Map<*, *> =
             f.invoke(entry, payload?.let { TrustedWire.write(it) }) { it as Map<*, *> }
-        fun boot(): Fixture = open(file, null, bundle).also { call(it, "account.bootstrap") }
+        fun boot(): Fixture = open(file, null, bundle).also { call(it, "owner.bootstrap") }
         var sessionId: Any? = null
         var captureId: Any? = null
         try {
@@ -822,7 +822,7 @@ class TrustedHttpFacilityInstrumentedTest {
             f.invoke(entry, payload?.let { TrustedWire.write(it) }) { it as Map<*, *> }
         fun boot(): Fixture {
             val f = open(file, testPinnedConnectionFactory(), bundle)
-            call(f, "account.bootstrap", mapOf("userAgent" to "isolated-android-chat"))
+            call(f, "owner.bootstrap", mapOf("userAgent" to "isolated-android-chat"))
             return f
         }
         fun submit(f: Fixture): Pair<Map<*, *>, Map<String, Any?>> {

@@ -1,3 +1,8 @@
+import {
+  bindWebTools,
+  dispatchWebTool,
+  allowWebApplication
+} from './helpers/web-application-call.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -16,7 +21,7 @@ import {
 import { WorkManagement, workManagementSpecs } from '@keeco/plugins/builtin/work-management';
 import { projectManagementTools } from '@keeco/plugins/builtin/projects';
 import { sessionManagementTools } from '@keeco/plugins/builtin/session-management';
-import type { RunRecord } from '@keeco/agent-runtime';
+import { PgRunStore, createCallApproval, type RunRecord } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -116,6 +121,17 @@ suite('project/session management through real permissions and MCP in an isolate
         `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at) VALUES($1,$2,$3,'test',$1,$1,'running',$4,'{}','{}',0,$5,'{}',now(),now())`,
         [run.id, run.tenantId, run.workspaceId, run.input, run.barrier]
       );
+      await bindWebTools(
+        pool,
+        run,
+        workManagementSpecs.map((spec) => spec.id)
+      );
+      await allowWebApplication(pool, api, owner.account_id, 'projects', [
+        'projects.create',
+        'projects.read',
+        'projects.manage'
+      ]);
+      await allowWebApplication(pool, api, owner.account_id, 'sessions', ['sessions.read']);
       const permissions = new CapabilityPermissions(
         pool,
         api.runtime.harness.capabilityCatalog.list
@@ -129,7 +145,8 @@ suite('project/session management through real permissions and MCP in an isolate
         ...sessionManagementTools(() => management),
         ...projectManagementTools(() => management)
       ];
-      const call = (id: string, args: Record<string, unknown> = {}, key = newEntityId()) => {
+      const call = async (id: string, args: Record<string, unknown> = {}, key = newEntityId()) => {
+        if (id.startsWith('project.')) await dispatchWebTool(pool, run, id, args, key);
         const tool = tools.find((t) => t.id === id)!;
         return callBuiltinMcp(tool, args, (_id, input, signal) =>
           tool.run(input, run, signal, { callId: key })
@@ -171,6 +188,51 @@ suite('project/session management through real permissions and MCP in an isolate
         scope: { kind: 'resources' }
       });
 
+      // A persistent executor grant alone cannot open an app whose owner chose Ask.
+      // Dispatch and even a past approval remain fenced after a domain-level denial.
+      const policy = async (mode: 'allow' | 'deny' | 'unset') =>
+        pool.query(
+          "UPDATE account_capability_settings SET mode=$2,enabled=($2='allow') WHERE account_id=$1 AND executor_key LIKE 'application:%' AND capability='projects.read'",
+          [owner.account_id, mode]
+        );
+      const query = { query: 'scope check', offset: 0, limit: 20, lifecycle: 'active' };
+      await policy('unset');
+      const confirmedCall = newEntityId();
+      await expect(call('project.search', query, confirmedCall)).rejects.toThrow(
+        'application_call_declaration_required'
+      );
+      expect(await permissions.offer(run, 'project.search', query)).toMatchObject({
+        requiresConfirmation: true
+      });
+      const ledger = new PgRunStore(pool);
+      const stored = (await ledger.listCalls(run.id)).find((item) => item.id === confirmedCall)!;
+      const pending = createCallApproval(run, stored, 'confirmation-required')!;
+      await pool.query("UPDATE agent_calls SET status='intended',approval=$2 WHERE id=$1", [
+        confirmedCall,
+        pending
+      ]);
+      expect(
+        (
+          await ledger.decideApproval({
+            runId: run.id,
+            callId: confirmedCall,
+            principal,
+            decision: 'approved',
+            requestDigest: pending.requestDigest,
+            now: new Date()
+          })
+        ).outcome
+      ).toBe('decided');
+      await pool.query("UPDATE agent_calls SET status='dispatched' WHERE id=$1", [confirmedCall]);
+      expect(await call('project.search', query, confirmedCall)).toMatchObject({ projects: [] });
+      await expect(
+        call('project.search', { ...query, query: 'changed' }, confirmedCall)
+      ).rejects.toThrow();
+      await policy('deny');
+      await expect(call('project.search', query, confirmedCall)).rejects.toThrow(
+        'capability_permission_denied'
+      );
+      await policy('allow');
       const createKey = newEntityId();
       const creates = await Promise.all([
         call('project.create', { name: '发布计划', description: '准备演示和文档' }, createKey),

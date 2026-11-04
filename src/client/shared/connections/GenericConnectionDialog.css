@@ -1,0 +1,52 @@
+.generic-connection-content,
+.generic-connection-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-4);
+}
+
+.generic-connection-dialog p {
+  margin: 0;
+}
+
+.generic-connection-code {
+  font-size: var(--keeco-font-display);
+  letter-spacing: 2px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.generic-connection-command {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  word-break: break-all;
+}
+
+.generic-connection-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+}
+.generic-connection-field-help {
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.generic-connection-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .generic-connection-code {
+    font-size: var(--keeco-font-section);
+    letter-spacing: 1px;
+  }
+}
+
+.generic-connection-scopes {
+  margin: 0;
+  font-size: var(--keeco-font-label);
+  color: var(--tlaic-color-text-secondary);
+  overflow-wrap: anywhere;
+}

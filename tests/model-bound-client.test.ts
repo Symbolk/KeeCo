@@ -1,6 +1,9 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createPersonalLocalModelClient } from '@keeco/execution-plane';
+import { newEntityId } from '@keeco/ids';
+import type { ModelGenerateRequest } from '@keeco/agent-protocol';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   InMemoryModelCatalogStore,
@@ -10,7 +13,9 @@ import {
   TenantScopeModelAccessPolicy,
   createBoundModelClient,
   createDatabaseModelClient,
+  createDispatchModelClient,
   resolveAuthorizedModel,
+  withModelInputValidation,
   type CatalogActor,
   type ModelCatalogStore
 } from '@keeco/model-gateway';
@@ -138,6 +143,181 @@ const generate = (client: ReturnType<typeof createDatabaseModelClient>) =>
   client.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
 
 describe('database/bound model clients over a loopback provider', () => {
+  it.each(['bound', 'personal', 'composed', 'fallback'] as const)(
+    'validates extracted text at final dispatch without rereading unused bytes in the %s client',
+    async (kind) => {
+      const { service, store, credentials } = await makeCatalog();
+      const provider = await loopbackProvider();
+      await seed(service, { baseUrl: provider.baseUrl, apiKey: 'isolated-text' });
+      const policy = new TenantScopeModelAccessPolicy(store);
+      const principal = { tenantId: 't1', userId: 'user-a' };
+      const binding = await resolveAuthorizedModel(store, policy, principal, 'gpt-loopback');
+      let reads = 0,
+        validations = 0,
+        dispatchChecks = 0,
+        denied = false,
+        revokeAfterRead = false;
+      const read = async () => {
+        if (denied) throw new Error('original_text_source_revoked');
+        reads++;
+        if (revokeAfterRead) denied = true;
+        return {
+          kind: 'inline' as const,
+          mediaType: 'text/plain',
+          data: Buffer.from('source text').toString('base64')
+        };
+      };
+      const validateResourceInputs = async () => {
+        validations++;
+        if (denied) throw new Error('original_text_source_revoked');
+      };
+      const client =
+        kind !== 'personal' && kind !== 'composed'
+          ? createBoundModelClient({
+              binding,
+              credentials,
+              resolveMedia: read,
+              ...(kind === 'bound' ? { validateResourceInputs } : {})
+            })
+          : createPersonalLocalModelClient({
+              store,
+              credentials,
+              policy,
+              principal,
+              readMedia: read,
+              validateInput: validateResourceInputs,
+              composeClient: (local) =>
+                kind === 'composed'
+                  ? createBoundModelClient({ binding, credentials, resolveMedia: read })
+                  : local
+            });
+      const request: ModelGenerateRequest = {
+        transcript: [
+          {
+            role: 'user',
+            content: 'source text',
+            contentParts: [
+              {
+                type: 'text',
+                text: 'source text',
+                source: {
+                  kind: 'attachment',
+                  attachmentId: newEntityId(),
+                  mediaType: 'text/plain',
+                  digest: `sha256:${'a'.repeat(64)}`,
+                  processing: 'plain-text-v1'
+                }
+              }
+            ]
+          }
+        ],
+        tools: [],
+        beforeDispatch: async () => {
+          dispatchChecks++;
+        }
+      };
+      await client.generate(request);
+      expect(reads).toBe(kind === 'fallback' || kind === 'composed' ? 3 : 1);
+      expect(dispatchChecks).toBeGreaterThan(0);
+      if (kind !== 'fallback') expect(validations).toBe(dispatchChecks);
+      else expect(validations).toBe(0);
+      expect(provider.requests).toHaveLength(1);
+      expect(JSON.stringify(provider.requests[0]!.body)).toContain('source text');
+      revokeAfterRead = true;
+      await expect(client.generate(request)).rejects.toThrow('original_text_source_revoked');
+      expect(provider.requests).toHaveLength(1);
+    }
+  );
+
+  it.each(['validator', 'principal', 'interposed'] as const)(
+    'preserves a separate outer input fence when the %s differs',
+    async (difference) => {
+      const { service, store, credentials } = await makeCatalog();
+      const provider = await loopbackProvider();
+      await seed(service, { baseUrl: provider.baseUrl, apiKey: 'isolated-input-fence' });
+      const principal = { tenantId: 't1', userId: 'user-a' };
+      let outerDenied = false;
+      const seen: string[] = [];
+      const validateInput = async (who: typeof principal) => {
+        seen.push(who.userId);
+        if (outerDenied && who.userId === 'outer-user') throw new Error('outer_source_denied');
+      };
+      const local = createDispatchModelClient({
+        store,
+        credentials,
+        policy: new TenantScopeModelAccessPolicy(store),
+        fallbackPrincipal: principal,
+        resolveDefaultIdentifier: async () => 'gpt-loopback',
+        validateInput
+      });
+      const outer = withModelInputValidation(
+        difference === 'interposed'
+          ? {
+              id: local.id,
+              generate: (request) => {
+                const previous = request.beforeDispatch!;
+                return local.generate({
+                  ...request,
+                  beforeDispatch: async (current, signal) => previous(current, signal)
+                });
+              }
+            }
+          : local,
+        {
+          fallbackPrincipal:
+            difference === 'principal' ? { ...principal, userId: 'outer-user' } : principal,
+          validateInput:
+            difference === 'validator'
+              ? async (who) => {
+                  if (outerDenied) throw new Error('outer_source_denied');
+                  await validateInput(who);
+                }
+              : validateInput
+        }
+      );
+      let dispatchChecks = 0;
+      const request: ModelGenerateRequest = {
+        transcript: [{ role: 'user', content: 'check separate fences' }],
+        tools: [],
+        beforeDispatch: async () => {
+          dispatchChecks++;
+        }
+      };
+      await outer.generate(request);
+      expect(dispatchChecks).toBeGreaterThan(0);
+      expect(seen).toHaveLength(dispatchChecks * 2);
+      if (difference === 'principal') expect(seen).toContain('outer-user');
+      if (difference !== 'interposed') {
+        outerDenied = true;
+        await expect(outer.generate(request)).rejects.toThrow('outer_source_denied');
+        expect(provider.requests).toHaveLength(1);
+      }
+    }
+  );
+
+  it('retains the source fence when a trusted dispatch wrapper selects its own client', async () => {
+    const { service, store, credentials } = await makeCatalog();
+    const provider = await loopbackProvider();
+    await seed(service, { baseUrl: provider.baseUrl, apiKey: 'isolated-wrapper-source' });
+    const policy = new TenantScopeModelAccessPolicy(store);
+    const principal = { tenantId: 't1', userId: 'user-a' };
+    const binding = await resolveAuthorizedModel(store, policy, principal, 'gpt-loopback');
+    const client = createPersonalLocalModelClient({
+      store,
+      credentials,
+      policy,
+      principal,
+      validateInput: async () => {
+        throw new Error('original_source_denied');
+      },
+      wrap: () => createBoundModelClient({ binding, credentials })
+    });
+    await expect(
+      client.generate({ transcript: [{ role: 'user', content: 'protected text' }], tools: [] })
+    ).rejects.toThrow('original_source_denied');
+    expect(provider.requests).toHaveLength(0);
+  });
+
   it('omits application output caps even when legacy maxTokens is configured', async () => {
     const { service, store, credentials } = await makeCatalog();
     const provider = await loopbackProvider();

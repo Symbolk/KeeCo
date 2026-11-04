@@ -320,9 +320,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
           boundWorkflowId: 'wf-missing'
         })
       ).rejects.toMatchObject({ code: 'workflow_not_found' });
-      expect((await service.listAgents('tb')).map(({ name }) => name)).toEqual([
-        'Bound Bot'
-      ]);
+      expect((await service.listAgents('tb')).map(({ name }) => name)).toEqual(['Bound Bot']);
 
       // Rebinding to a missing workflow fails without touching draft or identity.
       const draft = await service.getDraft('tb', agent.id);

@@ -6,6 +6,7 @@ import { documentDigest, type DocumentActor } from '@keeco/document';
 import {
   OfficeServiceError,
   OfficeArgumentError,
+  OfficeResourceError,
   OPERATIONS,
   FORMATS,
   OFFICE_CREATE_GUIDANCE,
@@ -99,8 +100,10 @@ function narrowed(scope: ReviewScope): boolean {
     scope.sheetId ||
     scope.cell ||
     scope.range ||
+    scope.startCharacter ||
     scope.endCharacter ||
     scope.page ||
+    scope.region ||
     scope.annotationId
   );
 }
@@ -351,6 +354,7 @@ function safeFailureCode(cause: unknown): string {
 
 /** Argument guidance is returned to the model. Other failures stay on their code. */
 function failureMessage(cause: unknown, code: string): string {
+  if (cause instanceof OfficeResourceError) return cause.message;
   if (cause instanceof OfficeServiceError && code === 'review_scope_denied') {
     if (
       cause.message === 'selected revision is stale' ||
@@ -358,7 +362,7 @@ function failureMessage(cause: unknown, code: string): string {
     )
       return 'The document changed after the human selected it. This run is authorized for the selected revision only. Stop retrying; ask the human to select the current document again in a new message.';
     if (cause.message === 'selected document edits require a human-reviewed proposal')
-      return 'Selected-document runs allow capabilities, inspect and propose only. The human must accept or reject proposals in the editor. Do not retry this operation.';
+      return 'Selected-document runs allow capabilities, inspect and propose; a current whole-document reference also allows export. The human must accept or reject proposals in the editor. Do not retry this operation.';
     return 'The operation is outside the human-selected document scope. Do not retry by changing document IDs, versions or splitting the edit to bypass the selection. Request a new human selection if needed.';
   }
   if (
@@ -467,6 +471,7 @@ const capability: ToolCapability = {
       : 'idempotent';
   },
   description:
+    'After the human accepts a proposal, use the fresh document reference supplied with their next message; inspect that current version, then continue editing or export. Never reuse the old reference or confirm/reject on their behalf. Export is allowed for a current whole-document reference, never for a partial selection. ' +
     OFFICE_CREATE_GUIDANCE +
     ' ' +
     'PDF supports native Text notes and page rotation only. For an explicit selected-note edit, use transact commands [{"type":"setPdfNote","page":2,"annotationId":"from inspect","text":"replacement note"}]. addPdfNote uses page, xPt, yPt and text in native PDF coordinates (points, bottom-left origin); removePdfNote uses page and annotationId; rotatePdfPage uses page and degrees:90. A page selection permits only that page; an annotation selection permits only that annotation. Region selections support analysis only. PDF body editing, page deletion, OCR and creation are not supported. Signed/encrypted originals remain read-only. ' +
@@ -494,7 +499,7 @@ const capability: ToolCapability = {
           DOCX_AUTHORING_GUIDANCE +
           ' ' +
           'Do not include operation here; it belongs alongside arguments at the top level. ' +
-          'Operation-specific controls only. create accepts title, format, optional theme and a DOCX plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} for a complete initial document; code requires title to be a source filename such as example.ts. Do not pass filename, name or slides. inspect accepts documentId. transact accepts documentId, baseVersion, baseDigest and a native JSON array in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. Omit afterBlockId to append; batch unanchored paragraphs in reading order. Commands execute sequentially, so repeated inserts after the same anchor reverse order. A selected DOCX text range returns only selected text with absolute Unicode-scalar startCharacter/endCharacter offsets. Use replaceTextRange {blockId,start,count,text} or setRunStyle {blockId,start,count,...style}; offsets address the result of preceding commands in the batch. Whole-paragraph writes are forbidden for text-range grants. Ranged mutation receipts omit content; request a fresh human reference for another revision. DOCX setTextBody replaces a paragraph using blockId and text; deleteParagraph uses blockId. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text, and does not accept expectedText. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page. A longer insertSlide bullets list is split across consecutive slides of the same layout. A rejected call names the field path and the expected shape. Correct that call instead of repeating the same arguments.',
+          'Operation-specific controls only. create accepts title, format, optional theme, optional template {templateId, revisionId?}, optional variant and a DOCX plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} for a complete initial document; code requires title to be a source filename such as example.ts. variant only changes colors on a shipped theme and is refused for a content template or an unknown id. Do not pass filename or slides. savetemplate accepts name, format, kind and documentId or attachmentId. setdefaults accepts themeId and brandId. inspect accepts documentId. transact accepts documentId, baseVersion, baseDigest and a native JSON array in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. Omit afterBlockId to append; batch unanchored paragraphs in reading order. Commands execute sequentially, so repeated inserts after the same anchor reverse order. A selected DOCX text range returns only selected text with absolute Unicode-scalar startCharacter/endCharacter offsets. Use replaceTextRange {blockId,start,count,text} or setRunStyle {blockId,start,count,...style}; offsets address the result of preceding commands in the batch. Whole-paragraph writes are forbidden for text-range grants. Ranged mutation receipts omit content; request a fresh human reference for another revision. DOCX setTextBody replaces a paragraph using blockId and text; deleteParagraph uses blockId. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text, and does not accept expectedText. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page. A longer insertSlide bullets list is split across consecutive slides of the same layout. A rejected call names the field path and the expected shape. Correct that call instead of repeating the same arguments.',
         properties: {
           documentId: { type: 'string' },
           attachmentId: { type: 'string' },
@@ -507,6 +512,49 @@ const capability: ToolCapability = {
           },
           title: { type: 'string' },
           theme: { type: 'string' },
+          template: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['templateId'],
+            properties: {
+              templateId: { type: 'string' },
+              revisionId: { type: 'string' }
+            },
+            description:
+              'Template for create or previewtemplate. revisionId pins one revision; omit it to use the live revision.'
+          },
+          variant: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 40,
+            description:
+              'Color id from the chosen shipped theme. Changes colors only. Refused on a content template or an unknown id.'
+          },
+          name: {
+            type: 'string',
+            description: 'Template or brand name for savetemplate or savebrand.'
+          },
+          kind: { type: 'string', enum: ['theme', 'template'] },
+          key: { type: 'string' },
+          tag: { type: 'string' },
+          source: { type: 'string', enum: ['personal', 'enterprise', 'builtin'] },
+          revisionId: { type: 'string' },
+          purposes: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['order', 'purpose'],
+              properties: {
+                order: { type: 'integer', minimum: 1 },
+                purpose: { type: 'string', minLength: 1, maxLength: 40 }
+              }
+            }
+          },
+          themeId: { type: 'string' },
+          brandId: { type: 'string' },
+          colors: { type: 'object' },
+          fonts: { type: 'object' },
           generationId: { type: 'string' },
           slideId: { type: 'string' },
           baseDigest: { type: 'string' },
@@ -541,6 +589,18 @@ const capability: ToolCapability = {
               required: ['type'],
               properties: {
                 type: { type: 'string' },
+                slideId: { type: 'string' },
+                layout: { type: 'string' },
+                theme: { type: 'string' },
+                variant: { type: 'string' },
+                clientRef: { type: 'string' },
+                afterSlideId: { type: 'string' },
+                sourceSlideId: { type: 'string' },
+                titleElementId: { type: 'string' },
+                bodyElementId: { type: 'string' },
+                title: { type: 'string' },
+                chartType: { type: 'string' },
+                bullets: { type: 'array', items: { type: 'string' } },
                 elementId: { type: 'string' },
                 blockId: { type: 'string' },
                 segmentIndex: { type: 'integer', minimum: 0, maximum: 200 },
@@ -638,6 +698,7 @@ export function createSessionOfficeTarget(
         const directEdit =
           matching.length > 0 && matching.every((scope) => scope.intent === 'edit');
         const analysisOnly = matching.some((scope) => scope.intent === 'analyze');
+        const wholeDocument = matching.length > 0 && matching.every((scope) => !narrowed(scope));
         const operation =
           reviews.length && requestedOperation === 'transact' && !directEdit
             ? 'propose'
@@ -658,6 +719,7 @@ export function createSessionOfficeTarget(
           ![
             'capabilities',
             'inspect',
+            ...(wholeDocument ? ['export'] : []),
             ...(!analysisOnly ? ['propose'] : []),
             ...(directEdit ? ['transact'] : [])
           ].includes(operation)
@@ -713,7 +775,7 @@ export function createSessionOfficeTarget(
           userId: invocation.principal.subjectId
         };
         const key = isMutation(operation)
-          ? `office-${documentDigest(Buffer.from(`${invocation.runId}\u0000${invocation.callId}`, 'utf8')).slice(0, 40)}`
+          ? `office-${documentDigest(new TextEncoder().encode(`${invocation.runId}\u0000${invocation.callId}`)).slice(0, 40)}`
           : '';
         const officeContext: OfficeInvocationContext = {
           actor,

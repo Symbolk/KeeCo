@@ -17,6 +17,10 @@ import type {
  *   marks the revision revoked; a repeat returns the first tombstone.
  */
 export interface SkillStore {
+  /** Trusted same-store consumer: retain the original source state through its commit. */
+  withReadCommitGuard?<T>(tenantId: string, task: () => Promise<T>): Promise<T>;
+  /** Explicit no-write path. Missing support must not fall back to lazy-migrating reads. */
+  readOnly?(): SkillStoreReader;
   createSkill(record: SkillRecord): Promise<'created' | 'conflict'>;
   updateSkillProfile(
     tenantId: string,
@@ -49,7 +53,8 @@ export interface SkillStore {
     skillId: string;
     now: Date;
     make: (
-      revisionNumber: number
+      revisionNumber: number,
+      predecessorRevisionId: string | null
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     /** When set and the latest ready non-revoked revision carries this digest, skip. */
     skipIfLatestDigest?: string;
@@ -78,3 +83,5 @@ export interface SkillStore {
   putAssetMeta(record: SkillAssetMetaRecord): Promise<'created' | 'exists'>;
   getAssetMeta(tenantId: string, contentDigest: string): Promise<SkillAssetMetaRecord | null>;
 }
+
+export type SkillStoreReader = Pick<SkillStore, 'getSkill' | 'getRevision' | 'listRevisions'>;

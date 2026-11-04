@@ -1,3 +1,8 @@
+import {
+  migrateLocalOwnerTables,
+  personalDataOwnerId,
+  type PersonalDataOwner
+} from '@keeco/identity/portable';
 import { modelRoutingProjection } from '@keeco/plugins/builtin/model-routing';
 import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -27,9 +32,19 @@ export async function modelRoutingStore(
         script: true
       }
     ]);
+  if ('sqlite' in db)
+    await migrateLocalOwnerTables(db.sqlite, 'model_routing', [
+      { table: 'account_model_routing', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'model_routing_receipts', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
   const query = async (sql: string, params: (string | number)[]) =>
     'sqlite' in db
-      ? (await db.sqlite.query(sql.replace(/\$\d+/g, '?'), params)).rows
+      ? (
+          await db.sqlite.query(
+            sql.replace(/\baccount_id\b/g, 'owner_id').replace(/\$\d+/g, '?'),
+            params
+          )
+        ).rows
       : ((await db.pool.query(sql, params)).rows as Record<string, unknown>[]);
   const read = async (account: string) => {
     const rows = await query('SELECT settings FROM account_model_routing WHERE account_id=$1', [
@@ -86,8 +101,8 @@ export async function mountModelRouting(options: {
   app: FastifyInstance;
   context: Context;
   store: ModelRoutingStore;
-  actor(request: FastifyRequest): Promise<CatalogActor & { accountId: string }>;
-  executionActor(request: ModelSelectionRequest): Promise<CatalogActor & { accountId: string }>;
+  actor(request: FastifyRequest): Promise<CatalogActor & PersonalDataOwner>;
+  executionActor(request: ModelSelectionRequest): Promise<CatalogActor & PersonalDataOwner>;
   models(actor: CatalogActor): Promise<ModelView[]>;
   defaultModel(actor: CatalogActor): Promise<{ effectiveModelId: string | null }>;
 }) {
@@ -95,7 +110,7 @@ export async function mountModelRouting(options: {
   if (!options.context.get('modelSelection')) await options.context.plugin(modelSelectionPlugin);
   const plugin = createModelRoutingPlugin({
     store,
-    account: async (request) => (await options.executionActor(request)).accountId,
+    account: async (request) => personalDataOwnerId(await options.executionActor(request)),
     candidates: async (request, settings) => {
       const actor = await options.executionActor(request);
       const [rows, baseline] = await Promise.all([
@@ -160,10 +175,7 @@ export async function mountModelRouting(options: {
   });
   const handle =
     (
-      work: (
-        actor: CatalogActor & { accountId: string },
-        request: FastifyRequest
-      ) => Promise<unknown>
+      work: (actor: CatalogActor & PersonalDataOwner, request: FastifyRequest) => Promise<unknown>
     ) =>
     async (request: FastifyRequest, reply: import('fastify').FastifyReply) => {
       reply.header('cache-control', 'private, no-store');
@@ -181,9 +193,9 @@ export async function mountModelRouting(options: {
           .send({ error: { code, message: '模型路由设置或授权已变化，请刷新后重试。' } });
       }
     };
-  const view = async (actor: CatalogActor & { accountId: string }) => ({
-    settings: await store.read(actor.accountId),
-    recent: await store.recent(actor.accountId),
+  const view = async (actor: CatalogActor & PersonalDataOwner) => ({
+    settings: await store.read(personalDataOwnerId(actor)),
+    recent: await store.recent(personalDataOwnerId(actor)),
     models: (await options.models(actor)).map((m) => ({
       value: m.id,
       label: m.name || m.modelId,
@@ -210,7 +222,7 @@ export async function mountModelRouting(options: {
       }
       if (!options.context.get('modelRouting')?.available)
         throw new Error('model_routing_unavailable');
-      await store.save(actor.accountId, input);
+      await store.save(personalDataOwnerId(actor), input);
       return view(actor);
     })
   );

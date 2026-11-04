@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -33,6 +34,7 @@ async function world(mode = '') {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
+  const owner = await ensureTestLocalOwner(db);
   const all = await openExternalAgentStore(db),
     store = all.forProvider('opencode');
   const launches: Parameters<OpenCodeHostFactory>[0][] = [];
@@ -87,7 +89,7 @@ async function world(mode = '') {
   cleanup.push(() => connection.close());
   const controller = new AbortController();
   const input = {
-    accountId: newEntityId(),
+    ownerId: owner.ownerId,
     sessionId: newEntityId(),
     runId: newEntityId(),
     callId: 'task-1',
@@ -152,7 +154,7 @@ isolated(
         prompt: w.input.prompt,
         principal: {
           tenantId: w.input.executionScope.tenantId,
-          subject: { kind: 'user', id: w.input.accountId }
+          subject: { kind: 'user', id: w.input.ownerId }
         },
         sessionContext: { sessionId: w.input.sessionId, externalAgent: 'opencode' }
       }
@@ -164,7 +166,7 @@ isolated(
         store: w.all,
         factory: w.factory,
         runs: { getRun: async () => run, revalidateSessionRun: async () => ({ ok: true }) },
-        authority: { authorize: async () => w.input.accountId }
+        authority: { authorize: async () => w.input.ownerId }
       })
     );
     await fiber;
@@ -194,12 +196,12 @@ isolated('separates account profiles and refuses a profile symlink before launch
   const otherAccount = newEntityId();
   await w.connection.run({
     ...w.input,
-    accountId: otherAccount,
+    ownerId: otherAccount,
     sessionId: newEntityId(),
     runId: newEntityId()
   });
   expect(w.launches.map((launch) => launch.home)).toEqual([
-    join(w.config.home, w.input.accountId),
+    join(w.config.home, w.input.ownerId),
     join(w.config.home, otherAccount)
   ]);
   expect(await w.connection.status(otherAccount)).toMatchObject({
@@ -208,7 +210,7 @@ isolated('separates account profiles and refuses a profile symlink before launch
   const linkedAccount = newEntityId();
   await symlink(join(w.config.home, otherAccount), join(w.config.home, linkedAccount));
   await expect(
-    w.connection.run({ ...w.input, accountId: linkedAccount, runId: newEntityId() })
+    w.connection.run({ ...w.input, ownerId: linkedAccount, runId: newEntityId() })
   ).rejects.toThrow('profile_symlink_refused');
   expect(w.launches).toHaveLength(2);
 });
@@ -323,7 +325,7 @@ it('uses the shared Cordis authorization and lifecycle gates', async () => {
       store: w.all,
       factory: w.factory,
       runs: { getRun: async () => null },
-      authority: { authorize: async () => w.input.accountId }
+      authority: { authorize: async () => w.input.ownerId }
     })
   );
   await fiber;
@@ -334,7 +336,7 @@ it('uses the shared Cordis authorization and lifecycle gates', async () => {
     id: w.input.runId,
     workspaceId: newEntityId(),
     input: {
-      principal: { tenantId: newEntityId(), subject: { kind: 'user', id: w.input.accountId } },
+      principal: { tenantId: newEntityId(), subject: { kind: 'user', id: w.input.ownerId } },
       sessionContext: { sessionId: w.input.sessionId }
     }
   } as unknown as import('@keeco/agent-runtime').RunRecord;
@@ -346,17 +348,32 @@ it('uses the shared Cordis authorization and lifecycle gates', async () => {
   expect(tools.every((item) => item.lifecycle?.active === false)).toBe(true);
 });
 
-isolated('publishes ACP updates before completion and restores stable item identities', async () => {
-  const w = await world('presentation');
-  const snapshots: Array<{ value: { kind: string; status: string } }> = [];
-  const result = await w.connection.run({ ...w.input, present: async x => { snapshots.push(x); } });
-  expect(result.output).toBe(`result: ${w.input.prompt}`);
-  expect(snapshots.some(x => x.value.kind === 'tool' && x.value.status === 'running')).toBe(true);
-  const saved = await w.store.activities(w.input.sessionId);
-  expect(saved).toHaveLength(4);
-  expect(saved.find(x => x.value.kind === 'plan')?.value.status).toBe('succeeded');
-  expect(saved.filter(x => x.value.phase === 'final_answer')).toHaveLength(1);
-  expect(JSON.stringify(saved)).not.toContain('unrelated output');
-  expect((await w.store.activities(w.input.sessionId)).map(x => x.id)).toEqual(saved.map(x => x.id));
-  expect(await w.all.forProvider('claude-code').activities(w.input.sessionId)).toEqual([]);
-});
+isolated(
+  'publishes ACP updates before completion and restores stable item identities',
+  async () => {
+    const w = await world('presentation');
+    const snapshots: Array<{ value: { kind: string; status: string } }> = [];
+    const result = await w.connection.run({
+      ...w.input,
+      present: async (x) => {
+        snapshots.push(x);
+      }
+    });
+    expect(result.output).toBe(`result: ${w.input.prompt}`);
+    expect(snapshots.some((x) => x.value.kind === 'tool' && x.value.status === 'running')).toBe(
+      true
+    );
+    const saved = await w.store.activities(w.input.sessionId);
+    expect(saved).toHaveLength(5);
+    expect(saved.filter((item) => item.value.kind === 'turn')).toMatchObject([
+      { value: { status: 'succeeded' } }
+    ]);
+    expect(saved.find((x) => x.value.kind === 'plan')?.value.status).toBe('succeeded');
+    expect(saved.filter((x) => x.value.phase === 'final_answer')).toHaveLength(1);
+    expect(JSON.stringify(saved)).not.toContain('unrelated output');
+    expect((await w.store.activities(w.input.sessionId)).map((x) => x.id)).toEqual(
+      saved.map((x) => x.id)
+    );
+    expect(await w.all.forProvider('claude-code').activities(w.input.sessionId)).toEqual([]);
+  }
+);

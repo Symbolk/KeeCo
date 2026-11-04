@@ -80,6 +80,8 @@ export interface TrustedEngineHooks {
   /** Revalidate on resume (facility state may have changed while away). */
   onResume(): Promise<void>;
   onSuspend?(): Promise<void>;
+  /** Android's explicit bounded device window; retire unrelated work without closing its device binding. */
+  onDeviceWindow?(): Promise<void>;
   /** Release resources; must be idempotent (a failed close may be retried). */
   onClose(): Promise<void>;
 }
@@ -91,12 +93,7 @@ export interface TrustedEngineHooks {
  * retry; `closed` = released.
  */
 export type TrustedEngineState =
-  | 'constructed'
-  | 'ready'
-  | 'suspended'
-  | 'closing'
-  | 'closed'
-  | 'close_failed';
+  'constructed' | 'ready' | 'suspended' | 'closing' | 'closed' | 'close_failed';
 
 /** Bounded FIFO for call-scoped records (cancellation facts, sink failures). */
 class BoundedCallRecords<V> {
@@ -150,6 +147,7 @@ export type TrustedCallFact = 'cancelled' | 'already_settled' | 'outcome_unknown
 
 /** One in-flight call: cancellation mark plus the REAL chain through delivery. */
 interface PendingCall {
+  entry: string;
   settled: boolean;
   cancelled: boolean;
   done: Promise<void>;
@@ -164,6 +162,8 @@ export interface TrustedEngineInstance {
   cancel(callId: string): TrustedCallFact | 'unknown';
   drain(): Promise<void>;
   suspend(): Promise<void>;
+  enterDeviceWindow(): Promise<void>;
+  leaveDeviceWindow(): Promise<void>;
   resume(): Promise<void>;
   close(): Promise<void>;
   /** CallIds whose settlement the sink refused/throw on — outcome unknown. */
@@ -192,6 +192,13 @@ export function createTrustedEngineCore(definitions: {
 
   /** Synchronous admission gate: set by invoke checks, suspend and close. */
   let admission: 'open' | 'suspended' | 'closed' = 'open';
+  let deviceWindow = false;
+  const deviceContinuations = new Set([
+    'device.execution.status',
+    'device.execution.observe',
+    'device.execution.act',
+    'device.execution.close'
+  ]);
   /** Async lifecycle phase, only meaningful while admission is open. */
   let phase: 'constructed' | 'ready' = 'constructed';
   /** Close outcome once admission is closed (state = closed | close_failed). */
@@ -215,6 +222,7 @@ export function createTrustedEngineCore(definitions: {
   const refusalDeliveries = new Set<Promise<void>>();
   let initializations = 0;
   let closeAttempt: Promise<void> | null = null;
+  let suspensionDrained = true;
 
   // ONE serialized chain for async lifecycle work. It does NOT gate invoke
   // (admission does that synchronously); it orders initialize → suspend's
@@ -286,10 +294,7 @@ export function createTrustedEngineCore(definitions: {
    * semantics, documented in TRUSTED-ABI.md §3.
    */
   const barrier = (): Promise<void> => {
-    const tracked = [
-      ...[...pending.values()].map((call) => call.done),
-      ...refusalDeliveries
-    ];
+    const tracked = [...[...pending.values()].map((call) => call.done), ...refusalDeliveries];
     return Promise.all(tracked).then(() => undefined);
   };
 
@@ -314,7 +319,11 @@ export function createTrustedEngineCore(definitions: {
     });
   };
 
-  const failure = (callId: string, code: TrustedFailureCode, detail: string): TrustedSettlement => ({
+  const failure = (
+    callId: string,
+    code: TrustedFailureCode,
+    detail: string
+  ): TrustedSettlement => ({
     kind: 'completion',
     callId,
     ok: false,
@@ -395,20 +404,41 @@ export function createTrustedEngineCore(definitions: {
         );
         return;
       }
+      if (deviceWindow && !deviceContinuations.has(entry)) {
+        deliverRefusal(
+          callId,
+          'trusted_admission_suspended',
+          'only existing device operations may continue in the bounded window'
+        );
+        return;
+      }
       if (phase !== 'ready') {
         deliverRefusal(callId, 'trusted_not_initialized', 'the trusted engine is not initialized');
         return;
       }
       const handler = entries.get(entry);
       if (handler === undefined) {
-        deliverRefusal(callId, 'trusted_entry_unknown', 'no trusted entry is registered for this name');
+        deliverRefusal(
+          callId,
+          'trusted_entry_unknown',
+          'no trusted entry is registered for this name'
+        );
         return;
       }
       if (pending.size >= KEECO_TRUSTED_MAX_PENDING_CALLS) {
-        deliverRefusal(callId, 'trusted_call_overflow', 'too many concurrent trusted calls are pending');
+        deliverRefusal(
+          callId,
+          'trusted_call_overflow',
+          'too many concurrent trusted calls are pending'
+        );
         return;
       }
-      const call: PendingCall = { settled: false, cancelled: false, done: Promise.resolve() };
+      const call: PendingCall = {
+        entry,
+        settled: false,
+        cancelled: false,
+        done: Promise.resolve()
+      };
       pending.set(callId, call);
       // The handler runs inside a caught wrapper: a synchronous throw or a
       // non-conforming return still settles redacted and still cleans up its
@@ -420,7 +450,10 @@ export function createTrustedEngineCore(definitions: {
               await definitions.resultTransport!.begin(entry, payload, callId);
               if (call.cancelled) {
                 definitions.resultTransport!.releaseCall(callId);
-                throw new TrustedEntryFailure('trusted_cancelled', 'the trusted call was locally cancelled');
+                throw new TrustedEntryFailure(
+                  'trusted_cancelled',
+                  'the trusted call was locally cancelled'
+                );
               }
               const result = await handler(payload);
               if (call.cancelled) {
@@ -531,6 +564,33 @@ export function createTrustedEngineCore(definitions: {
       return barrier();
     },
 
+    enterDeviceWindow(): Promise<void> {
+      if (admission !== 'open' || phase !== 'ready' || !hooks.onDeviceWindow)
+        throw new TrustedEngineCoreError(
+          'trusted_state_invalid',
+          'device continuation is unavailable'
+        );
+      deviceWindow = true;
+      definitions.resultTransport?.invalidate();
+      // Preserve an already-admitted open which caused the Activity transition.
+      // Other results are suppressed; the hook stops their owning services.
+      for (const call of pending.values())
+        if (!deviceContinuations.has(call.entry) && call.entry !== 'device.execution.open')
+          call.cancelled = true;
+      return serialized(async () => {
+        await hooks.onDeviceWindow!();
+      });
+    },
+    leaveDeviceWindow(): Promise<void> {
+      if (admission !== 'open' || !deviceWindow)
+        throw new TrustedEngineCoreError('trusted_state_invalid', 'device window cannot resume');
+      return serialized(async () => {
+        await hooks.onResume();
+        if (admissionNow() !== 'open')
+          throw new TrustedEngineCoreError('trusted_state_invalid', 'host no longer active');
+        deviceWindow = false;
+      });
+    },
     suspend(): Promise<void> {
       // Synchronous gate first: invokes issued immediately after this call
       // refuse, even before the drain below runs.
@@ -538,6 +598,7 @@ export function createTrustedEngineCore(definitions: {
         throw new TrustedEngineCoreError('trusted_state_invalid', 'engine is closed');
       }
       admission = 'suspended';
+      suspensionDrained = false;
       // Cached reads cannot depend on page-issued release after admission
       // closes; retire them before waiting for queued read calls to drain.
       definitions.resultTransport?.invalidate();
@@ -547,6 +608,7 @@ export function createTrustedEngineCore(definitions: {
         // cannot reopen while the gated calls are still draining.
         await gated;
         await hooks.onSuspend?.();
+        suspensionDrained = true;
       });
     },
 
@@ -558,12 +620,23 @@ export function createTrustedEngineCore(definitions: {
         );
       }
       return serialized(async () => {
+        // A failed suspension retains its owners. Retry their drain before
+        // revalidation; the lifecycle chain surviving rejection is not
+        // evidence that those resources have actually been released.
+        if (!suspensionDrained) {
+          await barrier();
+          await hooks.onSuspend?.();
+          suspensionDrained = true;
+        }
         await hooks.onResume();
         // Admission reopens only after successful revalidation; a failed
         // resume leaves the engine suspended (recoverable), never open on
         // unverifiable state. Fresh read: the gate may have flipped to
         // `closed` during the await.
-        if (admissionNow() === 'suspended') admission = 'open';
+        if (admissionNow() === 'suspended') {
+          admission = 'open';
+          deviceWindow = false;
+        }
       });
     },
 

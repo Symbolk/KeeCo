@@ -1,3 +1,5 @@
+import { validateDataMethodResult } from '../apps/api/src/local-data-method-sources.js';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 // Isolated actual storage and files. These tests make no model calls.
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { mkdtemp, readFile, readdir, writeFile, rm, mkdir } from 'node:fs/promises';
@@ -28,7 +30,7 @@ import {
 } from '../packages/plugins/src/builtin/data/delivery.js';
 let root: string, db: SqliteDatabase;
 const inv: DataInvocation = {
-  accountId: newEntityId(),
+  subjectId: newEntityId(),
   installationId: newEntityId(),
   operationId: newEntityId(),
   sessionId: newEntityId(),
@@ -38,6 +40,7 @@ const inv: DataInvocation = {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-data-lifecycle-'));
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
+  await ensureTestLocalOwner(db);
 });
 afterEach(async () => {
   await db?.close();
@@ -47,17 +50,39 @@ it('lists account-owned ingestion receipts and withdraws all session memberships
   const file = join(root, 'managed.md');
   await writeFile(file, 'Retained original.');
   const text = await readFile(file, 'utf8');
-  const source: VersionRef = { resource: { kind: 'keeco', owner: 'document', entityId: newEntityId() }, revision: '1', digest: textDigest(text), readMode: 'conditional' };
-  const data = await UnifiedDataStore.open(db, { read: async () => readFile(file, 'utf8') }, {}, { authorize: async () => {} });
+  const source: VersionRef = {
+    resource: { kind: 'keeco', owner: 'document', entityId: newEntityId() },
+    revision: '1',
+    digest: textDigest(text),
+    readMode: 'conditional'
+  };
+  const data = await UnifiedDataStore.open(
+    db,
+    { read: async () => readFile(file, 'utf8') },
+    {},
+    { authorize: async () => {} }
+  );
   const saved = await data.store(inv, source, 'document', null, 'managed.md');
   const owner: DataInvocation = {
-    accountId: inv.accountId, installationId: inv.installationId,
-    operationId: inv.operationId, releaseDigest: inv.releaseDigest, signal: inv.signal
+    subjectId: inv.subjectId,
+    installationId: inv.installationId,
+    operationId: inv.operationId,
+    releaseDigest: inv.releaseDigest,
+    signal: inv.signal
   };
-  expect((await data.ownedSources(owner)).items).toEqual([expect.objectContaining({ id: saved.generationId, name: 'managed.md', sessionIds: [inv.sessionId], status: 'partial' })]);
-  expect((await data.ownedSources({ ...owner, accountId: newEntityId() })).items).toEqual([]);
+  expect((await data.ownedSources(owner)).items).toEqual([
+    expect.objectContaining({
+      id: saved.generationId,
+      name: 'managed.md',
+      sessionIds: [inv.sessionId],
+      status: 'partial'
+    })
+  ]);
+  expect((await data.ownedSources({ ...owner, subjectId: newEntityId() })).items).toEqual([]);
   expect((await data.ownedSources(owner, undefined, 'absent')).items).toEqual([]);
-  await expect(data.forgetSource({ ...owner, accountId: newEntityId() }, saved.generationId)).rejects.toThrow('data_source_unavailable');
+  await expect(
+    data.forgetSource({ ...owner, subjectId: newEntityId() }, saved.generationId)
+  ).rejects.toThrow('data_source_unavailable');
   await data.forgetSource(owner, saved.generationId);
   expect((await data.ownedSources(owner)).items).toEqual([]);
   expect(await readFile(file, 'utf8')).toBe(text);
@@ -70,7 +95,9 @@ it('keeps source scope across reopen and refuses guessed generations from anothe
   const text = await readFile(file, 'utf8');
   const source: VersionRef = {
     resource: { kind: 'keeco', owner: 'document', entityId: newEntityId() },
-    revision: '1', digest: textDigest(text), readMode: 'conditional'
+    revision: '1',
+    digest: textDigest(text),
+    readMode: 'conditional'
   };
   const resources = { read: async () => readFile(file, 'utf8') };
   const authority = { authorize: async () => {} };
@@ -79,7 +106,9 @@ it('keeps source scope across reopen and refuses guessed generations from anothe
   const other = { ...inv, sessionId: newEntityId() };
   expect(await first.catalog(other)).toEqual([]);
   expect(await first.list(other, [saved.generationId])).toEqual([]);
-  await expect(first.forgetSource(other, saved.generationId)).rejects.toThrow('data_source_unavailable');
+  await expect(first.forgetSource(other, saved.generationId)).rejects.toThrow(
+    'data_source_unavailable'
+  );
   await db.close();
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   const reopened = await UnifiedDataStore.open(db, resources, {}, authority);
@@ -176,14 +205,14 @@ it('syncs only the selected directory, reuses unchanged generations and publishe
     (await store.list(inv)).some((r) => r.name?.includes('outside') || r.name?.includes('a.md'))
   ).toBe(false);
   await expect(
-    resolveDataCollection(db, { ...inv, accountId: newEntityId() }, collection.collectionId)
+    resolveDataCollection(db, { ...inv, subjectId: newEntityId() }, collection.collectionId)
   ).rejects.toThrow('data_collection_unavailable');
 });
 it('reads and searches the shared versioned skill owner without changing executable bindings', async () => {
   const service = new SkillService(await SqliteSkillStore.open(db));
   let allowed = true;
   const owner = new PersonalSkillOwner<DataInvocation>(service, async (request) =>
-    allowed ? { accountId: request.accountId, tenantId: inv.accountId } : null
+    allowed ? { subjectId: request.subjectId, tenantId: inv.subjectId } : null
   );
   const created = await owner.create(inv, {
     name: '金额核验',
@@ -198,10 +227,10 @@ it('reads and searches the shared versioned skill owner without changing executa
     JSON.stringify(await dataMethods(owner, inv, 'data.methods.read', { skillId: id }))
   ).toContain('先读取原文');
   expect(
-    await dataMethods(owner, { ...inv, accountId: newEntityId() }, 'data.methods.search', {})
+    await dataMethods(owner, { ...inv, subjectId: newEntityId() }, 'data.methods.search', {})
   ).toMatchObject({ total: 0 });
   await expect(
-    dataMethods(owner, { ...inv, accountId: newEntityId() }, 'data.methods.read', { skillId: id })
+    dataMethods(owner, { ...inv, subjectId: newEntityId() }, 'data.methods.read', { skillId: id })
   ).rejects.toThrow();
   expect(created).toBeTruthy();
   allowed = false;
@@ -268,20 +297,35 @@ it('requires source references only after a supported data answer, preserving bl
 });
 it('restores delivery constraints from the run ledger and keeps accounts and execution bindings isolated', async () => {
   await db.query('CREATE TABLE agent_runs(id TEXT PRIMARY KEY,status TEXT,binding TEXT)');
-  const runId = newEntityId(), bindingId = newEntityId();
-  await db.query('INSERT INTO agent_runs VALUES(?,?,?)', [runId, 'running', JSON.stringify({ bindingId })]);
+  const runId = newEntityId(),
+    bindingId = newEntityId();
+  await db.query('INSERT INTO agent_runs VALUES(?,?,?)', [
+    runId,
+    'running',
+    JSON.stringify({ bindingId })
+  ]);
   let ledger = await DataAnswerLedger.open(db);
   // Structural delivery evidence only; no model or inference is supplied by this test.
-  await ledger.record(inv.accountId, runId, bindingId, { status: 'supported', sources: [{ reference: 'source.md [text:0]' }] });
+  await ledger.record(inv.subjectId, runId, bindingId, {
+    status: 'supported',
+    sources: [{ reference: 'source.md [text:0]' }]
+  });
   await db.close();
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   ledger = await DataAnswerLedger.open(db);
-  const references = await ledger.references(inv.accountId, bindingId);
+  const references = await ledger.references(inv.subjectId, bindingId);
   expect(references).toEqual(['source.md [text:0]']);
-  expect(dataAnswerDeliveryError(references, { status: 'completed', summary: '已处理' })).toContain('data_answer_not_delivered');
+  expect(dataAnswerDeliveryError(references, { status: 'completed', summary: '已处理' })).toContain(
+    'data_answer_not_delivered'
+  );
   expect(await ledger.references(newEntityId(), bindingId)).toEqual([]);
-  expect(await ledger.references(inv.accountId, newEntityId())).toEqual([]);
-  await expect(ledger.record(inv.accountId, runId, newEntityId(), { status: 'supported', sources: [{ reference: 'other' }] })).rejects.toThrow();
+  expect(await ledger.references(inv.subjectId, newEntityId())).toEqual([]);
+  await expect(
+    ledger.record(inv.subjectId, runId, newEntityId(), {
+      status: 'supported',
+      sources: [{ reference: 'other' }]
+    })
+  ).rejects.toThrow();
 });
 it('extracts actual multi-sheet XLSX bytes through the Office engine without rounding original numeric cells', async () => {
   const { zipFromParts } = await import('@keeco/office-kernel');
@@ -318,3 +362,42 @@ it('extracts actual multi-sheet XLSX bytes through the Office engine without rou
   expect(tables.map((t) => t.rows[0]?.amount)).toEqual(['9007199254740993.10', '0.20']);
   expect(tables.map((t) => t.cellTypes[0]?.amount)).toEqual(['n', 'n']);
 });
+
+it.each(['data.methods.read', 'data.methods.search'] as const)(
+  'revalidates original personal method results for %s through their real owner',
+  async (tool) => {
+    const service = new SkillService(await SqliteSkillStore.open(db));
+    let allowed = true;
+    const owner = new PersonalSkillOwner<DataInvocation>(service, async (request) =>
+      allowed ? { subjectId: request.subjectId, tenantId: inv.subjectId } : null
+    );
+    await owner.create(inv, { name: '原方法', instruction: '按原始材料验证。' });
+    const item = (await owner.search(inv, { query: '原方法', offset: 0, limit: 20 })).items[0]!;
+    const args =
+      tool === 'data.methods.read'
+        ? { skillId: item.skillId }
+        : { query: '原方法', offset: 0, limit: 20 };
+    const original: unknown = JSON.parse(JSON.stringify(await dataMethods(owner, inv, tool, args)));
+    await expect(
+      validateDataMethodResult(owner, inv, tool, args, original)
+    ).resolves.toBeUndefined();
+    await expect(
+      validateDataMethodResult(owner, { ...inv, subjectId: newEntityId() }, tool, args, original)
+    ).rejects.toThrow();
+    allowed = false;
+    await expect(validateDataMethodResult(owner, inv, tool, args, original)).rejects.toThrow();
+    allowed = true;
+    await owner.update(inv, {
+      id: item.skillId,
+      expectedRevisionId: item.revisionId!,
+      instruction: '已修改的方法。'
+    });
+    await expect(validateDataMethodResult(owner, inv, tool, args, original)).rejects.toThrow(
+      'data_method_source_changed'
+    );
+    const current = JSON.parse(JSON.stringify(await dataMethods(owner, inv, tool, args)));
+    await expect(
+      validateDataMethodResult(owner, inv, tool, args, current)
+    ).resolves.toBeUndefined();
+  }
+);

@@ -41,7 +41,10 @@ export function createRemoteSessionAttachments(target: RemoteSessionTarget) {
     if (!file.size || file.size > PEER_SESSION_ATTACHMENT_MAX_BYTES)
       throw new Error('文件为空或超过 16 MiB');
     const started = z
-      .object({ uploadId: z.uuidv7(), chunkBytes: z.literal(PEER_SESSION_ATTACHMENT_CHUNK_BYTES) })
+      .object({
+        uploadId: z.string().uuid({ version: 'v7' }),
+        chunkBytes: z.literal(PEER_SESSION_ATTACHMENT_CHUNK_BYTES)
+      })
       .parse(
         await request('begin', {
           name: file.name,
@@ -63,15 +66,21 @@ export function createRemoteSessionAttachments(target: RemoteSessionTarget) {
         });
         if (result.receivedBytes !== offset + chunk.length) throw new Error('附件上传进度不一致');
       }
-      type CommitState = { state: 'pending' | 'completed' | 'failed'; attachment?: AgentAttachmentView; code?: string };
+      type CommitState = {
+        state: 'pending' | 'completed' | 'failed';
+        attachment?: AgentAttachmentView;
+        code?: string;
+      };
       let committed = await request<CommitState>('commit', { uploadId });
       const deadline = Date.now() + 120000;
       while (committed.state === 'pending' && Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 750));
+        await new Promise((resolve) => setTimeout(resolve, 750));
         committed = await request<CommitState>('status', { uploadId });
       }
       if (committed.state !== 'completed' || !committed.attachment)
-        throw new Error(committed.state === 'pending' ? '远端仍在保存附件，请稍后检查。' : '远端附件保存失败。');
+        throw new Error(
+          committed.state === 'pending' ? '远端仍在保存附件，请稍后检查。' : '远端附件保存失败。'
+        );
       return committed.attachment;
     } catch (error) {
       await request('cancel', { uploadId }).catch(() => {});

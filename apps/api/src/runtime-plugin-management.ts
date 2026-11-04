@@ -1,14 +1,15 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
-import type { SqliteDatabase } from '@keeco/storage';
+import { personalDataOwnerId, type PersonalDataOwner } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import {
-  RuntimePluginControls,
   RuntimePluginControlError,
-  type RuntimePluginState,
+  RuntimePluginControls,
+  type RuntimePluginControlStore,
   type RuntimePluginManagementEntry,
-  type RuntimePluginControlStore
+  type RuntimePluginState
 } from '@keeco/plugins/composition';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
 import { z } from 'zod';
 
 /** Intent and audit only. Business data and Cordis resource ownership are not duplicated. */
@@ -27,6 +28,18 @@ export async function openRuntimePluginControls(
       schema.map((sql) => ({ sql }))
     );
   else for (const sql of schema) await db.pool.query(sql);
+  if ('sqlite' in db)
+    await db.sqlite.migrate('runtime-plugin-control-owner', 1, [
+      {
+        sql: 'ALTER TABLE runtime_plugin_control_events RENAME TO runtime_plugin_control_legacy_events'
+      },
+      {
+        sql: 'CREATE TABLE runtime_plugin_control_events(id TEXT PRIMARY KEY,scope_key TEXT NOT NULL,plugin_key TEXT NOT NULL,revision INTEGER NOT NULL,account_id TEXT,enabled INTEGER NOT NULL,created_at TEXT NOT NULL,phase TEXT NOT NULL,owner_id TEXT REFERENCES host_owners(owner_id),CHECK((account_id IS NULL)!=(owner_id IS NULL)))'
+      },
+      {
+        sql: 'INSERT INTO runtime_plugin_control_events(id,scope_key,plugin_key,revision,account_id,enabled,created_at,phase) SELECT * FROM runtime_plugin_control_legacy_events'
+      }
+    ]);
   const query = async (sql: string, values: (string | number)[]) =>
     'sqlite' in db
       ? (await db.sqlite.query(sql.replace(/\$\d+/g, '?'), values)).rows
@@ -51,19 +64,19 @@ export async function openRuntimePluginControls(
     };
   };
   const store: RuntimePluginControlStore = {
+    scopeKey: scope,
     read,
-    async claim(key, expected, enabled, commandKey, accountId) {
+    async claim(key, expected, enabled, commandKey, subjectId) {
       const update =
         "UPDATE runtime_plugin_controls SET revision=revision+1,enabled=$1,phase='changing',command_key=$2 WHERE scope_key=$3 AND plugin_key=$4 AND revision=$5 RETURNING revision";
       const updateValues = [enabled ? 1 : 0, commandKey, scope, key, expected];
-      const audit =
-        "INSERT INTO runtime_plugin_control_events SELECT $1,$2,$3,$4,$5,$6,$7,'changing'";
+      const audit = `INSERT INTO runtime_plugin_control_events(id,scope_key,plugin_key,revision,${'sqlite' in db ? 'owner_id' : 'account_id'},enabled,created_at,phase) SELECT $1,$2,$3,$4,$5,$6,$7,'changing'`;
       const auditValues = [
         newEntityId(),
         scope,
         key,
         expected + 1,
-        accountId,
+        subjectId,
         enabled ? 1 : 0,
         new Date().toISOString()
       ];
@@ -111,7 +124,7 @@ export function registerRuntimePluginManagement(
     controls: RuntimePluginControls;
     entries(): readonly RuntimePluginManagementEntry[];
     scopeLabel: string;
-    actor(request: FastifyRequest): { accountId: string } | null;
+    actor(request: FastifyRequest): PersonalDataOwner | null;
     authorize(request: FastifyRequest): Promise<boolean>;
   }
 ) {
@@ -121,7 +134,7 @@ export function registerRuntimePluginManagement(
     expectedRevision: z.number().int().nonnegative(),
     idempotencyKey: z.string().min(1).max(200)
   });
-  app.get('/api/v1/plugin-market/runtime-controls', async (request, reply) => {
+  app.get('/api/v1/runtime-plugins/controls', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
     if (!options.actor(request))
       return reply.code(401).send({ error: { code: 'authentication_required' } });
@@ -137,13 +150,13 @@ export function registerRuntimePluginManagement(
       )
     };
   });
-  app.post('/api/v1/plugin-market/runtime-controls', async (request, reply) => {
+  app.post('/api/v1/runtime-plugins/controls', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
     const actor = options.actor(request);
     if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
     if (!(await options.authorize(request)))
       return reply.code(403).send({
-        error: { code: 'plugin_management_denied', message: '当前账号没有此宿主的插件管理权限。' }
+        error: { code: 'plugin_management_denied', message: '当前身份没有此宿主的插件管理权限。' }
       });
     const body = command.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
@@ -153,7 +166,7 @@ export function registerRuntimePluginManagement(
         body.data.expectedRevision,
         body.data.enabled,
         body.data.idempotencyKey,
-        actor.accountId,
+        personalDataOwnerId(actor),
         () => options.authorize(request)
       );
       return state;

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import { configSchema } from '@keeco/config';
 import { Context } from '@keeco/cordis';
 import {
   buildWorkerCapabilityRegistrations,
@@ -99,7 +100,7 @@ describe('owner-mounted websearch row carries real dispatch-time authorization',
   function buildRow(tenantAuthorization?: TenantPermissionAuthority) {
     const registrations = buildWorkerCapabilityRegistrations({
       pool: {} as never,
-      config: {} as never,
+      config: configSchema.parse({}),
       databaseConfig: { schema: 'keeco' } as never,
       log: () => undefined,
       windows: {} as never,

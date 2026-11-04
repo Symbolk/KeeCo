@@ -1,0 +1,122 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { loadConfig } from '@keeco/config';
+import { createPool } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { exerciseRetiredRetryGc, retiredGcSchedules } from './helpers/artifact-retired-retry-gc.js';
+it('persists guarded recovery policy through real PostgreSQL reopen and retains live shared bytes', async () => {
+  const config = await loadConfig('.local/test-database.yaml');
+  if (!config.database) throw new Error('isolated PostgreSQL required');
+  const schema = `files_import_${randomBytes(6).toString('hex')}`,
+    database = boundedTestDatabase({ ...config.database, maxConnections: 2 }, schema);
+  const pool = createPool(database, () => {}),
+    peer = createPool(database, () => {}),
+    directory = await mkdtemp(join(tmpdir(), 'keeco-files-pg-'));
+  try {
+    await pool.query(`CREATE SCHEMA "${schema}"`);
+    await pool.query(await readFile('migrations/0014_artifacts.sql', 'utf8'));
+    await pool.query(
+      await readFile('migrations/0371_artifact_guarded_import_recovery.sql', 'utf8')
+    );
+    const historicalId = newEntityId(),
+      historicalTenant = newEntityId(),
+      historicalOwner = newEntityId();
+    await pool.query(
+      `INSERT INTO artifacts(id,tenant_id,created_by,name,media_type,status,recovery_policy)
+      VALUES($1,$2,$3,'historical.txt','text/plain','verifying','retire-on-interruption')`,
+      [historicalId, historicalTenant, historicalOwner]
+    );
+    await pool.query(await readFile('migrations/0372_artifact_personal_provenance.sql', 'utf8'));
+    const meta = new PgArtifactMetaStore(pool),
+      blobs = new FsBlobStore(directory),
+      service = new ArtifactService(meta, blobs);
+    const tenantId = newEntityId(),
+      createdBy = newEntityId();
+    const first = await service.put({
+      tenantId,
+      createdBy,
+      name: 'kept.txt',
+      mediaType: 'text/plain',
+      content: (async function* () {
+        yield Buffer.from('shared bytes');
+      })()
+    });
+    const guarded = {
+      ...first.record,
+      id: newEntityId(),
+      status: 'verifying' as const,
+      recoveryPolicy: 'retire-on-interruption' as const
+    };
+    await meta.insert(guarded, 'guarded');
+    const reopened = new PgArtifactMetaStore(peer);
+    expect((await reopened.get(tenantId, guarded.id))?.recoveryPolicy).toBe(
+      'retire-on-interruption'
+    );
+    expect((await reopened.get(tenantId, first.record.id))?.recoveryPolicy).toBeUndefined();
+    expect((await reopened.get(historicalTenant, historicalId))?.personalSource).toBe(
+      'personal-file-v1'
+    );
+    expect((await reopened.get(tenantId, guarded.id))?.personalSource).toBeUndefined();
+    const recovery = new ArtifactService(
+      reopened,
+      blobs,
+      () => new Date(Date.now() + 60 * 60 * 1000)
+    );
+    expect((await recovery.reconcile()).promoted).toBe(0);
+    expect(await reopened.get(tenantId, guarded.id)).toMatchObject({
+      status: 'failed',
+      failureReason: 'guarded_import_interrupted',
+      recoveryPolicy: 'retire-on-interruption'
+    });
+    if (!guarded.digest) throw new Error('Missing original stored digest');
+    const retried = await recovery.retryRetiredPublication({
+      tenantId,
+      createdBy,
+      name: guarded.name,
+      mediaType: guarded.mediaType,
+      expectedDigest: guarded.digest,
+      idempotencyKey: 'guarded',
+      recoveryPolicy: 'retire-on-interruption',
+      content: (async function* () {
+        yield Buffer.from('shared bytes');
+      })()
+    });
+    expect(retried.record).toMatchObject({
+      id: guarded.id,
+      status: 'available',
+      digest: guarded.digest,
+      recoveryPolicy: 'retire-on-interruption'
+    });
+    await recovery.collectGarbage();
+    const opened = await recovery.open(tenantId, first.record.id);
+    let content = '';
+    for await (const chunk of opened.stream) content += Buffer.from(chunk).toString();
+    expect(content).toBe('shared bytes');
+    // Separate pools exercise advisory coordination across actual acquired clients.
+    for (const schedule of retiredGcSchedules) {
+      await exerciseRetiredRetryGc(
+        meta,
+        reopened,
+        blobs,
+        { tenantId, userId: createdBy },
+        schedule
+      );
+    }
+  } finally {
+    await peer.end();
+    try {
+      await dropTestSchema(pool, schema);
+      expect(
+        (await pool.query('SELECT 1 FROM pg_namespace WHERE nspname=$1', [schema])).rowCount
+      ).toBe(0);
+    } finally {
+      await pool.end();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+}, 30000);

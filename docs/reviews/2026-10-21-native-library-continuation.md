@@ -8,11 +8,11 @@ DeepSeek Harness、OpenClaw、Hermes 的项目与会话通过 Cordis 目录插�
 
 弹窗合并重复说明，保留模型服务费用、目录范围、逐次修改审批及撤销入口；使用共享容量和文字按钮，补齐窄屏按钮布局。没有正文读取接口时显示“历史正文尚未在此显示，续聊时恢复原上下文”，不伪造历史。
 
-| 智能体 | 本机验证版本 | 目录及续聊接口 |
-| --- | --- | --- |
-| DeepSeek Harness | 0.2.1-rc.2 | ACP initialize/session/list；按能力声明 session/resume，再 session/prompt |
-| Hermes | 本地源码 0dbaf33f67 | ACP session/list、session/load、session/prompt |
-| OpenClaw | 2026.10.5 | 正式 agents list / sessions --all-agents JSON；已有会话明确使用 agent --local --json，并指定 session-key 与 session-id |
+| 智能体           | 本机验证版本        | 目录及续聊接口                                                                                                         |
+| ---------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek Harness | 0.2.1-rc.2          | ACP initialize/session/list；按能力声明 session/resume，再 session/prompt                                              |
+| Hermes           | 本地源码 0dbaf33f67 | ACP session/list、session/load、session/prompt                                                                         |
+| OpenClaw         | 2026.10.5           | 正式 agents list / sessions --all-agents JSON；已有会话明确使用 agent --local --json，并指定 session-key 与 session-id |
 
 OpenClaw 新任务保留 A2A；已有会话的 CLI 是明确选择的原生适配，回执标为 `openclaw-cli-local`。不将原生 key 冒充 A2A contextId，不接管已有 Gateway，不在 A2A 失败后暗中切换协议。续聊使用独立受限进程、官方插件工具及 KeeCo 文件代理；核对原生结果 sessionId 和当次新建目录中 agent_end 的 sessionKey、非空 runId、success。
 
@@ -22,13 +22,13 @@ Hermes 当前版本冷恢复会丢失命名提供方路由。仅在对端列出�
 
 先由安装的原生运行时建立会话并记住随机口令，关闭后再经 KeeCo 目录导入。续聊请求不包含口令值；成功条件同时要求同一原生引用、正确回忆口令、创建和修改分别审批、最终磁盘内容正确。模型服务为本机已有真实配置，未使用供应商模拟响应。
 
-| 场景 | 结果 | 实际观察 |
-| --- | --- | --- |
-| 三者原生续聊与批准写入 | 通过 | 原上下文恢复；两次审批前文件均未变化，批准后最终为 `export const answer = 2;` |
-| DSH 拒绝首次写入 | 通过 | 仅一次拒绝，文件未创建，原生完成回执 |
-| OpenClaw 拒绝首次写入 | 通过 | 仅一次拒绝，文件未创建，原生完成回执 |
-| OpenClaw 待审批时取消 | 通过 | KeeCo run canceled，审批收敛、旧审批不可继续批准、文件未创建；外部回执 unknown |
-| Hermes 待审批时撤销目录 | 通过 | 撤销后审批不可继续批准、文件未创建；外部回执 unknown |
+| 场景                    | 结果 | 实际观察                                                                       |
+| ----------------------- | ---- | ------------------------------------------------------------------------------ |
+| 三者原生续聊与批准写入  | 通过 | 原上下文恢复；两次审批前文件均未变化，批准后最终为 `export const answer = 2;`  |
+| DSH 拒绝首次写入        | 通过 | 仅一次拒绝，文件未创建，原生完成回执                                           |
+| OpenClaw 拒绝首次写入   | 通过 | 仅一次拒绝，文件未创建，原生完成回执                                           |
+| OpenClaw 待审批时取消   | 通过 | KeeCo run canceled，审批收敛、旧审批不可继续批准、文件未创建；外部回执 unknown |
+| Hermes 待审批时撤销目录 | 通过 | 撤销后审批不可继续批准、文件未创建；外部回执 unknown                           |
 
 证据位于 `.local/external-agent-setup-live/tasks-{provider}-{scenario}.json`；三项正向报告及上述四项负向报告均无顶层 failure。取消/撤销没有对端完成确认，不能解释为对端全部活动停止。
 

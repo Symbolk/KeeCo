@@ -1,0 +1,4194 @@
+{
+  "modules": [
+    {
+      "id": "entry",
+      "title": "使用入口",
+      "description": "桌面、网页、手机与平板，共用会话和应用能力",
+      "children": [
+        {
+          "id": "entry-1",
+          "title": "桌面客户端",
+          "description": "本机工作、系统资源与长期任务的主要入口",
+          "children": [
+            {
+              "id": "entry-1-1",
+              "title": "macOS",
+              "description": "完整桌面应用，DMG 安装与更新"
+            },
+            {
+              "id": "entry-1-2",
+              "title": "Windows",
+              "description": "桌面安装包与共享界面，设备能力按平台开放"
+            },
+            {
+              "id": "entry-1-3",
+              "title": "本机宿主",
+              "description": "管理本机所有者、密钥、业务服务和运行状态"
+            },
+            {
+              "id": "entry-1-4",
+              "title": "系统窗口",
+              "description": "主窗口、工作区、通知与唤醒恢复"
+            },
+            {
+              "id": "entry-1-5",
+              "title": "本地智能体",
+              "description": "发现已安装程序，按版本和授权委派任务"
+            },
+            {
+              "id": "entry-1-6",
+              "title": "本机数据",
+              "description": "会话、文件、记忆与凭据保留在本机"
+            }
+          ]
+        },
+        {
+          "id": "entry-2",
+          "title": "Web 应用",
+          "description": "统一账号下的在线会话、资料与资源访问",
+          "children": [
+            {
+              "id": "entry-2-1",
+              "title": "在线会话",
+              "description": "消息、目标、审批和产物的共享界面"
+            },
+            {
+              "id": "entry-2-2",
+              "title": "账号登录",
+              "description": "密码与外部登录方式解析到同一账号"
+            },
+            {
+              "id": "entry-2-3",
+              "title": "企业资源",
+              "description": "按成员关系和资源权限访问"
+            },
+            {
+              "id": "entry-2-4",
+              "title": "个人中心",
+              "description": "账号、设备、模型访问、用量与账单"
+            },
+            {
+              "id": "entry-2-5",
+              "title": "桌面能力边界",
+              "description": "在线 Web 不执行桌面外部智能体"
+            },
+            {
+              "id": "entry-2-6",
+              "title": "本机网页",
+              "description": "访问本机服务，与在线服务分别受权"
+            }
+          ]
+        },
+        {
+          "id": "entry-3",
+          "title": "手机与平板",
+          "description": "共享应用界面与独立的本机数据",
+          "children": [
+            {
+              "id": "entry-3-1",
+              "title": "iPhone 与 iPad",
+              "description": "系统密钥、私有文件和原生日历入口"
+            },
+            {
+              "id": "entry-3-2",
+              "title": "Android",
+              "description": "系统密钥保护与原生文件、媒体操作"
+            },
+            {
+              "id": "entry-3-3",
+              "title": "本机会话",
+              "description": "复用会话、目标、审批、记忆和模型能力"
+            },
+            {
+              "id": "entry-3-4",
+              "title": "草稿与待提交内容",
+              "description": "保留输入和附件，等待实际提交结果"
+            },
+            {
+              "id": "entry-3-5",
+              "title": "文件浏览",
+              "description": "手机侧浏览、预览与导出，不编辑内容"
+            },
+            {
+              "id": "entry-3-6",
+              "title": "前台操作",
+              "description": "系统选择器和确认界面需要用户在场"
+            }
+          ]
+        },
+        {
+          "id": "entry-4",
+          "title": "轻量设备宿主",
+          "description": "有限采集、动作与事件；实物设备尚未验证",
+          "children": [
+            {
+              "id": "entry-4-1",
+              "title": "能力协商",
+              "description": "只开放设备声明与授权交集"
+            },
+            {
+              "id": "entry-4-2",
+              "title": "有限采集",
+              "description": "限定采集时长、样本量与返回大小"
+            },
+            {
+              "id": "entry-4-3",
+              "title": "受限动作",
+              "description": "按允许列表、参数与频率执行"
+            },
+            {
+              "id": "entry-4-4",
+              "title": "事件缓冲",
+              "description": "去重、排序与过期处理"
+            },
+            {
+              "id": "entry-4-5",
+              "title": "执行边界",
+              "description": "不独立运行智能体，不另建任务身份"
+            }
+          ]
+        },
+        {
+          "id": "entry-5",
+          "title": "外观与使用偏好",
+          "description": "个人语言、字体、会话和通知设置",
+          "children": [
+            {
+              "id": "entry-5-1",
+              "title": "语言与字体",
+              "description": "共享主题、字体和字号"
+            },
+            {
+              "id": "entry-5-2",
+              "title": "会话偏好",
+              "description": "全局默认与单次会话选择分开"
+            },
+            {
+              "id": "entry-5-3",
+              "title": "语音输入",
+              "description": "供应商、模式和可用模型"
+            },
+            {
+              "id": "entry-5-4",
+              "title": "性能与存储",
+              "description": "本机缓存、资源与存储设置"
+            },
+            {
+              "id": "entry-5-5",
+              "title": "版本与帮助",
+              "description": "版本信息、下载和使用文档"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "title": "会话与长期协作",
+      "description": "用户输入、工作目标、执行过程与成果的共同中心",
+      "children": [
+        {
+          "id": "session-1",
+          "title": "会话",
+          "description": "消息、参与者、附件与工作历史",
+          "children": [
+            {
+              "id": "session-1-1",
+              "title": "新会话",
+              "description": "直接开始交流，按需形成目标"
+            },
+            {
+              "id": "session-1-2",
+              "title": "历史会话",
+              "description": "查找、改名、归档和恢复"
+            },
+            {
+              "id": "session-1-3",
+              "title": "会话成员",
+              "description": "按角色管理访问与参与"
+            },
+            {
+              "id": "session-1-4",
+              "title": "项目归属",
+              "description": "关联项目并保留原会话身份"
+            },
+            {
+              "id": "session-1-5",
+              "title": "消息时间线",
+              "description": "用户输入、回答、工具结果与状态"
+            },
+            {
+              "id": "session-1-6",
+              "title": "附件与引用",
+              "description": "关联文件、会议、文档与证据"
+            }
+          ]
+        },
+        {
+          "id": "session-2",
+          "title": "工作目标",
+          "description": "将明确委托保留为可持续推进的工作",
+          "children": [
+            {
+              "id": "session-2-1",
+              "title": "目标说明",
+              "description": "记录预期结果和范围"
+            },
+            {
+              "id": "session-2-2",
+              "title": "补充与纠正",
+              "description": "将新要求接入当前任务"
+            },
+            {
+              "id": "session-2-3",
+              "title": "计划与进展",
+              "description": "保存步骤、当前状态与结果"
+            },
+            {
+              "id": "session-2-4",
+              "title": "暂停与恢复",
+              "description": "保留上下文和既有控制边界"
+            },
+            {
+              "id": "session-2-5",
+              "title": "停止与取消",
+              "description": "区分停止请求与确认结果"
+            },
+            {
+              "id": "session-2-6",
+              "title": "完成核对",
+              "description": "依据任务结果确认完成"
+            }
+          ]
+        },
+        {
+          "id": "session-3",
+          "title": "人机协作",
+          "description": "在需要决策时接回用户",
+          "children": [
+            {
+              "id": "session-3-1",
+              "title": "澄清问题",
+              "description": "收集缺失信息与偏好"
+            },
+            {
+              "id": "session-3-2",
+              "title": "操作审批",
+              "description": "确认具体调用与资源范围"
+            },
+            {
+              "id": "session-3-3",
+              "title": "等待答复",
+              "description": "保留任务，等待有效回应"
+            },
+            {
+              "id": "session-3-4",
+              "title": "结果交付",
+              "description": "文本、文档、文件和交互界面"
+            },
+            {
+              "id": "session-3-5",
+              "title": "通知提醒",
+              "description": "在任务需要关注时送达"
+            },
+            {
+              "id": "session-3-6",
+              "title": "继续处理",
+              "description": "从原会话和工作事实接续"
+            }
+          ]
+        },
+        {
+          "id": "session-4",
+          "title": "原生委派",
+          "description": "将部分任务交给具备权限的智能体",
+          "children": [
+            {
+              "id": "session-4-1",
+              "title": "执行者选择",
+              "description": "使用可用且已授权的执行能力"
+            },
+            {
+              "id": "session-4-2",
+              "title": "子任务",
+              "description": "保留父子关系与输入依据"
+            },
+            {
+              "id": "session-4-3",
+              "title": "委派消息",
+              "description": "传递补充、答复与结果"
+            },
+            {
+              "id": "session-4-4",
+              "title": "过程跟踪",
+              "description": "查看实际执行与等待状态"
+            },
+            {
+              "id": "session-4-5",
+              "title": "取消传播",
+              "description": "沿原执行关系提出取消"
+            },
+            {
+              "id": "session-4-6",
+              "title": "结果汇总",
+              "description": "将有来源的结果交还原会话"
+            }
+          ]
+        },
+        {
+          "id": "session-5",
+          "title": "工作区",
+          "description": "正文、文件与成果的并行阅读区",
+          "children": [
+            {
+              "id": "session-5-1",
+              "title": "文档标签",
+              "description": "阅读和编辑当前文档"
+            },
+            {
+              "id": "session-5-2",
+              "title": "项目文件",
+              "description": "文件树与编辑器同处工作区"
+            },
+            {
+              "id": "session-5-3",
+              "title": "Git 变更",
+              "description": "查看差异、暂存与提交"
+            },
+            {
+              "id": "session-5-4",
+              "title": "会议记录",
+              "description": "转写、纪要与录音依据"
+            },
+            {
+              "id": "session-5-5",
+              "title": "白板与笔记",
+              "description": "查看画布、选区和整理正文"
+            },
+            {
+              "id": "session-5-6",
+              "title": "动态界面",
+              "description": "任务产生的表单、内容和操作"
+            }
+          ]
+        },
+        {
+          "id": "session-6",
+          "title": "长期职责",
+          "description": "围绕委托持续协作，完整观察闭环仍在推进",
+          "children": [
+            {
+              "id": "session-6-1",
+              "title": "常驻目标",
+              "description": "引用既有会话目标与授权"
+            },
+            {
+              "id": "session-6-2",
+              "title": "事件与时间",
+              "description": "使用已接入的触发条件推进"
+            },
+            {
+              "id": "session-6-3",
+              "title": "执行节点",
+              "description": "依赖实际可用设备与服务"
+            },
+            {
+              "id": "session-6-4",
+              "title": "预算与授权",
+              "description": "持续运行受资源和权限约束"
+            },
+            {
+              "id": "session-6-5",
+              "title": "等待与暂停",
+              "description": "节点不可用时保留准确状态"
+            },
+            {
+              "id": "session-6-6",
+              "title": "常驻会话设置",
+              "description": "仅作用于对应会话，不是全局任务开关"
+            }
+          ]
+        },
+        {
+          "id": "session-7",
+          "title": "会话指令",
+          "description": "明确本轮交流、计划、执行与控制意图",
+          "children": [
+            {
+              "id": "session-7-1",
+              "title": "提问",
+              "description": "围绕问题获取回答"
+            },
+            {
+              "id": "session-7-2",
+              "title": "计划",
+              "description": "先组织步骤与预期结果"
+            },
+            {
+              "id": "session-7-3",
+              "title": "执行",
+              "description": "按当前要求推进工作"
+            },
+            {
+              "id": "session-7-4",
+              "title": "目标",
+              "description": "设定或继续明确委托"
+            },
+            {
+              "id": "session-7-5",
+              "title": "上下文整理",
+              "description": "压缩当前材料并保留必要依据"
+            },
+            {
+              "id": "session-7-6",
+              "title": "权限",
+              "description": "查看或调整对应能力使用范围"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "title": "日程、会议与待办",
+      "description": "时间安排、会议内容与个人行动",
+      "children": [
+        {
+          "id": "work-1",
+          "title": "日程",
+          "description": "本地安排与已授权日历来源",
+          "children": [
+            {
+              "id": "work-1-1",
+              "title": "个人安排",
+              "description": "标题、开始时间、结束时间和时区"
+            },
+            {
+              "id": "work-1-2",
+              "title": "日历列表",
+              "description": "选择需要读取的日历"
+            },
+            {
+              "id": "work-1-3",
+              "title": "时间视图",
+              "description": "聚合当前可见的日程"
+            },
+            {
+              "id": "work-1-4",
+              "title": "重复日程",
+              "description": "按时间范围展开具体日期"
+            },
+            {
+              "id": "work-1-5",
+              "title": "日程提醒",
+              "description": "在约定时间触发提醒"
+            },
+            {
+              "id": "work-1-6",
+              "title": "会议入口",
+              "description": "从安排进入关联会话"
+            }
+          ]
+        },
+        {
+          "id": "work-2",
+          "title": "外部日历",
+          "description": "按来源保留日程归属",
+          "children": [
+            {
+              "id": "work-2-1",
+              "title": "飞书日历",
+              "description": "读取已授权日历与事件"
+            },
+            {
+              "id": "work-2-2",
+              "title": "CalDAV",
+              "description": "访问支持协议的日历来源"
+            },
+            {
+              "id": "work-2-3",
+              "title": "macOS 日历",
+              "description": "授权后读取，桌面写入尚未提供"
+            },
+            {
+              "id": "work-2-4",
+              "title": "手机日历",
+              "description": "查询日程，打开系统编辑器新建"
+            },
+            {
+              "id": "work-2-5",
+              "title": "同步异常",
+              "description": "保留来源与失败状态"
+            }
+          ]
+        },
+        {
+          "id": "work-3",
+          "title": "会议采集",
+          "description": "同一会话中的录音与转写",
+          "children": [
+            {
+              "id": "work-3-1",
+              "title": "麦克风",
+              "description": "使用当前设备与系统授权"
+            },
+            {
+              "id": "work-3-2",
+              "title": "系统音频",
+              "description": "由支持的桌面宿主采集"
+            },
+            {
+              "id": "work-3-3",
+              "title": "录音片段",
+              "description": "分段保存与连续播放"
+            },
+            {
+              "id": "work-3-4",
+              "title": "实时转写",
+              "description": "通过可用语音识别服务生成文本"
+            },
+            {
+              "id": "work-3-5",
+              "title": "中断记录",
+              "description": "保留采集、保存和转写异常"
+            },
+            {
+              "id": "work-3-6",
+              "title": "待保存恢复",
+              "description": "恢复尚未完成保存的片段"
+            }
+          ]
+        },
+        {
+          "id": "work-4",
+          "title": "会议整理",
+          "description": "以原文为依据持续整理",
+          "children": [
+            {
+              "id": "work-4-1",
+              "title": "重点与决定",
+              "description": "提取主要议题和明确结论"
+            },
+            {
+              "id": "work-4-2",
+              "title": "需求与问题",
+              "description": "保留诉求、疑问与上下文"
+            },
+            {
+              "id": "work-4-3",
+              "title": "风险与待确认",
+              "description": "区分不确定信息与已有事实"
+            },
+            {
+              "id": "work-4-4",
+              "title": "行动与待办",
+              "description": "提取负责人、事项和时间"
+            },
+            {
+              "id": "work-4-5",
+              "title": "原文引用",
+              "description": "定位支持结论的转写内容"
+            },
+            {
+              "id": "work-4-6",
+              "title": "录音定位",
+              "description": "按时间关联附近片段，非逐句精确对齐"
+            },
+            {
+              "id": "work-4-7",
+              "title": "完整导出",
+              "description": "保留转写、纪要与中断提示"
+            }
+          ]
+        },
+        {
+          "id": "work-5",
+          "title": "个人待办",
+          "description": "记录个人行动及完成状态",
+          "children": [
+            {
+              "id": "work-5-1",
+              "title": "新建待办",
+              "description": "保存标题和待处理状态"
+            },
+            {
+              "id": "work-5-2",
+              "title": "修改标题",
+              "description": "更新当前事项名称"
+            },
+            {
+              "id": "work-5-3",
+              "title": "完成与恢复",
+              "description": "标记完成或重新待办"
+            },
+            {
+              "id": "work-5-4",
+              "title": "独立权限",
+              "description": "读取、新建与更新分别控制"
+            },
+            {
+              "id": "work-5-5",
+              "title": "当前范围",
+              "description": "不含删除与外部任务同步"
+            }
+          ]
+        },
+        {
+          "id": "work-6",
+          "title": "自动化任务",
+          "description": "按时间或已接入的资源变化触发会话任务",
+          "children": [
+            {
+              "id": "work-6-1",
+              "title": "单次执行",
+              "description": "在指定的未来时间执行"
+            },
+            {
+              "id": "work-6-2",
+              "title": "重复执行",
+              "description": "按保存时区计算后续时间"
+            },
+            {
+              "id": "work-6-3",
+              "title": "资源变化",
+              "description": "响应已支持的事件来源"
+            },
+            {
+              "id": "work-6-4",
+              "title": "任务修改",
+              "description": "核对最新定义后更新"
+            },
+            {
+              "id": "work-6-5",
+              "title": "暂停与恢复",
+              "description": "停止后续触发，保留历史"
+            },
+            {
+              "id": "work-6-6",
+              "title": "运行记录",
+              "description": "查看真实结果和关联会话"
+            },
+            {
+              "id": "work-6-7",
+              "title": "删除计划",
+              "description": "删除未来安排，保留已有记录"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "projects",
+      "title": "项目与代码",
+      "description": "以项目聚合会话、资料、本地文件和代码工作",
+      "children": [
+        {
+          "id": "projects-1",
+          "title": "项目组织",
+          "description": "长期工作的名称、说明与关联内容",
+          "children": [
+            {
+              "id": "projects-1-1",
+              "title": "项目目录",
+              "description": "查找当前或已归档项目"
+            },
+            {
+              "id": "projects-1-2",
+              "title": "项目信息",
+              "description": "新建、改名与修改说明"
+            },
+            {
+              "id": "projects-1-3",
+              "title": "项目归档",
+              "description": "保留资料与会话，可恢复"
+            },
+            {
+              "id": "projects-1-4",
+              "title": "本地文件夹",
+              "description": "以真实文件夹识别同一项目"
+            },
+            {
+              "id": "projects-1-5",
+              "title": "项目会话",
+              "description": "查看和关联项目中的对话"
+            }
+          ]
+        },
+        {
+          "id": "projects-2",
+          "title": "项目资料",
+          "description": "引用已有内容并保留来源",
+          "children": [
+            {
+              "id": "projects-2-1",
+              "title": "资料目录",
+              "description": "列出关联文档与版本"
+            },
+            {
+              "id": "projects-2-2",
+              "title": "添加资料",
+              "description": "关联已有授权文档"
+            },
+            {
+              "id": "projects-2-3",
+              "title": "读取正文",
+              "description": "按原资料权限访问"
+            },
+            {
+              "id": "projects-2-4",
+              "title": "移除关联",
+              "description": "取消关联，不删除原文档"
+            },
+            {
+              "id": "projects-2-5",
+              "title": "当前上下文",
+              "description": "将本次授权资料交给任务"
+            }
+          ]
+        },
+        {
+          "id": "projects-3",
+          "title": "文件工作区",
+          "description": "在授权文件夹中浏览与修改",
+          "children": [
+            {
+              "id": "projects-3-1",
+              "title": "文件树",
+              "description": "目录、文件和当前路径"
+            },
+            {
+              "id": "projects-3-2",
+              "title": "内容搜索",
+              "description": "按名称和内容定位"
+            },
+            {
+              "id": "projects-3-3",
+              "title": "内容读写",
+              "description": "读取、新建与编辑"
+            },
+            {
+              "id": "projects-3-4",
+              "title": "文件整理",
+              "description": "移动、复制、重命名和删除"
+            },
+            {
+              "id": "projects-3-5",
+              "title": "变化观察",
+              "description": "跟踪工作目录的变化"
+            },
+            {
+              "id": "projects-3-6",
+              "title": "写入冲突",
+              "description": "拒绝覆盖未经读取的新内容"
+            }
+          ]
+        },
+        {
+          "id": "projects-4",
+          "title": "代码版本",
+          "description": "围绕已有仓库进行变更管理",
+          "children": [
+            {
+              "id": "projects-4-1",
+              "title": "状态与差异",
+              "description": "检查工作区和暂存内容"
+            },
+            {
+              "id": "projects-4-2",
+              "title": "提交历史",
+              "description": "查看历史记录和变更"
+            },
+            {
+              "id": "projects-4-3",
+              "title": "暂存与提交",
+              "description": "选择修改并记录提交"
+            },
+            {
+              "id": "projects-4-4",
+              "title": "分支操作",
+              "description": "切换和管理仓库分支"
+            },
+            {
+              "id": "projects-4-5",
+              "title": "冲突处理",
+              "description": "检查冲突并提交解决结果"
+            },
+            {
+              "id": "projects-4-6",
+              "title": "远端仓库",
+              "description": "按 GitHub、Gitee 等来源授权访问"
+            }
+          ]
+        },
+        {
+          "id": "projects-5",
+          "title": "执行环境",
+          "description": "代码任务的命令、依赖与隔离资源",
+          "children": [
+            {
+              "id": "projects-5-1",
+              "title": "环境检查",
+              "description": "查看运行条件与缺失依赖"
+            },
+            {
+              "id": "projects-5-2",
+              "title": "环境准备",
+              "description": "在授权范围准备依赖"
+            },
+            {
+              "id": "projects-5-3",
+              "title": "命令执行",
+              "description": "执行明确任务并收集结果"
+            },
+            {
+              "id": "projects-5-4",
+              "title": "执行确认",
+              "description": "按命令风险与资源范围审批"
+            },
+            {
+              "id": "projects-5-5",
+              "title": "工作目录隔离",
+              "description": "限制文件根目录和并发写入"
+            },
+            {
+              "id": "projects-5-6",
+              "title": "用户终端",
+              "description": "保留交互式命令入口与会话关联"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "content",
+      "title": "文档、文件与白板",
+      "description": "可阅读、编辑、引用和交付的工作内容",
+      "children": [
+        {
+          "id": "content-1",
+          "title": "文件与附件",
+          "description": "个人资料、会话材料与导出文件",
+          "children": [
+            {
+              "id": "content-1-1",
+              "title": "文件目录",
+              "description": "浏览个人文件与文件夹"
+            },
+            {
+              "id": "content-1-2",
+              "title": "上传与导入",
+              "description": "接收用户选择的文件"
+            },
+            {
+              "id": "content-1-3",
+              "title": "内容预览",
+              "description": "按格式查看文字和媒体"
+            },
+            {
+              "id": "content-1-4",
+              "title": "目录整理",
+              "description": "新建、移动、复制、重命名和删除"
+            },
+            {
+              "id": "content-1-5",
+              "title": "附件引用",
+              "description": "关联会话、文档和任务结果"
+            },
+            {
+              "id": "content-1-6",
+              "title": "下载与导出",
+              "description": "交付有权访问的内容"
+            },
+            {
+              "id": "content-1-7",
+              "title": "来源与版本",
+              "description": "保留归属、来源和当前版本"
+            }
+          ]
+        },
+        {
+          "id": "content-2",
+          "title": "文本文档",
+          "description": "正文、结构与排版",
+          "children": [
+            {
+              "id": "content-2-1",
+              "title": "Markdown",
+              "description": "标题、段落、列表与引用"
+            },
+            {
+              "id": "content-2-2",
+              "title": "Word",
+              "description": "段落、表格、编号、图片与超链接"
+            },
+            {
+              "id": "content-2-3",
+              "title": "PDF",
+              "description": "查看、定位与受支持的修改导出"
+            },
+            {
+              "id": "content-2-4",
+              "title": "模板",
+              "description": "复用文档布局、主题与项目模板"
+            },
+            {
+              "id": "content-2-5",
+              "title": "修订提案",
+              "description": "核对、确认或拒绝修改"
+            },
+            {
+              "id": "content-2-6",
+              "title": "撤销与恢复",
+              "description": "沿文档修改记录回退"
+            }
+          ]
+        },
+        {
+          "id": "content-3",
+          "title": "电子表格",
+          "description": "表格数据、公式和样式",
+          "children": [
+            {
+              "id": "content-3-1",
+              "title": "工作表",
+              "description": "按表组织和查看数据"
+            },
+            {
+              "id": "content-3-2",
+              "title": "单元格",
+              "description": "读取、修改与格式设置"
+            },
+            {
+              "id": "content-3-3",
+              "title": "公式计算",
+              "description": "按支持的公式计算结果"
+            },
+            {
+              "id": "content-3-4",
+              "title": "样式与布局",
+              "description": "数字格式、行列和区域样式"
+            },
+            {
+              "id": "content-3-5",
+              "title": "文件交换",
+              "description": "打开和导出 Excel 内容"
+            }
+          ]
+        },
+        {
+          "id": "content-4",
+          "title": "演示文稿",
+          "description": "页面结构、内容与呈现",
+          "children": [
+            {
+              "id": "content-4-1",
+              "title": "大纲",
+              "description": "安排章节和页面顺序"
+            },
+            {
+              "id": "content-4-2",
+              "title": "页面生成",
+              "description": "按任务形成页面内容"
+            },
+            {
+              "id": "content-4-3",
+              "title": "页面修改",
+              "description": "处理选定页面与对象"
+            },
+            {
+              "id": "content-4-4",
+              "title": "主题与版式",
+              "description": "复用已有主题和页面布局"
+            },
+            {
+              "id": "content-4-5",
+              "title": "预览与导出",
+              "description": "检查呈现并交付文件"
+            }
+          ]
+        },
+        {
+          "id": "content-5",
+          "title": "白板",
+          "description": "可编辑画布与选区协作；在线服务器准备仍有限制",
+          "children": [
+            {
+              "id": "content-5-1",
+              "title": "画笔与文字",
+              "description": "手绘、标注与文本"
+            },
+            {
+              "id": "content-5-2",
+              "title": "图形与连接线",
+              "description": "表达结构、流程与关系"
+            },
+            {
+              "id": "content-5-3",
+              "title": "便签与分区",
+              "description": "组织观点、区域与材料"
+            },
+            {
+              "id": "content-5-4",
+              "title": "图片",
+              "description": "放置已有图像与资料"
+            },
+            {
+              "id": "content-5-5",
+              "title": "选区授权",
+              "description": "限定智能体可读写的对象范围"
+            },
+            {
+              "id": "content-5-6",
+              "title": "版本与锁定",
+              "description": "避免覆盖较新的人工修改"
+            },
+            {
+              "id": "content-5-7",
+              "title": "画布导出",
+              "description": "SVG、PNG、JSON 与打印 PDF"
+            },
+            {
+              "id": "content-5-8",
+              "title": "整理笔记",
+              "description": "独立 Markdown 正文与固定版本图示"
+            }
+          ]
+        },
+        {
+          "id": "content-6",
+          "title": "内容交付",
+          "description": "从任务结果形成可复用成果",
+          "children": [
+            {
+              "id": "content-6-1",
+              "title": "生成过程",
+              "description": "保留真实进展和当前结果"
+            },
+            {
+              "id": "content-6-2",
+              "title": "检查与渲染",
+              "description": "核对结构和实际呈现"
+            },
+            {
+              "id": "content-6-3",
+              "title": "版本确认",
+              "description": "按对应版本提交修改"
+            },
+            {
+              "id": "content-6-4",
+              "title": "引用证据",
+              "description": "关联支持结果的原始材料"
+            },
+            {
+              "id": "content-6-5",
+              "title": "保存与复用",
+              "description": "由原内容所属应用保存"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data",
+      "title": "数据与知识",
+      "description": "结构化数据、知识资料与有来源的检索分析",
+      "children": [
+        {
+          "id": "data-1",
+          "title": "数据目录",
+          "description": "聚合当前授权可见的数据资源",
+          "children": [
+            {
+              "id": "data-1-1",
+              "title": "数据来源",
+              "description": "记录来源和资源归属"
+            },
+            {
+              "id": "data-1-2",
+              "title": "数据集合",
+              "description": "按用途组织一组数据"
+            },
+            {
+              "id": "data-1-3",
+              "title": "数据表",
+              "description": "读取结构、字段和记录"
+            },
+            {
+              "id": "data-1-4",
+              "title": "目录观察",
+              "description": "记录来源变化与可见范围"
+            },
+            {
+              "id": "data-1-5",
+              "title": "来源撤销",
+              "description": "后续使用重新核验权限"
+            }
+          ]
+        },
+        {
+          "id": "data-2",
+          "title": "数据查询",
+          "description": "在授权范围内读取和探索",
+          "children": [
+            {
+              "id": "data-2-1",
+              "title": "结构查看",
+              "description": "了解字段、类型与关系"
+            },
+            {
+              "id": "data-2-2",
+              "title": "条件筛选",
+              "description": "按约束选择数据"
+            },
+            {
+              "id": "data-2-3",
+              "title": "SQL 查询",
+              "description": "受限查询与执行预算"
+            },
+            {
+              "id": "data-2-4",
+              "title": "CSV 处理",
+              "description": "导入和使用表格文本"
+            },
+            {
+              "id": "data-2-5",
+              "title": "对话分析",
+              "description": "在共享会话中提出数据问题"
+            },
+            {
+              "id": "data-2-6",
+              "title": "结果生成",
+              "description": "保存查询或分析产生的结果"
+            }
+          ]
+        },
+        {
+          "id": "data-3",
+          "title": "分析与表达",
+          "description": "将数据转为可核对的结果",
+          "children": [
+            {
+              "id": "data-3-1",
+              "title": "探索分析",
+              "description": "围绕问题逐步检查数据"
+            },
+            {
+              "id": "data-3-2",
+              "title": "语义信息",
+              "description": "组织字段含义和关联线索"
+            },
+            {
+              "id": "data-3-3",
+              "title": "关系图谱",
+              "description": "表达数据对象之间的联系"
+            },
+            {
+              "id": "data-3-4",
+              "title": "分析方法",
+              "description": "复用已保存技能中的方法"
+            },
+            {
+              "id": "data-3-5",
+              "title": "结果发布",
+              "description": "形成有权限范围的结果版本"
+            },
+            {
+              "id": "data-3-6",
+              "title": "数据交付",
+              "description": "保留源数据和派生成果关联"
+            }
+          ]
+        },
+        {
+          "id": "data-4",
+          "title": "知识库",
+          "description": "组织资料并支持检索与引用",
+          "children": [
+            {
+              "id": "data-4-1",
+              "title": "知识库目录",
+              "description": "按授权范围查找资料集合"
+            },
+            {
+              "id": "data-4-2",
+              "title": "来源资料",
+              "description": "保存可检索内容的来源"
+            },
+            {
+              "id": "data-4-3",
+              "title": "内容处理",
+              "description": "接入已有知识检索引擎"
+            },
+            {
+              "id": "data-4-4",
+              "title": "检索结果",
+              "description": "返回相关内容与来源"
+            },
+            {
+              "id": "data-4-5",
+              "title": "原文读取",
+              "description": "在原资料权限内读取"
+            },
+            {
+              "id": "data-4-6",
+              "title": "引擎适配",
+              "description": "本机与外部引擎按实际配置使用"
+            }
+          ]
+        },
+        {
+          "id": "data-5",
+          "title": "网页与研究",
+          "description": "搜索公开信息，形成有依据的材料",
+          "children": [
+            {
+              "id": "data-5-1",
+              "title": "网页搜索",
+              "description": "通过已配置服务查找信息"
+            },
+            {
+              "id": "data-5-2",
+              "title": "网页读取",
+              "description": "提取指定页面内容"
+            },
+            {
+              "id": "data-5-3",
+              "title": "访问策略",
+              "description": "限制目标地址与资源消耗"
+            },
+            {
+              "id": "data-5-4",
+              "title": "研究材料",
+              "description": "保留检索来源与取回内容"
+            },
+            {
+              "id": "data-5-5",
+              "title": "报告输出",
+              "description": "形成可阅读的研究结果"
+            }
+          ]
+        },
+        {
+          "id": "data-6",
+          "title": "收藏与标签",
+          "description": "将内容标记为可再次找到的资料",
+          "children": [
+            {
+              "id": "data-6-1",
+              "title": "收藏夹",
+              "description": "汇总标记的内容"
+            },
+            {
+              "id": "data-6-2",
+              "title": "内容发现",
+              "description": "保存可供关注的候选内容"
+            },
+            {
+              "id": "data-6-3",
+              "title": "全局标签",
+              "description": "管理标签名称与关联"
+            },
+            {
+              "id": "data-6-4",
+              "title": "资源关联",
+              "description": "通过标签连接不同资料"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "title": "记忆与经验",
+      "description": "当前记忆、工作上下文与可复用经验",
+      "children": [
+        {
+          "id": "memory-1",
+          "title": "长期记忆",
+          "description": "按范围保存 Markdown 记忆正文",
+          "children": [
+            {
+              "id": "memory-1-1",
+              "title": "全局记忆",
+              "description": "跨任务适用的共同约定"
+            },
+            {
+              "id": "memory-1-2",
+              "title": "个人记忆",
+              "description": "个人偏好、背景和经验"
+            },
+            {
+              "id": "memory-1-3",
+              "title": "团队记忆",
+              "description": "团队范围内获准共享的内容"
+            },
+            {
+              "id": "memory-1-4",
+              "title": "项目记忆",
+              "description": "当前项目的持续背景"
+            },
+            {
+              "id": "memory-1-5",
+              "title": "智能体记忆",
+              "description": "与绑定智能体相关的经验"
+            }
+          ]
+        },
+        {
+          "id": "memory-2",
+          "title": "记忆管理",
+          "description": "阅读、修正与遗忘",
+          "children": [
+            {
+              "id": "memory-2-1",
+              "title": "当前内容",
+              "description": "每次使用读取最新授权版本"
+            },
+            {
+              "id": "memory-2-2",
+              "title": "保存与修正",
+              "description": "更新正文并保留修改记录"
+            },
+            {
+              "id": "memory-2-3",
+              "title": "启用与停用",
+              "description": "控制后续任务是否采用"
+            },
+            {
+              "id": "memory-2-4",
+              "title": "遗忘",
+              "description": "清除当前与历史正文，保留防重复记录"
+            },
+            {
+              "id": "memory-2-5",
+              "title": "范围检查",
+              "description": "写入仅限当前获准目标"
+            },
+            {
+              "id": "memory-2-6",
+              "title": "历史边界",
+              "description": "遗忘不自动抹除已有会话记录"
+            }
+          ]
+        },
+        {
+          "id": "memory-3",
+          "title": "工作上下文",
+          "description": "本次任务需要的消息与材料",
+          "children": [
+            {
+              "id": "memory-3-1",
+              "title": "当前输入",
+              "description": "用户要求、附件和补充"
+            },
+            {
+              "id": "memory-3-2",
+              "title": "会话历史",
+              "description": "保留相关消息与工具交互"
+            },
+            {
+              "id": "memory-3-3",
+              "title": "项目背景",
+              "description": "引用当前项目与材料"
+            },
+            {
+              "id": "memory-3-4",
+              "title": "文档与会议",
+              "description": "读取本次授权正文及原文"
+            },
+            {
+              "id": "memory-3-5",
+              "title": "当前任务状态",
+              "description": "步骤、待解决问题和检查点"
+            },
+            {
+              "id": "memory-3-6",
+              "title": "来源重核",
+              "description": "再次使用前核验来源与权限"
+            }
+          ]
+        },
+        {
+          "id": "memory-4",
+          "title": "上下文整理",
+          "description": "在容量约束下保存可追溯信息",
+          "children": [
+            {
+              "id": "memory-4-1",
+              "title": "完整输入",
+              "description": "默认保留完整材料"
+            },
+            {
+              "id": "memory-4-2",
+              "title": "原文优先",
+              "description": "精读任务保留原始交互"
+            },
+            {
+              "id": "memory-4-3",
+              "title": "工作集",
+              "description": "采用已支持领域的可回读视图"
+            },
+            {
+              "id": "memory-4-4",
+              "title": "压缩与摘要",
+              "description": "保留来源和必要约束"
+            },
+            {
+              "id": "memory-4-5",
+              "title": "原文回读",
+              "description": "按明确引用取回证据"
+            },
+            {
+              "id": "memory-4-6",
+              "title": "容量检查",
+              "description": "容量不足时明确失败，不静默截断必要材料"
+            }
+          ]
+        },
+        {
+          "id": "memory-5",
+          "title": "经验转化",
+          "description": "把工作材料转为可复用能力",
+          "children": [
+            {
+              "id": "memory-5-1",
+              "title": "经验候选",
+              "description": "整理会话和材料中的方法"
+            },
+            {
+              "id": "memory-5-2",
+              "title": "转化需求",
+              "description": "明确用途、输入和预期结果"
+            },
+            {
+              "id": "memory-5-3",
+              "title": "技能草稿",
+              "description": "形成可继续修改的指令"
+            },
+            {
+              "id": "memory-5-4",
+              "title": "评估与修订",
+              "description": "检查效果并调整候选"
+            },
+            {
+              "id": "memory-5-5",
+              "title": "发布准备",
+              "description": "保留来源、版本与授权边界"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "creation",
+      "title": "智能体、技能与工作流",
+      "description": "任务执行者、可复用方法和流程组合",
+      "children": [
+        {
+          "id": "creation-1",
+          "title": "智能体",
+          "description": "指令、模型与授权能力的组合",
+          "children": [
+            {
+              "id": "creation-1-1",
+              "title": "智能体目录",
+              "description": "发现和选择可使用的智能体"
+            },
+            {
+              "id": "creation-1-2",
+              "title": "指令与配置",
+              "description": "定义职责、输入和行为范围"
+            },
+            {
+              "id": "creation-1-3",
+              "title": "模型选择",
+              "description": "引用实际获准的模型资源"
+            },
+            {
+              "id": "creation-1-4",
+              "title": "能力声明",
+              "description": "列出需要使用的应用权限"
+            },
+            {
+              "id": "creation-1-5",
+              "title": "版本管理",
+              "description": "保留草稿和发布版本"
+            },
+            {
+              "id": "creation-1-6",
+              "title": "启动任务",
+              "description": "进入共享会话与运行记录"
+            }
+          ]
+        },
+        {
+          "id": "creation-2",
+          "title": "技能",
+          "description": "可复用的任务方法与材料",
+          "children": [
+            {
+              "id": "creation-2-1",
+              "title": "技能正文",
+              "description": "任务步骤、约束和必要知识"
+            },
+            {
+              "id": "creation-2-2",
+              "title": "技能资源",
+              "description": "随技能组织的参考与附件"
+            },
+            {
+              "id": "creation-2-3",
+              "title": "技能目录",
+              "description": "查找已发布或已安装技能"
+            },
+            {
+              "id": "creation-2-4",
+              "title": "本地导入",
+              "description": "检查来源与包内容"
+            },
+            {
+              "id": "creation-2-5",
+              "title": "版本策略",
+              "description": "固定版本或跟随已安装生效版本"
+            },
+            {
+              "id": "creation-2-6",
+              "title": "调用边界",
+              "description": "读取技能不自动授予工具权限"
+            }
+          ]
+        },
+        {
+          "id": "creation-3",
+          "title": "工作流",
+          "description": "把步骤和条件组合为任务过程",
+          "children": [
+            {
+              "id": "creation-3-1",
+              "title": "流程草稿",
+              "description": "创建和调整流程结构"
+            },
+            {
+              "id": "creation-3-2",
+              "title": "节点与连线",
+              "description": "定义步骤关系"
+            },
+            {
+              "id": "creation-3-3",
+              "title": "条件与分支",
+              "description": "按结果选择后续路径"
+            },
+            {
+              "id": "creation-3-4",
+              "title": "结构校验",
+              "description": "检查节点、参数和连接"
+            },
+            {
+              "id": "creation-3-5",
+              "title": "版本快照",
+              "description": "固定可执行流程版本"
+            },
+            {
+              "id": "creation-3-6",
+              "title": "流程运行",
+              "description": "复用任务、授权与执行记录"
+            }
+          ]
+        },
+        {
+          "id": "creation-4",
+          "title": "共创",
+          "description": "围绕需求创建能力",
+          "children": [
+            {
+              "id": "creation-4-1",
+              "title": "智能体共创",
+              "description": "记录要求、修订、检查和发布准备"
+            },
+            {
+              "id": "creation-4-2",
+              "title": "技能共创",
+              "description": "形成技能正文、材料和候选版本"
+            },
+            {
+              "id": "creation-4-3",
+              "title": "自动化共创",
+              "description": "形成触发条件和任务定义"
+            },
+            {
+              "id": "creation-4-4",
+              "title": "业务能力共创",
+              "description": "将具体工作方法组织成能力"
+            },
+            {
+              "id": "creation-4-5",
+              "title": "创作进度",
+              "description": "保留需求与候选结果"
+            }
+          ]
+        },
+        {
+          "id": "creation-5",
+          "title": "优化与评估",
+          "description": "比较候选版本的任务表现",
+          "children": [
+            {
+              "id": "creation-5-1",
+              "title": "评估任务集",
+              "description": "明确任务、标准与重复次数"
+            },
+            {
+              "id": "creation-5-2",
+              "title": "候选版本",
+              "description": "固定指令和资源版本"
+            },
+            {
+              "id": "creation-5-3",
+              "title": "执行结果",
+              "description": "记录得分、耗时、用量和产物"
+            },
+            {
+              "id": "creation-5-4",
+              "title": "失败反馈",
+              "description": "定位未达到要求的任务"
+            },
+            {
+              "id": "creation-5-5",
+              "title": "优化报告",
+              "description": "比较结果并保留证据"
+            },
+            {
+              "id": "creation-5-6",
+              "title": "升级选择",
+              "description": "经确认采用新版本"
+            }
+          ]
+        },
+        {
+          "id": "creation-6",
+          "title": "外部智能体",
+          "description": "桌面端按实际协议与版本委派；可用性分别验证",
+          "children": [
+            {
+              "id": "creation-6-1",
+              "title": "Codex",
+              "description": "使用官方 App Server 任务接口"
+            },
+            {
+              "id": "creation-6-2",
+              "title": "Claude Code",
+              "description": "使用正式结构化非交互接口"
+            },
+            {
+              "id": "creation-6-3",
+              "title": "OpenCode",
+              "description": "使用 ACP 会话与取消接口"
+            },
+            {
+              "id": "creation-6-4",
+              "title": "ZCode",
+              "description": "使用其 App Server 协议"
+            },
+            {
+              "id": "creation-6-5",
+              "title": "WorkBuddy",
+              "description": "使用其 A2A 任务接口"
+            },
+            {
+              "id": "creation-6-6",
+              "title": "外部边界",
+              "description": "只发送明确材料，不默认同步全部记忆"
+            },
+            {
+              "id": "creation-6-7",
+              "title": "未知结果",
+              "description": "保留待核对状态，不盲目重发任务"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "store",
+      "title": "应用商店与插件",
+      "description": "应用发现、组成、版本、安装和生命周期",
+      "children": [
+        {
+          "id": "store-1",
+          "title": "应用目录",
+          "description": "以应用为主体发现与管理能力",
+          "children": [
+            {
+              "id": "store-1-1",
+              "title": "全部应用",
+              "description": "保留独立自建和第三方应用入口"
+            },
+            {
+              "id": "store-1-2",
+              "title": "内置应用",
+              "description": "日程、会议、文档等 KeeCo 自有领域"
+            },
+            {
+              "id": "store-1-3",
+              "title": "系统应用",
+              "description": "操作系统原生应用的授权接入"
+            },
+            {
+              "id": "store-1-4",
+              "title": "外部应用",
+              "description": "外部平台提供的来源与送达能力"
+            },
+            {
+              "id": "store-1-5",
+              "title": "应用搜索",
+              "description": "按应用名称与内容查找"
+            },
+            {
+              "id": "store-1-6",
+              "title": "安装筛选",
+              "description": "通过状态筛选已有应用"
+            }
+          ]
+        },
+        {
+          "id": "store-2",
+          "title": "应用组成",
+          "description": "应用与可复用部件的关系",
+          "children": [
+            {
+              "id": "store-2-1",
+              "title": "智能体组成",
+              "description": "承担明确职责的执行能力"
+            },
+            {
+              "id": "store-2-2",
+              "title": "技能组成",
+              "description": "可复用方法与指令"
+            },
+            {
+              "id": "store-2-3",
+              "title": "工作流组成",
+              "description": "步骤和条件的组合"
+            },
+            {
+              "id": "store-2-4",
+              "title": "模型组成",
+              "description": "实际使用的模型能力"
+            },
+            {
+              "id": "store-2-5",
+              "title": "插件组成",
+              "description": "功能、工具与界面的扩展"
+            },
+            {
+              "id": "store-2-6",
+              "title": "依赖与使用",
+              "description": "组成关系不自动变成资源授权"
+            }
+          ]
+        },
+        {
+          "id": "store-3",
+          "title": "安装与更新",
+          "description": "让可用版本与当前宿主匹配",
+          "children": [
+            {
+              "id": "store-3-1",
+              "title": "内置即用",
+              "description": "由受信宿主准备，无用户安装步骤"
+            },
+            {
+              "id": "store-3-2",
+              "title": "安装准备",
+              "description": "检查版本、依赖和宿主条件"
+            },
+            {
+              "id": "store-3-3",
+              "title": "配置与凭据",
+              "description": "按应用要求配置并保护秘密"
+            },
+            {
+              "id": "store-3-4",
+              "title": "更新提示",
+              "description": "在对应应用条目中提示新版"
+            },
+            {
+              "id": "store-3-5",
+              "title": "当前运行",
+              "description": "保持启动时的版本和配置"
+            },
+            {
+              "id": "store-3-6",
+              "title": "停用与卸载",
+              "description": "撤回后续可用性，保留必要记录"
+            }
+          ]
+        },
+        {
+          "id": "store-4",
+          "title": "权限声明",
+          "description": "在应用范围管理真实权限",
+          "children": [
+            {
+              "id": "store-4-1",
+              "title": "权限项目",
+              "description": "读取、新建、修改等具体操作"
+            },
+            {
+              "id": "store-4-2",
+              "title": "使用范围",
+              "description": "当前所有者、应用与资源范围"
+            },
+            {
+              "id": "store-4-3",
+              "title": "外部授权",
+              "description": "另行满足平台或系统授权"
+            },
+            {
+              "id": "store-4-4",
+              "title": "撤销权限",
+              "description": "后续调用和提交重新核验"
+            },
+            {
+              "id": "store-4-5",
+              "title": "使用记录",
+              "description": "查看调用与结果"
+            }
+          ]
+        },
+        {
+          "id": "store-5",
+          "title": "发布与来源",
+          "description": "版本内容、来源与准入",
+          "children": [
+            {
+              "id": "store-5-1",
+              "title": "应用条目",
+              "description": "名称、简介与所属来源"
+            },
+            {
+              "id": "store-5-2",
+              "title": "不可变版本",
+              "description": "保留版本描述和内容摘要"
+            },
+            {
+              "id": "store-5-3",
+              "title": "外部包扫描",
+              "description": "核对导入内容与准入规则"
+            },
+            {
+              "id": "store-5-4",
+              "title": "发布撤销",
+              "description": "区分停止分发与安全撤销"
+            },
+            {
+              "id": "store-5-5",
+              "title": "历史版本",
+              "description": "保留旧安装和运行所需记录"
+            }
+          ]
+        },
+        {
+          "id": "store-6",
+          "title": "插件内核",
+          "description": "管理服务依赖、启停和资源释放",
+          "children": [
+            {
+              "id": "store-6-1",
+              "title": "插件声明",
+              "description": "真实声明决定可装配的模块"
+            },
+            {
+              "id": "store-6-2",
+              "title": "服务依赖",
+              "description": "按依赖组织服务实例"
+            },
+            {
+              "id": "store-6-3",
+              "title": "宿主组合",
+              "description": "按桌面、服务端和执行节点装配"
+            },
+            {
+              "id": "store-6-4",
+              "title": "工具贡献",
+              "description": "把操作接入共同授权链路"
+            },
+            {
+              "id": "store-6-5",
+              "title": "界面贡献",
+              "description": "向共享会话和工作区提供视图"
+            },
+            {
+              "id": "store-6-6",
+              "title": "停用收尾",
+              "description": "撤回入口并处理在途调用"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "external",
+      "title": "外部应用",
+      "description": "保留外部数据归属，按权限接入来源和送达",
+      "children": [
+        {
+          "id": "external-1",
+          "title": "飞书",
+          "description": "日历、消息、通知和组织信息",
+          "children": [
+            {
+              "id": "external-1-1",
+              "title": "日历读取",
+              "description": "读取选定日历及事件"
+            },
+            {
+              "id": "external-1-2",
+              "title": "消息入口",
+              "description": "接收获准会话的消息"
+            },
+            {
+              "id": "external-1-3",
+              "title": "消息与卡片",
+              "description": "发送消息或更新已有卡片"
+            },
+            {
+              "id": "external-1-4",
+              "title": "通知送达",
+              "description": "发送到已授权目标"
+            },
+            {
+              "id": "external-1-5",
+              "title": "组织信息",
+              "description": "企业范围内读取成员与团队"
+            },
+            {
+              "id": "external-1-6",
+              "title": "登录边界",
+              "description": "飞书登录本身不授予业务权限"
+            }
+          ]
+        },
+        {
+          "id": "external-2",
+          "title": "消息平台",
+          "description": "将外部消息接入共享会话",
+          "children": [
+            {
+              "id": "external-2-1",
+              "title": "企业微信",
+              "description": "对应渠道的接收和发送"
+            },
+            {
+              "id": "external-2-2",
+              "title": "微信",
+              "description": "按已配置渠道能力接入"
+            },
+            {
+              "id": "external-2-3",
+              "title": "钉钉",
+              "description": "对应渠道与企业授权"
+            },
+            {
+              "id": "external-2-4",
+              "title": "Telegram",
+              "description": "绑定目标并处理渠道消息"
+            },
+            {
+              "id": "external-2-5",
+              "title": "身份绑定",
+              "description": "核对外部发送者和实际身份"
+            },
+            {
+              "id": "external-2-6",
+              "title": "送达回执",
+              "description": "区分提交、确认与失败"
+            }
+          ]
+        },
+        {
+          "id": "external-3",
+          "title": "代码平台",
+          "description": "访问获准仓库与相关资源",
+          "children": [
+            {
+              "id": "external-3-1",
+              "title": "GitHub",
+              "description": "提供方认证与仓库访问"
+            },
+            {
+              "id": "external-3-2",
+              "title": "Gitee",
+              "description": "提供方认证与仓库访问"
+            },
+            {
+              "id": "external-3-3",
+              "title": "仓库选择",
+              "description": "限定当前允许访问的仓库"
+            },
+            {
+              "id": "external-3-4",
+              "title": "代码资料",
+              "description": "接入项目所需内容"
+            },
+            {
+              "id": "external-3-5",
+              "title": "外部写入",
+              "description": "按操作和目标重新核验授权"
+            }
+          ]
+        },
+        {
+          "id": "external-4",
+          "title": "日历与会议平台",
+          "description": "使用平台提供的日程和会议能力",
+          "children": [
+            {
+              "id": "external-4-1",
+              "title": "CalDAV",
+              "description": "标准日历来源"
+            },
+            {
+              "id": "external-4-2",
+              "title": "腾讯会议",
+              "description": "按已接入能力与账号授权访问"
+            },
+            {
+              "id": "external-4-3",
+              "title": "来源区分",
+              "description": "聚合视图保留平台标识"
+            },
+            {
+              "id": "external-4-4",
+              "title": "写入限制",
+              "description": "仅开放已支持的具体操作"
+            }
+          ]
+        },
+        {
+          "id": "external-5",
+          "title": "通用服务",
+          "description": "协议能力供具名应用使用，不作为普通应用陈列",
+          "children": [
+            {
+              "id": "external-5-1",
+              "title": "HTTP 服务",
+              "description": "按目标地址、方法和授权访问"
+            },
+            {
+              "id": "external-5-2",
+              "title": "远程 MCP",
+              "description": "发现并调用远端提供的工具"
+            },
+            {
+              "id": "external-5-3",
+              "title": "标准输入输出 MCP",
+              "description": "由受信宿主管理工具进程"
+            },
+            {
+              "id": "external-5-4",
+              "title": "协议协商",
+              "description": "核对版本、输入和支持能力"
+            },
+            {
+              "id": "external-5-5",
+              "title": "出站限制",
+              "description": "约束可访问地址和凭据使用"
+            }
+          ]
+        },
+        {
+          "id": "external-6",
+          "title": "外部授权与数据",
+          "description": "安装、平台授权和资源权限分别核验",
+          "children": [
+            {
+              "id": "external-6-1",
+              "title": "提供方认证",
+              "description": "授权码、设备码或受保护密钥"
+            },
+            {
+              "id": "external-6-2",
+              "title": "凭据引用",
+              "description": "只在受信调用中使用秘密"
+            },
+            {
+              "id": "external-6-3",
+              "title": "刷新与失效",
+              "description": "跟踪有效期与认证失败"
+            },
+            {
+              "id": "external-6-4",
+              "title": "安装数据容器",
+              "description": "按安装隔离的加密存储目标，覆盖逐项推进"
+            },
+            {
+              "id": "external-6-5",
+              "title": "写回原处",
+              "description": "外部内容修改受原平台能力限制"
+            },
+            {
+              "id": "external-6-6",
+              "title": "本地新建",
+              "description": "新内容默认归属本地"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "title": "系统应用与设备操作",
+      "description": "由受信宿主使用原生能力，另行获得系统许可",
+      "children": [
+        {
+          "id": "system-1",
+          "title": "原生日历",
+          "description": "设备日程的有限读取与创建",
+          "children": [
+            {
+              "id": "system-1-1",
+              "title": "macOS",
+              "description": "列出日历并读取选定时间范围"
+            },
+            {
+              "id": "system-1-2",
+              "title": "iOS 与 Android",
+              "description": "查询事件或打开新建界面"
+            },
+            {
+              "id": "system-1-3",
+              "title": "查询边界",
+              "description": "手机最多 31 天、100 条事件"
+            },
+            {
+              "id": "system-1-4",
+              "title": "创建回执",
+              "description": "打开编辑器不等于已经保存"
+            },
+            {
+              "id": "system-1-5",
+              "title": "平台范围",
+              "description": "Windows 与 Linux 日历适配尚未提供"
+            }
+          ]
+        },
+        {
+          "id": "system-2",
+          "title": "相册与媒体",
+          "description": "仅接收用户选中的媒体",
+          "children": [
+            {
+              "id": "system-2-1",
+              "title": "图片选择",
+              "description": "选择一张照片"
+            },
+            {
+              "id": "system-2-2",
+              "title": "视频选择",
+              "description": "选择一段视频"
+            },
+            {
+              "id": "system-2-3",
+              "title": "保存图片",
+              "description": "将已授权附件保存到相册"
+            },
+            {
+              "id": "system-2-4",
+              "title": "相册权限",
+              "description": "iOS 添加权限，Android 按版本开放"
+            },
+            {
+              "id": "system-2-5",
+              "title": "原始内容",
+              "description": "照片原件保留在系统相册"
+            }
+          ]
+        },
+        {
+          "id": "system-3",
+          "title": "联系人与通信",
+          "description": "由用户确认最终系统操作",
+          "children": [
+            {
+              "id": "system-3-1",
+              "title": "联系人选择",
+              "description": "仅返回所选姓名与号码"
+            },
+            {
+              "id": "system-3-2",
+              "title": "短信撰写",
+              "description": "预填收件人与正文，由用户发送"
+            },
+            {
+              "id": "system-3-3",
+              "title": "拨打电话",
+              "description": "交给系统拨号界面"
+            },
+            {
+              "id": "system-3-4",
+              "title": "文本分享",
+              "description": "通过系统分享入口交付"
+            },
+            {
+              "id": "system-3-5",
+              "title": "剪贴板写入",
+              "description": "写入明确内容，不读取剪贴板历史"
+            }
+          ]
+        },
+        {
+          "id": "system-4",
+          "title": "文件与链接",
+          "description": "系统选择器与受控外部打开",
+          "children": [
+            {
+              "id": "system-4-1",
+              "title": "文件导入",
+              "description": "导入明确选择的文件"
+            },
+            {
+              "id": "system-4-2",
+              "title": "文件导出",
+              "description": "导出已有授权附件"
+            },
+            {
+              "id": "system-4-3",
+              "title": "私有文件",
+              "description": "保护本机附件和临时内容"
+            },
+            {
+              "id": "system-4-4",
+              "title": "HTTPS 打开",
+              "description": "通过系统打开获准链接"
+            },
+            {
+              "id": "system-4-5",
+              "title": "媒体限制",
+              "description": "移动端导入文件与媒体受大小上限约束"
+            }
+          ]
+        },
+        {
+          "id": "system-5",
+          "title": "浏览器操作",
+          "description": "使用授权浏览器完成网页任务",
+          "children": [
+            {
+              "id": "system-5-1",
+              "title": "标签页",
+              "description": "打开、列出与关闭"
+            },
+            {
+              "id": "system-5-2",
+              "title": "页面观察",
+              "description": "读取当前内容与交互目标"
+            },
+            {
+              "id": "system-5-3",
+              "title": "页面操作",
+              "description": "点击、输入与滚动"
+            },
+            {
+              "id": "system-5-4",
+              "title": "等待与读取",
+              "description": "等待变化并读取结果"
+            },
+            {
+              "id": "system-5-5",
+              "title": "文件传递",
+              "description": "按授权处理上传和下载"
+            },
+            {
+              "id": "system-5-6",
+              "title": "诊断",
+              "description": "记录失败与当前可见状态"
+            }
+          ]
+        },
+        {
+          "id": "system-6",
+          "title": "电脑操作",
+          "description": "在获准设备和应用范围内交互",
+          "children": [
+            {
+              "id": "system-6-1",
+              "title": "打开目标",
+              "description": "连接可用操作会话"
+            },
+            {
+              "id": "system-6-2",
+              "title": "屏幕观察",
+              "description": "读取当前可见画面"
+            },
+            {
+              "id": "system-6-3",
+              "title": "键鼠操作",
+              "description": "按任务执行点击和输入"
+            },
+            {
+              "id": "system-6-4",
+              "title": "媒体帧",
+              "description": "传递受限屏幕与音频资料"
+            },
+            {
+              "id": "system-6-5",
+              "title": "会话释放",
+              "description": "结束控制并释放资源"
+            },
+            {
+              "id": "system-6-6",
+              "title": "操作约束",
+              "description": "设备、系统授权和任务许可同时有效"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "peers",
+      "title": "设备互联",
+      "description": "设备之间的信任、资源访问、会话接续与交接",
+      "children": [
+        {
+          "id": "peers-1",
+          "title": "设备身份",
+          "description": "以设备密钥证明本机身份",
+          "children": [
+            {
+              "id": "peers-1-1",
+              "title": "本机所有者",
+              "description": "首次启动由受信宿主建立"
+            },
+            {
+              "id": "peers-1-2",
+              "title": "设备密钥",
+              "description": "随机密钥保存在系统密钥库"
+            },
+            {
+              "id": "peers-1-3",
+              "title": "设备名片",
+              "description": "呈现设备与连接入口"
+            },
+            {
+              "id": "peers-1-4",
+              "title": "身份核对",
+              "description": "不使用硬件序列号作为凭据"
+            },
+            {
+              "id": "peers-1-5",
+              "title": "信任撤销",
+              "description": "停止后续授权访问"
+            }
+          ]
+        },
+        {
+          "id": "peers-2",
+          "title": "设备配对",
+          "description": "建立明确双方与范围的信任",
+          "children": [
+            {
+              "id": "peers-2-1",
+              "title": "设备发现",
+              "description": "寻找可连接的目标"
+            },
+            {
+              "id": "peers-2-2",
+              "title": "配对邀请",
+              "description": "包含完整载荷和有效期"
+            },
+            {
+              "id": "peers-2-3",
+              "title": "扫码与确认",
+              "description": "核对目标设备和授权范围"
+            },
+            {
+              "id": "peers-2-4",
+              "title": "网络通道",
+              "description": "协商可用传输路径"
+            },
+            {
+              "id": "peers-2-5",
+              "title": "重新连接",
+              "description": "重核当前信任与权限"
+            }
+          ]
+        },
+        {
+          "id": "peers-3",
+          "title": "远端账号连接",
+          "description": "引用远端账号能力，保留本地归属",
+          "children": [
+            {
+              "id": "peers-3-1",
+              "title": "账号授权",
+              "description": "证明远端账号使用权"
+            },
+            {
+              "id": "peers-3-2",
+              "title": "可用资源",
+              "description": "查看账号开放的模型和企业资源"
+            },
+            {
+              "id": "peers-3-3",
+              "title": "断开连接",
+              "description": "终止后续远端访问"
+            },
+            {
+              "id": "peers-3-4",
+              "title": "账号切换",
+              "description": "本地内容不随连接改变归属"
+            },
+            {
+              "id": "peers-3-5",
+              "title": "数据边界",
+              "description": "连接不自动上传本地资料"
+            }
+          ]
+        },
+        {
+          "id": "peers-4",
+          "title": "会话访问与接续",
+          "description": "在明确授权下查看或推进原会话",
+          "children": [
+            {
+              "id": "peers-4-1",
+              "title": "会话列表",
+              "description": "只呈现获准的会话"
+            },
+            {
+              "id": "peers-4-2",
+              "title": "消息读取",
+              "description": "按授权读取历史与新消息"
+            },
+            {
+              "id": "peers-4-3",
+              "title": "输入转交",
+              "description": "向原会话提交明确输入"
+            },
+            {
+              "id": "peers-4-4",
+              "title": "执行接续",
+              "description": "保留目标、运行与原控制边界"
+            },
+            {
+              "id": "peers-4-5",
+              "title": "远端审批",
+              "description": "要求明确的审批答复授权"
+            },
+            {
+              "id": "peers-4-6",
+              "title": "撤权处理",
+              "description": "等待和提交时复核权限"
+            }
+          ]
+        },
+        {
+          "id": "peers-5",
+          "title": "资料交换",
+          "description": "在明确范围传输与接收内容",
+          "children": [
+            {
+              "id": "peers-5-1",
+              "title": "文件目录",
+              "description": "浏览已授权设备目录"
+            },
+            {
+              "id": "peers-5-2",
+              "title": "材料接收",
+              "description": "导入明确选择的内容"
+            },
+            {
+              "id": "peers-5-3",
+              "title": "传输恢复",
+              "description": "查询、恢复或终止传输"
+            },
+            {
+              "id": "peers-5-4",
+              "title": "内容同步",
+              "description": "按已授权对象与范围进行"
+            },
+            {
+              "id": "peers-5-5",
+              "title": "资源交接",
+              "description": "保留来源、结果和交接状态"
+            },
+            {
+              "id": "peers-5-6",
+              "title": "记忆交接",
+              "description": "使用记忆自身归属与权限"
+            }
+          ]
+        },
+        {
+          "id": "peers-6",
+          "title": "设备执行节点",
+          "description": "在任务允许范围调用设备能力",
+          "children": [
+            {
+              "id": "peers-6-1",
+              "title": "节点登记",
+              "description": "核对协议和可用能力"
+            },
+            {
+              "id": "peers-6-2",
+              "title": "租约与在线状态",
+              "description": "确认设备仍可服务"
+            },
+            {
+              "id": "peers-6-3",
+              "title": "任务派发",
+              "description": "绑定调用目标和权限"
+            },
+            {
+              "id": "peers-6-4",
+              "title": "回执核对",
+              "description": "区分已执行、失败与未知"
+            },
+            {
+              "id": "peers-6-5",
+              "title": "中断恢复",
+              "description": "按已有记录继续核对"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "identity",
+      "title": "身份与组织",
+      "description": "个人身份为基础，企业成员关系扩展资源",
+      "children": [
+        {
+          "id": "identity-1",
+          "title": "本机身份",
+          "description": "客户端不创建本地账号",
+          "children": [
+            {
+              "id": "identity-1-1",
+              "title": "本机所有者",
+              "description": "本地内容的权威归属"
+            },
+            {
+              "id": "identity-1-2",
+              "title": "受信宿主",
+              "description": "分配身份并管理私有能力"
+            },
+            {
+              "id": "identity-1-3",
+              "title": "本地资源",
+              "description": "与远端连接状态分开保存"
+            },
+            {
+              "id": "identity-1-4",
+              "title": "历史迁移",
+              "description": "旧身份需保留引用与恢复能力"
+            }
+          ]
+        },
+        {
+          "id": "identity-2",
+          "title": "统一账号",
+          "description": "在线身份与登录方式的共同主体",
+          "children": [
+            {
+              "id": "identity-2-1",
+              "title": "账号标识",
+              "description": "由后端分配且保持稳定"
+            },
+            {
+              "id": "identity-2-2",
+              "title": "密码登录",
+              "description": "验证受保护的密码记录"
+            },
+            {
+              "id": "identity-2-3",
+              "title": "验证码登录",
+              "description": "校验一次性证明及有效期"
+            },
+            {
+              "id": "identity-2-4",
+              "title": "外部登录",
+              "description": "验证提供方和身份作用域"
+            },
+            {
+              "id": "identity-2-5",
+              "title": "登录方式绑定",
+              "description": "关联原账号，不另造身份"
+            },
+            {
+              "id": "identity-2-6",
+              "title": "冲突处理",
+              "description": "身份冲突时要求证明归属"
+            }
+          ]
+        },
+        {
+          "id": "identity-3",
+          "title": "组织成员",
+          "description": "加入企业不改变个人身份",
+          "children": [
+            {
+              "id": "identity-3-1",
+              "title": "企业关系",
+              "description": "增加企业资源与协作权限"
+            },
+            {
+              "id": "identity-3-2",
+              "title": "团队关系",
+              "description": "组织团队成员与资源范围"
+            },
+            {
+              "id": "identity-3-3",
+              "title": "成员目录",
+              "description": "查询可见成员与团队"
+            },
+            {
+              "id": "identity-3-4",
+              "title": "组织同步",
+              "description": "从获准外部来源更新成员资料"
+            },
+            {
+              "id": "identity-3-5",
+              "title": "离开企业",
+              "description": "撤回企业权限，保留个人资源"
+            },
+            {
+              "id": "identity-3-6",
+              "title": "企业认证",
+              "description": "特定企业资源所需的身份强度"
+            }
+          ]
+        },
+        {
+          "id": "identity-4",
+          "title": "个人通讯录",
+          "description": "个人维护的联系人记录",
+          "children": [
+            {
+              "id": "identity-4-1",
+              "title": "联系人列表",
+              "description": "查找个人联系人"
+            },
+            {
+              "id": "identity-4-2",
+              "title": "新建与修改",
+              "description": "保存姓名和联系资料"
+            },
+            {
+              "id": "identity-4-3",
+              "title": "删除记录",
+              "description": "移除个人联系人"
+            },
+            {
+              "id": "identity-4-4",
+              "title": "账号边界",
+              "description": "联系人记录不创建账号或成员资格"
+            }
+          ]
+        },
+        {
+          "id": "identity-5",
+          "title": "服务身份",
+          "description": "供受控系统调用使用的身份",
+          "children": [
+            {
+              "id": "identity-5-1",
+              "title": "服务账号",
+              "description": "明确的调用主体与范围"
+            },
+            {
+              "id": "identity-5-2",
+              "title": "API 密钥",
+              "description": "受限访问、失效与撤销"
+            },
+            {
+              "id": "identity-5-3",
+              "title": "设备主体",
+              "description": "以设备证明参与授权"
+            },
+            {
+              "id": "identity-5-4",
+              "title": "运行主体",
+              "description": "保留真实发起人和授权链"
+            }
+          ]
+        },
+        {
+          "id": "identity-6",
+          "title": "身份治理",
+          "description": "登录、安全与历史归属管理",
+          "children": [
+            {
+              "id": "identity-6-1",
+              "title": "登录设备",
+              "description": "查看设备与登录记录"
+            },
+            {
+              "id": "identity-6-2",
+              "title": "会话管理",
+              "description": "控制有效认证会话"
+            },
+            {
+              "id": "identity-6-3",
+              "title": "账号关闭",
+              "description": "按归属和数据策略处理"
+            },
+            {
+              "id": "identity-6-4",
+              "title": "账号迁移",
+              "description": "核对凭据、资源与历史引用"
+            },
+            {
+              "id": "identity-6-5",
+              "title": "身份审计",
+              "description": "保留认证和授权依据"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "permission",
+      "title": "授权与安全",
+      "description": "身份、声明、资源范围和当前状态共同决定可执行操作",
+      "children": [
+        {
+          "id": "permission-1",
+          "title": "应用权限",
+          "description": "按所有者、应用和具体权限项生效",
+          "children": [
+            {
+              "id": "permission-1-1",
+              "title": "权限声明",
+              "description": "列出任务需要的能力"
+            },
+            {
+              "id": "permission-1-2",
+              "title": "读取权限",
+              "description": "访问获准资料与状态"
+            },
+            {
+              "id": "permission-1-3",
+              "title": "写入权限",
+              "description": "新建、修改或删除具体内容"
+            },
+            {
+              "id": "permission-1-4",
+              "title": "执行权限",
+              "description": "运行命令、工具或委派"
+            },
+            {
+              "id": "permission-1-5",
+              "title": "范围约束",
+              "description": "限定资源、时间和目标"
+            },
+            {
+              "id": "permission-1-6",
+              "title": "权限撤销",
+              "description": "阻止后续调用和提交"
+            }
+          ]
+        },
+        {
+          "id": "permission-2",
+          "title": "单次审批",
+          "description": "确认具体操作的实际后果",
+          "children": [
+            {
+              "id": "permission-2-1",
+              "title": "审批请求",
+              "description": "说明对象、参数和影响"
+            },
+            {
+              "id": "permission-2-2",
+              "title": "允许与拒绝",
+              "description": "形成有效的人类决策"
+            },
+            {
+              "id": "permission-2-3",
+              "title": "等待状态",
+              "description": "未获批准时保持等待"
+            },
+            {
+              "id": "permission-2-4",
+              "title": "过期与冲突",
+              "description": "拒绝失效或不匹配决定"
+            },
+            {
+              "id": "permission-2-5",
+              "title": "权限区别",
+              "description": "一次批准不等于永久授权"
+            }
+          ]
+        },
+        {
+          "id": "permission-3",
+          "title": "资源授权",
+          "description": "读取与操作沿原资源边界执行",
+          "children": [
+            {
+              "id": "permission-3-1",
+              "title": "个人资源",
+              "description": "仅向明确获准的主体开放"
+            },
+            {
+              "id": "permission-3-2",
+              "title": "企业资源",
+              "description": "核对成员、认证和企业策略"
+            },
+            {
+              "id": "permission-3-3",
+              "title": "会话资源",
+              "description": "保留成员和消息可见范围"
+            },
+            {
+              "id": "permission-3-4",
+              "title": "项目文件",
+              "description": "限制文件夹、操作和进程访问"
+            },
+            {
+              "id": "permission-3-5",
+              "title": "外部资源",
+              "description": "同时满足平台和 KeeCo 权限"
+            },
+            {
+              "id": "permission-3-6",
+              "title": "衍生结果",
+              "description": "保留来源及相应使用限制"
+            }
+          ]
+        },
+        {
+          "id": "permission-4",
+          "title": "执行保护",
+          "description": "限制不可信代码、工具与外部运行",
+          "children": [
+            {
+              "id": "permission-4-1",
+              "title": "隔离进程",
+              "description": "不可信工具使用独立执行环境"
+            },
+            {
+              "id": "permission-4-2",
+              "title": "文件限制",
+              "description": "约束可读写目录"
+            },
+            {
+              "id": "permission-4-3",
+              "title": "网络限制",
+              "description": "约束外部地址与服务"
+            },
+            {
+              "id": "permission-4-4",
+              "title": "子进程限制",
+              "description": "管理允许启动与回收的进程"
+            },
+            {
+              "id": "permission-4-5",
+              "title": "调用取消",
+              "description": "保留取消请求及实际终态"
+            },
+            {
+              "id": "permission-4-6",
+              "title": "外部边界",
+              "description": "只保证掌握的交互和资源控制点"
+            }
+          ]
+        },
+        {
+          "id": "permission-5",
+          "title": "凭据保护",
+          "description": "秘密存储、使用与轮换",
+          "children": [
+            {
+              "id": "permission-5-1",
+              "title": "密码哈希",
+              "description": "独立随机盐与自适应单向校验"
+            },
+            {
+              "id": "permission-5-2",
+              "title": "凭据加密",
+              "description": "认证加密保护需要取回的秘密"
+            },
+            {
+              "id": "permission-5-3",
+              "title": "系统密钥库",
+              "description": "主密钥与业务密文分开"
+            },
+            {
+              "id": "permission-5-4",
+              "title": "安全随机源",
+              "description": "生成密钥、令牌和认证随机值"
+            },
+            {
+              "id": "permission-5-5",
+              "title": "密钥轮换",
+              "description": "保留必要解密与恢复能力"
+            },
+            {
+              "id": "permission-5-6",
+              "title": "敏感信息保护",
+              "description": "避免秘密进入前端和日志"
+            }
+          ]
+        },
+        {
+          "id": "permission-6",
+          "title": "审计与证据",
+          "description": "保留谁在何时对什么做了什么",
+          "children": [
+            {
+              "id": "permission-6-1",
+              "title": "授权记录",
+              "description": "主体、范围、时效和变更"
+            },
+            {
+              "id": "permission-6-2",
+              "title": "调用记录",
+              "description": "输入依据、实际操作与回执"
+            },
+            {
+              "id": "permission-6-3",
+              "title": "决策依据",
+              "description": "来源、认证和权限证明"
+            },
+            {
+              "id": "permission-6-4",
+              "title": "事实区分",
+              "description": "对端报告、已观察和已强制分别记录"
+            },
+            {
+              "id": "permission-6-5",
+              "title": "历史完整性",
+              "description": "不把界面状态替代实际结果"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model",
+      "title": "模型与语音",
+      "description": "模型目录、路由、调用、识别与消耗",
+      "children": [
+        {
+          "id": "model-1",
+          "title": "模型目录",
+          "description": "管理可使用的模型和提供方",
+          "children": [
+            {
+              "id": "model-1-1",
+              "title": "标准模型",
+              "description": "模型名称、能力与规格"
+            },
+            {
+              "id": "model-1-2",
+              "title": "供应商",
+              "description": "服务地址、协议和认证"
+            },
+            {
+              "id": "model-1-3",
+              "title": "模型发现",
+              "description": "读取提供方实际模型列表"
+            },
+            {
+              "id": "model-1-4",
+              "title": "默认模型",
+              "description": "当前身份与场景的默认选择"
+            },
+            {
+              "id": "model-1-5",
+              "title": "可用范围",
+              "description": "个人资源与企业授权资源"
+            },
+            {
+              "id": "model-1-6",
+              "title": "多模态能力",
+              "description": "文字、图像、音频和向量按模型支持开放"
+            }
+          ]
+        },
+        {
+          "id": "model-2",
+          "title": "模型路由",
+          "description": "从请求定位到有效模型资源",
+          "children": [
+            {
+              "id": "model-2-1",
+              "title": "路由选择",
+              "description": "按配置、权限和可用性选择"
+            },
+            {
+              "id": "model-2-2",
+              "title": "凭据读取",
+              "description": "在受信调用时读取当前凭据"
+            },
+            {
+              "id": "model-2-3",
+              "title": "原生协议",
+              "description": "保留兼容模型接口"
+            },
+            {
+              "id": "model-2-4",
+              "title": "适配协议",
+              "description": "统一不同提供方的请求与结果"
+            },
+            {
+              "id": "model-2-5",
+              "title": "流式输出",
+              "description": "持续交付模型返回内容"
+            },
+            {
+              "id": "model-2-6",
+              "title": "取消与失败",
+              "description": "保留实际中止和错误结果"
+            }
+          ]
+        },
+        {
+          "id": "model-3",
+          "title": "上下文容量",
+          "description": "在发送前核对输入与输出预算",
+          "children": [
+            {
+              "id": "model-3-1",
+              "title": "本地计数",
+              "description": "使用可用计数器估算或核对"
+            },
+            {
+              "id": "model-3-2",
+              "title": "提供方计数",
+              "description": "经配置允许后调用对应计数服务"
+            },
+            {
+              "id": "model-3-3",
+              "title": "输出预留",
+              "description": "为预期结果留出容量"
+            },
+            {
+              "id": "model-3-4",
+              "title": "容量未知",
+              "description": "不把估计当作保证"
+            },
+            {
+              "id": "model-3-5",
+              "title": "输入超限",
+              "description": "拒绝超限请求，保留必要材料"
+            }
+          ]
+        },
+        {
+          "id": "model-4",
+          "title": "用量与预算",
+          "description": "按实际调用结果记录消耗",
+          "children": [
+            {
+              "id": "model-4-1",
+              "title": "Token 用量",
+              "description": "记录提供方返回的使用量"
+            },
+            {
+              "id": "model-4-2",
+              "title": "价格与费用",
+              "description": "按模型价格计算"
+            },
+            {
+              "id": "model-4-3",
+              "title": "预算预留",
+              "description": "在执行前占用可用预算"
+            },
+            {
+              "id": "model-4-4",
+              "title": "结算与对账",
+              "description": "核对回执和实际消耗"
+            },
+            {
+              "id": "model-4-5",
+              "title": "月度预算",
+              "description": "限制约定周期中的使用"
+            },
+            {
+              "id": "model-4-6",
+              "title": "非模型用量",
+              "description": "记录其他计费能力的消耗"
+            }
+          ]
+        },
+        {
+          "id": "model-5",
+          "title": "语音识别",
+          "description": "短听写与会议共用语音能力",
+          "children": [
+            {
+              "id": "model-5-1",
+              "title": "个人语音服务",
+              "description": "使用个人配置与可用协议"
+            },
+            {
+              "id": "model-5-2",
+              "title": "企业语音资源",
+              "description": "通过连接和企业授权访问"
+            },
+            {
+              "id": "model-5-3",
+              "title": "音频流",
+              "description": "按范围和容量发送音频"
+            },
+            {
+              "id": "model-5-4",
+              "title": "识别结果",
+              "description": "区分临时文本与稳定转写"
+            },
+            {
+              "id": "model-5-5",
+              "title": "失败收尾",
+              "description": "保留错误和未完成状态"
+            },
+            {
+              "id": "model-5-6",
+              "title": "移动端范围",
+              "description": "个人流式识别按宿主支持的协议开放"
+            }
+          ]
+        },
+        {
+          "id": "model-6",
+          "title": "网关治理",
+          "description": "约束访问并保留调用可观测信息",
+          "children": [
+            {
+              "id": "model-6-1",
+              "title": "安全策略",
+              "description": "校验调用来源和访问范围"
+            },
+            {
+              "id": "model-6-2",
+              "title": "内容策略",
+              "description": "按已配置规则处理输入与输出"
+            },
+            {
+              "id": "model-6-3",
+              "title": "请求追踪",
+              "description": "关联请求、响应和阶段信息"
+            },
+            {
+              "id": "model-6-4",
+              "title": "密钥权限",
+              "description": "控制受管密钥的可用范围"
+            },
+            {
+              "id": "model-6-5",
+              "title": "资源撤销",
+              "description": "重新核验被停用的模型和路由"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "runtime",
+      "title": "任务运行",
+      "description": "统一保存工作状态、执行调用与结果",
+      "children": [
+        {
+          "id": "runtime-1",
+          "title": "运行核心",
+          "description": "协调模型判断、工具调用与任务推进",
+          "children": [
+            {
+              "id": "runtime-1-1",
+              "title": "任务入口",
+              "description": "接收已经鉴权的目标和输入"
+            },
+            {
+              "id": "runtime-1-2",
+              "title": "执行循环",
+              "description": "按当前状态进行下一步"
+            },
+            {
+              "id": "runtime-1-3",
+              "title": "模型交互",
+              "description": "通过统一模型网关调用"
+            },
+            {
+              "id": "runtime-1-4",
+              "title": "工具派发",
+              "description": "核对声明、审批与资源权限"
+            },
+            {
+              "id": "runtime-1-5",
+              "title": "人工等待",
+              "description": "暂停推进并等待用户输入"
+            },
+            {
+              "id": "runtime-1-6",
+              "title": "结果完成",
+              "description": "核对成果与实际执行终态"
+            }
+          ]
+        },
+        {
+          "id": "runtime-2",
+          "title": "执行记录",
+          "description": "任务状态的持久依据",
+          "children": [
+            {
+              "id": "runtime-2-1",
+              "title": "运行记录",
+              "description": "一次任务执行的状态"
+            },
+            {
+              "id": "runtime-2-2",
+              "title": "调用记录",
+              "description": "每个模型和工具调用"
+            },
+            {
+              "id": "runtime-2-3",
+              "title": "尝试记录",
+              "description": "保留重试和失败过程"
+            },
+            {
+              "id": "runtime-2-4",
+              "title": "检查点",
+              "description": "保存可恢复的工作位置"
+            },
+            {
+              "id": "runtime-2-5",
+              "title": "执行回执",
+              "description": "确认效果与返回结果"
+            },
+            {
+              "id": "runtime-2-6",
+              "title": "取消记录",
+              "description": "保存请求、响应与未确认状态"
+            }
+          ]
+        },
+        {
+          "id": "runtime-3",
+          "title": "恢复与并发",
+          "description": "避免重复执行和状态丢失",
+          "children": [
+            {
+              "id": "runtime-3-1",
+              "title": "执行租约",
+              "description": "限定当前负责执行的节点"
+            },
+            {
+              "id": "runtime-3-2",
+              "title": "并发约束",
+              "description": "防止同一任务被重复推进"
+            },
+            {
+              "id": "runtime-3-3",
+              "title": "幂等处理",
+              "description": "重复请求沿既有结果处理"
+            },
+            {
+              "id": "runtime-3-4",
+              "title": "重启恢复",
+              "description": "依据持久记录恢复"
+            },
+            {
+              "id": "runtime-3-5",
+              "title": "未知调用",
+              "description": "先核对结果，再决定后续"
+            },
+            {
+              "id": "runtime-3-6",
+              "title": "资源释放",
+              "description": "收尾进程、工具和临时资源"
+            }
+          ]
+        },
+        {
+          "id": "runtime-4",
+          "title": "工作流运行",
+          "description": "与普通会话共用执行依据",
+          "children": [
+            {
+              "id": "runtime-4-1",
+              "title": "节点调度",
+              "description": "按依赖推进流程步骤"
+            },
+            {
+              "id": "runtime-4-2",
+              "title": "分支选择",
+              "description": "依据已保存的结果选择路径"
+            },
+            {
+              "id": "runtime-4-3",
+              "title": "中间结果",
+              "description": "保存节点输出与引用"
+            },
+            {
+              "id": "runtime-4-4",
+              "title": "任务接续",
+              "description": "恢复未完成步骤"
+            },
+            {
+              "id": "runtime-4-5",
+              "title": "流程取消",
+              "description": "沿同一取消边界处理"
+            }
+          ]
+        },
+        {
+          "id": "runtime-5",
+          "title": "执行绑定",
+          "description": "运行保持启动时的有效能力",
+          "children": [
+            {
+              "id": "runtime-5-1",
+              "title": "版本绑定",
+              "description": "固定所用能力版本"
+            },
+            {
+              "id": "runtime-5-2",
+              "title": "配置绑定",
+              "description": "保存当前执行参数"
+            },
+            {
+              "id": "runtime-5-3",
+              "title": "输入绑定",
+              "description": "保留任务材料与证据"
+            },
+            {
+              "id": "runtime-5-4",
+              "title": "权限复核",
+              "description": "固定版本不绕过撤权"
+            },
+            {
+              "id": "runtime-5-5",
+              "title": "本机能力",
+              "description": "运行使用已安装生效的能力"
+            },
+            {
+              "id": "runtime-5-6",
+              "title": "更新边界",
+              "description": "新版提示不应阻塞原任务，完整解耦仍需逐项核验"
+            }
+          ]
+        },
+        {
+          "id": "runtime-6",
+          "title": "标准互操作",
+          "description": "通过明确协议交换能力与任务",
+          "children": [
+            {
+              "id": "runtime-6-1",
+              "title": "A2A",
+              "description": "发现、委派、状态、产物与取消"
+            },
+            {
+              "id": "runtime-6-2",
+              "title": "ACP",
+              "description": "外部智能体会话和权限交互"
+            },
+            {
+              "id": "runtime-6-3",
+              "title": "MCP",
+              "description": "工具发现、输入和结果交换"
+            },
+            {
+              "id": "runtime-6-4",
+              "title": "能力协商",
+              "description": "逐项确认协议版本和支持范围"
+            },
+            {
+              "id": "runtime-6-5",
+              "title": "导入边界",
+              "description": "导入描述不等于已授权执行"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "foundation",
+      "title": "数据与基础服务",
+      "description": "共享契约、持久存储、文件对象和基础运行服务",
+      "children": [
+        {
+          "id": "foundation-1",
+          "title": "业务存储",
+          "description": "各领域保有自己的数据与归属",
+          "children": [
+            {
+              "id": "foundation-1-1",
+              "title": "本机数据库",
+              "description": "个人本地数据使用 SQLite"
+            },
+            {
+              "id": "foundation-1-2",
+              "title": "服务端数据库",
+              "description": "在线服务使用 PostgreSQL"
+            },
+            {
+              "id": "foundation-1-3",
+              "title": "领域事务",
+              "description": "在一致边界提交业务修改"
+            },
+            {
+              "id": "foundation-1-4",
+              "title": "迁移与备份",
+              "description": "保留版本和可恢复记录"
+            },
+            {
+              "id": "foundation-1-5",
+              "title": "并发调度",
+              "description": "协调读取与提交顺序"
+            },
+            {
+              "id": "foundation-1-6",
+              "title": "数据根目录",
+              "description": "区分业务、附件与临时内容"
+            }
+          ]
+        },
+        {
+          "id": "foundation-2",
+          "title": "文件对象",
+          "description": "文件内容与业务记录关联",
+          "children": [
+            {
+              "id": "foundation-2-1",
+              "title": "本地对象",
+              "description": "本机附件和文件内容"
+            },
+            {
+              "id": "foundation-2-2",
+              "title": "对象存储",
+              "description": "适配受控的远端文件存储"
+            },
+            {
+              "id": "foundation-2-3",
+              "title": "持久挂载",
+              "description": "管理允许访问的存储位置"
+            },
+            {
+              "id": "foundation-2-4",
+              "title": "内容摘要",
+              "description": "校验实际文件内容"
+            },
+            {
+              "id": "foundation-2-5",
+              "title": "导入与交接",
+              "description": "保留来源和传递范围"
+            }
+          ]
+        },
+        {
+          "id": "foundation-3",
+          "title": "共享契约",
+          "description": "模块之间一致的对象和规则",
+          "children": [
+            {
+              "id": "foundation-3-1",
+              "title": "数据对象",
+              "description": "明确字段、类型与状态"
+            },
+            {
+              "id": "foundation-3-2",
+              "title": "实体标识",
+              "description": "受信所有者分配标准 UUID v7"
+            },
+            {
+              "id": "foundation-3-3",
+              "title": "资源引用",
+              "description": "不同模块引用同一权威对象"
+            },
+            {
+              "id": "foundation-3-4",
+              "title": "输入校验",
+              "description": "拒绝无效参数与未知结构"
+            },
+            {
+              "id": "foundation-3-5",
+              "title": "错误与回执",
+              "description": "保持一致的失败和结果语义"
+            },
+            {
+              "id": "foundation-3-6",
+              "title": "历史兼容",
+              "description": "只在明确边界读取历史格式"
+            }
+          ]
+        },
+        {
+          "id": "foundation-4",
+          "title": "通信与服务",
+          "description": "连接界面、宿主和业务能力",
+          "children": [
+            {
+              "id": "foundation-4-1",
+              "title": "业务服务入口",
+              "description": "按当前身份处理请求"
+            },
+            {
+              "id": "foundation-4-2",
+              "title": "实时消息",
+              "description": "传递状态、流式内容和事件"
+            },
+            {
+              "id": "foundation-4-3",
+              "title": "原生桥接",
+              "description": "移动界面访问受信宿主能力"
+            },
+            {
+              "id": "foundation-4-4",
+              "title": "节点通道",
+              "description": "远端节点握手和调用传输"
+            },
+            {
+              "id": "foundation-4-5",
+              "title": "后台执行节点",
+              "description": "承接获准的持续任务"
+            },
+            {
+              "id": "foundation-4-6",
+              "title": "缓存与协调",
+              "description": "按部署需要使用缓存服务"
+            }
+          ]
+        },
+        {
+          "id": "foundation-5",
+          "title": "共享界面",
+          "description": "各端一致的基本交互",
+          "children": [
+            {
+              "id": "foundation-5-1",
+              "title": "基础控件",
+              "description": "按钮、输入、标签页和二维码"
+            },
+            {
+              "id": "foundation-5-2",
+              "title": "组合表单",
+              "description": "设置、弹窗和分步输入"
+            },
+            {
+              "id": "foundation-5-3",
+              "title": "页面骨架",
+              "description": "列表、详情、设置、会话与状态"
+            },
+            {
+              "id": "foundation-5-4",
+              "title": "主题令牌",
+              "description": "统一颜色、字号、间距和尺寸"
+            },
+            {
+              "id": "foundation-5-5",
+              "title": "无障碍操作",
+              "description": "键盘焦点、标签和触控区域"
+            },
+            {
+              "id": "foundation-5-6",
+              "title": "内容呈现",
+              "description": "文档、图谱、代码和媒体视图"
+            }
+          ]
+        },
+        {
+          "id": "foundation-6",
+          "title": "配置与品牌",
+          "description": "受控配置和统一品牌资源",
+          "children": [
+            {
+              "id": "foundation-6-1",
+              "title": "运行配置",
+              "description": "校验宿主和服务配置"
+            },
+            {
+              "id": "foundation-6-2",
+              "title": "品牌资源",
+              "description": "名称、标志和可用素材"
+            },
+            {
+              "id": "foundation-6-3",
+              "title": "网站外观",
+              "description": "主题、品牌和上传资源"
+            },
+            {
+              "id": "foundation-6-4",
+              "title": "日志与诊断",
+              "description": "记录服务状态和异常"
+            },
+            {
+              "id": "foundation-6-5",
+              "title": "历史记录读取",
+              "description": "恢复已有会话和归档信息"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "governance",
+      "title": "管理与运营",
+      "description": "企业资源管理、平台供给和运行可观测",
+      "children": [
+        {
+          "id": "governance-1",
+          "title": "企业资源管理",
+          "description": "管理成员可使用的模型和能力",
+          "children": [
+            {
+              "id": "governance-1-1",
+              "title": "模型与供应商",
+              "description": "接入服务、模型目录与权限"
+            },
+            {
+              "id": "governance-1-2",
+              "title": "语音识别",
+              "description": "企业语音服务配置"
+            },
+            {
+              "id": "governance-1-3",
+              "title": "智能体管理",
+              "description": "目录、版本与可用范围"
+            },
+            {
+              "id": "governance-1-4",
+              "title": "工作流与技能",
+              "description": "管理流程和可复用方法"
+            },
+            {
+              "id": "governance-1-5",
+              "title": "插件治理",
+              "description": "查看真实插件及其生命周期"
+            },
+            {
+              "id": "governance-1-6",
+              "title": "网页策略",
+              "description": "控制搜索与网页访问"
+            }
+          ]
+        },
+        {
+          "id": "governance-2",
+          "title": "组织与访问管理",
+          "description": "企业范围内的成员和认证",
+          "children": [
+            {
+              "id": "governance-2-1",
+              "title": "用户管理",
+              "description": "成员资料与访问权限"
+            },
+            {
+              "id": "governance-2-2",
+              "title": "团队管理",
+              "description": "团队成员和组织关系"
+            },
+            {
+              "id": "governance-2-3",
+              "title": "登录记录",
+              "description": "核对认证事件"
+            },
+            {
+              "id": "governance-2-4",
+              "title": "企业集成",
+              "description": "配置外部身份和组织来源"
+            },
+            {
+              "id": "governance-2-5",
+              "title": "能力策略",
+              "description": "约束具体资源及操作"
+            },
+            {
+              "id": "governance-2-6",
+              "title": "默认初始密码（待接通）",
+              "description": "尚无可用管理闭环"
+            }
+          ]
+        },
+        {
+          "id": "governance-3",
+          "title": "用量与成本",
+          "description": "按实际消耗查看资源使用",
+          "children": [
+            {
+              "id": "governance-3-1",
+              "title": "用量分析",
+              "description": "模型与其他能力的消耗"
+            },
+            {
+              "id": "governance-3-2",
+              "title": "费用账单",
+              "description": "按当前账单能力展示费用"
+            },
+            {
+              "id": "governance-3-3",
+              "title": "链路追踪",
+              "description": "查看请求、阶段和错误"
+            },
+            {
+              "id": "governance-3-4",
+              "title": "预算配额面板（待接通）",
+              "description": "不等于底层预算能力缺失"
+            },
+            {
+              "id": "governance-3-5",
+              "title": "汇率管理（待接通）",
+              "description": "多币种维护入口尚未接通"
+            }
+          ]
+        },
+        {
+          "id": "governance-4",
+          "title": "平台资源",
+          "description": "统一管理在线服务供给",
+          "children": [
+            {
+              "id": "governance-4-1",
+              "title": "企业租户",
+              "description": "服务端企业隔离与管理"
+            },
+            {
+              "id": "governance-4-2",
+              "title": "标准模型资产",
+              "description": "平台模型规格与元数据"
+            },
+            {
+              "id": "governance-4-3",
+              "title": "域名与准入",
+              "description": "登录域名和外部认证准入"
+            },
+            {
+              "id": "governance-4-4",
+              "title": "网站品牌",
+              "description": "站点外观与公开资源"
+            },
+            {
+              "id": "governance-4-5",
+              "title": "平台总览（待接通）",
+              "description": "跨企业运营概览入口"
+            },
+            {
+              "id": "governance-4-6",
+              "title": "平台成本（待接通）",
+              "description": "跨企业消耗与成本入口"
+            }
+          ]
+        },
+        {
+          "id": "governance-5",
+          "title": "运行观察",
+          "description": "查看实际运行信息与异常",
+          "children": [
+            {
+              "id": "governance-5-1",
+              "title": "智能体运行",
+              "description": "任务、调用和产物状态"
+            },
+            {
+              "id": "governance-5-2",
+              "title": "网关追踪",
+              "description": "请求详情与失败信息"
+            },
+            {
+              "id": "governance-5-3",
+              "title": "设备与交互",
+              "description": "节点、设备和交互端点"
+            },
+            {
+              "id": "governance-5-4",
+              "title": "实例管理（待接通）",
+              "description": "运行实例治理面板"
+            },
+            {
+              "id": "governance-5-5",
+              "title": "沙箱与容量（待接通）",
+              "description": "资源和调度治理面板"
+            },
+            {
+              "id": "governance-5-6",
+              "title": "告警与事件（待接通）",
+              "description": "集中告警和运行事件面板"
+            }
+          ]
+        },
+        {
+          "id": "governance-6",
+          "title": "管理审计",
+          "description": "管理操作追溯与访问边界",
+          "children": [
+            {
+              "id": "governance-6-1",
+              "title": "平台审计（待接通）",
+              "description": "平台管理操作查询面板"
+            },
+            {
+              "id": "governance-6-2",
+              "title": "企业审计（待接通）",
+              "description": "企业管理操作查询面板"
+            },
+            {
+              "id": "governance-6-3",
+              "title": "权限入口",
+              "description": "只呈现当前主体获准的管理操作"
+            },
+            {
+              "id": "governance-6-4",
+              "title": "数据隔离",
+              "description": "企业管理不扩大个人资料可见范围"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quality",
+      "title": "交付与质量",
+      "description": "版本分发、评估、兼容性和可靠性保障",
+      "children": [
+        {
+          "id": "quality-1",
+          "title": "桌面分发",
+          "description": "完整安装包与可追溯版本",
+          "children": [
+            {
+              "id": "quality-1-1",
+              "title": "macOS 安装",
+              "description": "DMG 为完整桌面测试渠道"
+            },
+            {
+              "id": "quality-1-2",
+              "title": "Windows 安装",
+              "description": "完整 EXE 安装包"
+            },
+            {
+              "id": "quality-1-3",
+              "title": "下载目录",
+              "description": "版本文件、校验和与实际测试状态"
+            },
+            {
+              "id": "quality-1-4",
+              "title": "应用更新",
+              "description": "检查、下载与安装提示"
+            },
+            {
+              "id": "quality-1-5",
+              "title": "旧版保留",
+              "description": "新版完成验收后再清理旧公开包"
+            }
+          ]
+        },
+        {
+          "id": "quality-2",
+          "title": "移动分发",
+          "description": "原生宿主和共享应用的组合",
+          "children": [
+            {
+              "id": "quality-2-1",
+              "title": "iPhone 与 iPad",
+              "description": "通过 TestFlight 分发测试版"
+            },
+            {
+              "id": "quality-2-2",
+              "title": "Android 安装",
+              "description": "独立安装与版本检查"
+            },
+            {
+              "id": "quality-2-3",
+              "title": "原生权限",
+              "description": "逐设备与系统版本核验"
+            },
+            {
+              "id": "quality-2-4",
+              "title": "生命周期",
+              "description": "前台、后台、中断和恢复"
+            },
+            {
+              "id": "quality-2-5",
+              "title": "设备范围",
+              "description": "安装通过不代表全部设备能力可用"
+            }
+          ]
+        },
+        {
+          "id": "quality-3",
+          "title": "服务部署",
+          "description": "按环境管理服务与数据",
+          "children": [
+            {
+              "id": "quality-3-1",
+              "title": "本机服务",
+              "description": "与当前桌面宿主和本地数据配套"
+            },
+            {
+              "id": "quality-3-2",
+              "title": "测试环境",
+              "description": "隔离配置、数据和附件"
+            },
+            {
+              "id": "quality-3-3",
+              "title": "生产环境",
+              "description": "使用正式分支构建与部署"
+            },
+            {
+              "id": "quality-3-4",
+              "title": "存储服务",
+              "description": "数据库与对象存储配套"
+            },
+            {
+              "id": "quality-3-5",
+              "title": "执行隔离",
+              "description": "按实际平台配置沙箱能力"
+            },
+            {
+              "id": "quality-3-6",
+              "title": "恢复与回退",
+              "description": "保留必要版本和状态记录"
+            }
+          ]
+        },
+        {
+          "id": "quality-4",
+          "title": "质量核验",
+          "description": "用实际路径核对行为与边界",
+          "children": [
+            {
+              "id": "quality-4-1",
+              "title": "逻辑检查",
+              "description": "权限、协议、持久化和取消"
+            },
+            {
+              "id": "quality-4-2",
+              "title": "真实模型",
+              "description": "模型行为使用实际调用核验"
+            },
+            {
+              "id": "quality-4-3",
+              "title": "数据隔离",
+              "description": "测试使用独立数据与附件"
+            },
+            {
+              "id": "quality-4-4",
+              "title": "多端界面",
+              "description": "桌面、窄屏和键盘路径"
+            },
+            {
+              "id": "quality-4-5",
+              "title": "跨平台能力",
+              "description": "逐系统确认支持与限制"
+            },
+            {
+              "id": "quality-4-6",
+              "title": "安全边界",
+              "description": "核对身份、授权和资源隔离"
+            }
+          ]
+        },
+        {
+          "id": "quality-5",
+          "title": "能力评估",
+          "description": "围绕真实任务比较结果",
+          "children": [
+            {
+              "id": "quality-5-1",
+              "title": "评估计划",
+              "description": "任务集、重复次数和预算"
+            },
+            {
+              "id": "quality-5-2",
+              "title": "候选对照",
+              "description": "比较带技能与不带技能结果"
+            },
+            {
+              "id": "quality-5-3",
+              "title": "基准任务",
+              "description": "接入已配置的任务评估集"
+            },
+            {
+              "id": "quality-5-4",
+              "title": "结果证据",
+              "description": "得分、错误、耗时与产物"
+            },
+            {
+              "id": "quality-5-5",
+              "title": "实验管理（预留）",
+              "description": "尚未开放独立实验管理"
+            }
+          ]
+        },
+        {
+          "id": "quality-6",
+          "title": "产品资料",
+          "description": "使用、配置与版本信息",
+          "children": [
+            {
+              "id": "quality-6-1",
+              "title": "使用文档",
+              "description": "入口、操作与常见问题"
+            },
+            {
+              "id": "quality-6-2",
+              "title": "插件资料",
+              "description": "能力说明与实际限制"
+            },
+            {
+              "id": "quality-6-3",
+              "title": "版本说明",
+              "description": "本次变化与已知问题"
+            },
+            {
+              "id": "quality-6-4",
+              "title": "许可声明",
+              "description": "保留实际依赖和来源声明"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "lanes": [
+    {
+      "title": "使用入口",
+      "description": "进入与连接",
+      "modules": ["entry", "peers"]
+    },
+    {
+      "title": "协作中心",
+      "description": "承接与推进",
+      "modules": ["session", "projects"]
+    },
+    {
+      "title": "工作内容",
+      "description": "安排与产出",
+      "modules": ["work", "content", "data", "memory"]
+    },
+    {
+      "title": "能力生态",
+      "description": "组合与调用",
+      "modules": ["creation", "store", "external", "system"]
+    },
+    {
+      "title": "运行保障",
+      "description": "判断与执行",
+      "modules": ["runtime", "model", "permission"]
+    },
+    {
+      "title": "共同基础",
+      "description": "归属与治理",
+      "modules": ["identity", "foundation", "governance", "quality"]
+    }
+  ],
+  "relations": {
+    "entry": [
+      ["session", "共同入口", "各端共用会话、消息与工作目标"],
+      ["system", "设备能力", "实际能力由宿主和操作系统决定"],
+      ["identity", "身份归属", "本机所有者与在线账号各守边界"],
+      ["peers", "跨端访问", "通过明确连接访问远端资源"]
+    ],
+    "session": [
+      ["runtime", "推动工作", "目标与输入进入统一执行过程"],
+      ["content", "呈现成果", "文档、文件和白板在工作区交付"],
+      ["memory", "持续背景", "采用当前获准记忆与工作上下文"],
+      ["work", "承接行动", "日程、会议和自动化复用会话"]
+    ],
+    "work": [
+      ["session", "协作载体", "会议整理和自动化形成共享会话任务"],
+      ["external", "外部来源", "飞书、CalDAV 等提供日程与消息"],
+      ["model", "内容处理", "识别服务生成转写，模型参与整理"],
+      ["content", "资料沉淀", "录音、转写和纪要保留为工作资料"]
+    ],
+    "projects": [
+      ["session", "组织对话", "项目关联会话，保留各自身份"],
+      ["content", "引用材料", "项目资料引用原文档和附件"],
+      ["system", "使用设备", "通过受信宿主访问本地目录与终端"],
+      ["external", "仓库来源", "GitHub、Gitee 等提供远端仓库"]
+    ],
+    "content": [
+      ["session", "任务成果", "从会话创建、读取和修改内容"],
+      ["permission", "内容范围", "原资源权限与具体操作同时核验"],
+      ["foundation", "持久保存", "文件对象和业务记录分别保存"],
+      ["data", "分析材料", "资料可成为获准检索和分析的来源"]
+    ],
+    "data": [
+      ["content", "内容来源", "文件和文档提供授权材料"],
+      ["creation", "复用方法", "数据方法引用已有技能"],
+      ["model", "分析判断", "模型调用通过统一网关"],
+      ["permission", "来源约束", "数据读取与结果使用保留权限"]
+    ],
+    "memory": [
+      ["session", "当前工作", "会话采用记忆并保存任务状态"],
+      ["identity", "范围归属", "个人、团队和项目分别管理"],
+      ["model", "输入材料", "授权内容进入模型上下文"],
+      ["creation", "经验复用", "经验可转化为技能候选"]
+    ],
+    "creation": [
+      ["store", "发现管理", "应用关联智能体、技能与流程组成"],
+      ["runtime", "执行任务", "所有原生能力共用执行记录"],
+      ["permission", "明确权限", "能力声明不替代实际授权"],
+      ["quality", "比较效果", "使用任务评估与结果证据"]
+    ],
+    "store": [
+      ["creation", "应用组成", "智能体、技能和流程可组成应用"],
+      ["permission", "权限边界", "安装与授权分别生效"],
+      ["runtime", "版本使用", "任务使用实际已生效的能力"],
+      ["external", "平台接入", "外部应用按真实用途提供能力"]
+    ],
+    "external": [
+      ["work", "日历来源", "外部日程进入统一可见视图"],
+      ["session", "消息来源", "渠道消息进入共享会话"],
+      ["identity", "身份核对", "业务授权与平台登录分开"],
+      ["permission", "访问控制", "平台授权与 KeeCo 权限共同有效"]
+    ],
+    "system": [
+      ["entry", "宿主适配", "不同客户端开放对应原生能力"],
+      ["permission", "系统许可", "KeeCo 授权不替代操作系统授权"],
+      ["content", "材料交付", "选择的文件和媒体进入附件"],
+      ["work", "日程来源", "原生日历成为日程来源"]
+    ],
+    "peers": [
+      ["identity", "设备信任", "设备密钥与本机所有者确定归属"],
+      ["session", "会话延续", "读取、补充或接续获准会话"],
+      ["permission", "范围控制", "资源与审批答复分别授权"],
+      ["foundation", "内容交接", "保留来源和实际接收结果"]
+    ],
+    "identity": [
+      ["permission", "授权主体", "身份事实参与每次访问判断"],
+      ["peers", "远端连接", "连接引用账号，不改变本地归属"],
+      ["memory", "记忆范围", "成员关系不转移个人记忆"],
+      ["governance", "企业管理", "管理范围跟随资源和成员权限"]
+    ],
+    "permission": [
+      ["runtime", "执行关口", "调用和提交前核对当前权限"],
+      ["store", "权限声明", "应用声明具体操作与范围"],
+      ["identity", "真实主体", "保留发起人、设备和认证依据"],
+      ["model", "资源控制", "模型与凭据同样受权"]
+    ],
+    "model": [
+      ["runtime", "任务判断", "为执行过程提供模型结果"],
+      ["memory", "输入来源", "读取获准上下文和记忆"],
+      ["permission", "使用资格", "核对个人或企业资源权限"],
+      ["governance", "成本观察", "用量、费用和追踪供管理查询"]
+    ],
+    "runtime": [
+      ["session", "工作事实", "执行目标与结果归回会话"],
+      ["model", "模型调用", "统一选择、鉴权与计量"],
+      ["store", "可用能力", "使用已生效版本和工具"],
+      ["foundation", "恢复依据", "持久记录支持接续与对账"]
+    ],
+    "foundation": [
+      ["identity", "数据归属", "资源引用同一权威身份"],
+      ["runtime", "状态保存", "持久记录承载执行事实"],
+      ["content", "内容保存", "附件和正文保有原所属关系"],
+      ["entry", "共享界面", "各端复用控件与页面骨架"]
+    ],
+    "governance": [
+      ["identity", "管理范围", "成员与角色决定可访问管理项"],
+      ["model", "资源供给", "配置模型、语音与服务资源"],
+      ["permission", "策略约束", "治理不越过个人资源边界"],
+      ["runtime", "观察对象", "读取真实任务、调用和异常"]
+    ],
+    "quality": [
+      ["entry", "版本交付", "不同客户端使用对应分发渠道"],
+      ["creation", "能力评估", "比较技能和智能体任务结果"],
+      ["permission", "边界核验", "核对身份、授权和隔离"],
+      ["foundation", "可靠性", "核对存储、恢复与部署条件"]
+    ]
+  }
+}

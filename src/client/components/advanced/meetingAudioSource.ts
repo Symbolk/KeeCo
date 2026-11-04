@@ -2,12 +2,12 @@
 export interface SpeechAudioSource {
   stream: MediaStream;
   tracks: MediaStreamTrack[];
-  context: AudioContext;
+  context?: AudioContext;
   dispose(): void;
 }
 
 /** Call directly from the user's click, before awaiting server requests. */
-export async function acquireMeetingAudio(
+export async function acquireSpeechAudio(
   signal: AbortSignal,
   source: 'microphone' | 'system-and-microphone' = 'system-and-microphone'
 ): Promise<SpeechAudioSource> {
@@ -95,6 +95,7 @@ export async function acquireMeetingAudio(
     const tracks = inputs.flatMap((input) => input.getAudioTracks());
     if (!microphone.getAudioTracks().length || tracks.some((track) => track.readyState !== 'live'))
       throw new Error('音频设备已断开，请检查后重试');
+    if (!display) return { stream: microphone, tracks, dispose };
     context = new AudioContext();
     const destination = context.createMediaStreamDestination();
     streams.push(destination.stream);
@@ -114,3 +115,5 @@ export async function acquireMeetingAudio(
     throw cause;
   }
 }
+
+export { acquireSpeechAudio as acquireMeetingAudio };

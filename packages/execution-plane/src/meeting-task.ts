@@ -1,8 +1,9 @@
+import { personalDataOwnerId } from '@keeco/identity/portable';
 import type { MeetingResearchTask } from '@keeco/contracts';
 import { meetingOrganizationRequestSchema } from '@keeco/contracts';
 import type { MeetingActor, MeetingServiceOptions } from '@keeco/plugins/builtin/meeting';
 import type { SessionService, SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
-import type { RunStore } from '@keeco/agent-runtime';
+import { isDriverState, type RunStore } from '@keeco/agent-runtime';
 import type { RunLedgerPort } from '@keeco/harness';
 
 /** Return actionable copy from known failure codes, never provider bodies. */
@@ -147,9 +148,39 @@ export function createMeetingTaskPort(options: {
       }, -1);
     },
     async pendingInput(actor, sessionId, runId, modelBoundary = -1) {
-      const queued = await options.admission.listInputs({ tenantId: actor.tenantId }, sessionId, { pendingOnly: true, limit: 1000 });
-      if (queued.some(input => ['advance', 'queue'].includes(input.kind) &&
-        ['queued', 'accepted', 'attached'].includes(input.status) && input.actorType === 'human')) return true;
+      const queued = await options.admission.listInputs({ tenantId: actor.tenantId }, sessionId, {
+        pendingOnly: true,
+        limit: 1000
+      });
+      if (
+        queued.some(
+          (input) =>
+            ['advance', 'queue'].includes(input.kind) &&
+            ['queued', 'accepted', 'attached'].includes(input.status) &&
+            input.actorType === 'human'
+        )
+      )
+        return true;
+      // Ordinary Web runs receive steers in the original driver transcript.
+      // Release the long poll both before adoption and between adoption at a
+      // tool boundary and the next model request that can consume the input.
+      const run = await options.runs()?.getRun(runId);
+      if (
+        run &&
+        run.tenantId === actor.tenantId &&
+        run.input.sessionContext?.sessionId === sessionId &&
+        run.executionKind !== 'harness' &&
+        isDriverState(run.driverState)
+      ) {
+        const state = run.driverState;
+        if (
+          state.pendingSteers?.length ||
+          (state.adoptedSteers?.length &&
+            state.transcript.findLastIndex((entry) => entry.role === 'user') >
+              state.transcript.findLastIndex((entry) => entry.role === 'assistant'))
+        )
+          return true;
+      }
       // Adoption happens before tool execution; the model may not have seen that
       // input yet. Wake until a later ordinary model request includes its event.
       return (await options.ledger().loadRunInputs(runId)).some(
@@ -166,7 +197,7 @@ export function createMeetingTaskPort(options: {
       const request = meetingOrganizationRequestSchema.parse(task.request);
       if (
         request.sessionId !== sessionId ||
-        request.requestedBy.accountId !== actor.accountId ||
+        personalDataOwnerId(request.requestedBy) !== personalDataOwnerId(actor) ||
         request.requestedBy.userId !== actor.userId
       )
         throw new Error('meeting_operation_identity_mismatch');

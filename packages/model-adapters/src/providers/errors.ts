@@ -13,6 +13,7 @@ export type ProviderErrorCode =
   | 'provider_authentication_failed'
   | 'provider_permission_denied'
   | 'provider_context_exceeded'
+  | 'provider_output_limit_exceeded'
   | 'provider_subscription_invalid'
   | 'provider_timeout'
   | 'provider_unreachable'
@@ -43,6 +44,13 @@ export class ProviderHttpError extends Error {
 
 export function isProviderHttpError(error: unknown): error is ProviderHttpError {
   return error instanceof ProviderHttpError;
+}
+
+/** A structured parameter rejection before inference, with a validated provider limit. */
+export class ProviderOutputLimitError extends ProviderHttpError {
+  constructor(readonly maximum: number) {
+    super('provider_output_limit_exceeded', 400, '请求的输出长度超过模型服务允许的上限。');
+  }
 }
 
 export function providerError(

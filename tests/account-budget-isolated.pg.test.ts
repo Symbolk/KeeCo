@@ -219,7 +219,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
       code: 'billing_legacy_policy_conflict'
     });
     expect(
-      (await listOrganizationMembers(pool, tenant)).members.find((row) => row.id === user)
+      (await listOrganizationMembers(pool, tenant, now())).members.find((row) => row.id === user)
     ).toMatchObject({ quotaStatus: 'unavailable' });
     const app = Fastify();
     registerMonthlyQuotaAdmin(app, {
@@ -412,7 +412,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
     );
     const held = await budget.reserve(request('directory', 10n, '1'));
     await budget.settle(tenant, held.id, { tokens: 7n, cost: '0.7' });
-    const view = await listOrganizationMembers(pool, tenant);
+    const view = await listOrganizationMembers(pool, tenant, now());
     expect(view.members[0]).toMatchObject({
       accountId: account,
       quotaTokenLimit: 45,

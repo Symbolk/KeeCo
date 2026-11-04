@@ -4,6 +4,7 @@ import type { BuiltinToolContribution } from '../types.js';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { batchSchema, entityId } from './model.js';
 import type { BoardActor, WhiteboardService } from './service.js';
+import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 
 export function whiteboardTools(
   resolve: () => WhiteboardService | undefined,
@@ -11,8 +12,9 @@ export function whiteboardTools(
     run: RunRecord,
     tool: string,
     input: Record<string, unknown>,
-    callId: string
-  ) => Promise<string>
+    callId: string,
+    native?: NativeToolDispatchReference
+  ) => Promise<string | { ownerId: string; invocation: ApplicationInvocation }>
 ): BuiltinToolContribution[] {
   // Fixed built-in release binding: disposal revokes old tools, never silently swaps their owner.
   const owner = resolve();
@@ -55,13 +57,20 @@ export function whiteboardTools(
     sideEffect: d.id === 'whiteboard.apply' || d.id === 'whiteboard.note' ? 'idempotent' : 'none',
     async run(input, run, signal, dispatch) {
       const context = sessionToolContext(run, dispatch);
-      const accountId = await authorize(run, d.id, input, context.callId);
+      if (
+        dispatch?.native &&
+        (dispatch.native.runId !== run.id || dispatch.native.callId !== `tool:${context.callId}`)
+      )
+        throw new Error('application_native_dispatch_required');
+      const authorized = await authorize(run, d.id, input, context.callId, dispatch?.native);
+      const ownerId = typeof authorized === 'string' ? authorized : authorized.ownerId;
       signal?.throwIfAborted();
       const service = owner;
       if (!service) throw new Error('白板插件暂不可用。');
       const actor: BoardActor = {
-        accountId,
+        ownerId,
         source: 'agent',
+        ...(typeof authorized === 'string' ? {} : { invocation: authorized.invocation }),
         runId: run.id,
         sessionId: context.sessionId,
         ...(signal ? { signal } : {}),

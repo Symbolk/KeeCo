@@ -21,9 +21,7 @@
     "font_policy": {
       "checked_text_script_count": 113,
       "native_font_rendering_verified": false,
-      "observed_font_families": [
-        "Hiragino Sans GB"
-      ],
+      "observed_font_families": ["Hiragino Sans GB"],
       "observed_font_use_counts": {
         "Hiragino Sans GB": 113
       },
@@ -31,10 +29,7 @@
       "performed": true
     },
     "slide_count": 1,
-    "slide_size_in": [
-      26.6667,
-      19.3333
-    ],
+    "slide_size_in": [26.6667, 19.3333],
     "warning_count": 1,
     "warnings": [
       {
@@ -49,9 +44,7 @@
     "fontPolicy": {
       "checked_text_script_count": 113,
       "native_font_rendering_verified": false,
-      "observed_font_families": [
-        "Hiragino Sans GB"
-      ],
+      "observed_font_families": ["Hiragino Sans GB"],
       "observed_font_use_counts": {
         "Hiragino Sans GB": 113
       },
@@ -61,17 +54,13 @@
   },
   "fontSelection": {
     "basis": "design",
-    "approvedFamilies": [
-      "Hiragino Sans GB"
-    ],
+    "approvedFamilies": ["Hiragino Sans GB"],
     "scriptFonts": {},
     "referenceSha256": null,
     "referenceFontsVerifiedInEncodedText": false,
     "checked_text_script_count": 113,
     "native_font_rendering_verified": false,
-    "observed_font_families": [
-      "Hiragino Sans GB"
-    ],
+    "observed_font_families": ["Hiragino Sans GB"],
     "observed_font_use_counts": {
       "Hiragino Sans GB": 113
     },

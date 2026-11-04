@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -13,7 +14,8 @@ import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections'
 import {
   createAgendaService,
   createMeetingAgendaPlugin,
-  createSqliteAgendaStore
+  createSqliteAgendaStore,
+  type AgendaMeetingPort
 } from '@keeco/plugins/builtin/meeting-agenda';
 import {
   createFeishuConnectionPlugin,
@@ -36,7 +38,7 @@ function gate() {
   });
   return { promise, resolve };
 }
-async function world() {
+async function world(meeting?: AgendaMeetingPort) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-feishu-'));
   clean.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
@@ -45,8 +47,8 @@ async function world() {
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
-  const actor = { tenantId: newEntityId(), userId: newEntityId(), accountId: newEntityId() };
-  let active = actor.accountId;
+  const actor = await ensureTestLocalOwner(db);
+  let active = actor.ownerId;
   let now = Date.parse('2026-10-22T04:00:00Z');
   let subject = 'external-user';
   let items: object[] = [
@@ -122,37 +124,36 @@ async function world() {
   const connections = new ConnectionsService({
     store,
     adapters: [createFeishuCalendarConnector(api)],
-    resolveAccountId: async () => active
+    resolveOwnerId: async () => active
   });
   clean.push(async () => connections.close());
   const options = {
     store,
     connections,
     api,
-    actor: async () => ({ ...actor, accountId: active }),
+    actor: async () => ({ ...actor, ownerId: active }),
     localOrigin: 'http://127.0.0.1:4310'
   };
   let auth = createFeishuAuth(options);
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
-  await db.query('INSERT INTO identity_accounts(id) VALUES(?)', [actor.accountId]);
   const agendaStore = await createSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
     feishu: auth,
+    ...(meeting ? { meeting } : {}),
     now: () => new Date(now),
     validateAccount: async (id) => {
       if (id !== active) throw new Error('wrong account');
     }
   });
   async function begin(connectionId?: string) {
-    if (!(await auth.status(actor.accountId)).configured)
-      await auth.configure(actor.accountId, appInput);
-    return new URL((await auth.begin(actor.accountId, connectionId)).authorizeUrl);
+    if (!(await auth.status(actor.ownerId)).configured)
+      await auth.configure(actor.ownerId, appInput);
+    return new URL((await auth.begin(actor.ownerId, connectionId)).authorizeUrl);
   }
   async function grant() {
     const url = await begin();
     await auth.complete({ state: url.searchParams.get('state'), code: 'isolated-code' });
-    return (await auth.status(actor.accountId)).connections[0]!.id;
+    return (await auth.status(actor.ownerId)).connections[0]!.id;
   }
   return {
     db,
@@ -203,7 +204,7 @@ it('exchanges account-bound PKCE once, encrypts secrets, and uses a fixed non-lo
   expect(url.toString()).not.toContain(appInput.clientSecret);
   const raw = (await w.store.readRecord(
     w.actor.tenantId,
-    credentialKey('meeting-agenda-feishu', w.actor.accountId)
+    credentialKey('meeting-agenda-feishu', w.actor.ownerId)
   )) as { attempt: { verifier: string } };
   expect(url.searchParams.get('code_challenge')).toBe(
     createHash('sha256').update(raw.attempt.verifier).digest('base64url')
@@ -223,7 +224,7 @@ it('exchanges account-bound PKCE once, encrypts secrets, and uses a fixed non-lo
   mountFeishuConnection(
     app,
     () => w.auth(),
-    () => w.actor.accountId
+    () => w.actor.ownerId
   );
   const callback = `${FEISHU_CALLBACK_PATH}?state=${url.searchParams.get('state')}&code=isolated-code`;
   const result = await app.inject(callback);
@@ -238,7 +239,7 @@ it('exchanges account-bound PKCE once, encrypts secrets, and uses a fixed non-lo
   expect(
     w.fetcher.mock.calls.filter(([input]) => String(input).endsWith('/oauth/token'))
   ).toHaveLength(1);
-  const status = await w.auth().status(w.actor.accountId);
+  const status = await w.auth().status(w.actor.ownerId);
   expect(status).toMatchObject({
     phase: 'complete',
     connections: [{ label: '测试日历账号', status: 'active' }]
@@ -250,7 +251,7 @@ it('exchanges account-bound PKCE once, encrypts secrets, and uses a fixed non-lo
     (await w.db.query('SELECT sealed_payload FROM credential_records', [])).rows
   );
   expect(sealed).not.toMatch(/isolated-access|isolated-refresh|only-isolated-test-secret/);
-  expect((await w.restart().status(w.actor.accountId)).connections).toEqual(status.connections);
+  expect((await w.restart().status(w.actor.ownerId)).connections).toEqual(status.connections);
 });
 
 it('rejects mismatched/expired state and late exchange after cancellation without creating a grant', async () => {
@@ -268,7 +269,7 @@ it('rejects mismatched/expired state and late exchange after cancellation withou
   const flight = w.auth().complete({ state: next.searchParams.get('state'), code: 'code' });
   const rejected = expect(flight).rejects.toThrow('授权未完成');
   await vi.waitFor(() => expect(w.fetcher).toHaveBeenCalled());
-  await w.auth().cancel(w.actor.accountId);
+  await w.auth().cancel(w.actor.ownerId);
   barrier.resolve();
   await rejected;
   expect(await w.connections.list(w.actor.tenantId, w.actor.userId)).toEqual([]);
@@ -314,7 +315,7 @@ it('recovers a committed connection after receipt-write failure without replayin
   ).rejects.toThrow();
   const before = await w.connections.list(w.actor.tenantId, w.actor.userId);
   expect(before).toHaveLength(1);
-  const status = await w.restart().status(w.actor.accountId);
+  const status = await w.restart().status(w.actor.ownerId);
   expect(status.phase).toBe('complete');
   expect(status.connections.map((item) => item.id)).toEqual(
     before.map((item) => item.connectionId)
@@ -327,24 +328,24 @@ it('recovers a committed connection after receipt-write failure without replayin
 it('keeps instance IDs stable, distinguishes all-day/cancelled events, and stops reminders after revocation', async () => {
   const w = await world();
   const connection = await w.grant();
-  expect((await w.auth().calendars(w.actor.accountId, connection)).calendars).toEqual([
+  expect((await w.auth().calendars(w.actor.ownerId, connection)).calendars).toEqual([
     { id: 'external-calendar', title: '工作日历' }
   ]);
   const source = await w.agenda.connectFeishuCalendar(
-    w.actor.accountId,
+    w.actor.ownerId,
     connection,
     'external-calendar'
   );
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  const first = (await w.agenda.snapshot(w.actor.accountId)).events[0]!;
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  const first = (await w.agenda.snapshot(w.actor.ownerId)).events[0]!;
   expect(first).toMatchObject({
     title: '评审会',
     joinUrl: 'https://vc.feishu.cn/j/abc',
     evidence: 'calendar'
   });
-  expect((await w.agenda.due(w.actor.accountId)).map((item) => item.id)).toEqual([first.id]);
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  expect((await w.agenda.snapshot(w.actor.accountId)).events[0]!.id).toBe(first.id);
+  expect((await w.agenda.due(w.actor.ownerId)).map((item) => item.id)).toEqual([first.id]);
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  expect((await w.agenda.snapshot(w.actor.ownerId)).events[0]!.id).toBe(first.id);
   w.setItems([
     {
       event_id: 'series_1',
@@ -361,14 +362,14 @@ it('keeps instance IDs stable, distinguishes all-day/cancelled events, and stops
       end_time: { timestamp: '1792645200' }
     }
   ]);
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  const events = (await w.agenda.snapshot(w.actor.accountId)).events;
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  const events = (await w.agenda.snapshot(w.actor.ownerId)).events;
   expect(events.find((item) => item.externalId === 'series_1')?.allDay).toBe(true);
   expect(events.find((item) => item.id === first.id)?.status).toBe('cancelled');
-  expect(await w.agenda.due(w.actor.accountId)).toEqual([]);
-  await w.auth().disconnect(w.actor.accountId, connection);
+  expect(await w.agenda.due(w.actor.ownerId)).toEqual([]);
+  await w.auth().disconnect(w.actor.ownerId, connection);
   const calls = w.fetcher.mock.calls.length;
-  await expect(w.agenda.syncCalendar(w.actor.accountId, source.id)).rejects.toThrow();
+  await expect(w.agenda.syncCalendar(w.actor.ownerId, source.id)).rejects.toThrow();
   expect(w.fetcher).toHaveBeenCalledTimes(calls);
 });
 
@@ -376,27 +377,142 @@ it('does not overwrite the last complete snapshot on provider errors or unbounde
   const w = await world();
   const connection = await w.grant();
   const source = await w.agenda.connectFeishuCalendar(
-    w.actor.accountId,
+    w.actor.ownerId,
     connection,
     'external-calendar'
   );
-  await w.agenda.syncCalendar(w.actor.accountId, source.id);
-  const previous = (await w.agenda.snapshot(w.actor.accountId)).events;
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  const previous = (await w.agenda.snapshot(w.actor.ownerId)).events;
   w.failEvents();
-  await expect(w.agenda.syncCalendar(w.actor.accountId, source.id)).rejects.toThrow();
-  expect((await w.agenda.snapshot(w.actor.accountId)).events).toEqual(previous);
-  expect(await w.agenda.due(w.actor.accountId)).toEqual([]);
+  await expect(w.agenda.syncCalendar(w.actor.ownerId, source.id)).rejects.toThrow();
+  expect((await w.agenda.snapshot(w.actor.ownerId)).events).toEqual(previous);
+  expect(await w.agenda.due(w.actor.ownerId)).toEqual([]);
   w.loop();
-  await expect(w.auth().calendars(w.actor.accountId, connection)).rejects.toThrow();
+  await expect(w.auth().calendars(w.actor.ownerId, connection)).rejects.toThrow();
+});
+
+it.each([true, false])(
+  'withholds cached provider content after revocation when enabled is %s without rebinding retained records',
+  async (enabled) => {
+    const w = await world();
+    const connection = await w.grant();
+    const source = await w.agenda.connectFeishuCalendar(
+      w.actor.ownerId,
+      connection,
+      'external-calendar'
+    );
+    await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+    const first = (await w.agenda.snapshot(w.actor.ownerId)).events[0]!;
+    if (!enabled) await w.agenda.setEnabled(w.actor.ownerId, source.id, false);
+    await w.auth().disconnect(w.actor.ownerId, connection);
+    const snapshot = await w.agenda.snapshot(w.actor.ownerId);
+    expect(snapshot.events).toEqual([]);
+    expect(JSON.stringify(snapshot)).not.toContain(first.title);
+    expect(snapshot.sources[0]).toMatchObject({
+      connection: 'disconnected',
+      syncErrorKind: 'authorization'
+    });
+    expect((await w.agendaStore.events(w.actor.ownerId))[0]!.id).toBe(first.id);
+    await expect(
+      w.agenda.dismiss(w.actor.ownerId, first.id, '2026-10-22T05:00:00.000Z')
+    ).rejects.toThrow();
+    await expect(w.begin(connection)).rejects.toThrow();
+    const replacement = await w.grant();
+    expect(replacement).not.toBe(connection);
+    expect((await w.agenda.snapshot(w.actor.ownerId)).events).toEqual([]);
+    expect((await w.agendaStore.events(w.actor.ownerId))[0]).toEqual(first);
+  }
+);
+
+it('rechecks the original provider after the cached event read yields', async () => {
+  const w = await world();
+  const connection = await w.grant();
+  const source = await w.agenda.connectFeishuCalendar(
+    w.actor.ownerId,
+    connection,
+    'external-calendar'
+  );
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  const original = w.agendaStore.events.bind(w.agendaStore);
+  vi.spyOn(w.agendaStore, 'events').mockImplementationOnce(async (owner) => {
+    const rows = await original(owner);
+    await w.auth().disconnect(w.actor.ownerId, connection);
+    return rows;
+  });
+  expect((await w.agenda.snapshot(w.actor.ownerId)).events).toEqual([]);
+});
+
+it.each(['sessionMeeting', 'launchMeeting'] as const)(
+  'rechecks provider authority after the session service yields in %s',
+  async (operation) => {
+    const hooks: { revoke?: () => Promise<void> } = {};
+    const meeting: AgendaMeetingPort = {
+      ensureProject: async () => newEntityId(),
+      assertProject: async () => {},
+      ensureSession: async () => {},
+      assertSession: async () => {
+        await hooks.revoke?.();
+      },
+      openExternal: vi.fn(async () => {})
+    };
+    const w = await world(meeting);
+    const connection = await w.grant();
+    const source = await w.agenda.connectFeishuCalendar(
+      w.actor.ownerId,
+      connection,
+      'external-calendar'
+    );
+    await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+    const event = (await w.agenda.snapshot(w.actor.ownerId)).events[0]!;
+    const linked = await w.agenda.prepareMeeting(w.actor.ownerId, event.id);
+    hooks.revoke = () => w.auth().disconnect(w.actor.ownerId, connection);
+    await expect(
+      operation === 'sessionMeeting'
+        ? w.agenda.sessionMeeting(w.actor.ownerId, linked.sessionId)
+        : w.agenda.launchMeeting(w.actor.ownerId, event.id, linked.sessionId)
+    ).rejects.toThrow();
+    expect(meeting.openExternal).not.toHaveBeenCalled();
+    expect((await w.agendaStore.events(w.actor.ownerId))[0]!.launchRequestedAt).toBeUndefined();
+  }
+);
+
+it('retains a reserved meeting binding when authorization is revoked while creating its session', async () => {
+  const hooks: { revoke?: () => Promise<void> } = {};
+  const w = await world({
+    ensureProject: async () => newEntityId(),
+    assertProject: async () => {},
+    ensureSession: async () => {
+      await hooks.revoke?.();
+    },
+    assertSession: async () => {}
+  });
+  const connection = await w.grant();
+  const source = await w.agenda.connectFeishuCalendar(
+    w.actor.ownerId,
+    connection,
+    'external-calendar'
+  );
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  const event = (await w.agenda.snapshot(w.actor.ownerId)).events[0]!;
+  hooks.revoke = () => w.auth().disconnect(w.actor.ownerId, connection);
+  await expect(w.agenda.prepareMeeting(w.actor.ownerId, event.id)).rejects.toThrow();
+  expect((await w.agendaStore.events(w.actor.ownerId))[0]!.meetingBinding?.state).toBe('reserved');
 });
 
 it('refreshes once under concurrency and rejects renewal by a different external identity', async () => {
   const w = await world();
   const connection = await w.grant();
+  const source = await w.agenda.connectFeishuCalendar(
+    w.actor.ownerId,
+    connection,
+    'external-calendar'
+  );
+  await w.agenda.syncCalendar(w.actor.ownerId, source.id);
+  const previous = await w.agenda.snapshot(w.actor.ownerId);
   w.advance(3600_000);
   await Promise.all([
-    w.auth().calendars(w.actor.accountId, connection),
-    w.auth().calendars(w.actor.accountId, connection)
+    w.auth().calendars(w.actor.ownerId, connection),
+    w.auth().calendars(w.actor.ownerId, connection)
   ]);
   expect(
     w.fetcher.mock.calls.filter(([input]) => String(input).endsWith('/oauth/token'))
@@ -406,13 +522,14 @@ it('refreshes once under concurrency and rejects renewal by a different external
   await expect(
     w.auth().complete({ state: url.searchParams.get('state'), code: 'code' })
   ).rejects.toThrow();
-  expect((await w.auth().status(w.actor.accountId)).phase).toBe('failed');
+  expect((await w.auth().status(w.actor.ownerId)).phase).toBe('failed');
   w.setSubject('external-user');
   const retry = await w.begin(connection);
   await w.auth().complete({ state: retry.searchParams.get('state'), code: 'code' });
-  expect((await w.auth().status(w.actor.accountId)).connections.map((item) => item.id)).toEqual([
+  expect((await w.auth().status(w.actor.ownerId)).connections.map((item) => item.id)).toEqual([
     connection
   ]);
+  expect(await w.agenda.snapshot(w.actor.ownerId)).toEqual(previous);
 });
 
 it('does not reuse a connection reservation for another account, changed grants or a revoked connection', async () => {
@@ -432,7 +549,7 @@ it('does not reuse a connection reservation for another account, changed grants 
   await expect(
     w.connections.connect({ ...request, account: { operations: ['list-calendars'] } })
   ).rejects.toMatchObject({ code: 'connector_invalid_input' });
-  await w.auth().disconnect(w.actor.accountId, id);
+  await w.auth().disconnect(w.actor.ownerId, id);
   await expect(w.connections.connect(request)).rejects.toMatchObject({
     code: 'connector_invalid_input'
   });
@@ -447,7 +564,7 @@ it('keeps the native connector registered and its grant usable when the agenda c
   const ctx = new Context();
   clean.push(() => ctx.fiber.dispose());
   await ctx.plugin(createCredentialsPlugin(w.store));
-  await ctx.plugin(createConnectionsPlugin({ resolveAccountId: async () => w.actor.accountId }));
+  await ctx.plugin(createConnectionsPlugin({ resolveOwnerId: async () => w.actor.ownerId }));
   const connector = ctx.plugin(
     createFeishuConnectionPlugin({
       api: w.api,
@@ -457,10 +574,10 @@ it('keeps the native connector registered and its grant usable when the agenda c
   );
   await connector;
   const auth = ctx.feishuConnection;
-  await auth.configure(w.actor.accountId, appInput);
-  const url = new URL((await auth.begin(w.actor.accountId)).authorizeUrl);
+  await auth.configure(w.actor.ownerId, appInput);
+  const url = new URL((await auth.begin(w.actor.ownerId)).authorizeUrl);
   await auth.complete({ state: url.searchParams.get('state'), code: 'isolated-code' });
-  const id = (await auth.status(w.actor.accountId)).connections[0]!.id;
+  const id = (await auth.status(w.actor.ownerId)).connections[0]!.id;
   const consumer = ctx.plugin(
     createMeetingAgendaPlugin({
       store: w.agendaStore,
@@ -471,12 +588,12 @@ it('keeps the native connector registered and its grant usable when the agenda c
   await consumer;
   await consumer.dispose();
   expect(ctx.connections.catalog().map((item) => item.connectorId)).toContain('feishu-calendar');
-  expect((await auth.calendars(w.actor.accountId, id)).calendars).toHaveLength(1);
+  expect((await auth.calendars(w.actor.ownerId, id)).calendars).toHaveLength(1);
   await connector.dispose();
   expect(ctx.connections.catalog().map((item) => item.connectorId)).not.toContain(
     'feishu-calendar'
   );
-  await expect(auth.calendars(w.actor.accountId, id)).rejects.toThrow();
+  await expect(auth.calendars(w.actor.ownerId, id)).rejects.toThrow();
   expect((await ctx.connections.list(w.actor.tenantId, w.actor.userId))[0]?.connectionId).toBe(id);
 });
 
@@ -491,7 +608,7 @@ it('mounts native authorization without agenda routes and refuses unauthenticate
     () => account
   );
   expect((await app.inject('/api/v1/connectors/feishu')).statusCode).toBe(401);
-  account = w.actor.accountId;
+  account = w.actor.ownerId;
   expect((await app.inject('/api/v1/meeting-agenda/feishu')).statusCode).toBe(404);
   const headers = { host: '127.0.0.1:4310', origin: 'http://127.0.0.1:4310' };
   const post = (payload: object, origin = headers.origin) =>

@@ -3,7 +3,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { PersonalFileTree } from './PersonalFileTree';
 
-const state = vi.hoisted(() => ({ readOnly: false, operation: vi.fn(), open: vi.fn() }));
+const state = vi.hoisted(() => ({
+  readOnly: false,
+  manage: true,
+  operation: vi.fn(),
+  open: vi.fn()
+}));
 vi.mock('../../shared/hooks/useFileReadOnlyPresentation', () => ({
   useFileReadOnlyPresentation: () => state.readOnly
 }));
@@ -31,11 +36,13 @@ vi.mock('./FileEntries', () => ({
       }
     ],
     directoriesReady: true,
+    access: { manage: state.manage },
     hasMore: false,
     ancestors: []
   })
 }));
 beforeEach(() => {
+  state.manage = true;
   state.operation.mockReset();
   state.open.mockReset();
 });
@@ -57,9 +64,7 @@ it.each([false, true])(
     expect(screen.queryAllByRole('button', { name: '新建文本文件' })).toHaveLength(
       readOnly ? 0 : 1
     );
-    expect(screen.queryAllByRole('button', { name: '新建文件夹' })).toHaveLength(
-      readOnly ? 0 : 1
-    );
+    expect(screen.queryAllByRole('button', { name: '新建文件夹' })).toHaveLength(readOnly ? 0 : 1);
     fireEvent.click(screen.getByText('记录.txt'));
     expect(state.open).toHaveBeenCalledOnce();
     fireEvent.keyDown(row, { key: 'F2' });
@@ -76,3 +81,23 @@ it.each([false, true])(
     }
   }
 );
+
+it('honors trusted host manage=false on a wide pointer UI while retaining preview', async () => {
+  state.readOnly = false;
+  state.manage = false;
+  render(
+    <MemoryRouter>
+      <PersonalFileTree />
+    </MemoryRouter>
+  );
+  const row = await screen.findByRole('treeitem', { name: '记录.txt' });
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: '我的文件' }).getAttribute('aria-busy')).toBe('false')
+  );
+  expect(screen.queryByRole('button', { name: '新建文本文件' })).toBeNull();
+  fireEvent.keyDown(row, { key: 'F2' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByText('记录.txt'));
+  expect(state.open).toHaveBeenCalledOnce();
+  expect(state.operation).not.toHaveBeenCalled();
+});

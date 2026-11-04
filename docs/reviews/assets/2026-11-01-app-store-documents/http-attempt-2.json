@@ -1,0 +1,23 @@
+{
+  "origin": "http://127.0.0.1:49647",
+  "pid": 509,
+  "isolated": true,
+  "checkpointOnly": true,
+  "browserExecuted": false,
+  "realModel": false,
+  "checks": [
+    "fresh builtin preparation and original workspace destination",
+    "real Word creation, request replay and both original inspection aliases",
+    "application read denial covers both aliases and create denial preserves prior document",
+    "export denial and original attachment publication after explicit restore",
+    "defaults denial then original save/load path",
+    "file text preview/copy/create intersect document permissions while directory metadata and folder creation remain independent"
+  ],
+  "passed": true,
+  "itemId": "01a1944a-31f3-736a-9bed-2232560954da",
+  "version": "2026.11.01.1",
+  "open": {
+    "path": "/files?type=document"
+  },
+  "documentId": "01a1944a-5b0a-74b9-855d-29752bfb43ad"
+}

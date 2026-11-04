@@ -88,7 +88,7 @@ export class ResourceManager {
   async provision(input: {
     resourceId?: string;
     scope: InteractionScope;
-    ownerAccountId: string;
+    ownerSubjectId: string;
     spec: TrustedResourceSpec;
     exclusivityKey: string | null;
   }): Promise<ProvisionResult> {
@@ -98,7 +98,7 @@ export class ResourceManager {
     const opened = await this.store.openResource({
       resourceId,
       scope: input.scope,
-      ownerAccountId: input.ownerAccountId,
+      ownerSubjectId: input.ownerSubjectId,
       nodeId: input.spec.nodeId,
       kind: input.spec.kind,
       exclusivityKey: input.exclusivityKey,
@@ -136,7 +136,11 @@ export class ResourceManager {
     const activation = started.activation;
 
     try {
-      await this.provider.open(input.spec, new AbortController().signal);
+      await this.provider.open(
+        input.spec,
+        new AbortController().signal,
+        activationBinding(resource, activation)
+      );
     } catch (error) {
       return this.failQuarantine(
         resource.id,

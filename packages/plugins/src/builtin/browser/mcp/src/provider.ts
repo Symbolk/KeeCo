@@ -78,7 +78,7 @@ export interface McpBrowserProviderOptions {
   /**
    * Principal for activation-scope operations (session open, catalog list,
    * tabs). Composition-provided scope; per-action invocations re-derive the
-   * subject from the trusted envelope's accountId.
+   * subject from the trusted envelope's subjectId.
    */
   readonly activationPrincipal: InvocationContext['principal'];
   /**
@@ -553,7 +553,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       );
     const opened = await this.options.attachments.open({
       attachmentId: input.attachmentId,
-      asAccountId: envelope.accountId
+      asSubjectId: envelope.subjectId
     });
     if ('refused' in opened)
       return interactionError(
@@ -762,7 +762,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       principal: {
         tenantId: this.options.activationPrincipal.tenantId,
         workspaceId: this.options.activationPrincipal.workspaceId,
-        subjectId: envelope.accountId,
+        subjectId: envelope.subjectId,
         subjectKind: 'user',
         source: 'trusted-local'
       },
@@ -858,7 +858,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     const bounded = await decodeBoundedImage(block.mimeType, block.data);
     if ('code' in bounded) throw new Error(`${bounded.code}: ${bounded.message}`);
     const written = await this.options.attachments.write({
-      ownerAccountId: envelope.accountId,
+      ownerSubjectId: envelope.subjectId,
       runId: envelope.runId,
       mimeType: bounded.mimeType,
       byteSize: bounded.byteSize,

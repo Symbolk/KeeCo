@@ -18,7 +18,7 @@
     overscroll-behavior: contain;
   }
   .workspace-mobile-sidebar[aria-hidden='true'] {
-    visibility: hidden;
+    display: none;
   }
   .sess-root[data-history-open='true'] > .sess-main .mobile-navigation-trigger {
     visibility: hidden;

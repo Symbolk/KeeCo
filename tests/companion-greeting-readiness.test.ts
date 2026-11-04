@@ -1,3 +1,4 @@
+import { mobileTestOwnerOptions } from './helpers/mobile-secrets.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
@@ -5,7 +6,7 @@ import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 import {
   openMobileLocalIdentity,
-  mobileLocalDefaultMetadata
+  mobileLocalOwnerMetadata
 } from '../apps/mobile/host/local-identity.js';
 import { openTrustedSessionStores } from '../apps/mobile/host/trusted-session-entries.js';
 import { SqlitePersonalCompanion } from '../packages/plugins/src/builtin/sessions/service/src/personal-companion-sqlite.js';
@@ -17,20 +18,20 @@ async function fixture() {
   );
   const sha256Hex = (text: string) => createHash('sha256').update(text).digest('hex');
   const identity = await openMobileLocalIdentity(driver, {
+    ...mobileTestOwnerOptions('greeting-readiness'),
     sessionTtlMs: 60000,
     rememberMeTtlMs: 60000,
     crypto: { sha256Hex, randomUrlSafeToken: () => randomBytes(32).toString('base64url') }
   });
-  const boot = await identity.localDefault(
-    mobileLocalDefaultMetadata({ userAgent: 'isolated-greeting-readiness' })
+  const boot = await identity.bootstrap(
+    mobileLocalOwnerMetadata({ userAgent: 'isolated-greeting-readiness' })
   );
-  const principal = await identity.resolve(boot.login.token);
-  const accountId = principal!.authentication.accountId;
-  const actor = (await identity.ownerUser(accountId))!;
+  const principal = await identity.resolve(boot.token);
+  const actor = principal!.owner;
   const stores = await openTrustedSessionStores(
     driver,
     { sha256Hex, now: Date.now },
-    async () => accountId
+    async () => actor.ownerId
   );
   const sessionStore = new SqliteSessionStore(driver, {
     bindSessionRun: async () => ({ outcome: 'bound' })

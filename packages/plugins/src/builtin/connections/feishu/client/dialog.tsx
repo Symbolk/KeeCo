@@ -106,7 +106,7 @@ export function FeishuConnectionDialog({
       try {
         await load();
       } catch {
-        if (live.current) setError(`无法读取${label}连接，请重试`);
+        if (live.current) setError(`无法读取${label}应用授权，请重试`);
       } finally {
         loading = false;
       }
@@ -225,9 +225,9 @@ export function FeishuConnectionDialog({
                   visibilityToggle={false}
                 />
               </label>
-              {status.configured && <p>保存后请重新授权已有连接。</p>}
+              {status.configured && <p>保存后请重新授权已有应用。</p>}
               <Button
-                type="text"
+                type="primary"
                 htmlType="submit"
                 disabled={busy || !clientId.trim() || !clientSecret}
               >
@@ -256,11 +256,11 @@ export function FeishuConnectionDialog({
                 </p>
               ) : (
                 <Button
-                  type="text"
+                  type="primary"
                   disabled={busy || awaiting}
                   onClick={() => startAuthorization()}
                 >
-                  {status.phase === 'configured' ? '继续授权' : '连接' + label}
+                  {status.phase === 'configured' ? '继续授权' : '授权' + label}
                 </Button>
               )}
               {awaiting && (
@@ -293,7 +293,7 @@ export function FeishuConnectionDialog({
                   </Button>
                 </div>
               )}
-              {status.phase === 'failed' && <p role="status">授权未完成，请重新连接</p>}
+              {status.phase === 'failed' && <p role="status">授权未完成，请重试</p>}
               {status.connections.map((connection) => (
                 <div key={connection.id} className="feishu-connection-row">
                   <span>

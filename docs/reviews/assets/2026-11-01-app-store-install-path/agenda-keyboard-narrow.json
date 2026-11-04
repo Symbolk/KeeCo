@@ -1,0 +1,15 @@
+{
+  "dialogVisible": true,
+  "box": {
+    "x": 12,
+    "y": 199.71875,
+    "width": 366,
+    "height": 444.5625
+  },
+  "overflow": {
+    "scroll": 390,
+    "width": 390
+  },
+  "form": "新建日程\n标题\n开始时间\n结束时间\n时区（UTC 偏移）\n取消\n创建",
+  "focusReturned": true
+}

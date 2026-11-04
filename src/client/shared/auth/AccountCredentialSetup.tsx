@@ -107,7 +107,7 @@ export function AccountCredentialSetup() {
             </Form.Item>
           ) : null}
           {error ? <p role="alert">{error}</p> : null}
-          <SaveButton htmlType="submit" loading={busy}>
+          <SaveButton variant="solid" htmlType="submit" loading={busy}>
             {existing ? interfaceCopy('验证') : interfaceCopy('保存密码')}
           </SaveButton>
           <Button

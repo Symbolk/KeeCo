@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { createNativeAgentCatalogPlugin } from '../packages/plugins/src/builtin/external-agents/catalog-plugin.js';
@@ -112,21 +113,7 @@ it('imports structured history once into shared items and keeps the source fence
   };
   const native = new CodexNativeLibrary(async () => rpc);
   try {
-    const accounts = await SqliteAccountIdentityStore.open(db, {
-      sessionTtlMs: 60000,
-      rememberMeTtlMs: 60000
-    });
-    const boot = await accounts.localDefault({
-      ip: '127.0.0.1',
-      userAgent: 'isolated-history-test'
-    });
-    const user = (
-      await db.query(
-        'SELECT user_id FROM identity_account_memberships WHERE tenant_id=? AND account_id=?',
-        [boot.tenantId, boot.login.principal.authentication.accountId]
-      )
-    ).rows[0];
-    const actor = { tenantId: boot.tenantId, userId: String(user?.user_id) };
+    const actor = await ensureTestLocalOwner(db);
     await sessions.initialize();
     const projects = await SqliteProjects.open(db);
     const owner = await openExternalAgentStore(db);

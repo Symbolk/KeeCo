@@ -1,3 +1,4 @@
+import { bindWebTools, allowWebApplication } from './helpers/web-application-call.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -284,7 +285,44 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         sideEffect: 'none' as const,
         signal: new AbortController().signal
       };
+      // An enterprise grant does not admit an unbound call. Exercise the real
+      // preparation fence before the host requests the mandatory confirmation.
       expect(await policy(args)).toMatchObject({
+        kind: 'deny',
+        reason: 'application_call_declaration_required'
+      });
+      await bindWebTools(pool, run, ['organization.people.search']);
+      await allowWebApplication(pool, api!, owner.account_id, 'directory', ['directory.read']);
+      const runtimeSessionId = newEntityId(),
+        writerFence = newEntityId();
+      await pool.query("UPDATE agent_runs SET execution_kind='harness' WHERE id=$1", [run.id]);
+      await pool.query(
+        `INSERT INTO agent_session_mappings
+        (run_id,runtime_session_id,tenant_id,conversation_id,publication_id,generation_id,writer_fence,lease_expires_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '1 minute')`,
+        [
+          run.id,
+          runtimeSessionId,
+          run.tenantId,
+          newEntityId(),
+          newEntityId(),
+          newEntityId(),
+          writerFence
+        ]
+      );
+      const prepared = {
+        ...args,
+        preparation: {
+          kind: 'native-tool-preparation' as const,
+          runId: run.id,
+          callId: 'tool:people',
+          runtimeSessionId,
+          writerFence,
+          generation: run.leaseGeneration,
+          bindingDigest: run.binding!.closureDigest
+        }
+      };
+      expect(await policy(prepared)).toMatchObject({
         kind: 'ask',
         approvalReason: 'mandatory-confirmation'
       });
@@ -294,7 +332,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         'UPDATE capability_enterprise_policies SET allow_delegation=false WHERE tenant_id=$1',
         [tenant]
       );
-      expect(await policy(args)).toMatchObject({ kind: 'deny' });
+      expect(await policy(prepared)).toMatchObject({ kind: 'deny' });
     } finally {
       await api?.app.close();
       await dropTestSchema(pool, schema);

@@ -17,15 +17,15 @@
 
 ## 验收结果
 
-| 检查 | 结果 |
-| --- | --- |
-| `npm run build:server` | 通过 |
-| `npm run build:client`（包含前端类型检查） | 通过；已有大 chunk / direct eval 构建提示仍在 |
-| 后端终端、私有通道、桌面控制回归 | 3 文件、33 项通过 |
-| 共享标签与终端创建重试回归 | 7 文件、53 项通过 |
-| 新增后端、终端 UI、贡献组件及验收脚本 ESLint | 通过 |
-| `git diff --check` | 通过 |
-| 全仓 `tsc -p tsconfig.tools.json --noEmit` | 未通过：未改动的图标资源模块声明、`local-project-folders.test.ts` 的联合类型访问、`native-agent-expansion.test.ts` 的测试回调类型仍有错误；不能宣称全仓检查通过 |
+| 检查                                         | 结果                                                                                                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build:server`                       | 通过                                                                                                                                                            |
+| `npm run build:client`（包含前端类型检查）   | 通过；已有大 chunk / direct eval 构建提示仍在                                                                                                                   |
+| 后端终端、私有通道、桌面控制回归             | 3 文件、33 项通过                                                                                                                                               |
+| 共享标签与终端创建重试回归                   | 7 文件、53 项通过                                                                                                                                               |
+| 新增后端、终端 UI、贡献组件及验收脚本 ESLint | 通过                                                                                                                                                            |
+| `git diff --check`                           | 通过                                                                                                                                                            |
+| 全仓 `tsc -p tsconfig.tools.json --noEmit`   | 未通过：未改动的图标资源模块声明、`local-project-folders.test.ts` 的联合类型访问、`native-agent-expansion.test.ts` 的测试回调类型仍有错误；不能宣称全仓检查通过 |
 
 浏览器证据：`.local/user-terminal-acceptance/2026-10-23T14-24-13.218Z/report.json`，`passed=true`、`cleaned=true`。同目录有宽屏、390px、深色终端及同名文件标签截图。使用真实 PTY、真实个人本地后端、独立 Vite 和浏览器上下文；桌面能力及目录选择在该入口通过明确的受信测试端口提供。
 

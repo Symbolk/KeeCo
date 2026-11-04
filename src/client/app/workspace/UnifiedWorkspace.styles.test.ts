@@ -59,10 +59,14 @@ describe('unified workspace keyboard-resize usable height', () => {
   });
 
   it('keeps the home content yielding and the composer pinned above the fold', () => {
-    // The welcome content owns the scroll; the composer never shrinks away
+    // The dashboard owns the scroll; the composer never shrinks away
     // and is never pushed offscreen by taller content above it.
+    expect(homeStyles).toMatch(/\.home-dashboard-grid\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;/s);
     expect(homeStyles).toMatch(
-      /\.workspace-home-scroll\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/s
+      /\.home-main-column\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/s
+    );
+    expect(homeStyles).toMatch(
+      /@container home-overview \(max-width: 780px\)\s*\{[^]*?\.home-dashboard-grid\s*\{[^}]*overflow-y:\s*auto/s
     );
     expect(homeStyles).toMatch(/\.workspace-home-composer\s*\{[^}]*flex-shrink:\s*0/s);
     expect(homeStyles).toMatch(/\.workspace-home\s*\{[^}]*min-height:\s*0/s);

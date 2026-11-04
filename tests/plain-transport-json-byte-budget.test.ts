@@ -29,7 +29,7 @@ describe('serialized JSON byte admission', () => {
       '\udc00',
       '\ud800A\udc00',
       controls,
-      '\"\\/\u2028\u2029',
+      '"\\/\u2028\u2029',
       [],
       {},
       [null, true, 12, '会'],

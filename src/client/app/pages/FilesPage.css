@@ -426,8 +426,29 @@
   padding: 32px;
 }
 
-.files-location-links { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-bottom: 1px solid var(--app-border-soft, #e5e9f0); }
-.files-location-links button { justify-content: flex-start; gap: 8px; font-size: 13px; }
-.files-location-links .is-current { color: var(--app-primary, #3264d6); background: var(--app-primary-soft, #ece7fa); }
-.files-location-tree { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.files-directory-content { height: 100%; padding: 16px 22px 0; }
+.files-location-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
+}
+.files-location-links button {
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+.files-location-links .is-current {
+  color: var(--app-primary, #3264d6);
+  background: var(--app-primary-soft, #ece7fa);
+}
+.files-location-tree {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.files-directory-content {
+  height: 100%;
+  padding: 16px 22px 0;
+}

@@ -1,0 +1,79 @@
+{
+  "origin": "http://127.0.0.1:49646",
+  "pid": 51140,
+  "browserExecuted": false,
+  "modelInvocations": false,
+  "apps": [
+    {
+      "name": "日程",
+      "itemId": "01a1936e-c647-715b-9a28-2a4baa270721",
+      "version": "2026.11.01.3",
+      "body": "在日程工作区查看安排，按标题、开始时间、结束时间和时区创建个人日程。新建的安排保存在本机，重新打开后仍可查看。\n\n读取和创建分别受权限声明中的“读取日程”和“创建日程”控制。关闭读取权限会阻止读取已有安排；关闭创建权限会阻止新增，已有内容不会因此删除。\n\n当前版本仅支持桌面端。暂时无法打开时，可在此重试或刷新状态。外部日历的授权和写入不包含在本版本的本机日程能力内。",
+      "capabilities": [
+        {
+          "key": "agenda",
+          "name": "日程",
+          "systemApp": "agenda",
+          "role": "native",
+          "operations": ["snapshot", "createPersonalEvent", "dismiss"]
+        }
+      ],
+      "installAvailable": true,
+      "media": [
+        {
+          "url": "/app-store/agenda/2026.11.01.3/create-event.png",
+          "status": 200,
+          "contentType": "image/png",
+          "sha256": "e5a4ec1ff514f8c3b2bcd1ceb41c3fcf228493a26f4e57f65245a3b5e460817e",
+          "bytes": 31463
+        }
+      ]
+    },
+    {
+      "name": "飞书",
+      "itemId": "01a1936e-c657-77c8-a27e-ad596056bc80",
+      "version": "2026.11.01.3",
+      "body": "飞书日历作为日程的外部来源，读取日历列表和日程。消息与卡片用于会话消息和通知送达；经验证的飞书消息事件可作为消息入口。组织读取用于企业成员与通讯录。各领域使用各自的外部凭据、范围和资源授权。\n\n本版本尚不支持在应用商店完成安装和授权，也不能从此处打开使用。下列内容描述已有接入范围，不表示当前所有者已经获得这些能力。\n\n使用飞书登录仅用于确认身份，不授予日历、消息、组织或其他业务权限。组织同步受企业范围限制，不是默认的个人通讯录同步。\n\n本版本不提供飞书文档、知识库、云盘、表格、多维表格、任务、会议内容、妙记、白板或原生审批；也不提供任意历史消息读取或卡片按钮执行。",
+      "capabilities": [
+        {
+          "key": "calendar",
+          "name": "日历读取",
+          "systemApp": "agenda",
+          "role": "source",
+          "operations": ["list-calendars", "read-events"]
+        },
+        {
+          "key": "messages",
+          "name": "消息与卡片",
+          "systemApp": "sessions",
+          "role": "delivery",
+          "operations": ["sendFeishuMessage", "updateFeishuCard"]
+        },
+        {
+          "key": "message-ingress",
+          "name": "消息入口",
+          "systemApp": "sessions",
+          "role": "source",
+          "operations": ["decodeFeishuEvent"]
+        },
+        {
+          "key": "notification-delivery",
+          "name": "通知送达",
+          "systemApp": "notifications",
+          "role": "delivery",
+          "operations": ["sendFeishuMessage"]
+        },
+        {
+          "key": "organization",
+          "name": "组织读取",
+          "systemApp": "directory",
+          "role": "source",
+          "operations": ["orgSnapshotLoader"]
+        }
+      ],
+      "installAvailable": false,
+      "media": []
+    }
+  ],
+  "agendaReadStatus": 200
+}

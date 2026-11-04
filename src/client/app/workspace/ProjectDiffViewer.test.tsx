@@ -37,6 +37,12 @@ it('parses the actual patch and changes renderer layout while preserving source 
 });
 
 it('renders quoted file paths from actual untracked file responses', async () => {
-  render(<ProjectDiffViewer patch={'diff --git "a/src/示例.ts" "b/src/示例.ts"\n未跟踪文件（与空内容比较）\n--- /dev/null\n+++ "b/src/示例.ts"\n@@ -0,0 +1,1 @@\n+export const value = 1;\n'} />);
+  render(
+    <ProjectDiffViewer
+      patch={
+        'diff --git "a/src/示例.ts" "b/src/示例.ts"\n未跟踪文件（与空内容比较）\n--- /dev/null\n+++ "b/src/示例.ts"\n@@ -0,0 +1,1 @@\n+export const value = 1;\n'
+      }
+    />
+  );
   expect((await screen.findByLabelText('内联差异')).textContent).toBe('export const value = 1;');
 });

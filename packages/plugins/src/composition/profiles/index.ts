@@ -21,10 +21,14 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 export const apiProfile = [
+  { id: 'keeco-app-store', name: '@keeco/app-store' },
   { id: 'keeco-coding', name: '@keeco/plugins/builtin/coding' },
   { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
   { id: 'keeco-model-routing', name: '@keeco/plugins/builtin/model-routing' },
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/builtin/meeting-agenda' },
+  { id: 'keeco-personal-todos', name: '@keeco/plugins/builtin/personal-todos' },
+  { id: 'keeco-notifications', name: '@keeco/plugins/builtin/notifications' },
+  { id: 'keeco-personal-files', name: '@keeco/plugins/builtin/files' },
   { id: 'keeco-benchmark-registry', name: '@keeco/evaluation/registry' },
   { id: 'keeco-evaluation', name: '@keeco/evaluation' },
   { id: 'keeco-bench-skillsbench', name: '@keeco/bench-skillsbench' },
@@ -55,6 +59,28 @@ export const apiProfile = [
   })),
   { id: 'keeco-account-identity', name: '@keeco/identity/account-identity' },
   { id: 'keeco-team-spaces', name: '@keeco/identity/team-spaces' },
+  // 2026-10-30 身份、设备与连接器的插件设计：统一主体、授权端口与新连接面。
+  { id: 'keeco-identity-principal', name: '@keeco/identity/principal' },
+  { id: 'keeco-identity-authorization', name: '@keeco/identity/authorization' },
+  { id: 'keeco-connector-run-authority', name: '@keeco/execution-plane/connector-run-authority' },
+  { id: 'keeco-connections-egress', name: '@keeco/connections/egress' },
+  { id: 'keeco-connections-host-facts', name: '@keeco/connections/host-facts' },
+  { id: 'keeco-connections-tools', name: '@keeco/connections/tools' },
+  { id: 'keeco-connections-auth-device-code', name: '@keeco/connections/auth-device-code' },
+  { id: 'keeco-connections-auth-oauth-pkce', name: '@keeco/connections/auth-oauth-pkce' },
+  {
+    id: 'keeco-connections-auth-client-credentials',
+    name: '@keeco/connections/auth-client-credentials'
+  },
+  { id: 'keeco-connections-auth-secret-input', name: '@keeco/connections/auth-secret-input' },
+  { id: 'keeco-connections-auth-mcp', name: '@keeco/connections/auth-mcp' },
+  {
+    id: 'keeco-connectors-http-request',
+    name: '@keeco/plugins/builtin/connectors/http-request/connector'
+  },
+  { id: 'keeco-connectors-github', name: '@keeco/plugins/builtin/connectors/github/provider' },
+  { id: 'keeco-connectors-gitee', name: '@keeco/plugins/builtin/connectors/gitee/provider' },
+  { id: 'keeco-connectors-feishu', name: '@keeco/plugins/builtin/connectors/feishu/provider' },
   { id: 'keeco-knowledge', name: '@keeco/plugins/builtin/knowledge' },
   { id: 'keeco-directory', name: '@keeco/plugins/builtin/directory' },
   { id: 'keeco-office', name: '@keeco/plugins/builtin/office' },
@@ -104,6 +130,14 @@ export const workerCapabilityProfile = [
       'keeco-budget',
       'keeco-credentials',
       'keeco-connections',
+      'keeco-identity-authorization',
+      'keeco-connector-run-authority',
+      'keeco-connections-host-facts',
+      'keeco-connections-egress',
+      'keeco-connections-tools',
+      'keeco-connectors-http-request',
+      'keeco-connectors-github',
+      'keeco-connectors-gitee',
       'keeco-connector-http-request',
       'keeco-connector-github',
       'keeco-connector-gitee',
@@ -176,6 +210,8 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  { id: 'keeco-data-chat', name: '@keeco/plugins/builtin/data' },
+  { id: 'keeco-personal-contacts', name: '@keeco/plugins/builtin/directory' },
   { id: 'keeco-automation', name: '@keeco/automation' },
   { id: 'keeco-automation-skills', name: '@keeco/automation/skills' },
   { id: 'keeco-whiteboard', name: '@keeco/plugins/builtin/whiteboard' },
@@ -185,8 +221,14 @@ export const personalLocalProfile = [
   { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
   { id: 'keeco-model-routing', name: '@keeco/plugins/builtin/model-routing' },
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/builtin/meeting-agenda' },
+  { id: 'keeco-personal-todos', name: '@keeco/plugins/builtin/personal-todos' },
+  { id: 'keeco-notifications', name: '@keeco/plugins/builtin/notifications' },
+  { id: 'keeco-personal-files', name: '@keeco/plugins/builtin/files' },
   { id: 'keeco-connector-feishu', name: '@keeco/plugins/builtin/connections/feishu' },
-  { id: 'keeco-connector-tencent-meeting', name: '@keeco/plugins/builtin/connections/tencent-meeting' },
+  {
+    id: 'keeco-connector-tencent-meeting',
+    name: '@keeco/plugins/builtin/connections/tencent-meeting'
+  },
   { id: 'keeco-credentials', name: '@keeco/plugins/builtin/credentials' },
   { id: 'keeco-connections', name: '@keeco/plugins/builtin/connections' },
   { id: 'keeco-connector-devices', name: '@keeco/plugins/builtin/connections/devices' },
@@ -197,8 +239,34 @@ export const personalLocalProfile = [
   { id: 'keeco-connector-github', name: '@keeco/plugins/builtin/connections/github' },
   { id: 'keeco-connector-gitee', name: '@keeco/plugins/builtin/connections/gitee' },
   { id: 'personal-local-storage', name: '@keeco/storage-sqlite' },
+  { id: 'keeco-app-store', name: '@keeco/app-store' },
+  { id: 'keeco-app-store-external-containers', name: '@keeco/app-store/external-containers' },
   { id: 'personal-local-sessions', name: '@keeco/personal-local-sessions' },
-  { id: 'personal-local-model-catalog', name: '@keeco/personal-local-model-catalog' }
+  { id: 'personal-local-model-catalog', name: '@keeco/personal-local-model-catalog' },
+  // 2026-10-30 身份、设备与连接器的插件设计：本机所有者主体与新连接面
+  //（无云端主体行；CLI 认证方式只在本地宿主登记）。
+  { id: 'keeco-identity-local-owner-principal', name: '@keeco/identity/local-owner-principal' },
+  { id: 'keeco-identity-authorization', name: '@keeco/identity/authorization' },
+  { id: 'keeco-connector-run-authority', name: '@keeco/execution-plane/connector-run-authority' },
+  { id: 'keeco-connections-egress', name: '@keeco/connections/egress' },
+  { id: 'keeco-connections-host-facts', name: '@keeco/connections/host-facts' },
+  { id: 'keeco-connections-tools', name: '@keeco/connections/tools' },
+  { id: 'keeco-connections-auth-device-code', name: '@keeco/connections/auth-device-code' },
+  { id: 'keeco-connections-auth-oauth-pkce', name: '@keeco/connections/auth-oauth-pkce' },
+  {
+    id: 'keeco-connections-auth-client-credentials',
+    name: '@keeco/connections/auth-client-credentials'
+  },
+  { id: 'keeco-connections-auth-secret-input', name: '@keeco/connections/auth-secret-input' },
+  { id: 'keeco-connections-auth-mcp', name: '@keeco/connections/auth-mcp' },
+  { id: 'keeco-connections-auth-cli', name: '@keeco/connections/auth-cli' },
+  {
+    id: 'keeco-connectors-http-request',
+    name: '@keeco/plugins/builtin/connectors/http-request/connector'
+  },
+  { id: 'keeco-connectors-github', name: '@keeco/plugins/builtin/connectors/github/provider' },
+  { id: 'keeco-connectors-gitee', name: '@keeco/plugins/builtin/connectors/gitee/provider' },
+  { id: 'keeco-connectors-feishu', name: '@keeco/plugins/builtin/connectors/feishu/provider' }
 ] as const satisfies readonly CompositionEntry[];
 
 export const personalLocalBundle = {
@@ -209,6 +277,7 @@ export const personalLocalBundle = {
 } as const;
 
 /** Native hosts select the same business entries; host facilities remain separate adapters. */
-export const mobileProfile = personalLocalProfile.filter((entry) =>
-  ['KeeCoMem', 'keeco-meeting'].includes(entry.id)
-);
+export const mobileProfile = [
+  ...personalLocalProfile.filter((entry) => ['KeeCoMem', 'keeco-meeting'].includes(entry.id)),
+  ...officeScopeProfile
+];

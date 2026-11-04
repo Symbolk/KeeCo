@@ -1,3 +1,5 @@
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
+import { orgSyncTestSource } from './helpers/org-sync-source.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { Context } from '@keeco/cordis';
@@ -131,7 +133,12 @@ describePg('seven defects: durable business behavior', () => {
       departments: [{ id: 'dept', name: 'Engineering', parentId: null }],
       users: [{ id: 'external-1', email: 'one@example.test', name: 'One', departmentIds: ['dept'] }]
     };
-    const sync = new OrgSyncService(pool, async () => structuredClone(snapshot));
+    const syncSource = await orgSyncTestSource(pool, 'sync-tenant');
+    const sync = new OrgSyncService(
+      pool,
+      async () => syncSource.prove(snapshot),
+      syncSource.authority
+    );
     const input = {
       tenantId: 'sync-tenant',
       actorId: 'admin',
@@ -296,6 +303,7 @@ describePg('seven defects: durable business behavior', () => {
       release = resolve;
     });
     const worker = await composeExecutionWorker({
+      mountOffice: cordisOfficeMount(),
       context: new Context(),
       config,
       trustedLocal: true,
@@ -364,6 +372,7 @@ describePg('seven defects: durable business behavior', () => {
     if (submitted.outcome !== 'created') throw new Error('Submit failed');
     await api.dispatchAll(1);
     const worker = await composeExecutionWorker({
+      mountOffice: cordisOfficeMount(),
       context: new Context(),
       config,
       trustedLocal: true

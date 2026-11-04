@@ -71,20 +71,28 @@ it('sends an optional token cap and finite limits with the server-issued identit
 it('uses bounded companion defaults, preserves the draft on refresh and keeps stop available while disabled', async () => {
   const view = render(<GoalPane {...props} companion />);
   await screen.findByText(/还没有持续目标/);
-  fireEvent.change(screen.getByLabelText('目标内容'), {target:{value:'持续检查项目'}});
-  fireEvent.click(screen.getByRole('button',{name:'刷新状态'}));
-  await waitFor(()=>expect(api.listSessionGoals).toHaveBeenCalledTimes(2));
+  fireEvent.change(screen.getByLabelText('目标内容'), { target: { value: '持续检查项目' } });
+  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));
+  await waitFor(() => expect(api.listSessionGoals).toHaveBeenCalledTimes(2));
   expect((screen.getByLabelText('目标内容') as HTMLTextAreaElement).value).toBe('持续检查项目');
-  fireEvent.click(screen.getByRole('button',{name:'开启目标'}));
-  await waitFor(()=>expect(api.createSessionGoal).toHaveBeenCalledTimes(1));
-  expect(api.createSessionGoal.mock.calls[0][1]).toMatchObject({quota:{maxWakes:3,maxElapsedMs:3600000},continuationPolicy:{intervalMs:600000,maxWakes:3}});
+  fireEvent.click(screen.getByRole('button', { name: '开启目标' }));
+  await waitFor(() => expect(api.createSessionGoal).toHaveBeenCalledTimes(1));
+  expect(api.createSessionGoal.mock.calls[0][1]).toMatchObject({
+    quota: { maxWakes: 3, maxElapsedMs: 3600000 },
+    continuationPolicy: { intervalMs: 600000, maxWakes: 3 }
+  });
   expect(api.createSessionGoal.mock.calls[0][1].quota.maxTokens).toBeUndefined();
-  api.listSessionGoals.mockResolvedValue({goals:[goal]});
+  api.listSessionGoals.mockResolvedValue({ goals: [goal] });
   view.rerender(<GoalPane {...props} companion paused revision={2} />);
   await screen.findByText(goal.objective);
-  expect(screen.getByRole('button',{name:'开启目标'}).hasAttribute('disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('button',{name:'停止目标'}));
-  await waitFor(()=>expect(api.controlSessionGoal).toHaveBeenCalledWith('session','goal',{expectedRevision:3,status:'stopped'}));
+  expect(screen.getByRole('button', { name: '开启目标' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '停止目标' }));
+  await waitFor(() =>
+    expect(api.controlSessionGoal).toHaveBeenCalledWith('session', 'goal', {
+      expectedRevision: 3,
+      status: 'stopped'
+    })
+  );
 });
 it('restores the exact pending cap after a lost response and retries without another credential', async () => {
   api.createSessionGoal.mockRejectedValueOnce(Error('网络断开'));
@@ -148,14 +156,29 @@ it('keeps viewing available while withholding writes from readers', async () => 
 });
 
 it('shows a durable refusal and retries the same goal with its current revision', async () => {
-  const paused = { ...goal, status: 'paused' as const, attention: { kind: 'admission_refused' as const, reason: 'model_unavailable' as const, occurredAt: '2026-10-21T00:00:00Z' } };
-  api.listSessionGoals.mockResolvedValueOnce({ goals: [paused] }).mockResolvedValue({ goals: [{ ...goal, revision: 4, attention: null }] });
+  const paused = {
+    ...goal,
+    status: 'paused' as const,
+    attention: {
+      kind: 'admission_refused' as const,
+      reason: 'model_unavailable' as const,
+      occurredAt: '2026-10-21T00:00:00Z'
+    }
+  };
+  api.listSessionGoals
+    .mockResolvedValueOnce({ goals: [paused] })
+    .mockResolvedValue({ goals: [{ ...goal, revision: 4, attention: null }] });
   render(<GoalPane {...props} />);
   expect(await screen.findByText('等待处理')).toBeTruthy();
   expect(screen.getByText(/所选模型当前不可用或授权已变化/)).toBeTruthy();
   expect(api.controlSessionGoal).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '重试续行' }));
-  await waitFor(() => expect(api.controlSessionGoal).toHaveBeenCalledWith('session', 'goal', { expectedRevision: 3, status: 'active' }));
+  await waitFor(() =>
+    expect(api.controlSessionGoal).toHaveBeenCalledWith('session', 'goal', {
+      expectedRevision: 3,
+      status: 'active'
+    })
+  );
   await screen.findByText('运行中');
   expect(screen.queryByText(/所选模型当前不可用或授权已变化/)).toBeNull();
   expect(api.createSessionGoal).not.toHaveBeenCalled();
@@ -163,10 +186,29 @@ it('shows a durable refusal and retries the same goal with its current revision'
 
 it('distinguishes an agent completion report from human confirmation and exposes its criteria', async () => {
   const completion: NonNullable<SessionGoalView['completion']> = {
-    kind: 'agent_reported', runId: 'run', inputId: 'input', finishCallId: 'finish',
-    reportedAt: '2026-10-21T04:00:00.000Z', objectiveDigest: 'sha256:fixture',
-    report: { objective: goal.objective, summary: '项目测试通过。', criteria: [{ requirement: '复现原故障', purpose: 'observation', callIds: ['baseline'] }, { requirement: '验证实际项目测试结果', callIds: ['check'] }] },
-    evidence: [{ callId: 'baseline', tool: 'project.process.run', purpose: 'observation', resultDigest: 'sha256:baseline' }, { callId: 'check', tool: 'project.process.run', resultDigest: 'sha256:fixture' }]
+    kind: 'agent_reported',
+    runId: 'run',
+    inputId: 'input',
+    finishCallId: 'finish',
+    reportedAt: '2026-10-21T04:00:00.000Z',
+    objectiveDigest: 'sha256:fixture',
+    report: {
+      objective: goal.objective,
+      summary: '项目测试通过。',
+      criteria: [
+        { requirement: '复现原故障', purpose: 'observation', callIds: ['baseline'] },
+        { requirement: '验证实际项目测试结果', callIds: ['check'] }
+      ]
+    },
+    evidence: [
+      {
+        callId: 'baseline',
+        tool: 'project.process.run',
+        purpose: 'observation',
+        resultDigest: 'sha256:baseline'
+      },
+      { callId: 'check', tool: 'project.process.run', resultDigest: 'sha256:fixture' }
+    ]
   };
   api.listSessionGoals.mockResolvedValue({ goals: [{ ...goal, status: 'complete', completion }] });
   render(<GoalPane {...props} />);
@@ -177,7 +219,19 @@ it('distinguishes an agent completion report from human confirmation and exposes
   expect(screen.getByText('观察记录：')).toBeTruthy();
   expect(screen.getByText('观察记录说明当时的结果，不代表修复验证通过。')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '继续' })).toBeNull();
-  api.listSessionGoals.mockResolvedValue({ goals: [{ ...goal, status: 'complete', completion: { kind: 'user_confirmed', confirmedBy: 'owner', reportedAt: completion.reportedAt } }] });
+  api.listSessionGoals.mockResolvedValue({
+    goals: [
+      {
+        ...goal,
+        status: 'complete',
+        completion: {
+          kind: 'user_confirmed',
+          confirmedBy: 'owner',
+          reportedAt: completion.reportedAt
+        }
+      }
+    ]
+  });
   fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));
   await screen.findByText('用户已确认目标完成。');
   expect(screen.queryByText('智能体报告完成')).toBeNull();

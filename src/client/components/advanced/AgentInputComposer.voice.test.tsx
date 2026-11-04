@@ -4,6 +4,7 @@ import { AgentInputComposer } from './AgentInputComposer';
 
 const speech = vi.hoisted(() => ({
   available: false,
+  error: undefined as string | undefined,
   preference: vi.fn(),
   streamStart: vi.fn(),
   streamStop: vi.fn()
@@ -20,6 +21,7 @@ vi.mock('./useStreamingSpeechInput', () => ({
   useStreamingSpeechInput: () => ({
     supported: true,
     status: 'idle',
+    error: speech.error,
     startListening: speech.streamStart,
     toggleListening: speech.streamStart,
     stopListening: speech.streamStop,
@@ -31,6 +33,7 @@ const browserStart = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   speech.available = false;
+  speech.error = undefined;
   speech.preference.mockResolvedValue({ mode: 'browser' });
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   vi.stubGlobal(
@@ -120,7 +123,9 @@ it('keeps voice settings reachable without starting a second capture during a me
     Object.assign(new Event('pointerdown', { bubbles: true }), { isPrimary: true, pointerId: 1 })
   );
   fireEvent.click(mic);
-  expect((await screen.findByRole('menuitem', { name: '语音输入' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(
+    ((await screen.findByRole('menuitem', { name: '语音输入' })) as HTMLButtonElement).disabled
+  ).toBe(true);
   fireEvent.click(screen.getByRole('menuitem', { name: '语音设置' }));
   expect(settings).toHaveBeenCalledOnce();
   expect(browserStart).not.toHaveBeenCalled();
@@ -212,4 +217,24 @@ it('refreshes the composer after voice settings are saved without reloading the 
   window.dispatchEvent(new Event('keeco:asr-preference-changed'));
   fireEvent.click(await screen.findByRole('button', { name: '开始语音输入' }));
   expect(speech.streamStart).toHaveBeenCalledOnce();
+});
+
+it('takes mobile owners straight to settings for an unconfigured service', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  vi.stubGlobal('keecoHost', undefined);
+  speech.available = true;
+  speech.error = '流式语音识别未配置';
+  const settings = vi.fn();
+  render(
+    <AgentInputComposer
+      value="原草稿"
+      onValueChange={vi.fn()}
+      onSubmit={vi.fn()}
+      onVoiceSettings={settings}
+    />
+  );
+  await screen.findByText('流式语音识别未配置');
+  expect(screen.queryByText(/在系统设置的隐私权限/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '语音设置' }));
+  expect(settings).toHaveBeenCalledOnce();
 });

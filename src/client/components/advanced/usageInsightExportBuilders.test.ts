@@ -247,8 +247,8 @@ describe('usageInsightExportBuilders', () => {
 
   it('explains on-demand fetch wait in phase and hint copy', () => {
     expect(usageInsightExportPhaseLabel('fetching', 'png')).toContain('按需查询');
-    expect(usageInsightExportOnDemandHint(true)).toContain('几秒到十几秒');
-    expect(usageInsightExportOnDemandHint(false)).toContain('改选其他时间范围');
-    expect(usageInsightExportFetchingDetail()).toContain('分步按需查询');
+    expect(usageInsightExportOnDemandHint(true)).toContain('所选时间范围');
+    expect(usageInsightExportOnDemandHint(false)).toContain('当前已加载的数据');
+    expect(usageInsightExportFetchingDetail()).toContain('正在读取所选时间范围');
   });
 });

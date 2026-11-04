@@ -87,7 +87,7 @@ export function CollaborationPluginModal({
         />
         <footer className="plugin-combination-footer">
           <span>{interfaceCopy('个人配置仅供自己使用')}</span>
-          <Button type="primary" onClick={onClose}>
+          <Button color="primary" onClick={onClose}>
             {interfaceCopy('完成')}
           </Button>
         </footer>
@@ -431,11 +431,7 @@ export function CollaborationPluginPanel({
                 {interfaceCopy(' 项')}
               </span>
             </div>
-            <p className="plugin-quiet-label">
-              {interfaceCopy(
-                '当前服务装配；本轮实际使用的插件见执行记录。变更插件组合用于新一轮执行。'
-              )}
-            </p>
+            <p className="plugin-quiet-label">{interfaceCopy('插件组合变更用于下一轮任务。')}</p>
             <CatalogLayout
               layout={catalogLayout}
               surface="outlined"

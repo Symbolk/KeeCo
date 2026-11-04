@@ -1,7 +1,12 @@
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand } from '@keeco/contracts';
-import { OfficeServiceError, parseInvocation, type OfficeInvocationContext } from '@keeco/office';
+import {
+  OfficeServiceError,
+  OfficeResourceError,
+  parseInvocation,
+  type OfficeInvocationContext
+} from '@keeco/office';
 import { SLIDE_LAYOUTS } from '@keeco/office-kernel';
 import {
   COLLABORATION_OFFICE_CAPABILITY,
@@ -57,6 +62,48 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
 }
 
 describe('Session Cordis Office dispatch gate', () => {
+  it('allows export only with a whole-document reference and passes its pinned revision to Office', async () => {
+    const scope = {
+      documentId: 'doc',
+      version: 3,
+      digest: 'c'.repeat(64),
+      format: 'docx' as const
+    };
+    let scopes = [scope];
+    const invoke = vi.fn(async (_context: OfficeInvocationContext) => ({
+      documentId: 'doc',
+      version: 3,
+      digest: scope.digest,
+      format: 'docx',
+      attachmentId: 'attachment'
+    }));
+    const target = createCollaborationOfficeTarget({ authorize: async () => scopes, invoke });
+    const request = command();
+    request.input['operation'] = 'export';
+    request.input['arguments'] = { documentId: 'doc' };
+    expect(await target.execute(request)).toMatchObject({
+      outcome: 'succeeded',
+      output: { attachmentId: 'attachment' }
+    });
+    expect(invoke.mock.calls[0]?.[0]).toMatchObject({ reviews: [scope] });
+    scopes = [{ ...scope, ...{ blockId: 'p1' } }];
+    expect(await target.execute(request)).toMatchObject({
+      outcome: 'failed',
+      error: { code: 'review_scope_denied' }
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+  it('preserves resource capacity guidance without relabelling it as an argument error', async () => {
+    const message =
+      'Office 文件读取需要处理 22020096 字节；本次可处理 18000000 字节。请释放资源后重试；原文件未修改。';
+    const result = await createCollaborationOfficeTarget({
+      pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
+      invoke: async () => {
+        throw new OfficeResourceError(message);
+      }
+    }).execute(command());
+    expect(result.error).toEqual({ code: 'compute_unavailable', message });
+  });
   it('refuses an operation outside the sealed selection before invoking Office', async () => {
     const invoke = vi.fn(async () => ({ ok: true }));
     const target = createCollaborationOfficeTarget({
@@ -205,6 +252,23 @@ describe('Session Cordis Office dispatch gate', () => {
     const properties = capability?.inputSchema?.['properties'] as
       Record<string, { description?: string }> | undefined;
     expect(properties?.['arguments']?.description).toContain('create accepts title, format');
+    expect(properties?.['arguments']?.description).toContain('optional variant');
+    const argumentProperties = (
+      properties?.['arguments'] as { properties?: Record<string, unknown> } | undefined
+    )?.properties;
+    expect(argumentProperties).toHaveProperty('template');
+    expect(argumentProperties).toHaveProperty('variant');
+    const commandFields = (
+      argumentProperties?.['commands'] as
+        { items?: { properties?: Record<string, unknown> } } | undefined
+    )?.items?.properties;
+    expect(commandFields).toHaveProperty('slideId');
+    expect(commandFields).toHaveProperty('layout');
+    expect(commandFields).toHaveProperty('theme');
+    expect(commandFields).toHaveProperty('variant');
+    expect(commandFields).toHaveProperty('bullets');
+    expect(commandFields).toHaveProperty('clientRef');
+    expect(argumentProperties).toHaveProperty('name');
     expect(properties?.['arguments']?.description).toContain(
       'Never put source range fields on replaceSourceText'
     );

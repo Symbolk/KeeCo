@@ -125,6 +125,11 @@ function parseTarget(rawUrl: string): ParsedTarget {
   };
 }
 
+/** Canonical credential audience, with the same URL boundary as invocation. */
+export function httpServiceAudience(url: string): string {
+  return parseTarget(url).origin;
+}
+
 export async function resolvePublicAddress(
   hostname: string,
   resolve: (hostname: string) => Promise<{ address: string }[]>

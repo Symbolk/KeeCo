@@ -15,6 +15,9 @@ export function useWorkspaceGuards() {
     for (const guard of guards.current.values()) if (!(await guard())) return false;
     return true;
   }, []);
-  const canReplacePreview = useCallback((key: string) => previewGuards.current.get(key)?.() ?? false, []);
+  const canReplacePreview = useCallback(
+    (key: string) => previewGuards.current.get(key)?.() ?? false,
+    []
+  );
   return { register, canClose, canLeave, canReplacePreview };
 }

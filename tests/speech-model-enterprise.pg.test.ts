@@ -139,9 +139,9 @@ it('uses an enterprise ASR model from a personal host through device authorizati
     }
   );
   cleanup.push(() => local.close());
-  const login = await local.accounts.localDefault({ ip: null, userAgent: 'isolated-speech' });
+  const login = await local.owners.bootstrap({ ip: null, userAgent: 'isolated-speech' });
   const headers = {
-    cookie: `speech_resource_test=${login.login.token}`,
+    cookie: `speech_resource_test=${login.token}`,
     origin: localOrigin,
     host: new URL(localOrigin).host
   };

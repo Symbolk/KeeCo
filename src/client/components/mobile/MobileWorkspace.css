@@ -279,6 +279,10 @@
     min-height: 0;
     overflow-y: auto;
   }
+  html .sess-conversation > .sess-composer-wrap:has(.sess-dock) {
+    max-height: none;
+    overflow: visible;
+  }
   html .sess-composer {
     width: 100%;
   }
@@ -288,6 +292,9 @@
   }
   html .sess-composer .sess-dock {
     border-radius: 20px 20px 0 0;
+  }
+  html .sess-composer .sess-dock[data-kind] {
+    border-radius: var(--keeco-radius-lg);
   }
   html .sess-composer-context {
     padding-inline: 12px;

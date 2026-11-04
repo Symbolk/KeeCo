@@ -69,7 +69,7 @@ export interface BrowserFrameSourceDeps {
    * never see a refusal).
    */
   readonly useGuard?: (input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
   }) => Promise<{ allowed: true } | { refused: { code: string } }>;
   /** Throttle window for the use re-check (default 1000ms — bounded staleness). */
@@ -252,7 +252,7 @@ export class BrowserFrameSource {
         let verdict: { allowed: true } | { refused: { code: string } };
         try {
           verdict = await this.deps.useGuard({
-            accountId: resource.ownerAccountId,
+            subjectId: resource.ownerSubjectId,
             resourceId
           });
         } catch (error) {
@@ -298,7 +298,7 @@ export class BrowserFrameSource {
         return;
       }
       const written = await this.deps.attachments.write({
-        ownerAccountId: resource.ownerAccountId,
+        ownerSubjectId: resource.ownerSubjectId,
         runId: entry.frameSessionId,
         mimeType: capture.mimeType,
         byteSize: capture.byteSize,
@@ -320,7 +320,7 @@ export class BrowserFrameSource {
       if (reaped.length > 0 && this.deps.attachments.remove) {
         for (const attachmentId of reaped) {
           await this.deps.attachments
-            .remove({ attachmentId, ownerAccountId: resource.ownerAccountId })
+            .remove({ attachmentId, ownerSubjectId: resource.ownerSubjectId })
             .catch(() => undefined);
         }
       }

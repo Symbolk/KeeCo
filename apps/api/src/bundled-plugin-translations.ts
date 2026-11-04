@@ -1,5 +1,84 @@
 /** Maintained alongside the bundled Chinese catalog; keys are stable package aliases. */
 export const bundledPluginEnglish: Readonly<Record<string, readonly [string, string]>> = {
+  'app-store': ['App Store', 'Manage application listings, versions and installations.'],
+  'model-routing': ['Model routing', 'Select available models using saved routing preferences.'],
+  'personal-todos': ['To-dos', 'Maintain to-do items, due dates and completion status.'],
+  notifications: ['Notifications', 'Read and update notification state for the current owner.'],
+  'personal-files': ['Personal files', 'Access authorized files and their versions.'],
+  'identity-principal': [
+    'Request identity',
+    'Resolve verified requests to their acting principal.'
+  ],
+  'identity-authorization': [
+    'Operation authorization',
+    'Check permissions for the acting principal and requested operation.'
+  ],
+  'identity-local-owner-principal': [
+    'Device owner identity',
+    'Resolve the local owner on the trusted host.'
+  ],
+  'connector-run-authority': [
+    'External application authorization',
+    'Verify run identity and permission for external application calls.'
+  ],
+  'connections-egress': [
+    'External request policy',
+    'Check external destinations and outbound request conditions.'
+  ],
+  'connections-host-facts': [
+    'Host capabilities',
+    'Report platform capabilities supplied by this host.'
+  ],
+  'connections-tools': [
+    'External application tools',
+    'Expose tool operations registered by external applications.'
+  ],
+  'connections-auth-device-code': [
+    'Device code authorization',
+    'Use the provider’s device code authorization flow.'
+  ],
+  'connections-auth-oauth-pkce': [
+    'OAuth with PKCE',
+    'Authorize through the provider using a PKCE challenge.'
+  ],
+  'connections-auth-client-credentials': [
+    'Client credentials',
+    'Obtain access tokens using server-side application credentials.'
+  ],
+  'connections-auth-secret-input': [
+    'Secret credentials',
+    'Accept secret credentials required by an external application.'
+  ],
+  'connections-auth-mcp': ['MCP authorization', 'Handle authorization for MCP service access.'],
+  'connections-auth-cli': [
+    'Command-line authorization',
+    'Authorize through host-supported command-line flows.'
+  ],
+  'connectors-http-request': [
+    'HTTP request adapter',
+    'Send HTTP requests for configured external services.'
+  ],
+  'connectors-github': [
+    'GitHub service adapter',
+    'Provide server-side operations for the GitHub application.'
+  ],
+  'connectors-gitee': [
+    'Gitee service adapter',
+    'Provide server-side operations for the Gitee application.'
+  ],
+  'connectors-feishu': [
+    'Feishu service adapter',
+    'Provide server-side operations for the Feishu application.'
+  ],
+  'data-chat': ['Data analysis', 'Query authorized data sources from a session.'],
+  'personal-contacts': [
+    'Personal contacts',
+    'Find and maintain contacts belonging to the local owner.'
+  ],
+  'app-store-external-containers': [
+    'External application data',
+    'Isolate external application data by installation.'
+  ],
   'connector-feishu': ['Feishu Calendar', 'Read authorized calendars and events.'],
   'connector-tencent-meeting': [
     'Tencent Meeting',
@@ -181,7 +260,10 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
   ],
   memory: ['Memory', 'Store conversation memories for retrieval by authorized agents.'],
   automation: ['Automation tasks', 'Create, manage and execute automation tasks and view results.'],
-  'automation-skills': ['Automation task skills', 'Provide instructions for task creation, management, approvals and results.'],
+  'automation-skills': [
+    'Automation task skills',
+    'Provide instructions for task creation, management, approvals and results.'
+  ],
   tags: ['Tag service', 'Maintain tags used by capability and model catalogs.'],
   websearch: [
     'Web search',
@@ -230,6 +312,7 @@ export const bundledPluginTagEnglish: Readonly<Record<string, string>> = {
   语音: 'Speech',
   转写: 'Transcription',
   日程: 'Agenda',
+  日历: 'Calendar',
   连接: 'Connections',
   设备: 'Devices',
   网络: 'Network',

@@ -81,19 +81,14 @@ it.skipIf(process.env.KEECO_REAL_PEER_ATTACHMENT !== '1')(
           })
         ).statusCode
       ).toBe(200);
-      const owner = (
-        await desktop.runtime.runtime.context.sqliteDatabase.query(
-          'SELECT u.tenant_id,a.owner_user_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=?',
-          [desktop.accountId]
-        )
-      ).rows[0]!;
+      const owner = desktop.owner;
       const sessionId = newEntityId();
       await desktop.runtime.runtime.context.personalLocalSessions.store.createSession({
         sessionId,
-        tenantId: String(owner.tenant_id),
+        tenantId: owner.tenantId,
         workspaceId: configSchema.parse({}).runtime.workspaceId,
         ownerType: 'human',
-        ownerId: String(owner.owner_user_id),
+        ownerId: owner.userId,
         title: '远端附件验收',
         now: new Date()
       });

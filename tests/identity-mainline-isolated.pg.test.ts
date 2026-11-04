@@ -1,3 +1,4 @@
+import { orgSyncTestSource } from './helpers/org-sync-source.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -64,115 +65,41 @@ async function world(mode: 'managed' | 'local-default' = 'managed') {
 }
 
 suite('identity authentication mainline: isolated full application', () => {
-  it('assigns different default identities to independent installations', async () => {
-    const first = await world('local-default');
-    const second = await world('local-default');
-    const boot = async (app: typeof first.app) =>
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/v1/auth/local-default',
-          headers: {
-            host: '127.0.0.1:4310',
-            origin: 'http://127.0.0.1:4310',
-            'x-keeco-local-bootstrap': '1'
-          },
-          payload: {}
-        })
-      ).json();
-    const left = await boot(first.app),
-      right = await boot(second.app);
-    expect(isEntityId(left.accountId)).toBe(true);
-    expect(isEntityId(right.accountId)).toBe(true);
-    expect(left.accountId).not.toBe(right.accountId);
-  }, 60000);
-  it('boots one default account without registration, preserves data, and rejects remote/CSRF/invalid-session fallback', async () => {
+  it('keeps Web account authentication authoritative with a legacy local-default configuration', async () => {
     const { app, pool, cookies } = await world('local-default');
     const headers = {
       host: '127.0.0.1:4310',
       origin: 'http://127.0.0.1:4310',
       'x-keeco-local-bootstrap': '1'
     };
-    const boot = (extra: Record<string, string> = {}) =>
-      app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/local-default',
-        headers: { ...headers, ...extra },
-        payload: {}
-      });
+    expect((await app.inject('/api/public/v1/auth-mode')).json()).toEqual({ mode: 'managed' });
+    for (const url of ['/api/v1/auth/local-default', '/api/v1/auth/local-host']) {
+      expect((await app.inject({ method: 'POST', url, headers, payload: {} })).statusCode).toBe(
+        404
+      );
+    }
     expect((await app.inject({ url: '/api/v1/me', headers })).statusCode).toBe(401);
-    const [first, concurrent] = await Promise.all([boot(), boot()]);
-    expect(first.statusCode, first.body).toBe(200);
-    expect(concurrent.statusCode, concurrent.body).toBe(200);
-    expect(first.json().accountId).toBe(concurrent.json().accountId);
-    expect(isEntityId(first.json().accountId)).toBe(true);
-    await expect(
-      pool.query('UPDATE identity_accounts SET id=$1 WHERE id=$2', [
-        newEntityId(),
-        first.json().accountId
-      ])
-    ).rejects.toMatchObject({ code: '23514' });
-    const cookie = cookies(first);
-    const profile = await app.inject({ url: '/api/v1/me', headers: { ...headers, cookie } });
-    expect(profile.statusCode, profile.body).toBe(200);
-    expect(profile.json()).toMatchObject({
-      displayName: 'default',
-      accountId: first.json().accountId
-    });
-    const project = await app.inject({
+    expect((await pool.query('SELECT id FROM identity_accounts')).rows).toEqual([]);
+    const created = await app.inject({
       method: 'POST',
-      url: '/api/v1/projects',
-      headers: { ...headers, cookie },
-      payload: { name: 'Local personal project', commandKey: 'create-local-project' }
+      url: '/api/v1/auth/register',
+      payload: { email: 'web-only@example.test', password: 'isolated-web-only-account' }
     });
-    expect(project.statusCode, project.body).toBe(200);
-    const reboot = await boot();
-    expect(reboot.json().accountId).toBe(first.json().accountId);
-    expect(
-      (
-        await app.inject({
-          url: `/api/v1/projects/${project.json().project.id}`,
-          headers: { ...headers, cookie: cookies(reboot) }
-        })
-      ).statusCode
-    ).toBe(200);
-    expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(1);
-    expect(
-      (await pool.query("SELECT count(*)::int n FROM identity_tenants WHERE kind='organization'"))
-        .rows[0].n
-    ).toBe(0);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/v1/account/password/setup',
-          headers: { ...headers, cookie },
-          payload: { newPassword: 'Unwanted-local-password' }
-        })
-      ).statusCode
-    ).toBe(401);
-    expect((await boot({ origin: 'https://evil.example' })).statusCode).toBe(403);
-    expect((await boot({ 'x-keeco-local-bootstrap': '' })).statusCode).toBe(403);
-    expect((await boot({ 'x-forwarded-for': '203.0.113.9' })).statusCode).toBe(403);
-    expect((await boot({ host: 'evil.example' })).statusCode).toBe(403);
-    expect((await boot({ cookie: `${cookies(first).split('=')[0]}=invalid` })).statusCode).toBe(
-      401
-    );
-    const logout = await app.inject({
-      method: 'POST',
-      url: '/api/center/v1/auth/logout',
-      headers: { ...headers, cookie: `${cookies(first).split('=')[0]}=invalid` }
-    });
-    expect(logout.statusCode, logout.body).toBe(200);
-    expect([logout.headers['set-cookie']].flat().join(';')).toContain('Max-Age=0');
+    expect(created.statusCode, created.body).toBe(201);
+    const accountId = created.json().accountId;
+    expect(isEntityId(accountId)).toBe(true);
     await expect(
-      pool.query("INSERT INTO identity_accounts(id) VALUES ('default')")
+      pool.query('UPDATE identity_accounts SET id=$1 WHERE id=$2', [newEntityId(), accountId])
     ).rejects.toMatchObject({ code: '23514' });
-    await pool.query("UPDATE identity_accounts SET status='disabled' WHERE id=$1", [
-      first.json().accountId
+    const response = await app.inject({ url: '/api/v1/me', headers: { cookie: cookies(created) } });
+    expect(response.json()).toMatchObject({ productSurface: 'web', accountId });
+    await pool.query("UPDATE identity_accounts SET status='disabled' WHERE id=$1", [accountId]);
+    expect(
+      (await app.inject({ url: '/api/v1/me', headers: { cookie: cookies(created) } })).statusCode
+    ).toBeGreaterThanOrEqual(400);
+    expect((await pool.query('SELECT id FROM identity_accounts')).rows).toEqual([
+      { id: accountId }
     ]);
-    expect((await boot()).statusCode).toBeGreaterThanOrEqual(400);
-    expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(1);
   }, 60000);
 
   it('requires a browser-bound choice without email, links original accounts, and rejects takeover/replay', async () => {
@@ -458,18 +385,24 @@ suite('identity authentication mainline: isolated full application', () => {
       ).rowCount
     ).toBe(0);
     expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(3);
-    const sync = new OrgSyncService(pool, async () => ({
-      externalOrgId: 'synthetic-org',
-      departments: [{ id: 'department', name: '研发', parentId: null }],
-      users: [
-        {
-          id: 'directory-subject',
-          email: 'directory-sync@example.test',
-          name: '待认领成员',
-          departmentIds: ['department']
-        }
-      ]
-    }));
+    const syncSource = await orgSyncTestSource(pool, config.runtime.tenantId);
+    const sync = new OrgSyncService(
+      pool,
+      async () =>
+        syncSource.prove({
+          externalOrgId: 'synthetic-org',
+          departments: [{ id: 'department', name: '研发', parentId: null }],
+          users: [
+            {
+              id: 'directory-subject',
+              email: 'directory-sync@example.test',
+              name: '待认领成员',
+              departmentIds: ['department']
+            }
+          ]
+        }),
+      syncSource.authority
+    );
     const syncInput = {
       tenantId: config.runtime.tenantId,
       actorId: legacyUser,

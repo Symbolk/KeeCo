@@ -45,7 +45,7 @@ export interface SessionSyncItem {
   readonly ownerId: string;
   readonly lifecycle: string;
   readonly revision: number;
-  readonly contentVersion:number;
+  readonly contentVersion: number;
   readonly title: string;
   readonly updatedAt: string;
 }
@@ -312,7 +312,7 @@ const mapItem = (row: SessionSyncRow): SessionSyncItem => ({
   ownerId: text(row['owner_id']),
   lifecycle: text(row['lifecycle']),
   revision: num(row['revision']),
-  contentVersion: Math.max(1,num(row['next_event_seq'])),
+  contentVersion: Math.max(1, num(row['next_event_seq'])),
   title: text(row['title']),
   updatedAt: iso(row['updated_at'])
 });

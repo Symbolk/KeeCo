@@ -1,0 +1,36 @@
+{
+  "layouts": [
+    {
+      "width": 1440,
+      "overviewOverflow": false,
+      "detailOverflow": false
+    },
+    {
+      "width": 768,
+      "overviewOverflow": false,
+      "detailOverflow": false
+    },
+    {
+      "width": 390,
+      "overviewOverflow": false,
+      "detailOverflow": false
+    },
+    {
+      "width": 320,
+      "overviewOverflow": false,
+      "detailOverflow": false
+    }
+  ],
+  "checks": {
+    "allDomains": true,
+    "searchFocus": true,
+    "searchReturn": true,
+    "expansionReturn": true,
+    "keyboard": true,
+    "printContent": true,
+    "printRestore": true,
+    "darkText": true,
+    "mobileSelection": true
+  },
+  "errors": []
+}

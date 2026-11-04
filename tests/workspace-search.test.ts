@@ -1,3 +1,5 @@
+import { PgDocumentStore, documentDigest } from '@keeco/document';
+import { testDocumentContent } from './helpers/document-content.js';
 import Fastify from 'fastify';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -117,20 +119,30 @@ describe('workspace search', () => {
     const query = vi.fn((sql: string) =>
       sql.includes('to_regclass')
         ? Promise.resolve({ rows: [{ ready: true }] })
-        : Promise.resolve({
-            rows: [
-              {
-                id: 'document-1',
-                kind: 'document',
-                title: '项目说明.md',
-                excerpt: '项目目标',
-                location: '我的文件',
-                updated_at: new Date('2026-09-26T09:00:00.000Z'),
-                matched_field: 'content',
-                parent_id: 'folder-1'
-              }
-            ]
-          })
+        : sql.includes('SELECT content,content_ref,content_digest FROM (')
+          ? Promise.resolve({
+              rows: [
+                {
+                  content: Buffer.from('项目目标'),
+                  content_ref: null,
+                  content_digest: documentDigest(Buffer.from('项目目标'))
+                }
+              ]
+            })
+          : Promise.resolve({
+              rows: [
+                {
+                  id: 'document-1',
+                  kind: 'document',
+                  title: '项目说明.md',
+                  excerpt: '项目目标',
+                  location: '我的文件',
+                  updated_at: new Date('2026-09-26T09:00:00.000Z'),
+                  matched_field: 'content',
+                  parent_id: 'folder-1'
+                }
+              ]
+            })
     );
     const { app } = appFor({ tenantId: 'tenant-a', userId: 'user-b' }, query);
     const result = await app.inject({
@@ -160,6 +172,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       let actor = { tenantId: 'tenant-a', userId: 'user-a' };
       registerWorkspaceSearchRoutes(app, {
         pool,
+        contentStore: testDocumentContent(pool),
         resolveActor: () => actor
       });
       const response = await app.inject({
@@ -170,10 +183,35 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ items: [], unavailable: [], hasMore: false });
       await pool.query(
+        `INSERT INTO skills(id,tenant_id,key,name,description,i18n,created_by)
+         VALUES ('search-skill','tenant-a','search-skill','"搜索技能"','"原描述"',
+           '{"defaultLocale":"zh-CN","translations":{"en":{"name":"Searchable skill","description":"English description"}}}', 'user-a')`
+      );
+      for (const [language, query, description] of [
+        ['en', 'Searchable skill', 'English description'],
+        ['zh', '搜索技能', '原描述']
+      ]) {
+        const result = await app.inject({
+          method: 'POST',
+          url: '/api/v1/search/query',
+          payload: { category: 'capabilities', language, query }
+        });
+        expect(result.json()).toMatchObject({
+          items: [{ id: 'search-skill', title: query, excerpt: description }],
+          unavailable: []
+        });
+      }
+      await pool.query(
         `INSERT INTO document_revisions
           (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name)
          VALUES ($1,$2,$3,1,$4,$5,'md','项目计划.md')`,
-        ['tenant-a', 'user-a', 'doc-one', Buffer.from('项目目标和进度'), 'a'.repeat(64)]
+        [
+          'tenant-a',
+          'user-a',
+          'doc-one',
+          Buffer.from('项目目标和进度'),
+          documentDigest(Buffer.from('项目目标和进度'))
+        ]
       );
       const owned = await app.inject({
         method: 'POST',
@@ -182,6 +220,33 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       });
       expect(owned.json().items).toMatchObject([
         { id: 'doc-one', title: '项目计划.md', category: 'files' }
+      ]);
+      const bytes = Buffer.from('外置搜索独有内容');
+      const digest = documentDigest(bytes);
+      await new PgDocumentStore(pool, testDocumentContent(pool)).commitBatch(
+        actor,
+        'external-document',
+        {
+          expectedVersion: 0,
+          revision: {
+            id: 'external-document',
+            version: 1,
+            content: bytes,
+            digest,
+            format: 'text',
+            sourceName: 'index-only.txt'
+          },
+          proposals: [],
+          receipt: { key: 'create', digest, response: {} }
+        }
+      );
+      const external = await app.inject({
+        method: 'POST',
+        url: '/api/v1/search/query',
+        payload: { query: '搜索独有', category: 'files' }
+      });
+      expect(external.json().items).toMatchObject([
+        { id: 'external-document', matchedField: 'content', excerpt: bytes.toString() }
       ]);
       actor = { tenantId: 'tenant-a', userId: 'user-b' };
       const otherUser = await app.inject({

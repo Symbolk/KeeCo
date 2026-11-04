@@ -156,7 +156,7 @@ export function SessionCreationCards({
                             { value: 'sandbox', label: interfaceCopy('沙箱运行') }
                           ]}
                         />
-                        <p>{interfaceCopy('更改后需重新测试；两种方式均遵守工具授权和审计。')}</p>
+                        <p>{interfaceCopy('更改后需重新测试。')}</p>
                       </label>
                     )}
                     <p className="sess-creation-description">

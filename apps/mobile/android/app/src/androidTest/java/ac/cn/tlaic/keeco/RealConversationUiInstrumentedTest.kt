@@ -142,7 +142,7 @@ class RealConversationUiInstrumentedTest {
                     awaitUi(web, "first-use guide", predicate = "!!document.querySelector('.personal-welcome') && Array.from(document.querySelectorAll('button')).some(e=>e.textContent.trim()==='先看看工作台')")
                     evaluate(web, "Array.from(document.querySelectorAll('button')).find(e=>e.getClientRects().length&&e.textContent.trim()==='先看看工作台')?.click();true")
                     awaitUi(web, "first-use guide dismissed", predicate = "!document.querySelector('.personal-welcome')")
-                    val account = call(web, probe, "account.current", null).getJSONObject("ownerUser").getString("userId")
+                    val account = call(web, probe, "owner.current", null).getJSONObject("ownerUser").getString("userId")
                     val bytes = "附件准备状态回归".toByteArray(Charsets.UTF_8)
                     val upload = call(web, probe, "attachment.begin", JSONObject().put("name", "preparation.txt").put("mediaType", "text/plain").put("sizeBytes", bytes.size)).getString("uploadId")
                     call(web, probe, "attachment.append", JSONObject().put("uploadId", upload).put("offset", 0).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))

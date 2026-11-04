@@ -17,6 +17,7 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/storage": "0.1.0",
     "pg": "8.23.0",

@@ -315,7 +315,8 @@ describe('SessionTitleGeneration', () => {
       return '季度复盘';
     });
     await expect(generation.generate(scope, sessionId, settled())).resolves.toMatchObject({
-      outcome: 'renamed', session: { title: '季度复盘' }
+      outcome: 'renamed',
+      session: { title: '季度复盘' }
     });
   });
 

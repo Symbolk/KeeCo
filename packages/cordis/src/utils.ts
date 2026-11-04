@@ -3,40 +3,90 @@ import type { Context, Service } from './index.js';
 
 /** Ordered collection of disposable values with O(1) deletion by value. */
 export class DisposableList<T extends WeakKey> {
-  private sn = 0;
-  private map = new Map<number, T>();
-  private weak = new WeakMap<T, number>();
+  private first: DisposableNode<T> | undefined;
+  private last: DisposableNode<T> | undefined;
+  private size = 0;
+  private weak = new WeakMap<T, DisposableNode<T>>();
 
   get length() {
-    return this.map.size;
+    return this.size;
   }
 
   push(value: T) {
-    const sn = ++this.sn;
-    this.map.set(sn, value);
-    this.weak.set(value, sn);
-    return () => this.map.delete(sn);
+    return this.insert(value, false);
+  }
+
+  unshift(value: T) {
+    return this.insert(value, true);
+  }
+
+  private insert(value: T, prepend: boolean) {
+    const handle: { node?: DisposableNode<T> } = {};
+    const node: DisposableNode<T> = { value, active: true, handle };
+    handle.node = node;
+    if (prepend) {
+      node.next = this.first;
+      if (this.first) this.first.previous = node;
+      else this.last = node;
+      this.first = node;
+    } else {
+      node.previous = this.last;
+      if (this.last) this.last.next = node;
+      else this.first = node;
+      this.last = node;
+    }
+    this.size++;
+    this.weak.set(value, node);
+    return () => (handle.node ? this.remove(handle.node) : false);
+  }
+
+  private remove(node: DisposableNode<T>) {
+    if (!node.active) return false;
+    node.active = false;
+    delete node.handle.node;
+    if (node.previous) node.previous.next = node.next;
+    else this.first = node.next;
+    if (node.next) node.next.previous = node.previous;
+    else this.last = node.previous;
+    if (this.weak.get(node.value) === node) this.weak.delete(node.value);
+    this.size--;
+    return true;
   }
 
   delete(value: T) {
-    const sn = this.weak.get(value);
-    if (!sn) return false;
-    return this.map.delete(sn);
+    const node = this.weak.get(value);
+    return node ? this.remove(node) : false;
   }
 
   clear() {
-    const values = [...this.map.values()];
-    this.map.clear();
+    const values = [...this];
+    for (let node = this.first; node; node = node.next) {
+      node.active = false;
+      delete node.handle.node;
+    }
+    this.first = this.last = undefined;
+    this.size = 0;
+    this.weak = new WeakMap();
     return values.reverse();
   }
 
-  [Symbol.iterator]() {
-    return this.map.values();
+  *[Symbol.iterator]() {
+    for (let node = this.first; node; node = node.next) {
+      if (node.active) yield node.value;
+    }
   }
 
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return [...this];
   }
+}
+
+interface DisposableNode<T> {
+  value: T;
+  active: boolean;
+  handle: { node?: DisposableNode<T> };
+  previous?: DisposableNode<T> | undefined;
+  next?: DisposableNode<T> | undefined;
 }
 
 /** Metadata used by traceable proxies to rebind `ctx` and associated services. */
@@ -166,6 +216,8 @@ function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
   });
 }
 
+const traceables = new WeakMap<Context, WeakMap<object, { tracker: Tracker; proxy: any }>>();
+
 function createTraceable(ctx: Context, value: any, tracker: Tracker) {
   // noShadow services are identity-aware (e.g. logger uses the origin fiber to
   // derive its name): keep the shadow ctx so they can read [symbols.shadow]
@@ -174,6 +226,10 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
   if (ctx[symbols.shadow] && !tracker.noShadow) {
     ctx = Object.getPrototypeOf(ctx);
   }
+  let cache = traceables.get(ctx);
+  if (!cache) traceables.set(ctx, (cache = new WeakMap()));
+  const cached = cache.get(value);
+  if (cached?.tracker === tracker) return cached.proxy;
   const proxy = new Proxy(value, {
     get: (target, prop, receiver) => {
       if (prop === symbols.original) return target;
@@ -227,6 +283,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       return applyTraceable(proxy, target, thisArg, args);
     }
   });
+  cache.set(value, { tracker, proxy });
   return proxy;
 }
 

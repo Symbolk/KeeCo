@@ -1,4 +1,4 @@
-import { classifyAbort, ProviderHttpError } from './errors.js';
+import { classifyAbort, ProviderHttpError, ProviderOutputLimitError } from './errors.js';
 import type { AdapterGenerateRequest } from './types.js';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { MODEL_EXECUTION_TIMEOUT_MS, validateModelDispatch } from '@keeco/agent-protocol';
@@ -133,6 +133,18 @@ async function classifyHttpFailure(response: Response): Promise<ProviderHttpErro
       const parsed: unknown = JSON.parse(decodeUtf8Bytes(await readLimited(response, 8192)));
       const error = parsed && typeof parsed === 'object' && 'error' in parsed ? parsed.error : null;
       if (
+        response.status === 400 &&
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        String(error.code) === '1210' &&
+        'message' in error &&
+        typeof error.message === 'string'
+      ) {
+        const range = /^max_tokens参数非法：限制数值范围\[1,([1-9]\d{0,8})\]$/.exec(error.message);
+        if (range) return new ProviderOutputLimitError(Number(range[1]));
+      }
+      if (
         error &&
         typeof error === 'object' &&
         'code' in error &&
@@ -218,8 +230,11 @@ export async function postProvider(
   let streaming = false;
   try {
     await validateModelDispatch(input.request, deadline.signal);
-    if (input.inference)
+    if (input.inference) {
       await input.request.beforeInferenceDispatch?.(input.request, deadline.signal);
+      // Reservation/entry may await; revalidate after it without repeating its side effects.
+      await validateModelDispatch(input.request, deadline.signal);
+    }
     deadline.signal.throwIfAborted();
     const result = await send(input, deadline);
     streaming = result.kind === 'stream';

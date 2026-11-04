@@ -114,7 +114,8 @@ async function freshSchema(prefix: string): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  // Replay the historical contract before migration 0203 archives its tables and aliases.
+  await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
   return pool;
 }
 

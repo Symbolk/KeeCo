@@ -973,7 +973,7 @@ describe('turn grouping', () => {
     };
     expect(ids(onlyTurn(presentationEntries(input)).process?.entries)).toEqual(['c1']);
   });
-  it('pins the plan beside the live status while running and returns it once settled', () => {
+  it('keeps the active plan in the same step position after settlement', () => {
     const steps = [
       call('c1'),
       item('plan:r1', 'plan', { runId: 'r1', steps: [{ text: '搜索', status: 'in_progress' }] }),
@@ -981,7 +981,7 @@ describe('turn grouping', () => {
     ];
     const running = onlyTurn(presentationEntries(state(steps)));
     expect(running.plan && idOf(running.plan)).toBe('plan:r1');
-    expect(ids(running.process?.entries)).toEqual(['c1', 'c2']);
+    expect(ids(running.process?.entries)).toEqual(['c1', 'plan:r1', 'c2']);
     const settled = onlyTurn(
       presentationEntries(state([...steps.slice(0, 2), call('c2'), message('answer'), end()]))
     );
@@ -1045,7 +1045,7 @@ describe('turn grouping', () => {
     expect(ids(turn.process?.entries)).not.toContain('run:r1');
     expect(ids(turn.notices)).toEqual(['run:r1']);
   });
-  it('treats a streaming preview as the answer and never uses invalid dates as duration', () => {
+  it('retains streaming text as a process step until its final answer is confirmed', () => {
     const input = state([call('c1')]);
     input.previews = {
       m: {
@@ -1057,14 +1057,47 @@ describe('turn grouping', () => {
       }
     };
     const turn = onlyTurn(presentationEntries(input));
-    expect(turn.answer).toEqual({ kind: 'preview', itemId: 'm' });
-    expect(ids(turn.process?.entries)).toEqual(['c1']);
+    expect(turn.answer).toBeUndefined();
+    expect(ids(turn.process?.entries)).toEqual(['c1', 'm']);
     expect(turn.running).toBe(true);
     expect(turn.live).toEqual({ kind: 'reply', itemId: 'm' });
     expect(durationLabel(NaN, 0)).toBeUndefined();
     expect(durationLabel(100, 0)).toBeUndefined();
     expect(durationLabel(0, 61000)).toBe('1 分钟 1 秒');
   });
+
+  it.each(['reasoning', 'text'] as const)(
+    'keeps a %s preview in the same turn and position when it is persisted',
+    (kind) => {
+      const input = state([call('earlier')]);
+      input.liveRun = { id: 'r1' };
+      input.previews = {
+        message: {
+          runId: 'r1',
+          anchorItemId: 'earlier',
+          attemptId: 'a',
+          streamEpoch: 'e',
+          chunks: { 0: '检查资料。' },
+          chunkKinds: { 0: kind }
+        }
+      };
+      const preview = onlyTurn(presentationEntries(input));
+      expect(preview.answer).toBeUndefined();
+      expect(ids(preview.process?.entries)).toEqual(['earlier', 'message']);
+      const persisted = state([
+        call('earlier'),
+        item('message', 'agent_message', {
+          runId: 'r1',
+          [kind]: '检查资料。'
+        })
+      ]);
+      persisted.liveRun = { id: 'r1' };
+      const saved = onlyTurn(presentationEntries(persisted));
+      expect(saved.key).toBe(preview.key);
+      expect(saved.answer).toBeUndefined();
+      expect(ids(saved.process?.entries)).toEqual(['earlier', 'message']);
+    }
+  );
 });
 
 it('keeps the answer receipt but does not guess task lineage when old records contain none', () => {
@@ -1095,7 +1128,8 @@ it('keeps the answer receipt but does not guess task lineage when old records co
     result.filter((entry) => entry.kind === 'item' && entry.item.kind === 'user_message')
   ).toHaveLength(1);
   expect(turns(result)).toHaveLength(2);
-  expect(ids(turns(result)[0].surfaces)).toEqual(['question:q']);
+  expect(ids(turns(result)[0].surfaces)).toEqual([]);
+  expect(ids(turns(result)[0].process?.entries)).toEqual(['ask', 'question:q']);
   expect(turns(result)[0].answer).toBeUndefined();
 });
 
@@ -1162,8 +1196,11 @@ describe('durable question continuation turns', () => {
     expect(turn.throughInputSeq).toBe(2);
     expect(turn.running).toBe(true);
     expect(turn.startedAt).toBe(Date.parse('2026-10-02T02:00:00Z'));
-    expect(ids(turn.surfaces)).toEqual(['question:q']);
-    expect(ids(turn.process?.entries)).toEqual(expect.arrayContaining(['first', 'current']));
+    expect(ids(turn.surfaces)).toEqual([]);
+    expect(ids(turn.process?.entries).indexOf('question:q')).toBeLessThan(
+      ids(turn.process?.entries).indexOf('current')
+    );
+    expect(ids(turn.process?.entries)).toEqual(['first', 'question:q', 'current']);
     value.items.current.payload = {
       ...(value.items.current.payload as object),
       status: 'succeeded'
@@ -1203,7 +1240,10 @@ describe('durable question continuation turns', () => {
       const turn = onlyTurn(presentationEntries(snapshot));
       expect(turn.plan && idOf(turn.plan)).toBe('new-plan');
       expect(ids(turn.process?.entries)).not.toContain('old-plan');
-      expect(ids(turn.surfaces)).toEqual(['question:q']);
+      expect(ids(turn.surfaces)).toEqual([]);
+      expect(ids(turn.process?.entries).indexOf('question:q')).toBeLessThan(
+        ids(turn.process?.entries).indexOf('current')
+      );
       expect(snapshot.items['old-plan']).toBeDefined();
     }
   });

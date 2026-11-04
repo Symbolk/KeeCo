@@ -630,6 +630,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
     });
 
     const rotated = await store.rotateOutboundCredential({
+      expected: recorded,
       targetScope: 'cloud:t_target',
       deviceKey: 'outbound-secret-v2',
       generation: 2
@@ -643,6 +644,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
     });
     await expect(
       store.rotateOutboundCredential({
+        expected: recorded,
         targetScope: 'cloud:t_unregistered',
         deviceKey: 'x',
         generation: 1
@@ -659,7 +661,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('reports an expired outbound enrollment as unavailable while keeping the row on disk (H14)', async () => {
     const { pool } = await world();
     const store = new PgDeviceTrustStore(pool, { outboundSealer: new FakeOutboundSealer() });
-    await store.recordOutboundCredential({
+    const expected = await store.recordOutboundCredential({
       targetScope: 'cloud:t_expired',
       deviceKey: 'outbound-expired',
       generation: 1,
@@ -678,6 +680,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
     });
     // A rotation recovers it in place.
     await store.rotateOutboundCredential({
+      expected,
       targetScope: 'cloud:t_expired',
       deviceKey: 'outbound-expired-next',
       generation: 2,

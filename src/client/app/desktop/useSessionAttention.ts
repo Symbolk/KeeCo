@@ -1,20 +1,16 @@
 import { useEffect } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { loadHomeTodos, type HomeProcessingSnapshot } from './homeDashboardData';
+import { loadHomeTodos } from './homeDashboardData';
 
 /** Homepage and authorization decisions share the same authorized read/cache. */
-export function useSessionAttention(
-  identity: string,
-  enabled: boolean,
-  onProgress?: (snapshot: HomeProcessingSnapshot) => void
-) {
+export function useSessionAttention(identity: string, enabled: boolean) {
   const language = useInterfaceLanguage();
   const pending = useInfiniteQuery({
     queryKey: ['home-dashboard', identity, 'pending', language],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => loadHomeTodos(pageParam, signal, onProgress),
-    getNextPageParam: page => page.nextCursor,
+    queryFn: ({ pageParam, signal }) => loadHomeTodos(pageParam, signal),
+    getNextPageParam: (page) => page.nextCursor,
     enabled,
     retry: false,
     refetchOnWindowFocus: false,
@@ -24,6 +20,12 @@ export function useSessionAttention(
   useEffect(() => {
     if (enabled && pending.hasNextPage && !pending.isFetching && !pending.isFetchNextPageError)
       void pending.fetchNextPage();
-  }, [enabled, pending.hasNextPage, pending.isFetching, pending.isFetchNextPageError, pending.fetchNextPage]);
+  }, [
+    enabled,
+    pending.hasNextPage,
+    pending.isFetching,
+    pending.isFetchNextPageError,
+    pending.fetchNextPage
+  ]);
   return pending;
 }

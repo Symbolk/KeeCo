@@ -5,6 +5,7 @@ import {
   type NotificationWebPush,
   type PushActor,
   type Notification,
+  type NotificationInvocation,
   type NotificationService
 } from '@keeco/notifications';
 import { notificationPushRequestSchema } from '@keeco/contracts';
@@ -21,6 +22,12 @@ import { z } from 'zod';
 export interface NotificationRouteOptions {
   service: NotificationService;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  invocation?: (request: FastifyRequest) => NotificationInvocation | null;
+  withReadPolicy?<T>(
+    request: FastifyRequest,
+    capability: 'notifications.read' | 'notifications.markRead',
+    action: () => Promise<T>
+  ): Promise<T>;
   push?: NotificationWebPush;
   pushActor?: (request: FastifyRequest) => PushActor | null;
 }
@@ -58,6 +65,18 @@ function toWire(notification: Notification) {
 }
 
 function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply): void {
+  if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number') {
+    fail(
+      reply,
+      request,
+      error.statusCode,
+      'notification_access_denied',
+      'notificationPublicMessage' in error && typeof error.notificationPublicMessage === 'string'
+        ? error.notificationPublicMessage
+        : '通知操作未获授权或状态已变化，请重试。'
+    );
+    return;
+  }
   if (error instanceof NotificationError) {
     fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
     return;
@@ -93,14 +112,12 @@ export function registerNotificationRoutes(
         if (action === 'subscribe') {
           const body = notificationPushRequestSchema.parse(request.body);
           if (body.accountId && body.accountId !== actor.accountId)
-            return reply
-              .code(409)
-              .send({
-                error: {
-                  code: 'push_account_changed',
-                  message: '账号已变化，请在当前账号重新启用通知。'
-                }
-              });
+            return reply.code(409).send({
+              error: {
+                code: 'push_account_changed',
+                message: '账号已变化，请在当前账号重新启用通知。'
+              }
+            });
           return await options.push.subscribe(actor, body.subscription);
         }
         const { id } = z.strictObject({ id: z.uuidv7() }).parse(request.body);
@@ -122,30 +139,53 @@ export function registerNotificationRoutes(
     });
   }
 
-  app.get('/api/self/v1/notifications', async (request, reply) => {
-    const actor = resolveActor(request);
-    if (!actor) return fail(reply, request, 401, 'authentication_required', '请先验证账号身份。');
-    const raw = (request.query as { limit?: string }).limit;
-    // Legacy strconv.Atoi: unparsable limits fall back to the default page.
-    const parsed = raw === undefined ? 0 : Number.parseInt(raw, 10);
-    const limit = Number.isNaN(parsed) ? 0 : parsed;
-    try {
-      const result = await service.list(actor.tenantId, actor.userId, limit);
-      return reply.send({ data: result.data.map(toWire), unreadCount: result.unreadCount });
-    } catch (error) {
-      return sendError(error, request, reply);
-    }
-  });
+  const withPolicy: NonNullable<NotificationRouteOptions['withReadPolicy']> =
+    options.withReadPolicy ?? ((_request, _capability, action) => action());
+  const consumer = (request: FastifyRequest) => {
+    if (!options.invocation) return service;
+    const invocation = options.invocation(request);
+    if (!invocation)
+      throw Object.assign(new Error('notification_invocation_required'), { statusCode: 403 });
+    return service.forInvocation(invocation);
+  };
+  for (const path of ['/api/v1/notifications', '/api/self/v1/notifications'])
+    app.get(path, async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const actor = resolveActor(request);
+      if (!actor) return fail(reply, request, 401, 'authentication_required', '请先验证账号身份。');
+      const raw = (request.query as { limit?: string }).limit;
+      // Legacy strconv.Atoi: unparsable limits fall back to the default page.
+      const parsed = raw === undefined ? 0 : Number.parseInt(raw, 10);
+      const limit = Number.isNaN(parsed) ? 0 : parsed;
+      try {
+        const result = await withPolicy(request, 'notifications.read', () =>
+          consumer(request).list(actor.tenantId, actor.userId, limit)
+        );
+        return reply.send({ data: result.data.map(toWire), unreadCount: result.unreadCount });
+      } catch (error) {
+        return sendError(error, request, reply);
+      }
+    });
 
-  app.post('/api/self/v1/notifications/read/update', async (request, reply) => {
-    const actor = resolveActor(request);
-    if (!actor) return fail(reply, request, 401, 'authentication_required', '请先验证账号身份。');
-    const id = (request.query as { id?: string }).id ?? '';
-    try {
-      const notification = await service.markRead(actor.tenantId, actor.userId, id);
-      return reply.send(toWire(notification));
-    } catch (error) {
-      return sendError(error, request, reply);
-    }
-  });
+  for (const path of ['/api/v1/notifications/:id/read', '/api/self/v1/notifications/read/update'])
+    app.post(path, async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const actor = resolveActor(request);
+      if (!actor) return fail(reply, request, 401, 'authentication_required', '请先验证账号身份。');
+      const id =
+        (request.params as { id?: string }).id ?? (request.query as { id?: string }).id ?? '';
+      try {
+        const notification = await withPolicy(request, 'notifications.markRead', () =>
+          consumer(request).markRead(actor.tenantId, actor.userId, id)
+        );
+        // The legacy URL intentionally returns less data: writing read state never grants body access.
+        return reply.send({
+          id: notification.id,
+          readAt: notification.readAt?.toISOString() ?? null,
+          updatedAt: notification.updatedAt.toISOString()
+        });
+      } catch (error) {
+        return sendError(error, request, reply);
+      }
+    });
 }

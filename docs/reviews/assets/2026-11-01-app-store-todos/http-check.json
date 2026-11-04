@@ -1,0 +1,19 @@
+{
+  "origin": "http://127.0.0.1:49647",
+  "isolated": true,
+  "pid": 69549,
+  "itemId": "01a1938b-736b-75ca-9af6-be941d156008",
+  "version": "2026.11.01.1",
+  "checks": [
+    "fresh_host_direct_read_and_three_application_permissions",
+    "create_retry_same_entity_and_changed_intent_rejected",
+    "completion_persisted_and_stale_revision_rejected",
+    "read_create_update_denial_is_enforced_and_agenda_unaffected",
+    "batch_authorization_restores_actual_read",
+    "transport_failure_before_commit_has_no_write",
+    "real_commit_response_loss_retry_deduplicates_changed_intent_conflicts",
+    "same_store_service_restart_preserves_entities_policy_and_idempotency"
+  ],
+  "browserExecuted": false,
+  "modelInvocations": false
+}

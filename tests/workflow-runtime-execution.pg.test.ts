@@ -815,7 +815,7 @@ suite('workflow runtime execution (P14/F06)', () => {
     });
     const row = await settle(f, id);
     expect(row.status).toBe('failed');
-    expect(String(row.failure_code)).toMatch(/^agent_installation_not_found/);
+    expect(String(row.failure_code)).toMatch(/^agent_release_revoked:/);
     // Refused BEFORE any run exists — no ledger run for a revoked release.
     expect(await agentRunCount(f, id)).toBe(0);
   });

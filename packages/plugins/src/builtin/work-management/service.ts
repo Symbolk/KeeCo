@@ -45,6 +45,7 @@ export interface WorkManagementOptions {
   };
   permissions: CapabilityPermissionPort;
   documents?: WorkManagementDocumentsPort;
+  documentAccess?: import('@keeco/document').DocumentConsumerGuard;
   reconcileMessages: (scope: { tenantId: string }, sessionId: string) => Promise<void>;
 }
 
@@ -101,6 +102,57 @@ export class WorkManagement {
   }
 
   async execute(
+    operation: string,
+    raw: Record<string, unknown>,
+    run: RunRecord,
+    callId: string,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>> {
+    const permissions = this.options.permissions;
+    const principal = run.input.principal;
+    // Keep original input/principal validation and diagnostics authoritative.
+    if (!principal || principal.subject.kind !== 'user')
+      return this.executeAuthorized(operation, raw, run, callId, signal);
+    const target =
+      operation === 'project.create'
+        ? 'projects.create'
+        : ['project.search', 'project.read', 'project.materials.list'].includes(operation)
+          ? 'projects.read'
+          : operation.startsWith('project.')
+            ? 'projects.manage'
+            : operation === 'session.create'
+              ? 'sessions.create'
+              : [
+                    'session.update',
+                    'session.archive',
+                    'session.restore',
+                    'session.project.assign'
+                  ].includes(operation)
+                ? 'sessions.manage'
+                : 'sessions.read';
+    const required = [
+      ...new Set([
+        'sessions.read',
+        target,
+        ...(operation === 'session.project.assign' ? ['projects.manage'] : [])
+      ])
+    ].filter((permission) => permissions.applicationPolicyKey?.(permission));
+    const apply = permissions.withApplicationPolicy?.bind(permissions);
+    if (required.length && !apply) throw new Error('application_policy_guard_unavailable');
+    const source = permissionSource(principal);
+    const task = required.reduceRight(
+      (inner: () => Promise<Record<string, unknown>>, permission) => () =>
+        apply!(source, permission, inner),
+      () => this.executeAuthorized(operation, raw, run, callId, signal)
+    );
+    const result = await task();
+    // Read-only calls do not necessarily commit: their final disclosure still
+    // consumes the current policy after the original fresh/source checks.
+    for (const permission of required) await apply!(source, permission, async () => undefined);
+    return result;
+  }
+
+  private async executeAuthorized(
     operation: string,
     raw: Record<string, unknown>,
     run: RunRecord,
@@ -298,7 +350,10 @@ export class WorkManagement {
             projectId,
             { documentId: input.documentId as string, commandKey: `agent:${run.id}:${callId}` },
             async (documentId) => {
-              const document = await documents.readDocument(actor, documentId, 0);
+              const read = () => documents.readDocument(actor, documentId, 0);
+              const document = this.options.documentAccess
+                ? await this.options.documentAccess(actor, 'read', fresh, read)
+                : await read();
               return {
                 version: document.version,
                 digest: document.digest,

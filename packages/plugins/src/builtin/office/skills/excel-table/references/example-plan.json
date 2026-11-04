@@ -1,0 +1,11 @@
+{
+  "sheetId": "s1",
+  "cells": [
+    { "cell": "A1", "value": "项目" },
+    { "cell": "B1", "value": "金额" },
+    { "cell": "A2", "value": "收入" },
+    { "cell": "B2", "number": 120 },
+    { "cell": "A3", "value": "合计" },
+    { "cell": "B3", "formula": "=SUM(B2:B2)" }
+  ]
+}

@@ -68,11 +68,12 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           expect(messages.get(a)!.filter((item) => item['type'] === 'model')).toHaveLength(1);
           const before = (
             await pool.query(
-              'SELECT input_id,processed_at FROM agent_run_inputs ORDER BY input_seq'
+              'SELECT input_id,processed_at,session_event_seq FROM agent_run_inputs ORDER BY input_seq'
             )
           ).rows;
           expect(before[0]?.processed_at).not.toBeNull();
           expect(before[1]?.processed_at).toBeNull();
+          expect(before[1]?.session_event_seq !== null).toBe(persistSplice);
           const exited = new Promise<void>((done) => a.once('exit', () => done()));
           a.kill('SIGKILL');
           await exited;

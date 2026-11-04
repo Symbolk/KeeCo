@@ -1,3 +1,4 @@
+import { openTestLocalOwner } from './helpers/local-owner.js';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
@@ -25,26 +26,10 @@ import type { FastifyInstance } from 'fastify';
 const HOST = '127.0.0.1';
 const ORIGIN = `http://${HOST}`;
 const COOKIE = 'keeco_session';
-const TOKEN = 'tok-live-0123456789abcdef';
-const TENANT = 'tenant-local';
-
-const principalOf = (accountId: string) => ({
-  authentication: {
-    kind: 'account-session' as const,
-    accountId,
-    sessionId: `ses-${accountId}`
-  },
-  email: 'local@example.test',
-  displayName: 'Local',
-  session: {
-    id: `ses-${accountId}`,
-    createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    rememberMe: false,
-    ip: null,
-    userAgent: null
-  }
-});
+let TOKEN: string;
+let TENANT: string;
+let USER: string;
+let OWNER: string;
 
 describe('personal-local HTTP base', () => {
   let directory: string;
@@ -63,13 +48,12 @@ describe('personal-local HTTP base', () => {
     await store.initialize();
     const admission = new SqliteSessionAdmission(database, runPorts.admission);
 
-    const accounts = {
-      localDefault: async () => ({
-        login: { token: TOKEN, principal: principalOf('acc-1') },
-        tenantId: TENANT
-      }),
-      resolve: async (token: string) => (token === TOKEN ? principalOf('acc-1') : null)
-    };
+    const owners = await openTestLocalOwner(database);
+    const boot = await owners.bootstrap({ ip: null, userAgent: null });
+    TOKEN = boot.token;
+    TENANT = boot.owner.tenantId;
+    USER = boot.owner.userId;
+    OWNER = boot.owner.ownerId;
     const status = (): LocalRuntimeStatus => ({
       mode: 'personal-local',
       stage: 'data',
@@ -86,8 +70,8 @@ describe('personal-local HTTP base', () => {
       origin: ORIGIN,
       cookie: { name: COOKIE, secure: false },
       status,
-      accounts,
-      resolveActor: async () => ({ tenantId: TENANT, userId: 'user-1' })
+      owners,
+      resolveActor: () => owners.current()
     });
     const context = new SessionContextService({
       store,
@@ -95,11 +79,13 @@ describe('personal-local HTTP base', () => {
       runs: { getRun: async () => null }
     });
     const commandPlugins = new SessionCommandPlugins();
-    commandPlugins.setService(new StandardPluginService(await SqliteStandardPluginStore.open(database), {
-      artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
-      authority: { authorize: async () => true },
-      owners: { 'session-command': commandPlugins }
-    }));
+    commandPlugins.setService(
+      new StandardPluginService(await SqliteStandardPluginStore.open(database), {
+        artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+        authority: { authorize: async () => true },
+        owners: { 'session-command': commandPlugins }
+      })
+    );
     app.addHook('onClose', () => commandPlugins.close());
     mountLocalSessionRoutes(app, {
       commandPlugins,
@@ -129,7 +115,7 @@ describe('personal-local HTTP base', () => {
       sessionId,
       workspaceId: 'ws-1',
       ownerType: 'human',
-      ownerId: 'user-1',
+      ownerId: USER,
       title: '临时会话',
       now: new Date()
     });
@@ -187,12 +173,18 @@ describe('personal-local HTTP base', () => {
 
   it('exposes the mounted standard command catalog only to authenticated callers', async () => {
     const url = '/api/v1/session-commands/standard';
-    expect((await app.inject({ method: 'GET', url, headers: { host: HOST } })).statusCode).toBe(401);
-    const response = await app.inject({ method: 'GET', url, headers: { host: HOST, cookie: `${COOKIE}=${TOKEN}` } });
+    expect((await app.inject({ method: 'GET', url, headers: { host: HOST } })).statusCode).toBe(
+      401
+    );
+    const response = await app.inject({
+      method: 'GET',
+      url,
+      headers: { host: HOST, cookie: `${COOKIE}=${TOKEN}` }
+    });
     expect(response.statusCode).toBe(200);
-    expect(response.json().commands.map((command: { command: string }) => command.command)).toEqual([
-      '/ask', '/plan', '/execute', '/goal', '/compact', '/permission'
-    ]);
+    expect(response.json().commands.map((command: { command: string }) => command.command)).toEqual(
+      ['/ask', '/plan', '/execute', '/goal', '/compact', '/permission']
+    );
     expect(response.json().commands[0].action).toEqual({ type: 'task-mode', mode: 'ask' });
   });
 
@@ -203,7 +195,7 @@ describe('personal-local HTTP base', () => {
       sessionId,
       workspaceId: 'ws-1',
       ownerType: 'human',
-      ownerId: 'user-1',
+      ownerId: USER,
       title: '摘要验收',
       now: new Date()
     });
@@ -217,7 +209,7 @@ describe('personal-local HTTP base', () => {
     expect(result.statusCode).toBe(200);
     expect(result.json()).toEqual({ status: 'unchanged' });
     expect(automaticRequests).toEqual([
-      expect.objectContaining({ modelId: 'selected', userId: 'user-1', sessionId })
+      expect.objectContaining({ modelId: 'selected', userId: USER, sessionId })
     ]);
     const rejected = await app.inject({
       method: 'POST',
@@ -236,7 +228,7 @@ describe('personal-local HTTP base', () => {
       headers: { host: HOST }
     });
     expect(mode.statusCode).toBe(200);
-    expect(mode.json()).toEqual({ mode: 'local-default' });
+    expect(mode.json()).toEqual({ mode: 'local-host' });
 
     const status = await app.inject({
       method: 'GET',
@@ -260,14 +252,15 @@ describe('personal-local HTTP base', () => {
     expect(forged.statusCode).toBe(403);
   });
 
-  it('bootstraps the default account, sets the cookie, and gates business routes on it', async () => {
+  it('bootstraps the host owner, sets the cookie, and gates business routes on it', async () => {
     const bootstrap = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/local-default',
       headers: { host: HOST, origin: ORIGIN, 'x-keeco-local-bootstrap': '1' }
     });
     expect(bootstrap.statusCode).toBe(200);
-    expect(bootstrap.json()).toEqual({ accountId: 'acc-1' });
+    expect(bootstrap.json()).toMatchObject({ kind: 'local-owner', ownerId: OWNER });
+    expect(bootstrap.json()).not.toHaveProperty('accountId');
     expect(String(bootstrap.headers['set-cookie'])).toContain(COOKIE);
 
     const anonymous = await app.inject({

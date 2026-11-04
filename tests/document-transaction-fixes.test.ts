@@ -200,8 +200,12 @@ describe('milestone 1: transact is atomic (commit then throw rolls back)', () =>
     );
     expect(result).toBe('two revisions');
     expect((await store.readDocument(actorA, 'doc', 0)).version).toBe(2);
-    expect((await store.readDocument(actorA, 'doc', 1)).content.toString()).toBe('first');
-    expect((await store.readDocument(actorA, 'doc', 2)).content.toString()).toBe('second');
+    expect(Buffer.from((await store.readDocument(actorA, 'doc', 1)).content).toString('utf8')).toBe(
+      'first'
+    );
+    expect(Buffer.from((await store.readDocument(actorA, 'doc', 2)).content).toString('utf8')).toBe(
+      'second'
+    );
   });
 
   test('tx.saveProposal is visible to tx.proposal/proposals before commit', async () => {
@@ -283,9 +287,9 @@ describe('milestone 1: returned values are owned by the caller', () => {
     const store = new InMemoryDocumentStore();
     await createDocument(store, actorA, 'doc', 'original');
     const revision: DocumentRevision = await store.readDocument(actorA, 'doc', 1);
-    (revision.content as Buffer).write('HACKED');
+    revision.content.set(new TextEncoder().encode('HACKED'));
     const reread = await store.readDocument(actorA, 'doc', 1);
-    expect(reread.content.toString()).toBe('original');
+    expect(Buffer.from(reread.content).toString('utf8')).toBe('original');
   });
 
   test('mutating a returned proposal or receipt cannot rewrite stored state', async () => {
@@ -309,9 +313,9 @@ describe('milestone 1: returned values are owned by the caller', () => {
       }
     );
     const proposal = await store.readProposal(actorA, 'doc', 'prop-own');
-    (proposal.content as Buffer).write('XXXX');
+    proposal.content.set(new TextEncoder().encode('XXXX'));
     const rereadProposal = await store.readProposal(actorA, 'doc', 'prop-own');
-    expect(rereadProposal.content.toString()).toBe('p body');
+    expect(Buffer.from(rereadProposal.content).toString('utf8')).toBe('p body');
 
     const receipt = await store.readReceipt(actorA, 'doc', 'create-doc');
     (receipt.response as { created: string }).created = 'tampered';

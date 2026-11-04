@@ -1,3 +1,4 @@
+/* global document, innerWidth */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -333,10 +334,14 @@ try {
   });
   assert.equal((await api(traceUrl)).materials[0].source.revision, '4');
   await page.goto(origin + `/session/${tracedSession}`);
-  assert.equal(tracedItems.filter(item => item.payload?.memory?.callItemId).length, 2, 'Only entered nonempty memory calls create events');
+  assert.equal(
+    tracedItems.filter((item) => item.payload?.memory?.callItemId).length,
+    2,
+    'Only entered nonempty memory calls create events'
+  );
   const processToggle = page.locator('.sess-process-toggle').first();
   await processToggle.waitFor();
-  if (await processToggle.getAttribute('aria-expanded') === 'false') await processToggle.click();
+  if ((await processToggle.getAttribute('aria-expanded')) === 'false') await processToggle.click();
   const memoryEvents = page.locator('.sess-memory-event');
   await memoryEvents.first().waitFor();
   assert.equal(await page.getByRole('button', { name: '使用的记忆', exact: true }).count(), 0);
@@ -349,10 +354,14 @@ try {
       await page.keyboard.press('Enter');
       await event.getByText('其他写入的最新内容\n\n未保存草稿', { exact: true }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-      await page.screenshot({ path: join(evidence, 'memory-event-' + width + '-' + index + '.png') });
+      await page.screenshot({
+        path: join(evidence, 'memory-event-' + width + '-' + index + '.png')
+      });
       await event.locator('summary').focus();
       await page.keyboard.press('Enter');
-      await event.getByText('其他写入的最新内容\n\n未保存草稿', { exact: true }).waitFor({ state: 'hidden' });
+      await event
+        .getByText('其他写入的最新内容\n\n未保存草稿', { exact: true })
+        .waitFor({ state: 'hidden' });
     }
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -683,9 +692,7 @@ try {
   host = await startPersonalLocal(config, options);
   assert.ok((await api('/api/v1/ui-plugins')).bindings.every((b) => !b.active));
   assert.ok(
-    (await api('/api/v1/plugin-market/runtime-controls')).entries.every(
-      (b) => b.status === 'disabled'
-    )
+    (await api('/api/v1/runtime-plugins/controls')).entries.every((b) => b.status === 'disabled')
   );
   await api('/api/v1/memory/scopes', undefined, 503);
   await api('/api/v1/automation-tasks', undefined, 503);
@@ -705,22 +712,19 @@ try {
   );
   const anonymous = await browser.newContext();
   assert.equal(
-    (await anonymous.request.get(origin + '/api/v1/plugin-market/runtime-controls')).status(),
+    (await anonymous.request.get(origin + '/api/v1/runtime-plugins/controls')).status(),
     401
   );
   await anonymous.close();
-  const deniedControl = await context.request.post(
-    origin + '/api/v1/plugin-market/runtime-controls',
-    {
-      headers: { origin: 'https://untrusted.invalid' },
-      data: {
-        key: 'keeco.memory',
-        enabled: false,
-        expectedRevision: 0,
-        idempotencyKey: 'cross-origin-rejected'
-      }
+  const deniedControl = await context.request.post(origin + '/api/v1/runtime-plugins/controls', {
+    headers: { origin: 'https://untrusted.invalid' },
+    data: {
+      key: 'keeco.memory',
+      enabled: false,
+      expectedRevision: 0,
+      idempotencyKey: 'cross-origin-rejected'
     }
-  );
+  });
   assert.equal(deniedControl.status(), 403);
   const audit = (
     await host.runtime.context.sqliteDatabase.query('SELECT * FROM runtime_plugin_control_events')

@@ -102,8 +102,8 @@ export default function TenantInteractionEndpointsPage() {
           type: body.sweep === 'failed' ? 'warning' : 'success',
           text:
             body.sweep === 'failed'
-              ? `端点 ${endpoint.ref} 已撤销，但已打开资源的失效清扫失败——使用边界仍会对撤销行拒绝（fail-closed），请稍后重试或等待租约到期。`
-              : `端点 ${endpoint.ref} 已撤销；已打开资源已主动失效（tombstone + fence）。`
+              ? `端点 ${endpoint.ref} 已撤销，后续访问将被拒绝；已打开资源的清理失败，请稍后重试或等待租约到期。`
+              : `端点 ${endpoint.ref} 已撤销，已打开资源已失效。`
         });
         await refresh();
       } catch (cause) {
@@ -125,18 +125,10 @@ export default function TenantInteractionEndpointsPage() {
           <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
             刷新
           </Button>
-          <Text type="secondary">
-            列表为成员发现面（本账号所有企业的生效行）；成员资格即授权且是活的，退出租户即失效。
-          </Text>
         </Space>
 
         {error ? (
-          <Alert
-            type="error"
-            showIcon
-            message="无法加载企业 attach 端点"
-            description={`${error}——此时不展示任何端点状态。`}
-          />
+          <Alert type="error" showIcon message="无法加载企业 attach 端点" description={error} />
         ) : null}
         {notice ? <Alert type={notice.type} showIcon message={notice.text} /> : null}
 
@@ -148,6 +140,8 @@ export default function TenantInteractionEndpointsPage() {
         >
           <Form.Item
             name="ref"
+            label="引用名称"
+            extra="在你加入的企业中须唯一，重名端点无法调用。"
             normalize={trimmed}
             rules={[
               { required: true, message: '请输入 ref' },
@@ -157,10 +151,11 @@ export default function TenantInteractionEndpointsPage() {
               }
             ]}
           >
-            <Input placeholder="ref（如 team-browser）" style={{ width: 220 }} />
+            <Input aria-label="引用名称" placeholder="例如：team-browser" style={{ width: 220 }} />
           </Form.Item>
           <Form.Item
             name="url"
+            label="端点 URL"
             normalize={trimmed}
             rules={[
               { required: true, message: '请输入 attach 端点 URL' },
@@ -170,7 +165,11 @@ export default function TenantInteractionEndpointsPage() {
               }
             ]}
           >
-            <Input placeholder="http(s)/ws(s) 端点 URL" style={{ width: 360 }} />
+            <Input
+              aria-label="端点 URL"
+              placeholder="http(s)/ws(s) 端点 URL"
+              style={{ width: 360 }}
+            />
           </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={submitting}>
@@ -179,7 +178,7 @@ export default function TenantInteractionEndpointsPage() {
           </Form.Item>
         </Form>
         <Text type="secondary">
-          注册与撤销是企业管理员操作（服务端校验 tenant_admin）；个人或平台空间不能注册。
+          仅企业管理员可注册和撤销端点。注册后企业有效成员可使用，退出企业后失效。
         </Text>
 
         <Table
@@ -188,7 +187,7 @@ export default function TenantInteractionEndpointsPage() {
           loading={loading}
           dataSource={endpoints}
           pagination={false}
-          locale={{ emptyText: '你的企业尚无生效的 attach 端点' }}
+          locale={{ emptyText: error ? '端点列表加载失败' : '你的企业尚无生效的浏览器端点' }}
           columns={[
             {
               title: 'ref',
@@ -196,7 +195,7 @@ export default function TenantInteractionEndpointsPage() {
               render: (ref: string) => <Tag color="blue">{ref}</Tag>
             },
             {
-              title: '归属空间',
+              title: '所属企业',
               dataIndex: 'tenantName',
               render: (name: string, row) => (
                 <Space size={4}>
@@ -225,7 +224,7 @@ export default function TenantInteractionEndpointsPage() {
                   size="small"
                   loading={revokingId === row.id}
                   confirmTitle={`撤销端点 ${row.ref}？`}
-                  confirmContent="撤销立即生效：下一次解析不再命中；已打开资源被主动失效。"
+                  confirmContent="撤销后，成员无法再通过这项企业授权打开端点，已打开资源将失效。节点配对及个人资源保留。"
                   onConfirm={() => revoke(row)}
                 >
                   撤销
@@ -233,24 +232,6 @@ export default function TenantInteractionEndpointsPage() {
               )
             }
           ]}
-        />
-
-        <Alert
-          type="info"
-          showIcon
-          message="语义说明"
-          description={
-            <Space direction="vertical" size={4}>
-              <span>
-                模型在 browser.open 中引用的是裸 ref；同一 ref 活跃在你的多个企业时是诚实歧义，
-                运行时拒绝静默二选一——请重命名其中一个端点。
-              </span>
-              <span>
-                撤销只影响企业授权：节点凭据、配对账号与个人资源不受影响（A23：个人资源保留，
-                企业资源即时按策略失效）。
-              </span>
-            </Space>
-          }
         />
       </Space>
     </ProPageContainer>

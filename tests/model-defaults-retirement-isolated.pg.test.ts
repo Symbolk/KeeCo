@@ -98,15 +98,21 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
         rpmLimit: null,
         tpmLimit: null
       });
-      const createModel = (name: string) =>
-        catalog.createModel(actor, {
-          providerId: provider.id,
-          modelId: name,
-          legacyModelIds: [],
-          upstreamModelId: name,
-          name: name,
-          protocol: 'openai.chat'
-        });
+      // This schema predates model name localization and immutable source revisions.
+      const createModel = async (name: string) => {
+        const id = newEntityId();
+        await pool.query(
+          `INSERT INTO models(id,tenant_id,owner_user_id,provider_id,model_id,upstream_model_id,display_name,status,created_at,updated_at)
+           VALUES($1,$2,$3,$4,$5,$5,$5,'enabled',now(),now())`,
+          [id, actor.tenantId, actor.userId, provider.id, name]
+        );
+        await pool.query(
+          `INSERT INTO model_routes(id,tenant_id,model_catalog_id,provider_id,upstream_model_id,route_kind,created_at,updated_at)
+           VALUES($1,$2,$3,$4,$5,'catalog_default',now(),now())`,
+          [newEntityId(), actor.tenantId, id, provider.id, name]
+        );
+        return { id };
+      };
       const first = await createModel('default-first'),
         second = await createModel('default-second');
       await pool.query(

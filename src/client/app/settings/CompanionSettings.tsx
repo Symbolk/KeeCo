@@ -1,3 +1,5 @@
+import { personalCompanionApi } from '../session/personalCompanionApi';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { CompanionWindowSettings } from '../companion/CompanionWindowSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
@@ -30,22 +32,38 @@ const endpoint = '/api/v1/personal-companion/settings';
 export default function CompanionSettingsPage() {
   const { user } = useAuth();
   return (
-    <CompanionSettingsForm key={user?.accountId ?? 'signed-out'} accountId={user?.accountId} />
+    <CompanionSettingsForm
+      key={authSubjectId(user) ?? 'signed-out'}
+      subjectId={authSubjectId(user)}
+      cloudAccountId={user?.kind === 'local-owner' ? undefined : user?.accountId}
+    />
   );
 }
-export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
+export function CompanionSettingsForm({
+  subjectId,
+  cloudAccountId
+}: {
+  subjectId?: string;
+  cloudAccountId?: string;
+}) {
   useInterfaceLanguage();
   const settingsLayout = useSettingsLayout();
   const host = useDesktopWindow();
   const { modal } = App.useApp();
   const query = useQuery({
-    queryKey: ['companion-settings', accountId],
+    queryKey: ['companion-settings', subjectId],
     queryFn: () => apiRequest<CompanionSettingsView>(endpoint),
-    enabled: !!accountId,
+    enabled: !!subjectId,
+    retry: false
+  });
+  const session = useQuery({
+    queryKey: ['companion-goal-session', subjectId],
+    queryFn: () => personalCompanionApi.read(),
+    enabled: !!subjectId,
     retry: false
   });
   const tools = useQuery({
-    queryKey: ['companion-delegable-tools', accountId],
+    queryKey: ['companion-delegable-tools', subjectId],
     queryFn: () =>
       apiRequest<{
         capabilities: {
@@ -56,7 +74,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
           unavailableReason?: string;
         }[];
       }>('/api/v1/account/capability-authorizations'),
-    enabled: !!accountId,
+    enabled: !!subjectId,
     retry: false
   });
   const toolOptions = (tools.data?.capabilities ?? [])
@@ -79,9 +97,9 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
   const models = useSelfExecutionModels({
-    enabled: !!accountId,
+    enabled: !!subjectId,
     includePersonalProviders: true,
-    scopeKey: accountId,
+    scopeKey: subjectId,
     selectedModelId:
       record?.settings.model.mode === 'fixed' ? record.settings.model.modelId : undefined
   });
@@ -96,7 +114,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
       toolOptions.push({ value: id, label: `${id}（当前不可用）`, disabled: true });
   const dirty = !!record && JSON.stringify(record.settings) !== baseline;
   useEffect(() => {
-    host?.setCloseWarning(dirty ? '考拉设置尚未保存。' : undefined);
+    host?.setCloseWarning(dirty ? '常驻会话设置尚未保存。' : undefined);
     return () => host?.setCloseWarning(undefined);
   }, [dirty, host]);
   useEffect(() => {
@@ -177,21 +195,35 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
           )
         }
       />
-      {!settingsLayout && <h1>{interfaceCopy('考拉')}</h1>}
-      {host?.titlebarElement ? (
-        createPortal(
-          <Link className="companion-settings-link" to="/session/companion">
-            {interfaceCopy('打开考拉')}
-          </Link>,
-          host.titlebarElement
-        )
-      ) : (
-        <div className="companion-settings-entry">
-          <Link to="/session/companion">{interfaceCopy('打开考拉')}</Link>
-        </div>
+      {!settingsLayout && <h1>{interfaceCopy('常驻会话')}</h1>}
+      {session.data?.companion &&
+        (host?.titlebarElement ? (
+          createPortal(
+            <Link
+              className="companion-settings-link"
+              to={`/session/${session.data.companion.sessionId}`}
+            >
+              {interfaceCopy('打开会话')}
+            </Link>,
+            host.titlebarElement
+          )
+        ) : (
+          <div className="companion-settings-entry">
+            <Link to={`/session/${session.data.companion.sessionId}`}>
+              {interfaceCopy('打开会话')}
+            </Link>
+          </div>
+        ))}
+      {session.isError && (
+        <p role="alert">
+          {interfaceCopy('会话读取失败')}{' '}
+          <Button type="text" onClick={() => void session.refetch()}>
+            {interfaceCopy('重试')}
+          </Button>
+        </p>
       )}
       <CompanionWindowSettings />
-      {!accountId ? (
+      {!subjectId ? (
         <p role="alert">{interfaceCopy('请先验证账号身份。')}</p>
       ) : !record ? (
         <>
@@ -199,7 +231,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
             {interfaceCopy(query.isError ? '设置读取失败' : '正在读取…')}
           </p>
           {query.isError && (
-            <Button type="text" onClick={() => void query.refetch()}>
+            <Button variant="outlined" onClick={() => void query.refetch()}>
               {interfaceCopy('重试')}
             </Button>
           )}
@@ -207,11 +239,13 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
       ) : (
         <>
           {query.data?.runtime.state === 'unavailable' && (
-            <Alert type="warning" title={interfaceCopy('此宿主当前无法执行考拉任务')} />
+            <Alert type="warning" title={interfaceCopy('当前设备无法执行此会话任务')} />
           )}
           <AppearanceRow
             title={interfaceCopy('任务执行')}
-            description={interfaceCopy('暂停后保留聊天和历史数据，停止后续任务工具。')}
+            description={interfaceCopy(
+              '仅控制此常驻会话。暂停后保留聊天和历史，停止后续任务工具，不影响其他会话。'
+            )}
           >
             <Switch
               aria-label={interfaceCopy('任务执行')}
@@ -253,7 +287,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
             </AppearanceRow>
           )}
           <CompanionGoals
-            accountId={accountId}
+            subjectId={subjectId}
             revision={record.revision}
             enabled={!dirty && record.settings.enabled && !!record.settings.continuous}
           />
@@ -338,16 +372,16 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
               }
             />
           </AppearanceRow>
-          {accountId && (
+          {cloudAccountId && (
             <CompanionBrowserPush
-              key={accountId}
-              accountId={accountId}
+              key={cloudAccountId}
+              accountId={cloudAccountId}
               enabled={!dirty && record.settings.notifications.channels.includes('system')}
             />
           )}
           <AppearanceRow
             title={interfaceCopy('暂停提醒')}
-            description={interfaceCopy('考拉提醒暂停，任务继续运行。')}
+            description={interfaceCopy('此会话提醒暂停，任务继续运行。')}
           >
             <Switch
               aria-label={interfaceCopy('暂停提醒')}
@@ -438,7 +472,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
           <AppearanceRow title={interfaceCopy('模型')}>
             <Select
               {...appearanceSelectProps}
-              aria-label={interfaceCopy('考拉模型')}
+              aria-label={interfaceCopy('此会话模型')}
               value={selected}
               options={options}
               loading={models.isLoading}
@@ -473,8 +507,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
               {dirty && (
                 <>
                   <Button
-                    type="text"
-                    className="companion-settings-save"
+                    type="primary"
                     loading={busy}
                     disabled={!dirty || busy}
                     onClick={() => void save()}
@@ -497,7 +530,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
                 </>
               )}
               {error && (
-                <Button type="text" disabled={busy} onClick={() => void reload()}>
+                <Button variant="outlined" disabled={busy} onClick={() => void reload()}>
                   {interfaceCopy(dirty ? '放弃修改并重新读取' : '重新读取')}
                 </Button>
               )}

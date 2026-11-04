@@ -1,5 +1,6 @@
 import { utf8Encode } from './bytes.js';
 import { OfficeError } from './protocol.js';
+import { wrapParagraph } from './render-tree.js';
 
 // Enterprise theme model aligned with OOXML/WPS themes: a full 12-slot color
 // scheme, a major/minor font pair and an effect profile (gradients, shadows).
@@ -347,8 +348,13 @@ export function themeXml(theme: DeckThemeDefinition): Uint8Array {
     .map(([slot, color]) => slotXml(slot, color))
     .join('');
   const fonts = theme.fonts;
-  const fontGroup = (kind: 'major' | 'minor', latin: string, ea: string) =>
-    `<a:${kind}Font><a:latin typeface="${escape(latin)}"/><a:ea typeface="${escape(ea)}"/><a:cs typeface=""/></a:${kind}Font>`;
+  const fontGroup = (kind: 'major' | 'minor', latin: string, ea: string) => {
+    const scripts =
+      ea === ''
+        ? ''
+        : `<a:font script="Hans" typeface="${escape(ea === 'PingFang SC' ? 'Microsoft YaHei' : ea)}"/><a:font script="Hant" typeface="${escape(ea === 'PingFang SC' ? 'PingFang TC' : ea)}"/>`;
+    return `<a:${kind}Font><a:latin typeface="${escape(latin)}"/><a:ea typeface="${escape(ea)}"/><a:cs typeface=""/>${scripts}</a:${kind}Font>`;
+  };
   const gradient = (transforms: string) =>
     `<a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0">${phClr(transforms)}</a:gs><a:gs pos="100000">${phClr(transforms)}</a:gs></a:gsLst><a:lin ang="5400000" scaled="1"/></a:gradFill>`;
   const shadow = `<a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw>`;
@@ -378,6 +384,8 @@ export const SLIDE_LAYOUTS = [
   'section',
   'quote',
   'table',
+  'picture',
+  'data',
   'end'
 ] as const;
 export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
@@ -386,25 +394,75 @@ export const isDeckTheme = (value: unknown): value is DeckTheme =>
 export const isSlideLayout = (value: unknown): value is SlideLayout =>
   SLIDE_LAYOUTS.includes(value as SlideLayout);
 
-// Layout density caps: template text must fit without silent shrinking, so
-// overfull plans are rejected instead of dropped.
-export const LAYOUT_LIMITS: Record<SlideLayout, { items: number; width: number }> = {
-  cover: { items: 3, width: 90 },
-  hero: { items: 4, width: 72 },
-  agenda: { items: 6, width: 64 },
-  bullets: { items: 6, width: 90 },
-  columns: { items: 6, width: 60 },
-  comparison: { items: 6, width: 60 },
-  steps: { items: 4, width: 90 },
-  timeline: { items: 5, width: 72 },
-  metrics: { items: 4, width: 48 },
-  matrix: { items: 4, width: 72 },
-  dashboard: { items: 6, width: 64 },
-  section: { items: 1, width: 64 },
-  quote: { items: 1, width: 120 },
-  table: { items: 5, width: 90 },
-  end: { items: 1, width: 90 }
+/** Preferred compositions for small sets; larger sets use measured card grids. */
+const PREFERRED_LAYOUT_ITEMS: Partial<Record<SlideLayout, number>> = {
+  steps: 4,
+  timeline: 5,
+  metrics: 4,
+  matrix: 4,
+  dashboard: 6,
+  table: 5
 };
+
+/** Text flows use the actual text boxes; these are not fixed-card layouts. */
+export const FLOW_LAYOUTS: readonly SlideLayout[] = [
+  'cover',
+  'hero',
+  'agenda',
+  'bullets',
+  'columns',
+  'comparison',
+  'section',
+  'quote',
+  'end'
+];
+
+function textHeight(lines: string[], size: number, width: number, bold = false): number {
+  return lines.reduce(
+    (sum, text) =>
+      sum +
+      text.split('\n').reduce((height, segment) => {
+        // Use the preview's wrapping algorithm, with explicit fallback metrics;
+        // never reuse embedded fonts from a previously rendered document.
+        const wrapped = wrapParagraph(
+          {
+            runs: [{ text: segment, fontSizePt: size, bold }],
+            align: 'left',
+            level: 0
+          },
+          width,
+          []
+        );
+        return height + wrapped.length * size * 1.6;
+      }, 0) +
+      11,
+    0
+  );
+}
+
+/** Column-major reading order; choose columns from measured text at a readable size. */
+function agendaGeometry(lines: string[]) {
+  for (const columns of [1, 2]) {
+    const rows = Math.ceil(lines.length / columns);
+    const columnWidth = (832 - (columns - 1) * 24) / columns;
+    const bodyWidth = columnWidth - 76;
+    const heights = Array.from({ length: rows }, (_, row) =>
+      Math.max(
+        42,
+        ...Array.from(
+          { length: columns },
+          (_, col) => textHeight([lines[col * rows + row] ?? ''], 17, bodyWidth - 16) + 4
+        )
+      )
+    );
+    if (heights.reduce((sum, height) => sum + height, 0) + Math.max(0, rows - 1) * 8 <= 326)
+      return { rows, columnWidth, bodyWidth, heights };
+  }
+  throw new OfficeError(
+    'operationInvalid',
+    `agenda 版式的 ${lines.length} 条目录在 17pt 字号和双栏正文区域内放不下；请调整目录分组或将未生成的大纲拆为两页，不能只减少每条中的少量文字。文档未保存。`
+  );
+}
 
 const escape = (value: string) =>
   value
@@ -427,27 +485,7 @@ export function themedSlideXml(
 ): Uint8Array {
   if (!isDeckTheme(theme) || !isSlideLayout(layout))
     throw new OfficeError('operationInvalid', 'Unknown presentation theme or layout.');
-  const limits = LAYOUT_LIMITS[layout];
-  if (layout === 'table') {
-    const rows = bullets.length ? bullets : [''];
-    for (const row of rows) {
-      if (row.split('|').length > 4)
-        throw new OfficeError(
-          'operationInvalid',
-          "Table template rows hold at most 4 columns; separate cells with ' | '."
-        );
-    }
-  }
-  if (
-    [...title].length > 64 ||
-    bullets.length > limits.items ||
-    bullets.some((line) => [...line].length > limits.width)
-  ) {
-    throw new OfficeError(
-      'operationInvalid',
-      `Template text is too dense. Use a title up to 64 characters and at most ${limits.items} short points (max ${limits.width} characters each). Split content into more slides; preserve detail in notes.`
-    );
-  }
+  const preferred = PREFERRED_LAYOUT_ITEMS[layout];
   const p = DECK_THEMES[theme];
   const slotColor = (slot: string) => `<a:schemeClr val="${slot}"/>`;
   const emuX = (n: number) => Math.round((n * width) / 960);
@@ -466,26 +504,20 @@ export function themedSlideXml(
     fillSlot?: string,
     bold = false,
     fontKind: 'major' | 'minor' = bold ? 'major' : 'minor',
-    preset = 'rect'
+    preset = 'rect',
+    rightInset = 0
   ) => {
-    const estimatedHeight = () =>
-      lines.reduce((sum, line) => {
-        const units = [...line].reduce(
-          (total, char) => total + (char.charCodeAt(0) > 255 ? 1 : 0.56),
-          0
-        );
-        return sum + Math.max(1, Math.ceil((units * size * 4) / 3 / w)) * size * 1.6 + 11;
-      }, 0);
+    const estimatedHeight = () => textHeight(lines, size, w - rightInset, bold);
     while (size > 11 && estimatedHeight() > h) size--;
     if (lines.length && estimatedHeight() > h)
       throw new OfficeError(
         'operationInvalid',
-        'Text exceeds template bounds. Split this content across more slides.'
+        `${layout} 版式的 ${name} 文本框（${w}×${h}）无法容纳 ${lines.length} 段正文：在 ${size}pt 字号下预计高度 ${Math.ceil(estimatedHeight())}，超过可用高度 ${h}。请调整版式或未生成的大纲，保留全部内容后重试；文档未保存。`
       );
     const latin = fontKind === 'major' ? p.fonts.majorLatin : p.fonts.minorLatin;
     const ea = fontKind === 'major' ? p.fonts.majorEa : p.fonts.minorEa;
     const text = lines.length
-      ? `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"/><a:lstStyle/>${lines.map((line) => `<a:p><a:pPr><a:lnSpc><a:spcPct val="120000"/></a:lnSpc><a:spcAft><a:spcPts val="800"/></a:spcAft></a:pPr><a:r><a:rPr lang="zh-CN" sz="${Math.round(size * 100 * Math.min(width / 9144000, height / 5143500))}" b="${bold ? 1 : 0}"><a:solidFill>${slotColor(slot)}</a:solidFill><a:latin typeface="${escape(latin)}"/><a:ea typeface="${escape(ea)}"/></a:rPr><a:t>${escape(line)}</a:t></a:r></a:p>`).join('')}</p:txBody>`
+      ? `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="${emuX(rightInset)}" bIns="0" anchor="t"/><a:lstStyle/>${lines.map((line) => `<a:p><a:pPr><a:lnSpc><a:spcPct val="120000"/></a:lnSpc><a:spcAft><a:spcPts val="800"/></a:spcAft></a:pPr><a:r><a:rPr lang="zh-CN" sz="${Math.round(size * 100 * Math.min(width / 9144000, height / 5143500))}" b="${bold ? 1 : 0}"><a:solidFill>${slotColor(slot)}</a:solidFill><a:latin typeface="${escape(latin)}"/><a:ea typeface="${escape(ea)}"/></a:rPr><a:t>${escape(line)}</a:t></a:r></a:p>`).join('')}</p:txBody>`
       : '';
     const fill = fillSlot ? `<a:solidFill>${slotColor(fillSlot)}</a:solidFill>` : '<a:noFill/>';
     shapes.push(
@@ -509,6 +541,13 @@ export function themedSlideXml(
   const table = (x: number, y: number, w: number, h: number, rows: string[]) => {
     const parsed = rows.map((line) => line.split('|').map((cell) => cell.trim()));
     const columns = Math.max(1, ...parsed.map((cells) => cells.length));
+    for (const [row, cells] of parsed.entries())
+      for (const [column, value] of cells.entries())
+        if (textHeight([value], 14, w / columns - 20) > h / parsed.length - 12)
+          throw new OfficeError(
+            'operationInvalid',
+            `table 版式第 ${row + 1} 行、第 ${column + 1} 列的正文超出单元格可用空间；请调整列数或将未生成的大纲拆页，文档未保存。`
+          );
     const columnWidth = Math.floor(emuX(w) / columns);
     const rowHeight = Math.floor(emuY(h) / Math.max(1, parsed.length));
     const grid = Array.from({ length: columns }, () => `<a:gridCol w="${columnWidth}"/>`).join('');
@@ -540,13 +579,15 @@ export function themedSlideXml(
       168,
       120,
       96,
-      [String(bullets.length ? bullets[0]!.replace(/\D/g, '') || '01' : '01').slice(0, 2)],
+      bullets.length === 1 && /^\d{1,2}$/.test(bullets[0]!) ? [bullets[0]!] : [],
       'accent1',
       44,
       undefined,
       true
     );
     shape('Rule', 64, 398, 832, 3, [], 'accent1', 18, 'accent1');
+    if (!(bullets.length === 1 && /^\d{1,2}$/.test(bullets[0]!)))
+      shape('Body 2', 64, 420, 832, 84, bullets, 'dk2', 16);
   } else if (quote) {
     // Title text stays exactly as provided; quote marks are a decoration.
     shape('Title 1', 96, 150, 768, 240, [title], 'dk1', 28, undefined, false, 'major');
@@ -566,17 +607,7 @@ export function themedSlideXml(
       cover ? 226 : hero ? 188 : 94,
       [title],
       cover ? 'lt1' : 'dk1',
-      cover
-        ? title.length > 32
-          ? 30
-          : 36
-        : hero
-          ? title.length > 28
-            ? 27
-            : 34
-          : title.length > 32
-            ? 23
-            : 29,
+      cover ? 36 : hero ? 34 : 29,
       undefined,
       true
     );
@@ -626,14 +657,65 @@ export function themedSlideXml(
       table(64, 169, 832, 316, bullets.length ? bullets : ['列一 | 列二 | 列三']);
     } else {
       shape('Rule', 64, 137, 832, 2, [], 'accent1', 18, 'accent1');
-      if (layout === 'agenda') {
-        const count = Math.max(1, bullets.length);
-        const rowH = Math.min(50, 286 / count);
+      if (preferred !== undefined && bullets.length > preferred) {
+        let grid: { columns: number; rows: number; w: number; h: number; size: number } | undefined;
+        for (const size of [17, 15, 13, 11]) {
+          for (let columns = 1; columns <= bullets.length && columns * 80 <= 832; columns++) {
+            const rows = Math.ceil(bullets.length / columns);
+            const w = (832 - (columns - 1) * 12) / columns;
+            const h = (316 - (rows - 1) * 12) / rows;
+            if (h > 32 && bullets.every((line) => textHeight([line], size, w - 24) <= h - 24)) {
+              grid = { columns, rows, w, h, size };
+              break;
+            }
+          }
+          if (grid) break;
+        }
+        if (!grid)
+          throw new OfficeError(
+            'operationInvalid',
+            `${layout} 版式的 ${bullets.length} 条内容在 832×316 正文区域、最低 11pt 字号下放不下；请调整版式或拆页。内容未截断，文档未保存。`
+          );
         bullets.forEach((line, index) => {
-          const y = 166 + index * (rowH + 8);
+          const x = 64 + (index % grid.columns) * (grid.w + 12);
+          const y = 169 + Math.floor(index / grid.columns) * (grid.h + 12);
+          shape(
+            `Card ${index + 1}`,
+            x,
+            y,
+            grid.w,
+            grid.h,
+            [],
+            'dk1',
+            grid.size,
+            'accent2',
+            false,
+            'minor',
+            'roundRect'
+          );
+          shape(
+            `Body ${index + 2}`,
+            x + 12,
+            y + 12,
+            grid.w - 24,
+            grid.h - 24,
+            [line],
+            'dk1',
+            grid.size
+          );
+        });
+      } else if (layout === 'agenda') {
+        const geometry = agendaGeometry(bullets);
+        bullets.forEach((line, index) => {
+          const row = index % geometry.rows;
+          const col = Math.floor(index / geometry.rows);
+          const rowH = geometry.heights[row]!;
+          const x = 64 + col * (geometry.columnWidth + 24);
+          const y =
+            166 + geometry.heights.slice(0, row).reduce((sum, height) => sum + height + 8, 0);
           shape(
             `Agenda number ${index + 1}`,
-            66,
+            x + 2,
             y,
             54,
             rowH,
@@ -647,9 +729,9 @@ export function themedSlideXml(
           );
           shape(
             index === 0 ? 'Body 2' : `Body ${index + 2}`,
-            140,
+            x + 76,
             y + 3,
-            730,
+            geometry.bodyWidth,
             rowH - 4,
             [line],
             'dk1',
@@ -657,7 +739,8 @@ export function themedSlideXml(
             index % 2 ? 'lt1' : 'accent2',
             index === 0,
             index === 0 ? 'major' : 'minor',
-            'roundRect'
+            'roundRect',
+            16
           );
         });
       } else if (layout === 'metrics') {
@@ -665,7 +748,8 @@ export function themedSlideXml(
         const count = items.length;
         const cardW = (832 - (count - 1) * 18) / count;
         items.forEach((line, index) => {
-          const [label = '指标', value = '—'] = line.split('|').map((item) => item.trim());
+          const [label = '', ...values] = line.split('|').map((item) => item.trim());
+          const value = values.length ? values.join(' | ') : '';
           const x = 64 + index * (cardW + 18);
           shape(
             `Metric card ${index + 1}`,
@@ -818,9 +902,8 @@ export function themedSlideXml(
         const items = bullets.length ? bullets : [''];
         const highlights = items.slice(0, 4);
         highlights.forEach((line, index) => {
-          const [label = '指标', value = String(index + 1)] = line
-            .split('|')
-            .map((item) => item.trim());
+          const [label = '', ...values] = line.split('|').map((item) => item.trim());
+          const value = values.length ? values.join(' | ') : '';
           const x = 64 + index * 205;
           shape(
             `Dashboard card ${index + 1}`,

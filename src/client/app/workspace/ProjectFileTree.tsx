@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { AuthContext } from '../../shared/auth/AuthContext';
@@ -97,7 +98,7 @@ function ProjectFiles({
   const auth = useContext(AuthContext);
   const clipboardScope = auth
     ? auth.user
-      ? JSON.stringify([auth.user.accountId, auth.user.tenantId, auth.user.id])
+      ? JSON.stringify([authSubjectId(auth.user), auth.user.tenantId, auth.user.id])
       : null
     : store.scope;
   const [transfer, setTransfer] = useProjectFileClipboard(clipboardScope);

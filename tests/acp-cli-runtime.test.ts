@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
@@ -127,7 +128,35 @@ describe('ACP CLI runtime serve', () => {
   });
 
   it('serves initialize/session/prompt over pipes with acp-stdio provenance', async () => {
+    const wire = createServer(async (request, response) => {
+      for await (const chunk of request) void chunk;
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'ACP fixture reply' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
+        })
+      );
+    });
+    await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
+    cleanup.push(() => new Promise<void>((done) => wire.close(() => done())));
+    const address = wire.address();
+    if (!address || typeof address === 'string') throw new Error('Missing ACP test listener');
     const config = configSchema.parse({
+      models: {
+        default: {
+          protocol: 'openai.chat',
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          model: 'acp-wire',
+          apiKey: 'isolated'
+        }
+      },
       logging: { level: 'silent' },
       acp: { serve: { subject: { kind: 'user', id: 'operator' } } }
     });

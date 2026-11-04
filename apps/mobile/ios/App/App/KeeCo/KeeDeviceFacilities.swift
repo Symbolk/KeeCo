@@ -35,9 +35,22 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
   func call(_ operation: String, _ raw: String) -> String {
     do {
       let value: Any = try locked {
-        try require(raw.utf8.count <= 100000)
+        try require(raw.utf8.count <= (operation == "inspect-image" ? 6 * 1024 * 1024 : 100000))
         guard let data = raw.data(using: .utf8), let input = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.invalid }
-        if operation == "describe" { return ["actions": ["media.pick", "photo.save", "file.pick", "file.export", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"]] }
+        if operation == "inspect-image" {
+          try require(!closed)
+          guard let text = input["data"] as? String, let bytes = Data(base64Encoded: text), bytes.count <= 4 * 1024 * 1024,
+            let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+            let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight as String] as? Int else { throw Failure.invalid }
+          try require(width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 16_000_000)
+          let type = CGImageSourceGetType(source) as String? ?? ""
+          try require(type == "public.png" || type == "public.jpeg")
+          guard let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { throw Failure.invalid }
+          return ["format": type == "public.png" ? "png" : "jpeg", "width": image.width, "height": image.height]
+        }
+        if operation == "describe" { return ["actions": ["media.pick", "photo.save", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"]] }
         if operation == "close" {
           closed = true
           for job in jobs.values { release(job) }
@@ -46,10 +59,10 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         if operation == "start" {
           try require(!closed && jobs.count < 4)
           guard let action = input["action"] as? String, let payload = input["input"] as? [String: Any] else { throw Failure.invalid }
-          try require(["media.pick", "photo.save", "file.pick", "file.export", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"].contains(action))
+          try require(["media.pick", "photo.save", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"].contains(action))
           sequence += 1; let id = sequence; let job = Job(action, payload); jobs[id] = job
           DispatchQueue.main.asyncAfter(deadline: .now() + 300) { self.locked { if self.jobs[id] === job { self.jobs.removeValue(forKey: id); self.release(job) } } }
-          if action != "photo.save" && action != "file.export" { DispatchQueue.main.async { self.present(job) } }
+          if action != "photo.save" && action != "file.export" && action != "file.share" { DispatchQueue.main.async { self.present(job) } }
           return sequence
         }
         guard let id = input["id"] as? Int else { throw Failure.invalid }
@@ -63,12 +76,12 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           return job.bytes.subdata(in: offset..<min(offset + 65536, job.bytes.count)).base64EncodedString()
         case "append":
           guard let offset = input["offset"] as? Int, let text = input["data"] as? String, let data = Data(base64Encoded: text) else { throw Failure.invalid }
-          try require(["photo.save", "file.export"].contains(job.action) && !job.presented && offset == job.bytes.count && data.count <= 65536 && offset + data.count <= limit)
+          try require(["photo.save", "file.export", "file.share"].contains(job.action) && !job.presented && offset == job.bytes.count && data.count <= 65536 && offset + data.count <= limit)
           job.bytes.append(data); return NSNull()
         case "present":
           guard let type = input["mediaType"] as? String else { throw Failure.invalid }
-          try require(["photo.save", "file.export"].contains(job.action) && !job.presented && !job.bytes.isEmpty && type.count <= 128)
-          try require(job.action == "file.export" || ["image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"].contains(type))
+          try require(["photo.save", "file.export", "file.share"].contains(job.action) && !job.presented && !job.bytes.isEmpty && type.count <= 128)
+          try require(["file.export", "file.share"].contains(job.action) || ["image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"].contains(type))
           job.input["mediaType"] = type; job.input["name"] = input["name"] as? String ?? "file"; job.presented = true
           DispatchQueue.main.async { self.present(job) }; return NSNull()
         default: throw Failure.invalid
@@ -128,15 +141,24 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .content], asCopy: true)
         picker.allowsMultipleSelection = false; picker.delegate = self
         show(picker, job, host)
-      case "file.export":
+      case "file.export", "file.share":
         let name = String((job.input["name"] as? String ?? "file").prefix(180)).replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
         try require(!name.isEmpty && name != "." && name != "..")
         let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: FileManager.default.temporaryDirectory, create: true)
         locked { job.exportDirectory = directory }
         let url = directory.appendingPathComponent(name)
         try locked { try job.bytes.write(to: url, options: [.atomic, .completeFileProtection]) }
-        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true); picker.delegate = self
-        show(picker, job, host)
+        if job.action == "file.share" {
+          let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+          sheet.completionWithItemsHandler = { _, completed, _, error in
+            // Completion belongs to the activity, not proof of delivery to a recipient.
+            self.finish(job, error != nil ? "failed" : completed ? "opened" : "cancelled", error != nil ? "share_failed" : nil)
+          }
+          show(sheet, job, host)
+        } else {
+          let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true); picker.delegate = self
+          show(picker, job, host)
+        }
       case "contact.pick":
         let picker = CNContactPickerViewController()
         picker.delegate = self; picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]

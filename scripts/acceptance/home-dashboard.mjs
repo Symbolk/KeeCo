@@ -53,7 +53,10 @@ const report = {
 try {
   host = await startPersonalLocal(config, options);
   browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    hasTouch: true
+  });
   const boot = await context.request.post(origin + '/api/v1/auth/local-default', {
     headers: { origin, 'x-keeco-local-bootstrap': '1' },
     data: {}
@@ -68,9 +71,11 @@ try {
     return response.json();
   };
   // Deterministic empty-state presentation; native live observation has separate acceptance.
-  await context.route('**/api/v1/running-agents', route => route.fulfill({
-    json: {observedAt: new Date().toISOString(), agents: [], originalApps: []}
-  }));
+  await context.route('**/api/v1/running-agents', (route) =>
+    route.fulfill({
+      json: { observedAt: new Date().toISOString(), agents: [], originalApps: [] }
+    })
+  );
   page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => report.errors.push(String(error)));
@@ -78,10 +83,7 @@ try {
   const home = page.getByRole('region', { name: '首页', exact: true });
   await home.getByRole('button', { name: '新增待办', exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.workspace-home [role=status]'));
-  assert.equal(
-    await home.getByRole('heading', { name: /^(日程|待办|运行中|项目)$/ }).count(),
-    0
-  );
+  assert.equal(await home.getByRole('heading', { name: /^(日程|待办|运行中|项目)$/ }).count(), 0);
   await home.getByRole('region', { name: '日历', exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'empty.png') });
   report.checks.push('empty sections hidden; desktop calendar and existing composer available');
@@ -209,7 +211,10 @@ try {
     route.fulfill({
       json: {
         observedAt: new Date().toISOString(),
-        originalApps: [{ provider: 'codex', state: 'unavailable' }, { provider: 'claude-code', state: 'ready', coverage: 'local-sessions' }],
+        originalApps: [
+          { provider: 'codex', state: 'unavailable' },
+          { provider: 'claude-code', state: 'ready', coverage: 'local-sessions' }
+        ],
         agents: [
           {
             key: 'keeco',
@@ -225,8 +230,13 @@ try {
             scope: 'keeco',
             sessions: [{ sessionId: id, title: '确认本周安排', taskCount: 3 }]
           },
-          { key: 'claude-code', name: 'Claude Code', taskCount: 1, scope: 'local',
-            sessions: [{ nativeRef: 'original-task', title: '原应用中的任务', taskCount: 1 }] }
+          {
+            key: 'claude-code',
+            name: 'Claude Code',
+            taskCount: 1,
+            scope: 'local',
+            sessions: [{ nativeRef: 'original-task', title: '原应用中的任务', taskCount: 1 }]
+          }
         ]
       }
     })
@@ -253,39 +263,52 @@ try {
   report.checks.push(
     'agent task counts, pointer hover, task navigation, keyboard focus and Escape (presentation fixture)'
   );
-  await context.route('**/api/v1/running-agents/open', route => {
-    assert.deepEqual(route.request().postDataJSON(), { provider: 'claude-code', nativeRef: 'original-task' });
+  await context.route('**/api/v1/running-agents/open', (route) => {
+    assert.deepEqual(route.request().postDataJSON(), {
+      provider: 'claude-code',
+      nativeRef: 'original-task'
+    });
     return route.fulfill({ json: { sessionId: id } });
   });
   const claude = home.getByRole('button', { name: 'Claude Code，1 项执行任务' });
   await claude.hover();
-  await page.getByRole('dialog', { name: 'Claude Code的执行任务' }).getByRole('button', { name: /原应用中的任务/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Claude Code的执行任务' })
+    .getByRole('button', { name: /原应用中的任务/ })
+    .click();
   await page.waitForURL(origin + '/session/' + id);
-  await context.route(`**/api/v1/sessions/${id}*`, async route => {
+  await context.route(`**/api/v1/sessions/${id}*`, async (route) => {
     const response = await route.fetch();
     const data = await response.json();
-    data.session.nativeHistory = {state:'unsupported', messages:[], truncated:false};
-    return route.fulfill({response, json:data});
+    data.session.nativeHistory = { state: 'unsupported', messages: [], truncated: false };
+    return route.fulfill({ response, json: data });
   });
   await page.reload();
-  await page.getByText('暂不支持读取原应用会话记录', {exact:true}).waitFor();
-  await page.screenshot({path:join(evidence,'native-history-unsupported.png')});
-  await page.setViewportSize({width:320,height:844});
-  await page.getByText('暂不支持读取原应用会话记录', {exact:true}).waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
-  const notice = page.getByText('暂不支持读取原应用会话记录', {exact:true});
+  await page.getByText('暂不支持读取原应用会话记录', { exact: true }).waitFor();
+  await page.screenshot({ path: join(evidence, 'native-history-unsupported.png') });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.getByText('暂不支持读取原应用会话记录', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const notice = page.getByText('暂不支持读取原应用会话记录', { exact: true });
   const noticeBox = await notice.boundingBox();
-  assert.ok(noticeBox && noticeBox.width > 200 && noticeBox.height < 90, 'history status stays readable on narrow screens');
-  await page.screenshot({path:join(evidence,'native-history-unsupported-mobile.png')});
-  await page.setViewportSize({width:1440,height:1000});
+  assert.ok(
+    noticeBox && noticeBox.width > 200 && noticeBox.height < 90,
+    'history status stays readable on narrow screens'
+  );
+  await page.screenshot({ path: join(evidence, 'native-history-unsupported-mobile.png') });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await context.unroute(`**/api/v1/sessions/${id}*`);
   await page.goto(origin);
-  report.checks.push('original-app task resolves on click; unsupported history stays explicit on desktop and 320px (presentation fixtures)');
+  report.checks.push(
+    'original-app task resolves on click; unsupported history stays explicit on desktop and 320px (presentation fixtures)'
+  );
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await home.getByRole('button', { name: '新增待办', exact: true }).waitFor();
     await page.locator('.workspace-home-compact').waitFor();
-    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, { timeout: 3000 });
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, {
+      timeout: 3000
+    });
     assert.equal(await home.getByRole('region', { name: '日历' }).count(), 0);
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -303,13 +326,19 @@ try {
       const popup = panel?.closest('.ant-popover');
       if (!panel || !popup) return false;
       const rect = panel.getBoundingClientRect();
-      return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && getComputedStyle(popup).opacity === '1';
+      return (
+        rect.left >= 0 &&
+        rect.right <= innerWidth &&
+        rect.top >= 0 &&
+        rect.bottom <= innerHeight &&
+        getComputedStyle(popup).opacity === '1'
+      );
     });
-    await page.screenshot({ path: join(evidence, `mobile-${width}.png`), animations:'disabled' });
-    assert.equal(await page.getByRole('dialog', {name:'Codex的执行任务'}).isVisible(), true);
+    await page.screenshot({ path: join(evidence, `mobile-${width}.png`), animations: 'disabled' });
+    assert.equal(await page.getByRole('dialog', { name: 'Codex的执行任务' }).isVisible(), true);
     await mobileAgent.press('Escape');
     await page.mouse.move(0, 0);
-    await page.getByRole('dialog', {name:'Codex的执行任务'}).waitFor({state:'hidden'});
+    await page.getByRole('dialog', { name: 'Codex的执行任务' }).waitFor({ state: 'hidden' });
   }
   report.checks.push('390px and 320px use shared content without horizontal overflow');
   await host.close();

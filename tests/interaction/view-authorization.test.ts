@@ -110,7 +110,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
   it('admits a valid ticket and grants NO input authority', () => {
     const gateway = new ViewGateway();
     const ticket = gateway.issueTicket({
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       resourceId: 'res-1',
       audience: 'account',
       fence: 3,
@@ -119,7 +119,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     });
     const admitted = gateway.admit({
       ticketRef: ticket.ticketRef,
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       resourceId: 'res-1',
       now: 2_000,
       currentFence: 3
@@ -128,8 +128,8 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     // Watching grants a subscriber identity only — scope fields, no token,
     // no control capability of any kind.
     expect(Object.keys(admitted.subscriber).sort()).toEqual([
-      'accountId',
       'resourceId',
+      'subjectId',
       'subscriberId',
       'ticketRef'
     ]);
@@ -139,7 +139,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
   it('refuses each violation with its exact code (A28)', () => {
     const gateway = new ViewGateway();
     const ticket = gateway.issueTicket({
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       resourceId: 'res-1',
       audience: 'account',
       fence: 3,
@@ -149,7 +149,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: 'view_missing',
-        accountId: ACCOUNT,
+        subjectId: ACCOUNT,
         resourceId: 'res-1',
         now: 2_000,
         currentFence: 3
@@ -158,7 +158,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: ticket.ticketRef,
-        accountId: OTHER_ACCOUNT,
+        subjectId: OTHER_ACCOUNT,
         resourceId: 'res-1',
         now: 2_000,
         currentFence: 3
@@ -167,7 +167,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: ticket.ticketRef,
-        accountId: ACCOUNT,
+        subjectId: ACCOUNT,
         resourceId: 'res-2',
         now: 2_000,
         currentFence: 3
@@ -176,7 +176,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: ticket.ticketRef,
-        accountId: ACCOUNT,
+        subjectId: ACCOUNT,
         resourceId: 'res-1',
         now: 2_000,
         currentFence: 4
@@ -185,7 +185,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: ticket.ticketRef,
-        accountId: ACCOUNT,
+        subjectId: ACCOUNT,
         resourceId: 'res-1',
         now: 61_001,
         currentFence: 3
@@ -197,7 +197,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
   it('a fence bump kills old-fence tickets; both audiences stay distinct', () => {
     const gateway = new ViewGateway();
     const accountTicket = gateway.issueTicket({
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       resourceId: 'res-1',
       audience: 'account',
       fence: 3,
@@ -205,7 +205,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
       now: 1_000
     });
     const shareTicket = gateway.issueTicket({
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       resourceId: 'res-1',
       audience: 'session_share',
       fence: 3,
@@ -219,7 +219,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: accountTicket.ticketRef,
-        accountId: ACCOUNT,
+        subjectId: ACCOUNT,
         resourceId: 'res-1',
         now: 2_000,
         currentFence: 4
@@ -228,7 +228,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: shareTicket.ticketRef,
-        accountId: ACCOUNT,
+        subjectId: ACCOUNT,
         resourceId: 'res-1',
         now: 2_000,
         currentFence: 4
@@ -236,7 +236,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     ).toEqual({ refused: 'ticket_unknown' });
     // Explicit revocation (user stopped sharing) works the same way.
     const renewed = gateway.issueTicket({
-      accountId: ACCOUNT,
+      subjectId: ACCOUNT,
       resourceId: 'res-1',
       audience: 'account',
       fence: 4,
@@ -247,7 +247,7 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
     expect(
       gateway.admit({
         ticketRef: renewed.ticketRef,
-        accountId: ACCOUNT,
+        subjectId: ACCOUNT,
         resourceId: 'res-1',
         now: 3_000,
         currentFence: 4

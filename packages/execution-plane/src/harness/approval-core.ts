@@ -7,6 +7,7 @@ import type { CapabilityPermissions, capabilityDefinition } from '../capability-
 import { permissionSource, permissionDigest } from '@keeco/plugins/builtin/permissions';
 
 export type RunToolApprovalPolicy = (input: {
+  preparation?: import('@keeco/contracts').NativeToolPreparationReference;
   runId: string;
   tenantId: string;
   callId?: string;
@@ -29,7 +30,12 @@ export function createRunToolApprovalPolicyCore(
     Partial<
       Pick<
         CapabilityPermissions,
-        'definition' | 'refreshAvailability' | 'recordDelegation' | 'denialReason'
+        | 'declareApplicationCall'
+        | 'definition'
+        | 'refreshAvailability'
+        | 'recordDelegation'
+        | 'denialReason'
+        | 'officeTaskAllows'
       >
     >,
   definitionFor?: typeof capabilityDefinition
@@ -117,6 +123,17 @@ export function createRunToolApprovalPolicyCore(
           info: { name: 'CapabilityPolicyError', code: denial?.code ?? 'CAPABILITY_POLICY_DENIED' }
         };
       }
+      try {
+        await permissions.declareApplicationCall?.(
+          input.preparation,
+          run,
+          definition.id,
+          input.toolArguments ?? input.arguments,
+          offer
+        );
+      } catch {
+        return { kind: 'deny', reason: 'application_call_declaration_required' };
+      }
       mandatory ||= offer.requiresConfirmation === true;
       if (
         !(await permissions.allows(
@@ -134,7 +151,13 @@ export function createRunToolApprovalPolicyCore(
           approvalRevision: run.approvalPolicy?.revision ?? 0,
           reason: `「${offer.title}」尚未授权给当前智能体。`
         };
-      if (input.callId) await permissions.recordDelegation?.(run, offer, input.callId);
+      if (input.callId)
+        await permissions.recordDelegation?.(
+          run,
+          offer,
+          input.callId,
+          input.toolArguments ?? input.arguments
+        );
     }
     input.signal.throwIfAborted();
     if (mandatory)
@@ -146,6 +169,12 @@ export function createRunToolApprovalPolicyCore(
         reason: '此操作必须由你逐次确认。'
       };
     if (
+      (mode === 'on_demand' &&
+        (await permissions?.officeTaskAllows?.(
+          run,
+          input.toolName ?? input.capabilityId ?? '',
+          input.toolArguments ?? input.arguments
+        ))) ||
       isOfficeMetadataDiscovery(input.capabilityId ?? '', input.toolArguments ?? input.arguments) ||
       waiver === 'session-owned' ||
       !requiresToolApproval(mode, { kind: 'tool', sideEffect: input.sideEffect })

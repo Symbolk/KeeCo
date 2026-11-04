@@ -34,9 +34,7 @@ export function CollaborationTrajectory({
     >
       <header className="collaboration-trajectory__header">
         <div>
-          <span className="collaboration-trajectory__eyebrow">{interfaceCopy('执行轨迹')}</span>
           <h2>{interfaceCopy('对话过程')}</h2>
-          <p>{interfaceCopy('按消息、智能体与调用发生的顺序查看；结果仍以实际回执为准。')}</p>
         </div>
         <nav aria-label={interfaceCopy('会话资源')} className="collaboration-trajectory__resources">
           <ControlButton htmlType="button" onClick={() => onOpen('matters')}>

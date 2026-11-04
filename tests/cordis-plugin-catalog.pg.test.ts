@@ -1,52 +1,49 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
-import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
-import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import Fastify from 'fastify';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseDisplay } from '@linkeedeck/plugin-contracts';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { createInstallationLifecycleSurface } from '@keeco/execution-plane';
+import { nativeHostServices } from '../apps/api/src/cordis-native-services.js';
 import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime';
-import { assetI18nSchema } from '@keeco/contracts';
+import { loadConfig } from '@keeco/config';
 import type { ExecutionCommand } from '@keeco/contracts';
-import {
-  CordisNativeCatalog,
-  nativeTextExecutor,
-  cordisPluginAuthority
-} from '../apps/api/src/cordis-native-text.js';
-import { registerCollaborationPluginRoutes } from '../apps/api/src/session-plugins.js';
-import {
-  resolveSessionPlugins,
-  resolveSessionPluginComposition,
-  resolveSealedSessionModule
-} from '../apps/api/src/cordis-session-binding.js';
-import { withSessionExecutions } from '../apps/api/src/cordis-plugin-views.js';
-import { nativeExecutorResolver } from '../apps/api/src/cordis-native-executor.js';
-import { registerPluginMarketLifecycle } from '../apps/api/src/plugin-market-lifecycle.js';
-import { registerAgentPluginRoutes } from '../apps/api/src/agent-plugins.js';
+import { assetI18nSchema } from '@keeco/contracts';
+import { createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import {
   PluginPlatformService,
   archiveFromEntries,
   createPgSessionPersistencePlugin
 } from '@keeco/plugin-platform';
+import { createPool, migrate } from '@keeco/storage';
+import { parseDisplay } from '@linkeedeck/plugin-contracts';
+import Fastify from 'fastify';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { registerAgentPluginRoutes } from '../apps/api/src/agent-plugins.js';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
+import { nativeExecutorResolver } from '../apps/api/src/cordis-native-executor.js';
 import {
-  cordisPluginCatalog,
-  cordisDisplayDocument
+  CordisNativeCatalog,
+  cordisPluginAuthority,
+  nativeTextExecutor
+} from '../apps/api/src/cordis-native-text.js';
+import {
+  cordisDisplayDocument,
+  cordisPluginCatalog
 } from '../apps/api/src/cordis-plugin-catalog.js';
-import { registerPluginMarketCatalog } from '../apps/api/src/plugin-market-catalog.js';
-import { registerPluginMarketOffers } from '../apps/api/src/plugin-market-offers.js';
-import { createPlatformRuntime } from '../apps/api/src/runtime.js';
-import { buildApp } from '../apps/api/src/app.js';
+import { withSessionExecutions } from '../apps/api/src/cordis-plugin-views.js';
+import {
+  resolveSealedSessionModule,
+  resolveSessionPluginComposition,
+  resolveSessionPlugins
+} from '../apps/api/src/cordis-session-binding.js';
 import {
   textPackageFiles,
   textPackageRegistration
 } from '../apps/api/src/first-party-text-package.js';
+import { createPlatformRuntime } from '../apps/api/src/runtime.js';
+import { registerCollaborationPluginRoutes } from '../apps/api/src/session-plugins.js';
+import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -55,7 +52,7 @@ afterEach(async () => {
 });
 
 suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () => {
-  async function setup() {
+  async function setup(withSessionExport = false) {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('Test database required');
     const schema = `cordis_catalog_${randomBytes(8).toString('hex')}`;
@@ -72,6 +69,9 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     const runtime = await createPlatformRuntime(100);
     cleanup.push(() => runtime.close());
+    runtime.harness.useInstallationServices(async (request) =>
+      nativeHostServices(request, 'local', () => null)
+    );
     runtime.harness.useSessionPersistence(createPgSessionPersistencePlugin({ pool }));
     const lifecycle = createInstallationLifecycleSurface({
       pool,
@@ -81,15 +81,29 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     });
     const platform = new PluginPlatformService(lifecycle.store);
     cleanup.push(() => platform.close());
+    const files = withSessionExport
+      ? [
+          ...textPackageFiles.map((file) =>
+            file.path === 'index.js' ? { ...file, path: 'tool.js' } : file
+          ),
+          {
+            path: 'index.js',
+            bytes: Buffer.from(
+              "import tool from './tool.js'; export default { ...tool, session: { plugin: { name: 'session-text', inject: ['tools'], apply() {} } } };"
+            )
+          }
+        ]
+      : textPackageFiles;
+    const content = await lifecycle.service.installPackageContent(
+      { name: '@keeco/text-tools', version: '1.0.0', trust: 'trusted' },
+      archiveFromEntries(files)
+    );
     const pkg = await platform.registerPackage({
       ...textPackageRegistration,
+      digest: 'sha256:' + content.contentDigest,
       tenantId: 'local',
       dependencies: []
     });
-    const content = await lifecycle.service.installPackageContent(
-      { name: '@keeco/text-tools', version: '1.0.0', trust: 'trusted' },
-      archiveFromEntries(textPackageFiles)
-    );
     await lifecycle.store.sealContentDigest('local', pkg.id, content.contentDigest);
     await approvePluginFixture(pool, 'local', pkg.id);
     const installation = (
@@ -140,93 +154,105 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     return { pool, database, root, runtime, lifecycle, installation, catalog };
   }
 
-  it('follows the effective installation for new session inputs without expanding selected operations', async () => {
-    const s = await setup();
-    const options = { pool: s.pool, lifecycle: s.lifecycle, bootstrap: s.runtime.harness };
-    const targets = [createPluginTarget([], undefined, [nativeExecutorResolver(options)])];
-    const catalog = new CordisNativeCatalog(options, null);
-    const readCatalog = async (actor: { tenantId: string; userId: string }) =>
-      withSessionExecutions(
-        await s.catalog(actor.tenantId),
-        await catalog.listPlugins(
-          { ...actor, workspaceIds: ['default'], includeAllScopes: false },
-          200
-        ),
-        []
+  it.each([false, true])(
+    'follows the effective installation without expanding operations (session export: %s)',
+    async (withSessionExport) => {
+      const s = await setup(withSessionExport);
+      const options = { pool: s.pool, lifecycle: s.lifecycle, bootstrap: s.runtime.harness };
+      const targets = [createPluginTarget([], undefined, [nativeExecutorResolver(options)])];
+      const catalog = new CordisNativeCatalog(options, null);
+      const readCatalog = async (actor: { tenantId: string; userId: string }) =>
+        withSessionExecutions(
+          await s.catalog(actor.tenantId),
+          await catalog.listPlugins(
+            { ...actor, workspaceIds: ['default'], includeAllScopes: false },
+            200
+          ),
+          []
+        );
+      const principal = {
+        tenantId: 'local',
+        workspaceId: 'default',
+        subject: { kind: 'user' as const, id: 'reader' },
+        source: 'http-session' as const,
+        delegatedBy: null
+      };
+      const before = (await s.lifecycle.store.findInstallation('local', s.installation.id))!;
+      const selection = {
+        installationId: before.id,
+        controlVersion: before.effectiveVersion ?? before.controlVersion,
+        operations: ['text.normalize']
+      };
+      const assembly = await resolveSessionPluginComposition(
+        options,
+        targets,
+        principal,
+        [selection],
+        readCatalog,
+        s.runtime.composition
       );
-    const principal = {
-      tenantId: 'local',
-      workspaceId: 'default',
-      subject: { kind: 'user' as const, id: 'reader' },
-      source: 'http-session' as const,
-      delegatedBy: null
-    };
-    const before = (await s.lifecycle.store.findInstallation('local', s.installation.id))!;
-    const selection = {
-      installationId: before.id,
-      controlVersion: before.effectiveVersion ?? before.controlVersion,
-      operations: ['text.normalize']
-    };
-    const assembly = await resolveSessionPluginComposition(
-      options,
-      targets,
-      principal,
-      [selection],
-      readCatalog,
-      s.runtime.composition
-    );
-    expect(assembly.composition).toHaveLength(1);
-    const sealed = assembly.composition[0]!;
-    expect(sealed.native?.installationId).toBe(before.id);
-    expect(sealed.entry).not.toHaveProperty('config');
-    const registered = await resolveSealedSessionModule(sealed, s.runtime.composition, options);
-    expect(registered.plugin.name).toBe('keeco-text-tools');
-    expect(registered.id).toBe(sealed.entry.id);
-    expect(registered.plugin.inject).toEqual(['tools']);
-    const original = await resolveSessionPlugins(
-      options,
-      targets,
-      principal,
-      [selection],
-      readCatalog
-    );
-    await s.lifecycle.service.configure({
-      tenantId: 'local',
-      installationId: before.id,
-      expectedControlVersion: before.controlVersion,
-      idempotencyKey: 'session-update',
-      configurationAsset: '- id: keeco-text-tools\n  config:\n    casing: upper\n'
-    });
-    const current = (await s.lifecycle.store.findInstallation('local', before.id))!;
-    const updated = await resolveSessionPlugins(
-      options,
-      targets,
-      principal,
-      [selection],
-      readCatalog
-    );
-    expect(updated[0]?.plugin?.installationControlVersion).toBe(current.effectiveVersion);
-    expect(updated[0]?.publicationId).not.toBe(original[0]?.publicationId);
-    expect(updated[0]?.operations).toEqual(['text.normalize']);
-    expect(original[0]?.plugin?.installationControlVersion).toBe(selection.controlVersion);
-    await expect(
-      resolveSessionPlugins(options, targets, principal, [
-        { ...selection, operations: ['removed.operation'] }
-      ])
-    ).rejects.toThrow('unavailable');
-    await expect(
-      resolveSessionPlugins(options, targets, { ...principal, tenantId: 'other' }, [selection])
-    ).rejects.toThrow('unavailable');
-    await s.lifecycle.service.disable({
-      tenantId: 'local',
-      installationId: before.id,
-      expectedControlVersion: current.controlVersion,
-      idempotencyKey: 'session-disable'
-    });
-    await expect(resolveSessionPlugins(options, targets, principal, [selection])).rejects.toThrow(
-      'unavailable'
-    );
-  });
+      expect(assembly.tools).toHaveLength(1);
+      expect(assembly.tools[0]).toMatchObject({
+        plugin: { installationId: before.id },
+        operations: ['text.normalize']
+      });
+      if (withSessionExport) {
+        expect(assembly.composition).toHaveLength(1);
+        const sealed = assembly.composition[0]!;
+        expect(sealed.native?.installationId).toBe(before.id);
+        expect(sealed.entry).not.toHaveProperty('config');
+        const registered = await resolveSealedSessionModule(sealed, s.runtime.composition, options);
+        expect(registered.plugin.name).toBe('session-text');
+        expect(registered.id).toBe(sealed.entry.id);
+        expect(registered.plugin.inject).toEqual(['tools']);
+      } else {
+        expect(assembly.composition).toEqual([]);
+      }
+      const original = await resolveSessionPlugins(
+        options,
+        targets,
+        principal,
+        [selection],
+        readCatalog
+      );
+      await s.lifecycle.service.configure({
+        tenantId: 'local',
+        installationId: before.id,
+        expectedControlVersion: before.controlVersion,
+        idempotencyKey: 'session-update',
+        configurationAsset: '- id: keeco-text-tools\n  config:\n    casing: upper\n'
+      });
+      const current = (await s.lifecycle.store.findInstallation('local', before.id))!;
+      const updated = await resolveSessionPlugins(
+        options,
+        targets,
+        principal,
+        [selection],
+        readCatalog
+      );
+      expect(updated[0]?.plugin?.installationControlVersion).toBe(current.effectiveVersion);
+      expect(updated[0]?.publicationId).not.toBe(original[0]?.publicationId);
+      expect(updated[0]?.operations).toEqual(['text.normalize']);
+      expect(original[0]?.plugin?.installationControlVersion).toBe(selection.controlVersion);
+      await expect(
+        resolveSessionPlugins(options, targets, principal, [
+          { ...selection, operations: ['removed.operation'] }
+        ])
+      ).rejects.toThrow('unavailable');
+      await expect(
+        resolveSessionPlugins(options, targets, { ...principal, tenantId: 'other' }, [selection])
+      ).rejects.toThrow('unavailable');
+      await s.lifecycle.service.disable({
+        tenantId: 'local',
+        installationId: before.id,
+        expectedControlVersion: current.controlVersion,
+        idempotencyKey: 'session-disable'
+      });
+      await expect(resolveSessionPlugins(options, targets, principal, [selection])).rejects.toThrow(
+        'unavailable'
+      );
+    }
+  );
 
   it('lists actual core plugins and native entries; excludes protocol packages and metadata-only rows', async () => {
     const s = await setup();
@@ -281,168 +307,7 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     );
     expect(documents.some((d) => d.product.packageKey.startsWith('harness.core.'))).toBe(false);
   });
-
-  it('uses the same Cordis inventory for list, details and offers without querying legacy package projections', async () => {
-    const s = await setup();
-    const app = Fastify();
-    cleanup.push(() => app.close());
-    const legacy = vi.fn(async () => {
-      throw new Error('Legacy business catalog must not supply the plugin inventory');
-    });
-    const options = {
-      pool: s.pool,
-      resolveActor: () => ({ tenantId: 'local', userId: 'reader' }),
-      authorize: async () => true,
-      cordis: () => s.catalog()
-    };
-    registerPluginMarketCatalog(app, options);
-    registerPluginMarketOffers(app, { ...options, pluginCatalog: { listPlugins: legacy } });
-    const documents = await s.catalog();
-    const keys: string[] = [];
-    let cursor = '';
-    do {
-      const r = await app.inject({
-        url: `/api/v1/plugin-market/catalog?tenantId=local&pageSize=3${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
-      });
-      expect(r.statusCode, r.body).toBe(200);
-      const b = r.json();
-      keys.push(...b.items.map((d: { product: { packageKey: string } }) => d.product.packageKey));
-      cursor = b.nextCursor ?? '';
-    } while (cursor);
-    expect(keys).toEqual(documents.map((d) => d.product.packageKey));
-    const detail = await app.inject({
-      url: '/api/v1/plugin-market/catalog/entry?tenantId=local&sourceNamespace=keeco&packageKey=text-tools'
-    });
-    expect(detail.statusCode, detail.body).toBe(200);
-    expect(detail.json().document.context.health).toBe('available');
-    expect(detail.json().document.product.documentation).toContain('NFKC');
-    expect(detail.json().documentationFiles.map((file: { path: string }) => file.path)).toEqual([
-      'README.md',
-      'en/README.md',
-      'configuration.md',
-      'en/configuration.md'
-    ]);
-    const list = await app.inject({
-      url: '/api/v1/plugin-market/offers?tenantId=local&pageSize=200'
-    });
-    expect(list.statusCode, list.body).toBe(200);
-    expect(
-      list
-        .json()
-        .items.map(
-          (i: { display: { labels: Record<string, string> } }) => i.display.labels['plugin.key']
-        )
-        .sort()
-    ).toEqual([...keys].sort());
-    expect(legacy).not.toHaveBeenCalled();
-    const ref = list.json().items[0].latestKnown;
-    const offer = await app.inject({
-      url: `/api/v1/plugin-market/offers/detail?${new URLSearchParams({ tenantId: 'local', ...ref })}`
-    });
-    expect(offer.statusCode).toBe(200);
-    expect(offer.json().offer.runtimeProvider).toBeUndefined();
-    expect(offer.json().offer.interface.allowedOperations).toEqual([]);
-  });
-
-  it('serves all application Cordis profile rows through real account authentication and tenant context', async () => {
-    const s = await setup();
-    await s.runtime.close();
-    const { app } = await buildApp(
-      configSchema.parse({
-        database: s.database,
-        identity: { cookieName: s.database.schema },
-        artifacts: { directory: s.root },
-        logging: { level: 'silent' },
-        secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
-      })
-    );
-    cleanup.push(() => app.close());
-    const register = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/register',
-      payload: { email: 'catalog-reader@example.test', password: 'catalog-password-123' }
-    });
-    expect(register.statusCode, register.body).toBe(201);
-    const cookie = String(register.headers['set-cookie']).split(';')[0]!;
-    const contexts = await app.inject({ url: '/api/v1/account/contexts', headers: { cookie } });
-    const context = contexts.json().contexts[0];
-    const response = await app.inject({
-      url: '/api/v1/plugin-market/catalog',
-      headers: { cookie, 'x-keeco-context': context.id }
-    });
-    expect(response.statusCode, response.body).toBe(200);
-    const items = response.json().items;
-    expect(items.length).toBeGreaterThan(20);
-    expect(
-      items.some((d: { product: { packageKey: string } }) => d.product.packageKey === 'office')
-    ).toBe(true);
-    expect(
-      items.some((d: { product: { packageKey: string } }) => d.product.packageKey === 'memory')
-    ).toBe(true);
-    expect(
-      items.every(
-        (d: { product: { contracts: string[] } }) =>
-          d.product.contracts.includes('cordis.service') ||
-          d.product.contracts.includes('session-command')
-      )
-    ).toBe(true);
-    const headers = { cookie, 'x-keeco-context': context.id };
-    for (const url of ['/api/v1/collaboration-plugins', '/api/runtime/v1/collaboration-plugins']) {
-      const sessionCatalog = await app.inject({ url, headers });
-      expect(sessionCatalog.statusCode, `${url}: ${sessionCatalog.body}`).toBe(200);
-      expect(
-        sessionCatalog
-          .json()
-          .items.map((item: { cordisIdentity: string }) => item.cordisIdentity)
-          .sort()
-      ).toEqual(
-        items
-          .filter((item: { product: { contracts: string[] } }) =>
-            item.product.contracts.includes('cordis.service')
-          )
-          .map(
-            (item: { product: { sourceNamespace: string; packageKey: string } }) =>
-              `cordis:${item.product.sourceNamespace}:${item.product.packageKey}`
-          )
-          .sort()
-      );
-      expect(
-        sessionCatalog
-          .json()
-          .items.find((item: { packageKey: string }) => item.packageKey === 'memory')
-      ).toMatchObject({
-        selectable: true,
-        selection: { cordis: { sourceNamespace: 'bundled', packageKey: 'memory' } }
-      });
-    }
-    const memory = await app.inject({
-      method: 'POST',
-      url: '/api/v1/memory-workbench/plugin/health',
-      headers,
-      payload: {}
-    });
-    expect(memory.statusCode).toBe(404);
-    expect(
-      items.some((item: { product: { packageKey: string; name: string } }) =>
-        /memory-workbench|KeeCoMem\.workbench|@keeco\/memory\/workbench/.test(
-          `${item.product.packageKey} ${item.product.name}`
-        )
-      )
-    ).toBe(false);
-    for (const url of ['/api/v1/plugins', '/api/self/v1/plugins']) {
-      const agentCatalog = await app.inject({ url, headers });
-      expect(agentCatalog.statusCode, agentCatalog.body).toBe(200);
-      expect(agentCatalog.json().data.length).toBe(
-        items.filter((item: { product: { contracts: string[] } }) =>
-          item.product.contracts.includes('cordis.service')
-        ).length
-      );
-      expect(
-        agentCatalog.json().data.every((item: { cordisIdentity?: string }) => !!item.cordisIdentity)
-      ).toBe(true);
-    }
-  }, 30000);
-  it('connects session, Agent and administration reads to the native owner, and market selection to its exact provider', async () => {
+  it('connects session and Agent reads to the native owner', async () => {
     const s = await setup();
     const app = Fastify();
     cleanup.push(() => app.close());
@@ -456,23 +321,6 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     };
     registerCollaborationPluginRoutes(app, { ...options, workspaceId: 'default', catalog });
     registerAgentPluginRoutes(app, { ...options, catalog });
-    registerPluginMarketLifecycle(app, options);
-    await s.pool.query(
-      `INSERT INTO plugin_market_remote_deployments
-        (tenant_id, operation_handle, binding_handle, release_digest, protocol,
-         endpoint, observed_state, health)
-       VALUES ('local', 'legacy-remote', 'legacy-binding', 'legacy-release',
-         'mcp', 'https://example.invalid/mcp', 'active', 'healthy')`
-    );
-    registerPluginMarketOffers(app, {
-      ...options,
-      pluginCatalog: catalog,
-      cordisExecutionCatalog: true
-    });
-    const remotes = await app.inject({ url: '/api/v1/plugin-market/remote-deployments' });
-    expect(remotes.statusCode, remotes.body).toBe(200);
-    expect(remotes.json()).toEqual({ items: [] });
-    expect((await s.pool.query('SELECT 1 FROM plugin_market_remote_deployments')).rowCount).toBe(1);
     const session = await app.inject({ url: '/api/runtime/v1/collaboration-plugins' });
     expect(session.statusCode, session.body).toBe(200);
     expect(
@@ -490,28 +338,6 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     expect(
       agent.json().data.filter((item: { selectable: boolean }) => item.selectable)
     ).toHaveLength(1);
-    const admin = await app.inject({ url: '/api/v1/plugin-market/packages?limit=100' });
-    expect(admin.statusCode, admin.body).toBe(200);
-    expect(
-      admin.json().data.every((item: { manifest: { cordis: boolean } }) => item.manifest.cordis)
-    ).toBe(true);
-    expect(
-      admin.json().data.some((item: { pluginKey: string }) => item.pluginKey === 'text-tools')
-    ).toBe(true);
-    const list = await app.inject({ url: '/api/v1/plugin-market/offers?pageSize=200' });
-    expect(list.statusCode, list.body).toBe(200);
-    const text = list
-      .json()
-      .items.find(
-        (item: { display: { labels: Record<string, string> } }) =>
-          item.display.labels['plugin.key'] === 'text-tools'
-      );
-    expect(text.contract).toBe('harness.tool.v1');
-    const detail = await app.inject({
-      url: `/api/v1/plugin-market/offers/detail?${new URLSearchParams(text.latestKnown)}`
-    });
-    expect(detail.statusCode, detail.body).toBe(200);
-    expect(detail.json().offer.runtimeProvider.installationHandle).toBe(s.installation.id);
   });
 
   it('binds and invokes real native Cordis bytes through the governed plugin target, refuses stale publications and releases leases', async () => {

@@ -8,6 +8,11 @@ export class LocalArtifactHandoff extends LocalResourceHandoff {
     artifacts: ArtifactService;
     nodeId(): string | null;
     governance: HandoffGovernancePort;
+    authorizeSource?<T>(
+      actor: { tenantId: string; userId: string },
+      id: string,
+      task: () => Promise<T>
+    ): Promise<T>;
   }) {
     const resources = deps.artifacts.authorityHandoff;
     if (!resources) throw new Error('artifact_handoff_unavailable');

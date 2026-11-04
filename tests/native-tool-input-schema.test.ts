@@ -72,8 +72,10 @@ it('validates full native JSON Schema constraints before authorization and prese
     // change the model contract or the conversion performed before approval.
     const limit = (schema.properties as Record<string, Record<string, unknown>>).limit!;
     limit.type = 'string';
-    const exported = ctx.tools.schemas().find(item => item.name === 'catalog.read')!;
-    expect((exported.parameters.properties as Record<string, Record<string, unknown>>).limit!.type).toBe('integer');
+    const exported = ctx.tools.schemas().find((item) => item.name === 'catalog.read')!;
+    expect(
+      (exported.parameters.properties as Record<string, Record<string, unknown>>).limit!.type
+    ).toBe('integer');
     expect((await invoke(base)).isError).not.toBe(true);
     expect(executed.at(-1)).toEqual({ ...base, limit: 2 });
   } finally {

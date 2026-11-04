@@ -47,7 +47,13 @@ export class LocalProjectGit {
   ) {
     signal = this.operationSignal(signal);
     return this.files.db.coordinate(`local-code:${id}`, () =>
-      this.folders.withGit(actor, id, (port) => new ProjectGitOperation(port).act(input), signal)
+      this.folders.withGit(
+        actor,
+        id,
+        (port) => new ProjectGitOperation(port).act(input),
+        signal,
+        'projects.git'
+      )
     );
   }
 
@@ -65,7 +71,13 @@ export class LocalProjectGit {
   ) {
     signal = this.operationSignal(signal);
     return this.files.db.coordinate(`local-code:${id}`, () =>
-      this.folders.withGit(actor, id, (port) => new ProjectGitBranches(port).change(input), signal)
+      this.folders.withGit(
+        actor,
+        id,
+        (port) => new ProjectGitBranches(port).change(input),
+        signal,
+        'projects.git'
+      )
     );
   }
 
@@ -78,7 +90,13 @@ export class LocalProjectGit {
   async commit(actor: ProjectActor, id: string, input: ProjectGitCommit, signal?: AbortSignal) {
     signal = this.operationSignal(signal);
     return this.files.db.coordinate(`local-code:${id}`, () =>
-      this.folders.withGit(actor, id, (port) => new ProjectGitIndex(port).commit(input), signal)
+      this.folders.withGit(
+        actor,
+        id,
+        (port) => new ProjectGitIndex(port).commit(input),
+        signal,
+        'projects.git'
+      )
     );
   }
   async conflict(actor: ProjectActor, id: string, path: string, signal?: AbortSignal) {
@@ -99,7 +117,8 @@ export class LocalProjectGit {
         actor,
         id,
         (port) => new ProjectGitIndex(port).resolveConflict(input),
-        signal
+        signal,
+        'projects.git'
       )
     );
   }
@@ -117,7 +136,13 @@ export class LocalProjectGit {
   ) {
     signal = this.operationSignal(signal);
     return this.files.db.coordinate(`local-code:${id}`, () =>
-      this.folders.withGit(actor, id, (port) => new ProjectGitIndex(port).update(input), signal)
+      this.folders.withGit(
+        actor,
+        id,
+        (port) => new ProjectGitIndex(port).update(input),
+        signal,
+        'projects.git'
+      )
     );
   }
   async diff(actor: ProjectActor, id: string, path?: string, staged = false, signal?: AbortSignal) {

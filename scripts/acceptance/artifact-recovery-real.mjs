@@ -80,7 +80,12 @@ const check = async (name) => {
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
   const url = String(args[0] instanceof globalThis.Request ? args[0].url : args[0]);
-  if (!connected && !connectedHost && process.env.ANTHROPIC_BASE_URL && url.startsWith(process.env.ANTHROPIC_BASE_URL)) {
+  if (
+    !connected &&
+    !connectedHost &&
+    process.env.ANTHROPIC_BASE_URL &&
+    url.startsWith(process.env.ANTHROPIC_BASE_URL)
+  ) {
     assert.ok(++report.directProviderCalls <= 32, 'Real model call budget exhausted');
     await persist();
   }

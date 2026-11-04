@@ -132,7 +132,10 @@ it('previews without network mutation and prepares the matching network only on 
   fireEvent.click(screen.getByRole('button', { name: '确认连接' }));
   await screen.findByText('配对申请已发送，请在对方设备确认。');
   expect(enabled).toBe(true);
-  expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/prepare', { method: 'POST', body: { code: peerCode } });
+  expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/prepare', {
+    method: 'POST',
+    body: { code: peerCode }
+  });
 });
 it('routes enterprise invitations through login and existing host authorization instead of binding the issuer account', async () => {
   request.mockImplementation(async (path: string) =>

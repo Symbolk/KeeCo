@@ -102,7 +102,7 @@ async function seed(store: InMemoryInteractionStore, tenantId: string) {
   const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
   const result = await resources.provision({
     scope: scopeOf(tenantId),
-    ownerAccountId: ACCOUNT,
+    ownerSubjectId: ACCOUNT,
     spec: makeSpec({ nodeId: NODE }),
     exclusivityKey: null
   });

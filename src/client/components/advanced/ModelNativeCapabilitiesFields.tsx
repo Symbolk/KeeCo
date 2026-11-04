@@ -114,7 +114,7 @@ export function ModelNativeCapabilitiesFields() {
         showIcon
         title={interfaceCopy('模型原生能力')}
         description={interfaceCopy(
-          '根据模型官方接口声明原生能力，所有绑定此资产的租户模型共同继承。租户控制是否启用，渠道负责协议接入；实际搜索以服务端回执为准。'
+          '修改将影响所有绑定此资产的模型。请按模型官方接口填写；各企业可单独启用或停用。'
         )}
       />
       {MEDIA_INFERENCE_INTERFACES.map(({ protocol, label }) => (
@@ -147,13 +147,6 @@ export function ModelNativeCapabilitiesFields() {
             label: interfaceCopy('模型参数 DSL'),
             children: (
               <>
-                <Alert
-                  type="info"
-                  showIcon
-                  description={interfaceCopy(
-                    '控件定义、默认值、选项与协议参数绑定都由 ModelHub 管理。前端只渲染控件，Gateway 在最终路由确定后执行 body/header/query 映射。'
-                  )}
-                />
                 {parameterProtocols.map(({ protocol, label }) => (
                   <Form.Item
                     key={protocol}

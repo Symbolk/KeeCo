@@ -86,7 +86,7 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
     const resources = new ResourceManager({ store, provider });
     const result = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId: NODE }),
       exclusivityKey: null
     });
@@ -222,7 +222,7 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
     const annotation = await store.recordAnnotation({
       annotationId: newEntityId(),
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       targetRef: 'dom:btn-submit',
       observationId: newEntityId(),
       revision: 3,
@@ -235,7 +235,7 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
       deliveryId: newEntityId(),
       callId,
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       attachmentId: newEntityId(),
       filename: 'report.csv',
       byteSize: 12,
@@ -243,15 +243,15 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
     });
     // Pre-restore idempotency baseline: the (callId, attachmentId) pair counts once.
     await store.recordDelivery({ ...delivery, deliveryId: newEntityId(), now: new Date() });
-    expect(await store.deliveriesForCall({ callId, ownerAccountId: ACCOUNT })).toHaveLength(1);
+    expect(await store.deliveriesForCall({ callId, ownerSubjectId: ACCOUNT })).toHaveLength(1);
 
     await backupAndRestore();
 
-    const annotations = await store.listAnnotations({ ownerAccountId: ACCOUNT });
+    const annotations = await store.listAnnotations({ ownerSubjectId: ACCOUNT });
     expect(annotations.find((row) => row.id === annotation.id)).toEqual(annotation);
     // Post-restore replay: the restored UNIQUE pair still refuses to double-count.
     await store.recordDelivery({ ...delivery, deliveryId: newEntityId(), now: new Date() });
-    const deliveries = await store.deliveriesForCall({ callId, ownerAccountId: ACCOUNT });
+    const deliveries = await store.deliveriesForCall({ callId, ownerSubjectId: ACCOUNT });
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]!.id).toBe(delivery.id);
   });
@@ -269,7 +269,7 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
     await store.associateSessionResource({
       sessionId,
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now
     });
 
@@ -280,7 +280,7 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
     const events = await store.listResourceEvents(resource.id);
     expect(events.some((row) => row.seq === event.seq && row.type === event.type)).toBe(true);
     expect(
-      (await store.listSessionResources({ ownerAccountId: ACCOUNT, sessionId })).map(
+      (await store.listSessionResources({ ownerSubjectId: ACCOUNT, sessionId })).map(
         (row) => row.id
       )
     ).toEqual([resource.id]);
@@ -295,7 +295,7 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
     await store.associateSessionResource({
       sessionId,
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now: new Date()
     });
     const afterRelink = (

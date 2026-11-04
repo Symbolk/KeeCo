@@ -1,3 +1,8 @@
+import {
+  bindWebTools,
+  dispatchWebTool,
+  allowWebApplication
+} from './helpers/web-application-call.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -166,7 +171,7 @@ suite('unified capability authorization, isolated database', () => {
       const request = { query: 'launch', limit: 20, offset: 0 };
       // Old availability and exact grants are retained as history, never upgraded implicitly.
       await pool.query(
-        "INSERT INTO account_capability_settings(account_id,capability,enabled) VALUES($1,'knowledge.search',true)",
+        "INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,mode,migrated_from) VALUES($1,'builtin:assistant','knowledge.search',true,1,'allow','account:agents')",
         [owner.account_id]
       );
       await pool.query(
@@ -178,7 +183,9 @@ suite('unified capability authorization, isolated database', () => {
         (await readCatalog()).capabilities.find((c: { id: string }) => c.id === 'knowledge.search')
           .enabled
       ).toBe(false);
-      expect(await permissions.offer(run, 'knowledge.search', request)).toBeNull();
+      const unconfirmed = (await permissions.offer(run, 'knowledge.search', request))!;
+      expect(unconfirmed.accountAuthorized).toBe(false);
+      expect(await permissions.allows(auth, unconfirmed)).toBe(false);
       expect((await switchUse('browser.open', true)).statusCode).toBe(409);
       let revision = await allow('knowledge.search', 1);
       const policy = createRunToolApprovalPolicy(
@@ -201,7 +208,9 @@ suite('unified capability authorization, isolated database', () => {
       }
       const offer = (await permissions.offer(run, 'knowledge.search', request))!;
       expect(offer.accountAuthorized).toBe(true);
-      expect(offer.canRemember).toBe(false); // never display a second persistent-confirmation button
+      // Eligibility remains true; accountAuthorized suppresses the duplicate
+      // persistent grant action in the existing permission UI.
+      expect(offer.canRemember).toBe(true);
       expect(await permissions.allows(auth, offer)).toBe(true);
       await permissions.assertCall(run, 'knowledge.search', request);
       const otherAgent = {
@@ -213,7 +222,7 @@ suite('unified capability authorization, isolated database', () => {
           auth,
           (await permissions.offer(otherAgent, 'knowledge.search', { query: 'different query' }))!
         )
-      ).toBe(true);
+      ).toBe(false); // an uninstalled executor cannot inherit the built-in executor's grant
       const strangerAuth = {
         kind: 'account-session' as const,
         accountId: stranger.account_id,
@@ -318,10 +327,13 @@ suite('unified capability authorization, isolated database', () => {
         ...knowledgeTools({ pool, permissions, knowledge }),
         ...directoryTools({ pool, permissions, directory: new DirectoryService(pool) })
       ];
-      const invoke = (id: string, args: Record<string, unknown>) =>
-        business
-          .find((t) => t.id === id)!
-          .run(args, run, new AbortController().signal, { callId: newEntityId() });
+      const invoke = async (id: string, args: Record<string, unknown>) => {
+        const callId = newEntityId();
+        if (id === 'organization.people.search') await dispatchWebTool(pool, run, id, args, callId);
+        return business
+          .find((tool) => tool.id === id)!
+          .run(args, run, new AbortController().signal, { callId });
+      };
       const first = await invoke('knowledge.bases.search', { query: '', limit: 20, offset: 0 });
       expect(first.items).toHaveLength(20);
       expect(first.nextOffset).toBe(20);
@@ -385,7 +397,23 @@ suite('unified capability authorization, isolated database', () => {
         kind: 'resources',
         contextIds: [personal.id]
       });
+      expect((await switchUse('organization.people.search', true)).statusCode).toBe(409);
+      await pool.query(
+        "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='tenant_admin'",
+        [memberId]
+      );
+      await permissions.setEnterprisePolicy(auth, {
+        tenantId,
+        capability: 'organization.people.search',
+        allowUse: true,
+        allowDelegation: true,
+        allowPersistent: true,
+        revision: 0
+      });
       await allow('organization.people.search');
+      await bindWebTools(pool, run, ['organization.people.search']);
+      await allowWebApplication(pool, api, owner.account_id, 'directory', ['directory.read']);
+
       expect(
         (await invoke('organization.people.search', { query: 'Directory', limit: 20, offset: 0 }))
           .items
@@ -399,10 +427,12 @@ suite('unified capability authorization, isolated database', () => {
         }
       ]);
       await pool.query(
-        `INSERT INTO capability_enterprise_policies(tenant_id,capability,allow_persistent,updated_by) VALUES($1,'organization.people.search',false,$2)`,
+        `UPDATE capability_enterprise_policies SET allow_persistent=false,revision=revision+1,updated_by=$2 WHERE tenant_id=$1 AND capability='organization.people.search'`,
         [tenantId, memberId]
       );
-      expect(await permissions.offer(run, 'organization.people.search', {})).toBeNull();
+      const taskOnlyOffer = (await permissions.offer(run, 'organization.people.search', {}))!;
+      expect(taskOnlyOffer).toMatchObject({ accountAuthorized: false, canRemember: false });
+      expect(await permissions.allows(auth, taskOnlyOffer)).toBe(false);
       expect(
         (await readCatalog()).capabilities.find(
           (c: { id: string }) => c.id === 'organization.people.search'
@@ -444,7 +474,9 @@ suite('unified capability authorization, isolated database', () => {
             : c
         )
       );
-      expect(await changed.offer(run, 'workflow-authoring.create', {})).toBeNull();
+      const changedOffer = (await changed.offer(run, 'workflow-authoring.create', {}))!;
+      expect(changedOffer.accountAuthorized).toBe(false);
+      expect(await changed.allows(auth, changedOffer)).toBe(false);
       await dynamic.setEnabled(auth, 'workflow-authoring.create', false, 1);
       expect(await dynamic.allows(auth, generalOffer)).toBe(false);
       await expect(
@@ -829,7 +861,11 @@ suite('unified capability authorization, isolated database', () => {
             [owner.account_id, resetCapability]
           )
         ).rows[0]
-      ).toMatchObject({ mode: 'unset', revision: resetItem.revision + 1, authorization_scope: null });
+      ).toMatchObject({
+        mode: 'unset',
+        revision: resetItem.revision + 1,
+        authorization_scope: null
+      });
     } finally {
       await api?.app.close();
       await dropTestSchema(pool, schema);

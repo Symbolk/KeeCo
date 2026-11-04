@@ -12,7 +12,7 @@ import { buildApp } from '../apps/api/src/app.js';
  * — GET /api/self/v1/notifications (legacy page + total unread count) and
  * POST /api/self/v1/notifications/read/update?id= (idempotent mark-read).
  * Store semantics live in tests/notifications.test.ts; this file proves the
- * HTTP wiring and the legacy wire shape. Rows use per-run unique ids so the
+ * HTTP wiring, compatible legacy URLs and intentionally minimal read receipts. Rows use per-run unique ids so the
  * shared test database never collides with other suites.
  */
 
@@ -74,13 +74,14 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
   it('rejects anonymous callers with 401', async () => {
     const { server } = await appWithNotifications();
     expect((await server.inject({ url: '/api/self/v1/notifications' })).statusCode).toBe(401);
+    expect((await server.inject({ url: '/api/v1/notifications' })).statusCode).toBe(401);
     expect(
       (await server.inject({ method: 'POST', url: '/api/self/v1/notifications/read/update?id=x' }))
         .statusCode
     ).toBe(401);
   });
 
-  it('lists and marks read with the legacy wire shape', async () => {
+  it('shares account ownership between standard and legacy URLs with minimal read receipts', async () => {
     const { server, cookie, userId, pool: seed } = await appWithNotifications();
     const session = await cookie();
     const empty = await server.inject({
@@ -116,6 +117,12 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
     expect(page.data[0]!.id).toBe(secondId);
     expect(page.data[0]!.actionLabel).toBe('');
     expect('readAt' in page.data[0]!).toBe(false);
+    const standardList = await server.inject({
+      url: '/api/v1/notifications?limit=1',
+      headers: { cookie: session }
+    });
+    expect(standardList.statusCode).toBe(200);
+    expect(standardList.json()).toEqual(listed.json());
 
     const marked = await server.inject({
       method: 'POST',
@@ -126,6 +133,16 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
     const read = marked.json() as { id: string; readAt?: string };
     expect(read.id).toBe(firstId);
     expect(typeof read.readAt).toBe('string');
+    expect(Object.keys(marked.json()).sort()).toEqual(['id', 'readAt', 'updatedAt']);
+    const standardMark = await server.inject({
+      method: 'POST',
+      url: `/api/v1/notifications/${firstId}/read`,
+      headers: { cookie: session },
+      payload: {}
+    });
+    expect(standardMark.statusCode).toBe(200);
+    expect(standardMark.json().readAt).toBe(read.readAt);
+    expect(Object.keys(standardMark.json()).sort()).toEqual(['id', 'readAt', 'updatedAt']);
 
     const after = await server.inject({
       url: '/api/self/v1/notifications',

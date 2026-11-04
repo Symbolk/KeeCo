@@ -15,6 +15,30 @@ export default tseslint.config(
     ]
   },
   js.configs.recommended,
+  {
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['components/basic/QRCode.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'antd',
+              importNames: ['QRCode'],
+              message: 'Use QRCode from @keeco/components/basic for the shared KeeCo QR standard.'
+            }
+          ],
+          patterns: [
+            {
+              group: ['antd/*/qr-code', 'antd/*/qr-code/**', '@rc-component/qrcode'],
+              message: 'Use QRCode from @keeco/components/basic for the shared KeeCo QR standard.'
+            }
+          ]
+        }
+      ]
+    }
+  },
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{js,mjs,cjs}'],

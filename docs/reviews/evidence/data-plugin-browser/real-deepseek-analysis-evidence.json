@@ -11,13 +11,7 @@
         "outputs": [
           {
             "id": "sel1",
-            "columns": [
-              "State",
-              "Postal",
-              "Population",
-              "ag_total exports",
-              "ag_beef"
-            ],
+            "columns": ["State", "Postal", "Population", "ag_total exports", "ag_beef"],
             "totalRows": 8,
             "truncated": false,
             "rows": [
@@ -29,10 +23,7 @@
                   "ag_total exports": "16472.88",
                   "ag_beef": "228.70"
                 },
-                "evidence": [
-                  "E1",
-                  "E2"
-                ]
+                "evidence": ["E1", "E2"]
               },
               {
                 "values": {
@@ -42,10 +33,7 @@
                   "ag_total exports": "3764.09",
                   "ag_beef": "42.60"
                 },
-                "evidence": [
-                  "E3",
-                  "E4"
-                ]
+                "evidence": ["E3", "E4"]
               },
               {
                 "values": {
@@ -55,10 +43,7 @@
                   "ag_total exports": "2860.84",
                   "ag_beef": "31.00"
                 },
-                "evidence": [
-                  "E5",
-                  "E6"
-                ]
+                "evidence": ["E5", "E6"]
               },
               {
                 "values": {
@@ -68,10 +53,7 @@
                   "ag_total exports": "8709.48",
                   "ag_beef": "53.70"
                 },
-                "evidence": [
-                  "E7",
-                  "E8"
-                ]
+                "evidence": ["E7", "E8"]
               },
               {
                 "values": {
@@ -81,10 +63,7 @@
                   "ag_total exports": "1488.90",
                   "ag_beef": "22.20"
                 },
-                "evidence": [
-                  "E9",
-                  "E10"
-                ]
+                "evidence": ["E9", "E10"]
               },
               {
                 "values": {
@@ -94,10 +73,7 @@
                   "ag_total exports": "3979.79",
                   "ag_beef": "36.20"
                 },
-                "evidence": [
-                  "E11",
-                  "E12"
-                ]
+                "evidence": ["E11", "E12"]
               },
               {
                 "values": {
@@ -107,10 +83,7 @@
                   "ag_total exports": "1969.87",
                   "ag_beef": "50.90"
                 },
-                "evidence": [
-                  "E13",
-                  "E14"
-                ]
+                "evidence": ["E13", "E14"]
               },
               {
                 "values": {
@@ -120,19 +93,13 @@
                   "ag_total exports": "6648.22",
                   "ag_beef": "961.00"
                 },
-                "evidence": [
-                  "E15",
-                  "E16"
-                ]
+                "evidence": ["E15", "E16"]
               }
             ]
           },
           {
             "id": "agg1",
-            "columns": [
-              "sum_total_exports",
-              "sum_beef"
-            ],
+            "columns": ["sum_total_exports", "sum_beef"],
             "totalRows": 1,
             "truncated": false,
             "rows": [
@@ -141,16 +108,7 @@
                   "sum_total_exports": "45894.07",
                   "sum_beef": "1426.30"
                 },
-                "evidence": [
-                  "E2",
-                  "E4",
-                  "E6",
-                  "E8",
-                  "E10",
-                  "E12",
-                  "E14",
-                  "E16"
-                ]
+                "evidence": ["E2", "E4", "E6", "E8", "E10", "E12", "E14", "E16"]
               }
             ]
           },
@@ -182,10 +140,7 @@
                   "ag_total exports": "16472.88",
                   "ag_beef": "228.70"
                 },
-                "evidence": [
-                  "E1",
-                  "E2"
-                ]
+                "evidence": ["E1", "E2"]
               },
               {
                 "values": {
@@ -199,10 +154,7 @@
                   "ag_total exports": "3764.09",
                   "ag_beef": "42.60"
                 },
-                "evidence": [
-                  "E3",
-                  "E4"
-                ]
+                "evidence": ["E3", "E4"]
               },
               {
                 "values": {
@@ -216,10 +168,7 @@
                   "ag_total exports": "2860.84",
                   "ag_beef": "31.00"
                 },
-                "evidence": [
-                  "E5",
-                  "E6"
-                ]
+                "evidence": ["E5", "E6"]
               },
               {
                 "values": {
@@ -233,10 +182,7 @@
                   "ag_total exports": "8709.48",
                   "ag_beef": "53.70"
                 },
-                "evidence": [
-                  "E7",
-                  "E8"
-                ]
+                "evidence": ["E7", "E8"]
               },
               {
                 "values": {
@@ -250,10 +196,7 @@
                   "ag_total exports": "1488.90",
                   "ag_beef": "22.20"
                 },
-                "evidence": [
-                  "E9",
-                  "E10"
-                ]
+                "evidence": ["E9", "E10"]
               },
               {
                 "values": {
@@ -267,10 +210,7 @@
                   "ag_total exports": "3979.79",
                   "ag_beef": "36.20"
                 },
-                "evidence": [
-                  "E11",
-                  "E12"
-                ]
+                "evidence": ["E11", "E12"]
               },
               {
                 "values": {
@@ -284,10 +224,7 @@
                   "ag_total exports": "1969.87",
                   "ag_beef": "50.90"
                 },
-                "evidence": [
-                  "E13",
-                  "E14"
-                ]
+                "evidence": ["E13", "E14"]
               },
               {
                 "values": {
@@ -301,10 +238,7 @@
                   "ag_total exports": "6648.22",
                   "ag_beef": "961.00"
                 },
-                "evidence": [
-                  "E15",
-                  "E16"
-                ]
+                "evidence": ["E15", "E16"]
               }
             ]
           }
@@ -657,102 +591,67 @@
         "findings": [
           {
             "statement": "文档标题与作者信息：这是一份关于使用 Copilot Studio 与 Power Platform 进行“智能体化转型”的解决方案工程师演示材料。",
-            "evidence": [
-              "E1"
-            ]
+            "evidence": ["E1"]
           },
           {
             "statement": "文档用投资回报数据论证企业投资 AI 的商业理由：每投入 1 美元生成式 AI 可获得 3.7 倍回报。",
-            "evidence": [
-              "E2"
-            ]
+            "evidence": ["E2"]
           },
           {
             "statement": "文档提出两个核心概念：每位员工都将拥有 Copilot，每个业务流程都将拥有智能体。",
-            "evidence": [
-              "E3"
-            ]
+            "evidence": ["E3"]
           },
           {
             "statement": "文档认为将 AI 应用于业务流程是产生价值的关键，并列举了客户服务、销售、财务、市场、HR、法务、IT 等职能场景。",
-            "evidence": [
-              "E4"
-            ]
+            "evidence": ["E4"]
           },
           {
             "statement": "文档给出智能体能力的三级递进谱系：检索、任务执行、自主运行，并说明其从简单到高级的连续体。",
-            "evidence": [
-              "E5"
-            ]
+            "evidence": ["E5"]
           },
           {
             "statement": "文档说明智能体的构成要素与运行机制：由 LLM、指令、工具组成，经历触发、指令、规划、结果四个环节。",
-            "evidence": [
-              "E6"
-            ]
+            "evidence": ["E6"]
           },
           {
             "statement": "文档给出低代码与专业代码的选择框架，并说明 Copilot Studio 是用于构建智能体并扩展 Microsoft 365 Copilot 的低代码工具。",
-            "evidence": [
-              "E7",
-              "E8"
-            ]
+            "evidence": ["E7", "E8"]
           },
           {
             "statement": "文档提出塑造业务流程的四个组件：Copilot、Apps、Agents、Workflows，并分别说明其定位。",
-            "evidence": [
-              "E9"
-            ]
+            "evidence": ["E9"]
           },
           {
             "statement": "文档给出治理与创新的平衡框架：按三个区域（Zone 1 公民开发、Zone 2 合作开发、Zone 3 专业开发）划分智能体开发权限与管控强度。",
-            "evidence": [
-              "E10"
-            ]
+            "evidence": ["E10"]
           },
           {
             "statement": "文档给出可操作的安全治理措施清单，包括在管理中心控制数据访问、启用 DLP 策略、禁用共享、启用 ALM 等。",
-            "evidence": [
-              "E11"
-            ]
+            "evidence": ["E11"]
           },
           {
             "statement": "文档给出环境组（Environment Groups）的落地方法：安全默认、增强可管理性、健康 ALM，并说明可批量管理 30,000+ 环境。",
-            "evidence": [
-              "E12",
-              "E13"
-            ]
+            "evidence": ["E12", "E13"]
           },
           {
             "statement": "文档给出环境路由（Environment Routing）与三类环境组的实施方法：个人生产力、团队协作、企业开发。",
-            "evidence": [
-              "E14"
-            ]
+            "evidence": ["E14"]
           },
           {
             "statement": "文档给出成本与许可的可操作建议：从小规模 PAYG 起步，稳定后用 Credit Packs，可预测时转向年度预购。",
-            "evidence": [
-              "E15"
-            ]
+            "evidence": ["E15"]
           },
           {
             "statement": "文档列出四种购买选项及其适用场景与风险，属于可操作的采购决策框架。",
-            "evidence": [
-              "E16"
-            ]
+            "evidence": ["E16"]
           },
           {
             "statement": "文档包含宣传性论述：AI 平台转型正在发生，并引用 IDC 预测数据（2023 年 190 亿美元、2024 年 440 亿美元等）。",
-            "evidence": [
-              "E17"
-            ]
+            "evidence": ["E17"]
           },
           {
             "statement": "文档包含客户案例/示例性内容：示例智能体（IT 帮助台、设备更新、线索生成、项目跟踪、预算管理、客户支持）以及 Microsoft Digital 管理自身 70k 环境的案例数据。",
-            "evidence": [
-              "E18",
-              "E19"
-            ]
+            "evidence": ["E18", "E19"]
           }
         ],
         "outputs": [],
@@ -1205,75 +1104,47 @@
         "findings": [
           {
             "statement": "文档反复强调“将 AI 应用于业务流程”是产生影响力的关键，并明确以“Key”标注。",
-            "evidence": [
-              "E1"
-            ]
+            "evidence": ["E1"]
           },
           {
             "statement": "文档将“数据、安全、治理”作为智能体运行的基础层反复出现。",
-            "evidence": [
-              "E2",
-              "E3"
-            ]
+            "evidence": ["E2", "E3"]
           },
           {
             "statement": "文档把“治理、运营、安全、合规”列为构建 AI 转型基础（foundation）的组成部分。",
-            "evidence": [
-              "E4"
-            ]
+            "evidence": ["E4"]
           },
           {
             "statement": "文档以“两个关键概念（Two Key Concepts）”概括智能体与 Copilot 的定位。",
-            "evidence": [
-              "E5"
-            ]
+            "evidence": ["E5"]
           },
           {
             "statement": "文档将“企业级安全与治理”列为低代码/专业代码选择中的一项能力要求。",
-            "evidence": [
-              "E6"
-            ]
+            "evidence": ["E6"]
           },
           {
             "statement": "治理与安全内容以操作步骤、清单和推荐做法形式给出，例如在管理中心启用 DLP、禁用共享、启用 ALM 等。",
-            "evidence": [
-              "E7"
-            ]
+            "evidence": ["E7"]
           },
           {
             "statement": "许可成本以选项对比表形式给出，并附有推荐做法（先 PAYG，再 Credit Packs，最后年度预购）。",
-            "evidence": [
-              "E8",
-              "E9"
-            ]
+            "evidence": ["E8", "E9"]
           },
           {
             "statement": "文档包含统计数据与 ROI 宣传性内容，例如投资回报倍数与 AI 市场规模。",
-            "evidence": [
-              "E10",
-              "E11"
-            ]
+            "evidence": ["E10", "E11"]
           },
           {
             "statement": "文档包含示例智能体（如 Finance agent、Legal agent、IT Helpdesk agent 等）作为宣传/示例内容。",
-            "evidence": [
-              "E12",
-              "E13"
-            ]
+            "evidence": ["E12", "E13"]
           },
           {
             "statement": "文档包含客户案例/客户名称（Contoso）作为示例场景。",
-            "evidence": [
-              "E14"
-            ]
+            "evidence": ["E14"]
           },
           {
             "statement": "文档包含结构性标题，可用于定位章节，如 “Demo Time”、“Security & Governance”、“Costs & Licensing”、“Thank you!” 等。",
-            "evidence": [
-              "E15",
-              "E16",
-              "E17"
-            ]
+            "evidence": ["E15", "E16", "E17"]
           }
         ],
         "outputs": [],
@@ -1686,42 +1557,25 @@
         "findings": [
           {
             "statement": "2014_usa_states.csv 中 Population 大于 20000000 的州为 California (CA, 38802500.0) 与 Texas (TX, 26956958.0)。",
-            "evidence": [
-              "E1",
-              "E2"
-            ]
+            "evidence": ["E1", "E2"]
           },
           {
             "statement": "2011_us_ag_exports.csv 中 California 的 2011 年 total exports 为 16472.88、beef 为 228.70。",
-            "evidence": [
-              "E3"
-            ]
+            "evidence": ["E3"]
           },
           {
             "statement": "2011_us_ag_exports.csv 中 Texas 的 2011 年 total exports 为 6648.22、beef 为 961.00。",
-            "evidence": [
-              "E4"
-            ]
+            "evidence": ["E4"]
           },
           {
             "statement": "两份表年份不同：人口为 2014 年，农业出口为 2011 年，因此连接结果不是同一年份数据。",
-            "evidence": [
-              "E5",
-              "E6"
-            ]
+            "evidence": ["E5", "E6"]
           }
         ],
         "outputs": [
           {
             "id": "sel1",
-            "columns": [
-              "State",
-              "Postal",
-              "Population",
-              "ag_state",
-              "ag_total exports",
-              "ag_beef"
-            ],
+            "columns": ["State", "Postal", "Population", "ag_state", "ag_total exports", "ag_beef"],
             "totalRows": 2,
             "truncated": false,
             "rows": [
@@ -1734,10 +1588,7 @@
                   "ag_total exports": "16472.88",
                   "ag_beef": "228.70"
                 },
-                "evidence": [
-                  "E7",
-                  "E8"
-                ]
+                "evidence": ["E7", "E8"]
               },
               {
                 "values": {
@@ -1748,19 +1599,13 @@
                   "ag_total exports": "6648.22",
                   "ag_beef": "961.00"
                 },
-                "evidence": [
-                  "E9",
-                  "E10"
-                ]
+                "evidence": ["E9", "E10"]
               }
             ]
           },
           {
             "id": "agg1",
-            "columns": [
-              "total_exports_sum",
-              "beef_sum"
-            ],
+            "columns": ["total_exports_sum", "beef_sum"],
             "totalRows": 1,
             "truncated": false,
             "rows": [
@@ -1769,10 +1614,7 @@
                   "total_exports_sum": "23121.10",
                   "beef_sum": "1189.70"
                 },
-                "evidence": [
-                  "E8",
-                  "E10"
-                ]
+                "evidence": ["E8", "E10"]
               }
             ]
           }

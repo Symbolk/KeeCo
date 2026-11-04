@@ -33,7 +33,6 @@ export type DispatchMode = 'emit' | 'parallel' | 'serial' | 'bail' | 'waterfall'
 
 declare module './context.js' {
   export interface Context {
-    /* eslint-disable max-len */
     /**
      * Dispatch an event, running all listeners concurrently.
      *
@@ -138,7 +137,6 @@ declare module './context.js' {
       listener: Events[K],
       options?: boolean | EventOptions
     ): () => boolean;
-    /* eslint-enable max-len */
   }
 }
 
@@ -163,7 +161,12 @@ export interface Hook extends EventOptions {
  * dispatch and automatically disposes listeners with their owning fiber.
  */
 export class EventsService {
-  _hooks: Record<keyof any, Hook[]> = Object.create(null);
+  _hooks: Record<keyof any, DisposableList<Hook>> = Object.create(null);
+  private hookNames = new WeakMap<DisposableList<Hook>, string | symbol>();
+  private removals = new WeakMap<
+    Function,
+    { hooks: DisposableList<Hook>; remove: () => boolean }
+  >();
 
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
@@ -207,16 +210,23 @@ export class EventsService {
    * @returns the matching listener callbacks, bound to the dispatch `this`.
    */
   dispatch(type: string, args: any[]) {
+    const { hooks, thisArg } = this.select(type, args);
+    return hooks.map((hook) => hook.callback.bind(thisArg));
+  }
+
+  private select(type: string, args: any[], observeOnly = false) {
     const thisArg =
       typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null;
     const name: string = args.shift();
-    if (!name.startsWith('internal/')) {
-      this.emit('internal/dispatch', type, name, args, thisArg);
+    if (!name.startsWith('internal/') && this._hooks['internal/dispatch']?.length) {
+      if (observeOnly) this.emitSafe('internal/dispatch', type, name, args, thisArg);
+      else this.emit('internal/dispatch', type, name, args, thisArg);
     }
     const filter = thisArg?.[Context.filter];
-    return (this._hooks[name] || [])
-      .filter((hook) => hook.global || !filter || filter.call(thisArg, hook.ctx))
-      .map((hook) => hook.callback.bind(thisArg));
+    const hooks = [...(this._hooks[name] || [])].filter(
+      (hook) => hook.global || !filter || filter.call(thisArg, hook.ctx)
+    );
+    return { hooks, thisArg };
   }
 
   /**
@@ -226,8 +236,9 @@ export class EventsService {
    * @returns a promise resolving once every listener has settled.
    */
   async parallel(...args: any[]) {
+    const { hooks, thisArg } = this.select('emit', args);
     const results = await Promise.allSettled(
-      this.dispatch('emit', args).map(async (cb) => cb(...args))
+      hooks.map(async (hook) => hook.callback.apply(thisArg, args))
     );
     const errors = results.filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
@@ -241,7 +252,53 @@ export class EventsService {
    * @param args — optional `this`, the event name, then listener arguments.
    */
   emit(...args: any[]) {
-    this.dispatch('emit', args).map((cb) => cb(...args));
+    const { hooks, thisArg } = this.select('emit', args);
+    for (const hook of hooks) hook.callback.apply(thisArg, args);
+  }
+
+  /** Observe-only notification. Use emit/waterfall for fallible assembly or vetoes. */
+  emitSafe(...args: any[]) {
+    try {
+      const { hooks, thisArg } = this.select('emit', args, true);
+      for (const hook of hooks) this.invokeObserver(hook.callback, thisArg, args, 'event listener');
+    } catch (error) {
+      this.ctx.logger.error(error);
+    }
+  }
+
+  /** Invoke a previously selected snapshot, without changing its selection/commit boundary. */
+  invokeSafe(
+    callbacks: readonly ((...args: any[]) => any)[],
+    args: any[],
+    label = 'event listener'
+  ) {
+    for (const callback of callbacks) {
+      this.invokeObserver(callback, undefined, args, label);
+    }
+  }
+
+  private invokeObserver(
+    callback: (...args: any[]) => any,
+    thisArg: any,
+    args: any[],
+    label: string
+  ) {
+    try {
+      const result = callback.apply(thisArg, args);
+      if (result != null && typeof result.then === 'function') {
+        void Promise.resolve(result).catch((error) => this.observerError(label, error));
+      }
+    } catch (error) {
+      this.observerError(label, error);
+    }
+  }
+
+  private observerError(label: string, error: unknown) {
+    this.ctx.logger.error(
+      '%s: %s',
+      label,
+      error instanceof Error ? (error.stack ?? error.message) : error
+    );
   }
 
   /**
@@ -251,8 +308,9 @@ export class EventsService {
    * @returns the first bail value (see {@link isBailed}), if any.
    */
   async serial(...args: any[]) {
-    for (const cb of this.dispatch('serial', args)) {
-      const result = await cb(...args);
+    const { hooks, thisArg } = this.select('serial', args);
+    for (const hook of hooks) {
+      const result = await hook.callback.apply(thisArg, args);
       if (isBailed(result)) return result;
     }
   }
@@ -264,8 +322,9 @@ export class EventsService {
    * @returns the first bail value (see {@link isBailed}), if any.
    */
   bail(...args: any[]) {
-    for (const cb of this.dispatch('bail', args)) {
-      const result = cb(...args);
+    const { hooks, thisArg } = this.select('bail', args);
+    for (const hook of hooks) {
+      const result = hook.callback.apply(thisArg, args);
       if (isBailed(result)) return result;
     }
   }
@@ -281,13 +340,13 @@ export class EventsService {
    * @returns the outermost listener's return value.
    */
   waterfall(...args: any[]) {
-    const cbs = this.dispatch('waterfall', args);
+    const { hooks, thisArg } = this.select('waterfall', args);
     const inner = args.pop();
     const dispatch = (index: number): any => {
-      const cb = cbs[index];
+      const cb = hooks[index]?.callback;
       if (!cb) return inner(...args);
       let called = false;
-      return cb(...args, () => {
+      return cb.call(thisArg, ...args, () => {
         if (called) throw new Error('Cordis continuation already called');
         called = true;
         return dispatch(index + 1);
@@ -305,10 +364,16 @@ export class EventsService {
    * @param options — placement and filtering options.
    * @returns a disposer that unregisters the listener.
    */
-  register(label: string, hooks: Hook[], callback: any, options: EventOptions): () => void {
+  register(
+    label: string,
+    hooks: DisposableList<Hook>,
+    callback: any,
+    options: EventOptions
+  ): () => void {
     const method = options.prepend ? 'unshift' : 'push';
     return this.ctx.fiber.effect(() => {
-      hooks[method]({ ctx: this.ctx, callback, ...options });
+      const remove = hooks[method]({ ctx: this.ctx, callback, ...options });
+      this.removals.set(callback, { hooks, remove });
       return () => this.unregister(hooks, callback);
     }, label);
   }
@@ -320,14 +385,13 @@ export class EventsService {
    * @param callback — the listener to remove.
    * @returns `true` if the listener was found and removed.
    */
-  unregister(hooks: Hook[], callback: any) {
-    const index = hooks.findIndex((hook) => hook.callback === callback);
-    if (index >= 0) {
-      hooks.splice(index, 1);
-      if (hooks.length === 0)
-        for (const key of Reflect.ownKeys(this._hooks)) {
-          if (this._hooks[key] === hooks) delete this._hooks[key];
-        }
+  unregister(hooks: DisposableList<Hook>, callback: any) {
+    const registration = this.removals.get(callback);
+    if (registration?.hooks === hooks && registration.remove()) {
+      this.removals.delete(callback);
+      const name = this.hookNames.get(hooks);
+      if (!hooks.length && name !== undefined && this._hooks[name] === hooks)
+        delete this._hooks[name];
       return true;
     }
   }
@@ -354,7 +418,8 @@ export class EventsService {
     const result = this.bail(this.ctx, 'internal/listener', name, listener, options);
     if (result) return result;
 
-    const hooks = (this._hooks[name] ||= []);
+    const hooks = (this._hooks[name] ||= new DisposableList());
+    this.hookNames.set(hooks, name);
     const label = `ctx.on(${typeof name === 'string' ? JSON.stringify(name) : name.toString()})`;
     return this.register(label, hooks, listener, options);
   }

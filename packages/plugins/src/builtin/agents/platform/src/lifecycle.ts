@@ -51,6 +51,8 @@ export interface AgentCandidateRecord {
   readonly requiredSuites: readonly string[];
   readonly createdBy: string;
   readonly createdAt: Date;
+  /** Missing on historical candidates; never reconstructed from the current draft. */
+  readonly sourceEvidence?: import('./candidate-source.js').AgentCandidateSourceEvidence;
 }
 
 export interface AdmissionDecisionRecord {
@@ -133,15 +135,22 @@ export function authorityDigest(
     workflowReleaseId: string;
     workflowRevisionId: string;
     workflowRevisionDigest: string;
-  }[] = []
+  }[] = [],
+  sourceEvidenceDigest?: string
 ): string {
   if (!DIGEST_PATTERN.test(behaviorDigest))
     throw new AgentPlatformError('agent_invalid', 'behavior digest malformed');
+  if (sourceEvidenceDigest !== undefined && !DIGEST_PATTERN.test(sourceEvidenceDigest))
+    throw new AgentPlatformError('agent_source_evidence_invalid', 'source digest malformed');
   return sha256(
     stableStringify({
-      schemaVersion: 'agent-revision-authority/v1',
+      schemaVersion:
+        sourceEvidenceDigest === undefined
+          ? 'agent-revision-authority/v1'
+          : 'agent-revision-authority/v2',
       behaviorDigest,
-      workflowBindings
+      workflowBindings,
+      ...(sourceEvidenceDigest === undefined ? {} : { sourceEvidenceDigest })
     })
   );
 }

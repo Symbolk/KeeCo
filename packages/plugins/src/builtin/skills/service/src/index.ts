@@ -52,8 +52,19 @@ export { SqliteSkillStore } from './sqlite.js';
 export { PersonalSkillOwner } from './personal-owner.js';
 export * from './publication-sqlite.js';
 
-export { upsertInstructionSkill, instructionSkillDisplay } from './builtin.js';
+export {
+  upsertInstructionSkill,
+  instructionSkillDisplay,
+  type InstructionSkillArtifacts,
+  type InstructionSkillFile
+} from './builtin.js';
 
 export * from './hub-converter.js';
 export * from './hub-export.js';
 export * from './hub-contribution.js';
+
+export * from './native-authoring.js';
+
+export * from './external-source.js';
+
+export * from './external-package.js';

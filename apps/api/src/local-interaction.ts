@@ -1,6 +1,6 @@
 import { registerLocalWebsocket } from './local-websocket.js';
 import type { FastifyInstance } from 'fastify';
-import type { AccountPrincipal } from '@keeco/identity';
+import type { LocalOwnerSession } from '@keeco/identity';
 import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/builtin/browser';
 import { LeaseManager, ResourceManager, activationBinding } from '@keeco/interaction-runtime';
 import { ClientPortService, ViewGateway, FrameHub, ControlChannel } from '@keeco/interaction-view';
@@ -19,7 +19,7 @@ export function mountLocalInteraction(
   app: FastifyInstance,
   local: Awaited<ReturnType<typeof mountLocalBuiltinTools>>,
   workspaceId: string,
-  resolve: (token: string) => Promise<AccountPrincipal | null>,
+  resolve: (token: string) => Promise<LocalOwnerSession | null>,
   cookieName: string
 ) {
   const { interactionStore: store, browser, attachments } = local,
@@ -27,7 +27,7 @@ export function mountLocalInteraction(
   const gateway = new ViewGateway(),
     hub = new FrameHub(),
     leases = new LeaseManager({ store });
-  const guard = (input: { accountId: string; resourceId: string }) =>
+  const guard = (input: { subjectId: string; resourceId: string }) =>
     browser.service.resourceUseGuard(input);
   const human = new BrowserHumanPort({ store, provider, useGuard: guard });
   const control = new ControlChannel(store, human, human);
@@ -54,13 +54,13 @@ export function mountLocalInteraction(
       browser: { provider, nodeId: local.nodeId, maxLive: local.maxLive },
       computer: null
     }),
-    portFor: (accountId) =>
+    portFor: (subjectId) =>
       new ClientPortService({
         store,
         leases,
         gateway,
         control,
-        accountId,
+        subjectId,
         context: {
           authorizeResourceUse: guard,
           closeResource: async (resourceId) => {
@@ -86,7 +86,7 @@ export function mountLocalInteraction(
             if (!provider.navigateHistory) throw new Error('browser history unavailable');
             await provider.navigateHistory(await binding(id), command);
           },
-          viewFacts: (id) => human.viewFacts(id, accountId),
+          viewFacts: (id) => human.viewFacts(id, subjectId),
           observeFresh: (id) => human.observeFresh(id),
           observeLive: (id, modes) => human.observeLive(id, modes),
           frameAvailable: (id, attachmentId) => hub.ring(id)?.hasDataRef(attachmentId) ?? false,
@@ -106,26 +106,22 @@ export function mountLocalInteraction(
       hub,
       control,
       fenceOf: async (id) => Number((await store.getResource(id))?.fence ?? -1),
-      resolveAccountId: (request) => {
-        const id = request.accountPrincipal?.authentication.accountId;
-        if (!id) throw new Error('account_required');
+      resolveSubjectId: (request) => {
+        const id = request.localActor?.ownerId;
+        if (!id) throw new Error('local_owner_required');
         return id;
       },
-      verifyResourceUse: async (accountId, resourceId) =>
-        !('refused' in (await guard({ accountId, resourceId })))
+      verifyResourceUse: async (subjectId, resourceId) =>
+        !('refused' in (await guard({ subjectId, resourceId })))
     });
     routes.addHook('onRequest', async (request) => {
       if (request.headers.upgrade?.toLowerCase() !== 'websocket') return;
       const token = readSessionToken(request.headers.cookie, cookieName),
-        accountId = request.accountPrincipal?.authentication.accountId;
+        subjectId = request.localActor?.ownerId;
       // Revoke the transport when the login session expires or is withdrawn.
       const timer = setInterval(() => {
         void (async () => {
-          if (
-            !token ||
-            !accountId ||
-            (await resolve(token))?.authentication.accountId !== accountId
-          )
+          if (!token || !subjectId || (await resolve(token))?.owner.ownerId !== subjectId)
             request.raw.socket.destroy();
         })().catch(() => request.raw.socket.destroy());
       }, 1000);

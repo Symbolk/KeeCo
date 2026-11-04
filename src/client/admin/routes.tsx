@@ -36,6 +36,7 @@ const AgentCenterPage = lazy(() => import('./pages/tenant/AgentCenterPage'));
 const AgentWorkbenchPage = lazy(() => import('./pages/tenant/agents/AgentWorkbenchPage'));
 const AgentImportStudioPage = lazy(() => import('./pages/tenant/agents/AgentImportStudioPage'));
 const WorkflowListPage = lazy(() => import('./pages/tenant/agents/WorkflowListPage'));
+const SessionMonitorPage = lazy(() => import('./pages/tenant/agents/SessionMonitorPage'));
 const AgentObservabilityPage = lazy(() => import('./pages/tenant/agents/AgentObservabilityPage'));
 const PluginsPage = lazy(() => import('./pages/tenant/PluginsPage'));
 const SkillsPage = lazy(() => import('./pages/tenant/SkillsPage'));
@@ -184,18 +185,53 @@ export const tenantPageRoutes: RouteObject[] = [
   // dedicated routes. Keep the redirect for stale links.
   { path: 'settings', element: <TenantSettingsRedirect /> },
   { path: 'endpoints', element: <EndpointsPage /> },
-  { path: 'models/new', element: <ModelCatalogCreatePage /> },
-  { path: 'models', element: <ModelsPage /> },
+  {
+    path: 'models/new',
+    handle: { adminPageTitle: '新增模型' },
+    element: <ModelCatalogCreatePage />
+  },
+  {
+    path: 'models',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) =>
+        params.get('id')
+          ? '模型详情'
+          : params.get('create') === 'provider-model'
+            ? '新增模型'
+            : undefined
+    },
+    element: <ModelsPage />
+  },
   { path: 'tags', element: <TagsPage /> },
-  { path: 'agent/studio', element: <AgentWorkbenchPage /> },
-  { path: 'agent/git-studio', element: <AgentImportStudioPage kind="git" /> },
-  { path: 'agent/source-studio', element: <AgentImportStudioPage kind="source" /> },
+  {
+    path: 'agent/studio',
+    handle: { adminPageTitle: '智能体编辑' },
+    element: <AgentWorkbenchPage />
+  },
+  {
+    path: 'agent/git-studio',
+    handle: { adminPageTitle: 'Git 导入' },
+    element: <AgentImportStudioPage kind="git" />
+  },
+  {
+    path: 'agent/source-studio',
+    handle: { adminPageTitle: '源码导入' },
+    element: <AgentImportStudioPage kind="source" />
+  },
   {
     path: 'agent/sorcestudio',
     element: <QueryPreservingNavigate to="/tenant/agent/source-studio" />
   },
-  { path: 'workflow', element: <AgentWorkbenchPage /> },
+  { path: 'workflow', handle: { adminPageTitle: '工作流编辑' }, element: <AgentWorkbenchPage /> },
   { path: 'workflows', element: <WorkflowListPage /> },
+  {
+    path: 'session-monitor',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) =>
+        params.get('session') ? '会话执行过程' : undefined
+    },
+    element: <SessionMonitorPage />
+  },
   { path: 'agent/observability', element: <AgentObservabilityPage /> },
   { path: 'agent', element: <AgentCenterPage /> },
   { path: 'plugins', element: <PluginsPage /> },
@@ -223,8 +259,8 @@ export const tenantPageRoutes: RouteObject[] = [
     element: <EnterpriseCapabilityPendingPage capability="exchange-rates" />
   },
   { path: 'traces', element: <GatewayRequestTracesPage /> },
-  { path: 'traces/span', element: <SpanDetailPage /> },
-  { path: 'traces/detail', element: <TraceDetailPage /> },
+  { path: 'traces/span', handle: { adminPageTitle: 'Span 详情' }, element: <SpanDetailPage /> },
+  { path: 'traces/detail', handle: { adminPageTitle: '请求详情' }, element: <TraceDetailPage /> },
   { path: 'gateway-requests', element: <GatewayRequestsRedirect /> },
   {
     path: 'gateway-security',

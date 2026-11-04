@@ -54,6 +54,8 @@ export class LocalProjectChanges {
           ignoreInitial: true,
           followSymlinks: false,
           depth: 32,
+          // macOS directory events can coalesce a rename and a subsequent unlink.
+          usePolling: process.platform === 'darwin',
           atomic: true,
           awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
           ignored: (path) => {

@@ -103,7 +103,7 @@ describe('CollaborationExecutionFeedback', () => {
       failure: undefined
     });
     const { rerender } = render(<CollaborationExecutionFeedback run={value} />);
-    expect(screen.getByLabelText('执行进展').textContent).toContain('任务仍在继续');
+    expect(screen.getByLabelText('执行进展').textContent).toContain('任务仍在进行');
     expect(screen.queryByLabelText('执行遇到问题')).toBeNull();
     expect(screen.queryByText('所选插件暂时无法用于执行。')).toBeNull();
 

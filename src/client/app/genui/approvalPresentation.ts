@@ -65,7 +65,7 @@ const CONTENT_FIELDS = [
 ];
 
 /** One readable line per Office command, from the labels presentCall already translated. */
-function officeChanges(input: unknown): string[] {
+function officeChanges(input: unknown, formatInTitle = false): string[] {
   const fields = record(input);
   if (!fields) return [];
   const commands = fields['修改内容'];
@@ -84,7 +84,7 @@ function officeChanges(input: unknown): string[] {
   const lines: string[] = [];
   if (typeof fields['文档名称'] === 'string')
     lines.push(interfaceCopy('文档名称：{{v0}}', { v0: fields['文档名称'] }));
-  if (typeof fields['格式'] === 'string')
+  if (!formatInTitle && typeof fields['格式'] === 'string')
     lines.push(interfaceCopy('格式：{{v0}}', { v0: fields['格式'].toUpperCase() }));
   if (typeof fields['查找文字'] === 'string')
     lines.push(interfaceCopy('查找文字：{{v0}}', { v0: clip(fields['查找文字'], 60) }));
@@ -259,24 +259,19 @@ function reasonOf(
   target: string | undefined
 ): string {
   const document = target ? `「${target}」` : interfaceCopy('这份文档');
+  // The title and listed changes already say what will happen; only add effects they can't show.
   const effect = office
     ? operation === 'confirm'
       ? interfaceCopy('确认后，修改提案会写入{{v0}}', { v0: document })
       : ['transact', 'create', 'import', 'merge', 'convert'].includes(operation)
-        ? interfaceCopy('将对{{v0}}执行所列操作', { v0: document })
+        ? ''
         : interfaceCopy('此操作需要单独授权')
-    : category === 'web'
-      ? interfaceCopy('将访问所列网址')
-      : category === 'command'
-        ? interfaceCopy('将执行所列命令')
-        : category === 'edit'
-          ? interfaceCopy('将执行所列修改')
-          : interfaceCopy('此操作需要单独授权');
-  if (mode === 'always_ask')
-    return interfaceCopy('{{v0}}。你选择了「请求批准」，此类操作会先征得你的同意。', {
-      v0: effect
-    });
-  return interfaceCopy('{{v0}}。', { v0: effect });
+    : ['web', 'command', 'edit'].includes(category)
+      ? ''
+      : interfaceCopy('此操作需要单独授权');
+  const asked =
+    mode === 'always_ask' ? interfaceCopy('你选择了「请求批准」，此类操作会先征得你的同意。') : '';
+  return effect ? `${interfaceCopy('{{v0}}。', { v0: effect })}${asked}` : asked;
 }
 
 export function describeApproval(
@@ -295,12 +290,13 @@ export function describeApproval(
 
 function describeApprovalDetails(
   item: SessionItemView,
-  items: readonly SessionItemView[]
+  items: readonly SessionItemView[],
+  requirePending = true
 ): ApprovalRequest | null {
   const payload = record(item.payload);
   const approval = record(payload?.approval);
   if (
-    !hasPendingApproval(item.payload) ||
+    (requirePending && !hasPendingApproval(item.payload)) ||
     typeof payload?.runId !== 'string' ||
     typeof payload.callId !== 'string' ||
     typeof approval?.requestDigest !== 'string'
@@ -502,14 +498,32 @@ function describeApprovalDetails(
       more: 0
     };
   }
-  const office = Boolean(officeCallReceipt(item.payload));
-  const target =
+  const officeReceipt = officeCallReceipt(item.payload);
+  const office = Boolean(officeReceipt);
+  const newDocumentName = office ? record(view.input)?.['文档名称'] : undefined;
+  const targetName =
     view.subject ??
     officeTargetName(item, items) ??
+    (typeof newDocumentName === 'string' && newDocumentName.trim() ? newDocumentName : undefined) ??
     (typeof view.summary === 'string' ? view.summary : undefined);
-  const changes = (office ? officeChanges(view.input) : toolChanges(view.input)).filter(
-    (line) => !target || !line.endsWith(`：${target}`)
-  );
+  const format = record(view.input)?.['格式'];
+  const extensions: Record<string, string> = {
+    docx: '.docx',
+    xlsx: '.xlsx',
+    pptx: '.pptx',
+    markdown: '.md',
+    text: '.txt'
+  };
+  const formatKey = typeof format === 'string' ? format.toLowerCase() : '';
+  const extension = Object.hasOwn(extensions, formatKey) ? extensions[formatKey] : undefined;
+  const formatInTitle = officeReceipt?.operation === 'create' && !!targetName && !!extension;
+  const target =
+    formatInTitle && !targetName!.toLowerCase().endsWith(extension!)
+      ? `${targetName}${extension}`
+      : targetName;
+  const changes = (
+    office ? officeChanges(view.input, formatInTitle) : toolChanges(view.input)
+  ).filter((line) => !targetName || !line.endsWith(`：${targetName}`));
   return {
     itemId: item.itemId,
     runId: payload.runId,
@@ -521,7 +535,14 @@ function describeApprovalDetails(
     ...(mode ? { mode } : {}),
     reason: reasonOf(mode, view.category, office, view.identity, target),
     changes: changes.slice(0, MAX_CHANGES),
-    more: Math.max(0, changes.length - MAX_CHANGES)
+    more: Math.max(0, changes.length - MAX_CHANGES),
+    ...(changes.length > MAX_CHANGES || changes.some((line) => line.includes('…'))
+      ? {
+          fileContent:
+            typeof view.input === 'string' ? view.input : JSON.stringify(view.input, null, 2),
+          contentLabel: interfaceCopy('操作参数')
+        }
+      : {})
   };
 }
 
@@ -531,4 +552,27 @@ export function pendingApprovals(items: readonly SessionItemView[]): ApprovalReq
     const request = describeApproval(item, items);
     return request ? [request] : [];
   });
+}
+
+/** Only recorded decisions qualify; execution success and automatic policy grants do not. */
+export function approvalResultStatus(
+  payload: unknown
+): 'approved' | 'rejected' | 'cancelled' | null {
+  const approval = record(record(payload)?.approval);
+  if (!approval || String(approval.decidedBy ?? '').startsWith('policy:')) return null;
+  return ['approved', 'rejected', 'cancelled'].includes(String(approval.status))
+    ? (approval.status as 'approved' | 'rejected' | 'cancelled')
+    : null;
+}
+
+export function describeApprovalResult(item: SessionItemView, items: readonly SessionItemView[]) {
+  const status = approvalResultStatus(item.payload);
+  if (item.kind !== 'call' || !status) return null;
+  const request = describeApprovalDetails(item, items, false);
+  if (!request) return null;
+  return {
+    status,
+    title: [request.action, request.target].filter(Boolean).join(' · '),
+    result: interfaceCopy({ approved: '已允许', rejected: '已拒绝', cancelled: '已取消' }[status])
+  };
 }

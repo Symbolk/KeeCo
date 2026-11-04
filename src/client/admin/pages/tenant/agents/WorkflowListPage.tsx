@@ -338,6 +338,7 @@ export default function WorkflowListPage() {
           </Tooltip>,
           <Button
             key="import-workflow"
+            variant="outlined"
             icon={<FileUp size={15} />}
             onClick={() => setImportOpen(true)}
           >

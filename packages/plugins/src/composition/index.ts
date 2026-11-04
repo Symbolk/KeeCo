@@ -1,3 +1,4 @@
+export { authMethodRegistration } from './connection-auth.js';
 export { createBusinessToolContributions } from './business-tools.js';
 export {
   runtimeManagementEntries,
@@ -145,7 +146,65 @@ export {
 export {
   RuntimePluginControls,
   RuntimePluginControlError,
+  pluginKeyEnabled,
   type RuntimePluginControlStore,
   type RuntimePluginState,
   type RuntimePluginManagementEntry
 } from './control.js';
+
+export { appStoreRegistration, type AppStoreServices } from './app-store.js';
+export { deviceOwnerRegistration } from './device-owner.js';
+
+export { AgentAppStoreSource, type AgentAppStoreAuthority } from './app-store-agent.js';
+export {
+  AppStoreAgentHost,
+  type NativeAgentHost,
+  type InstalledAgentConsumption
+} from './app-store-agent-host.js';
+
+export { SkillAppStoreSource, type SkillAppStoreAuthority } from './app-store-skill.js';
+export { AppStoreSkillHost, type NativeSkillHost } from './app-store-skill-host.js';
+export {
+  HTTP_APP_SOURCE_KEY,
+  HTTP_APP_REVISION,
+  httpAppDescription
+} from './app-store-http-definition.js';
+export {
+  AppStoreHttpHost,
+  type HttpAppNativeHost,
+  type HttpAppCredentialBinding
+} from './app-store-http-host.js';
+
+export { ModelAppStoreSource, type ModelAppStoreAuthority } from './app-store-model.js';
+export {
+  findNativeProjectsApplication,
+  findNativeDirectoryApplication,
+  findNativeDataApplication
+} from './app-store-agenda-host.js';
+
+export {
+  findNativeFilesApplication,
+  findNativeDocumentsApplication,
+  findNativeMeetingApplication,
+  findNativeSessionsApplication,
+  findNativeWhiteboardApplication,
+  findNativeAgendaApplication,
+  findNativeNotificationsApplication,
+  findNativeTodosApplication
+} from './app-store-agenda-host.js';
+
+export * from './app-store-external-skill.js';
+
+export {
+  FEISHU_APP_REVISION,
+  feishuAppDescription,
+  feishuInstalledDescriptions
+} from './app-store-native-definitions.js';
+
+export {
+  AppStoreFeishuHost,
+  retainsFeishuConfiguration,
+  type FeishuAppNativeHost
+} from './app-store-feishu-host.js';
+export { AppStoreOsHost, type OsAppNativeHost } from './app-store-os-host.js';
+export { createSystemCalendarSource } from '../builtin/system-apps/calendar-source.js';

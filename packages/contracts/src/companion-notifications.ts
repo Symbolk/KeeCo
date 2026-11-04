@@ -9,7 +9,7 @@ const item = z.strictObject({
 /** Private host protocol: no message contents, arbitrary routes, paths or credentials. */
 export const companionNotificationBatchSchema = z
   .strictObject({
-    accountId: id.nullable(),
+    ownerId: id.nullable(),
     policy: z
       .strictObject({ quiet: z.boolean(), paused: z.boolean() })
       .refine((value) => !value.paused || value.quiet)
@@ -18,7 +18,7 @@ export const companionNotificationBatchSchema = z
   })
   .refine(
     (value) =>
-      (value.accountId !== null || !value.notifications.length) &&
+      (value.ownerId !== null || !value.notifications.length) &&
       new Set(value.notifications.map((item) => item.id)).size === value.notifications.length
   );
 export const companionNotificationReceiptSchema = z.strictObject({

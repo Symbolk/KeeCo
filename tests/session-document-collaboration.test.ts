@@ -235,9 +235,9 @@ describe('document human and AI collaboration boundary', () => {
     });
     const receipt = await target.execute(edit);
     expect(receipt).toMatchObject({ outcome: 'succeeded', output: { version: saved.version + 1 } });
-    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
-      'gamma beta'
-    );
+    expect(
+      new TextDecoder().decode((await store.readDocument(actor, saved.documentId, 0)).content)
+    ).toBe('gamma beta');
     expect(await target.execute(edit)).toMatchObject({
       outcome: 'succeeded',
       output: receipt.output
@@ -268,9 +268,9 @@ describe('document human and AI collaboration boundary', () => {
         )
       ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
     }
-    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
-      'alpha beta'
-    );
+    expect(
+      new TextDecoder().decode((await store.readDocument(actor, saved.documentId, 0)).content)
+    ).toBe('alpha beta');
   });
 
   it('refuses stale direct edits after a human changes the document', async () => {
@@ -313,12 +313,12 @@ describe('document human and AI collaboration boundary', () => {
         })
       )
     ).toMatchObject({ outcome: 'failed' });
-    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
-      'alpha human'
-    );
+    expect(
+      new TextDecoder().decode((await store.readDocument(actor, saved.documentId, 0)).content)
+    ).toBe('alpha human');
   });
 
-  it('reports missing document IDs and oversized edit batches before review coverage', async () => {
+  it('rejects missing document IDs and enforces selection coverage on large edit batches', async () => {
     const { target, saved, command } = await fixture();
     expect(
       await target.execute(command('propose', { commands: [{ type: 'setTextBody' }] }))
@@ -335,7 +335,7 @@ describe('document human and AI collaboration boundary', () => {
       )
     ).toMatchObject({
       outcome: 'failed',
-      error: { code: 'invalid_request', message: expect.stringContaining('1–100') }
+      error: { code: 'review_scope_denied' }
     });
   });
 
@@ -429,9 +429,9 @@ describe('document human and AI collaboration boundary', () => {
       outcome: 'succeeded',
       output: { status: 'pending', version: saved.version }
     });
-    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
-      'alpha beta'
-    );
+    expect(
+      new TextDecoder().decode((await store.readDocument(actor, saved.documentId, 0)).content)
+    ).toBe('alpha beta');
     const proposal = proposed.output as { proposalId: string; proposalDigest: string };
     const persisted = await store.readProposal(actor, saved.documentId, proposal.proposalId);
     expect(persisted.metadata).toMatchObject({
@@ -458,9 +458,9 @@ describe('document human and AI collaboration boundary', () => {
       }),
       'human-confirm'
     );
-    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
-      'gamma beta'
-    );
+    expect(
+      new TextDecoder().decode((await store.readDocument(actor, saved.documentId, 0)).content)
+    ).toBe('gamma beta');
   });
 
   it('refuses an out-of-range edit and a stale proposal without overwriting human edits', async () => {
@@ -527,9 +527,9 @@ describe('document human and AI collaboration boundary', () => {
         'stale-confirm'
       )
     ).rejects.toMatchObject({ code: 'version_conflict' });
-    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
-      'alpha human'
-    );
+    expect(
+      new TextDecoder().decode((await store.readDocument(actor, saved.documentId, 0)).content)
+    ).toBe('alpha human');
     expect(
       await target.execute(command('inspect', { documentId: 'another-document' }, 'other'))
     ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });

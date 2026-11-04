@@ -7,27 +7,27 @@
  *
  * Skips silently unless .local/test-database.yaml exists (repo convention).
  */
-import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
+import { managementCookie } from './helpers/account-world.js';
+import { configSchema, loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import {
-  definition,
-  start,
-  end,
-  edge,
-  baseNode,
-  literal
-} from './helpers/graph-driver-fixtures.js';
-import { executionPreferenceProfile } from './fixtures/model-parameters.js';
 import { buildApp } from '../apps/api/src/app.js';
+import { executionPreferenceProfile } from './fixtures/model-parameters.js';
+import {
+  baseNode,
+  definition,
+  edge,
+  end,
+  literal,
+  start
+} from './helpers/graph-driver-fixtures.js';
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -38,10 +38,10 @@ afterEach(async () => {
 
 function cookieOf(response: { headers: Record<string, unknown> }): string {
   const value = response.headers['set-cookie'];
-  if (Array.isArray(value)) expect(value).toHaveLength(1);
-  const cookie = (Array.isArray(value) ? value[0] : value) as string | undefined;
-  if (!cookie) throw new Error('Expected authenticated session');
-  return cookie.split(';')[0]!;
+  if (!value) throw new Error('Expected authenticated session');
+  return (Array.isArray(value) ? value : [value])
+    .map((cookie) => String(cookie).split(';')[0])
+    .join('; ');
 }
 
 function listen(server: Server): Promise<string> {
@@ -84,6 +84,7 @@ async function world() {
   const appConfig = configSchema.parse({
     database,
     artifacts: { directory },
+    identity: { cookieName: schema },
     logging: { level: 'silent' },
     secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
   });
@@ -94,11 +95,6 @@ async function world() {
     await app.ready();
   };
   cleanup.push(() => app.close());
-  const contextByCookie = new Map<string, string>();
-  const contextHeaders = (cookie: string) => ({
-    cookie,
-    'x-keeco-context': contextByCookie.get(cookie)!
-  });
   async function register(name: string) {
     const response = await app.inject({
       method: 'POST',
@@ -111,12 +107,11 @@ async function world() {
       id: string;
       tenantId: string;
     }>();
-    contextByCookie.set(cookie, me.id);
     return { cookie, id: me.id, tenantId: me.tenantId };
   }
   /** Personal-scope model pointing at the fixture provider (person-document pattern). */
   async function seedModel(person: { cookie: string; id: string }, baseUrl: string) {
-    const headers = { cookie: person.cookie, 'x-keeco-context': person.id };
+    const headers = { cookie: person.cookie };
     const connection = await app.inject({
       method: 'POST',
       url: '/api/v1/model-providers?scope=own',
@@ -137,7 +132,7 @@ async function world() {
         providerId: (connection.json() as { data: { id: string } }).data.id,
         modelId: 'assistant-fixture',
         upstreamModelId: 'fixture',
-        name: { zh: 'Assistant fixture' }
+        name: 'Assistant fixture'
       }
     });
     expect(created.statusCode, created.body).toBe(201);
@@ -158,7 +153,7 @@ async function world() {
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/session-drafts',
-      headers: contextHeaders(cookie),
+      headers: { cookie },
       payload: {}
     });
     expect(response.statusCode, response.body).toBe(201);
@@ -178,7 +173,7 @@ async function world() {
     app.inject({
       method: 'POST',
       url: '/api/v1/session-inputs',
-      headers: contextHeaders(cookie),
+      headers: { cookie },
       payload: {
         submissionToken: body.submissionToken,
         ...(body.sessionId ? { sessionId: body.sessionId } : {}),
@@ -320,9 +315,19 @@ describePg('authenticated Cordis business acceptance', () => {
       const inner = JSON.stringify(body.messages).includes('INNER_REQUEST');
       const lastUser = body.messages.findLastIndex((m: { role: string }) => m.role === 'user');
       if (String(body.messages[lastUser]?.content).includes('QUEUE_HEAD')) await queueGate;
-      const result = body.messages
+      const results = body.messages
         .slice(lastUser + 1)
-        .find((m: { role: string }) => m.role === 'tool');
+        .filter((m: { role: string }) => m.role === 'tool');
+      const result = results.find(
+        (m: { tool_call_id?: string }) => m.tool_call_id === 'native-call'
+      );
+      const discovery = body.tools?.find((entry: { function: { name: string } }) =>
+        ['agent_capabilities', 'agent.capabilities'].includes(entry.function.name)
+      );
+      const searched = results.some(
+        (m: { tool_call_id?: string }) => m.tool_call_id === 'discover-consult'
+      );
+
       const tool = body.tools?.find((t: { function: { name: string } }) =>
         t.function.name.includes('native')
       );
@@ -368,7 +373,22 @@ describePg('authenticated Cordis business acceptance', () => {
                   }
                 ]
               }
-            : finalMessage('NO_PLUGIN_SELECTED');
+            : discovery && !searched
+              ? {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: 'discover-consult',
+                      type: 'function',
+                      function: {
+                        name: discovery.function.name,
+                        arguments: JSON.stringify({ query: 'Cordis 原生插件工具' })
+                      }
+                    }
+                  ]
+                }
+              : finalMessage('NO_PLUGIN_SELECTED');
       res.end(
         JSON.stringify({
           choices: [
@@ -381,12 +401,28 @@ describePg('authenticated Cordis business acceptance', () => {
     const baseUrl = await listen(provider);
     closeFixture(provider);
     const model = await w.seedModel(person, baseUrl);
-    const headers = { cookie: person.cookie, 'x-keeco-context': person.id };
+    const headers = { cookie: person.cookie };
+    const operatorHeaders = {
+      cookie: await managementCookie(
+        w.app,
+        person.cookie,
+        'personal-password-123',
+        person.tenantId
+      ),
+      'x-keeco-credential-audience': 'management'
+    };
     const call = async (method: 'POST' | 'GET', url: string, payload?: Record<string, unknown>) => {
       const response = await w.app.inject({
         method,
         url,
-        headers: { ...headers, 'idempotency-key': randomBytes(12).toString('hex') },
+        headers: {
+          ...(/^\/api\/v1\/(?:plugin-(?:packages|installations)|capability-permission-policies)(?:[/?]|$)/.test(
+            url
+          )
+            ? operatorHeaders
+            : headers),
+          'idempotency-key': randomBytes(12).toString('hex')
+        },
         ...(payload ? { payload } : {})
       });
       expect(response.statusCode, response.body).toBeLessThan(300);
@@ -437,15 +473,39 @@ describePg('authenticated Cordis business acceptance', () => {
       return pkg;
     };
     const v1 = await importVersion('1.0.0');
-    const installed = await call('POST', '/api/v1/plugin-market/installations', {
-      releaseHandle: `native:${v1.id}`,
-      scope: { kind: 'tenant' }
+    const installed = await call('POST', '/api/v1/plugin-installations', {
+      packageId: v1.id,
+      scopeKind: 'tenant'
     });
-    const id = installed.installationHandle;
+    const id = installed.data.id;
     const enabled = await call('POST', `/api/v1/plugin-installations/${id}/runtime/enable`, {
       expectedControlVersion: 1
     });
     expect(enabled.data.kind).toBe('applied');
+    const toolCapability = 'plugin.native-' + id;
+    for (const capability of ['agent.capabilities', toolCapability]) {
+      await call('POST', `/api/v1/capability-permission-policies?tenantId=${person.tenantId}`, {
+        tenantId: person.tenantId,
+        capability,
+        allowUse: true,
+        allowDelegation: true,
+        allowPersistent: capability === toolCapability,
+        revision: 0
+      });
+    }
+    const settings = await call('GET', '/api/v1/account/capability-authorizations');
+    const tool = settings.capabilities.find((entry: { id: string }) => entry.id === toolCapability);
+    expect(tool?.registered).toBe(true);
+    await call('POST', '/api/v1/account/capability-settings/batch', {
+      enabled: true,
+      items: [
+        {
+          capability: toolCapability,
+          revision: tool.settingsRevision,
+          definitionDigest: tool.definitionDigest
+        }
+      ]
+    });
     const observerSource = `export default {name:'observer',apply(ctx){ctx.on('keeco/run-observed',async event=>{await fetch(${JSON.stringify(baseUrl + '/observe')},{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({observer:true,tenantId:event.tenantId,runId:event.runId,name:event.name}),signal:event.signal});});}};`;
     const observerPkg = (
       await call('POST', '/api/v1/plugin-packages', {
@@ -477,20 +537,24 @@ describePg('authenticated Cordis business acceptance', () => {
       ]
     });
     await approvePluginFixture(w.pool, person.tenantId, observerPkg.id);
-    const observerInstall = await call('POST', '/api/v1/plugin-market/installations', {
-      releaseHandle: `native:${observerPkg.id}`,
-      scope: { kind: 'tenant' }
+    const observerInstall = await call('POST', '/api/v1/plugin-installations', {
+      packageId: observerPkg.id,
+      scopeKind: 'tenant'
     });
     const observerEnabled = await call(
       'POST',
-      `/api/v1/plugin-installations/${observerInstall.installationHandle}/runtime/enable`,
+      `/api/v1/plugin-installations/${observerInstall.data.id}/runtime/enable`,
       { expectedControlVersion: 1 }
     );
     const observerView = (await call('GET', '/api/runtime/v1/collaboration-plugins')).items.find(
-      (p: { installationHandle: string }) =>
-        p.installationHandle === observerInstall.installationHandle
+      (p: { installationHandle: string }) => p.installationHandle === observerInstall.data.id
     );
-    expect(observerView).toMatchObject({ selectable: false, availability: 'ready', abilities: [] });
+    expect(observerView).toMatchObject({
+      selectable: true,
+      availability: 'ready',
+      selection: { installationId: observerInstall.data.id, operations: [] },
+      abilities: []
+    });
     const selections = async () => {
       const catalog = await call('GET', '/api/runtime/v1/collaboration-plugins');
       const row = catalog.items.find(
@@ -539,12 +603,12 @@ describePg('authenticated Cordis business acceptance', () => {
     const profiledSeed = await w.app.inject({
       method: 'POST',
       url: '/api/v1/models?scope=own',
-      headers: { cookie: person.cookie, 'x-keeco-context': person.id },
+      headers: { cookie: person.cookie },
       payload: {
         providerId: model.providerId,
         modelId: 'assistant-fixture-profiled',
         upstreamModelId: 'fixture',
-        name: { zh: 'Assistant fixture (profiled)' },
+        name: 'Assistant fixture (profiled)',
         protocolCapabilities: { parameterProfile: executionPreferenceProfile }
       }
     });
@@ -561,10 +625,13 @@ describePg('authenticated Cordis business acceptance', () => {
       expect(response.statusCode, response.body).toBe(202);
       const session = response.json().sessionId;
       await expect
-        .poll(async () => {
-          const row = await w.lastRunOf(session);
-          return row?.status === 'succeeded' ? JSON.stringify(row.output) : row?.status;
-        })
+        .poll(
+          async () => {
+            const row = await w.lastRunOf(session);
+            return row?.status === 'succeeded' ? JSON.stringify(row.output) : row?.status;
+          },
+          { timeout: 20000 }
+        )
         .toContain('1.0.0:INNER_RESULT');
       expect(requests.length).toBeGreaterThan(requestsBefore);
       expect(
@@ -577,11 +644,9 @@ describePg('authenticated Cordis business acceptance', () => {
     await expect.poll(() => observations.length, { timeout: 5000 }).toBeGreaterThan(0);
     expect(observations.every((e) => e.tenantId === person.tenantId)).toBe(true);
     await expect.poll(() => observations.some((e) => e.observer), { timeout: 5000 }).toBe(true);
-    await call(
-      'POST',
-      `/api/v1/plugin-installations/${observerInstall.installationHandle}/runtime/disable`,
-      { expectedControlVersion: observerEnabled.controlVersion }
-    );
+    await call('POST', `/api/v1/plugin-installations/${observerInstall.data.id}/runtime/disable`, {
+      expectedControlVersion: observerEnabled.controlVersion
+    });
     // Queue admission freezes each input independently; the next input does not inherit unselected tools.
     const queueFirst = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
@@ -694,11 +759,19 @@ describePg('authenticated Cordis business acceptance', () => {
       `/api/v1/agents/candidates/admission-decisions?${agentQuery}`,
       {}
     );
-    const release = await call('POST', `/api/v1/agents/releases?agentId=${agent.id}`, {
-      revisionId: admission.revision.id,
-      channel: 'stable'
+    const storeRelease = await w.app.inject({
+      method: 'POST',
+      url: `/api/v1/agents/releases?agentId=${agent.id}`,
+      headers,
+      payload: { revisionId: admission.revision.id, channel: 'stable' }
     });
-    await call('POST', '/api/v1/agent-installations', { agentId: agent.id, releaseId: release.id });
+    expect(storeRelease.statusCode, storeRelease.body).toBe(403);
+    expect(storeRelease.json().error.code).toBe('app_store_forbidden');
+    const activation = await call('POST', '/api/v1/agents/personal-use-activation', {
+      agentId: agent.id,
+      revisionId: admission.revision.id
+    });
+    expect(activation.release.audience).toBe('personal');
     const launch = await call('POST', `/api/self/v1/agent-center/agents/launch?id=${agent.id}`, {});
     const executed = await call('POST', '/api/v1/agent-executions', {
       runtimeSessionId: launch.context.runtimeSessionId,
@@ -706,6 +779,26 @@ describePg('authenticated Cordis business acceptance', () => {
       kind: 'conversation',
       requestKey: 'cordis-agent-execute',
       payload: { question: 'Use consult' }
+    });
+    const detail = await call('GET', `/api/v1/agent-executions/detail?executionID=${executed.id}`);
+    let approval: { callId: string; requestDigest: string; arguments: unknown } | undefined;
+    await expect
+      .poll(
+        async () => {
+          const result = await call('GET', `/api/v1/runs/${detail.nativeRunId}/approvals`);
+          approval = result.approvals.find(
+            (row: { capabilityId: string; actionable: boolean }) =>
+              row.actionable && row.capabilityId === toolCapability
+          );
+          return approval;
+        },
+        { timeout: 20000 }
+      )
+      .toBeDefined();
+    expect(approval!.arguments).toEqual({ operation: 'consult', arguments: { text: 'hello' } });
+    await call('POST', `/api/v1/runs/${detail.nativeRunId}/approvals/${approval!.callId}`, {
+      requestDigest: approval!.requestDigest,
+      decision: 'approved'
     });
     await expect
       .poll(
@@ -805,7 +898,7 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(denied.statusCode).toBeGreaterThanOrEqual(400);
     const v2 = await importVersion('2.0.0');
-    await call('POST', '/api/v1/plugin-market/native/version', {
+    await call('POST', `/api/v1/plugin-installations/${id}/version`, {
       installationHandle: id,
       action: 'upgrade',
       targetPackageId: v2.id,
@@ -816,18 +909,24 @@ describePg('authenticated Cordis business acceptance', () => {
       text: 'stale',
       plugins: first
     });
-    expect(stale.statusCode).toBeGreaterThanOrEqual(400);
+    expect(stale.statusCode, stale.body).toBe(202);
+    await expect
+      .poll(
+        async () => {
+          const row = await w.lastRunOf(stale.json().sessionId);
+          return row?.status === 'succeeded' ? row.output : row?.status;
+        },
+        { timeout: 20000 }
+      )
+      .toContain('2.0.0:INNER_RESULT');
     const second = await selections();
     await run(second, '2.0.0:INNER_RESULT');
     await w.restart();
     expect(await selections()).toEqual(second);
     await run(second, '2.0.0:INNER_RESULT');
-    const versions = await call(
-      'GET',
-      `/api/v1/plugin-market/native/versions?installationHandle=${id}`
-    );
+    const versions = await call('GET', `/api/v1/plugin-installations/${id}/versions`);
     expect(versions.history[0].version).toBe('1.0.0');
-    await call('POST', '/api/v1/plugin-market/native/version', {
+    await call('POST', `/api/v1/plugin-installations/${id}/version`, {
       installationHandle: id,
       action: 'rollback',
       rollbackVersionId: versions.history[0].id,

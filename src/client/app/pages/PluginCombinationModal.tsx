@@ -1,8 +1,4 @@
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { CatalogItem } from '@keeco/components/advanced';
 import {
   Alert,
   Button,
@@ -13,6 +9,18 @@ import {
   Modal,
   type CatalogLayout
 } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import type {
+  AgentPluginOverrideView,
+  ExecutionPluginCatalogItemView,
+  PluginCombinationView
+} from '@keeco/shared/api';
+import { useSessionPluginCatalog } from '@keeco/shared/hooks';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { PluginContractFilter, pluginContractSearchText } from '@keeco/shared/pluginPresentation';
 import {
   Ban,
   Check,
@@ -24,21 +32,13 @@ import {
   X
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState, type Ref } from 'react';
-import type {
-  AgentPluginOverrideView,
-  ExecutionPluginCatalogItemView,
-  PluginCombinationView
-} from '@keeco/shared/api';
-import { useSessionPluginCatalog } from '@keeco/shared/hooks';
-import { PluginContractFilter, pluginContractSearchText } from '@keeco/shared/pluginMarket';
-import { CatalogItem } from '@keeco/components/advanced';
-import { PluginDetailPanel } from './PluginDetailDrawer';
-import { executionPluginCatalogItemData } from './pluginPresentation';
-import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
 import './CollaborationPluginModal.css';
+import { PluginDetailPanel } from './PluginDetailDrawer';
 import './collaborationCatalogList.css';
+import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
+import { executionPluginCatalogItemData } from './pluginPresentation';
 
-const pluginMarketPageSize = 10;
+const pluginCatalogPageSize = 10;
 
 export interface PluginCombinationAgent {
   id: string;
@@ -217,7 +217,7 @@ export function PluginCombinationModal({
                 : interfaceCopy(' 个插件用于当前会话')}
             </span>
           ) : null}
-          <Button type="primary" onClick={onClose}>
+          <Button color="primary" onClick={onClose}>
             {interfaceCopy('完成')}
           </Button>
         </footer>
@@ -355,7 +355,7 @@ export function PluginCombinationPanel({
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [catalogSort, setCatalogSort] = useState<'default' | 'name'>('default');
   const [catalogLayout, setCatalogLayout] = useState<CatalogLayout>('list');
-  const [visibleMarketCount, setVisibleMarketCount] = useState(pluginMarketPageSize);
+  const [visibleMarketCount, setVisibleMarketCount] = useState(pluginCatalogPageSize);
   const deferredMarketSearch = useDeferredValue(marketSearch.trim().toLocaleLowerCase());
   const filteredMarketCountRef = useRef(0);
   const loadMoreObserverRef = useRef<IntersectionObserver | null>(null);
@@ -365,7 +365,7 @@ export function PluginCombinationPanel({
     : undefined;
 
   useEffect(() => {
-    setVisibleMarketCount(pluginMarketPageSize);
+    setVisibleMarketCount(pluginCatalogPageSize);
   }, [deferredMarketSearch, contractFilter, selectedOnly, catalogSort, scope]);
 
   useEffect(() => {
@@ -376,7 +376,7 @@ export function PluginCombinationPanel({
     setSelectedOnly(false);
     setCatalogSort('default');
     setCatalogLayout('list');
-    setVisibleMarketCount(pluginMarketPageSize);
+    setVisibleMarketCount(pluginCatalogPageSize);
   }, [enabled]);
 
   useEffect(() => {
@@ -503,7 +503,7 @@ export function PluginCombinationPanel({
         setVisibleMarketCount((current) => {
           const total = filteredMarketCountRef.current;
           if (current >= total) return current;
-          return Math.min(current + pluginMarketPageSize, total);
+          return Math.min(current + pluginCatalogPageSize, total);
         });
       },
       {
@@ -680,7 +680,7 @@ export function PluginCombinationPanel({
               </div>
               {hasMoreMarket ? (
                 <div
-                  key={`plugin-market-load-more-${visibleMarketCount}`}
+                  key={`plugin-catalog-load-more-${visibleMarketCount}`}
                   ref={bindLoadMoreSentinel}
                   className="plugin-combination-market-sentinel"
                   aria-hidden

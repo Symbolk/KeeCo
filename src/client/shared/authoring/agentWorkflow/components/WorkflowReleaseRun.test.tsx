@@ -5,8 +5,10 @@ import {
   createClientCorrelationToken,
   runtimeExecutionsApi,
   workflowApi,
+  workflowInstallationApi,
   type WorkflowProductionRelease
 } from '@keeco/shared/api';
+import { ApiError } from '@keeco/shared/api/errors';
 import { useRuntimeExecution } from '@keeco/shared/hooks';
 import { useCurrentUser } from '@keeco/shared/auth';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
@@ -15,7 +17,8 @@ import { WorkflowReleaseRun } from './WorkflowReleaseRun';
 vi.mock('@keeco/shared/api', () => ({
   createClientCorrelationToken: vi.fn(() => 'attempt-one'),
   workflowApi: { getProductionRevision: vi.fn() },
-  runtimeExecutionsApi: { trigger: vi.fn() }
+  workflowInstallationApi: { runContract: vi.fn() },
+  runtimeExecutionsApi: { trigger: vi.fn(), findDelivery: vi.fn(), cancel: vi.fn() }
 }));
 vi.mock('@keeco/shared/hooks', () => ({ useRuntimeExecution: vi.fn() }));
 vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: vi.fn() }));
@@ -71,12 +74,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   vi.mocked(useCurrentUser).mockReturnValue({
-    id: 'viewer',
+    id: 'member',
+    accountId: 'viewer',
     name: '测试用户',
     email: '',
     roles: []
   } as never);
   vi.mocked(workflowApi.getProductionRevision).mockResolvedValue(revision());
+  vi.mocked(runtimeExecutionsApi.findDelivery).mockResolvedValue({ execution: null });
   vi.mocked(useRuntimeExecution).mockReturnValue({
     data: undefined,
     isError: false,
@@ -140,16 +145,14 @@ it('restores an uncertain request after reload and retries its exact payload and
   const request = vi.mocked(runtimeExecutionsApi.trigger).mock.calls[0]![0];
   first.unmount();
   mount();
-  expect(
-    ((await screen.findByRole('textbox', { name: '本次请求' })) as HTMLTextAreaElement).value
-  ).toBe('原始请求');
+  expect(await screen.findByText(/原始请求/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试本次启动' }));
   await waitFor(() => expect(runtimeExecutionsApi.trigger).toHaveBeenCalledTimes(2));
   expect(vi.mocked(runtimeExecutionsApi.trigger).mock.calls[1]![0]).toEqual(request);
   expect(createClientCorrelationToken).toHaveBeenCalledOnce();
 });
 
-it('restores the selected trigger schema including zero and false, not the first trigger', async () => {
+it('restores the exact pending payload including zero and false across triggers', async () => {
   const saved = revision();
   saved.canonicalSpec.triggerContract.triggers.push({
     id: 'second',
@@ -179,11 +182,8 @@ it('restores the selected trigger schema including zero and false, not the first
   sessionStorage.setItem(storageKey, JSON.stringify({ request }));
   vi.mocked(runtimeExecutionsApi.trigger).mockRejectedValue(new Error('response lost'));
   mount();
-  expect(
-    ((await screen.findByRole('spinbutton', { name: 'count' })) as HTMLInputElement).value
-  ).toBe('0');
-  expect(screen.getByText('否')).toBeTruthy();
-  expect(screen.queryByRole('textbox', { name: '本次请求' })).toBeNull();
+  expect(await screen.findByText(/"count": 0/)).toBeTruthy();
+  expect(screen.getByText(/"enabled": false/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试本次启动' }));
   await waitFor(() => expect(runtimeExecutionsApi.trigger).toHaveBeenCalledWith(request));
 });
@@ -199,7 +199,7 @@ it('does not restore another viewer request', async () => {
   expect(
     ((await screen.findByRole('textbox', { name: '本次请求' })) as HTMLTextAreaElement).value
   ).toBe('');
-  expect(screen.getByRole('button', { name: '在会话中运行' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '在会话中运行' })).toBeTruthy();
 });
 
 it('refuses mismatched immutable content without falling back to a draft', async () => {
@@ -279,6 +279,80 @@ it('shows a terminal failure as failure and only clears it when the user request
   expect(sessionStorage.getItem(storageKey)).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '填写新的请求' }));
   expect(sessionStorage.getItem(storageKey)).toBeNull();
-  expect(screen.getByRole('button', { name: '在会话中运行' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '在会话中运行' })).toBeTruthy();
+  expect(runtimeExecutionsApi.trigger).not.toHaveBeenCalled();
+});
+
+it('restores an unsent draft after closing and reopening', async () => {
+  const first = mount();
+  fireEvent.change(await screen.findByRole('textbox', { name: '本次请求' }), {
+    target: { value: '未发送草稿' }
+  });
+  first.unmount();
+  mount();
+  expect(
+    ((await screen.findByRole('textbox', { name: '本次请求' })) as HTMLTextAreaElement).value
+  ).toBe('未发送草稿');
+  expect(runtimeExecutionsApi.trigger).not.toHaveBeenCalled();
+});
+
+it('unlocks correction after a definite first input rejection', async () => {
+  vi.mocked(runtimeExecutionsApi.trigger).mockRejectedValue(
+    new ApiError(422, 'Invalid input', { error: { code: 'workflow_input_invalid' } })
+  );
+  mount();
+  fireEvent.change(await screen.findByRole('textbox', { name: '本次请求' }), {
+    target: { value: '保留原输入' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '在会话中运行' }));
+  expect(await screen.findByText('输入不符合此版本要求，请修改后重试。')).toBeTruthy();
+  expect((screen.getByRole('textbox', { name: '本次请求' }) as HTMLTextAreaElement).value).toBe(
+    '保留原输入'
+  );
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+});
+
+it('recovers a removed installation task without posting another admission or requiring its old contract', async () => {
+  const installation = {
+    id: 'installed',
+    accountId: 'viewer',
+    workflowId: 'workflow',
+    tenantId: 'scope',
+    releaseId: 'release-new',
+    runtimeRevisionId: 'runtime-new',
+    runtimeRevisionDigest: 'new-digest',
+    version: 3,
+    status: 'removed' as const,
+    createdAt: release.createdAt,
+    updatedAt: release.createdAt
+  };
+  sessionStorage.setItem(
+    'workflow-installed-run:viewer:installed',
+    JSON.stringify({
+      runtimeRevisionId: 'runtime-old',
+      request: {
+        installationId: 'installed',
+        installationVersion: 1,
+        deliveryKey: 'original',
+        triggerId: 'manual',
+        kind: 'manual',
+        payload: 'old input'
+      }
+    })
+  );
+  vi.mocked(workflowInstallationApi.runContract).mockRejectedValue(new Error('removed'));
+  vi.mocked(runtimeExecutionsApi.findDelivery).mockResolvedValue({
+    execution: { id: 'accepted' } as never
+  });
+  render(
+    <MemoryRouter>
+      <WorkflowReleaseRun installation={installation} />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '重试本次启动' }));
+  await waitFor(() =>
+    expect(useRuntimeExecution).toHaveBeenLastCalledWith('accepted', expect.any(Object))
+  );
+  expect(runtimeExecutionsApi.findDelivery).toHaveBeenCalledWith('runtime-old', 'original');
   expect(runtimeExecutionsApi.trigger).not.toHaveBeenCalled();
 });

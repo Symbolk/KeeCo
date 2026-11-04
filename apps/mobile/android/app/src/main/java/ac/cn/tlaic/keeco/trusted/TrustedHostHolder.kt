@@ -25,10 +25,10 @@ import kotlin.concurrent.withLock
  * silent success.
  *
  * Convergence contract:
- *  - app start bootstraps (getOrCreate → initialize → account.bootstrap)
+ *  - app start bootstraps (getOrCreate → initialize → owner.bootstrap)
  *    and records READY/FAILED;
  *  - pause suspends admission immediately (queued after in-flight work);
- *  - resume resumes the engine, REVALIDATES the account (account.current)
+ *  - resume resumes the engine, REVALIDATES the account (owner.current)
  *    and, if the session is not live, re-bootstraps — an early-background
  *    startup or a finish/relaunch in the SAME process converges to the
  *    actual state without a process restart;
@@ -206,7 +206,8 @@ object TrustedHostHolder {
         val current = held.get()
         val future = if (current != null && !current.host.isCloseStarted) {
             try {
-                current.host.suspendHost() // immediate gate + queued engine suspend
+                if (KeecoDeviceExecutionWindow.active()) current.host.enterDeviceWindow()
+                else current.host.suspendHost() // immediate gate + queued engine suspend
             } catch (e: Exception) {
                 Log.e(TAG, "trusted suspend submit failed: ${typed(e)}")
                 null
@@ -220,6 +221,7 @@ object TrustedHostHolder {
                     future.get(60, TimeUnit.SECONDS)
                 } catch (e: Exception) {
                     Log.e(TAG, "trusted suspend failed: ${typed(e)}")
+                    KeecoDeviceExecutionWindow.stop()
                 }
             }
         }
@@ -275,7 +277,8 @@ object TrustedHostHolder {
         if (existing != null && !existing.host.isCloseStarted) {
             when (engineState(existing.host)) {
                 "ready" -> {
-                    settleReadiness(existing.host, gen)
+                    if (existing.host.isDeviceWindow) resumeThenSettle(existing.host, gen)
+                    else settleReadiness(existing.host, gen)
                     return
                 }
                 "suspended" -> {
@@ -337,7 +340,7 @@ object TrustedHostHolder {
         }
         when (engineState(current.host)) {
             "suspended" -> resumeThenSettle(current.host, gen)
-            "ready" -> settleReadiness(current.host, gen) // skip resume: valid only from suspended
+            "ready" -> if (current.host.isDeviceWindow) resumeThenSettle(current.host, gen) else settleReadiness(current.host, gen)
             "constructed" -> runBootstrap(appContext, gen)
             else -> runBootstrap(appContext, gen) // terminal states converge via close+fresh
         }
@@ -355,32 +358,37 @@ object TrustedHostHolder {
     }
 
     /**
-     * Converge readiness to the ACTUAL account state. `account.current`
+     * Converge readiness to the ACTUAL account state. `owner.current`
      * answering ok with result NULL means NO live session yet — that must
-     * NOT be READY. Only a sanitized NON-NULL accountId counts; a missing
+     * NOT be READY. Only a sanitized NON-NULL ownerId counts; a missing
      * session bootstraps the default account (the same authority on every
      * later revalidation). Failures stay typed; no silent success.
      */
     private fun settleReadiness(host: TrustedHost, gen: Long) {
-        val current = host.invoke("account.current", "null").get(60, TimeUnit.SECONDS)
-        if (current.ok && accountId(current.result) != null) {
+        val current = host.invoke("owner.current", "null").get(60, TimeUnit.SECONDS)
+        if (current.ok && ownerId(current.result) != null) {
             markReady(gen)
             return
         }
-        val boot = host.invoke("account.bootstrap", "null").get(60, TimeUnit.SECONDS)
-        val id = if (boot.ok) accountId(boot.result) else null
+        val boot = host.invoke("owner.bootstrap", "null").get(60, TimeUnit.SECONDS)
+        val id = if (boot.ok) ownerId(boot.result) else null
         if (id != null) {
             markReady(gen)
         } else {
             val detail = boot.failureCode ?: "trusted_entry_failed"
             markFailed(detail, gen)
-            Log.e(TAG, "trusted account bootstrap refused: $detail")
+            Log.e(TAG, "trusted local owner bootstrap refused: $detail")
         }
     }
 
-    /** Non-null non-empty accountId from a sanitized settlement result. */
-    private fun accountId(result: Any?): String? {
-        val id = (result as? Map<*, *>)?.get("accountId") as? String
+    /** Non-null non-empty ownerId from a sanitized settlement result. */
+    private fun ownerId(result: Any?): String? {
+        val view = result as? Map<*, *> ?: return null
+        if (view["kind"] != "local-owner") return null
+        val scope = view["scope"] as? Map<*, *> ?: return null
+        if (scope["status"] != "active" || (scope["userId"] as? String).isNullOrEmpty() || (scope["tenantId"] as? String).isNullOrEmpty()) return null
+        if ((view["deviceId"] as? String).isNullOrEmpty()) return null
+        val id = view["ownerId"] as? String
         return if (id.isNullOrEmpty()) null else id
     }
 
@@ -459,7 +467,7 @@ object TrustedHostHolder {
                 if (KeecoLegacyEnvelopeCensus.survey(rawBinding)) {
                     keystore.notePreexistingEnvelopeEvidence()
                 }
-                TrustedQuickJsEngine.create(bundle, dispatch, rawBinding, secretBox) { callId, json ->
+                TrustedQuickJsEngine.create(bundle, dispatch, rawBinding, secretBox, appContext) { callId, json ->
                     sink.get()?.invoke(callId, json)
                 }
             } catch (e: Exception) {

@@ -1,3 +1,16 @@
+import { readSkillExternalSource, type SkillExternalSource } from './external-source.js';
+import {
+  externalSkillManifest,
+  readExternalSkillDocument,
+  type SkillExternalPackageAccess
+} from './external-package.js';
+import type { Principal } from '@keeco/contracts';
+import {
+  nativeSkillAuthor,
+  validateNativeSkill,
+  NATIVE_SKILL_PRODUCER,
+  type SkillCreationEvidence
+} from './native-authoring.js';
 import {
   assetLocalization,
   localizedAsset,
@@ -45,8 +58,124 @@ export class SkillService {
      * readInstruction reads bytes only through that proof. Absent (legacy
      * assembly), v2 reads fail closed — a digest alone never authorizes.
      */
-    private readonly artifacts?: SkillArtifactAccess
+    private readonly artifacts?: SkillArtifactAccess,
+    private readonly externalPackages?: SkillExternalPackageAccess
   ) {}
+
+  withReadCommitGuard<T>(tenantId: string, task: () => Promise<T>): Promise<T> {
+    if (!this.store.withReadCommitGuard)
+      throw new SkillError('invalid_revision', 'Skill storage has no consumer commit guard');
+    return this.store.withReadCommitGuard(tenantId, task);
+  }
+
+  readOnly(): Pick<SkillService, 'getSkill' | 'getRevision' | 'listRevisions' | 'readInstruction'> {
+    const reader = this.store.readOnly?.();
+    if (!reader) throw new SkillError('invalid_revision', 'Skill storage has no read-only view');
+    const getRevision = async (tenantId: string, revisionId: string) => {
+      const revision = await reader.getRevision(tenantId, revisionId);
+      if (!revision) throw new SkillError('revision_not_found', 'revision not found');
+      readSkillExternalSource(revision.externalSource);
+      return revision;
+    };
+    return {
+      getSkill: async (tenantId, key) => {
+        const skill = await reader.getSkill(tenantId, key);
+        if (!skill) throw new SkillError('skill_not_found', 'skill not found');
+        return skill;
+      },
+      getRevision,
+      listRevisions: (tenantId, id) => reader.listRevisions(tenantId, id),
+      readInstruction: async (tenantId, revisionId, options) =>
+        this.instructionDocument(tenantId, await getRevision(tenantId, revisionId), options)
+    };
+  }
+
+  /** Trusted source import; the public authoring body never supplies a manifest or source proof here. */
+  async importExternalRevision(principal: Principal, input: SkillExternalSource) {
+    const source = readSkillExternalSource(input);
+    if (
+      !source ||
+      !this.externalPackages ||
+      (principal.kind !== 'account' && principal.kind !== 'local-owner') ||
+      !(await this.externalPackages.authorize(principal))
+    )
+      throw new SkillError('skill_forbidden', 'Verified external source access is required');
+    const { tenantId, userId: actor } = principal.scope;
+    const files = await this.externalPackages.read(tenantId, source);
+    try {
+      const { canonical } = externalSkillManifest(source, files);
+      const key = `external.${source.itemId}`;
+      let skill = await this.store.getSkill(tenantId, { key });
+      if (!skill) {
+        try {
+          skill = await this.createSkill({
+            tenantId,
+            actor,
+            key,
+            name: source.entryPath.split('/').at(-2) ?? 'Skill'
+          });
+        } catch (error) {
+          if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
+          skill = await this.store.getSkill(tenantId, { key });
+        }
+      }
+      if (!skill || skill.creation || skill.createdBy !== actor || skill.status !== 'active')
+        throw new SkillError('skill_forbidden', 'Original external skill owner is unavailable');
+      for (let retry = 0; retry < 4; retry++) {
+        const current = await this.mustSkill(tenantId, skill.id);
+        const revisions = await this.store.listRevisions(tenantId, skill.id);
+        if (
+          current.status !== 'active' ||
+          current.createdBy !== actor ||
+          current.creation ||
+          !(await this.externalPackages.authorize(principal))
+        )
+          throw new SkillError('skill_forbidden', 'External source access changed');
+        const existing = revisions.find(
+          (row) => row.externalSource?.versionId === source.versionId
+        );
+        if (existing) {
+          if (
+            existing.revoked ||
+            existing.manifestDigest !== canonical.digest ||
+            JSON.stringify(readSkillExternalSource(existing.externalSource)) !==
+              JSON.stringify(source)
+          )
+            throw new SkillError(
+              'invalid_revision',
+              'External version differs from its retained source'
+            );
+          return { skill: current, revision: existing, action: 'skipped' as const };
+        }
+        try {
+          const result = await this.store.appendRevision({
+            tenantId,
+            skillId: skill.id,
+            now: this.now(),
+            expectedLatestRevisionId: current.latestRevisionId,
+            make: () => ({
+              id: newEntityId(),
+              externalSource: source,
+              status: 'ready',
+              manifest: canonical.manifest,
+              manifestDigest: canonical.digest,
+              sourceDigest: `sha256:${source.inventoryDigest}`,
+              reasonCodes: [],
+              revoked: false,
+              createdBy: actor,
+              createdAt: this.now()
+            })
+          });
+          return { skill: await this.mustSkill(tenantId, skill.id), ...result };
+        } catch (error) {
+          if (!(error instanceof SkillError) || error.code !== 'skill_conflict') throw error;
+        }
+      }
+      throw new SkillError('skill_conflict', 'External skill changed during import');
+    } finally {
+      for (const file of files) file.content.fill(0);
+    }
+  }
 
   async createSkill(
     input: AssetLocalization & {
@@ -56,6 +185,13 @@ export class SkillService {
       description?: AssetText | undefined;
       actor: string;
     }
+  ): Promise<SkillRecord> {
+    return this.createOwnedSkill(input);
+  }
+
+  private async createOwnedSkill(
+    input: Parameters<SkillService['createSkill']>[0],
+    creation?: SkillCreationEvidence
   ): Promise<SkillRecord> {
     const key = input.key.trim();
     const name = localizedAsset(input, 'zh-CN').name.trim();
@@ -72,6 +208,7 @@ export class SkillService {
     }
     const now = this.now();
     const record: SkillRecord = {
+      ...(creation ? { creation } : {}),
       id: newId('skl'),
       tenantId: input.tenantId,
       key,
@@ -111,6 +248,20 @@ export class SkillService {
       instruction: string;
     }
   ): Promise<SkillRecord> {
+    return this.authorInstruction(input);
+  }
+
+  async createNativeFromInstruction(
+    principal: Principal,
+    input: Parameters<SkillService['createFromInstruction']>[0]
+  ): Promise<SkillRecord> {
+    return this.authorInstruction(input, principal);
+  }
+
+  private async authorInstruction(
+    input: Parameters<SkillService['createFromInstruction']>[0],
+    principal?: Principal
+  ): Promise<SkillRecord> {
     const canonical = canonicalSkillManifest({
       ...assetLocalization(input),
       instructionTemplate: input.instruction,
@@ -118,6 +269,15 @@ export class SkillService {
       outputSchemaDigest: sha256Digest('{}'),
       operations: ['execute']
     });
+    const creation: SkillCreationEvidence | undefined = principal
+      ? {
+          schemaVersion: 1,
+          producer: NATIVE_SKILL_PRODUCER,
+          creator: nativeSkillAuthor(principal, input.tenantId, input.actor),
+          scope: { tenantId: input.tenantId, userId: input.actor },
+          initialManifestDigest: validateNativeSkill(canonical.manifest).digest
+        }
+      : undefined;
     const key =
       input.key ??
       `authored.${sha256Digest(
@@ -130,11 +290,20 @@ export class SkillService {
       ).slice(7, 39)}`;
     let skill: SkillRecord;
     try {
-      skill = await this.createSkill({ ...input, key });
+      skill = await this.createOwnedSkill({ ...input, key }, creation);
     } catch (error) {
       if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
       skill = await this.getSkill(input.tenantId, { key });
       if (
+        (creation &&
+          (!skill.creation ||
+            skill.creation.schemaVersion !== creation.schemaVersion ||
+            skill.creation.producer !== creation.producer ||
+            skill.creation.creator.kind !== creation.creator.kind ||
+            skill.creation.creator.id !== creation.creator.id ||
+            skill.creation.scope.tenantId !== creation.scope.tenantId ||
+            skill.creation.scope.userId !== creation.scope.userId ||
+            skill.creation.initialManifestDigest !== creation.initialManifestDigest)) ||
         skill.createdBy !== input.actor ||
         skill.status !== 'active' ||
         localizedAsset(skill, 'zh-CN').name !== localizedAsset(input, 'zh-CN').name.trim() ||
@@ -156,14 +325,17 @@ export class SkillService {
       return skill;
     }
     try {
-      await this.publishRevision({
-        tenantId: input.tenantId,
-        skillId: skill.id,
-        actor: input.actor,
-        manifest: canonical.manifest,
-        sourceDigest: sha256Digest(input.instruction),
-        expectedLatestRevisionId: null
-      });
+      await this.appendRevision(
+        {
+          tenantId: input.tenantId,
+          skillId: skill.id,
+          actor: input.actor,
+          manifest: canonical.manifest,
+          sourceDigest: sha256Digest(input.instruction),
+          expectedLatestRevisionId: null
+        },
+        principal
+      );
     } catch (error) {
       if (!(error instanceof SkillError) || error.code !== 'skill_conflict') throw error;
       const current = await this.getSkill(input.tenantId, { id: skill.id });
@@ -392,13 +564,42 @@ export class SkillService {
       description: AssetText;
     };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
+    return this.appendRevision(input);
+  }
+
+  async publishNativeRevision(
+    principal: Principal,
+    input: Parameters<SkillService['publishRevision']>[0]
+  ) {
+    return this.appendRevision(input, principal);
+  }
+
+  private async appendRevision(
+    input: Parameters<SkillService['publishRevision']>[0],
+    principal?: Principal
+  ): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
+    if (
+      (await this.store.listRevisions(input.tenantId, input.skillId)).some(
+        (revision) => revision.externalSource != null
+      )
+    )
+      throw new SkillError(
+        'invalid_revision',
+        'External skill revisions require their original verified source'
+      );
+    const author = principal
+      ? nativeSkillAuthor(principal, input.tenantId, input.actor)
+      : undefined;
     if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');
     const canonical = canonicalSkillManifest({
       ...input.manifest,
       ...assetLocalization(input.manifest),
       i18n: input.manifest.i18n ?? { defaultLocale: 'zh-CN', translations: {} }
     });
-    const sourceDigest = input.sourceDigest?.trim() || canonical.digest;
+    const native = author ? validateNativeSkill(input.manifest) : undefined;
+    const sourceDigest = native
+      ? native.entry.contentDigest
+      : input.sourceDigest?.trim() || canonical.digest;
     if (!digestPattern.test(sourceDigest)) {
       throw new SkillError('invalid_revision', 'sourceDigest must be sha256:<hex>');
     }
@@ -429,17 +630,37 @@ export class SkillService {
         ? { expectedLatestRevisionId: input.expectedLatestRevisionId }
         : {}),
       ...(input.expectedDraft ? { expectedDraft: input.expectedDraft } : {}),
-      make: () => ({
-        id: newId('srev'),
-        status: 'ready',
-        manifest: canonical.manifest,
-        manifestDigest: canonical.digest,
-        sourceDigest,
-        reasonCodes: [],
-        revoked: false,
-        createdBy: input.actor,
-        createdAt: this.now()
-      })
+      make: (_number, predecessorRevisionId) => {
+        const id = newId('srev');
+        return {
+          id,
+          ...(native && author
+            ? {
+                nativeBuild: {
+                  schemaVersion: 1 as const,
+                  producer: NATIVE_SKILL_PRODUCER,
+                  validator: 'inline-instruction-v1' as const,
+                  author,
+                  scope: { tenantId: input.tenantId, userId: input.actor },
+                  skillId: input.skillId,
+                  revisionId: id,
+                  predecessorRevisionId,
+                  manifestDigest: canonical.digest,
+                  entryContentDigest: native.entry.contentDigest,
+                  sourceDigest
+                }
+              }
+            : {}),
+          status: 'ready',
+          manifest: canonical.manifest,
+          manifestDigest: canonical.digest,
+          sourceDigest,
+          reasonCodes: [],
+          revoked: false,
+          createdBy: input.actor,
+          createdAt: this.now()
+        };
+      }
     });
   }
 
@@ -508,6 +729,7 @@ export class SkillService {
   async getRevision(tenantId: string, revisionId: string): Promise<SkillRevisionRecord> {
     const revision = await this.store.getRevision(tenantId, revisionId);
     if (!revision) throw new SkillError('revision_not_found', 'revision not found');
+    readSkillExternalSource(revision.externalSource);
     return revision;
   }
 
@@ -528,8 +750,24 @@ export class SkillService {
       /** B07/V92: sealed pin digests — serve a since-revoked revision's frozen bytes. */
       pinned?: { manifestDigest: string; entryContentDigest: string };
     } = {}
-  ): Promise<ReturnType<typeof readInstructionDocument>> {
+  ): Promise<Awaited<ReturnType<typeof readInstructionDocument>>> {
     const revision = await this.getRevision(tenantId, revisionId);
+    return this.instructionDocument(tenantId, revision, options);
+  }
+
+  private instructionDocument(
+    tenantId: string,
+    revision: SkillRevisionRecord,
+    options: Parameters<SkillService['readInstruction']>[2] = {}
+  ) {
+    if (readSkillExternalSource(revision.externalSource)) {
+      if (!this.externalPackages)
+        throw new SkillError(
+          'skill_bytes_missing',
+          'External skill requires its original encrypted source reader'
+        );
+      return readExternalSkillDocument(tenantId, revision, this.externalPackages, options);
+    }
     return readInstructionDocument({
       tenantId,
       revision,

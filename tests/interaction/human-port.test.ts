@@ -81,7 +81,7 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
       leases,
       gateway: new ViewGateway(),
       control,
-      accountId: ACCOUNT_HUMAN,
+      subjectId: ACCOUNT_HUMAN,
       context: {
         viewFacts: (resource, account) => humanPort.viewFacts(resource, account),
         observeFresh: (resource) => humanPort.observeFresh(resource)
@@ -100,7 +100,7 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
       // The run acts for the SAME user the client port binds (A11): in the
       // production composition the interaction account IS the acting user, so
       // the pre-open run lease and the human controller are one owner.
-      accountId: ACCOUNT_HUMAN,
+      subjectId: ACCOUNT_HUMAN,
       policyRevision: 'policy-wp06',
       grantRef: 'grant-wp06'
     };
@@ -358,7 +358,7 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
         token: 'test-token',
         leaseId: lease.id,
         resourceId,
-        accountId: ACCOUNT_HUMAN,
+        subjectId: ACCOUNT_HUMAN,
         fence: Number(lease.fence)
       },
       action: {

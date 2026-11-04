@@ -10,10 +10,12 @@ const api = vi.hoisted(() => ({
   answer: vi.fn(),
   command: vi.fn(),
   detail: vi.fn(),
-  send: vi.fn()
+  send: vi.fn(),
+  connection: vi.fn()
 }));
 vi.mock('../session/sessionApi', () => ({
   decideRunApproval: api.decide,
+  respondConnectionRequest: api.connection,
   answerSessionQuestions: api.answer,
   getSessionDetail: api.detail
 }));
@@ -118,7 +120,16 @@ it('submits a real question identity through the shared answer form and keeps in
     throughCursor: '1',
     payload: { questionId: 'question', question: '发给谁？', status: 'open' }
   } as NonNullable<HomeTodo['question']>;
-  setup({ ...base, kind: 'question', approval: undefined, title: '发给谁？', question });
+  setup({
+    ...base,
+    kind: 'question',
+    approval: undefined,
+    title: '发给谁？',
+    question,
+    sourceQuote: '这是系统主动问候触发，不是用户发言。'
+  });
+  expect(screen.queryByText(/这是系统主动问候触发/)).toBeNull();
+  expect(screen.getByRole('link', { name: /来源/ })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '去回答' }));
   const input = await screen.findByRole('textbox', { name: '回答' });
   fireEvent.change(input, { target: { value: '产品团队' } });
@@ -172,7 +183,7 @@ it('uses authoritative task and persistent offers instead of a separate home app
   const changed = setup(base);
   await screen.findByRole('button', { name: '本任务允许' });
   expect(screen.queryByRole('button', { name: '仅本次允许' })).toBeNull();
-  expect(screen.getByText('当前项目目录')).toBeTruthy();
+  expect(screen.getByText(/当前项目目录/)).toBeTruthy();
   expect(screen.getByRole('button', { name: '以后都允许' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '本任务允许' }));
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
@@ -194,4 +205,51 @@ it('keeps stale approvals unresolved and refuses incomplete request content', as
   fireEvent.click(await screen.findByRole('button', { name: '仅本次允许' }));
   await screen.findByText('完整请求无法读取，请刷新后重试');
   expect(api.decide).not.toHaveBeenCalled();
+});
+
+it('uses the shared connection card and retries the exact pending request without changing the session', async () => {
+  const request: import('@keeco/contracts').ConnectionInteractionView = {
+    id: 'connection-request',
+    runId: 'original-run',
+    callId: 'original-call',
+    revision: 2,
+    requestDigest: 'sha256:' + 'b'.repeat(64),
+    status: 'pending',
+    ready: false,
+    selection: null,
+    expiresAt: '2030-01-01T00:00:00Z',
+    requirement: {
+      providerId: 'github',
+      providerTitle: 'GitHub',
+      connectorId: 'github',
+      operationId: 'read',
+      operationTitle: '读取仓库',
+      operationVersion: '2.0.0',
+      requestedScopes: ['repo'],
+      scopeTitles: { repo: '仓库读写' },
+      reason: 'choose',
+      candidates: [{ kind: 'local', connectionId: 'chosen', label: 'Personal account' }]
+    }
+  };
+  api.connection
+    .mockRejectedValueOnce(new Error('答复未送达'))
+    .mockResolvedValue({ ok: true, interaction: { ...request, status: 'selected', revision: 3 } });
+  const changed = setup({ ...base, kind: 'connection', approval: undefined, connection: request });
+  fireEvent.click(await screen.findByRole('radio', { name: 'Personal account' }));
+  fireEvent.click(screen.getByRole('button', { name: '使用此连接' }));
+  expect(await screen.findByText('答复未送达')).toBeTruthy();
+  expect(changed).not.toHaveBeenCalled();
+  expect(
+    (screen.getByRole('radio', { name: 'Personal account' }) as HTMLInputElement).checked
+  ).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '使用此连接' }));
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  expect(api.connection).toHaveBeenLastCalledWith('original-run', 'connection-request', {
+    requestDigest: request.requestDigest,
+    expectedRevision: 2,
+    response: { kind: 'selected', selection: { kind: 'local', connectionId: 'chosen' } }
+  });
+  expect(screen.getByRole('link', { name: /来源/ }).getAttribute('href')).toContain(
+    '/session/session'
+  );
 });

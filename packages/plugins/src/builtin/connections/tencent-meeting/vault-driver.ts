@@ -11,14 +11,14 @@ const openId = z
   .refine((value) => value !== 'master.key');
 const bundle = z
   .object({
-    version: z.literal(2),
-    accountId: id,
+    version: z.literal(3),
+    ownerId: id,
     machineId: z.string().regex(/^[A-Za-z0-9]{48}$/),
     activeOpenId: openId,
     ciphertext: z.string().min(1).max(350000)
   })
   .strict();
-type Actor = { accountId: string; tenantId: string };
+type Actor = { ownerId: string; tenantId: string };
 const unavailable = (message = '腾讯会议凭据暂不可用，请重新授权。') =>
   Object.assign(new Error(message), { statusCode: 409, calendarCliPublicMessage: message });
 
@@ -47,12 +47,12 @@ export function createVaultTencentCliDriver(
       if (flights.get(profileId) === next) flights.delete(profileId);
     }
   }
-  const directory = (accountId: string, profileId: string) =>
-    join(root, 'accounts', id.parse(accountId), id.parse(profileId));
+  const directory = (ownerId: string, profileId: string) =>
+    join(root, 'owners', id.parse(ownerId), id.parse(profileId));
   const keyFor = (profileId: string) => credentialKey('tencent-cli-profile', id.parse(profileId));
-  async function actorFor(accountId: string) {
+  async function actorFor(ownerId: string) {
     const actor = await options.actor();
-    if (!actor || actor.accountId !== accountId) throw unavailable();
+    if (!actor || actor.ownerId !== ownerId) throw unavailable();
     return actor;
   }
   async function readBounded(path: string, limit: number) {
@@ -60,7 +60,7 @@ export function createVaultTencentCliDriver(
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > limit) throw unavailable();
     return readFile(path);
   }
-  async function capture(accountId: string, dir: string) {
+  async function capture(ownerId: string, dir: string) {
     const meta = z
       .object({ active_open_id: openId })
       .parse(
@@ -69,30 +69,30 @@ export function createVaultTencentCliDriver(
     const bytes = await readBounded(join(dir, 'data', `${meta.active_open_id}.enc`), 256000);
     if (bytes.length < 28) throw unavailable();
     return bundle.parse({
-      version: 2,
-      accountId,
+      version: 3,
+      ownerId,
       machineId: (await readBounded(join(dir, 'auth', '.machine_id'), 128)).toString('utf8').trim(),
       activeOpenId: meta.active_open_id,
       ciphertext: bytes.toString('base64')
     });
   }
   async function use<T>(
-    accountId: string,
+    ownerId: string,
     profileId: string,
     login: boolean,
     action: () => Promise<T>
   ) {
-    const actor = await actorFor(accountId),
-      dir = directory(accountId, profileId);
+    const actor = await actorFor(ownerId),
+      dir = directory(ownerId, profileId);
     owners.set(profileId, actor);
     let result!: T,
       actionError: unknown,
       committed = false;
     try {
       await options.store.modifyRecord(actor.tenantId, keyFor(profileId), async (raw) => {
-        await actorFor(accountId);
+        await actorFor(ownerId);
         const saved = raw === undefined ? undefined : bundle.parse(raw);
-        if ((saved && saved.accountId !== accountId) || (!login && !saved) || (login && saved))
+        if ((saved && saved.ownerId !== ownerId) || (!login && !saved) || (login && saved))
           throw unavailable();
         // A leftover profile indicates an interrupted commit. Never replay stale refresh material.
         const exists = await lstat(dir).then(
@@ -126,10 +126,10 @@ export function createVaultTencentCliDriver(
         } catch (error) {
           actionError = error;
         }
-        await actorFor(accountId);
+        await actorFor(ownerId);
         // Persist CLI refreshes even if the subsequent read failed. No token payload is parsed.
         try {
-          return await capture(accountId, dir);
+          return await capture(ownerId, dir);
         } catch {
           if (!actionError)
             throw unavailable('腾讯会议已返回授权，但未能读取官方加密凭据，请重试。');
@@ -146,36 +146,36 @@ export function createVaultTencentCliDriver(
     } finally {
       // On a failed vault write keep the encrypted profile for diagnosis/revocation;
       // subsequent use fails closed rather than replaying the previous refresh token.
-      if (committed) await driver.remove(accountId, profileId);
+      if (committed) await driver.remove(ownerId, profileId);
     }
     if (actionError) throw actionError;
     return result;
   }
   return {
     available: driver.available,
-    login: (accountId, profileId, signal, onUrl) =>
+    login: (ownerId, profileId, signal, onUrl) =>
       exclusive(profileId, () =>
-        use(accountId, profileId, true, () => driver.login(accountId, profileId, signal, onUrl))
+        use(ownerId, profileId, true, () => driver.login(ownerId, profileId, signal, onUrl))
       ),
-    identity: (accountId, profileId, signal) =>
+    identity: (ownerId, profileId, signal) =>
       exclusive(profileId, () =>
-        use(accountId, profileId, false, () => driver.identity(accountId, profileId, signal))
+        use(ownerId, profileId, false, () => driver.identity(ownerId, profileId, signal))
       ),
-    read: (accountId, profileId, from, to, signal) =>
+    read: (ownerId, profileId, from, to, signal) =>
       exclusive(profileId, () =>
-        use(accountId, profileId, false, () => driver.read(accountId, profileId, from, to, signal))
+        use(ownerId, profileId, false, () => driver.read(ownerId, profileId, from, to, signal))
       ),
-    async remove(accountId, profileId) {
+    async remove(ownerId, profileId) {
       // A previously verified owner may finish cleanup after a local account switch.
-      const actor = owners.get(profileId) ?? (await actorFor(accountId));
-      if (actor.accountId !== accountId) throw unavailable();
+      const actor = owners.get(profileId) ?? (await actorFor(ownerId));
+      if (actor.ownerId !== ownerId) throw unavailable();
       await exclusive(profileId, async () => {
         await options.store.modifyRecord(actor.tenantId, keyFor(profileId), async (raw) => {
-          if (raw !== undefined && z.object({ accountId: id }).parse(raw).accountId !== accountId)
+          if (raw !== undefined && z.object({ ownerId: id }).parse(raw).ownerId !== ownerId)
             throw unavailable();
-          await driver.remove(accountId, profileId);
+          await driver.remove(ownerId, profileId);
           // Erase secret material atomically; queued reads cannot resurrect it.
-          return { version: 1, accountId, revoked: true };
+          return { version: 3, ownerId, revoked: true };
         });
         owners.delete(profileId);
       });

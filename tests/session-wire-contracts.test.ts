@@ -68,11 +68,13 @@ describe('Session submission contracts', () => {
     ).toBe(false);
   });
 
-  it('rejects empty/oversized text, excess uploads and a caller-defined product mode', () => {
+  it('accepts long text and rejects empty text, excess uploads and a caller-defined product mode', () => {
     const base = { submissionToken: token, kind: 'advance' };
+    expect(
+      sessionSubmissionRequestSchema.safeParse({ ...base, text: 'x'.repeat(20_001) }).success
+    ).toBe(true);
     for (const body of [
       { ...base, text: '' },
-      { ...base, text: 'x'.repeat(20_001) },
       {
         ...base,
         text: '内容',

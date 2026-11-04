@@ -2059,10 +2059,13 @@ export class ToolRuntime extends Service {
    * {@link executePinned} freezes the definition the caller's lease captured.
    */
   private readonly pinnedDefinitions = new WeakMap<ToolExecutionToken, ToolDefinition>();
-  private readonly inputValidators = new WeakMap<ToolDefinition, {
-    readonly schema: Record<string, unknown>;
-    readonly validator: Validator;
-  }>();
+  private readonly inputValidators = new WeakMap<
+    ToolDefinition,
+    {
+      readonly schema: Record<string, unknown>;
+      readonly validator: Validator;
+    }
+  >();
 
   private readonly layers = new ScopedLayers<ToolLayer>(
     (scope) => new ToolLayer(scope),
@@ -2161,7 +2164,11 @@ export class ToolRuntime extends Service {
       throw new TypeError(`tool "${name}" must declare a JSON object input schema`);
     // The validator annotates schemas during reference resolution. Keep its
     // private working copy separate from the pure contract exposed to callers.
-    const validator = new Validator(snapshotJsonValue(inputSchema) as InputJsonSchema, '2020-12', false);
+    const validator = new Validator(
+      snapshotJsonValue(inputSchema) as InputJsonSchema,
+      '2020-12',
+      false
+    );
     this.inputValidators.set(definition, { schema: deepFreeze(inputSchema), validator });
     const output = definition.output;
     if (
@@ -2547,7 +2554,9 @@ export class ToolRuntime extends Service {
       if (detached === undefined)
         throw new TypeError('tool execution arguments must be losslessly JSON-serializable');
       const registeredInput = visible ? this.inputValidators.get(visible) : undefined;
-      const argumentsValue = registeredInput ? coerceJsonSchemaValue(registeredInput.schema, detached) : detached;
+      const argumentsValue = registeredInput
+        ? coerceJsonSchemaValue(registeredInput.schema, detached)
+        : detached;
       if (visible) {
         if (!registeredInput) throw new TypeError('tool input validator unavailable');
         const result = registeredInput.validator.validate(argumentsValue);
@@ -2949,8 +2958,17 @@ export class ToolRuntime extends Service {
       ...(ask.approvalReason ? { approvalReason: ask.approvalReason } : {}),
       ...(ask.displayReason !== undefined ? { displayReason: ask.displayReason } : {}),
       arguments: exec.arguments,
-      ...(policyOnly ? { recheck: () => this.ctx.get('approval')?.check?.(exec, this.dispatchFacts(exec)) ?? Promise.resolve({ kind: 'deny' as const, reason: 'tool_approval_unavailable' }) } : {}),
-      ...(policyOnly && ask.approvalReason !== 'mandatory-confirmation' && !ask.requiresAuthorization && ask.approvalRevision !== undefined
+      ...(policyOnly
+        ? {
+            recheck: () =>
+              this.ctx.get('approval')?.check?.(exec, this.dispatchFacts(exec)) ??
+              Promise.resolve({ kind: 'deny' as const, reason: 'tool_approval_unavailable' })
+          }
+        : {}),
+      ...(policyOnly &&
+      ask.approvalReason !== 'mandatory-confirmation' &&
+      !ask.requiresAuthorization &&
+      ask.approvalRevision !== undefined
         ? {
             policyRevision: ask.approvalRevision,
             policySideEffect: this.dispatchFacts(exec)?.sideEffect ?? 'external-unknown'
@@ -2988,6 +3006,15 @@ export class ToolRuntime extends Service {
             kind: 'deny',
             reason: `the user rejected tool "${exec.name}"`,
             info: { name: 'ToolApprovalError', code: 'TOOL_APPROVAL_REJECTED' }
+          },
+          approvalCancelled: false
+        };
+      case 'expired':
+        return {
+          decision: {
+            kind: 'deny',
+            reason: `工具“${exec.name}”的审批等待已超时，操作未执行。用户没有拒绝此操作；继续执行需要重新申请审批。`,
+            info: { name: 'ToolApprovalError', code: 'TOOL_APPROVAL_EXPIRED' }
           },
           approvalCancelled: false
         };
@@ -3198,7 +3225,8 @@ export interface ApprovalService {
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly recheck?: () => Promise<PreToolDecision | undefined>;
-    readonly approvalReason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
+    readonly approvalReason?:
+      'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
     readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     /**
      * The call's losslessly-serializable parsed arguments (P11/V94): an
@@ -3211,7 +3239,7 @@ export interface ApprovalService {
 }
 
 /** The four outcomes an approval request can settle to. */
-export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
+export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'expired' | 'unavailable';
 
 /** Mint a same-process correlation token whose identity is its value. */
 function createExecutionToken(): ToolExecutionToken {

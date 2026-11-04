@@ -148,7 +148,7 @@ export function DeviceSessionGrants({
       </Form>
       <p>{interfaceCopy('仅授权所选会话。附件及其他资源须另行授权。')}</p>
       <Button
-        type="text"
+        type="primary"
         loading={busy}
         disabled={!selected.length || grants.isPending || grants.isError || sessions.isError}
         onClick={() =>

@@ -113,7 +113,10 @@ export const sessionSubmissionRequestSchema = z
       .array(
         z.strictObject({
           skillId: z.string().min(1).max(200),
-          revisionId: z.string().min(1).max(200)
+          revisionId: z.string().min(1).max(200),
+          /** Explicit store origin; the server resolves all binding facts. */
+          storeInstallationId: z.uuidv7().optional(),
+          storeInstallationRevisionId: z.uuidv7().optional()
         })
       )
       .max(8)
@@ -125,6 +128,9 @@ export const sessionSubmissionRequestSchema = z
     externalAgent: externalAgentProviderSchema.optional(),
     externalProjectGrantId: z.string().uuid().optional(),
     agentId: z.string().min(1).max(128).optional(),
+    /** Explicit App Store instance; all revision and authorization facts resolve server-side. */
+    agentInstallationId: z.uuidv7().optional(),
+    agentInstallationRevisionId: z.uuidv7().optional(),
     agentDebug: agentSessionDebugReferenceSchema.optional(),
     /** G1 multi-agent selection: each entry becomes ONE delegation child of
      *  this input's mainline run; per-agent execution options ride that
@@ -134,6 +140,8 @@ export const sessionSubmissionRequestSchema = z
       .array(
         z.strictObject({
           agentId: z.string().min(1).max(128),
+          installationId: z.uuidv7().optional(),
+          installationRevisionId: z.uuidv7().optional(),
           executionOptions: sessionExecutionOptionsSchema.optional()
         })
       )
@@ -212,23 +220,33 @@ export const sessionSubmissionRequestSchema = z
       (!body.externalProjectGrantId ||
         body.externalAgent === 'codex' ||
         body.externalAgent === 'zcode' ||
-        body.externalAgent === 'workbuddy' || body.externalAgent === 'deepseek-harness' || body.externalAgent === 'hermes-agent' || body.externalAgent === 'openclaw' || body.externalAgent === 'cursor') &&
+        body.externalAgent === 'workbuddy' ||
+        body.externalAgent === 'deepseek-harness' ||
+        body.externalAgent === 'hermes-agent' ||
+        body.externalAgent === 'openclaw' ||
+        body.externalAgent === 'cursor') &&
       (!body.externalAgent ||
-      (['advance', 'queue'].includes(body.kind) &&
-        !body.agentId &&
-        !body.agentDebug &&
-        !body.agents?.length &&
-        !body.plugins.length &&
-        !body.connectors.length &&
-        !body.skills?.length &&
-        !body.documentReferences?.length &&
-        !body.resourceReferences?.length &&
-        !body.knowledgeBaseIds?.length &&
-        !body.attachmentVersionIds.length &&
-        !body.runtimeMode &&
-        (!Array.isArray(body.content) || body.content.every((block) => block.type === 'text')))),
+        (['advance', 'queue'].includes(body.kind) &&
+          !body.agentId &&
+          !body.agentDebug &&
+          !body.agents?.length &&
+          !body.plugins.length &&
+          !body.connectors.length &&
+          !body.skills?.length &&
+          !body.documentReferences?.length &&
+          !body.resourceReferences?.length &&
+          !body.knowledgeBaseIds?.length &&
+          !body.attachmentVersionIds.length &&
+          !body.runtimeMode &&
+          (!Array.isArray(body.content) || body.content.every((block) => block.type === 'text')))),
     { message: '外部智能体请单独发送明确的文本任务，暂不支持其他资源选择。' }
   )
+  .refine((body) => !body.agentInstallationId || !!body.agentId, {
+    message: '安装实例必须同时指定智能体。'
+  })
+  .refine((body) => !body.agentInstallationRevisionId || !!body.agentInstallationId, {
+    message: '安装修订必须同时指定安装实例。'
+  })
   .refine((body) => !(body.agentId && body.agents?.length), {
     message: 'agentId 与 agents 不能同时提供。'
   })

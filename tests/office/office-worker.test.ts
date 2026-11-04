@@ -226,7 +226,9 @@ describe('bounded compute worker host', () => {
   });
 
   test('a hanging compute is terminated at its deadline and cannot report late', async () => {
-    const host = makeHost({ computeTimeoutMs: 120 });
+    // Include worker startup and loading the three Office engines in this budget.
+    // The spin still exceeds it by 40x; ordinary recovery must not race a 120ms cold start.
+    const host = makeHost({ computeTimeoutMs: 1500 });
     await expect(host.run({ operation: '__spin', spinMs: 60_000 })).rejects.toThrow(/time budget/);
     // The worker actually exited: the next compute still works.
     const again = await host.run<{ metadata: { slides: unknown[] } }>({

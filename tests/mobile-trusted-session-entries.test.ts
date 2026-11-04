@@ -1,9 +1,10 @@
+import { mobileTestSecrets } from './helpers/mobile-secrets.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, webcrypto } from 'node:crypto';
+import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { isEntityId } from '@keeco/ids';
@@ -131,30 +132,7 @@ async function freshHost(
   // A REAL secrets facility (AES-256-GCM, key derived from the fixture path
   // so a restart over the same file reopens what it sealed). This is the
   // host port the native Keystore adapter occupies in production.
-  const secretsKey = createHash('sha256').update(`secrets:${path}`).digest();
-  const secretsFacility = {
-    seal(plaintext: string): string {
-      const nonce = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', secretsKey, nonce);
-      const sealed = Buffer.concat([
-        cipher.update(plaintext, 'utf8'),
-        cipher.final(),
-        cipher.getAuthTag()
-      ]);
-      return `test1.${Buffer.concat([nonce, sealed]).toString('base64')}`;
-    },
-    open(ref: string): string | null {
-      // null ONLY for a ref this facility never sealed ("nonexistent").
-      if (!ref.startsWith('test1.')) return null;
-      const raw = Buffer.from(ref.slice('test1.'.length), 'base64');
-      const nonce = raw.subarray(0, 12);
-      const tag = raw.subarray(raw.length - 16);
-      const data = raw.subarray(12, raw.length - 16);
-      const decipher = createDecipheriv('aes-256-gcm', secretsKey, nonce);
-      decipher.setAuthTag(tag);
-      return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
-    }
-  };
+  const secretsFacility = mobileTestSecrets(path);
   const { host } = adoptTrustedBundle(bundle, TRUSTED_HOST_ABI, nodeTimer);
   let closed = false;
   await host.engine.initialize({
@@ -204,25 +182,34 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
-        const denied = await raw(engine.host, 'runtime.ui.snapshot', null) as Settlement;
+        const denied = (await raw(engine.host, 'runtime.ui.snapshot', null)) as Settlement;
         expect(denied.ok).toBe(false);
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const read = async () => {
           const result = await ok(engine.host, 'runtime.ui.snapshot', null);
-          return (result.bindings as { pluginKey: string; active: boolean; version: string; generation: string | null }[]).sort((a, b) => a.pluginKey.localeCompare(b.pluginKey));
+          return (
+            result.bindings as {
+              pluginKey: string;
+              active: boolean;
+              version: string;
+              generation: string | null;
+            }[]
+          ).sort((a, b) => a.pluginKey.localeCompare(b.pluginKey));
         };
         const first = await read();
-        expect(first.map(row => row.pluginKey)).toEqual(['keeco.meeting', 'keeco.memory']);
-        expect(first.every(row => row.active && row.generation !== null)).toBe(true);
+        expect(first.map((row) => row.pluginKey)).toEqual(['keeco.meeting', 'keeco.memory']);
+        expect(first.every((row) => row.active && row.generation !== null)).toBe(true);
         expect(first[0]).toMatchObject({ active: true, version: '0.1.0' });
         expect(first[0]!.generation).toEqual(expect.any(String));
         expect(await read()).toEqual(first);
         await engine.close();
         engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const next = await read();
         expect(next[0]).toMatchObject({ active: true, version: '0.1.0' });
-        expect(next.every((row, index) => row.active && row.generation !== first[index]!.generation)).toBe(true);
+        expect(
+          next.every((row, index) => row.active && row.generation !== first[index]!.generation)
+        ).toBe(true);
       } finally {
         await engine.close();
       }
@@ -233,7 +220,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const created = await ok(engine.host, 'project.create', {
           name: '会议项目',
           commandKey: 'meeting-project-create'
@@ -263,7 +250,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(readSessions(await ok(engine.host, 'session.list', null))).toHaveLength(1);
         await engine.close();
         engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         expect((await ok(engine.host, 'session.create', input))['sessionId']).toBe(sessionId);
         expect(readSessions(await ok(engine.host, 'session.list', null))).toHaveLength(1);
       } finally {
@@ -277,10 +264,10 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       let created: Record<string, unknown> | undefined;
       let accountId: string | undefined;
       try {
-        const bootstrapped = await ok(first.host, 'account.bootstrap', {
+        const bootstrapped = await ok(first.host, 'owner.bootstrap', {
           userAgent: 'phase5b-test'
         });
-        accountId = String(bootstrapped['accountId']);
+        accountId = String(bootstrapped['ownerId']);
         created = (await ok(first.host, 'session.create', {
           title: 'durable conversation'
         })) as Record<string, unknown>;
@@ -299,11 +286,11 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       // Restart: fresh engine, same file — the REAL durability path.
       const second = await freshHost(path, Date.now() + 1000);
       try {
-        const again = await ok(second.host, 'account.bootstrap', {
+        const again = await ok(second.host, 'owner.bootstrap', {
           userAgent: 'phase5b-restart'
         });
         // One authoritative default account, not a second one.
-        expect(String(again['accountId'])).toBe(accountId);
+        expect(String(again['ownerId'])).toBe(accountId);
         const persisted = readSessions(await ok(second.host, 'session.list', null));
         expect(persisted).toEqual([
           { sessionId: String(created?.['sessionId']), title: 'durable conversation' }
@@ -315,10 +302,10 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
   });
 
   it('an empty native event cursor preserves the first event across an engine restart', async () => {
-    await withFile(async path => {
+    await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const created = await ok(engine.host, 'session.create', { title: '空事件流' });
         const sessionId = String(created['sessionId']);
         const first = await ok(engine.host, 'session.events.poll', { sessionId, from: 'head' });
@@ -329,22 +316,36 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         // Persist a storage event through the shared owner; no model or run.
         const db = await SqliteDatabase.open(path);
         try {
-          const row = (await db.query('SELECT tenant_id,owner_id FROM sessions WHERE id=?', [sessionId])).rows[0]!;
+          const row = (
+            await db.query('SELECT tenant_id,owner_id FROM sessions WHERE id=?', [sessionId])
+          ).rows[0]!;
           const store = new SqliteSessionStore(db, {
-            bindSessionRun: async () => { throw new Error('No execution in event cursor test'); }
+            bindSessionRun: async () => {
+              throw new Error('No execution in event cursor test');
+            }
           });
-          await store.appendEvents({ tenantId: String(row['tenant_id']) }, sessionId, [{
-            eventId: 'first-native-title', type: 'session.renamed',
-            actor: { type: 'human', id: String(row['owner_id']) },
-            source: { kind: 'session', id: sessionId, eventId: 'first-native-title' },
-            payload: { title: '事件零', revision: 1 }, occurredAt: new Date()
-          }]);
-        } finally { await db.close(); }
+          await store.appendEvents({ tenantId: String(row['tenant_id']) }, sessionId, [
+            {
+              eventId: 'first-native-title',
+              type: 'session.renamed',
+              actor: { type: 'human', id: String(row['owner_id']) },
+              source: { kind: 'session', id: sessionId, eventId: 'first-native-title' },
+              payload: { title: '事件零', revision: 1 },
+              occurredAt: new Date()
+            }
+          ]);
+        } finally {
+          await db.close();
+        }
         engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const next = await ok(engine.host, 'session.events.poll', { sessionId, cursor });
-        expect(next['events']).toMatchObject([{ seq: '0', type: 'session.renamed', payload: { title: '事件零' } }]);
-      } finally { await engine.close(); }
+        expect(next['events']).toMatchObject([
+          { seq: '0', type: 'session.renamed', payload: { title: '事件零' } }
+        ]);
+      } finally {
+        await engine.close();
+      }
     });
   });
 
@@ -352,7 +353,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       const engine = await freshHost(path, Date.now());
       try {
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const created = await ok(engine.host, 'session.create', { title: 'history' });
         const history = await ok(engine.host, 'session.history', {
           sessionId: created['sessionId']
@@ -379,8 +380,8 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       const first = await freshHost(path, Date.now());
       let accountId: string | undefined;
       try {
-        const bootstrapped = await ok(first.host, 'account.bootstrap', null);
-        accountId = String(bootstrapped['accountId']);
+        const bootstrapped = await ok(first.host, 'owner.bootstrap', null);
+        accountId = String(bootstrapped['ownerId']);
         // The REAL flow the settings UI drives: create a provider (with a
         // WRITE-ONLY api key the secrets facility seals), register a model,
         // then save the default-model preference — all through the REAL
@@ -442,8 +443,8 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       // sealed credential still opens (deterministic fixture key).
       const second = await freshHost(path, Date.now() + 1000);
       try {
-        const again = await ok(second.host, 'account.bootstrap', null);
-        expect(String(again['accountId'])).toBe(accountId);
+        const again = await ok(second.host, 'owner.bootstrap', null);
+        expect(String(again['ownerId'])).toBe(accountId);
         const settings = await ok(second.host, 'model.settings.get', null);
         expect(settings['defaultModelId']).toBe('gpt-test-1');
         expect(settings['defaultModelName']).toEqual('GPT Test');
@@ -464,7 +465,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       const engine = await freshHost(path, Date.now());
       try {
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         for (let index = 0; index < 55; index += 1) {
           await ok(engine.host, 'session.create', { title: `session-${index}` });
         }
@@ -490,7 +491,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       let engine = await freshHost(path, Date.now());
       try {
         expect(await ok(engine.host, 'project.list', null)).toMatchObject({ status: 401 });
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const input = { name: '手机项目', commandKey: 'navigation-project' };
         const created = await ok(engine.host, 'project.create', input);
         const project = created['project'] as Record<string, unknown>;
@@ -511,7 +512,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(forged.failure?.code).toBe('trusted_payload_invalid');
         await engine.close();
         engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const listed = await ok(engine.host, 'project.list', null);
         expect(listed).toMatchObject({ localFoldersAvailable: false, projects: [project] });
         expect(await ok(engine.host, 'project.get', { projectId: project['id'] })).toEqual(created);
@@ -522,28 +523,61 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
   });
 
   it('project batch pages retain native ownership, pagination and restart state', async () => {
-    await withFile(async path => {
+    await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
-        await ok(engine.host, 'account.bootstrap', null);
-        const project = (await ok(engine.host, 'project.create', { name: '分页项目', commandKey: 'native-project-pages' }))['project'] as { id: string };
-        for (let index = 0; index < 55; index++) await ok(engine.host, 'session.create', { title: `项目会话 ${index}`, commandKey: `native-project-page-${index}`, projectId: project.id });
+        await ok(engine.host, 'owner.bootstrap', null);
+        const project = (
+          await ok(engine.host, 'project.create', {
+            name: '分页项目',
+            commandKey: 'native-project-pages'
+          })
+        )['project'] as { id: string };
+        for (let index = 0; index < 55; index++)
+          await ok(engine.host, 'session.create', {
+            title: `项目会话 ${index}`,
+            commandKey: `native-project-page-${index}`,
+            projectId: project.id
+          });
         const query = { projectIds: [project.id] };
-        const first = (await ok(engine.host, 'project.sessionPages', { queries: [query] }))['pages'] as { ok: boolean; sessions: { id: string; projectId: string }[]; nextCursor?: { id: string; updatedAt: string } }[];
+        const first = (await ok(engine.host, 'project.sessionPages', { queries: [query] }))[
+          'pages'
+        ] as {
+          ok: boolean;
+          sessions: { id: string; projectId: string }[];
+          nextCursor?: { id: string; updatedAt: string };
+        }[];
         expect(first[0]!.ok).toBe(true);
         expect(first[0]!.sessions).toHaveLength(50);
-        expect(first[0]!.sessions.every(row => row.projectId === project.id)).toBe(true);
+        expect(first[0]!.sessions.every((row) => row.projectId === project.id)).toBe(true);
         await engine.close();
         engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'account.bootstrap', null);
-        const second = (await ok(engine.host, 'project.sessionPages', { queries: [{ ...query, before: first[0]!.nextCursor }] }))['pages'] as typeof first;
+        await ok(engine.host, 'owner.bootstrap', null);
+        const second = (
+          await ok(engine.host, 'project.sessionPages', {
+            queries: [{ ...query, before: first[0]!.nextCursor }]
+          })
+        )['pages'] as typeof first;
         expect(second[0]!.sessions).toHaveLength(5);
-        expect(new Set([...first[0]!.sessions, ...second[0]!.sessions].map(row => row.id)).size).toBe(55);
-        const denied = (await ok(engine.host, 'project.sessionPages', { queries: [{ projectIds: [project.id, '0192abba-0000-7000-8000-000000000099'] }] }))['pages'];
-        expect(denied).toEqual([{ ok: false, error: { code: 'project_denied', message: '项目不存在或不可访问。' } }]);
-        const forged = await raw(engine.host, 'project.sessionPages', { queries: [query], accountId: 'forged' }) as Settlement;
+        expect(
+          new Set([...first[0]!.sessions, ...second[0]!.sessions].map((row) => row.id)).size
+        ).toBe(55);
+        const denied = (
+          await ok(engine.host, 'project.sessionPages', {
+            queries: [{ projectIds: [project.id, '0192abba-0000-7000-8000-000000000099'] }]
+          })
+        )['pages'];
+        expect(denied).toEqual([
+          { ok: false, error: { code: 'project_denied', message: '项目不存在或不可访问。' } }
+        ]);
+        const forged = (await raw(engine.host, 'project.sessionPages', {
+          queries: [query],
+          accountId: 'forged'
+        })) as Settlement;
         expect(forged.failure?.code).toBe('trusted_payload_invalid');
-      } finally { await engine.close(); }
+      } finally {
+        await engine.close();
+      }
     });
   });
 
@@ -554,7 +588,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(await ok(engine.host, 'session.search', { query: '' })).toMatchObject({
           status: 401
         });
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         for (const title of ['导航 A', '导航 B', '无关'])
           await ok(engine.host, 'session.create', { title });
         const first = await ok(engine.host, 'session.search', { query: '导航', limit: 1 });
@@ -589,7 +623,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       const engine = await freshHost(path, Date.now());
       try {
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         const catalog = await ok(engine.host, 'agent.catalog', null);
         const agents = catalog['agents'] as Record<string, unknown>[];
         expect(agents).toHaveLength(1);
@@ -613,7 +647,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       const engine = await freshHost(path, Date.now());
       try {
-        await ok(engine.host, 'account.bootstrap', null);
+        await ok(engine.host, 'owner.bootstrap', null);
         for (const [entry, payload] of [
           ['session.create', { title: 42 }],
           ['session.create', { extra: 'x' }],

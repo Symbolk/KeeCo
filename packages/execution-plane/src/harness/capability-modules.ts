@@ -1,3 +1,4 @@
+import { createDocumentContentStore } from '@keeco/document';
 /**
  * Owner-mountable worker capability rows (handoff B01 consume-refactor).
  *
@@ -252,7 +253,9 @@ export function buildWorkerCapabilityRegistrations(
     onError: deps.log
   });
 
-  const documentPlugin = sources.createDocumentPlugin(new PgDocumentStore(pool));
+  const documentPlugin = sources.createDocumentPlugin(
+    new PgDocumentStore(pool, createDocumentContentStore(config.artifacts))
+  );
 
   const ratePort = deferPort<NonNullable<WebSearchOptions['rate']>>();
   const usagePort = deferPort<NonNullable<WebSearchOptions['usage']>>();

@@ -114,7 +114,13 @@ export interface AgentRunDelegationExecutionOptions {
   readonly prepare?: (
     order: Parameters<RemoteDelegationExecutionPort['submit']>[0],
     input: RunSubmit
-  ) => Promise<(RunSubmit & { materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[] }) | null>;
+  ) => Promise<
+    | (RunSubmit & {
+        materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
+        materialProvenance?: import('@keeco/agent-protocol').MaterialInputProvenance;
+      })
+    | null
+  >;
   readonly cancelRetries?: number;
   /** Bounded retries when extendRunBudget loses an optimistic-version race. */
   readonly extendRetries?: number;
@@ -166,19 +172,31 @@ export function createAgentRunDelegationExecution(
         budget: { runDeadlineMs: Math.max(1000, remaining) }
       };
       let materialParts: readonly import('@keeco/agent-protocol').ModelContentPart[] | undefined;
+      let materialProvenance: import('@keeco/agent-protocol').MaterialInputProvenance | undefined;
       if (options.prepare) {
         const prepared = await options.prepare(order, input);
         if (!prepared) return { outcome: 'refused', reason: 'materials_missing' };
-        const { materialParts: parts, ...wire } = prepared;
+        const { materialParts: parts, materialProvenance: provenance, ...wire } = prepared;
+        materialProvenance = provenance;
         materialParts = parts;
         input = wire;
       }
+      // The original delegated selection is a ceiling, including an empty list.
+      // General conversation discovery must not add unrequested external tools.
       let outcome;
       try {
         outcome =
-          principal === null && !materialParts?.length
-            ? await options.service.submit(input)
-            : await options.service.submit(input, { principal, ...(materialParts?.length ? { materialParts } : {}) });
+          principal === null && !materialParts?.length && !materialProvenance
+            ? await options.service.submit(input, {
+                principal: null,
+                includeConnectionTools: false
+              })
+            : await options.service.submit(input, {
+                includeConnectionTools: false,
+                principal,
+                ...(materialParts?.length ? { materialParts } : {}),
+                ...(materialProvenance ? { materialProvenance } : {})
+              });
       } catch {
         // The ledger cannot answer — never guess, never queue.
         return { outcome: 'unavailable' };

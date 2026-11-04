@@ -122,7 +122,7 @@ testPg.each(
           providerId: provider.id,
           modelId: 'repository-worker-model',
           upstreamModelId: 'repository-worker-model',
-          name: { zh: 'Repository worker fixture' }
+          name: 'Repository worker fixture'
         })
       ).data;
       const repository = {

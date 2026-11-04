@@ -16,6 +16,66 @@ const fixture = () =>
     ),
     'custom/keep.bin': new Uint8Array([1, 2, 3])
   });
+it('checks the exact range text before formatting, including non-BMP characters and punctuation', () => {
+  const source = fixture();
+  expect(() =>
+    engine.apply(source, [
+      {
+        type: 'setRunStyle',
+        blockId: 'p1',
+        start: 1,
+        count: 1,
+        expectedText: '😀B',
+        fontSizePt: 16
+      }
+    ])
+  ).toThrow('Word formatting range does not match expectedText');
+  const result = engine.apply(source, [
+    {
+      type: 'setRunStyle',
+      blockId: 'p1',
+      start: 1,
+      count: 2,
+      expectedText: '😀B',
+      fontSizePt: 16
+    }
+  ]);
+  expect(result.metadata['blocks']).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        text: 'A😀BC',
+        runs: expect.arrayContaining([{ text: '😀B', format: { underline: true, fontSizePt: 16 } }])
+      })
+    ])
+  );
+});
+
+it('exposes executable paragraph spacing and whole-heading formatting examples', () => {
+  const capabilities = engine.capabilities();
+  const schemas = capabilities['commandSchemas'] as Record<
+    string,
+    { properties: Record<string, unknown> }
+  >;
+  expect(schemas['setParagraphStyle']?.properties).toHaveProperty('lineSpacingPercent');
+  expect(schemas['setRunStyle']?.properties).toHaveProperty('expectedText');
+  const source = engine.create('Heading', 'blank').document;
+  const blocks = engine.inspect(source).metadata['blocks'] as { blockId: string }[];
+  const result = engine.apply(source, [
+    { type: 'setTextBody', blockId: blocks[0]!.blockId, text: '“交付😀物”' },
+    { type: 'setRunStyle', blockId: blocks[0]!.blockId, fontSizePt: 16, bold: true }
+  ]);
+  const heading = (
+    result.metadata['blocks'] as { text: string; runs: { text: string; format: object }[] }[]
+  )[0]!;
+  expect(heading.text).toBe('“交付😀物”');
+  expect(
+    heading.runs.every(
+      (run) =>
+        (run.format as { fontSizePt: number; bold: boolean }).fontSizePt === 16 &&
+        (run.format as { bold: boolean }).bold
+    )
+  ).toBe(true);
+});
 it('writes native character properties only in the selected scalar range and preserves other package data', () => {
   const source = fixture();
   const result = engine.apply(source, [

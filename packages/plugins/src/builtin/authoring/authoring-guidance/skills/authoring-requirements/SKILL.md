@@ -3,7 +3,8 @@ name: authoring-requirements
 description: 明确创建目标、输入输出、使用边界与验收标准。
 metadata:
   version: 1.0.0
-  cn.ac.tlaic.keeco.i18n: '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建需求分析","description":"明确创建目标、输入输出、使用边界与验收标准。","tags.0":"能力创建"},"en":{"name":"Authoring
+  cn.ac.tlaic.keeco.i18n:
+    '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"创建需求分析","description":"明确创建目标、输入输出、使用边界与验收标准。","tags.0":"能力创建"},"en":{"name":"Authoring
     requirements","description":"Define creation goals, inputs, outputs, usage
     boundaries and acceptance criteria.","tags.0":"Capability authoring"}}}'
 ---

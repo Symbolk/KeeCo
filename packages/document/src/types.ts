@@ -24,7 +24,6 @@ import { utf8ByteLength } from '@keeco/contracts/utf8';
  *   additionally rejects unpaired surrogates to match utf8.ValidString.
  */
 
-export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_CONTROL_BYTES = 1 * 1024 * 1024;
 export const MAX_HOST_TOKEN_TTL_MS = 2 * 60 * 1000;
 
@@ -137,7 +136,7 @@ export function validDocumentSourceName(name: string): boolean {
 export interface DocumentRevision {
   readonly id: string;
   readonly version: number;
-  readonly content: Buffer;
+  readonly content: Uint8Array;
   readonly digest: string;
   /** Empty only for revisions written before explicit format identity. */
   readonly format: DocumentFormat;
@@ -150,7 +149,6 @@ export function validDocumentRevision(document: DocumentRevision): boolean {
     validId(document.id) &&
     document.version > 0 &&
     document.content.length > 0 &&
-    document.content.length <= MAX_DOCUMENT_BYTES &&
     document.digest === documentDigest(document.content) &&
     validDocumentFormat(document.format) &&
     validDocumentSourceName(document.sourceName) &&
@@ -171,7 +169,7 @@ export interface DocumentProposal {
   readonly id: string;
   readonly baseVersion: number;
   readonly digest: string;
-  readonly content: Buffer;
+  readonly content: Uint8Array;
   readonly metadata: unknown;
   readonly status: ProposalStatus;
 }
@@ -182,7 +180,6 @@ export function validProposal(proposal: DocumentProposal): boolean {
     proposal.baseVersion > 0 &&
     validDocumentDigest(proposal.digest) &&
     proposal.content.length > 0 &&
-    proposal.content.length <= MAX_DOCUMENT_BYTES &&
     proposal.metadata !== undefined &&
     (proposal.status === 'pending' ||
       proposal.status === 'committed' ||
@@ -258,6 +255,10 @@ export interface DocumentCommitResult {
  * for consumers that do not render or transfer the document package.
  */
 export interface DocumentRevisionMetadata {
+  /** Original stored facts; optional for legacy adapters, never synthesized by consumers. */
+  readonly contentLength?: number;
+  readonly format?: DocumentFormat;
+  readonly sourceName?: string;
   readonly actor: DocumentActor;
   readonly documentId: string;
   readonly version: number;
@@ -280,8 +281,13 @@ export interface DocumentAttachmentBytes<TBytes extends Uint8Array = Uint8Array>
 export type DocumentAttachment = DocumentAttachmentBytes<Buffer>;
 
 export interface DocumentAttachmentsPort<TBytes extends Uint8Array = Uint8Array> {
+  /** Owner-scoped optional lookup. Only an absent attachment returns null; authorization failures reject. */
+  find?(actor: DocumentActor, id: string): Promise<DocumentAttachmentBytes<TBytes> | null>;
   read(actor: DocumentActor, id: string): Promise<DocumentAttachmentBytes<TBytes>>;
-  publish(actor: DocumentActor, attachment: DocumentAttachmentBytes<TBytes>): Promise<DocumentAttachmentBytes<TBytes>>;
+  publish(
+    actor: DocumentActor,
+    attachment: DocumentAttachmentBytes<TBytes>
+  ): Promise<DocumentAttachmentBytes<TBytes>>;
 }
 
 /**
@@ -290,6 +296,7 @@ export interface DocumentAttachmentsPort<TBytes extends Uint8Array = Uint8Array>
  * P13 artifact plane lives in the API composition root.
  */
 export interface DocumentAttachments {
+  find?(actor: DocumentActor, id: string): Promise<DocumentAttachment | null>;
   read(actor: DocumentActor, id: string): Promise<DocumentAttachment>;
   publish(actor: DocumentActor, attachment: DocumentAttachment): Promise<DocumentAttachment>;
 }
@@ -463,7 +470,7 @@ export function validGrant(grant: DocumentGrant): boolean {
     case 'pdf':
       return (
         grant.page >= 0 &&
-        grant.page <= 10000 &&
+        Number.isSafeInteger(grant.page) &&
         (grant.annotationId === '' || grant.page > 0) &&
         (regionZero ||
           (grant.page > 0 && grant.annotationId === '' && validPdfRegion(grant.region))) &&

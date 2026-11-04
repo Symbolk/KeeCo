@@ -10,13 +10,13 @@
 
 ## 候选与收益
 
-| 优先级 | 现有表 | 建议 | 理论净减 | 代价 |
-| --- | --- | --- | --- | --- |
-| 1 | branding_audit_log、tags_audit_log、capability_conversion_audit_log、websearch_audit | 4→1，统一业务审计事件存储 | 3 | 中：四个适配器、事务和权限验证 |
-| 1 | agent_drafts、workflow_drafts | 2→1，共用创作草稿存储，保留各自规格验证器 | 1 | 中：归属外键、租户约束、并发更新 |
-| 1 | agent_editor_documents、workflow_editor_documents | 2→1，共用编辑器文档存储 | 1 | 中：草稿关联、视图版本及适配器 |
-| 2 | 两套 authoring_snapshots、candidates、debug_runtime_revisions、admission_decisions、release_revocations，以及 agent_releases/workflow_production_releases | 每个职责合并 Agent/Workflow 对应表，12→6 | 最多 6 | 高：字段及准入语义并不完全相同，逐组设计 |
-| 3 | 清理候选之外的 12 张 collaboration 表 | 历史读取迁入 Session，逐步退役旧模型 | 未承诺 | 高：历史授权、事件来源、资源版本、兼容接口 |
+| 优先级 | 现有表                                                                                                                                                    | 建议                                      | 理论净减 | 代价                                       |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------- | ------------------------------------------ |
+| 1      | branding_audit_log、tags_audit_log、capability_conversion_audit_log、websearch_audit                                                                      | 4→1，统一业务审计事件存储                 | 3        | 中：四个适配器、事务和权限验证             |
+| 1      | agent_drafts、workflow_drafts                                                                                                                             | 2→1，共用创作草稿存储，保留各自规格验证器 | 1        | 中：归属外键、租户约束、并发更新           |
+| 1      | agent_editor_documents、workflow_editor_documents                                                                                                         | 2→1，共用编辑器文档存储                   | 1        | 中：草稿关联、视图版本及适配器             |
+| 2      | 两套 authoring_snapshots、candidates、debug_runtime_revisions、admission_decisions、release_revocations，以及 agent_releases/workflow_production_releases | 每个职责合并 Agent/Workflow 对应表，12→6  | 最多 6   | 高：字段及准入语义并不完全相同，逐组设计   |
+| 3      | 清理候选之外的 12 张 collaboration 表                                                                                                                     | 历史读取迁入 Session，逐步退役旧模型      | 未承诺   | 高：历史授权、事件来源、资源版本、兼容接口 |
 
 第一批理论净减 5：269→264。第二批全部可行并完成时再净减 6：264→258。若同时完成待上线迁移，分别为 267、261。过渡期可能新旧表并存，短期表数会增加。迁移、校验、切换完成并删除旧物理表后才计入净减；永久保留两套写入不能算完成。
 

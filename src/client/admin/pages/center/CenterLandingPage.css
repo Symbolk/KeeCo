@@ -1,0 +1,40 @@
+.platform-workbench {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(var(--keeco-width-side) - var(--keeco-space-12))), 1fr)
+  );
+  gap: var(--keeco-space-5);
+}
+.platform-workbench section {
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: var(--keeco-radius-md);
+}
+.platform-workbench h2 {
+  margin: 0 0 var(--keeco-space-2);
+  padding-bottom: var(--keeco-space-3);
+  border-bottom: 1px solid var(--tlaic-color-split);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.platform-workbench a {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  color: var(--tlaic-color-text-body);
+}
+.platform-workbench a:hover,
+.platform-workbench a:focus-visible {
+  color: var(--tlaic-color-primary);
+  background: var(--tlaic-color-bg-fill);
+}
+.platform-workbench a span {
+  flex: 1;
+}
+.platform-workbench-status {
+  margin: var(--keeco-space-5) 0 0;
+  color: var(--tlaic-color-text-secondary);
+}

@@ -1,20 +1,17 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
-import { z } from 'zod';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import {
   StandardPluginError,
   type StandardActor,
   type StandardPluginService
 } from '@keeco/plugin-platform';
-import { reconcileStandardMarketCatalog } from './standard-market-catalog-projection.js';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { customMcpSchema, customMcpSupply } from './custom-mcp-connector.js';
 
 export interface StandardPluginRoutesOptions {
   /** Explicitly composed persistent service. No memory/default-authority fallback. */
   service: StandardPluginService;
-  /** Market projection is repaired on idempotent import replay and catalog reads. */
-  marketPool?: Pool;
-  catalogAvailable?: boolean;
+  isMcpOwnedReady?(bindingId: string): boolean;
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
 }
 const bodySchema = z.strictObject({
@@ -44,8 +41,13 @@ const lifecycleSchema = z.strictObject({
   reason: z.string().max(500).optional()
 });
 const paramsSchema = z.strictObject({ id: z.string().min(1) });
-function error(reply: FastifyReply, code: string, status: number) {
-  return reply.code(status).send({ error: { code } });
+function error(
+  reply: FastifyReply,
+  code: string,
+  status: number,
+  reason?: StandardPluginError['reason']
+) {
+  return reply.code(status).send({ error: { code, ...(reason ? { reason } : {}) } });
 }
 /** Root registers only after authenticated actor resolver + durable store + Artifact service composition. */
 export function registerStandardPluginRoutes(
@@ -73,10 +75,12 @@ export function registerStandardPluginRoutes(
                 ? 404
                 : cause.code === 'owner_unavailable'
                   ? 503
-                  : cause.code === 'invalid_package'
-                    ? 400
-                    : 409;
-          return error(reply, cause.code, status);
+                  : cause.code === 'activation_failed' || cause.code === 'release_failed'
+                    ? 502
+                    : cause.code === 'invalid_package'
+                      ? 400
+                      : 409;
+          return error(reply, cause.code, status, cause.reason);
         }
         return error(reply, 'standard_operation_failed', 500);
       }
@@ -85,12 +89,76 @@ export function registerStandardPluginRoutes(
     '/api/v1/standard-plugins/capabilities',
     handler(async (actor) => {
       await options.service.assertAction(actor, 'import');
-      return { import: true, catalog: options.catalogAvailable ?? Boolean(options.marketPool) };
+      return { import: true, catalog: false };
     })
   );
   app.get(
     '/api/v1/standard-plugins/installations',
     handler((actor) => options.service.listInstallations(actor))
+  );
+  app.get(
+    '/api/v1/standard-plugins/custom-connectors',
+    handler(async (actor) => {
+      const rows = await options.service.listInstallations(actor);
+      return {
+        connectors: rows
+          .filter(
+            ({ installation, revision }) =>
+              installation.scopeKind === 'user' &&
+              installation.scopeId === actor.subjectId &&
+              installation.observedState !== 'tombstoned' &&
+              revision.packageKey.startsWith('custom-mcp-')
+          )
+          .map(({ installation, revision, control }) => ({
+            installationId: installation.id,
+            packageId: revision.packageId,
+            packageKey: revision.packageKey,
+            name: revision.originalManifest['description'] || revision.packageKey,
+            status:
+              installation.observedState === 'active'
+                ? control.acquisitions.some(
+                    (entry) =>
+                      !entry.released &&
+                      entry.resourceId &&
+                      options.isMcpOwnedReady?.(entry.resourceId)
+                  )
+                  ? 'active'
+                  : 'unavailable'
+                : installation.observedState
+          }))
+      };
+    })
+  );
+  app.post(
+    '/api/v1/standard-plugins/custom-connectors',
+    handler(async (actor, request) => {
+      if (actor.subjectKind !== 'user')
+        throw new StandardPluginError('unauthorized', 'A personal owner is required');
+      const input = customMcpSchema.parse(request.body);
+      // Reuse import/install authority and receipts; no credentials or automatic activation here.
+      const { supply, packageKey } = customMcpSupply(actor, input);
+      const revision = await options.service.importPackage(
+        actor,
+        supply,
+        `${packageKey}:import`,
+        null
+      );
+      const installation = await options.service.install(actor, {
+        packageId: revision.packageId,
+        idempotencyKey: `${packageKey}:install`,
+        scopeKind: 'user',
+        scopeId: actor.subjectId
+      });
+      return {
+        connector: {
+          installationId: installation.id,
+          packageId: revision.packageId,
+          packageKey,
+          name: input.name,
+          status: installation.observedState
+        }
+      };
+    })
   );
   app.post(
     '/api/v1/standard-plugins/imports',
@@ -125,8 +193,6 @@ export function registerStandardPluginRoutes(
         body.idempotencyKey,
         body.expectedHeadDigest ?? null
       );
-      if (options.marketPool)
-        await reconcileStandardMarketCatalog(options.marketPool, actor.tenantId, [revision]);
       return { revision, executable: false };
     })
   );

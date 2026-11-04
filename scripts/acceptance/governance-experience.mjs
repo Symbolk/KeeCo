@@ -1,3 +1,4 @@
+/* global MouseEvent, document, localStorage */
 // Run only against ui-system-browser.mjs and the disposable OAuth preview.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';

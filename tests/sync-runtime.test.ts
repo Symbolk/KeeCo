@@ -3,7 +3,13 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteSyncRuntime, type SyncDomainQuery, type SyncScope } from '@keeco/session';
+import {
+  SqliteSessionStore,
+  SqliteRunBindingPort,
+  openSqliteSyncRuntime,
+  type SyncDomainQuery,
+  type SyncScope
+} from '@keeco/session';
 
 /**
  * EC-05 runtime assembly (source only; executed by A05 in the isolated gate).
@@ -27,18 +33,8 @@ const query: SyncDomainQuery = (sql, params) =>
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-runtime-'));
   db = await SqliteDatabase.open(join(dir, 'runtime.db'));
+  await new SqliteSessionStore(db, new SqliteRunBindingPort(db)).initialize();
   await db.transaction([
-    {
-      sql: `CREATE TABLE sessions (
-        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
-        owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, lifecycle TEXT NOT NULL,
-        title TEXT NOT NULL, revision INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
-    },
-    {
-      sql: `CREATE TABLE session_memberships (
-        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
-        principal_type TEXT NOT NULL, principal_id TEXT NOT NULL, status TEXT NOT NULL)`
-    },
     {
       sql: `CREATE TABLE artifacts (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL,
@@ -65,7 +61,7 @@ beforeAll(async () => {
         status TEXT NOT NULL, deleted INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
     },
     {
-      sql: `INSERT INTO sessions VALUES ('s1','t1','w1','human','u1','open','one',1,1000)`
+      sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES ('s1','t1','w1','u1','one',1000,1000)`
     }
   ]);
 });

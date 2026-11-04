@@ -1,16 +1,14 @@
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { newEntityId } from '@keeco/ids';
+import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { SqliteDatabase } from '@keeco/storage/local';
+import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage/local';
-import { newEntityId } from '@keeco/ids';
-import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
-import { registerPluginMarketCatalog } from '../apps/api/src/plugin-market-catalog.js';
-import { SqliteStandardMarketStore } from '../apps/api/src/standard-market-store.js';
 
 it('uses unified management, preserves disabled state across restart and fences execution and actors', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-command-management-'));
@@ -37,16 +35,6 @@ it('uses unified management, preserves disabled state across restart and fences 
   let service = createService();
   const app = Fastify();
   registerStandardPluginRoutes(app, { service, resolveActor: () => (allowed ? actor : null) });
-  registerPluginMarketCatalog(app, {
-    standard: service,
-    management: await SqliteStandardMarketStore.open(db, service),
-    authorize: async () => true,
-    resolveActor: () => ({ tenantId: actor.tenantId, userId: actor.subjectId }),
-    cordis: async () => {
-      await commands.list(actor);
-      return [];
-    }
-  });
   const compact = vi.fn(async () => ({ status: 'compacted' }));
   const input = {
     tenantId: actor.tenantId,
@@ -60,12 +48,6 @@ it('uses unified management, preserves disabled state across restart and fences 
     expect(initial).toHaveLength(6);
     const rows = (await app.inject('/api/v1/standard-plugins/installations')).json();
     expect(rows).toHaveLength(6);
-    const catalog = (await app.inject('/api/v1/plugin-market/catalog?pageSize=100')).json();
-    expect(
-      catalog.items.filter(
-        (d: { product: { publisher: string } }) => d.product.publisher === 'KeeCo'
-      )
-    ).toHaveLength(6);
     const row = rows.find(
       (r: { revision: { packageKey: string } }) => r.revision.packageKey === 'keeco-command-compact'
     );
@@ -93,9 +75,14 @@ it('uses unified management, preserves disabled state across restart and fences 
     await commands.close();
     // PostgreSQL JSONB may reorder keys; ownership compares values, not serialized key order.
     await store.transactStandard(actor.tenantId, (state) => {
-      for (const revision of state.revisions) revision.components = revision.components.map((component) => ({
-        descriptor: component.descriptor, assetPaths: component.assetPaths, name: component.name, kind: component.kind, id: component.id
-      }));
+      for (const revision of state.revisions)
+        revision.components = revision.components.map((component) => ({
+          descriptor: component.descriptor,
+          assetPaths: component.assetPaths,
+          name: component.name,
+          kind: component.kind,
+          id: component.id
+        }));
     });
     commands = new SessionCommandPlugins();
     service = createService();
@@ -105,11 +92,19 @@ it('uses unified management, preserves disabled state across restart and fences 
     expect((await commands.list(actor)).map((c) => c.id)).toContain('compact');
     expect(await service.listInstallations(actor)).toHaveLength(6);
     let markStarted!: () => void;
-    const started = new Promise<void>((resolve) => { markStarted = resolve; });
-    const running = commands.execute('compact', input, { compact: async (invocation) => {
-      markStarted();
-      return new Promise((resolve) => invocation.signal.addEventListener('abort', () => resolve({ status: 'canceled' }), { once: true }));
-    } });
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const running = commands.execute('compact', input, {
+      compact: async (invocation) => {
+        markStarted();
+        return new Promise((resolve) =>
+          invocation.signal.addEventListener('abort', () => resolve({ status: 'canceled' }), {
+            once: true
+          })
+        );
+      }
+    });
     await started;
     const active = await service.inspect(actor, row.installation.id);
     await service.disable(actor, row.installation.id, active.installation.controlVersion);

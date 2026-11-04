@@ -3,53 +3,17 @@ import { createServer, type Server } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { LocalRuntimeCapability, RunSubmit } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import {
-  startPersonalLocal,
-  type LocalHostKeyChannel,
-  type PersonalLocalRuntime
-} from '../apps/api/src/local-entry.js';
+import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
-/**
- * A2 model-target binding (user priority ④, 2026-10-18) — WRITTEN, NOT RUN;
- * A05 executes it in the unified isolated verification phase.
- *
- * Through the REAL entry, three honesty stakes:
- * (a) the `models` capability row flips ONLY when the composition bound both
- *     halves — vault channel AND run ledger — and names the missing half
- *     otherwise (host-control-not-configured / a2-slice-routes);
- * (b) an EMPTY catalog refuses a model submission AT ACCEPT — typed
- *     `model_unavailable` (A04 request 15a's resolver seam: the submission
- *     resolver composed on every host with vault + catalog resolves the
- *     binding at accept time, so an empty catalog never mints a run row and
- *     never reaches dispatch). The dispatch client has no echo fallback
- *     either, so no path can ever fabricate a result;
- * (c) a seeded catalog + sealed credential drives a REAL wire round trip:
- *     the in-process provider server must actually receive the request with
- *     the credential resolved through the host vault (the sealed bytes never
- *     existed in plaintext outside the box), and only then may the run
- *     succeed. A success without the server having been called would be an
- *     echo leak — asserted against, not assumed away.
- */
-
+// The loopback provider below checks credential and wire contracts only.
 const providerId = newEntityId();
 const modelId = newEntityId();
 const WIRE_KEY = 'wire-key-7f3a';
-
-const memoryVault = (): LocalHostKeyChannel => {
-  const key = randomBytes(32);
-  return {
-    id: 'test-memory-vault',
-    state: async () => 'available',
-    current: async () => ({ keyId: 'test-key-1', key: new Uint8Array(key) }),
-    historical: async () => null,
-    close: async () => {}
-  };
-};
 
 describe('A2 model-target binding (personal-local)', () => {
   let directory: string;
@@ -66,8 +30,11 @@ describe('A2 model-target binding (personal-local)', () => {
         'identity:',
         '  mode: local-default',
         '  localOrigin: http://127.0.0.1',
+        '  cookieName: isolated_personal_local_model_binding',
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
+        'artifacts:',
+        `  directory: ${join(directory, 'attachments')}`,
         ''
       ].join('\n'),
       'utf8'
@@ -121,17 +88,12 @@ describe('A2 model-target binding (personal-local)', () => {
   };
 
   it('flips the models row only when vault AND ledger are both composed', async () => {
-    const bound = await boot({ admissionRuns: true, hostKey: memoryVault() });
+    const bound = await boot({ admissionRuns: true, hostKey: isolatedHostKey() });
     expect(await modelsRow(bound)).toEqual({ domain: 'models', state: 'available' });
 
-    const noVault = await boot({ admissionRuns: true });
-    expect(await modelsRow(noVault)).toEqual({
-      domain: 'models',
-      state: 'unavailable',
-      reason: 'host-control-not-configured'
-    });
+    await expect(boot({ admissionRuns: true })).rejects.toThrow('local_owner_host_key_required');
 
-    const noLedger = await boot({ hostKey: memoryVault() });
+    const noLedger = await boot({ hostKey: isolatedHostKey() });
     expect(await modelsRow(noLedger)).toEqual({
       domain: 'models',
       state: 'unavailable',
@@ -140,10 +102,8 @@ describe('A2 model-target binding (personal-local)', () => {
   });
 
   it('refuses a model submission at accept on an empty catalog — typed, never an echo', async () => {
-    const runtime = await boot({ admissionRuns: true, hostKey: memoryVault() });
-    // localDefault is the owner's singleton bootstrap — first call creates the
-    // actor row every later lazy resolution reads.
-    const bootstrap = await runtime.accounts.localDefault({
+    const runtime = await boot({ admissionRuns: true, hostKey: isolatedHostKey() });
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'model-binding-test'
     });
@@ -151,7 +111,10 @@ describe('A2 model-target binding (personal-local)', () => {
       await runtime.app.inject({
         method: 'GET',
         url: '/api/v1/me',
-        headers: { host: '127.0.0.1', cookie: `keeco_session=${bootstrap.login.token}` }
+        headers: {
+          host: '127.0.0.1',
+          cookie: `isolated_personal_local_model_binding=${bootstrap.token}`
+        }
       })
     ).json();
     const agent = await runtime.runs!.agent();
@@ -164,9 +127,9 @@ describe('A2 model-target binding (personal-local)', () => {
     // convergence belonged to the resolver-less trusted-local profile.
     const outcome = await agent.submit(submit, {
       principal: {
-        tenantId: bootstrap.tenantId,
+        tenantId: bootstrap.owner.tenantId,
         workspaceId: agent.scope.workspaceId,
-        subject: { kind: 'user', id: me.id },
+        subject: { kind: 'user', id: me.scope.userId },
         source: 'http-session',
         delegatedBy: null
       }
@@ -174,7 +137,7 @@ describe('A2 model-target binding (personal-local)', () => {
     expect(outcome).toMatchObject({ outcome: 'refused', reason: 'model_unavailable' });
   });
 
-  it('drives a real wire round trip through the sealed credential and the host vault', async () => {
+  it('sends the vault-resolved credential and bound model on the loopback provider request', async () => {
     // The provider endpoint this stake owns: records every request it sees.
     const seen: Array<{ authorization: string | undefined; model: unknown; stream: boolean }> = [];
     const server = createServer((request, response) => {
@@ -245,12 +208,12 @@ describe('A2 model-target binding (personal-local)', () => {
       throw new Error('wire server failed to bind');
     const baseUrl = `http://127.0.0.1:${address.port}`;
 
-    const runtime = await boot({ admissionRuns: true, hostKey: memoryVault() });
-    const bootstrap = await runtime.accounts.localDefault({
+    const runtime = await boot({ admissionRuns: true, hostKey: isolatedHostKey() });
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'model-binding-test'
     });
-    const tenantId = bootstrap.tenantId;
+    const tenantId = bootstrap.owner.tenantId;
 
     // Seed the host's OWN catalog over the SAME owner database the
     // composition mounted — the credential sealed through the SAME vault the
@@ -313,7 +276,10 @@ describe('A2 model-target binding (personal-local)', () => {
       await runtime.app.inject({
         method: 'GET',
         url: '/api/v1/me',
-        headers: { host: '127.0.0.1', cookie: `keeco_session=${bootstrap.login.token}` }
+        headers: {
+          host: '127.0.0.1',
+          cookie: `isolated_personal_local_model_binding=${bootstrap.token}`
+        }
       })
     ).json();
     const agent = await runtime.runs!.agent();
@@ -327,7 +293,7 @@ describe('A2 model-target binding (personal-local)', () => {
         principal: {
           tenantId,
           workspaceId: agent.scope.workspaceId,
-          subject: { kind: 'user', id: me.id },
+          subject: { kind: 'user', id: me.scope.userId },
           source: 'http-session',
           delegatedBy: null
         }

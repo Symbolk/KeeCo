@@ -308,7 +308,7 @@ describePg('knowledge repository (PostgreSQL)', () => {
     });
     const suffix = randomBytes(3).toString('hex');
     await pool.query(
-      `INSERT INTO workflows (id, tenant_id, name, created_by, updated_by) VALUES ($1, $2, $3, 'seed', 'seed')`,
+      `INSERT INTO workflows (id, tenant_id, name, created_by, updated_by) VALUES ($1, $2, to_jsonb($3::text), 'seed', 'seed')`,
       [`wf-${suffix}`, tenant, '检索流程']
     );
     await pool.query(

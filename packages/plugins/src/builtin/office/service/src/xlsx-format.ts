@@ -1,6 +1,8 @@
-import { posix } from 'node:path';
+import { assertDocumentResources, documentByteBudget } from '@keeco/document/portable';
+import { packagePath as posix } from './package-path.js';
 import {
   OfficeError,
+  assertOfficeControlBudget,
   applyBytePatches,
   attr,
   directChildren,
@@ -8,11 +10,19 @@ import {
   parseXml,
   walkElements,
   zipFromParts,
+  isOfficeThemeId,
+  officeChartStyle,
+  paintThemeXml,
+  recolorStoredPart,
+  recolorXlsxStyles,
+  themeVariantColors,
   type XmlElement
 } from '@keeco/office-kernel';
+import { officePlatform } from './platform.js';
 import { OoxmlPackage } from './ooxml-package.js';
 import { calculateSheetCells, displaySheetValue, type CalculatedCell } from './xlsx-calculation.js';
 import {
+  namedCellStyleIndex,
   parseXlsxStylePatch,
   prepareXlsxStyles,
   xlsxStylePart,
@@ -28,7 +38,6 @@ const WORKSHEET_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const CORE_PROPERTIES = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
-const MAX_SHEETS = 30;
 const WINDOW_ROWS = 50;
 const WINDOW_COLUMNS = 20;
 
@@ -90,6 +99,21 @@ type CellEdit =
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
   | {
+      type: 'setTable';
+      sheetId: string;
+      range: string;
+      name?: string;
+      styleName?: string;
+      totalsRow?: boolean;
+    }
+  | {
+      type: 'insertChart';
+      sheetId: string;
+      range: string;
+      chartType?: 'column' | 'bar' | 'line' | 'pie';
+      title?: string;
+    }
+  | {
       type: 'setRangeValues';
       sheetId: string;
       range: string;
@@ -100,7 +124,8 @@ type CellEdit =
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
 
 function parseCellEdits(raw: unknown): CellEdit[] {
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100)
+  assertOfficeControlBudget(raw);
+  if (!Array.isArray(raw) || raw.length < 1)
     throw new OfficeError('operationInvalid', 'Spreadsheet commands must be a bounded array.');
   let rangeCells = 0;
   return raw.map((item: unknown) => {
@@ -118,6 +143,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setTable',
+        'insertChart',
         'setRangeValues',
         'freezePanes',
         'addSheet',
@@ -163,31 +190,71 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         )
           throw new OfficeError('operationInvalid', 'Spreadsheet style target is invalid.');
         rangeCells++;
-        if (rangeCells > 20_000)
-          throw new OfficeError(
-            'operationInvalid',
-            'Spreadsheet batch range exceeds the cell limit.'
-          );
+        assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
         return { type, sheetId, cell, ...parseXlsxStylePatch(properties) } as CellEdit;
       }
       const bounds = typeof range === 'string' ? rangeBounds(range) : null;
       if (!bounds || cell !== undefined || Object.keys(properties).length)
         throw new OfficeError('operationInvalid', 'Spreadsheet style range is invalid.');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
-      if (rangeCells > 20_000)
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet batch range exceeds the cell limit.'
-        );
+      assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
       return { type, sheetId, range, style: parseXlsxStylePatch(style) } as CellEdit;
+    }
+    if (command['type'] === 'setTable') {
+      const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
+      const totalsRow = command['totalsRow'] === undefined ? false : command['totalsRow'];
+      const name = command['name'];
+      const styleName = command['styleName'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'range', 'name', 'styleName', 'totalsRow'].includes(key)
+        ) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        !bounds ||
+        bounds.bottom - bounds.top + 1 < (totalsRow === true ? 3 : 2) ||
+        typeof totalsRow !== 'boolean' ||
+        (name !== undefined && (typeof name !== 'string' || !validTableName(name))) ||
+        (styleName !== undefined && (typeof styleName !== 'string' || !validTableName(styleName)))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet table is invalid.');
+      rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
+      assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'insertChart') {
+      const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
+      const chartType = command['chartType'] === undefined ? 'column' : command['chartType'];
+      const title = command['title'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'range', 'chartType', 'title'].includes(key)
+        ) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        !bounds ||
+        bounds.bottom <= bounds.top ||
+        bounds.right <= bounds.left ||
+        !['column', 'bar', 'line', 'pie'].includes(String(chartType)) ||
+        (chartType === 'pie' && bounds.right - bounds.left > 1) ||
+        (title !== undefined &&
+          (typeof title !== 'string' ||
+            title.trim() === '' ||
+            [...title].length > 80 ||
+            !validCellText(title)))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet chart is invalid.');
+      rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
+      assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
+      return { ...command, chartType } as CellEdit;
     }
     if (command['type'] === 'freezePanes') {
       if (
         Object.keys(command).some(
           (key) => !['type', 'sheetId', 'frozenRows', 'frozenColumns'].includes(key)
         ) ||
-        boundedInteger(command['frozenRows'], 0, 100) === null ||
-        boundedInteger(command['frozenColumns'], 0, 40) === null
+        boundedInteger(command['frozenRows'], 0, 1_048_575) === null ||
+        boundedInteger(command['frozenColumns'], 0, 16_383) === null
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet frozen panes are invalid.');
       return command as CellEdit;
@@ -241,11 +308,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           throw new OfficeError('operationInvalid', 'Spreadsheet range values are invalid.');
       }
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
-      if (rangeCells > 20_000)
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet batch range exceeds the cell limit.'
-        );
+      assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnWidth') {
@@ -310,6 +373,19 @@ function validSheetName(value: unknown): value is string {
   );
 }
 
+function validTableName(value: string): boolean {
+  return (
+    value.length > 0 &&
+    [...value].length <= 32 &&
+    validCellText(value) &&
+    !/^[0-9]/.test(value) &&
+    !value.includes(' ') &&
+    !['R', 'C'].includes(value) &&
+    cellPosition(value) === null &&
+    ![...value].some((symbol) => ['[', ']', ':', '*', '?', '/', '\\', '"', "'"].includes(symbol))
+  );
+}
+
 function validCellText(value: string): boolean {
   return [...value].every((symbol) => {
     const code = symbol.codePointAt(0)!;
@@ -364,8 +440,6 @@ function rangeBounds(value: string): RangeBounds | null {
   const first = cellPosition(parts[0] ?? '');
   const last = cellPosition(parts[1] ?? parts[0] ?? '');
   if (!first || !last || last.row < first.row || last.column < first.column) return null;
-  const width = last.column - first.column + 1;
-  if (last.row - first.row + 1 > Math.floor(5_000 / width)) return null;
   return { left: first.column, top: first.row, right: last.column, bottom: last.row };
 }
 
@@ -405,8 +479,8 @@ function parseTarget(raw: unknown): XlsxInspectTarget | null {
   for (const [key, max] of [
     ['rowStart', 1_048_576],
     ['columnStart', 16_384],
-    ['rowCount', WINDOW_ROWS],
-    ['columnCount', WINDOW_COLUMNS]
+    ['rowCount', 1_048_576],
+    ['columnCount', 16_384]
   ] as const) {
     if (target[key] !== undefined && boundedInteger(target[key], 1, max) === null)
       throw new OfficeError('operationInvalid', 'Spreadsheet window is invalid.');
@@ -447,11 +521,8 @@ function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
   const sheets = child(workbook, 'sheets');
   if (!sheets) throw new OfficeError('packageInvalid', 'Workbook has no sheets list.');
   const entries = directChildren(sheets, SHEET, 'sheet');
-  if (entries.length < 1 || entries.length > MAX_SHEETS)
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Workbook sheet count exceeds the supported limit.'
-    );
+  if (entries.length < 1)
+    throw new OfficeError('packageInvalid', 'Workbook must contain a worksheet.');
   const used = new Set<string>();
   return entries.map((sheet) => {
     const numeric = attr(sheet, 'sheetId');
@@ -471,8 +542,7 @@ function sharedStrings(archive: OoxmlPackage): string[] {
   if (root.ns !== SHEET || root.localName !== 'sst')
     throw new OfficeError('packageInvalid', 'Shared strings root is invalid.');
   const items = directChildren(root, SHEET, 'si');
-  if (items.length > 100_000)
-    throw new OfficeError('unsupportedFeature', 'Shared string table exceeds the read budget.');
+  assertDocumentResources(items.length * 128, 'Excel 索引读取');
   return items.map((item) => {
     let value = '';
     walkElements(item, (element) => {
@@ -490,6 +560,84 @@ function color(element: XmlElement | undefined): string | undefined {
 
 function flag(element: XmlElement | undefined): boolean | undefined {
   return element ? !['0', 'false'].includes(attr(element, 'val') ?? '1') : undefined;
+}
+
+const NAMED_NUMBER_FORMATS: Record<number, string> = {
+  1: '0',
+  2: '0.00',
+  3: '#,##0',
+  4: '#,##0.00',
+  9: '0%',
+  10: '0.00%'
+};
+
+function cellStyleNote(
+  xf: XmlElement,
+  fills: XmlElement[],
+  borders: XmlElement[],
+  numberFormats: Map<number, string>
+): string | undefined {
+  const applied = (name: string) => {
+    const value = attr(xf, name);
+    return value === undefined || !['0', 'false'].includes(value);
+  };
+  const notes: string[] = [];
+  if (applied('applyNumberFormat')) {
+    const id = Number(attr(xf, 'numFmtId') ?? 0);
+    const code = numberFormats.get(id) ?? NAMED_NUMBER_FORMATS[id];
+    if (id !== 0 && code) notes.push(code);
+  }
+  if (applied('applyFill')) {
+    const pattern = child(fills[Number(attr(xf, 'fillId') ?? 0)] ?? xf, 'patternFill');
+    if (pattern && attr(pattern, 'patternType') === 'solid') notes.push('填充');
+  }
+  if (applied('applyBorder')) {
+    const border = borders[Number(attr(xf, 'borderId') ?? 0)];
+    const edges = border
+      ? (['top', 'bottom', 'left', 'right'] as const).filter((edge) => {
+          const side = child(border, edge);
+          const style = side ? attr(side, 'style') : undefined;
+          return style !== undefined && style !== 'none';
+        })
+      : [];
+    if (edges.length === 1 && edges[0] === 'top') notes.push('上边线');
+    else if (edges.length === 1 && edges[0] === 'bottom') notes.push('下边线');
+    else if (edges.length > 0) notes.push('边框');
+  }
+  return notes.length > 0 ? notes.join(' ') : undefined;
+}
+
+function namedCellStyles(archive: OoxmlPackage): Array<{ name: string; note?: string }> {
+  const part = xlsxStylePart(archive);
+  if (!part) return [];
+  const root = parseXml(archive.part(part));
+  if (root.ns !== SHEET || root.localName !== 'styleSheet') return [];
+  const catalog = child(root, 'cellStyles');
+  if (!catalog) return [];
+  const numberFormats = new Map<number, string>();
+  const formatList = child(root, 'numFmts');
+  for (const item of formatList ? directChildren(formatList, SHEET, 'numFmt') : []) {
+    const id = Number(attr(item, 'numFmtId'));
+    const code = attr(item, 'formatCode');
+    if (Number.isInteger(id) && id >= 0 && code) numberFormats.set(id, code);
+  }
+  const fills = child(root, 'fills') ? directChildren(child(root, 'fills')!, SHEET, 'fill') : [];
+  const borders = child(root, 'borders')
+    ? directChildren(child(root, 'borders')!, SHEET, 'border')
+    : [];
+  const definitions = child(root, 'cellStyleXfs')
+    ? directChildren(child(root, 'cellStyleXfs')!, SHEET, 'xf')
+    : [];
+  const styles: Array<{ name: string; note?: string }> = [];
+  for (const item of directChildren(catalog, SHEET, 'cellStyle')) {
+    if (styles.length >= 40) break;
+    const name = attr(item, 'name');
+    if (!name) continue;
+    const xf = definitions[Number(attr(item, 'xfId') ?? 0)];
+    const note = xf ? cellStyleNote(xf, fills, borders, numberFormats) : undefined;
+    styles.push(note ? { name, note } : { name });
+  }
+  return styles;
 }
 
 function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
@@ -512,8 +660,7 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
   }
   const xfs = child(root, 'cellXfs');
   const items = xfs ? directChildren(xfs, SHEET, 'xf') : [];
-  if (items.length > 100_000)
-    throw new OfficeError('unsupportedFeature', 'Workbook style table exceeds the read budget.');
+  assertDocumentResources(items.length * 128, 'Excel 索引读取');
   if (items.length === 0) return [{}];
   const parentContainer = child(root, 'cellStyleXfs');
   const parents = parentContainer ? directChildren(parentContainer, SHEET, 'xf') : [];
@@ -697,6 +844,20 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]) {
   );
 }
 
+function cachedDisagrees(
+  cell: SheetCell,
+  fresh: { rawValue: string; type: string } | undefined
+): boolean {
+  if (!cell.formula || !fresh || cell.rawValue === '') return false;
+  if (fresh.type === 'n' && cell.type === 'n') {
+    const cached = Number(cell.rawValue);
+    const next = Number(fresh.rawValue);
+    if (!Number.isFinite(cached) || !Number.isFinite(next)) return false;
+    return Math.abs(cached - next) > 1e-6;
+  }
+  return cell.rawValue !== fresh.rawValue;
+}
+
 function windowFor(target: XlsxInspectTarget | null): {
   rowStart: number;
   columnStart: number;
@@ -715,11 +876,21 @@ function windowFor(target: XlsxInspectTarget | null): {
 }
 
 function expansionSafe(sheet: ParsedSheet, window: ReturnType<typeof windowFor>): boolean {
-  return (
-    Math.max(sheet.rowCount, window.rowStart + window.rowCount - 1) <= 100_000 &&
-    sheet.expandedCells + window.rowCount * (window.columnStart + window.columnCount - 1) <=
-      1_000_000
-  );
+  // Sparse coordinates do not allocate preceding rows/columns. Only actual
+  // cells plus the requested dense operation contribute to the memory estimate.
+  return (sheet.cells.length + window.rowCount * window.columnCount) * 128 <= documentByteBudget();
+}
+
+function definedNameViews(archive: OoxmlPackage): { name: string; refersTo: string }[] {
+  const names = child(parseXml(archive.part('xl/workbook.xml')), 'definedNames');
+  if (!names) return [];
+  return directChildren(names, SHEET, 'definedName')
+    .map((element) => ({
+      name: attr(element, 'name') ?? '',
+      refersTo: text(element).trim().slice(0, 200)
+    }))
+    .filter((item) => item.name !== '' && item.name !== '_xlnm._FilterDatabase')
+    .slice(0, 40);
 }
 
 function workbookSafety(archive: OoxmlPackage): {
@@ -1044,7 +1215,10 @@ function patchMergeCells(
       columnCount: bounds.right - bounds.left + 1
     })
   )
-    throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Excel 本次编辑范围的单元格处理开销超过当前可用内存；请缩小本次范围，原文件未修改。'
+    );
   const root = parseXml(source);
   const containers = directChildren(root, SHEET, 'mergeCells');
   if (containers.length > 1)
@@ -1067,7 +1241,7 @@ function patchMergeCells(
     if (!other)
       throw new OfficeError(
         'operationUnsupported',
-        'Existing merge range exceeds the safe edit limit.'
+        '现有合并区域的地址无效或超出 XLSX 行列坐标范围，原文件未修改。'
       );
     if (merge.children.length > 0)
       throw new OfficeError('operationUnsupported', 'Merge entry has unsupported content.');
@@ -1722,6 +1896,52 @@ function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
   return insertWorkbookChild(source, root, 'calcPr', childMarkup(root.prefix, 'calcPr', values));
 }
 
+function refuseFormulaValue(parsed: ParsedSheet, cell: string): void {
+  const key = cell.toUpperCase();
+  if (parsed.cells.some((item) => item.cell.toUpperCase() === key && item.formula !== ''))
+    throw new OfficeError('operationInvalid', `单元格 ${key} 含有公式，没有改写。`);
+}
+
+/** The template fill area. Other defined names stay available for formulas. */
+function namedInputArea(workbook: Uint8Array): { sheet: string; bounds: RangeBounds } | null {
+  const names = child(parseXml(workbook), 'definedNames');
+  if (!names) return null;
+  const input = directChildren(names, SHEET, 'definedName').find(
+    (element) => attr(element, 'name') === '输入'
+  );
+  if (!input) return null;
+  const refers = text(input).trim();
+  const match = /^(?:'((?:[^']|'')*)'|([^'!]+))!(\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?)$/.exec(
+    refers
+  );
+  if (!match) return null;
+  const sheet = (match[1] ?? match[2] ?? '').replaceAll("''", "'");
+  const bounds = rangeBounds(match[3]!.replaceAll('$', ''));
+  if (!sheet || !bounds) return null;
+  return { sheet, bounds };
+}
+
+function refuseOutsideInput(
+  workbook: Uint8Array,
+  sheetName: string,
+  cells: Array<{ row: number; column: number }>
+): void {
+  const area = namedInputArea(workbook);
+  if (!area || area.sheet !== sheetName) return;
+  for (const cell of cells) {
+    if (
+      cell.row < area.bounds.top ||
+      cell.row > area.bounds.bottom ||
+      cell.column < area.bounds.left ||
+      cell.column > area.bounds.right
+    )
+      throw new OfficeError(
+        'operationInvalid',
+        `单元格 ${cellName(cell.row, cell.column)} 不在可填写区域「输入」内，没有改写。`
+      );
+  }
+}
+
 function cellMarkup(command: CellValueEdit, style: string, prefix: string): string {
   const name = (local: string): string => (prefix ? `${prefix}:${local}` : local);
   const cell = command.cell.toUpperCase();
@@ -1829,7 +2049,7 @@ function patchSheetCell(source: Uint8Array, command: CellValueEdit): Uint8Array 
 function patchRangeStyle(
   source: Uint8Array,
   bounds: RangeBounds,
-  registry: XlsxStyleRegistry
+  registry: XlsxStyleRegistry | number
 ): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
@@ -1864,7 +2084,7 @@ function patchRangeStyle(
     );
     if (!Number.isInteger(value) || value < 0)
       throw new OfficeError('packageInvalid', 'Inherited cell style is invalid.');
-    return registry.derive(value);
+    return typeof registry === 'number' ? registry : registry.derive(value);
   };
   let nextRowIndex = 0;
   const rowNumbers = [...indexedRows.keys()];
@@ -1970,13 +2190,16 @@ function patchRangeValues(
       columnCount: bounds.right - bounds.left + 1
     })
   )
-    throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Excel 本次编辑范围的单元格处理开销超过当前可用内存；请缩小本次范围，原文件未修改。'
+    );
   for (const merge of parsed.mergedCells) {
     const current = rangeBounds(merge);
     if (!current)
       throw new OfficeError(
         'operationUnsupported',
-        'Existing merge range exceeds the safe edit limit.'
+        '现有合并区域的地址无效或超出 XLSX 行列坐标范围，原文件未修改。'
       );
     if (
       bounds.left <= current.right &&
@@ -1985,6 +2208,15 @@ function patchRangeValues(
       bounds.bottom >= current.top
     )
       throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+  }
+  for (let row = bounds.top; row <= bounds.bottom; row += 1) {
+    for (let column = bounds.left; column <= bounds.right; column += 1) {
+      const value = command.values[row - bounds.top]?.[column - bounds.left];
+      const replacingWithFormula =
+        command.parseFormulas === true && typeof value === 'string' && value.startsWith('=');
+      if (value !== null && !replacingWithFormula)
+        refuseFormulaValue(parsed, cellName(row, column));
+    }
   }
   const root = parseXml(source);
   const data = child(root, 'sheetData');
@@ -2191,6 +2423,566 @@ function refreshFormulaCaches(
   return patches.length > 0 ? applyBytePatches(source, patches) : source;
 }
 
+function copyXlsxThemeParts(document: Uint8Array, themeBytes: Uint8Array): Uint8Array {
+  const themePack = new OoxmlPackage(themeBytes);
+  if (!themePack.has('xl/styles.xml'))
+    throw new OfficeError('packageInvalid', 'Spreadsheet theme is missing styles.');
+  const encoder = new TextEncoder();
+  let next = new OoxmlPackage(document).replace('xl/styles.xml', themePack.part('xl/styles.xml'));
+  const sheetPack = new OoxmlPackage(next);
+  if (sheetPack.has('xl/worksheets/sheet1.xml')) {
+    const sheet = new TextDecoder().decode(sheetPack.part('xl/worksheets/sheet1.xml'));
+    if (sheet.includes('<c r="A1" t="inlineStr">'))
+      next = sheetPack.replace(
+        'xl/worksheets/sheet1.xml',
+        encoder.encode(sheet.replace('<c r="A1" t="inlineStr">', '<c r="A1" s="1" t="inlineStr">'))
+      );
+  }
+  if (!themePack.has('xl/theme/theme1.xml')) return next;
+  const pack = new OoxmlPackage(next);
+  const types = new TextDecoder().decode(pack.part('[Content_Types].xml'));
+  const rels = new TextDecoder().decode(pack.part('xl/_rels/workbook.xml.rels'));
+  const override = types.includes('/xl/theme/theme1.xml')
+    ? ''
+    : '<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>';
+  const relationship = rels.includes('Id="rIdTheme"')
+    ? ''
+    : '<Relationship Id="rIdTheme" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>';
+  return pack.replaceParts({
+    'xl/theme/theme1.xml': themePack.part('xl/theme/theme1.xml'),
+    '[Content_Types].xml': encoder.encode(types.replace('</Types>', `${override}</Types>`)),
+    'xl/_rels/workbook.xml.rels': encoder.encode(
+      rels.replace('</Relationships>', `${relationship}</Relationships>`)
+    )
+  });
+}
+
+function placeExcelTable(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  parsed: ParsedSheet,
+  command: Extract<CellEdit, { type: 'setTable' }>
+): Uint8Array {
+  const bounds = rangeBounds(command.range)!;
+  if (
+    !expansionSafe(parsed, {
+      rowStart: bounds.top,
+      columnStart: bounds.left,
+      rowCount: bounds.bottom - bounds.top + 1,
+      columnCount: bounds.right - bounds.left + 1
+    })
+  )
+    throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
+  const sheetXml = new TextDecoder().decode(archive.part(entry.part));
+  if (sheetXml.includes('<tableParts'))
+    throw new OfficeError('operationInvalid', '这张表已经有表格。');
+  if (sheetXml.includes('<autoFilter'))
+    throw new OfficeError('operationInvalid', '这张表已经有筛选，不能再放表格。');
+  let id = 1;
+  while (archive.has(`xl/tables/table${id}.xml`)) id += 1;
+  const styles = archive.has('xl/styles.xml')
+    ? new TextDecoder().decode(archive.part('xl/styles.xml'))
+    : '';
+  const defined = [...styles.matchAll(/<tableStyle\b[^>]*\bname="([^"]+)"/g)].map(
+    (match) => match[1] ?? ''
+  );
+  const builtin = /^TableStyle(?:Medium|Light|Dark)\d+$/;
+  const style =
+    command.styleName ?? (defined.includes('ThemeTable') ? 'ThemeTable' : 'TableStyleMedium2');
+  if (!defined.includes(style) && !builtin.test(style))
+    throw new OfficeError('operationInvalid', `表格样式 ${style} 不在这份工作簿里。`);
+  const usedNames = new Set<string>();
+  for (const name of archive.names()) {
+    if (!name.startsWith('xl/tables/')) continue;
+    const display = /displayName="([^"]+)"/.exec(new TextDecoder().decode(archive.part(name)));
+    if (display?.[1]) usedNames.add(display[1]);
+  }
+  const tableName = command.name ?? `表${id}`;
+  if (usedNames.has(tableName)) throw new OfficeError('operationInvalid', '表格名称已经被使用。');
+  const titles = new Set<string>();
+  const columns: string[] = [];
+  for (let column = bounds.left; column <= bounds.right; column += 1) {
+    const cell = parsed.cells.find((item) => item.row === bounds.top && item.column === column);
+    const raw = cell && cell.formula === '' ? cell.value.trim() : '';
+    const title =
+      raw !== '' && [...raw].length <= 64 && !raw.includes('"')
+        ? raw
+        : `列${column - bounds.left + 1}`;
+    let unique = title;
+    let suffix = 2;
+    while (titles.has(unique)) {
+      unique = `${title}${suffix}`;
+      suffix += 1;
+    }
+    titles.add(unique);
+    columns.push(unique);
+  }
+  const ref = `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`;
+  const filterBottom = command.totalsRow ? bounds.bottom - 1 : bounds.bottom;
+  const filterRef = `${cellName(bounds.top, bounds.left)}:${cellName(filterBottom, bounds.right)}`;
+  const table =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<table xmlns="${SHEET}" id="${id}" name="${xmlAttribute(tableName)}" displayName="${xmlAttribute(tableName)}" ref="${ref}" headerRowCount="1" totalsRowCount="${command.totalsRow ? 1 : 0}">` +
+    `<autoFilter ref="${filterRef}"/>` +
+    `<tableColumns count="${columns.length}">` +
+    columns
+      .map((title, index) => `<tableColumn id="${index + 1}" name="${xmlAttribute(title)}"/>`)
+      .join('') +
+    `</tableColumns>` +
+    `<tableStyleInfo name="${xmlAttribute(style)}" showFirstColumn="0" showLastColumn="0" showRowStripes="0" showColumnStripes="0"/>` +
+    `</table>`;
+  const sheetRoot = parseXml(archive.part(entry.part));
+  const marked = insertWorksheetChild(
+    archive.part(entry.part),
+    sheetRoot,
+    'tableParts',
+    `<tableParts count="1"><tablePart xmlns:r="${REL}" r:id="rIdTable${id}"/></tableParts>`
+  );
+  const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
+  const relationship = `<Relationship Id="rIdTable${id}" Type="${REL}/table" Target="../tables/table${id}.xml"/>`;
+  const rels = archive.has(relPart)
+    ? new TextDecoder()
+        .decode(archive.part(relPart))
+        .replace('</Relationships>', `${relationship}</Relationships>`)
+    : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationship}</Relationships>`;
+  const types = new TextDecoder().decode(archive.part('[Content_Types].xml'));
+  const override = `<Override PartName="/xl/tables/table${id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`;
+  return archive.replaceParts({
+    [entry.part]: marked,
+    [relPart]: new TextEncoder().encode(rels),
+    [`xl/tables/table${id}.xml`]: new TextEncoder().encode(table),
+    '[Content_Types].xml': new TextEncoder().encode(
+      types.includes(`/xl/tables/table${id}.xml`)
+        ? types
+        : types.replace('</Types>', `${override}</Types>`)
+    )
+  });
+}
+
+function chartFormulaCells(
+  formula: string
+): Array<{ sheet: string; row: number; column: number }> | undefined {
+  const match = /^'((?:[^']|'')*)'!(\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?)$/.exec(formula);
+  if (!match) return undefined;
+  const bounds = rangeBounds(match[2]!.replaceAll('$', ''));
+  if (!bounds) return undefined;
+  const sheet = match[1]!.replaceAll("''", "'");
+  const cells = [];
+  for (let row = bounds.top; row <= bounds.bottom; row += 1)
+    for (let column = bounds.left; column <= bounds.right; column += 1)
+      cells.push({ sheet, row, column });
+  return cells;
+}
+
+function refreshExcelChartCaches(
+  archive: OoxmlPackage,
+  sheets: Array<{
+    name: string;
+    parsed: ParsedSheet;
+    calculated: Map<string, CalculatedCell>;
+  }>
+): Record<string, Uint8Array> {
+  const byName = new Map(sheets.map((sheet) => [sheet.name, sheet]));
+  const replacements: Record<string, Uint8Array> = {};
+  for (const name of archive.names()) {
+    if (!name.startsWith('xl/charts/') || !name.endsWith('.xml')) continue;
+    const xml = new TextDecoder().decode(archive.part(name));
+    const next = xml.replace(
+      /<c:f>([^<]+)<\/c:f><c:(numCache|strCache)>[\s\S]*?<\/c:\2>/g,
+      (whole, formula: string, cache: string) => {
+        const cells = chartFormulaCells(formula);
+        if (!cells || cells.length === 0) return whole;
+        const values = cells.map((cell) => {
+          const sheet = byName.get(cell.sheet);
+          if (!sheet) return '';
+          const fresh = sheet.calculated.get(cellName(cell.row, cell.column).toUpperCase());
+          if (fresh) return fresh.rawValue;
+          return (
+            sheet.parsed.cells.find((item) => item.row === cell.row && item.column === cell.column)
+              ?.value ?? ''
+          );
+        });
+        if (values.some((value) => value === '' && !byName.has(cells[0]!.sheet))) return whole;
+        if (cache === 'numCache') {
+          const numbers = values.map((value) =>
+            value !== '' && Number.isFinite(Number(value)) ? value : '0'
+          );
+          return `<c:f>${formula}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${numbers.length}"/>${numbers.map((item, index) => `<c:pt idx="${index}"><c:v>${escapeXmlText(item)}</c:v></c:pt>`).join('')}</c:numCache>`;
+        }
+        return `<c:f>${formula}</c:f><c:strCache><c:ptCount val="${values.length}"/>${values.map((item, index) => `<c:pt idx="${index}"><c:v>${escapeXmlText(item)}</c:v></c:pt>`).join('')}</c:strCache>`;
+      }
+    );
+    if (next !== xml) replacements[name] = new TextEncoder().encode(next);
+  }
+  return replacements;
+}
+
+function linkedSheetParts(
+  archive: OoxmlPackage,
+  entry: SheetEntry
+): {
+  tables: Array<{ name: string; ref: string; style: string }>;
+  charts: Array<{ name: string; style: string; title: string; values: string; part: string }>;
+} {
+  const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
+  if (!archive.has(relPart)) return { tables: [], charts: [] };
+  const rels = new TextDecoder().decode(archive.part(relPart));
+  const resolve = (base: string, target: string) =>
+    target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(base, target));
+  const tables = [];
+  for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {
+    const part = resolve('xl/worksheets', match[1] ?? '');
+    if (!archive.has(part)) continue;
+    const xml = new TextDecoder().decode(archive.part(part));
+    tables.push({
+      name: /displayName="([^"]*)"/.exec(xml)?.[1] ?? '',
+      ref: /<table\b[^>]*\bref="([^"]+)"/.exec(xml)?.[1] ?? '',
+      style: /<tableStyleInfo\b[^>]*\bname="([^"]+)"/.exec(xml)?.[1] ?? ''
+    });
+  }
+  const charts = [];
+  const drawing = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(rels);
+  if (drawing?.[1]) {
+    const drawingPart = resolve('xl/worksheets', drawing[1]);
+    const drawingRels = `xl/drawings/_rels/${posix.basename(drawingPart)}.rels`;
+    if (archive.has(drawingPart) && archive.has(drawingRels)) {
+      const drawingXml = new TextDecoder().decode(archive.part(drawingPart));
+      const drawingRelXml = new TextDecoder().decode(archive.part(drawingRels));
+      for (const match of drawingRelXml.matchAll(
+        /Id="([^"]+)" Type="[^"]*\/chart" Target="([^"]+)"/g
+      )) {
+        const part = resolve('xl/drawings', match[2] ?? '');
+        if (!archive.has(part)) continue;
+        const xml = new TextDecoder().decode(archive.part(part));
+        const before = drawingXml.split(`r:id="${match[1] ?? ''}"`)[0] ?? '';
+        const names = [...before.matchAll(/<xdr:cNvPr\b[^>]*\bname="([^"]+)"/g)];
+        charts.push({
+          name: names.at(-1)?.[1] ?? '',
+          style: /<c:style val="([^"]+)"/.exec(xml)?.[1] ?? '',
+          title: /<a:t>([^<]*)<\/a:t>/.exec(xml)?.[1] ?? '',
+          values: /<c:numRef><c:f>([^<]+)<\/c:f>/.exec(xml)?.[1] ?? '',
+          part
+        });
+      }
+    }
+  }
+  return { tables, charts };
+}
+
+function chartCacheDisagrees(
+  xml: string,
+  sheetName: string,
+  parsed: ParsedSheet,
+  calculated: Map<string, CalculatedCell>
+): boolean {
+  for (const match of xml.matchAll(
+    /<c:numRef><c:f>([^<]+)<\/c:f><c:numCache>[\s\S]*?<\/c:numCache>/g
+  )) {
+    const cells = chartFormulaCells(match[1] ?? '');
+    if (!cells || cells.some((cell) => cell.sheet !== sheetName)) continue;
+    for (const point of match[0].matchAll(/<c:pt idx="(\d+)"><c:v>([^<]*)<\/c:v>/g)) {
+      const cell = cells[Number(point[1])];
+      if (!cell) return true;
+      const fresh = calculated.get(cellName(cell.row, cell.column).toUpperCase());
+      const current =
+        fresh?.rawValue ??
+        parsed.cells.find((item) => item.row === cell.row && item.column === cell.column)?.value ??
+        '';
+      const expected = current !== '' && Number.isFinite(Number(current)) ? current : '0';
+      const cached = point[2] ?? '';
+      const left = Number(cached);
+      const right = Number(expected);
+      if (Number.isFinite(left) && Number.isFinite(right)) {
+        if (Math.abs(left - right) > 1e-6) return true;
+      } else if (cached !== expected) return true;
+    }
+  }
+  return false;
+}
+
+function absCell(row: number, column: number): string {
+  const name = cellName(row, column);
+  return `$${name.replace(/\d+$/, '')}$${row}`;
+}
+
+function sheetCellFormula(sheet: string, reference: string): string {
+  return `'${sheet.replaceAll("'", "''")}'!${reference}`;
+}
+
+function excelChartStyle(archive: OoxmlPackage): number | undefined {
+  if (!archive.has('xl/theme/theme1.xml')) return undefined;
+  const xml = new TextDecoder().decode(archive.part('xl/theme/theme1.xml'));
+  const name = /<a:theme\b[^>]*\bname="([^"]+)"/.exec(xml)?.[1];
+  return name ? officeChartStyle(name) : undefined;
+}
+
+function placeExcelChart(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  parsed: ParsedSheet,
+  command: Extract<CellEdit, { type: 'insertChart' }>
+): Uint8Array {
+  const bounds = rangeBounds(command.range)!;
+  if (
+    !expansionSafe(parsed, {
+      rowStart: bounds.top,
+      columnStart: bounds.left,
+      rowCount: bounds.bottom - bounds.top + 1,
+      columnCount: bounds.right - bounds.left + 1
+    })
+  )
+    throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
+  const kind = command.chartType ?? 'column';
+  let id = 1;
+  while (archive.has(`xl/charts/chart${id}.xml`)) id += 1;
+  const cellAt = (row: number, column: number) =>
+    parsed.cells.find((item) => item.row === row && item.column === column);
+  const categories = [];
+  for (let row = bounds.top + 1; row <= bounds.bottom; row += 1)
+    categories.push(cellAt(row, bounds.left)?.value ?? '');
+  const accents = ['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
+  const series = [];
+  for (let column = bounds.left + 1; column <= bounds.right; column += 1) {
+    const index = column - bounds.left - 1;
+    const values = [];
+    for (let row = bounds.top + 1; row <= bounds.bottom; row += 1) {
+      const raw = cellAt(row, column)?.value ?? '0';
+      values.push(Number.isFinite(Number(raw)) ? raw : '0');
+    }
+    const nameRef = sheetCellFormula(entry.name, absCell(bounds.top, column));
+    const valueRef = sheetCellFormula(
+      entry.name,
+      `${absCell(bounds.top + 1, column)}:${absCell(bounds.bottom, column)}`
+    );
+    const catRef = sheetCellFormula(
+      entry.name,
+      `${absCell(bounds.top + 1, bounds.left)}:${absCell(bounds.bottom, bounds.left)}`
+    );
+    const points =
+      kind === 'pie'
+        ? categories
+            .map(
+              (_, point) =>
+                `<c:dPt><c:idx val="${point}"/><c:spPr><a:solidFill><a:schemeClr val="${accents[point % accents.length]}"/></a:solidFill></c:spPr></c:dPt>`
+            )
+            .join('')
+        : '';
+    series.push(
+      `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>` +
+        `<c:tx><c:strRef><c:f>${nameRef}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${escapeXmlText(cellAt(bounds.top, column)?.value ?? '')}</c:v></c:pt></c:strCache></c:strRef></c:tx>` +
+        `<c:spPr><a:solidFill><a:schemeClr val="${accents[index % accents.length]}"/></a:solidFill></c:spPr>${points}` +
+        `<c:cat><c:strRef><c:f>${catRef}</c:f><c:strCache><c:ptCount val="${categories.length}"/>${categories.map((item, point) => `<c:pt idx="${point}"><c:v>${escapeXmlText(item)}</c:v></c:pt>`).join('')}</c:strCache></c:strRef></c:cat>` +
+        `<c:val><c:numRef><c:f>${valueRef}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${values.map((item, point) => `<c:pt idx="${point}"><c:v>${escapeXmlText(item)}</c:v></c:pt>`).join('')}</c:numCache></c:numRef></c:val></c:ser>`
+    );
+  }
+  const axis = kind === 'pie' ? '' : '<c:axId val="184422312"/><c:axId val="184424376"/>';
+  const body = series.join('');
+  const plot =
+    kind === 'column' || kind === 'bar'
+      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}<c:gapWidth val="90"/>${axis}</c:barChart>`
+      : kind === 'line'
+        ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}<c:marker val="1"/>${axis}</c:lineChart>`
+        : `<c:pieChart><c:varyColors val="1"/>${body}<c:firstSliceAng val="270"/></c:pieChart>`;
+  const axes =
+    kind === 'pie'
+      ? ''
+      : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
+  const title = command.title
+    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang="zh-CN" sz="1400"/><a:t>${escapeXmlText(command.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
+    : '';
+  const chart =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}">` +
+    `<c:roundedCorners val="0"/><c:chart>${title}<c:autoTitleDeleted val="${command.title ? 0 : 1}"/>` +
+    `<c:plotArea><c:layout/>${plot}${axes}</c:plotArea><c:plotVisOnly val="1"/></c:chart><c:style val="${excelChartStyle(archive) ?? 10}"/></c:chartSpace>`;
+  const anchor =
+    `<xdr:twoCellAnchor><xdr:from><xdr:col>${bounds.right}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${bounds.top - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+    `<xdr:to><xdr:col>${bounds.right + 6}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${bounds.top + 11}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
+    `<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${9100 + id}" name="Chart ${id}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
+    `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>` +
+    `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">` +
+    `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="${REL}" r:id="rIdChart${id}"/>` +
+    `</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`;
+  const sheetRels = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
+  const sheetRelXml = archive.has(sheetRels)
+    ? new TextDecoder().decode(archive.part(sheetRels))
+    : '';
+  const existing = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(sheetRelXml);
+  const encoder = new TextEncoder();
+  const chartPart = `xl/charts/chart${id}.xml`;
+  const chartRel = `<Relationship Id="rIdChart${id}" Type="${REL}/chart" Target="../charts/chart${id}.xml"/>`;
+  let drawingPart: string;
+  let drawingXml: string;
+  let drawingRels: string;
+  const replacements: Record<string, Uint8Array> = {
+    [chartPart]: encoder.encode(chart)
+  };
+  if (existing?.[1]) {
+    const target = existing[1];
+    drawingPart = target.startsWith('/')
+      ? target.slice(1)
+      : posix.normalize(posix.join('xl/worksheets', target));
+    drawingXml = new TextDecoder()
+      .decode(archive.part(drawingPart))
+      .replace('</xdr:wsDr>', `${anchor}</xdr:wsDr>`);
+    const relsName = `xl/drawings/_rels/${posix.basename(drawingPart)}.rels`;
+    drawingRels = archive.has(relsName)
+      ? new TextDecoder()
+          .decode(archive.part(relsName))
+          .replace('</Relationships>', `${chartRel}</Relationships>`)
+      : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${chartRel}</Relationships>`;
+    replacements[relsName] = encoder.encode(drawingRels);
+    replacements[drawingPart] = encoder.encode(drawingXml);
+  } else {
+    let drawingIndex = 1;
+    while (archive.has(`xl/drawings/drawing${drawingIndex}.xml`)) drawingIndex += 1;
+    drawingPart = `xl/drawings/drawing${drawingIndex}.xml`;
+    drawingXml =
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}">` +
+      anchor +
+      `</xdr:wsDr>`;
+    const relsName = `xl/drawings/_rels/${posix.basename(drawingPart)}.rels`;
+    const sheetRelationship = `<Relationship Id="rIdChartDrawing" Type="${REL}/drawing" Target="../drawings/drawing${drawingIndex}.xml"/>`;
+    const nextSheetRels = sheetRelXml
+      ? sheetRelXml.replace('</Relationships>', `${sheetRelationship}</Relationships>`)
+      : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${sheetRelationship}</Relationships>`;
+    const sheetRoot = parseXml(archive.part(entry.part));
+    replacements[entry.part] = insertWorksheetChild(
+      archive.part(entry.part),
+      sheetRoot,
+      'drawing',
+      `<drawing xmlns:r="${REL}" r:id="rIdChartDrawing"/>`
+    );
+    replacements[sheetRels] = encoder.encode(nextSheetRels);
+    replacements[drawingPart] = encoder.encode(drawingXml);
+    replacements[relsName] = encoder.encode(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${chartRel}</Relationships>`
+    );
+  }
+  const types = new TextDecoder().decode(archive.part('[Content_Types].xml'));
+  let nextTypes = types.includes(`/${chartPart}`)
+    ? types
+    : types.replace(
+        '</Types>',
+        `<Override PartName="/${chartPart}" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>`
+      );
+  if (!nextTypes.includes(`/${drawingPart}`))
+    nextTypes = nextTypes.replace(
+      '</Types>',
+      `<Override PartName="/${drawingPart}" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>`
+    );
+  replacements['[Content_Types].xml'] = encoder.encode(nextTypes);
+  return archive.replaceParts(replacements);
+}
+
+const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
+  setTableCell: {
+    type: 'object',
+    required: ['type', 'sheetId', 'cell'],
+    additionalProperties: false,
+    description:
+      'Write one cell. Supply value or number, not both. A formula belongs in setCellFormula. Refuses a cell outside a named range called 输入.',
+    properties: {
+      type: { const: 'setTableCell' },
+      sheetId: { type: 'string' },
+      cell: { type: 'string' },
+      value: { type: 'string' },
+      number: { type: 'number' }
+    }
+  },
+  setCellFormula: {
+    type: 'object',
+    required: ['type', 'sheetId', 'cell', 'formula'],
+    additionalProperties: false,
+    description: 'Set one formula. The leading equals sign is optional. Recalculates the workbook.',
+    properties: {
+      type: { const: 'setCellFormula' },
+      sheetId: { type: 'string' },
+      cell: { type: 'string' },
+      formula: { type: 'string' }
+    }
+  },
+  setCellStyle: {
+    type: 'object',
+    required: ['type', 'sheetId', 'cell'],
+    additionalProperties: false,
+    description:
+      'Style one cell. styleName is exclusive: 样式名不能和其它样式项一起写。 Unknown names throw 样式 ${name} 不在这份工作簿里。 Theme workbooks include Header, Total, 数字, 百分比 and 日期.',
+    properties: {
+      type: { const: 'setCellStyle' },
+      sheetId: { type: 'string' },
+      cell: { type: 'string' },
+      styleName: { type: 'string' },
+      bold: { type: 'boolean' },
+      fontSizePt: { type: 'number' },
+      fontName: { type: 'string' },
+      textColor: { type: 'string' },
+      fillColor: { type: 'string' },
+      align: { type: 'string' },
+      vertical: { type: 'string' },
+      border: { type: 'string' },
+      numberFormat: { type: 'string' }
+    }
+  },
+  setRangeStyle: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'style'],
+    additionalProperties: false,
+    description:
+      'Style every cell in a range. The style object follows setCellStyle, including exclusive styleName.',
+    properties: {
+      type: { const: 'setRangeStyle' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      style: { type: 'object' }
+    }
+  },
+  setRangeValues: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'values'],
+    additionalProperties: false,
+    description:
+      'Write a rectangular block. values[row][column] is a string, number, boolean or null. parseFormulas treats a leading equals sign as a formula.',
+    properties: {
+      type: { const: 'setRangeValues' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      values: { type: 'array' },
+      parseFormulas: { type: 'boolean' }
+    }
+  },
+  setTable: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range'],
+    additionalProperties: false,
+    description:
+      'Turn a range into one Excel table on that sheet. At least two rows, or three when totalsRow is true. The first row becomes column names. Default style is ThemeTable when the workbook defines it, otherwise TableStyleMedium2. Errors: 这张表已经有表格。 这张表已经有筛选，不能再放表格。 表格名称已经被使用。 表格样式 ${name} 不在这份工作簿里。',
+    properties: {
+      type: { const: 'setTable' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      name: { type: 'string' },
+      styleName: { type: 'string' },
+      totalsRow: { type: 'boolean' }
+    }
+  },
+  insertChart: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range'],
+    additionalProperties: false,
+    description:
+      'Chart a range on the same sheet. The range is at least 2 by 2: header row, category column, one data row. chartType is column, bar, line or pie; the default is column. Pie allows one series. Series colors use the theme accents. Do not supply geometry. A stale chart cache is reported as calculationMismatch.',
+    properties: {
+      type: { const: 'insertChart' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      chartType: { type: 'string', enum: ['column', 'bar', 'line', 'pie'] },
+      title: { type: 'string' }
+    }
+  }
+};
+
 export class XlsxFormatEngine {
   capabilities(): Record<string, unknown> {
     return {
@@ -2208,11 +3000,14 @@ export class XlsxFormatEngine {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setTable',
+        'insertChart',
         'freezePanes',
         'addSheet',
         'renameSheet',
         'deleteSheet'
-      ]
+      ],
+      commandSchemas: XLSX_COMMAND_SCHEMAS
     };
   }
 
@@ -2247,25 +3042,45 @@ export class XlsxFormatEngine {
         cells: [],
         truncated: true
       };
-      const editable =
-        !safety.protected &&
-        !safety.packageConstraint &&
-        !archive.has('xl/calcChain.xml') &&
-        !parsed.protected;
-      view['editable'] = editable;
-      if (!editable)
+      const blocksCells =
+        safety.protected ||
+        parsed.protected ||
+        archive.has('xl/calcChain.xml') ||
+        archive
+          .names()
+          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+      view['editable'] = !blocksCells;
+      if (blocksCells)
         view['readOnlyCode'] = parsed.protected
           ? 'protected_worksheet'
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
+      const linked = linkedSheetParts(archive, entry);
+      if (linked.tables.length > 0) view['tables'] = linked.tables;
+      if (linked.charts.length > 0) {
+        const calculated = calculatedSheetValues(
+          parsed,
+          parsed.cells.filter((cell) => cell.formula)
+        );
+        view['charts'] = linked.charts.map((chart) => {
+          const { part, ...rest } = chart;
+          const xml = new TextDecoder().decode(archive.part(part));
+          return chartCacheDisagrees(xml, entry.name, parsed, calculated)
+            ? { ...rest, calculationMismatch: true }
+            : rest;
+        });
+      }
       if (!target || entry.id === target.sheetId) {
         if (!target && !expansionSafe(parsed, window)) {
           view.editable = false;
           view.readOnlyCode = 'sparse_range_exceeded';
         }
         if (target && !expansionSafe(parsed, window)) {
-          throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe window.');
+          throw new OfficeError(
+            'unsupportedFeature',
+            'Excel 请求窗口的单元格处理开销超过当前可用内存；请缩小本次范围，原文件未修改。'
+          );
         } else {
           const visibleCells = target
             ? parsed.cells.filter(
@@ -2288,7 +3103,9 @@ export class XlsxFormatEngine {
               date1904
             ),
             rawValue: cell.rawValue,
-            sourceValue: cell.formula ? (calculated.get(cell.cell)?.value ?? cell.value) : cell.value,
+            sourceValue: cell.formula
+              ? (calculated.get(cell.cell)?.value ?? cell.value)
+              : cell.value,
             valueType: calculated.get(cell.cell)?.type ?? cell.type,
             formula: cell.formula,
             calculation: cell.formula
@@ -2296,6 +3113,12 @@ export class XlsxFormatEngine {
                 ? 'calculated'
                 : 'deferred'
               : '',
+            ...(cell.formula && !calculated.has(cell.cell)
+              ? { calculationReason: calculated.deferred.get(cell.cell) ?? '公式依赖尚未计算。' }
+              : {}),
+            ...(cachedDisagrees(cell, calculated.get(cell.cell))
+              ? { calculationMismatch: true }
+              : {}),
             format: styles[cell.style] ?? {}
           }));
           view['window'] = target
@@ -2320,12 +3143,22 @@ export class XlsxFormatEngine {
       }
       sheets.push(view);
     }
-    const structure = workbookStructureSafety(archive, catalog);
+    // Reuse the scan above: do not parse all worksheets a second time just
+    // to derive workbook-level editability.
+    const structure = {
+      structureSafe:
+        !protectedWorkbook &&
+        !formula &&
+        !safety.namedReferences &&
+        !safety.packageConstraint &&
+        !archive.has('xl/calcChain.xml')
+    };
     return {
       document: content,
       metadata: {
         kind: 'xlsx',
         sheets,
+        styleParts: archive.styleDigests(),
         partial: true,
         editable: sheets.some((sheet) => sheet['editable'] === true),
         sheetStructureEditable: structure.structureSafe,
@@ -2343,6 +3176,9 @@ export class XlsxFormatEngine {
                       : 'calculation_chain'
             }
           : {}),
+        definedNames: definedNameViews(archive),
+        cellStyles: namedCellStyles(archive),
+        ...(excelChartStyle(archive) !== undefined ? { chartStyle: excelChartStyle(archive) } : {}),
         statistics: { sheets: sheets.length, rows }
       }
     };
@@ -2380,12 +3216,12 @@ export class XlsxFormatEngine {
       const sheet = sheetData(archive, entry, strings);
       const window = windowFor(target);
       if (target && !expansionSafe(sheet, window))
-        throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe window.');
-      if (!target && (sheet.rowCount > 100_000 || (scanBudget += sheet.expandedCells) > 1_000_000))
         throw new OfficeError(
           'unsupportedFeature',
-          'Workbook search exceeds the safe scan budget.'
+          'Excel 请求窗口的单元格处理开销超过当前可用内存；请缩小本次范围，原文件未修改。'
         );
+      scanBudget += sheet.cells.length * 128;
+      assertDocumentResources(scanBudget, 'Excel 搜索单元格');
       for (const cell of sheet.cells) {
         if (
           target &&
@@ -2438,8 +3274,16 @@ export class XlsxFormatEngine {
     return this.inspect(content).metadata;
   }
 
-  create(title: string): XlsxResult {
-    const name = [...title.trim()].slice(0, 120).join('') || '未命名工作簿';
+  createFromThemeBytes(title: string, themeBytes: Uint8Array): XlsxResult {
+    const created = this.create(title, '');
+    return {
+      document: copyXlsxThemeParts(created.document, themeBytes),
+      metadata: created.metadata
+    };
+  }
+
+  create(title: string, theme = '', variant = ''): XlsxResult {
+    const name = title.trim() || '未命名工作簿';
     if (!validCellText(name))
       throw new OfficeError('operationInvalid', 'Spreadsheet title contains invalid XML text.');
     const encoder = new TextEncoder();
@@ -2472,7 +3316,7 @@ export class XlsxFormatEngine {
       'xl/worksheets/sheet1.xml':
         `<worksheet xmlns="${SHEET}">` +
         '<sheetFormatPr defaultColWidth="8.54" defaultRowHeight="16.8" customHeight="1"/>' +
-        `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${escapeXmlText(name)}</t></is></c></row></sheetData>` +
+        `<sheetData><row r="1"><c r="A1" t="inlineStr"${isOfficeThemeId(theme) ? ' s="1"' : ''}><is><t>${escapeXmlText(name)}</t></is></c></row></sheetData>` +
         '</worksheet>',
       'xl/styles.xml':
         `<styleSheet xmlns="${SHEET}">` +
@@ -2483,9 +3327,29 @@ export class XlsxFormatEngine {
         '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>' +
         '</styleSheet>'
     };
-    const document = zipFromParts(
+    let document = zipFromParts(
       Object.fromEntries(Object.entries(parts).map(([part, xml]) => [part, encoder.encode(xml)]))
     );
+    if (isOfficeThemeId(theme)) {
+      const styles = officePlatform().style?.('xlsx', theme);
+      if (!styles)
+        throw new OfficeError('operationInvalid', 'Spreadsheet style set is not installed.');
+      const colors = themeVariantColors(theme, variant);
+      let styled = styles;
+      if (colors) {
+        styled = recolorStoredPart(styled, 'xl/styles.xml', (xml) =>
+          recolorXlsxStyles(xml, colors)
+        );
+        if (new OoxmlPackage(styled).has('xl/theme/theme1.xml')) {
+          styled = recolorStoredPart(styled, 'xl/theme/theme1.xml', (xml) =>
+            paintThemeXml(xml, colors)
+          );
+        }
+      }
+      document = copyXlsxThemeParts(document, styled);
+    } else if (variant) {
+      throw new OfficeError('operationInvalid', 'Unknown spreadsheet theme.');
+    }
     return { document, metadata: { kind: 'xlsx', title: name, state: 'created' } };
   }
 
@@ -2548,11 +3412,6 @@ export class XlsxFormatEngine {
         )
           throw new OfficeError('operationInvalid', 'Worksheet name already exists.');
         if (command.type === 'addSheet') {
-          if (catalog.length >= MAX_SHEETS)
-            throw new OfficeError(
-              'unsupportedFeature',
-              'Workbook sheet count exceeds the supported limit.'
-            );
           const identity = nextWorksheetIdentity(archive, catalog);
           const relationship = appendWorksheetRelationship(
             archive.part('xl/_rels/workbook.xml.rels'),
@@ -2594,7 +3453,24 @@ export class XlsxFormatEngine {
       const entry = catalog.find((sheet) => sheet.id === command.sheetId);
       if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
       const safety = workbookSafety(archive);
-      if (safety.protected || safety.packageConstraint || archive.has('xl/calcChain.xml'))
+      const tableOrChartOnly =
+        safety.packageConstraint &&
+        !archive
+          .names()
+          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+      const tableEdit =
+        command.type === 'setTableCell' ||
+        command.type === 'setCellFormula' ||
+        command.type === 'setRangeValues' ||
+        command.type === 'setCellStyle' ||
+        command.type === 'setRangeStyle' ||
+        command.type === 'setTable' ||
+        command.type === 'insertChart';
+      if (
+        safety.protected ||
+        archive.has('xl/calcChain.xml') ||
+        (safety.packageConstraint && !(tableOrChartOnly && tableEdit))
+      )
         throw new OfficeError(
           'operationUnsupported',
           'Workbook has protected or structured content.'
@@ -2617,13 +3493,25 @@ export class XlsxFormatEngine {
             'unsupportedFeature',
             'Sparse worksheet exceeds the safe edit range.'
           );
-        const prepared = prepareXlsxStyles(archive);
         let patch: XlsxStylePatch;
         if (command.type === 'setRangeStyle') patch = command.style;
         else {
           const { type: _type, sheetId: _sheet, cell: _cell, ...style } = command;
           patch = style;
         }
+        if (patch.styleName) {
+          const stylesPath = xlsxStylePart(archive);
+          if (!stylesPath)
+            throw new OfficeError('operationInvalid', `样式 ${patch.styleName} 不在这份工作簿里。`);
+          replacement = patchRangeStyle(
+            archive.part(entry.part),
+            bounds,
+            namedCellStyleIndex(archive.part(stylesPath), patch.styleName)
+          );
+          updated = archive.replace(entry.part, replacement);
+          continue;
+        }
+        const prepared = prepareXlsxStyles(archive);
         const registry = new XlsxStyleRegistry(prepared.source, patch);
         replacement = patchRangeStyle(archive.part(entry.part), bounds, registry);
         updated = archive.replaceParts({
@@ -2631,6 +3519,12 @@ export class XlsxFormatEngine {
           [prepared.path]: registry.finish(),
           [entry.part]: replacement
         });
+        continue;
+      } else if (command.type === 'setTable') {
+        updated = placeExcelTable(archive, entry, parsed, command);
+        continue;
+      } else if (command.type === 'insertChart') {
+        updated = placeExcelChart(archive, entry, parsed, command);
         continue;
       } else if (command.type === 'setAutoFilter') {
         const bounds = rangeBounds(command.range)!;
@@ -2658,6 +3552,12 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'setRangeValues') {
         recalculate = true;
+        const bounds = rangeBounds(command.range)!;
+        const cells: Array<{ row: number; column: number }> = [];
+        for (let row = bounds.top; row <= bounds.bottom; row += 1)
+          for (let column = bounds.left; column <= bounds.right; column += 1)
+            cells.push({ row, column });
+        refuseOutsideInput(archive.part('xl/workbook.xml'), entry.name, cells);
         replacement = patchRangeValues(archive.part(entry.part), command, parsed);
       } else if (command.type === 'mergeCells' || command.type === 'unmergeCells') {
         replacement = patchMergeCells(archive.part(entry.part), command, parsed);
@@ -2717,6 +3617,10 @@ export class XlsxFormatEngine {
           )
             throw new OfficeError('operationInvalid', 'Cell is inside a merged range.');
         }
+        if (command.type === 'setTableCell') {
+          refuseOutsideInput(archive.part('xl/workbook.xml'), entry.name, [position]);
+          refuseFormulaValue(parsed, command.cell);
+        }
         replacement = patchSheetCell(archive.part(entry.part), command);
       } else {
         throw new OfficeError('operationUnsupported', 'Spreadsheet command is not mounted yet.');
@@ -2729,17 +3633,17 @@ export class XlsxFormatEngine {
       const replacements: Record<string, Uint8Array> = {
         'xl/workbook.xml': requestWorkbookRecalculation(archive.part('xl/workbook.xml'))
       };
+      const refreshedSheets = [];
       for (const sheet of workbookSheets(archive)) {
         const source = archive.part(sheet.part);
         const parsed = sheetData(archive, sheet, strings);
         const formulaCells = parsed.cells.filter((cell) => cell.formula);
-        const calculated =
-          formulaCells.length <= 10_000
-            ? calculatedSheetValues(parsed, formulaCells)
-            : new Map<string, CalculatedCell>();
+        const calculated = calculatedSheetValues(parsed, formulaCells);
         const refreshed = refreshFormulaCaches(source, calculated);
         if (refreshed !== source) replacements[sheet.part] = refreshed;
+        refreshedSheets.push({ name: sheet.name, parsed, calculated });
       }
+      Object.assign(replacements, refreshExcelChartCaches(archive, refreshedSheets));
       updated = archive.replaceParts(replacements);
     }
     return this.inspect(updated);

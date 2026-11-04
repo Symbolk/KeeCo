@@ -12,7 +12,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedHostHolder
  * coordinator's own executor). The outcome is recorded truthfully in
  * [TrustedHostHolder.currentReadiness]:
  *  - NOT_READY while the bootstrap is in flight;
- *  - READY once initialize + account bootstrap settled OK;
+ *  - READY once initialize + local owner bootstrap settled OK;
  *  - FAILED (with a typed code, never payload data) if either refused —
  *    the UI surfaces this instead of pretending an identity exists.
  *
@@ -24,8 +24,15 @@ import ac.cn.tlaic.keeco.trusted.TrustedHostHolder
  */
 class KeeCoApplication : Application() {
 
+    override fun attachBaseContext(base: android.content.Context) {
+        // This adapter supports shell Shizuku only, not automatic Sui/root attachment.
+        rikka.shizuku.ShizukuProvider.disableAutomaticSuiInitialization()
+        super.attachBaseContext(base)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(ac.cn.tlaic.keeco.trusted.KeecoDeviceExecutionForeground)
         TrustedHostHolder.requestStart(this)
     }
 }

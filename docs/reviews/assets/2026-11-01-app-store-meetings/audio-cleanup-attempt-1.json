@@ -1,0 +1,8 @@
+{
+  "pid": 78458,
+  "isolated": true,
+  "rootRemoved": true,
+  "processAbsent": true,
+  "serviceStarts": 2,
+  "httpEvidenceSha256": "ac40d8938a0b4630c01b9fce99dfbe1fb1a4c635cd686426d8ed0ab0c2ed34d4"
+}

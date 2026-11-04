@@ -12,6 +12,7 @@ import type { NativeConstructionResult } from './native-construction.js';
 import { isGraphAgentSpec } from './graph-definition/index.js';
 import { verifyGraphPlan, type GraphPlan } from '@keeco/agent-runtime/graph-plan';
 import { compileNativeGraphBuild } from './native-graph-build.js';
+import { candidateWithSource, candidateWithValidatedSource } from './candidate-source.js';
 import {
   NATIVE_BUILD_VERSION,
   NATIVE_GRAPH_BUILD_VERSION,
@@ -44,9 +45,10 @@ export function compileNativeBuild(
   draft: AgentDraftRecord,
   command: NativeBuildCommand
 ): NativeBuildResult {
-  return isGraphAgentSpec(draft.spec)
+  const built = isGraphAgentSpec(draft.spec)
     ? compileNativeGraphBuild(draft, command)
     : compileNativeDeclarationV1(draft, command);
+  return { ...built, candidate: candidateWithSource(built.candidate, draft) };
 }
 
 /** Historical compiler: preserve its bytes and unsupported-semantics reports,
@@ -224,6 +226,9 @@ export function verifyNativeCandidate(
   artifact: ArtifactRevision,
   requireConformance = false
 ): void {
+  candidateWithValidatedSource(candidate);
+  if (candidate.sourceEvidence && candidate.sourceEvidence.draftDigest !== artifact.sourceDigest)
+    throw new AgentPlatformError('native_artifact_invalid', 'native source binding changed');
   if (
     artifact.sourceKind !== 'native' ||
     !artifact.nativeBundle ||
@@ -280,7 +285,14 @@ export function verifyNativeCandidate(
     artifact.revisionDigest !== expected.artifact.revisionDigest ||
     artifactRevisionDigest(artifact) !== expected.artifact.revisionDigest ||
     candidate.behaviorDigest !== expected.candidate.behaviorDigest ||
-    candidate.candidateDigest !== expected.candidate.candidateDigest ||
+    candidate.candidateDigest !==
+      (candidate.sourceEvidence
+        ? authorityDigest(
+            expected.candidate.behaviorDigest,
+            [],
+            candidate.sourceEvidence.contentDigest
+          )
+        : expected.candidate.candidateDigest) ||
     candidate.compilerVersion !== expected.candidate.compilerVersion ||
     json([...candidate.requiredSuites].sort()) !== json(expected.candidate.requiredSuites) ||
     canonicalizeSpec(candidate.canonicalSpec).digest !== expected.candidate.behaviorDigest

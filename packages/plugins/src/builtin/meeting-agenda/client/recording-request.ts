@@ -10,21 +10,21 @@ export interface AgendaRecordingRequest {
 // Never persist permission to record: reload/back navigation must not start a microphone.
 let pending:
   | {
-      accountId: string;
+      subjectId: string;
       sessionId: string;
       request: AgendaRecordingRequest;
       timer: ReturnType<typeof setTimeout>;
     }
   | undefined;
 export function queueAgendaRecording(
-  accountId: string,
+  subjectId: string,
   sessionId: string,
   request: AgendaRecordingRequest
 ) {
   pending?.request.audio?.dispose();
   clearTimeout(pending?.timer);
   pending = {
-    accountId,
+    subjectId,
     sessionId,
     request,
     timer: setTimeout(() => {
@@ -33,8 +33,8 @@ export function queueAgendaRecording(
     }, 30_000)
   };
 }
-export function takeAgendaRecording(accountId: string, sessionId: string) {
-  if (!pending || pending.accountId !== accountId || pending.sessionId !== sessionId) return;
+export function takeAgendaRecording(subjectId: string, sessionId: string) {
+  if (!pending || pending.subjectId !== subjectId || pending.sessionId !== sessionId) return;
   const value = pending;
   pending = undefined;
   clearTimeout(value.timer);

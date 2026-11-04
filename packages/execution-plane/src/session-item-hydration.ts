@@ -1,13 +1,19 @@
 import type { GenuiStore } from '@keeco/plugins/builtin/interactions';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
-import { readLegacySessionModelMessage, readSessionAssistantMessage, sessionModelMessageItemId } from './session-messages.js';
+import {
+  readLegacySessionModelMessage,
+  readSessionAssistantMessage,
+  sessionModelMessageItemId
+} from './session-messages.js';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionAdmissionStore, SessionTenantScope } from '@keeco/plugins/builtin/sessions';
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };
   agentProfile?: { agentId: string; name: string } | null;
+  /** Only graph presence is needed; the online reader does not fetch full bindings. */
+  binding?: { graph?: unknown } | null;
 };
 type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'>;
 type NativeMessageCall = Pick<
@@ -117,9 +123,21 @@ export async function hydrateSessionItems(
         };
       }
       if (payload['historical'] === true) return item;
+      let text = run.output;
+      // Graph End values use JSON serialization in the ledger. Decode only a
+      // proven graph's string value for display; leave structured values and
+      // deliberately quoted ordinary model output intact.
+      if (run.binding?.graph && typeof text === 'string') {
+        try {
+          const value: unknown = JSON.parse(text);
+          if (typeof value === 'string') text = value;
+        } catch {
+          /* Preserve legacy/non-JSON graph output verbatim. */
+        }
+      }
       return {
         ...item,
-        payload: { ...payload, text: run.output, status: run.status, failure: run.failure }
+        payload: { ...payload, text, status: run.status, failure: run.failure }
       };
     }
     if (item.kind === 'user_message' && item.itemId.startsWith('input:')) {

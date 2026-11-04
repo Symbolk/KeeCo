@@ -18,7 +18,7 @@ import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -33,7 +33,6 @@ import {
 import { scanBridgeRecoverableRuns } from '@keeco/execution-plane';
 
 const configPath = resolve('.local/test-database.yaml');
-const schema = `f01scan_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
 
 const PUBLICATION = 'sha256:' + 'a'.repeat(64);
 const OTHER_PUBLICATION = 'sha256:' + 'b'.repeat(64);
@@ -79,6 +78,7 @@ function mappingRow(
 }
 
 describe.skipIf(!existsSync(configPath))('F01.5 startup adoption scan (PostgreSQL)', () => {
+  let schema: string;
   let pool: Pool;
   let store: PgRunStore;
 
@@ -94,7 +94,8 @@ describe.skipIf(!existsSync(configPath))('F01.5 startup adoption scan (PostgreSQ
   const scan = (publication = PUBLICATION, limit?: number) =>
     scanBridgeRecoverableRuns(pool, publication, limit === undefined ? {} : { limit });
 
-  beforeAll(async () => {
+  beforeEach(async () => {
+    schema = `f01scan_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
@@ -113,18 +114,9 @@ describe.skipIf(!existsSync(configPath))('F01.5 startup adoption scan (PostgreSQ
     }
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
     await dropTestSchema(pool, schema).catch(() => undefined);
     await pool.end().catch(() => undefined);
-  });
-
-  beforeEach(async () => {
-    await pool.query(
-      `TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks,
-       agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox,
-       agent_session_mappings, agent_call_correlations, agent_run_inputs, agent_import_records,
-       agent_session_logs, agent_session_events, agent_working_checkpoints`
-    );
   });
 
   it('adopts pending dsh runs of its publication or NULL-sealed; excludes foreign seals and legacy', async () => {

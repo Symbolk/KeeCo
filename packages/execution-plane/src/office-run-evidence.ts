@@ -10,10 +10,11 @@ export type { RunEvidenceAuthorizer } from './run-evidence.js';
 export function officeRunEvidenceAuthorizer(
   pool: Pool | null,
   documents: Pick<DocumentStore, 'readRevisionMetadata' | 'readRevisionMetadataMany'>,
-  runs: Pick<RunStore, 'getRun' | 'readToolEvidence' | 'revalidateSessionRun'>,
+  runs: Pick<RunStore, 'getRun' | 'getHistorySource' | 'readToolEvidence' | 'revalidateSessionRun'>,
   source?: ReturnType<typeof officeEvidenceAuthorizer>
 ): RunEvidenceAuthorizer {
-  const authorizeSource = source ?? officeEvidenceAuthorizer(pool, documents);
+  const authorizeSource =
+    source ?? officeEvidenceAuthorizer(pool, documents, undefined, undefined, runs);
   const authority = (run: RunRecord) => ({
     id: run.id,
     tenantId: run.tenantId,
@@ -52,6 +53,8 @@ export function officeRunEvidenceAuthorizer(
         throw new Error('office_run_evidence_unsupported');
       }
       const source = {
+        runId: run.id,
+        callId: evidence.callId,
         tool: evidence.tool,
         arguments: evidence.arguments.content,
         content: JSON.stringify({ outcome: 'succeeded', result })

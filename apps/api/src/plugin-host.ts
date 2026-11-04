@@ -1,7 +1,7 @@
 import { Socket } from 'node:net';
 import { loadConfig, configPath } from '@keeco/config';
 import { buildApp } from './app.js';
-import { assertRuntimeIdentityStorage } from './local-default-auth.js';
+import { assertRuntimeIdentityStorage } from './runtime-identity.js';
 import {
   assertPersistentMountLimits,
   acquireRuntimeAdmission,

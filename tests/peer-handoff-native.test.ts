@@ -1,112 +1,16 @@
 import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
 import { documentDigest } from '@keeco/document';
-import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { configSchema } from '@keeco/config';
-import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PeerGrantView } from '@keeco/contracts';
+import { createIsolatedPeerHost } from './helpers/peer-host.js';
 let root: string;
 const all: { close(): Promise<void> }[] = [];
 async function host(label: string) {
-  const directory = join(root, label);
-  await mkdir(join(directory, 'project', 'shared'), { recursive: true });
-  const key = randomBytes(32);
-  let runtime: PersonalLocalRuntime;
-  const config = configSchema.parse({
-    identity: {
-      mode: 'local-default',
-      localOrigin: 'http://127.0.0.1',
-      cookieName: 'isolated_peer_tasks_' + label
-    },
-    personal: { dataRoot: join(directory, 'data') },
-    artifacts: { directory: join(directory, 'attachments') },
-    logging: { level: 'silent' }
-  });
-  const options = {
-    admissionRuns: true,
-    hostKey: {
-      id: label,
-      state: async () => 'available' as const,
-      current: async () => ({ keyId: label, key }),
-      historical: async () => null,
-      close: async () => {},
-      chooseProjectDirectory: async () => join(directory, 'project')
-    },
-    peerNetwork: {
-      addresses: () => [
-        {
-          interfaceName: 'isolated-loopback',
-          address: '127.0.0.1',
-          family: 'IPv4' as const,
-          cidr: '127.0.0.1/8',
-          internal: false,
-          discoveryAvailable: true
-        }
-      ]
-    },
-    peerAdvertisement: { start: async () => ({ close: async () => {} }) }
-  };
-  runtime = await startPersonalLocal(config, options);
-  const boot = await runtime.accounts.localDefault({
-    ip: '127.0.0.1',
-    userAgent: 'isolated-peer-tasks'
-  });
-  const token = boot.login.token,
-    accountId = boot.login.principal.authentication.accountId;
-  const headers = {
-    host: '127.0.0.1',
-    origin: 'http://127.0.0.1',
-    cookie: `isolated_peer_tasks_${label}=${token}`
-  };
-  const post = (url: string, payload: object = {}) =>
-    runtime.app.inject({ method: 'POST', url, payload, headers });
-  const command = async <T>(action: string, payload: object = {}): Promise<T> => {
-    const r = await post('/api/v1/connectors/devices/lan/' + action, payload);
-    expect(r.statusCode, r.body).toBe(200);
-    return r.json();
-  };
-  await command('configure', {
-    label,
-    interfaceName: 'isolated-loopback',
-    address: '127.0.0.1',
-    port: 0,
-    enabled: true
-  });
-  const chosen = await post('/api/v1/projects/local-folder/choose');
-  expect(chosen.statusCode, chosen.body).toBe(200);
-  const created = await post('/api/v1/projects/local-folder/create', {
-    name: label,
-    selectionToken: chosen.json().selection.token,
-    commandKey: 'project'
-  });
-  expect(created.statusCode, created.body).toBe(200);
-  const h = {
-    directory,
-    accountId,
-    headers,
-    token,
-    projectId: created.json().project.id as string,
-    command,
-    post,
-    get runtime() {
-      return runtime;
-    },
-    get service() {
-      return runtime.runtime.context.peerConnections.service;
-    },
-    status: () => command<PeerConnectionsStatus>('status'),
-    async restart() {
-      await runtime.close();
-      runtime = await startPersonalLocal(config, options);
-    },
-    async close() {
-      await runtime.close();
-    }
-  };
+  const h = await createIsolatedPeerHost(root, label);
   all.push(h);
   return h;
 }
@@ -116,7 +20,7 @@ afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
-it('migrates document authority over real pinned TLS, resumes a lost seal response and retains independent accounts', async () => {
+it('migrates document authority over real pinned TLS, resumes a lost seal response and retains independent local owners', async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-peer-handoff-native-'));
   const a = await host('target'),
     b = await host('source');
@@ -125,17 +29,8 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   await b.command('decide', { pairingId, approve: true });
   await a.command('sync', { pairingId });
   const pair = await a.service.trust.owned(a.token, pairingId);
-  const identity = async (h: typeof a) => {
-    const row = (
-      await h.runtime.runtime.context.sqliteDatabase.query(
-        'SELECT a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=?',
-        [h.accountId]
-      )
-    ).rows[0]!;
-    return { tenantId: String(row.tenant_id), userId: String(row.owner_user_id) };
-  };
-  const source = await identity(b),
-    target = await identity(a),
+  const source = b.owner,
+    target = a.owner,
     documentId = newEntityId(),
     content = Buffer.from('document migration history\n'.repeat(14000));
   await b.runtime.runtime.context.document.store.commitBatch(source, documentId, {
@@ -162,7 +57,7 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   const input = { pairingId, grantId: grant.id, resourceId: documentId };
   const execute = (action: 'receive' | 'status' | 'abort') =>
     a.runtime.runtime.context.peerHandoff.service.execute(
-      a.accountId,
+      a.owner.ownerId,
       action,
       input,
       async () => {}
@@ -206,9 +101,12 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   expect(completed.phase).toBe('completed');
   expect(completed.epoch).toBe(1);
   expect(await execute('receive')).toEqual(completed);
-  expect(
-    (await a.runtime.runtime.context.document.store.readDocument(target, documentId, 0)).content
-  ).toEqual(content);
+  const received = await a.runtime.runtime.context.document.store.readDocument(
+    target,
+    documentId,
+    0
+  );
+  expect(Buffer.from(received.content).equals(content)).toBe(true);
   expect(
     await a.runtime.runtime.context.document.store.readReceipt(
       target,
@@ -243,7 +141,7 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   expect(
     (await a.runtime.runtime.context.document.store.readDocument(target, documentId, 0)).version
   ).toBe(2);
-  expect(a.accountId).not.toBe(b.accountId);
+  expect(a.owner.ownerId).not.toBe(b.owner.ownerId);
   expect(
     (await a.runtime.runtime.context.sqliteDatabase.query('SELECT count(*) AS n FROM agent_runs'))
       .rows[0]?.n ?? 0
@@ -268,7 +166,7 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   const artifactId = upload.json().artifactId as string;
   const memory = await b.post('/api/v1/memory/records', {
     commandId: 'handoff-memory',
-    scope: { kind: 'personal', id: b.accountId },
+    scope: { kind: 'personal', id: b.owner.ownerId },
     title: 'Private memory',
     body: 'Authorized memory history',
     private: true,
@@ -315,13 +213,13 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   expect(receivedArtifact.body).toBe('original artifact identity');
   const receivedMemory = await a.runtime.app.inject({
     method: 'GET',
-    url: `/api/v1/memory/records?kind=personal&id=${a.accountId}`,
+    url: `/api/v1/memory/records?kind=personal&id=${a.owner.ownerId}`,
     headers: a.headers
   });
   expect(receivedMemory.statusCode, receivedMemory.body).toBe(200);
   expect(receivedMemory.json().records[0]).toMatchObject({
     id: memoryId,
-    scope: { kind: 'personal', id: a.accountId },
+    scope: { kind: 'personal', id: a.owner.ownerId },
     body: 'Authorized memory history'
   });
   expect(
@@ -351,13 +249,15 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   });
   const collision = { pairingId, grantId: collisionGrant.id, resourceId: collisionId };
   const handoff = a.runtime.runtime.context.peerHandoff.service;
-  await expect(handoff.execute(a.accountId, 'receive', collision, async () => {})).rejects.toThrow(
-    'identity_conflict'
+  await expect(
+    handoff.execute(a.owner.ownerId, 'receive', collision, async () => {})
+  ).rejects.toThrow('identity_conflict');
+  expect(await handoff.execute(a.owner.ownerId, 'status', collision, async () => {})).toMatchObject(
+    {
+      record: { resourceId: collisionId, phase: 'snapshot-ready' }
+    }
   );
-  expect(await handoff.execute(a.accountId, 'status', collision, async () => {})).toMatchObject({
-    record: { resourceId: collisionId, phase: 'snapshot-ready' }
-  });
-  expect(await handoff.execute(a.accountId, 'abort', collision, async () => {})).toMatchObject({
+  expect(await handoff.execute(a.owner.ownerId, 'abort', collision, async () => {})).toMatchObject({
     record: { phase: 'aborted' }
   });
   await b.runtime.runtime.context.sqliteDatabase.query('UPDATE sessions SET title=? WHERE id=?', [
@@ -367,7 +267,7 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   await b.restart();
   const forbiddenMemory = await b.post('/api/v1/memory/records', {
     commandId: 'forbidden-after-restart',
-    scope: { kind: 'personal', id: b.accountId },
+    scope: { kind: 'personal', id: b.owner.ownerId },
     title: 'No',
     body: 'No',
     private: true,

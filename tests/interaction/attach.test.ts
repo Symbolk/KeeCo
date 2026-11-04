@@ -50,7 +50,7 @@ describe.skipIf(!chromiumReady)('WP09 attach (real host browser)', () => {
 
   const runContext = (): RunContext => ({
     runId: newEntityId(),
-    accountId: FAKE_AUTHORITY_ACCOUNT,
+    subjectId: FAKE_AUTHORITY_ACCOUNT,
     policyRevision: 'policy-wp09',
     grantRef: 'grant-wp09'
   });
@@ -358,8 +358,8 @@ describe.skipIf(!chromiumReady)('WP09 attach (real host browser)', () => {
   it('attaches through an enterprise-resolved ref the config registry does not know', async () => {
     expect(provider.registeredAttachRefs()).toEqual(['user-chrome']); // ent-chrome is NOT config
     const consulted: string[] = [];
-    enterpriseResolve = async ({ accountId, ref }) => {
-      consulted.push(`${accountId}:${ref}`);
+    enterpriseResolve = async ({ subjectId, ref }) => {
+      consulted.push(`${subjectId}:${ref}`);
       return {
         endpoint: { ref, url: hostWs, endpointId: newEntityId(), tenantId: newEntityId() },
         ambiguous: false

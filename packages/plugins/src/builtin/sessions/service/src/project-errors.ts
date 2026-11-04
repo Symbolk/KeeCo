@@ -30,3 +30,10 @@ export class ProjectError extends Error {
     super(message);
   }
 }
+
+/** The reviewed precondition failed before Git was asked to mutate the repository. */
+export class ProjectGitPreconditionError extends ProjectError {
+  constructor(message: string) {
+    super('project_conflict', message);
+  }
+}

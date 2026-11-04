@@ -56,7 +56,7 @@ export function PersonalFileTree() {
     for (let offset = 0; ; offset += 100) {
       const result = await readFileDirectory(parent?.file.id ?? '', offset, signal);
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (!parent) setReady(result.directoriesReady);
+      if (!parent) setReady(result.directoriesReady && result.access?.manage !== false);
       entries.push(...result.data.map(treeEntry));
       if (!result.hasMore) break;
       if (!result.data.length || offset >= 100000)
@@ -93,7 +93,7 @@ export function PersonalFileTree() {
     entry?: Entry,
     parentId: string | null = folderId || null
   ) {
-    if (readOnly) return;
+    if (!canEdit) return;
     setError('');
     setName(
       action === 'rename'
@@ -110,7 +110,7 @@ export function PersonalFileTree() {
     parentId?: string | null,
     value?: string
   ) {
-    if (readOnly || working.current) return false;
+    if (!canEdit || working.current) return false;
     working.current = true;
     setBusy(true);
     setError('');
@@ -291,7 +291,7 @@ export function PersonalFileTree() {
         </p>
       )}
       <Modal
-        open={!readOnly && Boolean(dialog)}
+        open={canEdit && Boolean(dialog)}
         overlaySize="compact"
         title={
           dialog?.action === 'delete'

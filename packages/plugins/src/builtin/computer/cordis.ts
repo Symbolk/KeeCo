@@ -10,7 +10,7 @@
  */
 
 import { Service, type Context, type Plugin } from '@keeco/cordis';
-import type { ComputerUsePlugin } from './plugin.js';
+import type { ComputerProviderPlugin } from './provider-plugin.js';
 
 declare module '@keeco/cordis' {
   interface Context {
@@ -23,9 +23,9 @@ export const COMPUTER_USE_CORDIS_PLUGIN = 'keeco-computer-use';
 
 /** The Cordis-owned computer capability surface (`ctx.computerUse`). */
 export class ComputerUseHost extends Service {
-  readonly plugin: ComputerUsePlugin;
+  readonly plugin: ComputerProviderPlugin;
 
-  constructor(ctx: Context, plugin: ComputerUsePlugin) {
+  constructor(ctx: Context, plugin: ComputerProviderPlugin) {
     super(ctx, 'computerUse');
     this.plugin = plugin;
   }
@@ -35,11 +35,11 @@ export class ComputerUseHost extends Service {
     return !this.plugin.closed;
   }
 
-  get providerId(): 'cua' {
+  get providerId(): string {
     return this.plugin.providerId;
   }
 
-  get tools(): ComputerUsePlugin['tools'] {
+  get tools(): ComputerProviderPlugin['tools'] {
     return this.plugin.tools;
   }
 
@@ -48,7 +48,7 @@ export class ComputerUseHost extends Service {
   }
 }
 
-export function createComputerUseCordisPlugin(plugin: ComputerUsePlugin): Plugin.Object {
+export function createComputerUseCordisPlugin(plugin: ComputerProviderPlugin): Plugin.Object {
   return {
     name: COMPUTER_USE_CORDIS_PLUGIN,
     apply(ctx) {

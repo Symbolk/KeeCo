@@ -21,10 +21,20 @@ export class RepositorySubmissions {
   ) {}
   private query(sql: string, values: Value[]) {
     let index = 0;
+    if (this.dialect === 'sqlite') sql = sql.replace(/\baccount_id\b/g, 'owner_id');
     return this.database.query(
       this.dialect === 'postgres' ? sql.replace(/\?/g, () => `$${++index}`) : sql,
       values
     );
+  }
+  private subject(authority: Authority): string {
+    const id = this.dialect === 'sqlite' ? authority.ownerId : authority.accountId;
+    if (!id)
+      throw new ConnectorInvokeError(
+        'repository_identity_invalid',
+        'Connection ownership does not match this host'
+      );
+    return id;
   }
   private digest(provider: RepositoryProvider, request: RepositoryPullCreate) {
     return createHash('sha256')
@@ -52,7 +62,7 @@ export class RepositorySubmissions {
     const row = (
       await this.query(
         'SELECT digest,record FROM repository_pull_submissions WHERE account_id=? AND connection_id=? AND command_key=?',
-        [authority.accountId, authority.connectionId, request.commandKey]
+        [this.subject(authority), authority.connectionId, request.commandKey]
       )
     ).rows[0];
     if (!row) return null;
@@ -84,7 +94,7 @@ export class RepositorySubmissions {
       VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,connection_id,command_key) DO NOTHING RETURNING id`,
       [
         record.id,
-        authority.accountId,
+        this.subject(authority),
         authority.connectionId,
         request.commandKey,
         this.digest(provider, request),
@@ -99,7 +109,7 @@ export class RepositorySubmissions {
   async finish(authority: Authority, record: RepositoryPullSubmission) {
     const result = await this.query(
       'UPDATE repository_pull_submissions SET record=? WHERE id=? AND account_id=? AND connection_id=? RETURNING id',
-      [JSON.stringify(record), record.id, authority.accountId, authority.connectionId]
+      [JSON.stringify(record), record.id, this.subject(authority), authority.connectionId]
     );
     if (result.rows.length !== 1) throw new Error('repository_submission_not_saved');
   }
@@ -110,7 +120,7 @@ export class RepositorySubmissions {
         : `json_extract(record,'$.${name}')`;
     const result = await this.query(
       `SELECT record FROM repository_pull_submissions WHERE account_id=? AND connection_id=? AND ${field('provider')}=? AND ${field('owner')}=? AND ${field('repo')}=? ORDER BY id DESC LIMIT 20`,
-      [authority.accountId, authority.connectionId, provider, owner, repo]
+      [this.subject(authority), authority.connectionId, provider, owner, repo]
     );
     return result.rows
       .map((row) => JSON.parse(String(row.record)) as RepositoryPullSubmission)

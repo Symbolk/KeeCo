@@ -260,7 +260,7 @@ export function TableQueryForm<T extends object>({
         </UnifiedSearchInputActionContext.Provider>
         <Form.Item className="app-table-query-actions">
           <Space>
-            <Button type="primary" htmlType="submit">
+            <Button color="primary" htmlType="submit">
               {interfaceCopy('查询')}
             </Button>
             <Button onClick={handleReset}>{interfaceCopy('重置')}</Button>

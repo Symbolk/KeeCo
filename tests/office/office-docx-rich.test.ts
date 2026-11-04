@@ -95,7 +95,7 @@ describe('native Word grid and embedded media', () => {
         preview: { mediaType: 'image/png', sizeBytes: image.length }
       });
       expect(isEntityId(preview.preview.attachmentId)).toBe(true);
-      expect(published.get(preview.preview.attachmentId)).toEqual(image);
+      expect(published.get(preview.preview.attachmentId)).toEqual(new Uint8Array(image));
       expect(preview.metadata).not.toHaveProperty('imageBytes');
       await expect(
         service.invokeWithContext(
@@ -310,7 +310,7 @@ describe('native Word grid and embedded media', () => {
     });
     const preview = engine.render(content, JSON.stringify({ blockId: 'p2', imageId: 'rIdBook' }));
     expect(preview['imageMediaType']).toBe('image/png');
-    expect(preview['imageBytes']).toEqual(image);
+    expect(preview['imageBytes']).toEqual(new Uint8Array(image));
     expect(() =>
       engine.render(content, JSON.stringify({ blockId: 'p1', imageId: 'rIdBook' }))
     ).toThrow();
@@ -425,7 +425,7 @@ describe('native Word grid and embedded media', () => {
       engine.apply(content, [
         { type: 'setRunStyle', blockId: 'p2', startCharacter: 11, endCharacter: 15, bold: true }
       ])
-    ).toThrow(/optional start and count/);
+    ).toThrow(/For a partial selection provide start, count and expectedText/);
   });
 
   test('bulk replacement edits separate text regions but refuses an ambiguous match across an image', () => {

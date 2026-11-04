@@ -1,3 +1,5 @@
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +8,7 @@ import { configSchema } from '@keeco/config';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
-it('uses the authenticated account in the actual SQLite host and restores its configuration on restart', async () => {
+it('uses the authenticated local owner in the actual SQLite host and restores its configuration on restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-companion-host-'));
   const config = configSchema.parse({
     identity: {
@@ -19,23 +21,24 @@ it('uses the authenticated account in the actual SQLite host and restores its co
     logging: { level: 'silent' }
   });
   let host: PersonalLocalRuntime | undefined;
+  const hostKey = isolatedHostKey();
   try {
-    host = await startPersonalLocal(config);
-    const login = await host.accounts.localDefault({
+    host = await startPersonalLocal(config, { hostKey, admissionRuns: true });
+    const login = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'companion-settings-test'
     });
-    const accountId = login.login.principal.authentication.accountId;
+    const ownerId = login.owner.ownerId;
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_companion_settings=${login.login.token}`
+      cookie: `isolated_companion_settings=${login.token}`
     };
     const url = '/api/v1/personal-companion/settings';
     expect((await host.app.inject({ url, headers: { host: '127.0.0.1' } })).statusCode).toBe(401);
     const initial = await host.app.inject({ url, headers });
     expect(initial.statusCode, initial.body).toBe(200);
-    expect(initial.json().record).toMatchObject({ accountId, revision: 0 });
+    expect(initial.json().record).toMatchObject({ ownerId, revision: 0 });
     const settings = defaultCompanionSettings();
     settings.observation.pollIntervalSeconds = 1800;
     const saved = await host.app.inject({
@@ -45,16 +48,21 @@ it('uses the authenticated account in the actual SQLite host and restores its co
       payload: { expectedRevision: 0, settings }
     });
     expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json().runtime.state).toBe('unavailable');
+    expect(saved.json().runtime.state).toBe('disabled');
     await host.close();
     host = undefined;
-    host = await startPersonalLocal(config);
+    host = await startPersonalLocal(config, { hostKey, admissionRuns: true });
     const restored = await host.app.inject({ url, headers });
     expect(restored.statusCode, restored.body).toBe(200);
     expect(restored.json().record).toEqual(saved.json().record);
     const me = await host.app.inject({ url: '/api/v1/me', headers });
-    expect(me.json().accountId).toBe(accountId);
+    expect(me.json().ownerId).toBe(ownerId);
     expect(me.json().unavailableFeatures).not.toContain('personalCompanion');
+    await grantLocalApplicationPermissions(host, headers, ownerId, 'sessions', [
+      'sessions.read',
+      'sessions.create',
+      'sessions.send'
+    ]);
     const copies = await Promise.all(
       [1, 2, 3].map(() =>
         host!.app.inject({
@@ -82,7 +90,7 @@ it('uses the authenticated account in the actual SQLite host and restores its co
         ).statusCode
       ).toBe(409);
     await host.close();
-    host = await startPersonalLocal(config);
+    host = await startPersonalLocal(config, { hostKey, admissionRuns: true });
     expect(
       (await host.app.inject({ url: '/api/v1/personal-companion', headers })).json().companion
         .sessionId

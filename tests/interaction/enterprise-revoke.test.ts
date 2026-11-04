@@ -233,7 +233,7 @@ class RevokeHarness {
       leases: new LeaseManager({ store: this.store }),
       gateway: new ViewGateway(),
       control: this.control,
-      accountId: FAKE_AUTHORITY_ACCOUNT,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
       context: {
         viewFacts: (resourceId, accountId) => this.humanPort.viewFacts(resourceId, accountId),
         observeFresh: (resourceId) => this.humanPort.observeFresh(resourceId),
@@ -263,7 +263,7 @@ class RevokeHarness {
   runContext(): RunContext {
     return {
       runId: newEntityId(),
-      accountId: FAKE_AUTHORITY_ACCOUNT,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
       policyRevision: 'policy-ent-revoke',
       grantRef: 'grant-ent-revoke'
     };
@@ -293,7 +293,7 @@ describe('enterprise attach resolver recheck truth (exact entity + live membersh
 
     expect(
       await h.resolver.recheck({
-        accountId: FAKE_AUTHORITY_ACCOUNT,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
         endpointId: row.id,
         tenantId: tenant
       })
@@ -303,7 +303,7 @@ describe('enterprise attach resolver recheck truth (exact entity + live membersh
     h.memberships([]);
     expect(
       await h.resolver.recheck({
-        accountId: FAKE_AUTHORITY_ACCOUNT,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
         endpointId: row.id,
         tenantId: tenant
       })
@@ -314,7 +314,7 @@ describe('enterprise attach resolver recheck truth (exact entity + live membersh
     await h.registry.revoke({ tenantId: tenant, id: row.id });
     expect(
       await h.resolver.recheck({
-        accountId: FAKE_AUTHORITY_ACCOUNT,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
         endpointId: row.id,
         tenantId: tenant
       })
@@ -332,14 +332,14 @@ describe('enterprise attach resolver recheck truth (exact entity + live membersh
     expect(reRegistered.record.id).not.toBe(row.id);
     expect(
       await h.resolver.recheck({
-        accountId: FAKE_AUTHORITY_ACCOUNT,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
         endpointId: row.id,
         tenantId: tenant
       })
     ).toBe(false);
     expect(
       await h.resolver.recheck({
-        accountId: FAKE_AUTHORITY_ACCOUNT,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
         endpointId: reRegistered.record.id,
         tenantId: tenant
       })
@@ -672,7 +672,7 @@ describe('enterprise revocation: human path and lifecycle faces', () => {
       leaseId: (await h.store.listActiveLeases()).find(
         (lease) => lease.resourceId === opened.resourceId && lease.holder.kind === 'controller'
       )!.id,
-      accountId: FAKE_AUTHORITY_ACCOUNT,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
       resourceId: opened.resourceId,
       fence: Number((await h.store.getResource(opened.resourceId))!.fence)
     });
@@ -698,7 +698,7 @@ describe('enterprise revocation: human path and lifecycle faces', () => {
     )!;
     const token = h.control.grantToken({
       leaseId: controllerLease.id,
-      accountId: FAKE_AUTHORITY_ACCOUNT,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
       resourceId: opened.resourceId,
       fence: Number((await h.store.getResource(opened.resourceId))!.fence)
     });

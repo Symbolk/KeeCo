@@ -1,3 +1,5 @@
+import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import {
   DocumentError,
   validActor,
@@ -28,10 +30,10 @@ const object = (value: unknown, keys: readonly string[]): Record<string, unknown
   if (Object.keys(row).length !== keys.length || keys.some((k) => !(k in row))) return invalid();
   return row;
 };
-const bytes = (value: unknown): Buffer => {
+const bytes = (value: unknown): Uint8Array => {
   if (typeof value !== 'string' || value.length > MAX_DOCUMENT_HANDOFF_BYTES) return invalid();
-  const result = Buffer.from(value, 'base64');
-  if (result.toString('base64') !== value) return invalid();
+  const result = decodeBase64Text(value);
+  if (encodeBase64Text(result) !== value) return invalid();
   return result;
 };
 const array = (value: unknown, max: number): unknown[] =>
@@ -43,7 +45,7 @@ export function documentHandoffState(
   documentId: string,
   serialized: string
 ): string {
-  if (!validActor(actor) || Buffer.byteLength(serialized) > MAX_DOCUMENT_HANDOFF_BYTES)
+  if (!validActor(actor) || utf8ByteLength(serialized) > MAX_DOCUMENT_HANDOFF_BYTES)
     return invalid();
   let parsed: unknown;
   try {
@@ -82,7 +84,8 @@ export function documentHandoffState(
     if (
       revisions.length &&
       ((revisions.at(-1)![1].format !== '' && revision.format !== revisions.at(-1)![1].format) ||
-        (revisions.at(-1)![1].sourceName !== '' && revision.sourceName !== revisions.at(-1)![1].sourceName))
+        (revisions.at(-1)![1].sourceName !== '' &&
+          revision.sourceName !== revisions.at(-1)![1].sourceName))
     )
       return invalid();
     revisions.push([
@@ -109,7 +112,7 @@ export function documentHandoffState(
       proposal.baseVersion > revisions.length ||
       !validProposal(proposal) ||
       seen.has(proposal.id) ||
-      Buffer.byteLength(JSON.stringify(proposal.metadata)) > 1024 * 1024
+      utf8ByteLength(JSON.stringify(proposal.metadata)) > 1024 * 1024
     )
       return invalid();
     seen.add(proposal.id);
@@ -131,10 +134,14 @@ export function documentHandoffState(
     return [receipt.key, receipt];
   });
   const key = JSON.stringify([actor.tenantId, actor.userId, documentId]);
-  return JSON.stringify({
-    revisions: [[key, revisions]],
-    revisionTimes: [[key, times]],
-    proposals: [[key, proposals]],
-    receipts: [[key, receipts]]
-  });
+  return JSON.stringify(
+    {
+      revisions: [[key, revisions]],
+      revisionTimes: [[key, times]],
+      proposals: [[key, proposals]],
+      receipts: [[key, receipts]]
+    },
+    (_key, value: unknown) =>
+      value instanceof Uint8Array ? { type: 'Buffer', data: [...value] } : value
+  );
 }

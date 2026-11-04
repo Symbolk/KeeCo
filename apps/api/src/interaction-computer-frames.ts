@@ -9,7 +9,7 @@ export function startComputerFrames(input: {
   provider: CuaProvider;
   attachments: OwnedAttachmentPort;
   hub: FrameHub;
-  authorize: (accountId: string, resourceId: string) => Promise<boolean>;
+  authorize: (subjectId: string, resourceId: string) => Promise<boolean>;
   onError: () => void;
 }): () => Promise<void> {
   const frames = new Map<
@@ -25,7 +25,7 @@ export function startComputerFrames(input: {
       if (
         !resource ||
         !['ready', 'active'].includes(resource.status) ||
-        !(await input.authorize(resource.ownerAccountId, resourceId))
+        !(await input.authorize(resource.ownerSubjectId, resourceId))
       )
         continue;
       const lease = (await input.store.listResourceLeases(resourceId)).find(
@@ -42,7 +42,7 @@ export function startComputerFrames(input: {
         providerVersion: resource.launchSpec.providerVersion
       };
       const retained = frames.get(resourceId) ?? {
-        owner: resource.ownerAccountId,
+        owner: resource.ownerSubjectId,
         ids: [],
         revision: 0,
         runId: newEntityId()
@@ -51,7 +51,7 @@ export function startComputerFrames(input: {
       const image = await input.provider.captureLive(binding, {
         invocationId: newEntityId(),
         operationId: newEntityId(),
-        accountId: resource.ownerAccountId,
+        subjectId: resource.ownerSubjectId,
         runId: retained.runId,
         binding,
         leaseId: lease.id,
@@ -77,7 +77,7 @@ export function startComputerFrames(input: {
         Number(current.fence) === Number(lease.fence) &&
         currentActivation?.id === activation.id &&
         Date.parse(lease.deadlineAt) > Date.now() &&
-        (await input.authorize(resource.ownerAccountId, resourceId))
+        (await input.authorize(resource.ownerSubjectId, resourceId))
       )
         input.hub.ingest(resourceId, {
           revision: ++retained.revision,
@@ -89,12 +89,12 @@ export function startComputerFrames(input: {
           capturedAt: new Date().toISOString()
         });
       for (const attachmentId of retained.ids.splice(0, Math.max(0, retained.ids.length - 16)))
-        await input.attachments.remove?.({ attachmentId, ownerAccountId: retained.owner });
+        await input.attachments.remove?.({ attachmentId, ownerSubjectId: retained.owner });
     }
     for (const [resourceId, retained] of frames) {
       if (input.provider.activeResourceIds().includes(resourceId)) continue;
       for (const attachmentId of retained.ids)
-        await input.attachments.remove?.({ attachmentId, ownerAccountId: retained.owner });
+        await input.attachments.remove?.({ attachmentId, ownerSubjectId: retained.owner });
       frames.delete(resourceId);
     }
   };
@@ -113,7 +113,7 @@ export function startComputerFrames(input: {
     await pending;
     for (const retained of frames.values())
       for (const attachmentId of retained.ids)
-        await input.attachments.remove?.({ attachmentId, ownerAccountId: retained.owner });
+        await input.attachments.remove?.({ attachmentId, ownerSubjectId: retained.owner });
     frames.clear();
   };
 }

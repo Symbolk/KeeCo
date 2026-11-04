@@ -45,7 +45,10 @@ const config = {
           return {
             resolve: {
               alias: {
-                '@keeco/components': require('node:path').resolve(__dirname, '../client/components'),
+                '@keeco/components': require('node:path').resolve(
+                  __dirname,
+                  '../client/components'
+                ),
                 '@keeco/shared/theme-core$': require.resolve('../client/shared/theme.ts'),
                 '@keeco/shared': require('node:path').resolve(__dirname, '../client/shared')
               }

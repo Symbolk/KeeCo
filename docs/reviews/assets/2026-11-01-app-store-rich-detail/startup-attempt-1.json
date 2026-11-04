@@ -1,0 +1,27 @@
+{
+  "attempt": "fresh-host-before-final-freeze",
+  "status": "failed",
+  "error": "app_store_source_drift",
+  "source": "apps/api/src/local-agenda-authority.ts",
+  "cause": "fixed .1 source lookup absent in fresh .2-only initialization",
+  "command": [
+    "node",
+    ".local/app-store-agenda-preview/host.mjs",
+    ".local/app-store-rich-detail-preview",
+    "49645"
+  ],
+  "hostCleanup": {
+    "origin": "http://127.0.0.1:49645",
+    "root": "/private/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-app-store-agenda-7ROrdC",
+    "pid": 16883,
+    "isolated": true,
+    "modelCalls": 0,
+    "serviceStarts": 0,
+    "running": false,
+    "cleaned": true,
+    "processAlive": false,
+    "temporaryRootAbsent": true
+  },
+  "browserExecuted": false,
+  "modelInvocations": false
+}

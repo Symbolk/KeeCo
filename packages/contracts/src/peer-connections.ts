@@ -15,12 +15,18 @@ export const PeerSessionScopeSchema = z
   .strictObject({
     sessionIds: z.array(id).min(1).max(32),
     actions: z
-      .array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit']))
+      .array(
+        z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit'])
+      )
       .min(1)
       .max(5)
   })
   .refine((scope) => scope.actions.includes('read'), 'Session access requires read')
-  .refine((scope) => !scope.actions.includes('attachment.submit') || scope.actions.includes('input.submit'), 'Sending attachments requires input permission');
+  .refine(
+    (scope) =>
+      !scope.actions.includes('attachment.submit') || scope.actions.includes('input.submit'),
+    'Sending attachments requires input permission'
+  );
 export const PeerSessionBindingSchema = z.strictObject({
   pairingId: id,
   grantId: id,
@@ -130,7 +136,10 @@ export const PeerResourceRequestSchema = z.strictObject({
   resourceId: id,
   action: z.literal('device.status.read')
 });
-export const PeerPrepareSchema = z.strictObject({ code: z.string().min(1).max(16000).optional(), label: label.optional() });
+export const PeerPrepareSchema = z.strictObject({
+  code: z.string().min(1).max(16000).optional(),
+  label: label.optional()
+});
 export const PeerConfigureSchema = z.strictObject({
   label,
   interfaceName: z.string().min(1).max(128),
@@ -194,7 +203,12 @@ export interface PeerConnectionView {
   networkExpiresAt?: string | null;
   networkServiceId?: string | null;
   connectionMode?: 'lan-only' | 'direct-preferred' | 'relay-only';
-  connection?: { state: 'connecting' | 'connected' | 'unavailable' | 'blocked'; path: 'lan' | 'webrtc-direct' | 'wss-relay' | null; observedAt: string; error: string | null };
+  connection?: {
+    state: 'connecting' | 'connected' | 'unavailable' | 'blocked';
+    path: 'lan' | 'webrtc-direct' | 'wss-relay' | null;
+    observedAt: string;
+    error: string | null;
+  };
 
   endpoint: string | null;
   direction: 'incoming' | 'outgoing';
@@ -217,7 +231,10 @@ export interface PeerConnectionsStatus {
   listener: 'off' | 'listening' | 'unavailable';
   error: string | null;
   endpoint: string | null;
-  device: { deviceId: string; label: string; fingerprint: string;
+  device: {
+    deviceId: string;
+    label: string;
+    fingerprint: string;
     certificate?: { expiresAt: string; state: 'valid' | 'expiring' | 'expired' };
   } | null;
   settings: { interfaceName: string; address: string; port: number; enabled: boolean } | null;

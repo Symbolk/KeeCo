@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import type { SessionPluginSelection } from '@keeco/contracts';
@@ -79,3 +80,29 @@ for (const lane of ['external', 'agent', 'companion', 'service'] as const) {
     expect(h.prepare.mock.calls[0]?.[1]?.plugins).toEqual([]);
   });
 }
+
+it('carries host-attested owner evidence into the shared session binding admission', async () => {
+  const h = harness();
+  const proof = {
+    kind: 'local-owner' as const,
+    ownerId: newEntityId(),
+    deviceId: newEntityId(),
+    proof: {
+      kind: 'loopback' as const,
+      channel: 'trusted-host' as const,
+      verifiedAt: new Date().toISOString()
+    }
+  };
+  await h.port.preflight({
+    ...input,
+    actor: {
+      ...actor,
+      authorityCeiling: { ...actor.authorityCeiling, localOwnerAuthentication: proof }
+    }
+  });
+  expect(h.prepare.mock.calls[0]?.[1]?.principal).toMatchObject({
+    source: 'trusted-local',
+    localOwnerAuthentication: proof
+  });
+  expect(h.prepare.mock.calls[0]?.[1]?.principal).not.toHaveProperty('accountAuthentication');
+});

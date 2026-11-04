@@ -11,7 +11,7 @@ import {
   type RunningAgentsSnapshot
 } from '@keeco/contracts';
 
-type Actor = { tenantId: string; userId: string; accountId?: string };
+type Actor = { tenantId: string; userId: string; accountId?: string; ownerId?: string };
 type Row = {
   run_id: string;
   session_id: string;
@@ -128,7 +128,7 @@ export function registerRunningAgentRoutes(
     app.post('/api/v1/running-agents/open', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const actor = options.actor(request);
-      if (!actor?.accountId)
+      if (!actor?.ownerId)
         return reply.code(401).send({ error: { code: 'authentication_required' } });
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send({ error: { code: 'origin_required' } });

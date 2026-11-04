@@ -25,7 +25,7 @@
 
 .data-pro-section .ant-pro-card-header {
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--keeco-space-2);
 }
 
 .data-pro-section .ant-pro-card-title,
@@ -69,7 +69,38 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   min-width: 0;
   max-width: 100%;
+}
+
+.data-pro-detail-stack {
+  gap: var(--keeco-space-6);
+}
+.data-pro-section.ant-pro-card {
+  background: transparent;
+  box-shadow: none;
+}
+.data-pro-section .ant-pro-card-header {
+  padding: 0 0 var(--keeco-space-4);
+}
+.data-pro-section .ant-pro-card-body {
+  padding: 0;
+}
+.data-pro-section .ant-pro-card-title {
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+}
+
+.data-pro-detail-header.keeco-page-header {
+  display: grid;
+  margin-bottom: 0;
+}
+.data-pro-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  font-size: var(--keeco-font-caption);
 }

@@ -23,7 +23,7 @@ export type {
 } from './sqlite.js';
 export { SqliteRunBindingPort } from './delegation-run-binding-port-sqlite.js';
 export { SqliteProjects } from './projects-sqlite.js';
-export { ProjectError } from './project-errors.js';
+export { ProjectError, ProjectGitPreconditionError } from './project-errors.js';
 export {
   setDefaultSessionsHash,
   requireDefaultSessionsHash,
@@ -79,12 +79,7 @@ export {
   contentSourceInputSeq,
   type ReadingPosition
 } from './policy.js';
-export {
-  effectiveRole,
-  roleAllows,
-  SessionError,
-  type PrincipalType
-} from './domain.js';
+export { effectiveRole, roleAllows, SessionError, type PrincipalType } from './domain.js';
 export { canonicalJson } from './canonical-json.js';
 export { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
 export { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
@@ -97,9 +92,7 @@ export {
   type SessionTitlesOptions
 } from './title.js';
 export { inputExcerptOf } from './admission.js';
-export type {
-  SessionGoalStore
-} from './goal-continuation.js';
+export type { SessionGoalStore } from './goal-continuation.js';
 export type { SessionDelegationStore } from './delegation.js';
 export { SessionResources } from './resources.js';
 export type { SessionTenantScope } from './ports.js';

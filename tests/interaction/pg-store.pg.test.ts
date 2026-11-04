@@ -45,7 +45,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const spec = makeSpec();
     const result = await resources.provision({
       scope: testScope(),
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -63,13 +63,13 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const resourcesB = new ResourceManager({ store: storeB, provider });
     const a = await resourcesA.provision({
       scope: testScope(),
-      ownerAccountId: nodeId,
+      ownerSubjectId: nodeId,
       spec: specA,
       exclusivityKey: surface
     });
     const b = await resourcesB.provision({
       scope: testScope(),
-      ownerAccountId: nodeId,
+      ownerSubjectId: nodeId,
       spec: specB,
       exclusivityKey: surface
     });
@@ -103,7 +103,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -127,7 +127,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -177,7 +177,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -219,7 +219,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -264,7 +264,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const spec = makeSpec();
     const provisioned = await resources.provision({
       scope: testScope(),
-      ownerAccountId: spec.nodeId,
+      ownerSubjectId: spec.nodeId,
       spec,
       exclusivityKey: null
     });
@@ -286,7 +286,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
       const spec = makeSpec(overrides);
       const result = await resources.provision({
         scope: testScope(),
-        ownerAccountId: owner,
+        ownerSubjectId: owner,
         spec,
         exclusivityKey: null
       });
@@ -304,7 +304,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     // Unfiltered: every row of the owner, never another account's.
     const listed = await storeA.listResourcesByOwner(ownerA);
     expect(listed.map((row) => row.id)).toContain(browserA.id);
-    expect(listed.some((row) => row.ownerAccountId !== ownerA)).toBe(false);
+    expect(listed.some((row) => row.ownerSubjectId !== ownerA)).toBe(false);
     expect((await storeA.listResourcesByOwner(ownerB)).map((row) => row.id)).toHaveLength(1);
 
     // The discovery status set (what the client port passes) drops closed rows.
@@ -318,7 +318,7 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     const browsers = await storeA.listResourcesByOwner(ownerA, { kind: 'browser' });
     expect(browsers.map((row) => row.kind)).toEqual(['browser', 'browser']);
     expect(browsers.map((row) => row.id)).toContain(browserA.id);
-    expect(browsers.some((row) => row.ownerAccountId !== ownerA)).toBe(false);
+    expect(browsers.some((row) => row.ownerSubjectId !== ownerA)).toBe(false);
     const stamps = listed.map((row) => Date.parse(row.createdAt));
     expect(stamps).toEqual([...stamps].sort((a, b) => b - a));
 
@@ -350,7 +350,7 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
     const spec = makeSpec();
     const result = await new ResourceManager({ store: storeA, provider }).provision({
       scope: testScope(),
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       spec,
       exclusivityKey: null
     });
@@ -364,7 +364,7 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
     const first = await storeA.recordAnnotation({
       annotationId,
       resourceId: resource.id,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       targetRef: 'dom:btn-submit',
       observationId: newEntityId(),
       revision: 7,
@@ -376,7 +376,7 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
     const retried = await storeB.recordAnnotation({
       annotationId,
       resourceId: resource.id,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       targetRef: 'dom:btn-submit',
       observationId: first.observationId,
       revision: 7,
@@ -389,7 +389,7 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
     await storeA.recordAnnotation({
       annotationId: newEntityId(),
       resourceId: resource.id,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       targetRef: 'dom:search',
       observationId: newEntityId(),
       revision: 7,
@@ -398,7 +398,7 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
       now: new Date('2026-10-15T01:00:01Z')
     });
 
-    const rows = await storeA.listAnnotations({ ownerAccountId: OWNER, resourceId: resource.id });
+    const rows = await storeA.listAnnotations({ ownerSubjectId: OWNER, resourceId: resource.id });
     expect(rows.map((row) => row.targetRef)).toEqual(['dom:search', 'dom:btn-submit']);
     expect(rows[1]).toMatchObject({
       resourceId: resource.id,
@@ -410,12 +410,12 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
 
     // Owner scoping is a WHERE clause in the database, not caller discipline:
     // a foreign owner's listing never sees the marks, resource filter or not.
-    expect(await storeA.listAnnotations({ ownerAccountId: newEntityId() })).toEqual([]);
+    expect(await storeA.listAnnotations({ ownerSubjectId: newEntityId() })).toEqual([]);
     expect(
-      await storeA.listAnnotations({ ownerAccountId: newEntityId(), resourceId: resource.id })
+      await storeA.listAnnotations({ ownerSubjectId: newEntityId(), resourceId: resource.id })
     ).toEqual([]);
     // Without the resource filter, the owner still sees both rows.
-    expect(await storeA.listAnnotations({ ownerAccountId: OWNER })).toHaveLength(2);
+    expect(await storeA.listAnnotations({ ownerSubjectId: OWNER })).toHaveLength(2);
   });
 
   it('upserts deliveries per (call_id, attachment_id) and answers per call, owner-scoped', async () => {
@@ -423,7 +423,7 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
     const base = {
       callId: 'call-pg-1',
       resourceId: resource.id,
-      ownerAccountId: OWNER
+      ownerSubjectId: OWNER
     };
     await storeA.recordDelivery({
       deliveryId: newEntityId(),
@@ -455,17 +455,17 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
     });
 
     // Per-call answer is ordered and complete.
-    const perCall = await storeA.deliveriesForCall({ callId: 'call-pg-1', ownerAccountId: OWNER });
+    const perCall = await storeA.deliveriesForCall({ callId: 'call-pg-1', ownerSubjectId: OWNER });
     expect(perCall.map((row) => row.attachmentId)).toEqual(['att-dup', 'att-other']);
     expect(perCall[0]).toMatchObject({ filename: 'report-final.pdf', byteSize: 2048 });
 
     // A foreign owner learns nothing about the call — the owner filter is in SQL.
     expect(
-      await storeB.deliveriesForCall({ callId: 'call-pg-1', ownerAccountId: newEntityId() })
+      await storeB.deliveriesForCall({ callId: 'call-pg-1', ownerSubjectId: newEntityId() })
     ).toEqual([]);
 
     // The listing face stays newest-first and resource-scoped.
-    const listed = await storeA.listDeliveries({ ownerAccountId: OWNER, resourceId: resource.id });
+    const listed = await storeA.listDeliveries({ ownerSubjectId: OWNER, resourceId: resource.id });
     expect(listed.map((row) => row.filename)).toEqual(['data.csv', 'report-final.pdf']);
   });
 });
@@ -491,7 +491,7 @@ describeInteractionPg('Browser Use ④-2 pg store: session ↔ resource associat
     const spec = makeSpec();
     const result = await new ResourceManager({ store: storeA, provider }).provision({
       scope: testScope(),
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       spec,
       exclusivityKey: null
     });
@@ -504,13 +504,13 @@ describeInteractionPg('Browser Use ④-2 pg store: session ↔ resource associat
     await storeA.associateSessionResource({
       sessionId: 'sess-pg-1',
       resourceId: resource.id,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       now: new Date('2026-10-16T01:00:00Z')
     });
     // The association is a row in the database, visible to an independent
     // pool — the pane survives an API restart and cross-process opens.
     const seen = await storeB.listSessionResources({
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       sessionId: 'sess-pg-1'
     });
     expect(seen.map((row) => row.id)).toEqual([resource.id]);
@@ -520,7 +520,7 @@ describeInteractionPg('Browser Use ④-2 pg store: session ↔ resource associat
     await storeB.associateSessionResource({
       sessionId: 'sess-pg-1',
       resourceId: resource.id,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       now: new Date('2026-10-16T02:00:00Z')
     });
     const links = await db.pool.query(
@@ -538,18 +538,18 @@ describeInteractionPg('Browser Use ④-2 pg store: session ↔ resource associat
     await storeA.associateSessionResource({
       sessionId: SESSION,
       resourceId: first.id,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       now: new Date('2026-10-16T01:00:00Z')
     });
     await storeB.associateSessionResource({
       sessionId: SESSION,
       resourceId: second.id,
-      ownerAccountId: OWNER,
+      ownerSubjectId: OWNER,
       now: new Date('2026-10-16T01:00:05Z')
     });
 
     expect(
-      (await storeA.listSessionResources({ ownerAccountId: OWNER, sessionId: SESSION })).map(
+      (await storeA.listSessionResources({ ownerSubjectId: OWNER, sessionId: SESSION })).map(
         (row) => row.id
       )
     ).toEqual([second.id, first.id]);
@@ -557,11 +557,11 @@ describeInteractionPg('Browser Use ④-2 pg store: session ↔ resource associat
     // Owner scoping is a JOIN clause, not caller discipline: a foreign owner
     // reading the SAME session id gets nothing — no existence leak.
     expect(
-      await storeB.listSessionResources({ ownerAccountId: newEntityId(), sessionId: SESSION })
+      await storeB.listSessionResources({ ownerSubjectId: newEntityId(), sessionId: SESSION })
     ).toEqual([]);
     // Another session of the same owner lists only its own links.
     expect(
-      await storeA.listSessionResources({ ownerAccountId: OWNER, sessionId: 'sess-pg-3' })
+      await storeA.listSessionResources({ ownerSubjectId: OWNER, sessionId: 'sess-pg-3' })
     ).toEqual([]);
   });
 
@@ -570,7 +570,7 @@ describeInteractionPg('Browser Use ④-2 pg store: session ↔ resource associat
       storeA.associateSessionResource({
         sessionId: 'sess-pg-4',
         resourceId: newEntityId(),
-        ownerAccountId: OWNER,
+        ownerSubjectId: OWNER,
         now: new Date()
       })
     ).rejects.toThrow();

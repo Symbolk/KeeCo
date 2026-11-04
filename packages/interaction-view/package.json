@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./control": {
+      "types": "./dist/control-core.d.ts",
+      "import": "./dist/control-core.js"
     }
   },
   "files": [

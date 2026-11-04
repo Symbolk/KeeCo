@@ -49,7 +49,7 @@ export function RepositoryPushControls({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const client = useQueryClient();
-  const storageKey = `keeco:repository-push:${JSON.stringify([connection.ownerAccountId, connection.connectionId, project.id, repository.fullName])}`;
+  const storageKey = `keeco:repository-push:${JSON.stringify([connection.ownerId ?? connection.ownerAccountId, connection.connectionId, project.id, repository.fullName])}`;
   const [submitted, setSubmitted] = useState<RepositoryPushRequest | undefined>(() => {
     try {
       const parsed = repositoryPushRequestSchema.safeParse(
@@ -269,6 +269,7 @@ export function RepositoryPushControls({
       </label>
       {!submitted && (
         <Button
+          variant="outlined"
           disabled={
             busy || repository.archived || !repositoryBranchNameSchema.safeParse(branch).success
           }

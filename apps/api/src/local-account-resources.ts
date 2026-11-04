@@ -9,7 +9,7 @@ export function registerLocalAccountResources(
   deps: {
     links: SqliteAccountConnections;
     credentials: OutboundCredentialPort;
-    actor(request: FastifyRequest): { accountId?: string } | null;
+    actor(request: FastifyRequest): { ownerId?: string } | null;
     fetchImpl?: typeof fetch;
   }
 ) {
@@ -23,8 +23,8 @@ export function registerLocalAccountResources(
     'approval'
   ] as const) {
     app.post(`/api/v1/account/resources/${action}`, async (request, reply) => {
-      const accountId = deps.actor(request)?.accountId;
-      if (!accountId) return reply.code(401).send();
+      const ownerId = deps.actor(request)?.ownerId;
+      if (!ownerId) return reply.code(401).send();
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send();
       const parsed = z
@@ -37,7 +37,7 @@ export function registerLocalAccountResources(
         return reply
           .code(400)
           .send({ error: { code: 'invalid_resource_request', message: '资源请求格式无效。' } });
-      const connection = (await deps.links.list(accountId)).find(
+      const connection = (await deps.links.list(ownerId)).find(
         (item) => item.id === parsed.data.connectionId
       );
       const unavailable = () =>
@@ -80,7 +80,7 @@ export function registerLocalAccountResources(
         const body: unknown = JSON.parse(text);
         // Re-read local authority after a long request. Revocation never restores a result path.
         if (
-          !(await deps.links.list(accountId)).some(
+          !(await deps.links.list(ownerId)).some(
             (item) =>
               item.id === connection.id &&
               item.deviceId === connection.deviceId &&

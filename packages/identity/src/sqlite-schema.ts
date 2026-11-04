@@ -15,7 +15,7 @@ import {
  * from newEntityId(); the fixed constants below are catalog fixtures only.
  */
 
-export const IDENTITY_SQLITE_SCHEMA_VERSION = 11;
+export const IDENTITY_SQLITE_SCHEMA_VERSION = 12;
 
 export interface IdentitySqliteStatement {
   sql: string;
@@ -518,7 +518,9 @@ export async function applyIdentitySqliteMigrations(db: {
     { version: 8, statements: identitySqliteSchemaV8() },
     { version: 9, statements: identitySqliteSchemaV9() },
     { version: 10, statements: identitySqliteSchemaV10() },
-    { version: 11, statements: identitySqliteSchemaV11() }
+    { version: 11, statements: identitySqliteSchemaV11() },
+    { version: 12, statements: identitySqliteSchemaV12() },
+    { version: 13, statements: identitySqliteSchemaV13() }
   ]);
 }
 
@@ -574,4 +576,58 @@ DROP TABLE identity_account_connections_v9;`
 /** Issuer-qualified links are additive. Legacy credential scopes and ciphertext AAD are unchanged. */
 export function identitySqliteSchemaV11(): IdentitySqliteStatement[] {
   return [{ sql: 'ALTER TABLE identity_account_connections ADD COLUMN instance_id TEXT' }];
+}
+
+/** Local ownership is independent of cloud accounts. Historical identity rows remain intact. */
+export function identitySqliteSchemaV12(): IdentitySqliteStatement[] {
+  return [
+    {
+      script: true,
+      sql: `
+CREATE TABLE host_owners (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  owner_id TEXT NOT NULL UNIQUE,
+  tenant_id TEXT NOT NULL REFERENCES identity_tenants(id),
+  owner_user_id TEXT NOT NULL UNIQUE REFERENCES identity_users(id),
+  device_id TEXT NOT NULL UNIQUE,
+  device_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE host_owner_legacy_accounts (
+  account_id TEXT PRIMARY KEY REFERENCES identity_accounts(id),
+  owner_id TEXT NOT NULL REFERENCES host_owners(owner_id),
+  migrated_at TEXT NOT NULL
+);
+CREATE TABLE host_access_sessions (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES host_owners(owner_id),
+  token_hash TEXT NOT NULL UNIQUE,
+  authenticated_by TEXT NOT NULL CHECK(authenticated_by='local-host'),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  ip TEXT,
+  user_agent TEXT
+);
+CREATE TABLE host_device_keys (
+  device_id TEXT PRIMARY KEY REFERENCES host_owners(device_id),
+  key_hash TEXT NOT NULL,
+  sealed_key TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE host_owner_migration_receipts (
+  domain TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES host_owners(owner_id),
+  evidence TEXT NOT NULL,
+  completed_at TEXT NOT NULL
+);`
+    }
+  ];
+}
+
+/** New outbound records may attest an exact account link; historical records stay unproven. */
+export function identitySqliteSchemaV13(): IdentitySqliteStatement[] {
+  return ['account_link_id', 'account_id', 'device_id'].map((column) => ({
+    sql: `ALTER TABLE identity_outbound_target_credentials ADD COLUMN ${column} TEXT`
+  }));
 }

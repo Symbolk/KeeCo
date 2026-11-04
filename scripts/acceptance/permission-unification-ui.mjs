@@ -131,7 +131,11 @@ try {
     // focusing during its enter animation races the modal's initial autofocus.
     await detailMode.click();
     const [response] = await Promise.all([
-      page.waitForResponse(response => response.url().endsWith('/api/v1/account/capability-settings/mode') && response.request().method() === 'POST'),
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/v1/account/capability-settings/mode') &&
+          response.request().method() === 'POST'
+      ),
       page.locator('.ant-select-dropdown:visible').getByText(label, { exact: true }).click()
     ]);
     assert.equal(response.status(), status);
@@ -139,14 +143,29 @@ try {
   };
   await chooseDetail('持续允许');
   await details.getByText('已保存持续授权。', { exact: true }).waitFor();
-  assert.equal((await api('/api/v1/account/capability-authorizations')).capabilities.find(c => c.id === 'files.read').mode, 'allow');
+  assert.equal(
+    (await api('/api/v1/account/capability-authorizations')).capabilities.find(
+      (c) => c.id === 'files.read'
+    ).mode,
+    'allow'
+  );
   await page.reload();
   await details.waitFor();
   await details.getByText('持续允许', { exact: true }).first().waitFor();
-  await context.route('**/api/v1/account/capability-settings/mode', route => route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'isolated write transport failure' } } }));
+  await context.route('**/api/v1/account/capability-settings/mode', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: 'UNAVAILABLE', message: 'isolated write transport failure' } }
+    })
+  );
   await chooseDetail('停用', 503);
   await details.getByText('保存失败或权限已变化，请刷新后核对。', { exact: true }).waitFor();
-  assert.equal((await api('/api/v1/account/capability-authorizations')).capabilities.find(c => c.id === 'files.read').mode, 'allow');
+  assert.equal(
+    (await api('/api/v1/account/capability-authorizations')).capabilities.find(
+      (c) => c.id === 'files.read'
+    ).mode,
+    'allow'
+  );
   await context.unroute('**/api/v1/account/capability-settings/mode');
   await chooseDetail('停用');
   await details.getByText('已关闭。', { exact: true }).waitFor();
@@ -155,7 +174,9 @@ try {
   await page.screenshot({ path: join(evidence, 'detail-desktop.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'hidden' });
-  report.checks.push('capability details save through the same authority, survive reload, show failed writes and recover');
+  report.checks.push(
+    'capability details save through the same authority, survive reload, show failed writes and recover'
+  );
   await area.getByRole('textbox', { name: '搜索系统能力' }).fill('files.read');
   const shell = page.locator('.app-authorizations-page');
   assert.equal(await shell.getByRole('heading', { level: 1 }).count(), 1);
@@ -165,7 +186,9 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('view'), 'waiting');
   await shell.getByRole('tab', { name: '谁可以做什么', exact: true }).click();
   assert.equal(await search.inputValue(), 'files.read');
-  report.checks.push('two authorization views share one heading; keyboard switches and keeps the capability filter');
+  report.checks.push(
+    'two authorization views share one heading; keyboard switches and keeps the capability filter'
+  );
   await page.screenshot({ path: join(evidence, 'desktop.png'), animations: 'disabled' });
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -179,19 +202,30 @@ try {
     const records = area.getByRole('combobox', { name: '授权记录范围', exact: true });
     await records.focus();
     await page.keyboard.press('Enter');
-    await page.locator('.ant-select-dropdown:visible').getByText('调用记录', { exact: true }).click();
+    await page
+      .locator('.ant-select-dropdown:visible')
+      .getByText('调用记录', { exact: true })
+      .click();
     await area.getByText('暂无调用授权记录', { exact: true }).waitFor();
     await page.locator('.ant-select-dropdown:visible').waitFor({ state: 'hidden' });
     await records.focus();
     await page.keyboard.press('Enter');
-    await page.locator('.ant-select-dropdown:visible').getByText('全部能力', { exact: true }).click();
+    await page
+      .locator('.ant-select-dropdown:visible')
+      .getByText('全部能力', { exact: true })
+      .click();
     await page.locator('.ant-select-dropdown:visible').waitFor({ state: 'hidden' });
     await page.screenshot({ path: join(evidence, `narrow-${width}.png`), animations: 'disabled' });
     await area.getByRole('button', { name: '查看查看文件信息详情', exact: true }).click();
     await detailMode.waitFor();
     await chooseDetail('持续允许');
     await details.getByText('已保存持续授权。', { exact: true }).waitFor();
-    assert.equal((await api('/api/v1/account/capability-authorizations')).capabilities.find(c => c.id === 'files.read').mode, 'allow');
+    assert.equal(
+      (await api('/api/v1/account/capability-authorizations')).capabilities.find(
+        (c) => c.id === 'files.read'
+      ).mode,
+      'allow'
+    );
     await chooseDetail('未设置');
     await details.getByText('已设为未设置。', { exact: true }).waitFor();
     const detailBounds = await detailMode.boundingBox();

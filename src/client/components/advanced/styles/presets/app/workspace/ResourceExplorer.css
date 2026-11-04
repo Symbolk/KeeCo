@@ -19,6 +19,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.resource-explorer[data-presentation='catalog'] .resource-sidebar button {
+  background: transparent;
+  border-radius: 0;
+}
+.resource-explorer[data-presentation='catalog'] .resource-sidebar button[aria-current='page'] span {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+  text-decoration-skip-ink: none;
+}
 .resource-sidebar button small {
   margin-left: auto;
   color: var(--os-muted, #68789d);

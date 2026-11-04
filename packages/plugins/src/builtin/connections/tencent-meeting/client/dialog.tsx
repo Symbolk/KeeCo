@@ -146,7 +146,7 @@ export function TencentConnectionDialog({
       mask={{ closable: !busy }}
     >
       {error && <p role="alert">{error}</p>}
-      {!status && !error && <p role="status">正在读取连接…</p>}
+      {!status && !error && <p role="status">正在读取授权状态…</p>}
       {busy && <p role="status">正在处理…</p>}
       {status?.phase === 'pending' ? (
         <>
@@ -199,7 +199,7 @@ export function TencentConnectionDialog({
                 })
               }
             >
-              断开连接
+              断开同步
             </Button>
             <p>断开同步不撤销腾讯会议授权。</p>
           </div>
@@ -212,7 +212,7 @@ export function TencentConnectionDialog({
           {status && !status.available && <p>当前设备暂不支持直接授权。</p>}
           <p>{'授权范围：用户信息、会议及录制管理'}</p>
           <Button
-            type="text"
+            type="primary"
             disabled={busy || !status?.available}
             onClick={() =>
               void run(async () => {
@@ -247,7 +247,7 @@ export function TencentConnectionDialog({
         </Button>
       )}
       <Button
-        type="text"
+        variant="outlined"
         disabled={busy || status?.phase === 'pending'}
         onClick={() => setFallback(true)}
       >

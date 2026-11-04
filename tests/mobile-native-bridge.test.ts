@@ -502,30 +502,30 @@ describe('native bridge client adapter', () => {
     ).toBe(false);
   });
 
-  it('v1.1 account operations carry strict payloads (no passthrough)', () => {
-    // account.current takes NO payload, not even an empty object.
-    expect(validateMobileNativeOperationPayload('account.current', null)).toEqual({
+  it('owner operations carry strict payloads (no passthrough)', () => {
+    // owner.current takes NO payload, not even an empty object.
+    expect(validateMobileNativeOperationPayload('owner.current', null)).toEqual({
       ok: true,
       value: null
     });
-    expect(validateMobileNativeOperationPayload('account.current', {}).ok).toBe(false);
-    // account.bootstrap: null, {} (the same call — no audit metadata), or a
+    expect(validateMobileNativeOperationPayload('owner.current', {}).ok).toBe(false);
+    // owner.bootstrap: null, {} (the same call — no audit metadata), or a
     // bounded userAgent field only; the Kotlin mirror accepts {} identically.
-    expect(validateMobileNativeOperationPayload('account.bootstrap', null).ok).toBe(true);
+    expect(validateMobileNativeOperationPayload('owner.bootstrap', null).ok).toBe(true);
     expect(
-      validateMobileNativeOperationPayload('account.bootstrap', { userAgent: 'app/1.0' }).ok
+      validateMobileNativeOperationPayload('owner.bootstrap', { userAgent: 'app/1.0' }).ok
     ).toBe(true);
-    expect(validateMobileNativeOperationPayload('account.bootstrap', {})).toEqual({
+    expect(validateMobileNativeOperationPayload('owner.bootstrap', {})).toEqual({
       ok: true,
       value: null
     });
     expect(
-      validateMobileNativeOperationPayload('account.bootstrap', {
+      validateMobileNativeOperationPayload('owner.bootstrap', {
         userAgent: 'x'.repeat(257)
       }).ok
     ).toBe(false);
     expect(
-      validateMobileNativeOperationPayload('account.bootstrap', {
+      validateMobileNativeOperationPayload('owner.bootstrap', {
         userAgent: 'app/1.0',
         token: 'acs_x'
       }).ok

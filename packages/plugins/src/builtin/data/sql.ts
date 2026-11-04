@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DataInvocation } from './contracts.js';
 import { readDataRepresentations, type DataReadView } from './exploration.js';
 import { sourceTextDigest, textDigest } from './store.js';
+import { withDataRead } from './ports.js';
 
 export const dataSqlSchema = z.strictObject({
   generationIds: z.array(z.string().uuid()).min(1).max(30),
@@ -81,13 +82,16 @@ export async function queryDataSql(view: DataReadView, inv: DataInvocation, raw:
       });
     }
   });
-  for (const source of sources) {
-    if (
-      textDigest(await view.resources.read(inv, source.source)) !== sourceTextDigest(source.source)
-    )
-      throw new Error('data_source_changed');
-  }
-  await view.authority.authorize(inv, 'query');
+  await withDataRead(view.authority, inv, async () => {
+    for (const source of sources) {
+      if (
+        textDigest(await view.resources.read(inv, source.source)) !==
+        sourceTextDigest(source.source)
+      )
+        throw new Error('data_source_changed');
+    }
+    await view.authority.authorize(inv, 'query');
+  });
   inv.signal.throwIfAborted();
   return {
     ...result,

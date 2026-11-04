@@ -116,43 +116,66 @@ describe('US06 item projection (semantic rows, idempotent fold, rebuild)', () =>
     if (!first.ok) throw new Error('submit failed');
     await settleRun(c, first.sessionId, 'run-1', '已收到');
     const organizer: SessionActorRef = {
-      type: 'service', id: 'meeting-organizer',
-      authorityCeiling: { ...actor.authorityCeiling as object, onBehalfOf: { userId: actor.id, source: 'automation' } }
+      type: 'service',
+      id: 'meeting-organizer',
+      authorityCeiling: {
+        ...(actor.authorityCeiling as object),
+        onBehalfOf: { userId: actor.id, source: 'automation' }
+      }
     };
     const request = {
-      kind: 'meeting.organize', source: 'meeting-control', sessionId: first.sessionId,
-      operation: 'start', requestedBy: { accountId: 'account', userId: actor.id }
+      kind: 'meeting.organize',
+      source: 'meeting-control',
+      sessionId: first.sessionId,
+      operation: 'start',
+      requestedBy: { accountId: 'account', userId: actor.id }
     };
     const draft = await c.service.createDraft(TENANT, organizer);
-    const operation = await c.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, organizer, {
-      sessionId: first.sessionId, submissionToken: draft.submissionToken,
-      kind: 'advance', content: request
-    });
+    const operation = await c.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      organizer,
+      {
+        sessionId: first.sessionId,
+        submissionToken: draft.submissionToken,
+        kind: 'advance',
+        content: request
+      }
+    );
     if (!operation.ok) throw new Error(operation.message);
     const input = await c.admission.getInput(scope, first.sessionId, operation.inputId);
-    expect(input).toMatchObject({ actorType: 'service', actorId: 'meeting-organizer', content: request });
+    expect(input).toMatchObject({
+      actorType: 'service',
+      actorId: 'meeting-organizer',
+      content: request
+    });
     for (const rebuild of [false, true]) {
       if (rebuild) await c.projection.rebuild(scope, first.sessionId);
       else await c.projection.advance(scope, first.sessionId);
       const items = await itemsOf(c, first.sessionId);
-      expect(items.filter(item => item.kind === 'user_message')).toHaveLength(1);
-      expect(items.find(item => item.itemId === `input:${operation.inputId}`)).toMatchObject({
-        kind: 'notice', payload: { origin: 'meeting-organizer', text: '会议整理已开启' }
+      expect(items.filter((item) => item.kind === 'user_message')).toHaveLength(1);
+      expect(items.find((item) => item.itemId === `input:${operation.inputId}`)).toMatchObject({
+        kind: 'notice',
+        payload: { origin: 'meeting-organizer', text: '会议整理已开启' }
       });
       const context = await c.context.buildSnapshot(scope, first.sessionId);
-      const section = context.sections.find(section => section.inputId === operation.inputId);
+      const section = context.sections.find((section) => section.inputId === operation.inputId);
       expect(section?.role).toBe('notice');
       expect(JSON.parse(section!.text)).toEqual(request);
     }
     // User-supplied fields cannot turn an actual user message into a service notice.
     const humanDraft = await c.service.createDraft(TENANT, actor);
     const human = await c.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
-      sessionId: first.sessionId, submissionToken: humanDraft.submissionToken,
-      kind: 'queue', content: { ...request, text: '我补充一个要求' }
+      sessionId: first.sessionId,
+      submissionToken: humanDraft.submissionToken,
+      kind: 'queue',
+      content: { ...request, text: '我补充一个要求' }
     });
     if (!human.ok) throw new Error(human.message);
     await c.projection.advance(scope, first.sessionId);
-    expect((await itemsOf(c, first.sessionId)).find(item => item.itemId === `input:${human.inputId}`)?.kind).toBe('user_message');
+    expect(
+      (await itemsOf(c, first.sessionId)).find((item) => item.itemId === `input:${human.inputId}`)
+        ?.kind
+    ).toBe('user_message');
   });
 
   it('persists automatic summaries for the current admission without deleting source history', async () => {
@@ -951,14 +974,28 @@ it('projects goal wake provenance from the event actor rather than its text', as
   const c = ctx();
   const first = await submit(c, '[goal continuation 1] 用户自己输入的文本');
   if (!first.ok) throw Error('submit failed');
-  await c.store.appendEvents(scope, first.sessionId, [{
-    eventId: 'automatic-wake', type: 'input.accepted', itemId: 'input:automatic',
-    source: { kind: 'session', id: first.sessionId, eventId: 'automatic-wake' },
-    actor: { type: 'service', id: 'goal-continuation' },
-    payload: { inputId: 'automatic', inputSeq: 2, kind: 'advance', excerpt: '[goal continuation 1] 目标' }, occurredAt: new Date()
-  }]);
+  await c.store.appendEvents(scope, first.sessionId, [
+    {
+      eventId: 'automatic-wake',
+      type: 'input.accepted',
+      itemId: 'input:automatic',
+      source: { kind: 'session', id: first.sessionId, eventId: 'automatic-wake' },
+      actor: { type: 'service', id: 'goal-continuation' },
+      payload: {
+        inputId: 'automatic',
+        inputSeq: 2,
+        kind: 'advance',
+        excerpt: '[goal continuation 1] 目标'
+      },
+      occurredAt: new Date()
+    }
+  ]);
   await c.projection.advance(scope, first.sessionId);
   const items = await itemsOf(c, first.sessionId);
-  expect(items.find(item => item.itemId === 'input:automatic')?.payload).toMatchObject({ origin: 'goal-continuation' });
-  expect(items.find(item => item.itemId === `input:${first.inputId}`)?.payload).not.toHaveProperty('origin', 'goal-continuation');
+  expect(items.find((item) => item.itemId === 'input:automatic')?.payload).toMatchObject({
+    origin: 'goal-continuation'
+  });
+  expect(
+    items.find((item) => item.itemId === `input:${first.inputId}`)?.payload
+  ).not.toHaveProperty('origin', 'goal-continuation');
 });

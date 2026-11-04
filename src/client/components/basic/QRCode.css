@@ -1,0 +1,15 @@
+.keeco-qr {
+  justify-self: center;
+  flex-shrink: 0;
+}
+
+.keeco-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.keeco-qr-fallback {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

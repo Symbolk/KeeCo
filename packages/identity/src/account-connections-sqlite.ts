@@ -4,7 +4,7 @@ import type { OutboundCredentialSealer } from './device-trust.js';
 
 export interface AccountConnection {
   id: string;
-  localAccountId: string;
+  ownerId: string;
   accountId: string;
   deviceId: string | null;
   baseUrl: string;
@@ -20,19 +20,57 @@ export class SqliteAccountConnections {
     private readonly sealer?: OutboundCredentialSealer
   ) {}
 
+  private initialized: Promise<void> | undefined;
+  private initialize(): Promise<void> {
+    return (this.initialized ??= this.db
+      .migrate('account-link-owner', 1, [
+        {
+          sql: 'SELECT 1 FROM identity_account_connections c WHERE NOT EXISTS(SELECT 1 FROM host_owner_legacy_accounts m WHERE m.account_id=c.local_account_id) LIMIT 1',
+          expectRows: 0
+        },
+        {
+          script: true,
+          sql: `
+        CREATE TABLE host_account_links_next (
+          id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES host_owners(owner_id),
+          remote_account_id TEXT NOT NULL,device_id TEXT,base_url TEXT NOT NULL,target_scope TEXT NOT NULL,
+          state TEXT NOT NULL CHECK(state IN ('connecting','connected','revocation_pending','revoked')),
+          revocation_secret TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,instance_id TEXT
+        );
+        INSERT INTO host_account_links_next
+          SELECT c.id,m.owner_id,c.remote_account_id,c.device_id,c.base_url,c.target_scope,c.state,
+            c.revocation_secret,c.created_at,c.updated_at,c.instance_id
+          FROM identity_account_connections c JOIN host_owner_legacy_accounts m ON m.account_id=c.local_account_id;
+        DROP TABLE identity_account_connections;
+        ALTER TABLE host_account_links_next RENAME TO identity_account_connections;
+        CREATE UNIQUE INDEX host_account_link_origin ON identity_account_connections(owner_id,base_url) WHERE state<>'revoked';
+        CREATE UNIQUE INDEX host_account_link_instance ON identity_account_connections(owner_id,instance_id) WHERE state<>'revoked' AND instance_id IS NOT NULL;
+        CREATE UNIQUE INDEX host_account_link_scope ON identity_account_connections(target_scope) WHERE state<>'revoked';
+      `
+        },
+        { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 }
+      ])
+      .catch((error: unknown) => {
+        this.initialized = undefined;
+        throw error;
+      }));
+  }
+
   async ready(): Promise<void> {
+    await this.initialize();
     if (!this.sealer) throw new Error('本机密钥库不可用，无法安全保存设备授权。');
     await this.sealer.activeKeyId();
   }
 
-  async list(localAccountId: string): Promise<AccountConnection[]> {
+  async list(ownerId: string): Promise<AccountConnection[]> {
+    await this.initialize();
     const { rows } = await this.db.query(
-      'SELECT * FROM identity_account_connections WHERE local_account_id=? ORDER BY created_at',
-      [localAccountId]
+      'SELECT * FROM identity_account_connections WHERE owner_id=? ORDER BY created_at',
+      [ownerId]
     );
     return rows.map((r) => ({
       id: String(r.id),
-      localAccountId: String(r.local_account_id),
+      ownerId: String(r.owner_id),
       accountId: String(r.remote_account_id),
       deviceId: r.device_id === null ? null : String(r.device_id),
       baseUrl: String(r.base_url),
@@ -43,36 +81,25 @@ export class SqliteAccountConnections {
   }
 
   async begin(input: Omit<AccountConnection, 'id' | 'state'>): Promise<AccountConnection> {
-    const links = await this.list(input.localAccountId);
+    const links = await this.list(input.ownerId);
     if (
       links.some(
         (link) =>
-          (!input.instanceId || link.instanceId === input.instanceId) &&
-          link.accountId !== input.accountId
+          link.state !== 'revoked' &&
+          (link.baseUrl === input.baseUrl ||
+            (input.instanceId && link.instanceId === input.instanceId))
       )
     )
-      throw new Error('本地主体已关联其他统一账号，请先单独处理数据归属。');
-    const existing = links.find((c) => c.baseUrl === input.baseUrl);
-    if (
-      existing &&
-      (existing.accountId !== input.accountId ||
-        existing.instanceId !== input.instanceId ||
-        existing.state !== 'revoked')
-    )
-      throw new Error('请先撤销原连接；关联其他账号需要单独处理本地数据归属。');
-    const connection = {
-      ...input,
-      id: existing?.id ?? newEntityId(),
-      state: 'connecting' as const
-    };
+      throw new Error('请先断开此服务的现有连接。');
+    const connection = { ...input, id: newEntityId(), state: 'connecting' as const };
     const now = new Date().toISOString();
     await this.db.transaction([
       {
-        sql: `INSERT INTO identity_account_connections(id,local_account_id,remote_account_id,device_id,base_url,target_scope,instance_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'connecting',?,?)
+        sql: `INSERT INTO identity_account_connections(id,owner_id,remote_account_id,device_id,base_url,target_scope,instance_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'connecting',?,?)
         ON CONFLICT(id) DO UPDATE SET device_id=excluded.device_id,target_scope=excluded.target_scope,instance_id=excluded.instance_id,state='connecting',updated_at=excluded.updated_at`,
         params: [
           connection.id,
-          input.localAccountId,
+          input.ownerId,
           input.accountId,
           input.deviceId,
           input.baseUrl,
@@ -132,8 +159,8 @@ export class SqliteAccountConnections {
   async revocationKey(connection: AccountConnection): Promise<string | null> {
     const row = (
       await this.db.query(
-        'SELECT revocation_secret FROM identity_account_connections WHERE id=? AND local_account_id=?',
-        [connection.id, connection.localAccountId]
+        'SELECT revocation_secret FROM identity_account_connections WHERE id=? AND owner_id=?',
+        [connection.id, connection.ownerId]
       )
     ).rows[0];
     if (!row?.revocation_secret) return null;
@@ -162,9 +189,9 @@ export class SqliteAccountConnections {
 
   private audit(connection: AccountConnection, action: string, now: string) {
     return {
-      sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('',NULL,'account',?,?,'account_connection',?,?,?)",
+      sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('',NULL,'local-owner',?,?,'account_connection',?,?,?)",
       params: [
-        connection.localAccountId,
+        connection.ownerId,
         action,
         connection.id,
         JSON.stringify({

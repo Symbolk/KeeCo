@@ -1,9 +1,11 @@
+import type { Principal } from '@keeco/contracts';
 import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
 import { refreshOfficeSkillCatalog } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-platform';
 import {
   SkillError,
+  validateNativeSkill,
   type SkillAssetMetaRecord,
   type SkillDraftRecord,
   type SkillRecord,
@@ -24,6 +26,7 @@ import type { SkillPublicationService } from '@keeco/plugins/builtin/skills';
  */
 
 export interface SkillRouteOptions {
+  authoringPrincipal?: (request: FastifyRequest) => Principal | null;
   prepareCatalog?: (tenantId: string) => Promise<void>;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: SkillService | null;
@@ -135,6 +138,25 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     done(null, body)
   );
   const { service, authorize, resolveActor } = options;
+  const authoringPrincipal = (request: FastifyRequest) => {
+    const principal = options.authoringPrincipal?.(request);
+    if (options.authoringPrincipal && !principal)
+      throw new SkillError('skill_forbidden', 'Authenticated author is required.');
+    const target = (request.query as { enterpriseId?: unknown }).enterpriseId;
+    const bodyTarget = ((request.body ?? {}) as { enterpriseId?: unknown }).enterpriseId;
+    if (
+      (bodyTarget !== undefined && bodyTarget !== target) ||
+      (target !== undefined && (typeof target !== 'string' || !target))
+    )
+      throw new SkillError('invalid_skill', 'Skill authoring target is invalid.');
+    if (
+      target !== undefined &&
+      principal &&
+      (principal.kind !== 'account' || principal.scope.tenantId !== target)
+    )
+      throw new SkillError('skill_forbidden', 'The requested authoring scope is unavailable.');
+    return principal;
+  };
 
   const requireActor = async (
     request: FastifyRequest,
@@ -147,6 +169,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     if (permission !== '' && !(await authorize(actor, permission))) {
       return null;
     }
+    if (permission === WRITE) authoringPrincipal(request);
     return actor;
   };
 
@@ -407,7 +430,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       if (body.instruction !== undefined) {
         if (typeof body.instruction !== 'string')
           throw new SkillError('invalid_skill', 'Skill instruction must be text.');
-        const skill = await requireService().createFromInstruction({
+        const principal = authoringPrincipal(request);
+        const input = {
           ...localization,
           tenantId: actor.tenantId,
           actor: actor.userId,
@@ -415,7 +439,10 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
           name: localization.name ?? '',
           description: localization.description ?? '',
           instruction: body.instruction
-        });
+        };
+        const skill = principal
+          ? await requireService().createNativeFromInstruction(principal, input)
+          : await requireService().createFromInstruction(input);
         return reply.code(201).send(skillWire(skill));
       }
       const skill = await requireService().createSkill({
@@ -459,13 +486,29 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         sourceDigest?: string;
       };
       await requireManage(actor, id);
-      const { revision } = await requireService().publishRevision({
+      const principal = authoringPrincipal(request);
+      const input = {
         tenantId: actor.tenantId,
         skillId: id,
         manifest: body.manifest as never,
         ...(typeof body.sourceDigest === 'string' ? { sourceDigest: body.sourceDigest } : {}),
         actor: actor.userId
-      });
+      };
+      let native = false;
+      if (principal) {
+        try {
+          validateNativeSkill(input.manifest);
+          native = true;
+        } catch (error) {
+          // Broader existing domain authoring keeps its complete content. It
+          // receives no native builder proof and cannot enter this store lane.
+          if (!(error instanceof SkillError) || error.code !== 'invalid_revision') throw error;
+        }
+      }
+      const { revision } =
+        native && principal
+          ? await requireService().publishNativeRevision(principal, input)
+          : await requireService().publishRevision(input);
       return reply.code(201).send(revisionWire(revision));
     } catch (error) {
       return sendError(error, reply);

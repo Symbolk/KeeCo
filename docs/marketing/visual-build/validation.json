@@ -21,9 +21,7 @@
     "font_policy": {
       "checked_text_script_count": 87,
       "native_font_rendering_verified": false,
-      "observed_font_families": [
-        "PingFang SC"
-      ],
+      "observed_font_families": ["PingFang SC"],
       "observed_font_use_counts": {
         "PingFang SC": 87
       },
@@ -31,10 +29,7 @@
       "performed": true
     },
     "slide_count": 10,
-    "slide_size_in": [
-      16.6667,
-      9.375
-    ],
+    "slide_size_in": [16.6667, 9.375],
     "warning_count": 0,
     "warnings": [],
     "exitCode": 0,
@@ -42,9 +37,7 @@
     "fontPolicy": {
       "checked_text_script_count": 87,
       "native_font_rendering_verified": false,
-      "observed_font_families": [
-        "PingFang SC"
-      ],
+      "observed_font_families": ["PingFang SC"],
       "observed_font_use_counts": {
         "PingFang SC": 87
       },
@@ -54,17 +47,13 @@
   },
   "fontSelection": {
     "basis": "design",
-    "approvedFamilies": [
-      "PingFang SC"
-    ],
+    "approvedFamilies": ["PingFang SC"],
     "scriptFonts": {},
     "referenceSha256": null,
     "referenceFontsVerifiedInEncodedText": false,
     "checked_text_script_count": 87,
     "native_font_rendering_verified": false,
-    "observed_font_families": [
-      "PingFang SC"
-    ],
+    "observed_font_families": ["PingFang SC"],
     "observed_font_use_counts": {
       "PingFang SC": 87
     },

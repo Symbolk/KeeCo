@@ -9,13 +9,7 @@
   "homepage": "https://github.com/OpenDCAI/DataMind",
   "repository": "https://github.com/OpenDCAI/DataMind",
   "license": "Apache-2.0",
-  "keywords": [
-    "rag",
-    "graphrag",
-    "knowledge-base",
-    "memory",
-    "codex"
-  ],
+  "keywords": ["rag", "graphrag", "knowledge-base", "memory", "codex"],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
@@ -24,11 +18,7 @@
     "longDescription": "Connect Codex to the DataMind runtime. The plugin is an adapter only: DataMind owns profiles, storage, RAG, GraphRAG, Memory and agent execution.",
     "developerName": "DataMind contributors",
     "category": "Productivity",
-    "capabilities": [
-      "Interactive",
-      "Read",
-      "Write"
-    ],
+    "capabilities": ["Interactive", "Read", "Write"],
     "websiteURL": "https://opendcai.github.io/DataMind-Doc/",
     "defaultPrompt": [
       "用 DataMind 使用这个文件夹：",

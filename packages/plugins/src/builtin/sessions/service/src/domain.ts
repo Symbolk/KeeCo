@@ -47,6 +47,7 @@ export interface SessionRecord {
     requestTitle: string;
     contextRef: string | null;
     context: readonly {
+      summarySource?: import('@keeco/agent-protocol').SessionSummarySource;
       role: 'input' | 'agent' | 'summary' | 'notice';
       text: string;
       inputId: string | null;

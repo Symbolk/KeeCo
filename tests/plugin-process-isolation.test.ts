@@ -2,20 +2,28 @@ import { it, expect } from 'vitest';
 import { startPluginHost } from '../apps/api/src/process-supervisor.js';
 import type { AddressInfo } from 'node:net';
 
-it.each([false, true])('preserves a Windows plugin child IPC shutdown receipt (failure=%s)', async failure => {
-  const host = await startPluginHost({
-    entry: new URL('./fixtures/plugin-host-child.mjs', import.meta.url),
-    args: failure ? ['--fail-shutdown'] : [], host: '127.0.0.1', port: 0, platform: 'win32'
-  });
-  try {
-    const url = `http://127.0.0.1:${(host.server.address() as AddressInfo).port}`;
-    await expect.poll(async () => (await fetch(url)).ok).toBe(true);
-    const pid = host.childPid!;
-    if (failure) await expect(host.close()).rejects.toThrow('plugin_host_shutdown_failed');
-    else await host.close();
-    expect(() => process.kill(pid, 0)).toThrow();
-  } finally { await host.close().catch(() => undefined); }
-});
+it.each([false, true])(
+  'preserves a Windows plugin child IPC shutdown receipt (failure=%s)',
+  async (failure) => {
+    const host = await startPluginHost({
+      entry: new URL('./fixtures/plugin-host-child.mjs', import.meta.url),
+      args: failure ? ['--fail-shutdown'] : [],
+      host: '127.0.0.1',
+      port: 0,
+      platform: 'win32'
+    });
+    try {
+      const url = `http://127.0.0.1:${(host.server.address() as AddressInfo).port}`;
+      await expect.poll(async () => (await fetch(url)).ok).toBe(true);
+      const pid = host.childPid!;
+      if (failure) await expect(host.close()).rejects.toThrow('plugin_host_shutdown_failed');
+      else await host.close();
+      expect(() => process.kill(pid, 0)).toThrow();
+    } finally {
+      await host.close().catch(() => undefined);
+    }
+  }
+);
 
 it('kills a CPU-stalled plugin host, keeps admission alive, and replaces only after exit', async () => {
   const host = await startPluginHost({

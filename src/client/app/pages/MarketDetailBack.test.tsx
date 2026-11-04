@@ -16,9 +16,19 @@ afterEach(cleanup);
 describe('market detail window navigation', () => {
   it('returns a plugin detail to the originating session and query', () => {
     const fallback = vi.fn();
-    render(<MemoryRouter initialEntries={[{ pathname: '/market/plugin', state: { marketReturnTo: { pathname: '/session/s1', search: '?view=conversation' } } }]}>
-      <MarketDetailBack onBack={fallback} /><Location />
-    </MemoryRouter>);
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/market/plugin',
+            state: { marketReturnTo: { pathname: '/session/s1', search: '?view=conversation' } }
+          }
+        ]}
+      >
+        <MarketDetailBack onBack={fallback} />
+        <Location />
+      </MemoryRouter>
+    );
     fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
     expect(screen.getByRole('status').textContent).toBe('/session/s1?view=conversation');
     expect(fallback).not.toHaveBeenCalled();

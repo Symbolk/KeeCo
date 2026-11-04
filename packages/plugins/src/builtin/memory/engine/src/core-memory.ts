@@ -69,10 +69,14 @@ export class CoreMemory<Actor> {
   constructor(
     private readonly pool: Pool,
     private readonly authority: MemoryScopeAuthority<Actor>
-  ) { this.authorityHandoff = new PgMemoryHandoff(pool,{scopes:(db,actor,write)=>{
-    if (this.gate.closed) throw new Error('core_memory_closed');
-    return authority.scopes(db,actor,write);
-  }}); }
+  ) {
+    this.authorityHandoff = new PgMemoryHandoff(pool, {
+      scopes: (db, actor, write) => {
+        if (this.gate.closed) throw new Error('core_memory_closed');
+        return authority.scopes(db, actor, write);
+      }
+    });
+  }
   readonly authorityHandoff: MemoryAuthorityHandoffPort<Actor>;
 
   private async within<T>(
@@ -83,11 +87,12 @@ export class CoreMemory<Actor> {
     return this.gate.run(
       () => new Error('core_memory_closed'),
       async () => {
-        return pgTransaction(this.pool,async db => {
-          const scopes = await this.authority.scopes(db,actor,write);
-          const result = await work(db,scopes);
-          const current = await this.authority.scopes(db,actor,false);
-          if (JSON.stringify(current)!==JSON.stringify(scopes)) throw new CoreMemoryError('memory_denied');
+        return pgTransaction(this.pool, async (db) => {
+          const scopes = await this.authority.scopes(db, actor, write);
+          const result = await work(db, scopes);
+          const current = await this.authority.scopes(db, actor, false);
+          if (JSON.stringify(current) !== JSON.stringify(scopes))
+            throw new CoreMemoryError('memory_denied');
           return result;
         });
       }
@@ -212,15 +217,32 @@ export class CoreMemory<Actor> {
       }));
     });
   }
-  historyIndex(actor: Actor, scope: MemoryScopeRef, options: { beforeRevision?: number; limit?: number } = {}): Promise<MemoryDocumentHistoryIndex> {
+  historyIndex(
+    actor: Actor,
+    scope: MemoryScopeRef,
+    options: { beforeRevision?: number; limit?: number } = {}
+  ): Promise<MemoryDocumentHistoryIndex> {
     const limit = options.limit ?? 20;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 || (options.beforeRevision !== undefined && (!Number.isSafeInteger(options.beforeRevision) || options.beforeRevision < 1))) throw new CoreMemoryError('memory_invalid');
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 50 ||
+      (options.beforeRevision !== undefined &&
+        (!Number.isSafeInteger(options.beforeRevision) || options.beforeRevision < 1))
+    )
+      throw new CoreMemoryError('memory_invalid');
     return this.within(actor, false, async (db, scopes) => {
-      if (!scopes.some(item => sameScope(item, scope))) throw new CoreMemoryError('memory_denied');
-      const rows = (await db.query<{
-        revision: number; command_id: string | null; enabled: boolean; updated_at: string; erased: boolean;
-      }>(
-        `SELECT v.revision,c.command_id,(v.data->>'enabled')::boolean AS enabled,
+      if (!scopes.some((item) => sameScope(item, scope)))
+        throw new CoreMemoryError('memory_denied');
+      const rows = (
+        await db.query<{
+          revision: number;
+          command_id: string | null;
+          enabled: boolean;
+          updated_at: string;
+          erased: boolean;
+        }>(
+          `SELECT v.revision,c.command_id,(v.data->>'enabled')::boolean AS enabled,
          v.data->>'updatedAt' AS updated_at,
          COALESCE((v.data->>'erased')::boolean,(v.data->>'deleted')::boolean,false) AS erased
          FROM memory_versions v JOIN memory_records r ON r.id=v.record_id
@@ -229,28 +251,52 @@ export class CoreMemory<Actor> {
            ORDER BY deleted,updated_at DESC,id LIMIT 1)
          AND ($3::bigint IS NULL OR v.revision<$3::bigint)
          ORDER BY v.revision DESC LIMIT $4`,
-        [scope.kind, scope.id, options.beforeRevision ?? null, limit + 1]
-      )).rows;
-      const items = rows.slice(0, limit).map(row => ({ revision: row.revision, commandId: row.command_id,
-        enabled: row.enabled, updatedAt: row.updated_at, erased: row.erased }));
+          [scope.kind, scope.id, options.beforeRevision ?? null, limit + 1]
+        )
+      ).rows;
+      const items = rows.slice(0, limit).map((row) => ({
+        revision: row.revision,
+        commandId: row.command_id,
+        enabled: row.enabled,
+        updatedAt: row.updated_at,
+        erased: row.erased
+      }));
       return { items, nextBeforeRevision: rows.length > limit ? items.at(-1)!.revision : null };
     });
   }
-  historyVersion(actor: Actor, scope: MemoryScopeRef, revision: number): Promise<MemoryDocumentHistory | null> {
-    if (!Number.isSafeInteger(revision) || revision < 1) throw new CoreMemoryError('memory_invalid');
+  historyVersion(
+    actor: Actor,
+    scope: MemoryScopeRef,
+    revision: number
+  ): Promise<MemoryDocumentHistory | null> {
+    if (!Number.isSafeInteger(revision) || revision < 1)
+      throw new CoreMemoryError('memory_invalid');
     return this.within(actor, false, async (db, scopes) => {
-      if (!scopes.some(item => sameScope(item, scope))) throw new CoreMemoryError('memory_denied');
-      const row = (await db.query<{ revision: number; data: ScopedMemoryRecord & { erased?: boolean }; command_id: string | null }>(
-        `SELECT v.revision,v.data,c.command_id FROM memory_versions v
+      if (!scopes.some((item) => sameScope(item, scope)))
+        throw new CoreMemoryError('memory_denied');
+      const row = (
+        await db.query<{
+          revision: number;
+          data: ScopedMemoryRecord & { erased?: boolean };
+          command_id: string | null;
+        }>(
+          `SELECT v.revision,v.data,c.command_id FROM memory_versions v
          JOIN memory_records r ON r.id=v.record_id
          LEFT JOIN memory_commands c ON c.record_id=v.record_id AND c.revision=v.revision
          WHERE r.id=(SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2
            ORDER BY deleted,updated_at DESC,id LIMIT 1) AND v.revision=$3::bigint LIMIT 1`,
-        [scope.kind, scope.id, revision]
-      )).rows[0];
+          [scope.kind, scope.id, revision]
+        )
+      ).rows[0];
       if (!row) return null;
-      return { revision: row.revision, memory: { text: row.data.body ?? '' }, enabled: row.data.enabled,
-        updatedAt: row.data.updatedAt, commandId: row.command_id, erased: row.data.erased ?? row.data.deleted };
+      return {
+        revision: row.revision,
+        memory: { text: row.data.body ?? '' },
+        enabled: row.data.enabled,
+        updatedAt: row.data.updatedAt,
+        commandId: row.command_id,
+        erased: row.data.erased ?? row.data.deleted
+      };
     });
   }
   async save(actor: Actor, input: SaveScopedMemory, source?: { sessionId?: string }) {
@@ -287,8 +333,11 @@ export class CoreMemory<Actor> {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         JSON.stringify(['memory', input.scope])
       ]);
-      const owned = await db.query<{id:string}>('SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2',[input.scope.kind,input.scope.id]);
-      for (const row of owned.rows) await this.authorityHandoff.checkWrite(actor,row.id);
+      const owned = await db.query<{ id: string }>(
+        'SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2',
+        [input.scope.kind, input.scope.id]
+      );
+      for (const row of owned.rows) await this.authorityHandoff.checkWrite(actor, row.id);
       const prior = (
         await db.query<{ digest: string; record_id: string; revision: number }>(
           'SELECT * FROM memory_commands WHERE scope_kind=$1 AND scope_id=$2 AND command_id=$3',

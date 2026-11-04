@@ -7,28 +7,80 @@ import {
 } from './personal-companion.js';
 import { companionDay, companionGreetingPrompt } from './companion-greeting.js';
 
-/** Same account alias and Session owner as PostgreSQL; SQLite only adapts persistence. */
+/** Device owner aliases retain the existing Session and human membership identities. */
 export class SqlitePersonalCompanion implements PersonalCompanionRepository {
+  private ownerPoliciesReady: Promise<void> | undefined;
   constructor(
     private readonly db: SessionSqliteDatabase,
     private readonly store: SqliteSessionStore,
     private readonly workspaceId: string
   ) {}
-  async accountOf(actor: CompanionActor) {
-    const rows = (
+  private ensureOwnerPolicies() {
+    // Only migration initialization is shared. Live identity and session access
+    // are still read on every request; an unsuccessful initialization can retry.
+    return (this.ownerPoliciesReady ??= this.migrateOwnerPolicies().catch((error: unknown) => {
+      this.ownerPoliciesReady = undefined;
+      throw error;
+    }));
+  }
+  private async migrateOwnerPolicies() {
+    await this.db.coordinate('companion-owner-policies:migration', async () => {
+      const version = Number(
+        (
+          await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+            'companion-owner-alias'
+          ])
+        ).rows[0]?.version ?? 0
+      );
+      if (version <= 1)
+        await this.db.migrate('companion-owner-alias', 1, [
+          {
+            sql: `UPDATE session_aliases SET source_id=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=source_id) WHERE source_kind='personal-companion' AND source_id IN (SELECT account_id FROM host_owner_legacy_accounts)`
+          }
+        ]);
+      await this.db.migrate('companion-owner-alias', 2, [
+        {
+          sql: `CREATE TABLE companion_goal_owner_backup (
+        goal_id TEXT PRIMARY KEY, authorization TEXT NOT NULL, revision INTEGER NOT NULL)`
+        },
+        {
+          sql: `INSERT INTO companion_goal_owner_backup
+        SELECT g.id,g.authorization,g.revision FROM session_goals g
+        JOIN sessions s ON s.id=g.session_id AND s.tenant_id=g.tenant_id
+        JOIN host_owners h ON h.tenant_id=s.tenant_id AND h.owner_user_id=s.owner_id
+        JOIN host_owner_legacy_accounts l ON l.owner_id=h.owner_id
+          AND l.account_id=json_extract(g.authorization,'$.companionPolicy.accountId')
+        JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id
+          AND a.source_kind='personal-companion' AND a.source_id=h.owner_id
+        WHERE json_extract(g.authorization,'$.principalId')=h.owner_user_id
+          AND json_type(g.authorization,'$.companionPolicy.ownerId') IS NULL`
+        },
+        {
+          sql: `UPDATE session_goals SET authorization=json_set(
+        json_remove(authorization,'$.companionPolicy.accountId'),
+        '$.companionPolicy.ownerId',(SELECT owner_id FROM host_owner_legacy_accounts
+          WHERE account_id=json_extract(session_goals.authorization,'$.companionPolicy.accountId'))),
+        revision=revision+1 WHERE id IN (SELECT goal_id FROM companion_goal_owner_backup)`
+        }
+      ]);
+    });
+  }
+  async ownerOf(actor: CompanionActor) {
+    await this.ensureOwnerPolicies();
+    const row = (
       await this.db.query(
-        `SELECT a.id FROM identity_accounts a
-      JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
-      JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-      WHERE a.status='active' AND a.owner_user_id=u.id AND u.id=? AND u.tenant_id=?`,
-        [actor.userId, actor.tenantId]
+        `SELECT h.owner_id FROM host_owners h
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
+      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+      WHERE h.tenant_id=? AND h.owner_user_id=?`,
+        [actor.tenantId, actor.userId]
       )
-    ).rows;
-    return rows.length === 1 ? String(rows[0]!['id']) : null;
+    ).rows[0];
+    return row ? { ownerId: String(row.owner_id) } : null;
   }
   async read(actor: CompanionActor, sessionId?: string) {
-    const account = await this.accountOf(actor);
-    if (!account) return null;
+    const ownerId = (await this.ownerOf(actor))?.ownerId;
+    if (!ownerId) return null;
     const row = (
       await this.db.query(
         `SELECT s.id FROM session_aliases a JOIN sessions s ON s.id=a.session_id AND s.tenant_id=a.tenant_id
@@ -36,7 +88,7 @@ export class SqlitePersonalCompanion implements PersonalCompanionRepository {
       WHERE a.source_kind='personal-companion' AND a.source_id=? AND a.tenant_id=?
       AND s.owner_type='human' AND s.owner_id=? AND s.lifecycle='open'
       AND NOT EXISTS(SELECT 1 FROM session_memberships other WHERE other.session_id=s.id AND other.status='active' AND (other.principal_type<>'human' OR other.principal_id<>?))`,
-        [actor.userId, account, actor.tenantId, actor.userId, actor.userId]
+        [actor.userId, ownerId, actor.tenantId, actor.userId, actor.userId]
       )
     ).rows[0];
     return row && (!sessionId || row['id'] === sessionId) ? { sessionId: String(row['id']) } : null;
@@ -52,16 +104,16 @@ export class SqlitePersonalCompanion implements PersonalCompanionRepository {
     );
   }
   async ensure(actor: CompanionActor) {
-    const account = await this.accountOf(actor);
-    if (!account) throw new CompanionError('companion_denied');
-    return this.db.coordinate(`personal-companion:${account}`, async () => {
+    const ownerId = (await this.ownerOf(actor))?.ownerId;
+    if (!ownerId) throw new CompanionError('companion_denied');
+    return this.db.coordinate(`personal-companion:${ownerId}`, async () => {
       const existing = await this.read(actor);
       if (existing) return existing;
       if (
         (
           await this.db.query(
             "SELECT 1 FROM session_aliases WHERE tenant_id=? AND source_kind='personal-companion' AND source_id=?",
-            [actor.tenantId, account]
+            [actor.tenantId, ownerId]
           )
         ).rows.length
       )
@@ -72,9 +124,9 @@ export class SqlitePersonalCompanion implements PersonalCompanionRepository {
         workspaceId: this.workspaceId,
         ownerType: 'human',
         ownerId: actor.userId,
-        title: '考拉',
+        title: 'KeeCo',
         now: new Date(),
-        aliases: [{ sourceKind: 'personal-companion', sourceId: account }]
+        aliases: [{ sourceKind: 'personal-companion', sourceId: ownerId }]
       });
       const created = await this.read(actor);
       if (!created) throw new CompanionError('companion_unavailable');

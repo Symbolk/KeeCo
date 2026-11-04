@@ -400,7 +400,6 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       for (const invalid of [
         { deliveryKey: 42 },
         { deliveryKey: 'x'.repeat(513) },
-        { payload: null },
         { workflowId: {} }
       ]) {
         expect(
@@ -417,14 +416,16 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           })
         ).statusCode
       ).toBe(404);
-      const invalidInput = await app.inject({
-        method: 'POST',
-        url: base,
-        payload: { ...payload, deliveryKey: 'invalid-input', payload: { wrong: 'shape' } }
-      });
-      expect(invalidInput.statusCode, invalidInput.body).toBe(422);
-      expect(invalidInput.json().error.code).toBe('workflow_input_invalid');
-      expect(await queue!.findDelivery(tenantId, 'invalid-input')).toBeNull();
+      for (const invalidPayload of [null, { wrong: 'shape' }]) {
+        const invalidInput = await app.inject({
+          method: 'POST',
+          url: base,
+          payload: { ...payload, deliveryKey: 'invalid-input', payload: invalidPayload }
+        });
+        expect(invalidInput.statusCode, invalidInput.body).toBe(422);
+        expect(invalidInput.json().error.code).toBe('workflow_input_invalid');
+        expect(await queue!.findDelivery(tenantId, 'invalid-input')).toBeNull();
+      }
       const ownList = (await app.inject({ method: 'GET', url: base })).json().items;
       expect(ownList.map((item: { id: string }) => item.id)).toContain(httpId);
       expect(ownList.find((item: { id: string }) => item.id === httpId)).not.toHaveProperty(

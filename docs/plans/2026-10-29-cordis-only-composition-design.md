@@ -15,13 +15,13 @@
 
 ## 2. 术语
 
-| 术语 | 含义 |
-| --- | --- |
-| 宿主 | 进程入口与 `HarnessHost`。不是插件，负责创建根 Context、校验发布、管理作用域生命周期和按序关闭 |
-| 作用域 | 根 Context 派生出的子 Context，分为根、代次、会话、执行四级 |
-| 导出 | 子作用域可以读取的上级服务名单；名单之外的上级服务在子作用域中不可读 |
-| 职责 | 条目的 `role`：`authority`（权威事实的唯一来源）、`required`（缺失则相应作用域不可用）、`optional`（缺失只少一项能力） |
-| 组合声明 | 描述各作用域挂载哪些受信模块及其配置的文件；构建时解析，发布时封存 |
+| 术语     | 含义                                                                                                                   |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 宿主     | 进程入口与 `HarnessHost`。不是插件，负责创建根 Context、校验发布、管理作用域生命周期和按序关闭                         |
+| 作用域   | 根 Context 派生出的子 Context，分为根、代次、会话、执行四级                                                            |
+| 导出     | 子作用域可以读取的上级服务名单；名单之外的上级服务在子作用域中不可读                                                   |
+| 职责     | 条目的 `role`：`authority`（权威事实的唯一来源）、`required`（缺失则相应作用域不可用）、`optional`（缺失只少一项能力） |
+| 组合声明 | 描述各作用域挂载哪些受信模块及其配置的文件；构建时解析，发布时封存                                                     |
 
 ## 3. 现状
 
@@ -29,15 +29,15 @@
 
 除 `packages/cordis` 与测试外，代码中有 7 处 `new Context()`：
 
-| 位置 | 用途 |
-| --- | --- |
-| `apps/api/src/runtime.ts:61` | API 与个人本地的进程根，挂载平台三项与业务 profile 条目 |
-| `apps/cli/src/worker.ts:196` | Worker 进程根 |
-| `apps/mobile/host/trusted-entries.ts:550` | 移动受信宿主的业务组合根 |
-| `packages/harness/src/host-core.ts:174` | 每个 `HarnessGeneration` 一个根（默认、安装、候选、退役） |
-| `packages/execution-plane/src/harness/session-plugins.ts:172` | 每个图节点一个根 |
-| `packages/plugins/src/builtin/session-commands/index.ts:34` | 会话命令注册表 |
-| `apps/cli/src/acp-runtime.ts:379` | ACP 进程的预算服务 |
+| 位置                                                          | 用途                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------- |
+| `apps/api/src/runtime.ts:61`                                  | API 与个人本地的进程根，挂载平台三项与业务 profile 条目   |
+| `apps/cli/src/worker.ts:196`                                  | Worker 进程根                                             |
+| `apps/mobile/host/trusted-entries.ts:550`                     | 移动受信宿主的业务组合根                                  |
+| `packages/harness/src/host-core.ts:174`                       | 每个 `HarnessGeneration` 一个根（默认、安装、候选、退役） |
+| `packages/execution-plane/src/harness/session-plugins.ts:172` | 每个图节点一个根                                          |
+| `packages/plugins/src/builtin/session-commands/index.ts:34`   | 会话命令注册表                                            |
+| `apps/cli/src/acp-runtime.ts:379`                             | ACP 进程的预算服务                                        |
 
 代码里的“平台”指 `platformProfile` 的三行：`@keeco/monitor`、`@keeco/agent-context`，以及在 `runtime.ts` 中内联、只用于确认释放的 `@keeco/foundation`。
 
@@ -60,17 +60,17 @@
 
 ### 3.5 组合根与代码结构
 
-| 指标 | 数值 |
-| --- | --- |
-| `apps/api/src/app.ts` | 11028 行，110 处路由注册，101 处直接创建存储（其中 4 处 `InMemory*`） |
-| `apps/api/src/local-entry.ts` | 6252 行，32 处路由注册 |
-| 路由注册函数 | 两个入口共有 22 个；只在 `app.ts` 中的 88 个；只在 `local-entry.ts` 中的 8 个 |
-| `packages/execution-plane/src/worker.ts` 与 `apps/cli/src/worker.ts` | 2725 行与 1510 行 |
-| `apps/api` 中 `runtime.context.X` 访问 | 230 次 |
-| 不经 `inject` 的服务读取（`*.get('服务名')`） | 123 处，分布在 43 个文件 |
-| 声明 `inject` 的插件 | 66 处 |
-| `@keeco/execution-plane` 依赖的内部包 | 45 个 |
-| profile 常量条目 | 78 行 |
+| 指标                                                                 | 数值                                                                          |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `apps/api/src/app.ts`                                                | 11028 行，110 处路由注册，101 处直接创建存储（其中 4 处 `InMemory*`）         |
+| `apps/api/src/local-entry.ts`                                        | 6252 行，32 处路由注册                                                        |
+| 路由注册函数                                                         | 两个入口共有 22 个；只在 `app.ts` 中的 88 个；只在 `local-entry.ts` 中的 8 个 |
+| `packages/execution-plane/src/worker.ts` 与 `apps/cli/src/worker.ts` | 2725 行与 1510 行                                                             |
+| `apps/api` 中 `runtime.context.X` 访问                               | 230 次                                                                        |
+| 不经 `inject` 的服务读取（`*.get('服务名')`）                        | 123 处，分布在 43 个文件                                                      |
+| 声明 `inject` 的插件                                                 | 66 处                                                                         |
+| `@keeco/execution-plane` 依赖的内部包                                | 45 个                                                                         |
+| profile 常量条目                                                     | 78 行                                                                         |
 
 ### 3.6 Cordis 内核语义
 
@@ -93,42 +93,42 @@ composition 在挂载时检查 Fiber 是否 `ACTIVE`（`mount.ts:172`）；挂�
 
 ### 4.1 架构合理性
 
-| 问题 | 依据 | 目标 |
-| --- | --- | --- |
-| 多个根，互相不可见 | 第 3.1 节，共 7 处 | 每进程一个根，其余都是作用域 |
-| Cordis 之外还有第二套装配 | 桥接接口（第 3.3 节）与手写组合根（第 3.5 节） | 插件只通过 `inject`、`provide` 与作用域交互，桥接接口和组合根删除 |
-| 两条执行路径 | 第 3.4 节 | 只保留代次路径 |
-| Harness 核心服务不可替换 | 名单写死在 `prepare()` 中 | 由组合声明列出，按条目挂载 |
-| 个人本地与服务器两套入口 | 路由注册函数只有 22 个重合 | 一个入口，profile 决定装配内容 |
-| `execution-plane` 是依赖枢纽 | 依赖 45 个内部包 | 装配职责交给组合声明；`execution-plane` 只保留执行目标、执行协议和 Harness 适配，业务包不再经由它被引入 |
+| 问题                         | 依据                                           | 目标                                                                                                    |
+| ---------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 多个根，互相不可见           | 第 3.1 节，共 7 处                             | 每进程一个根，其余都是作用域                                                                            |
+| Cordis 之外还有第二套装配    | 桥接接口（第 3.3 节）与手写组合根（第 3.5 节） | 插件只通过 `inject`、`provide` 与作用域交互，桥接接口和组合根删除                                       |
+| 两条执行路径                 | 第 3.4 节                                      | 只保留代次路径                                                                                          |
+| Harness 核心服务不可替换     | 名单写死在 `prepare()` 中                      | 由组合声明列出，按条目挂载                                                                              |
+| 个人本地与服务器两套入口     | 路由注册函数只有 22 个重合                     | 一个入口，profile 决定装配内容                                                                          |
+| `execution-plane` 是依赖枢纽 | 依赖 45 个内部包                               | 装配职责交给组合声明；`execution-plane` 只保留执行目标、执行协议和 Harness 适配，业务包不再经由它被引入 |
 
 ### 4.2 代码合理性
 
-| 问题 | 依据 | 目标 |
-| --- | --- | --- |
+| 问题                 | 依据                                                                                | 目标                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | 服务定位多于依赖声明 | 不经 `inject` 的读取 123 处，`runtime.context.X` 230 次，而 `inject` 声明只有 66 处 | 插件用 `inject` 声明依赖；子作用域只能读取导出名单中的服务，未声明的读取在测试中失败 |
-| 存储的选择分散 | 组合根中 101 处直接创建存储 | 领域插件根据存储所有者的类型创建本域适配器；`InMemory*` 只出现在测试 bundle 中 |
-| 状态机重复 | 桥接接口用三态记录模拟 Fiber 生命周期 | 贡献直接由作用域内插件的 `ctx.effect` 承担，随 Fiber 释放 |
-| 隐式顺序依赖 | 路由先于代次排队、代次重载后重新排队 | 依赖关系全部写成 `inject`；启动校验报告无法满足的依赖 |
-| 每个入口重复接线 | 同一领域在两个入口中各写一遍 | 领域的接线只存在于该领域插件的 `apply` 中 |
+| 存储的选择分散       | 组合根中 101 处直接创建存储                                                         | 领域插件根据存储所有者的类型创建本域适配器；`InMemory*` 只出现在测试 bundle 中       |
+| 状态机重复           | 桥接接口用三态记录模拟 Fiber 生命周期                                               | 贡献直接由作用域内插件的 `ctx.effect` 承担，随 Fiber 释放                            |
+| 隐式顺序依赖         | 路由先于代次排队、代次重载后重新排队                                                | 依赖关系全部写成 `inject`；启动校验报告无法满足的依赖                                |
+| 每个入口重复接线     | 同一领域在两个入口中各写一遍                                                        | 领域的接线只存在于该领域插件的 `apply` 中                                            |
 
 ### 4.3 性能合理性
 
 合并成一棵树会改变以下几项开销，迁移前需要测出基线，迁移后对比：
 
-| 关注点 | 原因 | 设计约束 |
-| --- | --- | --- |
-| 事件分发 | 整棵树共用一张监听表，`llm/stream`、`agent/assistant-stream` 等事件在每个流式增量上分发。作用域越多，同名监听越多，每次分发的过滤次数越多 | 流式增量这类热事件不经 Cordis 全局事件分发，由代次或会话作用域内的服务直接回调订阅者；Cordis 事件只用于生命周期和低频通知 |
-| 服务读取 | 每次读取 `ctx.x` 或调用 `ctx.emit` 等 mixin，都构造一个 `Error`、执行一次 `internal/get` waterfall、新建 traceable Proxy（第 3.6 节） | 内核只在抛错时构造 `Error`，没有 `internal/get` 监听器时走内联解析，traceable 按上下文与服务缓存；插件在 `apply` 或构造时取得引用并保存，热路径中不反复经 `ctx` 读取 |
-| 事件固定成本 | 非内部事件额外分发 `internal/dispatch`；每次分发为每个监听器 `bind`，并追踪包装全部参数 | 没有 `internal/dispatch` 监听器时跳过；监听器在注册时绑定 |
-| 依赖通知 | `notify` 遍历全部 Fiber；Fiber 状态切换遍历根上全部服务 | 会话和执行作用域的增减不触发根服务通知；内核按服务名索引注入方、按 Fiber 索引其提供的服务 |
-| effect 与释放 | 每个 effect 采集一次调用栈并分配十余个闭包；释放逐个串行，每个 disposer 一次微任务跳转、两次 `Error` 构造和一个计时器 | 只为异步 disposer 设置计时器，同步 disposer 批量执行，调用栈按需采集。按调用创建的作用域受影响最大 |
-| 多个 Loader | 每个 Loader 的全局钩子对全树 Fiber 生效，配置按 Loader 数量重复插值（第 3.7 节） | 每个作用域至多一个 Loader，钩子只处理本 Loader 的条目 |
-| 日志 | 每次调用新建 `Logger` 与 `WeakRef`；缓冲写满后每条消息整体复制 | 环形缓冲，按 Fiber 缓存 Logger |
-| 执行作用域 | 旧路径为每次插件调用新建并释放一个作用域 | 执行作用域只用于确实需要按次释放的调用；普通工具调用在会话作用域中进行 |
-| 图节点回收 | 每 3 秒轮询一次，对每个运行逐个查库（`runStore.getRun`） | 由运行账本在运行结束时发出事件，释放对应的会话作用域；轮询只保留为兜底 |
-| 代次内存 | 每个代次挂载 10 个核心服务、一个 Loader 及模块表 | 不变；代次数量由安装数决定，退役代次排空后立即释放 |
-| 启动时间 | 核心服务逐个 `await` 挂载 | 保持串行，但把每个条目的挂载耗时记入启动诊断 |
+| 关注点        | 原因                                                                                                                                      | 设计约束                                                                                                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 事件分发      | 整棵树共用一张监听表，`llm/stream`、`agent/assistant-stream` 等事件在每个流式增量上分发。作用域越多，同名监听越多，每次分发的过滤次数越多 | 流式增量这类热事件不经 Cordis 全局事件分发，由代次或会话作用域内的服务直接回调订阅者；Cordis 事件只用于生命周期和低频通知                                            |
+| 服务读取      | 每次读取 `ctx.x` 或调用 `ctx.emit` 等 mixin，都构造一个 `Error`、执行一次 `internal/get` waterfall、新建 traceable Proxy（第 3.6 节）     | 内核只在抛错时构造 `Error`，没有 `internal/get` 监听器时走内联解析，traceable 按上下文与服务缓存；插件在 `apply` 或构造时取得引用并保存，热路径中不反复经 `ctx` 读取 |
+| 事件固定成本  | 非内部事件额外分发 `internal/dispatch`；每次分发为每个监听器 `bind`，并追踪包装全部参数                                                   | 没有 `internal/dispatch` 监听器时跳过；监听器在注册时绑定                                                                                                            |
+| 依赖通知      | `notify` 遍历全部 Fiber；Fiber 状态切换遍历根上全部服务                                                                                   | 会话和执行作用域的增减不触发根服务通知；内核按服务名索引注入方、按 Fiber 索引其提供的服务                                                                            |
+| effect 与释放 | 每个 effect 采集一次调用栈并分配十余个闭包；释放逐个串行，每个 disposer 一次微任务跳转、两次 `Error` 构造和一个计时器                     | 只为异步 disposer 设置计时器，同步 disposer 批量执行，调用栈按需采集。按调用创建的作用域受影响最大                                                                   |
+| 多个 Loader   | 每个 Loader 的全局钩子对全树 Fiber 生效，配置按 Loader 数量重复插值（第 3.7 节）                                                          | 每个作用域至多一个 Loader，钩子只处理本 Loader 的条目                                                                                                                |
+| 日志          | 每次调用新建 `Logger` 与 `WeakRef`；缓冲写满后每条消息整体复制                                                                            | 环形缓冲，按 Fiber 缓存 Logger                                                                                                                                       |
+| 执行作用域    | 旧路径为每次插件调用新建并释放一个作用域                                                                                                  | 执行作用域只用于确实需要按次释放的调用；普通工具调用在会话作用域中进行                                                                                               |
+| 图节点回收    | 每 3 秒轮询一次，对每个运行逐个查库（`runStore.getRun`）                                                                                  | 由运行账本在运行结束时发出事件，释放对应的会话作用域；轮询只保留为兜底                                                                                               |
+| 代次内存      | 每个代次挂载 10 个核心服务、一个 Loader 及模块表                                                                                          | 不变；代次数量由安装数决定，退役代次排空后立即释放                                                                                                                   |
+| 启动时间      | 核心服务逐个 `await` 挂载                                                                                                                 | 保持串行，但把每个条目的挂载耗时记入启动诊断                                                                                                                         |
 
 需要测量的指标：
 
@@ -145,33 +145,33 @@ composition 在挂载时检查 Fiber 是否 `ACTIVE`（`mount.ts:172`）；挂�
 
 ### 4.4 可靠性
 
-| 问题 | 依据 | 目标 |
-| --- | --- | --- |
-| 插件失败后进程照常运行 | FAILED 只写日志缓冲；composition 只在挂载时检查状态 | 宿主审计覆盖挂载时与运行期的状态变化：`authority` 条目失败时拒绝启动，运行中失效则停止接收请求并退出；代次的 `required` 条目失败时该代次停止准入 |
-| 故障不可见 | Cordis 日志只进内存缓冲；`warn` 默认被丢弃，Harness 拦截的监听器异常、模型适配器更新失败、Loader 配置更新失败都不可见 | 宿主注册 exporter，接入 monitor 与进程日志并显式设置级别；修正级别顺序 |
-| 释放误报 | 代次释放按缓冲下标取错误，缓冲写满后漏取，`released` 可能误报 | 按消息序号划定窗口；宿主审计直接汇总 Fiber 的释放结果，不依赖日志 |
-| 监听器故障扩散 | `emit` 遇到第一个同步异常即中断其余监听器并抛给发送方 | 内核 `emit` 逐个隔离监听器，异常与 rejection 记为错误；删除 Harness 中的重复实现 |
-| 代次切换 | 由 `HarnessHost` 负责准入、排空和退役 | 保留，管理对象改为作用域 |
-| 迁移 | PostgreSQL 迁移按全局编号、在一把咨询锁内执行，`databaseStatus` 要求全部应用 | 存储所有者在启动时执行整个发布的迁移，迁移状态与装配了哪些插件无关；SQLite 按域迁移同样由存储所有者统一执行；卸载插件不删除表 |
+| 问题                   | 依据                                                                                                                  | 目标                                                                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 插件失败后进程照常运行 | FAILED 只写日志缓冲；composition 只在挂载时检查状态                                                                   | 宿主审计覆盖挂载时与运行期的状态变化：`authority` 条目失败时拒绝启动，运行中失效则停止接收请求并退出；代次的 `required` 条目失败时该代次停止准入 |
+| 故障不可见             | Cordis 日志只进内存缓冲；`warn` 默认被丢弃，Harness 拦截的监听器异常、模型适配器更新失败、Loader 配置更新失败都不可见 | 宿主注册 exporter，接入 monitor 与进程日志并显式设置级别；修正级别顺序                                                                           |
+| 释放误报               | 代次释放按缓冲下标取错误，缓冲写满后漏取，`released` 可能误报                                                         | 按消息序号划定窗口；宿主审计直接汇总 Fiber 的释放结果，不依赖日志                                                                                |
+| 监听器故障扩散         | `emit` 遇到第一个同步异常即中断其余监听器并抛给发送方                                                                 | 内核 `emit` 逐个隔离监听器，异常与 rejection 记为错误；删除 Harness 中的重复实现                                                                 |
+| 代次切换               | 由 `HarnessHost` 负责准入、排空和退役                                                                                 | 保留，管理对象改为作用域                                                                                                                         |
+| 迁移                   | PostgreSQL 迁移按全局编号、在一把咨询锁内执行，`databaseStatus` 要求全部应用                                          | 存储所有者在启动时执行整个发布的迁移，迁移状态与装配了哪些插件无关；SQLite 按域迁移同样由存储所有者统一执行；卸载插件不删除表                    |
 
 ### 4.5 安全
 
-| 问题 | 依据 | 目标 |
-| --- | --- | --- |
-| 分树带来的隔离会在合并时消失 | 现在代次只接触桥接进去的端口 | 子作用域默认看不到上级服务，只能读取导出名单中的服务 |
-| 可以绕过依赖声明读取服务 | 服务解析有三条路径，`ctx.get()`/`reflect.get` 不要求 `inject`，隔离插件直接改写服务表（第 3.6 节） | 导出作用域在三条路径上一致生效；凭据、存储等服务在调用时仍需核验任务绑定和调用主体 |
-| Loader 保留表达式求值 | `cordis-plugin-loader` 的 `evaluate` 使用 `new Function`、`with` 与 `eval`；现由 `assertLiteralCompositionConfig` 和只有 include 解析器能签发的 WeakSet 标记把关 | KeeCo 的 Loader 去掉求值能力；组合声明只接受字面量 |
-| 停用插件可能放宽约束 | 约束如果由可选插件注册，停用后就会消失 | 授权约束以数据为依据，由权威条目执行；缺少所需求值器时拒绝操作 |
-| 进程内不是安全边界 | 同一进程内的代码可以互相访问 | 宿主只加载受信模块；社区扩展经声明格式、标准协议或隔离进程接入 |
+| 问题                         | 依据                                                                                                                                                             | 目标                                                                               |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 分树带来的隔离会在合并时消失 | 现在代次只接触桥接进去的端口                                                                                                                                     | 子作用域默认看不到上级服务，只能读取导出名单中的服务                               |
+| 可以绕过依赖声明读取服务     | 服务解析有三条路径，`ctx.get()`/`reflect.get` 不要求 `inject`，隔离插件直接改写服务表（第 3.6 节）                                                               | 导出作用域在三条路径上一致生效；凭据、存储等服务在调用时仍需核验任务绑定和调用主体 |
+| Loader 保留表达式求值        | `cordis-plugin-loader` 的 `evaluate` 使用 `new Function`、`with` 与 `eval`；现由 `assertLiteralCompositionConfig` 和只有 include 解析器能签发的 WeakSet 标记把关 | KeeCo 的 Loader 去掉求值能力；组合声明只接受字面量                                 |
+| 停用插件可能放宽约束         | 约束如果由可选插件注册，停用后就会消失                                                                                                                           | 授权约束以数据为依据，由权威条目执行；缺少所需求值器时拒绝操作                     |
+| 进程内不是安全边界           | 同一进程内的代码可以互相访问                                                                                                                                     | 宿主只加载受信模块；社区扩展经声明格式、标准协议或隔离进程接入                     |
 
 ### 4.6 可运维与可观测
 
-| 问题 | 目标 |
-| --- | --- |
-| 装配状态分散在 profile、组合根和桥接队列三处 | 一份封存的声明、一个修订号；系统状态按作用域列出每个条目的 Fiber 状态、职责和挂载耗时 |
-| PENDING 时不提示原因 | 启动校验列出每个 PENDING 条目所缺的服务 |
-| Cordis 日志无输出 | 宿主在根作用域注册 exporter，`error`、`warn` 进入 monitor 与进程日志，`debug` 按配置开启 |
-| 两条执行路径难以判断运行归属 | 一条执行路径，运行记录对应到代次 |
+| 问题                                         | 目标                                                                                     |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 装配状态分散在 profile、组合根和桥接队列三处 | 一份封存的声明、一个修订号；系统状态按作用域列出每个条目的 Fiber 状态、职责和挂载耗时    |
+| PENDING 时不提示原因                         | 启动校验列出每个 PENDING 条目所缺的服务                                                  |
+| Cordis 日志无输出                            | 宿主在根作用域注册 exporter，`error`、`warn` 进入 monitor 与进程日志，`debug` 按配置开启 |
+| 两条执行路径难以判断运行归属                 | 一条执行路径，运行记录对应到代次                                                         |
 
 ## 5. 目标架构
 
@@ -233,7 +233,13 @@ scopes:
     exports: [sessionPersistence, credentials, authorization, runLedger, monitor]
 entries:
   - { id: llm, name: '@keeco/harness/models', scope: generation, role: required }
-  - { id: tools, name: '@keeco/harness/tools', scope: generation, role: required, config: { mode: native } }
+  - {
+      id: tools,
+      name: '@keeco/harness/tools',
+      scope: generation,
+      role: required,
+      config: { mode: native }
+    }
   - { id: agent-loop, name: '@keeco/harness/agent-loop', scope: generation, role: required }
   - { id: context-policy, name: '@keeco/harness/context-policy', scope: generation }
   # 其余核心服务同理
@@ -282,11 +288,11 @@ patches:
 
 Cordis 树内的作用域只约束 `ctx` 上可见的服务，不构成安全边界：插件与宿主共用一个 JS 运行时，可以直接导入 `node:fs`、读取 `process`、修改全局对象或阻塞事件循环；worker threads 与 `vm` 同属一个进程，同样不是边界。因此来源无法确认的插件不进入 Cordis 树。
 
-| 方式 | 是否防恶意代码 | 用途 |
-|---|---|---|
-| 作为 Cordis 插件挂入树 | 否 | KeeCo 自有插件，或经审查并封存进发布的插件 |
-| worker threads、`vm` | 否 | 不用于不可信插件 |
-| 沙箱子进程 + 树内可信代理 | 是，以操作系统沙箱为界 | 不可信插件 |
+| 方式                      | 是否防恶意代码         | 用途                                       |
+| ------------------------- | ---------------------- | ------------------------------------------ |
+| 作为 Cordis 插件挂入树    | 否                     | KeeCo 自有插件，或经审查并封存进发布的插件 |
+| worker threads、`vm`      | 否                     | 不用于不可信插件                           |
+| 沙箱子进程 + 树内可信代理 | 是，以操作系统沙箱为界 | 不可信插件                                 |
 
 现有基础：`TrustedLoader` 只加载预先登记的模块（`packages/plugins/src/composition/mount.ts`）；`packages/imports` 对导入包一律标记 `executable: false`；`packages/agent-runtime/src/execution/sandbox-policy.ts` 提供 macOS Seatbelt 策略（默认禁网、可选出网白名单、限定读写目录、空环境变量、禁止 fork），没有沙箱的平台拒绝执行不可信代码。
 
@@ -327,12 +333,12 @@ Cordis 树内的作用域只约束 `ctx` 上可见的服务，不构成安全边
 - 287 个可读取，其中 134 个在 `package.json` 中声明了 `dsh.bundle`，去重后 130 个组合包；其余是技能库、记忆库、桌面应用等只打标签的项目。
 - 按条目和导出分类：
 
-| 类型 | 数量 | 例子 | 接入方式 |
-|---|---|---|---|
-| 只有技能目录或 MCP 配置（`dsh-skill-filesystem`、`dsh-mcp-client` 条目） | 5 | answer-me-with-html、easyeda-agent | 转换为 KeeCo 技能与 MCP 连接，不需要桥接宿主 |
-| 只有 Host 代码 | 23 | treg、api-relay-audit、mnemon | 服务层桥接 |
-| 含 DSH 界面代码（导出 `client`） | 99 | better-sidebar、wallpaper-engine、dsh-im、modlens | 界面部分不能接入；Host 部分可桥接时按第 11 节待定项决定 |
-| 主要是重排 DSH 内置插件 | 3 | dsh-redteam-model | 不接入，KeeCo 有自己的 Harness 组成 |
+| 类型                                                                     | 数量 | 例子                                              | 接入方式                                                |
+| ------------------------------------------------------------------------ | ---- | ------------------------------------------------- | ------------------------------------------------------- |
+| 只有技能目录或 MCP 配置（`dsh-skill-filesystem`、`dsh-mcp-client` 条目） | 5    | answer-me-with-html、easyeda-agent                | 转换为 KeeCo 技能与 MCP 连接，不需要桥接宿主            |
+| 只有 Host 代码                                                           | 23   | treg、api-relay-audit、mnemon                     | 服务层桥接                                              |
+| 含 DSH 界面代码（导出 `client`）                                         | 99   | better-sidebar、wallpaper-engine、dsh-im、modlens | 界面部分不能接入；Host 部分可桥接时按第 11 节待定项决定 |
+| 主要是重排 DSH 内置插件                                                  | 3    | dsh-redteam-model                                 | 不接入，KeeCo 有自己的 Harness 组成                     |
 
 - 服务使用次数（`inject` 与 `ctx.<服务>` 合计，按组合包计）：`slots` 50、`locale` 46、`tools` 34、`sessions` 32、`remote` 23、`settings` 17、`webServer` 16、`llm` 15、`agents` 15、`skills` 14、`connection` 12、`systemPrompt` 8、`credentials` 8、`fs` 7。
 - 21 个组合包的 patch 使用 `!!js`。最常见的是用 `fileURLToPath(new URL(...))` 解析包内路径，其次是 `process.platform` 判断；也有读取 `process.env`、`ctx.get(...)` 和 `ctx.loader.entries()` 的表达式。
@@ -359,13 +365,13 @@ Cordis 树内的作用域只约束 `ctx` 上可见的服务，不构成安全边
 
 已核对接口形状的服务（`sessions`、`settings`、`llm`、`skills`、`credentials` 尚未核对）：
 
-| 服务 | DSH 接口 | 对接的 KeeCo 服务 |
-|---|---|---|
-| `tools` | `ToolRuntime.register(definition): () => void`；`ToolDefinition` 含 schema、`output` 声明、`execute(args, exec)`，以及 `projectContent`、同步的最后一步内容转换等回调 | 代次作用域的 `tools` |
-| `systemPrompt` | `SystemPrompt.section({ name, order, ... }): () => void` | 代次作用域的 `systemPrompt` |
-| `sessionProjections` | `SessionProjectionRegistry.register({ key, stateSchema, wire?, ... }): () => void` | 代次作用域的 `sessionProjections` |
-| `agents` | `AgentRegistry.register(agent)`、`get`、`list` | 代次作用域的 `agents` |
-| `workingDirectory` | 由 `session/working-directory` 提供 | 会话的工作目录，只读提供 |
+| 服务                 | DSH 接口                                                                                                                                                              | 对接的 KeeCo 服务                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `tools`              | `ToolRuntime.register(definition): () => void`；`ToolDefinition` 含 schema、`output` 声明、`execute(args, exec)`，以及 `projectContent`、同步的最后一步内容转换等回调 | 代次作用域的 `tools`              |
+| `systemPrompt`       | `SystemPrompt.section({ name, order, ... }): () => void`                                                                                                              | 代次作用域的 `systemPrompt`       |
+| `sessionProjections` | `SessionProjectionRegistry.register({ key, stateSchema, wire?, ... }): () => void`                                                                                    | 代次作用域的 `sessionProjections` |
+| `agents`             | `AgentRegistry.register(agent)`、`get`、`list`                                                                                                                        | 代次作用域的 `agents`             |
+| `workingDirectory`   | 由 `session/working-directory` 提供                                                                                                                                   | 会话的工作目录，只读提供          |
 
 KeeCo Harness 有同名服务，但接口与语义需逐项核对，不能因同名直接透传。
 
@@ -409,6 +415,8 @@ DSH 插件依赖的是 DSH 自己的 Cordis：插件中的 `Service` 基类、`s
 - 组合包常常依赖覆盖 DSH 内置行来调整行为，映射表能覆盖多少决定了可接入的比例，需要用实际市场组合包统计后再确定。
 
 ## 6. Cordis 内核改动
+
+同日复核后的具体实施以 `docs/plans/2026-10-29-cordis-kernel-remediation.md` 为准。下列改动必须保留这些边界：释放报告直接取生命周期结果，日志窗口只作诊断；通知异常隔离不能吞掉装配校验失败；Loader 按稳定所有者身份比较，不能直接比较 traceable Proxy；事件使用动态 thisArg，不固定绑定注册上下文；成功的 accessor 读取不经过 `internal/get`。原有多根装配下先完成这些修复，不能把本阶段整改等同于单树领域迁移已完成。
 
 ### 6.0 内核来源
 

@@ -1,3 +1,4 @@
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -56,7 +57,10 @@ it('routes native Git tools through session ownership, task modes and revision c
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   let mode: 'ask' | 'plan' | 'execute' = 'ask';
   let step = 0;
-  const approvals = expectedToolApprovals([...capabilities.filter(id => id !== 'project.git.review'), 'project.files.edit']);
+  const approvals = expectedToolApprovals([
+    ...capabilities.filter((id) => id !== 'project.git.review'),
+    'project.files.edit'
+  ]);
   let failure: unknown;
   let committed = '';
   let flow: WireStep[] | undefined;
@@ -235,14 +239,14 @@ it('routes native Git tools through session ownership, task modes and revision c
         chooseProjectDirectory: async () => repository
       }
     });
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-native-git'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const response = await host!.app.inject({
@@ -278,22 +282,11 @@ it('routes native Git tools through session ownership, task modes and revision c
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    const permissions = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
-    const grants = permissions.filter((item: { id: string }) =>
-      ['agent.capabilities', ...capabilities, ...fileCapabilities].includes(item.id)
-    );
-    expect(grants).toHaveLength(9);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: grants.map(
-        (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: item.id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        })
-      )
-    });
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'projects', [
+      'projects.git',
+      'projects.files.read',
+      'projects.files.write'
+    ]);
     const chosen = await call('POST', '/api/v1/projects/local-folder/choose', {});
     const { project } = await call('POST', '/api/v1/projects/local-folder/create', {
       name: 'Git fixture',
@@ -301,6 +294,28 @@ it('routes native Git tools through session ownership, task modes and revision c
       commandKey: 'isolated-git-project',
       selectionToken: chosen.selection.token
     });
+    const waitForRun = async (sessionId: string) => {
+      let lastStep = step;
+      let lastProgress = Date.now();
+      for (;;) {
+        if (failure) throw failure;
+        const session = await call('GET', `/api/v1/sessions/${sessionId}`);
+        const runId = session.session.mainRunId;
+        await approvals.answer(call, runId);
+        const run = await host!.runs!.store.getRun(runId);
+        if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) {
+          expect(run.status).toBe('succeeded');
+          return;
+        }
+        if (step !== lastStep) {
+          lastProgress = Date.now();
+          lastStep = step;
+        }
+        if (Date.now() - lastProgress > 20_000)
+          throw new Error(`Git run stalled at step ${step}, status ${run?.status}`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
     const runFlow = async (text: string, steps: WireStep[]) => {
       flow = steps;
       step = 0;
@@ -319,17 +334,7 @@ it('routes native Git tools through session ownership, task modes and revision c
         },
         202
       );
-      await expect
-        .poll(
-          async () => {
-            if (failure) throw failure;
-            const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
-            await approvals.answer(call, session.session.mainRunId);
-            return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
-          },
-          { timeout: 30000 }
-        )
-        .toBe('succeeded');
+      await waitForRun(accepted.sessionId);
       expect(step).toBe(steps.length + 1);
       flow = undefined;
     };
@@ -350,17 +355,7 @@ it('routes native Git tools through session ownership, task modes and revision c
         },
         202
       );
-      await expect
-        .poll(
-          async () => {
-            if (failure) throw failure;
-            const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
-            await approvals.answer(call, session.session.mainRunId);
-            return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
-          },
-          { timeout: 20000 }
-        )
-        .toBe('succeeded');
+      await waitForRun(accepted.sessionId);
       expect(step).toBe(next === 'execute' ? 11 : 4);
       if (next !== 'execute') {
         expect(await git('diff', '--cached', '--name-only')).toBe('');

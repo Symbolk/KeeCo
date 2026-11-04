@@ -1,7 +1,38 @@
-import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
-import { canonicalSkillManifest, sha256Digest } from './manifest.js';
+import { assetLocalization, type AssetLocalization, type AssetText } from '@keeco/contracts';
+import {
+  canonicalSkillManifest,
+  secretLike,
+  sha256Digest,
+  SKILL_ENTRY_PATH,
+  type SkillAssetKind,
+  type SkillManifest
+} from './manifest.js';
 import { SkillError, type SkillRecord } from './types.js';
 import type { SkillService } from './service.js';
+
+/** Bytes for a skill-manifest v2 attachment. Instruction entry is supplied separately. */
+export interface InstructionSkillFile {
+  path: string;
+  kind: Exclude<SkillAssetKind, 'instruction'>;
+  mediaType: string;
+  bytes: Uint8Array;
+}
+
+/** Puts content-addressed bytes before a v2 revision is published. */
+export interface InstructionSkillArtifacts {
+  put(input: {
+    tenantId: string;
+    name: string;
+    mediaType: string;
+    content: AsyncIterable<Uint8Array>;
+    createdBy: string;
+    idempotencyKey?: string;
+    expectedDigest?: string;
+  }): Promise<{
+    record: { id: string; digest: string | null; sizeBytes: number };
+    replayed: boolean;
+  }>;
+}
 
 /** Display metadata uses the same indexed tag fields as imported skill catalogs. */
 export function instructionSkillDisplay(input: {
@@ -45,62 +76,182 @@ export async function upsertInstructionSkill(
     tenantId: string;
     actor: string;
     key: string;
-    name: import('@keeco/contracts').AssetText;
-    description: import('@keeco/contracts').AssetText;
+    name: AssetText;
+    description: AssetText;
     instruction: string;
-  }
+    pluginKeys?: readonly string[];
+    files?: readonly InstructionSkillFile[];
+  },
+  artifacts?: InstructionSkillArtifacts | null
 ): Promise<SkillRecord> {
-  try {
-    return await service.createFromInstruction(input);
-  } catch (error) {
-    if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
+  const files = input.files ?? [];
+  const pluginKeys = input.pluginKeys?.length ? [...input.pluginKeys] : undefined;
+  if (!pluginKeys && files.length === 0) {
+    try {
+      return await service.createFromInstruction(input);
+    } catch (error) {
+      if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
+    }
   }
-  const canonical = canonicalSkillManifest({
-    ...assetLocalization(input),
-    instructionTemplate: input.instruction,
-    inputSchemaDigest: sha256Digest('{}'),
-    outputSchemaDigest: sha256Digest('{}'),
-    operations: ['execute']
-  });
+  const canonical = instructionManifest(input, pluginKeys, files);
+  if (files.length > 0 && !artifacts)
+    throw new SkillError(
+      'skill_bytes_missing',
+      'Skill reference files require the artifact plane before publication.'
+    );
+  let skill = await skillForUpsert(service, input);
+  if (
+    skill.createdBy !== input.actor ||
+    skill.status !== 'active' ||
+    (skill.latestRevisionId !== null &&
+      (skill.latestRevisionStatus !== 'ready' || skill.latestRevisionRevoked))
+  )
+    throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
+  if (JSON.stringify(assetLocalization(skill)) !== JSON.stringify(assetLocalization(input)))
+    skill = await service.updateProfile({
+      tenantId: input.tenantId,
+      skillId: skill.id,
+      ...assetLocalization(input),
+      name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? '',
+      description:
+        assetLocalization(input).description ??
+        assetLocalization({ description: input.description }).description ??
+        ''
+    });
+  if (skill.latestRevisionId !== null && skill.latestRevisionDigest === canonical.digest)
+    return service.getSkill(input.tenantId, { id: skill.id });
+  if (files.length > 0) await publishInstructionFiles(artifacts!, input, files);
   for (let attempt = 0; ; attempt += 1) {
-    const skill = await service.getSkill(input.tenantId, { key: input.key });
-    if (
-      skill.createdBy !== input.actor ||
-      skill.status !== 'active' ||
-      skill.latestRevisionId === null ||
-      skill.latestRevisionStatus !== 'ready' ||
-      skill.latestRevisionRevoked
-    )
-      throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
-    if (JSON.stringify(assetLocalization(skill)) !== JSON.stringify(assetLocalization(input)))
-      await service.updateProfile({
-        tenantId: input.tenantId,
-        skillId: skill.id,
-        ...assetLocalization(input),
-        name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? '',
-        description:
-          assetLocalization(input).description ??
-          assetLocalization({ description: input.description }).description ??
-          ''
-      });
-    if (skill.latestRevisionDigest === canonical.digest)
-      return service.getSkill(input.tenantId, { id: skill.id });
+    const current = await service.getSkill(input.tenantId, { id: skill.id });
+    if (current.latestRevisionDigest === canonical.digest)
+      return service.getSkill(input.tenantId, { id: current.id });
     try {
       await service.publishRevision({
         tenantId: input.tenantId,
-        skillId: skill.id,
+        skillId: current.id,
         manifest: canonical.manifest,
         sourceDigest: sha256Digest(input.instruction),
         actor: input.actor,
-        expectedLatestRevisionId: skill.latestRevisionId
+        expectedLatestRevisionId: current.latestRevisionId
       });
     } catch (error) {
-      // A concurrent upsert raced us to the same upgrade; re-check once and
-      // let a genuine second conflict surface.
       if (!(error instanceof SkillError) || error.code !== 'skill_conflict' || attempt >= 1)
         throw error;
       continue;
     }
-    return service.getSkill(input.tenantId, { id: skill.id });
+    return service.getSkill(input.tenantId, { id: current.id });
+  }
+}
+
+function instructionManifest(
+  input: { instruction: string } & AssetLocalization,
+  pluginKeys: string[] | undefined,
+  files: readonly InstructionSkillFile[]
+) {
+  const shared = {
+    ...assetLocalization(input),
+    inputSchemaDigest: sha256Digest('{}'),
+    outputSchemaDigest: sha256Digest('{}'),
+    operations: ['execute'],
+    ...(pluginKeys ? { pluginKeys } : {})
+  };
+  if (files.length === 0)
+    return canonicalSkillManifest({ ...shared, instructionTemplate: input.instruction });
+  if (secretLike(input.instruction))
+    throw new SkillError('invalid_manifest', 'instruction looks secret-bearing');
+  const instruction = new TextEncoder().encode(input.instruction);
+  const assets = [
+    {
+      path: SKILL_ENTRY_PATH,
+      kind: 'instruction' as const,
+      mediaType: 'text/markdown',
+      bytes: instruction
+    },
+    ...files.map((file) => {
+      if (!/^(references|scripts)\//.test(file.path))
+        throw new SkillError(
+          'invalid_manifest',
+          'attachment files must live under references/ or scripts/'
+        );
+      return file;
+    })
+  ];
+  const manifest: SkillManifest = {
+    ...shared,
+    entry: SKILL_ENTRY_PATH,
+    assets: assets.map((file) => ({
+      path: file.path,
+      kind: file.kind,
+      mediaType: file.mediaType,
+      contentDigest: sha256Digest(file.bytes),
+      sizeBytes: file.bytes.byteLength
+    }))
+  };
+  return canonicalSkillManifest(manifest);
+}
+
+async function skillForUpsert(
+  service: SkillService,
+  input: AssetLocalization & {
+    tenantId: string;
+    actor: string;
+    key: string;
+    name: AssetText;
+    description: AssetText;
+  }
+): Promise<SkillRecord> {
+  try {
+    return await service.getSkill(input.tenantId, { key: input.key });
+  } catch (error) {
+    if (!(error instanceof SkillError) || error.code !== 'skill_not_found') throw error;
+  }
+  try {
+    return await service.createSkill({
+      ...input,
+      ...assetLocalization(input),
+      name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? '',
+      description:
+        assetLocalization(input).description ??
+        assetLocalization({ description: input.description }).description ??
+        ''
+    });
+  } catch (error) {
+    if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
+    return service.getSkill(input.tenantId, { key: input.key });
+  }
+}
+
+async function publishInstructionFiles(
+  artifacts: InstructionSkillArtifacts,
+  input: { tenantId: string; actor: string; instruction: string },
+  files: readonly InstructionSkillFile[]
+) {
+  const instruction = new TextEncoder().encode(input.instruction);
+  const assets = [
+    {
+      path: SKILL_ENTRY_PATH,
+      mediaType: 'text/markdown',
+      bytes: instruction,
+      digest: sha256Digest(instruction)
+    },
+    ...files.map((file) => ({
+      path: file.path,
+      mediaType: file.mediaType,
+      bytes: file.bytes,
+      digest: sha256Digest(file.bytes)
+    }))
+  ];
+  for (const asset of assets) {
+    await artifacts.put({
+      tenantId: input.tenantId,
+      name: `skill-asset/${asset.path}`,
+      mediaType: asset.mediaType,
+      content: (async function* content() {
+        yield asset.bytes;
+      })(),
+      createdBy: input.actor,
+      idempotencyKey: `builtin-skill:${input.tenantId}:${asset.path}:${asset.digest}`,
+      expectedDigest: asset.digest
+    });
   }
 }

@@ -159,9 +159,16 @@ try {
     (await items()).some((x) => x.kind === 'plan' && x.payload.steps?.[1]?.status === 'in_progress')
   );
   const live = await items();
-  assert.equal(live.filter((x) => x.payload.externalActivity?.itemRef === (provider === 'codex' ? 'cmd' : 'tool:cmd')).length, 1);
   assert.equal(
-    live.find((x) => x.payload.externalActivity?.itemRef === (provider === 'codex' ? 'cmd' : 'tool:cmd')).payload.status,
+    live.filter(
+      (x) => x.payload.externalActivity?.itemRef === (provider === 'codex' ? 'cmd' : 'tool:cmd')
+    ).length,
+    1
+  );
+  assert.equal(
+    live.find(
+      (x) => x.payload.externalActivity?.itemRef === (provider === 'codex' ? 'cmd' : 'tool:cmd')
+    ).payload.status,
     'running'
   );
   report.checks.push('live-plan-and-tool-before-terminal');
@@ -194,9 +201,23 @@ try {
   await page.getByText('运行隔离测试', { exact: true }).waitFor();
   assert.equal(await page.locator('.sess-plan li[data-status="completed"]').count(), 2);
   assert.equal(await page.locator('.sess-tool-call').count(), 3);
-  await (provider === 'codex' ? page.locator('.sess-tool-call').first() : page.locator('.sess-tool-call').filter({ hasText: '读取文件' }).first()).getByRole('button').first().click();
+  await (
+    provider === 'codex'
+      ? page.locator('.sess-tool-call').first()
+      : page.locator('.sess-tool-call').filter({ hasText: '读取文件' }).first()
+  )
+    .getByRole('button')
+    .first()
+    .click();
   await page.getByText('隔离测试通过', { exact: true }).waitFor();
-  await (provider === 'codex' ? page.locator('.sess-tool-call').first() : page.locator('.sess-tool-call').filter({ hasText: '读取文件' }).first()).getByRole('button').first().click();
+  await (
+    provider === 'codex'
+      ? page.locator('.sess-tool-call').first()
+      : page.locator('.sess-tool-call').filter({ hasText: '读取文件' }).first()
+  )
+    .getByRole('button')
+    .first()
+    .click();
   await page.screenshot({ path: join(evidence, 'desktop.png'), fullPage: true });
   const saved = (await items()).filter((x) => x.payload.externalActivity);
   assert.equal((await items()).filter((x) => x.kind === 'user_message').length, 1);

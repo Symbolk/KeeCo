@@ -1,79 +1,1280 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="依据 KeeCo 当前架构，说明 Agent 与 Skill 的创建、测试、优化和采用机制。">
-<title>KeeCo · Agent 与 Skill 如何创建、评价和优化</title>
-<style>
-:root{--paper:#f5f3ed;--white:#fffcf6;--ink:#202c28;--muted:#63706a;--line:#d6dbd1;--green:#255a47;--soft:#e6ece2;--orange:#ae542f;--serif:"Songti SC","Noto Serif CJK SC",STSong,serif;--sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:88px}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.8 var(--sans);-webkit-font-smoothing:antialiased}a{color:inherit;text-decoration:none}button{font:inherit}a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--orange);outline-offset:5px}::selection{background:#c9dbc5}header{position:sticky;top:0;background:rgba(245,243,237,.96);border-bottom:1px solid var(--line);z-index:5}header .bar{max-width:1240px;padding:15px 40px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:25px}.brand{font-size:23px;letter-spacing:-1px;font-weight:750}.brand span{font-size:12px;letter-spacing:1.4px;margin-left:15px;font-weight:500;color:var(--muted)}nav{display:flex;gap:28px;font-size:13px}nav a{padding:6px 0;color:var(--muted)}nav a:hover,nav a[aria-current]{color:var(--green);box-shadow:0 2px var(--green)}main{max-width:1240px;padding:0 40px;margin:auto}.hero{padding:78px 0 64px;display:grid;grid-template-columns:1.2fr .8fr;gap:65px;align-items:center}.eyebrow{display:flex;align-items:center;gap:12px;font-size:11px;letter-spacing:2px;color:var(--green);font-weight:700}.eyebrow:before{content:"";height:8px;width:8px;background:var(--green);border-radius:50%}h1{font:500 clamp(40px,4.5vw,62px)/1.23 var(--serif);letter-spacing:-1px;margin:22px 0 25px}h1 em{font-style:normal;color:var(--green)}.lead{max-width:550px;color:var(--muted);font-size:17px;line-height:1.9;margin:0}.hero-foot{display:flex;gap:24px;margin-top:30px;font-size:12px;color:var(--muted)}.hero-foot a{color:var(--green);border-bottom:1px solid var(--green)}.thesis{border-top:3px solid var(--green);padding-top:12px}.thesis-row{padding:21px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:30px 1fr;gap:15px}.thesis-row .num{color:var(--orange);font:italic 18px var(--serif);padding-top:4px}.thesis h2{font-size:19px;line-height:1.5;margin:0 0 6px;font-weight:600}.thesis p{margin:0;color:var(--muted);font-size:13px;line-height:1.8}.section{border-top:1px solid var(--line);padding:54px 0 62px}.section-head{display:grid;grid-template-columns:220px 1fr;gap:30px;margin-bottom:32px}.section-label{font-size:12px;letter-spacing:1.7px;color:var(--green);padding-top:6px}.section-label b{color:var(--orange);font:italic 19px var(--serif);margin-right:12px}.section-head h2{font:500 32px/1.4 var(--serif);margin:0 0 10px}.section-head p{color:var(--muted);margin:0;max-width:770px;font-size:15px}.roles{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-bottom:34px}.role{padding:22px 0 0;border-top:2px solid var(--ink)}.role-tag{font-size:12px;color:var(--muted);margin-bottom:8px}.role h3{font-size:22px;margin:0 0 10px;font-weight:600}.role p{font-size:14px;color:var(--muted);margin:0}.role .example{margin-top:14px;color:var(--green);font-size:13px}.architecture{background:var(--ink);color:#f6f4ea;padding:28px 32px}.arch-title{font-size:12px;color:#b7c7ba;letter-spacing:1px;margin-bottom:23px}.arch-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px}.arch-cell{border-top:1px solid #59675e;padding-top:12px}.arch-cell strong{display:block;font-size:16px;font-weight:500}.arch-cell code{color:#d4deb3;font-size:11px;overflow-wrap:anywhere}.arch-cell p{margin:7px 0 0;color:#bec9c0;font-size:12px}.arch-arrow{text-align:center;font-size:18px;color:#c0c9a7;line-height:1;margin:15px 0}.host{border:1px solid #68786b;padding:15px 20px;display:flex;align-items:center;justify-content:space-between;gap:20px}.host strong{font-size:14px;white-space:nowrap}.host span{color:#ccd4c8;font-size:12px}.caption{font-size:12px;color:var(--muted);margin:12px 0 0}.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:26px;counter-reset:step}.step{border-top:1px solid var(--green);padding-top:15px;position:relative}.step:before{counter-increment:step;content:"0" counter(step);font:italic 27px var(--serif);color:var(--green)}.step:not(:last-child):after{content:"→";position:absolute;right:0;top:13px;color:var(--muted)}.step h3{font-size:17px;margin:17px 0 9px}.step p{font-size:13px;line-height:1.9;color:var(--muted);margin:0}.note{display:flex;gap:15px;padding:17px 21px;border-left:3px solid var(--orange);background:#eee8de;margin-top:28px;font-size:13px;line-height:1.9}.note strong{white-space:nowrap;font-weight:600}.note p{margin:0}.commands{margin-top:25px;display:flex;gap:30px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.commands code{color:var(--green);margin-right:8px}.evaluation{display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:2px solid var(--ink)}.eval-pane{padding:23px 32px 15px 0}.eval-pane+ .eval-pane{border-left:1px solid var(--line);padding-left:32px;padding-right:0}.kicker{font-size:11px;color:var(--green);letter-spacing:1px}.eval-pane h3{font-size:22px;margin:9px 0 20px}.criteria{margin:0}.criteria div{padding:13px 0;border-top:1px solid var(--line)}.criteria dt{font-size:14px;font-weight:600;margin-bottom:4px}.criteria dd{margin:0;color:var(--muted);font-size:13px}.verdict{margin-top:14px;font-size:13px;color:var(--green)}.optimization{display:grid;grid-template-columns:1fr 1.3fr;gap:60px;align-items:start}.control-label{font-size:12px;color:var(--muted);margin:0 0 8px}.switch{display:flex;border-bottom:1px solid var(--line);gap:28px}.switch button{cursor:pointer;background:transparent;border:0;padding:9px 0;color:var(--muted);font-size:16px}.switch button[aria-selected="true"]{color:var(--green);box-shadow:0 2px var(--green);font-weight:600}.target h3{font-size:22px;line-height:1.5;margin:25px 0 12px}.target p{font-size:14px;color:var(--muted);margin:0 0 20px}.target code{display:inline-block;color:var(--green);font-size:13px}.fixed{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}.loop{margin:0;padding:0;list-style:none;counter-reset:loop}.loop li{padding:0 0 24px 44px;position:relative;counter-increment:loop}.loop li:before{content:counter(loop);position:absolute;left:0;top:2px;width:24px;height:24px;border:1px solid #a4b59f;border-radius:50%;text-align:center;font:12px/22px var(--sans);color:var(--green);background:var(--paper)}.loop li:not(:last-child):after{content:"";position:absolute;top:31px;bottom:5px;left:12px;width:1px;background:var(--line)}.loop strong{display:block;font-size:15px;font-weight:600;margin-bottom:4px}.loop p{margin:0;font-size:13px;color:var(--muted)}.loop li:last-child{padding-bottom:0}.policies{display:grid;grid-template-columns:repeat(3,1fr);gap:30px}.policy{border-top:2px solid var(--green);padding-top:17px}.policy h3{margin:0 0 12px;font-size:17px}.policy p{font-size:13px;color:var(--muted);margin:0}.closing{font:500 25px/1.7 var(--serif);margin:32px 0 0;max-width:900px}.sources{margin-top:30px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:16px 0;font-size:12px;color:var(--muted)}.source-list{margin:0 0 24px;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:16px 32px}.source-list li{font-size:12px;line-height:1.6}.source-list code{display:block;color:var(--muted);font-size:10px;overflow-wrap:anywhere;margin-top:3px}.scope{font-size:12px;color:var(--muted);margin:0 0 20px}footer{max-width:1240px;margin:auto;padding:24px 40px 35px;color:var(--muted);font-size:11px;display:flex;justify-content:space-between;gap:18px}footer a{text-decoration:underline;text-underline-offset:4px}.skip{position:absolute;top:-80px;left:20px;background:var(--ink);color:white;padding:12px;z-index:9}.skip:focus{top:10px}[hidden]{display:none!important}
-@media(min-width:1500px){.hero{padding-top:90px;padding-bottom:80px}}
-@media(max-width:850px){.hero{gap:35px;grid-template-columns:1.2fr 1fr}.section-head{grid-template-columns:145px 1fr}.steps{grid-template-columns:repeat(2,1fr);gap:28px}.optimization{gap:35px}.host{align-items:flex-start;flex-direction:column;gap:8px}.policies{gap:20px}.hero-foot{gap:14px}}
-@media(max-width:620px){html{scroll-padding-top:115px}header .bar{padding:12px 22px;display:block}.brand{font-size:21px}.brand span{font-size:10px}nav{gap:25px;margin-top:7px;font-size:12px}nav a{padding:3px 0}main{padding:0 22px}.hero{padding:38px 0 36px;display:block}.eyebrow{font-size:10px}h1{font-size:42px;margin:19px 0 20px}.lead{font-size:15px}.hero-foot{font-size:11px;margin-top:21px}.thesis{margin-top:36px}.thesis-row{padding:16px 0}.thesis h2{font-size:17px}.section{padding:33px 0 38px}.section-head{display:block;margin-bottom:24px}.section-label{margin-bottom:12px}.section-head h2{font-size:28px}.section-head p{font-size:14px}.roles{display:block;margin-bottom:26px}.role+.role{margin-top:24px}.role h3{font-size:20px}.architecture{padding:23px 19px}.arch-grid{gap:15px}.arch-cell strong{font-size:14px}.arch-cell code{font-size:10px}.host{padding:12px}.steps{gap:24px 19px}.step h3{font-size:16px;margin-top:12px}.note{display:block;padding:14px 17px}.note strong{display:block;margin-bottom:5px}.commands{gap:10px}.commands span{display:block;width:100%}.evaluation{display:block}.eval-pane,.eval-pane+.eval-pane{padding:22px 0 8px;border-left:0}.eval-pane+.eval-pane{border-top:2px solid var(--ink);margin-top:22px}.optimization{display:block}.loop{margin-top:32px}.policies{display:block}.policy+.policy{margin-top:22px}.closing{font-size:23px;margin-top:28px}.source-list{grid-template-columns:1fr}footer{padding:20px 22px 28px;flex-direction:column;gap:5px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-@media print{header{position:static}nav,.hero-foot,.switch,footer a{display:none}.hero{padding:25px 0}main{padding:0}.section{padding:25px 0}body{font-size:12px}.architecture{background:#f0f2ed;color:#202c28;print-color-adjust:exact}.architecture p,.architecture code,.arch-title,.host span{color:#40584b}.section-head,.step,.policy,.thesis-row{break-inside:avoid}}
-h1,h2,h3{text-wrap:balance}
-@media(max-width:620px){h1{font-size:clamp(28px,8.5vw,36px)}}
-</style>
-</head>
-<body>
-<a class="skip" href="#main">跳到正文</a>
-<header><div class="bar"><a class="brand" href="#main" aria-label="KeeCo，返回开头">KeeCo<span>产品架构说明</span></a><nav aria-label="页面章节"><a href="#architecture">职责</a><a href="#create">创建</a><a href="#evaluate">评价</a><a href="#optimize">优化</a><a href="#strategy">策略</a></nav></div></header>
-<main id="main">
-<section class="hero" aria-labelledby="hero-title">
-<div><div class="eyebrow">AGENTIC / KEECO</div><h1 id="hero-title">从一个需求，<br>到一套<em>可验证的能力。</em></h1><p class="lead">Agent 组织任务，Skill 沉淀做法。KeeCo 在会话中完成创建、测试和优化，让每次修改都有依据，让发布与采用有明确结果。</p><div class="hero-foot"><span>依据当前工作区实现 · 2026.10.12</span><a href="#architecture">查看完整流程 ↓</a></div></div>
-<div class="thesis" aria-label="三个核心观点"><div class="thesis-row"><span class="num">01</span><div><h2>职责先分清</h2><p>策略插件负责提出方案；运行时推进任务；宿主掌握权限、执行和正式提交。</p></div></div><div class="thesis-row"><span class="num">02</span><div><h2>完成要有证据</h2><p>草稿保存、测试通过、正式发布分别记录。模型说“完成”，不能代替执行回执。</p></div></div><div class="thesis-row"><span class="num">03</span><div><h2>有提升，才采用</h2><p>候选先与原版本比较，再做独立验证。证据不足，保留原版本。</p></div></div></div>
-</section>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="依据 KeeCo 当前架构，说明 Agent 与 Skill 的创建、测试、优化和采用机制。"
+    />
+    <title>KeeCo · Agent 与 Skill 如何创建、评价和优化</title>
+    <style>
+      :root {
+        --paper: #f5f3ed;
+        --white: #fffcf6;
+        --ink: #202c28;
+        --muted: #63706a;
+        --line: #d6dbd1;
+        --green: #255a47;
+        --soft: #e6ece2;
+        --orange: #ae542f;
+        --serif: 'Songti SC', 'Noto Serif CJK SC', STSong, serif;
+        --sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 88px;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 16px/1.8 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button {
+        font: inherit;
+      }
+      a:focus-visible,
+      button:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid var(--orange);
+        outline-offset: 5px;
+      }
+      ::selection {
+        background: #c9dbc5;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        background: rgba(245, 243, 237, 0.96);
+        border-bottom: 1px solid var(--line);
+        z-index: 5;
+      }
+      header .bar {
+        max-width: 1240px;
+        padding: 15px 40px;
+        margin: auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 25px;
+      }
+      .brand {
+        font-size: 23px;
+        letter-spacing: -1px;
+        font-weight: 750;
+      }
+      .brand span {
+        font-size: 12px;
+        letter-spacing: 1.4px;
+        margin-left: 15px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      nav {
+        display: flex;
+        gap: 28px;
+        font-size: 13px;
+      }
+      nav a {
+        padding: 6px 0;
+        color: var(--muted);
+      }
+      nav a:hover,
+      nav a[aria-current] {
+        color: var(--green);
+        box-shadow: 0 2px var(--green);
+      }
+      main {
+        max-width: 1240px;
+        padding: 0 40px;
+        margin: auto;
+      }
+      .hero {
+        padding: 78px 0 64px;
+        display: grid;
+        grid-template-columns: 1.2fr 0.8fr;
+        gap: 65px;
+        align-items: center;
+      }
+      .eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: var(--green);
+        font-weight: 700;
+      }
+      .eyebrow:before {
+        content: '';
+        height: 8px;
+        width: 8px;
+        background: var(--green);
+        border-radius: 50%;
+      }
+      h1 {
+        font: 500 clamp(40px, 4.5vw, 62px)/1.23 var(--serif);
+        letter-spacing: -1px;
+        margin: 22px 0 25px;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--green);
+      }
+      .lead {
+        max-width: 550px;
+        color: var(--muted);
+        font-size: 17px;
+        line-height: 1.9;
+        margin: 0;
+      }
+      .hero-foot {
+        display: flex;
+        gap: 24px;
+        margin-top: 30px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .hero-foot a {
+        color: var(--green);
+        border-bottom: 1px solid var(--green);
+      }
+      .thesis {
+        border-top: 3px solid var(--green);
+        padding-top: 12px;
+      }
+      .thesis-row {
+        padding: 21px 0;
+        border-bottom: 1px solid var(--line);
+        display: grid;
+        grid-template-columns: 30px 1fr;
+        gap: 15px;
+      }
+      .thesis-row .num {
+        color: var(--orange);
+        font: italic 18px var(--serif);
+        padding-top: 4px;
+      }
+      .thesis h2 {
+        font-size: 19px;
+        line-height: 1.5;
+        margin: 0 0 6px;
+        font-weight: 600;
+      }
+      .thesis p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.8;
+      }
+      .section {
+        border-top: 1px solid var(--line);
+        padding: 54px 0 62px;
+      }
+      .section-head {
+        display: grid;
+        grid-template-columns: 220px 1fr;
+        gap: 30px;
+        margin-bottom: 32px;
+      }
+      .section-label {
+        font-size: 12px;
+        letter-spacing: 1.7px;
+        color: var(--green);
+        padding-top: 6px;
+      }
+      .section-label b {
+        color: var(--orange);
+        font: italic 19px var(--serif);
+        margin-right: 12px;
+      }
+      .section-head h2 {
+        font: 500 32px/1.4 var(--serif);
+        margin: 0 0 10px;
+      }
+      .section-head p {
+        color: var(--muted);
+        margin: 0;
+        max-width: 770px;
+        font-size: 15px;
+      }
+      .roles {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 40px;
+        margin-bottom: 34px;
+      }
+      .role {
+        padding: 22px 0 0;
+        border-top: 2px solid var(--ink);
+      }
+      .role-tag {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .role h3 {
+        font-size: 22px;
+        margin: 0 0 10px;
+        font-weight: 600;
+      }
+      .role p {
+        font-size: 14px;
+        color: var(--muted);
+        margin: 0;
+      }
+      .role .example {
+        margin-top: 14px;
+        color: var(--green);
+        font-size: 13px;
+      }
+      .architecture {
+        background: var(--ink);
+        color: #f6f4ea;
+        padding: 28px 32px;
+      }
+      .arch-title {
+        font-size: 12px;
+        color: #b7c7ba;
+        letter-spacing: 1px;
+        margin-bottom: 23px;
+      }
+      .arch-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px 24px;
+      }
+      .arch-cell {
+        border-top: 1px solid #59675e;
+        padding-top: 12px;
+      }
+      .arch-cell strong {
+        display: block;
+        font-size: 16px;
+        font-weight: 500;
+      }
+      .arch-cell code {
+        color: #d4deb3;
+        font-size: 11px;
+        overflow-wrap: anywhere;
+      }
+      .arch-cell p {
+        margin: 7px 0 0;
+        color: #bec9c0;
+        font-size: 12px;
+      }
+      .arch-arrow {
+        text-align: center;
+        font-size: 18px;
+        color: #c0c9a7;
+        line-height: 1;
+        margin: 15px 0;
+      }
+      .host {
+        border: 1px solid #68786b;
+        padding: 15px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+      .host strong {
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      .host span {
+        color: #ccd4c8;
+        font-size: 12px;
+      }
+      .caption {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 12px 0 0;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 26px;
+        counter-reset: step;
+      }
+      .step {
+        border-top: 1px solid var(--green);
+        padding-top: 15px;
+        position: relative;
+      }
+      .step:before {
+        counter-increment: step;
+        content: '0' counter(step);
+        font: italic 27px var(--serif);
+        color: var(--green);
+      }
+      .step:not(:last-child):after {
+        content: '→';
+        position: absolute;
+        right: 0;
+        top: 13px;
+        color: var(--muted);
+      }
+      .step h3 {
+        font-size: 17px;
+        margin: 17px 0 9px;
+      }
+      .step p {
+        font-size: 13px;
+        line-height: 1.9;
+        color: var(--muted);
+        margin: 0;
+      }
+      .note {
+        display: flex;
+        gap: 15px;
+        padding: 17px 21px;
+        border-left: 3px solid var(--orange);
+        background: #eee8de;
+        margin-top: 28px;
+        font-size: 13px;
+        line-height: 1.9;
+      }
+      .note strong {
+        white-space: nowrap;
+        font-weight: 600;
+      }
+      .note p {
+        margin: 0;
+      }
+      .commands {
+        margin-top: 25px;
+        display: flex;
+        gap: 30px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .commands code {
+        color: var(--green);
+        margin-right: 8px;
+      }
+      .evaluation {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0;
+        border-top: 2px solid var(--ink);
+      }
+      .eval-pane {
+        padding: 23px 32px 15px 0;
+      }
+      .eval-pane + .eval-pane {
+        border-left: 1px solid var(--line);
+        padding-left: 32px;
+        padding-right: 0;
+      }
+      .kicker {
+        font-size: 11px;
+        color: var(--green);
+        letter-spacing: 1px;
+      }
+      .eval-pane h3 {
+        font-size: 22px;
+        margin: 9px 0 20px;
+      }
+      .criteria {
+        margin: 0;
+      }
+      .criteria div {
+        padding: 13px 0;
+        border-top: 1px solid var(--line);
+      }
+      .criteria dt {
+        font-size: 14px;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .criteria dd {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .verdict {
+        margin-top: 14px;
+        font-size: 13px;
+        color: var(--green);
+      }
+      .optimization {
+        display: grid;
+        grid-template-columns: 1fr 1.3fr;
+        gap: 60px;
+        align-items: start;
+      }
+      .control-label {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+      .switch {
+        display: flex;
+        border-bottom: 1px solid var(--line);
+        gap: 28px;
+      }
+      .switch button {
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        padding: 9px 0;
+        color: var(--muted);
+        font-size: 16px;
+      }
+      .switch button[aria-selected='true'] {
+        color: var(--green);
+        box-shadow: 0 2px var(--green);
+        font-weight: 600;
+      }
+      .target h3 {
+        font-size: 22px;
+        line-height: 1.5;
+        margin: 25px 0 12px;
+      }
+      .target p {
+        font-size: 14px;
+        color: var(--muted);
+        margin: 0 0 20px;
+      }
+      .target code {
+        display: inline-block;
+        color: var(--green);
+        font-size: 13px;
+      }
+      .fixed {
+        font-size: 12px;
+        color: var(--muted);
+        border-top: 1px solid var(--line);
+        padding-top: 14px;
+      }
+      .loop {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: loop;
+      }
+      .loop li {
+        padding: 0 0 24px 44px;
+        position: relative;
+        counter-increment: loop;
+      }
+      .loop li:before {
+        content: counter(loop);
+        position: absolute;
+        left: 0;
+        top: 2px;
+        width: 24px;
+        height: 24px;
+        border: 1px solid #a4b59f;
+        border-radius: 50%;
+        text-align: center;
+        font: 12px/22px var(--sans);
+        color: var(--green);
+        background: var(--paper);
+      }
+      .loop li:not(:last-child):after {
+        content: '';
+        position: absolute;
+        top: 31px;
+        bottom: 5px;
+        left: 12px;
+        width: 1px;
+        background: var(--line);
+      }
+      .loop strong {
+        display: block;
+        font-size: 15px;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .loop p {
+        margin: 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .loop li:last-child {
+        padding-bottom: 0;
+      }
+      .policies {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 30px;
+      }
+      .policy {
+        border-top: 2px solid var(--green);
+        padding-top: 17px;
+      }
+      .policy h3 {
+        margin: 0 0 12px;
+        font-size: 17px;
+      }
+      .policy p {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 0;
+      }
+      .closing {
+        font: 500 25px/1.7 var(--serif);
+        margin: 32px 0 0;
+        max-width: 900px;
+      }
+      .sources {
+        margin-top: 30px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      summary {
+        cursor: pointer;
+        padding: 16px 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .source-list {
+        margin: 0 0 24px;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px 32px;
+      }
+      .source-list li {
+        font-size: 12px;
+        line-height: 1.6;
+      }
+      .source-list code {
+        display: block;
+        color: var(--muted);
+        font-size: 10px;
+        overflow-wrap: anywhere;
+        margin-top: 3px;
+      }
+      .scope {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0 0 20px;
+      }
+      footer {
+        max-width: 1240px;
+        margin: auto;
+        padding: 24px 40px 35px;
+        color: var(--muted);
+        font-size: 11px;
+        display: flex;
+        justify-content: space-between;
+        gap: 18px;
+      }
+      footer a {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      .skip {
+        position: absolute;
+        top: -80px;
+        left: 20px;
+        background: var(--ink);
+        color: white;
+        padding: 12px;
+        z-index: 9;
+      }
+      .skip:focus {
+        top: 10px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (min-width: 1500px) {
+        .hero {
+          padding-top: 90px;
+          padding-bottom: 80px;
+        }
+      }
+      @media (max-width: 850px) {
+        .hero {
+          gap: 35px;
+          grid-template-columns: 1.2fr 1fr;
+        }
+        .section-head {
+          grid-template-columns: 145px 1fr;
+        }
+        .steps {
+          grid-template-columns: repeat(2, 1fr);
+          gap: 28px;
+        }
+        .optimization {
+          gap: 35px;
+        }
+        .host {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .policies {
+          gap: 20px;
+        }
+        .hero-foot {
+          gap: 14px;
+        }
+      }
+      @media (max-width: 620px) {
+        html {
+          scroll-padding-top: 115px;
+        }
+        header .bar {
+          padding: 12px 22px;
+          display: block;
+        }
+        .brand {
+          font-size: 21px;
+        }
+        .brand span {
+          font-size: 10px;
+        }
+        nav {
+          gap: 25px;
+          margin-top: 7px;
+          font-size: 12px;
+        }
+        nav a {
+          padding: 3px 0;
+        }
+        main {
+          padding: 0 22px;
+        }
+        .hero {
+          padding: 38px 0 36px;
+          display: block;
+        }
+        .eyebrow {
+          font-size: 10px;
+        }
+        h1 {
+          font-size: 42px;
+          margin: 19px 0 20px;
+        }
+        .lead {
+          font-size: 15px;
+        }
+        .hero-foot {
+          font-size: 11px;
+          margin-top: 21px;
+        }
+        .thesis {
+          margin-top: 36px;
+        }
+        .thesis-row {
+          padding: 16px 0;
+        }
+        .thesis h2 {
+          font-size: 17px;
+        }
+        .section {
+          padding: 33px 0 38px;
+        }
+        .section-head {
+          display: block;
+          margin-bottom: 24px;
+        }
+        .section-label {
+          margin-bottom: 12px;
+        }
+        .section-head h2 {
+          font-size: 28px;
+        }
+        .section-head p {
+          font-size: 14px;
+        }
+        .roles {
+          display: block;
+          margin-bottom: 26px;
+        }
+        .role + .role {
+          margin-top: 24px;
+        }
+        .role h3 {
+          font-size: 20px;
+        }
+        .architecture {
+          padding: 23px 19px;
+        }
+        .arch-grid {
+          gap: 15px;
+        }
+        .arch-cell strong {
+          font-size: 14px;
+        }
+        .arch-cell code {
+          font-size: 10px;
+        }
+        .host {
+          padding: 12px;
+        }
+        .steps {
+          gap: 24px 19px;
+        }
+        .step h3 {
+          font-size: 16px;
+          margin-top: 12px;
+        }
+        .note {
+          display: block;
+          padding: 14px 17px;
+        }
+        .note strong {
+          display: block;
+          margin-bottom: 5px;
+        }
+        .commands {
+          gap: 10px;
+        }
+        .commands span {
+          display: block;
+          width: 100%;
+        }
+        .evaluation {
+          display: block;
+        }
+        .eval-pane,
+        .eval-pane + .eval-pane {
+          padding: 22px 0 8px;
+          border-left: 0;
+        }
+        .eval-pane + .eval-pane {
+          border-top: 2px solid var(--ink);
+          margin-top: 22px;
+        }
+        .optimization {
+          display: block;
+        }
+        .loop {
+          margin-top: 32px;
+        }
+        .policies {
+          display: block;
+        }
+        .policy + .policy {
+          margin-top: 22px;
+        }
+        .closing {
+          font-size: 23px;
+          margin-top: 28px;
+        }
+        .source-list {
+          grid-template-columns: 1fr;
+        }
+        footer {
+          padding: 20px 22px 28px;
+          flex-direction: column;
+          gap: 5px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+      @media print {
+        header {
+          position: static;
+        }
+        nav,
+        .hero-foot,
+        .switch,
+        footer a {
+          display: none;
+        }
+        .hero {
+          padding: 25px 0;
+        }
+        main {
+          padding: 0;
+        }
+        .section {
+          padding: 25px 0;
+        }
+        body {
+          font-size: 12px;
+        }
+        .architecture {
+          background: #f0f2ed;
+          color: #202c28;
+          print-color-adjust: exact;
+        }
+        .architecture p,
+        .architecture code,
+        .arch-title,
+        .host span {
+          color: #40584b;
+        }
+        .section-head,
+        .step,
+        .policy,
+        .thesis-row {
+          break-inside: avoid;
+        }
+      }
+      h1,
+      h2,
+      h3 {
+        text-wrap: balance;
+      }
+      @media (max-width: 620px) {
+        h1 {
+          font-size: clamp(28px, 8.5vw, 36px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">跳到正文</a>
+    <header>
+      <div class="bar">
+        <a class="brand" href="#main" aria-label="KeeCo，返回开头"
+          >KeeCo<span>产品架构说明</span></a
+        >
+        <nav aria-label="页面章节">
+          <a href="#architecture">职责</a><a href="#create">创建</a><a href="#evaluate">评价</a
+          ><a href="#optimize">优化</a><a href="#strategy">策略</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div>
+          <div class="eyebrow">AGENTIC / KEECO</div>
+          <h1 id="hero-title">从一个需求，<br />到一套<em>可验证的能力。</em></h1>
+          <p class="lead">
+            Agent 组织任务，Skill 沉淀做法。KeeCo
+            在会话中完成创建、测试和优化，让每次修改都有依据，让发布与采用有明确结果。
+          </p>
+          <div class="hero-foot">
+            <span>依据当前工作区实现 · 2026.10.12</span><a href="#architecture">查看完整流程 ↓</a>
+          </div>
+        </div>
+        <div class="thesis" aria-label="三个核心观点">
+          <div class="thesis-row">
+            <span class="num">01</span>
+            <div>
+              <h2>职责先分清</h2>
+              <p>策略插件负责提出方案；运行时推进任务；宿主掌握权限、执行和正式提交。</p>
+            </div>
+          </div>
+          <div class="thesis-row">
+            <span class="num">02</span>
+            <div>
+              <h2>完成要有证据</h2>
+              <p>草稿保存、测试通过、正式发布分别记录。模型说“完成”，不能代替执行回执。</p>
+            </div>
+          </div>
+          <div class="thesis-row">
+            <span class="num">03</span>
+            <div>
+              <h2>有提升，才采用</h2>
+              <p>候选先与原版本比较，再做独立验证。证据不足，保留原版本。</p>
+            </div>
+          </div>
+        </div>
+      </section>
 
-<section class="section" id="architecture" aria-labelledby="architecture-title">
-<div class="section-head"><div class="section-label"><b>01</b>职责与分层</div><div><h2 id="architecture-title">Agent 管任务，Skill 管方法。</h2><p>两者由各自的领域库保存。创建与优化能力独立为插件，共用运行时和宿主能力。</p></div></div>
-<div class="roles"><article class="role"><div class="role-tag">AGENT · 智能体</div><h3>定义目标与执行安排</h3><p>配置任务指令、模型、执行图及工具与技能依赖，组织各环节完成任务。</p><p class="example">例：行业报告 Agent 组织采集、筛选、研判与报告输出。</p></article><article class="role"><div class="role-tag">SKILL · 技能</div><h3>把具体做法保存下来</h3><p>沉淀可复用的指令、输入输出要求和使用约束，供 Agent 或其他能力调用。</p><p class="example">例：论文精读 Skill 约定如何看方法、证据与局限。</p></article></div>
-<div class="architecture" role="group" aria-label="KeeCo 创建与优化的架构分层">
-<div class="arch-title">当前会话 → 策略插件 → 运行时 → 宿主与领域库</div>
-<div class="arch-grid"><div class="arch-cell"><strong>创建策略</strong><code>/agent-creator · /skill-creator</code><p>理解需求、复用资源、生成草稿。</p></div><div class="arch-cell"><strong>优化策略</strong><code>/agent-optimize · /skill-optimize</code><p>根据失败案例提出指令候选。</p></div></div><div class="arch-arrow" aria-hidden="true">↓</div>
-<div class="arch-grid"><div class="arch-cell"><strong>创建运行时</strong><code>creator-runtime</code><p>持久任务、测试证据、修复与发布协调。</p></div><div class="arch-cell"><strong>优化运行时</strong><code>optimization-runtime</code><p>预算、候选比较、最终验证与采用协调。</p></div></div><div class="arch-arrow" aria-hidden="true">↓</div>
-<div class="host"><strong>KeeCo 宿主与领域库</strong><span>身份与授权 · 模型网关 · 工具与执行器 · Agent / Skill 保存与版本</span></div>
-</div><p class="caption">前端展示会话中的真实任务状态；权限、资源访问和提交校验由宿主执行。</p>
-</section>
+      <section class="section" id="architecture" aria-labelledby="architecture-title">
+        <div class="section-head">
+          <div class="section-label"><b>01</b>职责与分层</div>
+          <div>
+            <h2 id="architecture-title">Agent 管任务，Skill 管方法。</h2>
+            <p>两者由各自的领域库保存。创建与优化能力独立为插件，共用运行时和宿主能力。</p>
+          </div>
+        </div>
+        <div class="roles">
+          <article class="role">
+            <div class="role-tag">AGENT · 智能体</div>
+            <h3>定义目标与执行安排</h3>
+            <p>配置任务指令、模型、执行图及工具与技能依赖，组织各环节完成任务。</p>
+            <p class="example">例：行业报告 Agent 组织采集、筛选、研判与报告输出。</p>
+          </article>
+          <article class="role">
+            <div class="role-tag">SKILL · 技能</div>
+            <h3>把具体做法保存下来</h3>
+            <p>沉淀可复用的指令、输入输出要求和使用约束，供 Agent 或其他能力调用。</p>
+            <p class="example">例：论文精读 Skill 约定如何看方法、证据与局限。</p>
+          </article>
+        </div>
+        <div class="architecture" role="group" aria-label="KeeCo 创建与优化的架构分层">
+          <div class="arch-title">当前会话 → 策略插件 → 运行时 → 宿主与领域库</div>
+          <div class="arch-grid">
+            <div class="arch-cell">
+              <strong>创建策略</strong><code>/agent-creator · /skill-creator</code>
+              <p>理解需求、复用资源、生成草稿。</p>
+            </div>
+            <div class="arch-cell">
+              <strong>优化策略</strong><code>/agent-optimize · /skill-optimize</code>
+              <p>根据失败案例提出指令候选。</p>
+            </div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="arch-grid">
+            <div class="arch-cell">
+              <strong>创建运行时</strong><code>creator-runtime</code>
+              <p>持久任务、测试证据、修复与发布协调。</p>
+            </div>
+            <div class="arch-cell">
+              <strong>优化运行时</strong><code>optimization-runtime</code>
+              <p>预算、候选比较、最终验证与采用协调。</p>
+            </div>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="host">
+            <strong>KeeCo 宿主与领域库</strong
+            ><span>身份与授权 · 模型网关 · 工具与执行器 · Agent / Skill 保存与版本</span>
+          </div>
+        </div>
+        <p class="caption">前端展示会话中的真实任务状态；权限、资源访问和提交校验由宿主执行。</p>
+      </section>
 
-<section class="section" id="create" aria-labelledby="create-title">
-<div class="section-head"><div class="section-label"><b>02</b>创建过程</div><div><h2 id="create-title">先明确要求，再把草稿跑通。</h2><p>整个过程留在当前会话。已有目标和资料直接复用，影响结果、费用或授权的关键缺项才需要澄清。</p></div></div>
-<div class="steps"><article class="step"><h3>明确目标和边界</h3><p>确认输入、预期输出、来源和限制，同时明确怎样才算完成。</p></article><article class="step"><h3>复用资源，保存草稿</h3><p>查询有权使用的模型、工具与技能。合适的直接复用，缺少的创建配套 Skill，并关联 Agent。</p></article><article class="step"><h3>按依赖测试与修复</h3><p>运行正常与边界案例。失败后在预算内修复、复测；新 Skill 修复后，刷新依赖它的 Agent 草稿。</p></article><article class="step"><h3>查看结果，确认发布</h3><p>检查产物、测试证据和限制，选择发布、继续修改或保留草稿。发布成功以宿主回执为准。</p></article></div>
-<div class="note"><strong>当前实际行为</strong><p>创建流程包含自动测试和有限修复。草稿按实际依赖推进，创建与测试可能交错发生；关联完成和测试通过均以实际状态为准。</p></div>
-<div class="commands"><span><code>/agent-creator</code>创建智能体与配套能力</span><span><code>/skill-creator</code>创建可复用技能</span></div>
-</section>
+      <section class="section" id="create" aria-labelledby="create-title">
+        <div class="section-head">
+          <div class="section-label"><b>02</b>创建过程</div>
+          <div>
+            <h2 id="create-title">先明确要求，再把草稿跑通。</h2>
+            <p>
+              整个过程留在当前会话。已有目标和资料直接复用，影响结果、费用或授权的关键缺项才需要澄清。
+            </p>
+          </div>
+        </div>
+        <div class="steps">
+          <article class="step">
+            <h3>明确目标和边界</h3>
+            <p>确认输入、预期输出、来源和限制，同时明确怎样才算完成。</p>
+          </article>
+          <article class="step">
+            <h3>复用资源，保存草稿</h3>
+            <p>
+              查询有权使用的模型、工具与技能。合适的直接复用，缺少的创建配套 Skill，并关联 Agent。
+            </p>
+          </article>
+          <article class="step">
+            <h3>按依赖测试与修复</h3>
+            <p>
+              运行正常与边界案例。失败后在预算内修复、复测；新 Skill 修复后，刷新依赖它的 Agent
+              草稿。
+            </p>
+          </article>
+          <article class="step">
+            <h3>查看结果，确认发布</h3>
+            <p>检查产物、测试证据和限制，选择发布、继续修改或保留草稿。发布成功以宿主回执为准。</p>
+          </article>
+        </div>
+        <div class="note">
+          <strong>当前实际行为</strong>
+          <p>
+            创建流程包含自动测试和有限修复。草稿按实际依赖推进，创建与测试可能交错发生；关联完成和测试通过均以实际状态为准。
+          </p>
+        </div>
+        <div class="commands">
+          <span><code>/agent-creator</code>创建智能体与配套能力</span
+          ><span><code>/skill-creator</code>创建可复用技能</span>
+        </div>
+      </section>
 
-<section class="section" id="evaluate" aria-labelledby="evaluate-title">
-<div class="section-head"><div class="section-label"><b>03</b>评价体系</div><div><h2 id="evaluate-title">能完成任务，与比原来更好，分开评价。</h2><p>创建测试回答“这份草稿是否满足案例”；独立优化回答“修改后是否有可信提升”。两种结论需要不同证据。</p></div></div>
-<div class="evaluation"><article class="eval-pane"><div class="kicker">创建验收</div><h3>检查结果是否成立</h3><dl class="criteria"><div><dt>案例有明确预期</dt><dd>覆盖正常输入与边界情况，逐项检查实际输出，所有案例通过才记为测试通过。</dd></div><div><dt>执行有真实凭据</dt><dd>保存执行 ID、案例结果与宿主工具证据。声称读取来源或保存 HTML，必须有对应的工具记录。</dd></div><div><dt>判断符合任务要求</dt><dd>评审器结合输入、预期、输出和工具证据给出通过与否。普通任务中仅诚实说明“无法完成”，仍不能算完成。</dd></div></dl><p class="verdict">得到：案例结果、失败原因与已覆盖范围。</p></article>
-<article class="eval-pane"><div class="kicker">独立优化</div><h3>检查收益是否可信</h3><dl class="criteria"><div><dt>同样条件比较</dt><dd>保留原版本基线，固定模型、工具和依赖等执行条件；环境变化会阻止采用。</dd></div><div><dt>按规则评分</dt><dd>当前检查包括文本匹配、JSON 格式与字段、数值范围。按案例权重计算通过率，单独检查关键案例失败。</dd></div><div><dt>独立验证把关</dt><dd>开发集用于迭代；候选选定后只做一次最终验证。要求达到增益门槛、无退步、无关键失败，且增益可信。</dd></div></dl><p class="verdict">得到：前后差异、评测证据、调用用量与采用资格。</p></article></div>
-<div class="note"><strong>评价的边界</strong><p>规则通过率只代表所设案例的表现，不能代替完整的业务质量评价。当前独立优化要求开发集和验证集各至少 8 个案例；样本不足或提升不确定，就不采用。</p></div>
-</section>
+      <section class="section" id="evaluate" aria-labelledby="evaluate-title">
+        <div class="section-head">
+          <div class="section-label"><b>03</b>评价体系</div>
+          <div>
+            <h2 id="evaluate-title">能完成任务，与比原来更好，分开评价。</h2>
+            <p>
+              创建测试回答“这份草稿是否满足案例”；独立优化回答“修改后是否有可信提升”。两种结论需要不同证据。
+            </p>
+          </div>
+        </div>
+        <div class="evaluation">
+          <article class="eval-pane">
+            <div class="kicker">创建验收</div>
+            <h3>检查结果是否成立</h3>
+            <dl class="criteria">
+              <div>
+                <dt>案例有明确预期</dt>
+                <dd>覆盖正常输入与边界情况，逐项检查实际输出，所有案例通过才记为测试通过。</dd>
+              </div>
+              <div>
+                <dt>执行有真实凭据</dt>
+                <dd>
+                  保存执行 ID、案例结果与宿主工具证据。声称读取来源或保存
+                  HTML，必须有对应的工具记录。
+                </dd>
+              </div>
+              <div>
+                <dt>判断符合任务要求</dt>
+                <dd>
+                  评审器结合输入、预期、输出和工具证据给出通过与否。普通任务中仅诚实说明“无法完成”，仍不能算完成。
+                </dd>
+              </div>
+            </dl>
+            <p class="verdict">得到：案例结果、失败原因与已覆盖范围。</p>
+          </article>
+          <article class="eval-pane">
+            <div class="kicker">独立优化</div>
+            <h3>检查收益是否可信</h3>
+            <dl class="criteria">
+              <div>
+                <dt>同样条件比较</dt>
+                <dd>保留原版本基线，固定模型、工具和依赖等执行条件；环境变化会阻止采用。</dd>
+              </div>
+              <div>
+                <dt>按规则评分</dt>
+                <dd>
+                  当前检查包括文本匹配、JSON
+                  格式与字段、数值范围。按案例权重计算通过率，单独检查关键案例失败。
+                </dd>
+              </div>
+              <div>
+                <dt>独立验证把关</dt>
+                <dd>
+                  开发集用于迭代；候选选定后只做一次最终验证。要求达到增益门槛、无退步、无关键失败，且增益可信。
+                </dd>
+              </div>
+            </dl>
+            <p class="verdict">得到：前后差异、评测证据、调用用量与采用资格。</p>
+          </article>
+        </div>
+        <div class="note">
+          <strong>评价的边界</strong>
+          <p>
+            规则通过率只代表所设案例的表现，不能代替完整的业务质量评价。当前独立优化要求开发集和验证集各至少
+            8 个案例；样本不足或提升不确定，就不采用。
+          </p>
+        </div>
+      </section>
 
-<section class="section" id="optimize" aria-labelledby="optimize-title">
-<div class="section-head"><div class="section-label"><b>04</b>优化过程</div><div><h2 id="optimize-title">从真实失败出发，用对照结果决定。</h2><p>有效反馈要说明：哪里出错、希望怎样、哪些约束必须保留。当前独立优化聚焦个人库中 Agent 与 Skill 的指令质量。</p></div></div>
-<div class="optimization"><div><p class="control-label">查看优化对象</p><div class="switch" role="tablist" aria-label="优化对象"><button type="button" id="tab-agent" role="tab" aria-selected="true" aria-controls="panel-agent">Agent</button><button type="button" id="tab-skill" role="tab" aria-selected="false" aria-controls="panel-skill" tabindex="-1">Skill</button></div>
-<div class="target" id="panel-agent" role="tabpanel" aria-labelledby="tab-agent" tabindex="0"><h3>调整整体任务指令</h3><p>例如：报告重点分散，就明确先给产品判断，再展开证据与限制，并用相应案例比较结果。</p><code>/agent-optimize</code><p class="fixed">保留模型、工具、执行图和 Skill 依赖，当前不自动重构整套执行架构。</p></div>
-<div class="target" id="panel-skill" role="tabpanel" aria-labelledby="tab-skill" tabindex="0" hidden><h3>改进一个环节的做法</h3><p>例如：论文初读摘要过长，就调整为先回答研究问题、证据是否充分、是否值得精读。</p><code>/skill-optimize</code><p class="fixed">保留用途、输入输出契约与权限边界。已发布 Agent 的子 Skill 联动更新不属于当前优化范围。</p></div></div>
-<ol class="loop"><li><strong>确认评测和预算</strong><p>选定目标版本，准备开发集与独立验证集，确认调用、轮次和时间等上限。</p></li><li><strong>运行原版本，建立基线</strong><p>先找到真实失败。如果基线已满分且无关键失败，结束本轮，不为生成候选而继续消耗。</p></li><li><strong>提出候选，比较并择优</strong><p>候选带着改进假设，在开发集上迭代。更高得分且没有关键失败，才能成为最佳候选。</p></li><li><strong>只对选定候选做最终验证</strong><p>原版本与最佳候选一同运行独立验证集。验证内容和失败诊断不返回候选生成过程。</p></li><li><strong>用户确认后采用</strong><p>通过门槛后展示差异与证据，由用户决定。没有可信提升或预算耗尽，保留原版本。</p></li></ol></div>
-<div class="note"><strong>两条流程不混用</strong><p>创建时自动修复的目标是让草稿满足要求；它调用优化策略，但不等于已经完成独立的收益验证。</p></div>
-</section>
+      <section class="section" id="optimize" aria-labelledby="optimize-title">
+        <div class="section-head">
+          <div class="section-label"><b>04</b>优化过程</div>
+          <div>
+            <h2 id="optimize-title">从真实失败出发，用对照结果决定。</h2>
+            <p>
+              有效反馈要说明：哪里出错、希望怎样、哪些约束必须保留。当前独立优化聚焦个人库中 Agent
+              与 Skill 的指令质量。
+            </p>
+          </div>
+        </div>
+        <div class="optimization">
+          <div>
+            <p class="control-label">查看优化对象</p>
+            <div class="switch" role="tablist" aria-label="优化对象">
+              <button
+                type="button"
+                id="tab-agent"
+                role="tab"
+                aria-selected="true"
+                aria-controls="panel-agent"
+              >
+                Agent</button
+              ><button
+                type="button"
+                id="tab-skill"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-skill"
+                tabindex="-1"
+              >
+                Skill
+              </button>
+            </div>
+            <div
+              class="target"
+              id="panel-agent"
+              role="tabpanel"
+              aria-labelledby="tab-agent"
+              tabindex="0"
+            >
+              <h3>调整整体任务指令</h3>
+              <p>
+                例如：报告重点分散，就明确先给产品判断，再展开证据与限制，并用相应案例比较结果。
+              </p>
+              <code>/agent-optimize</code>
+              <p class="fixed">保留模型、工具、执行图和 Skill 依赖，当前不自动重构整套执行架构。</p>
+            </div>
+            <div
+              class="target"
+              id="panel-skill"
+              role="tabpanel"
+              aria-labelledby="tab-skill"
+              tabindex="0"
+              hidden
+            >
+              <h3>改进一个环节的做法</h3>
+              <p>例如：论文初读摘要过长，就调整为先回答研究问题、证据是否充分、是否值得精读。</p>
+              <code>/skill-optimize</code>
+              <p class="fixed">
+                保留用途、输入输出契约与权限边界。已发布 Agent 的子 Skill
+                联动更新不属于当前优化范围。
+              </p>
+            </div>
+          </div>
+          <ol class="loop">
+            <li>
+              <strong>确认评测和预算</strong>
+              <p>选定目标版本，准备开发集与独立验证集，确认调用、轮次和时间等上限。</p>
+            </li>
+            <li>
+              <strong>运行原版本，建立基线</strong>
+              <p>先找到真实失败。如果基线已满分且无关键失败，结束本轮，不为生成候选而继续消耗。</p>
+            </li>
+            <li>
+              <strong>提出候选，比较并择优</strong>
+              <p>候选带着改进假设，在开发集上迭代。更高得分且没有关键失败，才能成为最佳候选。</p>
+            </li>
+            <li>
+              <strong>只对选定候选做最终验证</strong>
+              <p>原版本与最佳候选一同运行独立验证集。验证内容和失败诊断不返回候选生成过程。</p>
+            </li>
+            <li>
+              <strong>用户确认后采用</strong>
+              <p>通过门槛后展示差异与证据，由用户决定。没有可信提升或预算耗尽，保留原版本。</p>
+            </li>
+          </ol>
+        </div>
+        <div class="note">
+          <strong>两条流程不混用</strong>
+          <p>
+            创建时自动修复的目标是让草稿满足要求；它调用优化策略，但不等于已经完成独立的收益验证。
+          </p>
+        </div>
+      </section>
 
-<section class="section" id="strategy" aria-labelledby="strategy-title">
-<div class="section-head"><div class="section-label"><b>05</b>系统策略</div><div><h2 id="strategy-title">把可控性落实到运行过程。</h2><p>需求、资源、评测、交付四项版本化指导贯穿流程；真正的约束由运行时与宿主负责执行。</p></div></div>
-<div class="policies"><article class="policy"><h3>权限跟随实际资源</h3><p>指令不能授予工具权限。使用模型、工具或技能时仍要校验授权；发布和采用需要真实确认。</p></article><article class="policy"><h3>任务有版本，也有上限</h3><p>运行中的任务保留执行版本绑定；新任务按版本策略解析。修复与优化受预算约束，失败会留下状态与证据。</p></article><article class="policy"><h3>改动有范围，收益有依据</h3><p>当前优化以指令质量为目标。调用用量和耗时会记录，成本与延迟优化、已发布子技能联动仍属后续范围。</p></article></div>
-<p class="closing">先让一套能力可用，再用证据决定怎样改。<br>每次保存、测试、发布与采用，都有各自的状态。</p>
-<details class="sources"><summary>查看架构依据与实现范围</summary><p class="scope">本页依据 2026 年 10 月 12 日当前工作区源码及随包文档，描述实现机制，不代表所有线上部署已完成业务验收。行业报告仅作任务示例；七个技能是该任务的拆分方式，不是系统固定数量。</p><ul class="source-list"><li>开发能力分层与当前范围<code>packages/development-runtime/README.md</code></li><li>创建顺序、修复与发布<code>packages/development-runtime/agent-creator/skills/agent-creator/references/workflow.md</code></li><li>创建状态、证据与修复预算<code>packages/development-runtime/creator-runtime/src/types.ts</code></li><li>创建测试与工具证据审查<code>packages/execution-plane/src/creator-candidate-tests.ts</code></li><li>优化循环、择优与独立验证门槛<code>packages/development-runtime/optimization-runtime/src/service.ts</code></li><li>规则检查与宿主采用流程<code>packages/skills/src/optimization/service.ts<br>packages/execution-plane/src/optimization-platform.ts</code></li><li>Agent / Skill 优化职责与限制<code>packages/development-runtime/agent-optimizer/README.md<br>packages/development-runtime/skill-optimizer/README.md</code></li><li>共享评价原则<code>packages/development-runtime/authoring-guidance/skills/authoring-evaluation/SKILL.md</code></li></ul></details>
-</section>
-</main>
-<footer><span>KeeCo / Agentic · 创建、评价与优化</span><span>基于本系统架构　<a href="#main">返回顶部 ↑</a></span></footer>
-<script>
-const tabs=[...document.querySelectorAll('[role="tab"]')];
-function activate(tab,focus=false){tabs.forEach(item=>{const selected=item===tab;item.setAttribute('aria-selected',String(selected));item.tabIndex=selected?0:-1;document.getElementById(item.getAttribute('aria-controls')).hidden=!selected});if(focus)tab.focus()}
-tabs.forEach((tab,index)=>{tab.addEventListener('click',()=>activate(tab));tab.addEventListener('keydown',event=>{let next;if(event.key==='ArrowRight')next=(index+1)%tabs.length;if(event.key==='ArrowLeft')next=(index+tabs.length-1)%tabs.length;if(event.key==='Home')next=0;if(event.key==='End')next=tabs.length-1;if(next!==undefined){event.preventDefault();activate(tabs[next],true)}})});
-const links=[...document.querySelectorAll('nav a')];
-if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(entry.isIntersecting){links.forEach(link=>{if(link.hash==='#'+entry.target.id)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current')})}})},{rootMargin:'-15% 0px -60% 0px',threshold:0});document.querySelectorAll('main>.section').forEach(section=>observer.observe(section))}
-</script>
-</body>
+      <section class="section" id="strategy" aria-labelledby="strategy-title">
+        <div class="section-head">
+          <div class="section-label"><b>05</b>系统策略</div>
+          <div>
+            <h2 id="strategy-title">把可控性落实到运行过程。</h2>
+            <p>需求、资源、评测、交付四项版本化指导贯穿流程；真正的约束由运行时与宿主负责执行。</p>
+          </div>
+        </div>
+        <div class="policies">
+          <article class="policy">
+            <h3>权限跟随实际资源</h3>
+            <p>
+              指令不能授予工具权限。使用模型、工具或技能时仍要校验授权；发布和采用需要真实确认。
+            </p>
+          </article>
+          <article class="policy">
+            <h3>任务有版本，也有上限</h3>
+            <p>
+              运行中的任务保留执行版本绑定；新任务按版本策略解析。修复与优化受预算约束，失败会留下状态与证据。
+            </p>
+          </article>
+          <article class="policy">
+            <h3>改动有范围，收益有依据</h3>
+            <p>
+              当前优化以指令质量为目标。调用用量和耗时会记录，成本与延迟优化、已发布子技能联动仍属后续范围。
+            </p>
+          </article>
+        </div>
+        <p class="closing">
+          先让一套能力可用，再用证据决定怎样改。<br />每次保存、测试、发布与采用，都有各自的状态。
+        </p>
+        <details class="sources">
+          <summary>查看架构依据与实现范围</summary>
+          <p class="scope">
+            本页依据 2026 年 10 月 12
+            日当前工作区源码及随包文档，描述实现机制，不代表所有线上部署已完成业务验收。行业报告仅作任务示例；七个技能是该任务的拆分方式，不是系统固定数量。
+          </p>
+          <ul class="source-list">
+            <li>开发能力分层与当前范围<code>packages/development-runtime/README.md</code></li>
+            <li>
+              创建顺序、修复与发布<code
+                >packages/development-runtime/agent-creator/skills/agent-creator/references/workflow.md</code
+              >
+            </li>
+            <li>
+              创建状态、证据与修复预算<code
+                >packages/development-runtime/creator-runtime/src/types.ts</code
+              >
+            </li>
+            <li>
+              创建测试与工具证据审查<code
+                >packages/execution-plane/src/creator-candidate-tests.ts</code
+              >
+            </li>
+            <li>
+              优化循环、择优与独立验证门槛<code
+                >packages/development-runtime/optimization-runtime/src/service.ts</code
+              >
+            </li>
+            <li>
+              规则检查与宿主采用流程<code
+                >packages/skills/src/optimization/service.ts<br />packages/execution-plane/src/optimization-platform.ts</code
+              >
+            </li>
+            <li>
+              Agent / Skill 优化职责与限制<code
+                >packages/development-runtime/agent-optimizer/README.md<br />packages/development-runtime/skill-optimizer/README.md</code
+              >
+            </li>
+            <li>
+              共享评价原则<code
+                >packages/development-runtime/authoring-guidance/skills/authoring-evaluation/SKILL.md</code
+              >
+            </li>
+          </ul>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <span>KeeCo / Agentic · 创建、评价与优化</span
+      ><span>基于本系统架构　<a href="#main">返回顶部 ↑</a></span>
+    </footer>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function activate(tab, focus = false) {
+        tabs.forEach((item) => {
+          const selected = item === tab;
+          item.setAttribute('aria-selected', String(selected));
+          item.tabIndex = selected ? 0 : -1;
+          document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
+        });
+        if (focus) tab.focus();
+      }
+      tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => activate(tab));
+        tab.addEventListener('keydown', (event) => {
+          let next;
+          if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+          if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+          if (event.key === 'Home') next = 0;
+          if (event.key === 'End') next = tabs.length - 1;
+          if (next !== undefined) {
+            event.preventDefault();
+            activate(tabs[next], true);
+          }
+        });
+      });
+      const links = [...document.querySelectorAll('nav a')];
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                links.forEach((link) => {
+                  if (link.hash === '#' + entry.target.id)
+                    link.setAttribute('aria-current', 'location');
+                  else link.removeAttribute('aria-current');
+                });
+              }
+            });
+          },
+          { rootMargin: '-15% 0px -60% 0px', threshold: 0 }
+        );
+        document.querySelectorAll('main>.section').forEach((section) => observer.observe(section));
+      }
+    </script>
+  </body>
 </html>

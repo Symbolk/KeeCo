@@ -42,7 +42,7 @@ describe.each(['native', 'portable'])(
     it('reads large preview bytes through the authenticated data route on the first attempt', async () => {
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg"><desc>' +
-        'x'.repeat(6 * 1024 * 1024) +
+        'x'.repeat(21 * 1024 * 1024) +
         '</desc></svg>';
       fetchMock.mockResolvedValueOnce(
         new Response(

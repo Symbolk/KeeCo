@@ -1,3 +1,4 @@
+/* global document, innerWidth */
 // Current workspace UI, independent SQLite/attachments/cookie; never calls a model.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

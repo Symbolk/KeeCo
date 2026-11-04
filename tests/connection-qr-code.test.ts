@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import {
+  accountConnectionCard,
+  deviceConnectionCard,
+  peerConnectionReference,
+  readConnectionCode,
+  readPeerConnectionReference
+} from '@keeco/contracts';
+import { parseDeviceAuthorization } from '../packages/execution-plane/src/device-authorization.js';
+
+const reference = {
+  endpoint: 'https://192.168.1.2:9000',
+  fingerprint: 'ab'.repeat(32),
+  secret: 'a'.repeat(43)
+};
+describe('compact connection QR contracts', () => {
+  it('preserves the full pin and credential without encoding certificate or display metadata', () => {
+    const code = peerConnectionReference(reference);
+    expect(code.length).toBeLessThan(140);
+    expect(readPeerConnectionReference(code)).toEqual(reference);
+    expect(readConnectionCode(code)).toEqual({ kind: 'device', code });
+    expect(
+      readPeerConnectionReference(deviceConnectionCard(code, 'https://service.example'))
+    ).toEqual({
+      ...reference,
+      serviceOrigin: 'https://service.example'
+    });
+  });
+  it('losslessly carries existing relay UUID v7 identifiers and ticket', () => {
+    const remote = {
+      ...reference,
+      endpoint: 'https://service.example',
+      relay: {
+        invitationId: '019a1234-0000-7000-8000-000000000101',
+        deviceId: '019a1234-0000-7000-8000-000000000102',
+        ticket: 'b'.repeat(43)
+      }
+    };
+    const code = peerConnectionReference(remote);
+    expect(code.length).toBeLessThan(240);
+    expect(readPeerConnectionReference(code)).toEqual(remote);
+    expect(readConnectionCode(code)).toMatchObject({ kind: 'device', remote: true });
+  });
+  it('rejects malformed pins, ambiguous fields, unsafe endpoints and malformed relay identity', () => {
+    const code = peerConnectionReference(reference);
+    for (const bad of [
+      code.replace('https:', 'http:'),
+      code.replace('192.168.1.2', 'external.example'),
+      code.replace('#', '?redirect=https://evil.example#'),
+      code.replace('#', '?service=https://a.example&service=https://b.example#'),
+      code.replace('#', '/path#'),
+      code + '.extra',
+      code.replace('#', '#A'),
+      code.replace('https://', 'https://user:password@'),
+      code.slice(0, -1),
+      code + '.' + 'A'.repeat(22) + '.' + 'A'.repeat(22) + '.' + 'a'.repeat(43)
+    ])
+      expect(() => readPeerConnectionReference(bad)).toThrow();
+  });
+  it('uses the same compact account code in the browser classifier and trusted consumer', () => {
+    const token = 'pair_' + 'a'.repeat(43);
+    const code = accountConnectionCard('https://service.example', token);
+    expect(code.length).toBeLessThan(100);
+    expect(readConnectionCode(code)).toEqual({
+      kind: 'account',
+      origin: 'https://service.example',
+      code
+    });
+    expect(parseDeviceAuthorization(code)).toEqual({
+      version: 1,
+      origin: 'https://service.example',
+      code: token
+    });
+    const legacy = `keeco-connect:${Buffer.from(JSON.stringify({ version: 1, origin: 'https://service.example', code: token })).toString('base64url')}`;
+    expect(parseDeviceAuthorization(legacy)).toEqual(parseDeviceAuthorization(code));
+    expect(readConnectionCode(legacy).kind).toBe('account');
+    for (const bad of [
+      code.replace('#', '?redirect=1#'),
+      code.replace('#', '/extra#'),
+      code.replace('#', '#a.b'),
+      code.replace('https://', 'https://user@')
+    ]) {
+      expect(() => readConnectionCode(bad)).toThrow();
+      expect(() => parseDeviceAuthorization(bad)).toThrow();
+    }
+  });
+});

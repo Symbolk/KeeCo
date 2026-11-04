@@ -1,12 +1,27 @@
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+
+function isolatedHostOptions() {
+  const key = randomBytes(32);
+  return {
+    admissionRuns: true,
+    hostKey: {
+      id: 'isolated',
+      state: async () => 'available' as const,
+      current: async () => ({ keyId: 'isolated', key }),
+      historical: async () => null,
+      close: async () => {}
+    }
+  };
+}
 
 it('assembles shared questions, branching, GenUI and resource routes on an isolated SQLite host and reopens durable surfaces', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-session-capabilities-'));
@@ -22,6 +37,7 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
         workbuddy: null
       }
     },
+    artifacts: { directory: join(root, 'attachments') },
     identity: {
       mode: 'local-default',
       localOrigin: 'http://127.0.0.1',
@@ -29,13 +45,14 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
     },
     logging: { level: 'silent' }
   });
+  const options = isolatedHostOptions();
   try {
-    host = await startPersonalLocal(config, { admissionRuns: true });
-    const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+    host = await startPersonalLocal(config, options);
+    const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const result = await host!.app.inject({
@@ -47,11 +64,16 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
       expect(result.statusCode, result.body).toBe(status);
       return result.json();
     };
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+      'sessions.create',
+      'sessions.send',
+      'sessions.read'
+    ]);
     const me = await call('GET', '/api/v1/me');
     const memoryScope = (await call('GET', '/api/v1/memory/scopes')).scopes.find(
       (s: { kind: string }) => s.kind === 'personal'
     );
-    expect(memoryScope.id).toBe(me.accountId);
+    expect(memoryScope.id).toBe(me.ownerId);
     await call('POST', '/api/v1/memory/document', {
       scope: { kind: 'personal', id: memoryScope.id },
       commandId: 'isolated-memory-save',
@@ -72,10 +94,10 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
     const sessionId = newEntityId();
     await host.runtime.context.personalLocalSessions.store.createSession({
       sessionId,
-      tenantId: me.tenantId,
+      tenantId: me.scope.tenantId,
       workspaceId: config.runtime.workspaceId,
       ownerType: 'human',
-      ownerId: me.id,
+      ownerId: me.scope.userId,
       title: '隔离会话',
       now: new Date()
     });
@@ -83,14 +105,11 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
       await call('GET', '/api/v1/account/capability-authorizations')
     ).capabilities.map((c: { id: string }) => c.id);
     expect(capabilities).toEqual(
-      expect.arrayContaining([
-        'session.question',
-        'session.prompt',
-        'session.resource.read',
-        'genui.publish',
-        'session.attachment.read'
-      ])
+      expect.arrayContaining(['session.question', 'session.resource.read', 'genui.publish'])
     );
+    // These aliases use the sessions and files application settings.
+    expect(capabilities).not.toContain('session.prompt');
+    expect(capabilities).not.toContain('session.attachment.read');
     expect((await call('GET', `/api/v1/sessions/${sessionId}/questions`)).questions).toEqual([]);
     expect(await call('GET', `/api/v1/sessions/${sessionId}/memory`)).toMatchObject({
       text: '',
@@ -125,7 +144,7 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
     const otherSession = newEntityId();
     await host.runtime.context.personalLocalSessions.store.createSession({
       sessionId: otherSession,
-      tenantId: me.tenantId,
+      tenantId: me.scope.tenantId,
       workspaceId: config.runtime.workspaceId,
       ownerType: 'human',
       ownerId: newEntityId(),
@@ -147,7 +166,7 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
       403
     );
     await host.close();
-    host = await startPersonalLocal(config, { admissionRuns: true });
+    host = await startPersonalLocal(config, options);
     expect(
       (await call('GET', `/api/v1/memory/document?kind=personal&id=${memoryScope.id}`)).memory.text
     ).toBe('仅自己的长期偏好');
@@ -205,8 +224,8 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
       (t: { function: { name: string; description?: string } }) =>
         t.function.name === operation.replaceAll('.', '_')
     );
-    const discover = (body.tools ?? []).find((t: { function: { description?: string } }) =>
-      t.function.description?.startsWith('Search approved tools')
+    const discover = (body.tools ?? []).find(
+      (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
     );
     const functionCall =
       tool && !hasResult && !answered
@@ -254,6 +273,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
         workbuddy: null
       }
     },
+    artifacts: { directory: join(root, 'attachments') },
     identity: {
       mode: 'local-default',
       localOrigin: 'http://127.0.0.1',
@@ -261,27 +281,17 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
     },
     logging: { level: 'silent' }
   });
-  const key = randomBytes(32);
-  const options = {
-    admissionRuns: true,
-    hostKey: {
-      id: 'isolated',
-      state: async () => 'available' as const,
-      current: async () => ({ keyId: 'isolated', key }),
-      historical: async () => null,
-      close: async () => {}
-    }
-  };
+  const options = isolatedHostOptions();
   try {
     host = await startPersonalLocal(config, options);
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-question-harness'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const result = await host!.app.inject({
@@ -310,7 +320,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        name: { zh: '隔离模型' },
+        name: '隔离模型',
         upstreamModelId: 'fixture',
         protocol: 'openai.chat'
       },
@@ -319,7 +329,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
     const me = await call('GET', '/api/v1/me');
     await call('POST', '/api/v1/memory/document', {
-      scope: { kind: 'personal', id: me.accountId },
+      scope: { kind: 'personal', id: me.ownerId },
       commandId: 'model-memory',
       memory: { text: 'MEMORY-OWNER-ONLY-7F2' },
       enabled: true,
@@ -331,18 +341,11 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
       { name: '真实技能', instruction: 'SEALED-SKILL-REVISION-ONE-9B4' },
       201
     );
-    const permissions = await call('GET', '/api/v1/account/capability-authorizations');
-    const grant = permissions.capabilities.filter((c: { id: string }) =>
-      ['agent.capabilities', 'session.question', 'session.surface.publish'].includes(c.id)
-    );
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: grant.map((c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-        capability: c.id,
-        revision: c.settingsRevision,
-        definitionDigest: c.definitionDigest
-      }))
-    });
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+      'sessions.create',
+      'sessions.send',
+      'sessions.read'
+    ]);
     const submit = async (text: string, extra: object = {}) => {
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
       return call(
@@ -406,28 +409,6 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
     expect(JSON.stringify(seen)).toContain('SEALED-SKILL-REVISION-ONE-9B4');
     expect(seen.length).toBeGreaterThan(2);
   } finally {
-    await writeFile(
-      '.local/harness-system-audit/cross-host-model-diagnostic.json',
-      JSON.stringify(
-        seen.slice(-2).map((value) => {
-          const body = value as {
-            tools?: { function: { name: string; description: string } }[];
-            messages?: { role: string; content?: unknown }[];
-          };
-          return {
-            tools: body.tools?.map((t) => ({
-              name: t.function.name,
-              description: t.function.description.slice(0, 70)
-            })),
-            messages: body.messages
-              ?.slice(-6)
-              .map((m) => ({ role: m.role, content: JSON.stringify(m.content).slice(0, 2000) }))
-          };
-        }),
-        null,
-        2
-      )
-    );
     try {
       await host?.close();
     } finally {

@@ -194,14 +194,24 @@ export async function checkWorkspaceManifestCoverage(repo) {
   const violations = [];
   const root = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
   const workspaces = root.workspaces ?? [];
-  const manifestPaths = [];
+  const lock = JSON.parse(readFileSync(join(repo, 'package-lock.json'), 'utf8'));
+  const dirs = new Set();
   for (const pattern of workspaces) {
-    for await (const dir of glob(pattern, { cwd: repo })) {
-      const manifest = `${dir}/package.json`;
-      if (!existsSync(join(repo, manifest))) {
-        violations.push(`workspace directory has no package.json: ${dir}`);
-        continue;
-      }
+    for await (const manifest of glob(`${pattern}/package.json`, { cwd: repo })) {
+      dirs.add(dirname(manifest));
+    }
+  }
+  // npm ignores other source files and directories matched by a workspace glob.
+  // A workspace recorded in the lockfile must still have its manifest on disk.
+  for (const entry of Object.values(lock.packages ?? {})) {
+    if (entry.link && typeof entry.resolved === 'string') dirs.add(entry.resolved);
+  }
+  const manifestPaths = [];
+  for (const dir of dirs) {
+    const manifest = `${dir}/package.json`;
+    if (!existsSync(join(repo, manifest))) {
+      violations.push(`workspace directory has no package.json: ${dir}`);
+    } else {
       manifestPaths.push(manifest);
     }
   }

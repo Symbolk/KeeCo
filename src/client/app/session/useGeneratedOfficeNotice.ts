@@ -22,7 +22,7 @@ export function useGeneratedOfficeNotice({
   isCurrent: () => boolean;
   onGenerated: (file: PreviewFile) => void;
 }) {
- const { describeSessionResource } = useSessionApi();
+  const { describeSessionResource } = useSessionApi();
 
   const visit = useRef<{ scope: string; head: number; seen: Set<string> } | undefined>(undefined);
   const latest = useRef({ scope, state, onGenerated });

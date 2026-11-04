@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ImagePlus } from 'lucide-react';
 import { mobileDeviceCapabilities, performMobileDeviceAction } from '../../shared/api/mobileDevice';
 import type { MobileDeviceAction } from '@keeco/contracts/mobile-device';
-import type { AgentInputComposerExtensionAction } from '../../components/advanced/AgentInputComposer';
 
 export function useMobileMediaPicker(
   importAttachment: (id: string) => Promise<void>,
@@ -50,20 +48,8 @@ export function useMobileMediaPicker(
         if (!controller.signal.aborted) setBusy(false);
       });
   };
-  const actions: AgentInputComposerExtensionAction[] = available.includes('media.pick')
-    ? [
-        {
-          id: 'mobile-media',
-          description: '',
-          icon: ImagePlus,
-          label: busy ? '正在添加附件…' : '照片或视频',
-          disabled: disabled || busy,
-          onSelect: () => select('media.pick')
-        }
-      ]
-    : [];
   return {
-    actions,
+    selectPhotos: available.includes('media.pick') ? () => select('media.pick') : undefined,
     error,
     busy,
     selectFile: available.includes('file.pick') ? () => select('file.pick') : undefined

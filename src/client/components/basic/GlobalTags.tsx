@@ -263,7 +263,7 @@ export function GlobalTagSelect({
                   </span>
                   <Button
                     size="small"
-                    type="primary"
+                    color="primary"
                     loading={createTag.isPending}
                     onClick={addSearchTag}
                   >

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import type { WorkflowExecutionView } from '@keeco/shared/api';
 
 const uploaded = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment: uploaded }));
@@ -11,7 +12,7 @@ let nextPageError = false;
 
 const resolveUnknownEffect = vi.fn();
 let queryError: Error | null = null;
-let executions = [
+let executions: WorkflowExecutionView[] = [
   {
     id: 'exec-failed-1',
     tenantId: 'tenant-1',
@@ -164,6 +165,54 @@ describe('AgentObservabilityPage', () => {
     expect(
       screen.queryByText(/Execution|RuntimeRevision|dead_letter|model_provider_timeout|Trace/)
     ).toBeNull();
+  });
+
+  it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
+    executions = [
+      {
+        ...executions[0]!,
+        id: 'my-wait',
+        status: 'running',
+        failureCode: '',
+        workflowId: 'flow',
+        runtimeAuthority: 'debug',
+        attention: { approvals: 1, questions: 0, actionable: 1 }
+      },
+      {
+        ...executions[0]!,
+        id: 'their-wait',
+        status: 'running',
+        failureCode: '',
+        attention: { approvals: 1, questions: 0, actionable: 0 }
+      }
+    ];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('等待他人')).toBeTruthy();
+    expect(screen.getAllByText('等待我处理')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: '继续调试' }).getAttribute('href')).toBe(
+      '/market/workflow?id=flow&execution=my-wait'
+    );
+    expect(screen.getByText('their-wait')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: '继续调试' })).toHaveLength(1);
+  });
+
+  it('does not report zero pending decisions when the current execution has no attention projection', () => {
+    executions = [{ ...executions[0]!, status: 'running', failureCode: '' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('待确认')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '继续调试' })).toBeNull();
   });
 
   it('offers a retry when the overview cannot be refreshed', () => {

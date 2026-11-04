@@ -1,0 +1,17 @@
+{
+  "origin": "http://127.0.0.1:49653",
+  "checks": [
+    {
+      "path": "/app/pages/AppStorePage.tsx",
+      "status": 200,
+      "contentType": "text/javascript"
+    },
+    {
+      "path": "/app/pages/AppStoreAgendaActions.tsx",
+      "status": 200,
+      "contentType": "text/javascript"
+    }
+  ],
+  "scope": "Current Vite transformed sources contain both shared entrances; not rendered browser or click evidence",
+  "browserExecuted": false
+}

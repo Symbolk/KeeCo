@@ -46,8 +46,7 @@ export function externalAgentOptions(
     ],
     description: agentDescriptions[agent.provider],
     disabled: !agent.available,
-    actionLabel:
-      agent.state === 'authorization-required' ? '授权' : '连接',
+    actionLabel: agent.state === 'authorization-required' ? '授权' : '连接',
     onUnavailable: () => onUnavailable(agent)
   }));
 }

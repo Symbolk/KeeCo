@@ -13,6 +13,8 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import { workspaceEntriesForHost } from './workspaceNavEntries';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { useAppStoreUpdates } from '../pages/useAppStoreUpdates';
+import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 
 export function WorkspaceNavigation({
   surfaces,
@@ -24,6 +26,7 @@ export function WorkspaceNavigation({
   activateApplication: (id: string, fallback: string) => void;
 }) {
   useInterfaceLanguage();
+  const updates = useAppStoreUpdates();
   const location = useLocation();
   const mobile = useCompactViewport();
   const entries = workspaceEntriesForHost(hasMobileNativeCarrier());
@@ -98,6 +101,14 @@ export function WorkspaceNavigation({
                     .reverse()
                     .find((item) => matches(item.location.pathname, item.location.search));
             const active = matches(location.pathname, location.search);
+            if (key === 'capabilities')
+              return (
+                <WorkspaceCapabilityMenu
+                  key={key}
+                  active={active}
+                  updateCount={updates.data?.itemIds.length ?? 0}
+                />
+              );
             return (
               <Link
                 key={key}

@@ -1,0 +1,31 @@
+{
+  "time": "2026-11-01T09:27:36.045Z",
+  "pid": "6696",
+  "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo",
+  "probes": [
+    {
+      "path": "/",
+      "status": 200,
+      "workspaceVite": true
+    },
+    {
+      "path": "/health/ready",
+      "status": 200,
+      "readiness": {
+        "ready": true,
+        "database": "sqlite",
+        "release": "unknown"
+      }
+    },
+    {
+      "path": "/api/v1/system",
+      "status": 401
+    }
+  ],
+  "sessions": [
+    {
+      "label": "2026.11.01.2",
+      "phase": "succeeded"
+    }
+  ]
+}

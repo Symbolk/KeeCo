@@ -1,4 +1,5 @@
 import type { MeetingLaunchReceipt } from '@keeco/contracts';
+import { personalDataOwnerId, type PersonalDataOwner } from '@keeco/identity/portable';
 import { effectiveRole, type SessionStore, type ProjectRepository } from '../sessions/index.js';
 
 export interface AgendaMeetingPort {
@@ -17,7 +18,11 @@ export interface AgendaMeetingPort {
 export function createAgendaMeetingPort(options: {
   sessions: SessionStore;
   projects: Pick<ProjectRepository, 'create' | 'get' | 'sessionProjects'>;
-  actor: (accountId: string) => Promise<{ accountId?: string; tenantId: string; userId: string } | null>;
+  /** Fixed by the trusted composition; identical ID strings never merge owner kinds. */
+  ownerKind: 'local-owner' | 'account';
+  actor: (
+    subjectId: string
+  ) => Promise<(PersonalDataOwner & { tenantId: string; userId: string }) | null>;
   workspaceId: string;
   openExternal?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
 }): AgendaMeetingPort {
@@ -25,7 +30,12 @@ export function createAgendaMeetingPort(options: {
     Object.assign(new Error('当前账号不能访问这场会议的会话。'), { statusCode: 403 });
   const actorFor = async (accountId: string) => {
     const actor = await options.actor(accountId);
-    if (!actor || actor.accountId !== accountId) throw fail();
+    if (
+      !actor ||
+      (options.ownerKind === 'local-owner' ? !actor.ownerId : !actor.accountId) ||
+      personalDataOwnerId(actor) !== accountId
+    )
+      throw fail();
     return actor;
   };
   const assertProject = async (accountId: string, projectId: string) => {

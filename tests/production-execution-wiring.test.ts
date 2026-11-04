@@ -1,3 +1,4 @@
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { Context } from '@keeco/cordis';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
@@ -198,21 +199,6 @@ describePg('production API and worker execution composition', () => {
           kind: 'personal',
           id: (await built.app.inject({ url: '/api/v1/account/profile', headers })).json().accountId
         };
-        const remembered = await built.app.inject({
-          method: 'POST',
-          url: '/api/v1/memory/records',
-          headers,
-          payload: {
-            commandId: 'runtime-memory',
-            scope: memoryScope,
-            expectedRevision: 0,
-            title: '沟通偏好',
-            body: 'PERSONAL_MEMORY_WIRING_CANARY {{literal}}',
-            enabled: true,
-            private: false
-          }
-        });
-        expect(remembered.statusCode, remembered.body).toBe(200);
         const manualMemory = await built.app.inject({
           method: 'POST',
           url: '/api/v1/memory/records',
@@ -228,6 +214,21 @@ describePg('production API and worker execution composition', () => {
           }
         });
         expect(manualMemory.statusCode, manualMemory.body).toBe(200);
+        const remembered = await built.app.inject({
+          method: 'POST',
+          url: '/api/v1/memory/records',
+          headers,
+          payload: {
+            commandId: 'runtime-memory',
+            scope: memoryScope,
+            expectedRevision: manualMemory.json().revision,
+            title: '沟通偏好',
+            body: 'PERSONAL_MEMORY_WIRING_CANARY {{literal}}',
+            enabled: true,
+            private: false
+          }
+        });
+        expect(remembered.statusCode, remembered.body).toBe(200);
         const connection = await built.app.inject({
           method: 'POST',
           url: '/api/v1/model-providers?scope=own',
@@ -249,7 +250,7 @@ describePg('production API and worker execution composition', () => {
             modelId: 'wire-model',
             upstreamModelId: 'fixture',
             protocol: providerCounting ? 'openai.responses' : 'openai.chat',
-            name: { zh: 'Fixture' },
+            name: 'Fixture',
             contextLength: 4096,
             maxOutputTokens: 128
           }
@@ -300,18 +301,28 @@ describePg('production API and worker execution composition', () => {
         expect(requests).toHaveLength(0);
         const direct = await built.app.inject({
           method: 'POST',
-          url: '/api/self/v1/gateway/chat/completions',
+          url: providerCounting
+            ? '/api/self/v1/gateway/responses'
+            : '/api/self/v1/gateway/chat/completions',
           headers,
           payload: {
             model: 'wire-model',
-            messages: [{ role: 'user', content: 'AD_HOC_COUNTING_CANARY' }]
+            ...(providerCounting
+              ? { input: 'AD_HOC_COUNTING_CANARY' }
+              : { messages: [{ role: 'user', content: 'AD_HOC_COUNTING_CANARY' }] })
           }
         });
         expect(direct.statusCode, direct.body).toBe(200);
+        const checked = await built.app.inject({
+          method: 'POST',
+          url: '/api/v1/models/check',
+          headers,
+          payload: { modelId: 'wire-model' }
+        });
+        expect(checked.statusCode, checked.body).toBe(200);
+        expect(checked.json().status).toBe('available');
         if (countingEnabled)
-          expect(countedInputs.some((input) => input.includes('AD_HOC_COUNTING_CANARY'))).toBe(
-            true
-          );
+          expect(countedInputs.some((input) => input.includes('Reply with OK only.'))).toBe(true);
         const native = await built.app.inject({
           method: 'POST',
           url: '/api/v1/runs',
@@ -341,22 +352,29 @@ describePg('production API and worker execution composition', () => {
           })
         );
         // Experience is ordinary titled content, with the same explicit usage switch.
-        for (const body of ['EXPERIENCE_WIRING_CANARY', 'UNREVIEWED_EXPERIENCE_MUST_NOT_LEAK']) {
+        let revision = remembered.json().revision;
+        for (const record of [
+          { enabled: false, body: 'UNREVIEWED_EXPERIENCE_MUST_NOT_LEAK' },
+          {
+            enabled: true,
+            body: 'PERSONAL_MEMORY_WIRING_CANARY {{literal}}\nEXPERIENCE_WIRING_CANARY'
+          }
+        ]) {
           const result = await built.app.inject({
             method: 'POST',
             url: '/api/v1/memory/records',
             headers,
             payload: {
-              commandId: body,
-              expectedRevision: 0,
+              commandId: record.enabled ? 'active-experience' : 'unreviewed-experience',
+              expectedRevision: revision,
               scope: memoryScope,
               title: '工作经验',
-              body,
-              enabled: body === 'EXPERIENCE_WIRING_CANARY',
+              ...record,
               private: false
             }
           });
           expect(result.statusCode, result.body).toBe(200);
+          revision = result.json().revision;
         }
         const skills = new SkillService(new PgSkillStore(pool));
         const skill = await skills.createSkill({
@@ -624,6 +642,7 @@ describePg('production API and worker execution composition', () => {
         let submitWorkerSelection = false;
         let workerSessionId: string | null = null;
         worker = await composeExecutionWorker({
+          mountOffice: cordisOfficeMount(),
           ...budgetOptions,
           context: new Context(),
           config,
@@ -727,6 +746,7 @@ describePg('production API and worker execution composition', () => {
             request_id: string;
             status: string;
             request_snapshot: {
+              operation?: string;
               inputSize?: { version: string; totalBytes: number };
               contextPack?: { version: string; inputDigest: string };
               contextBudget?: { decision: string; count: unknown; inputDigest: string };
@@ -746,7 +766,19 @@ describePg('production API and worker execution composition', () => {
             prompt_tokens: 10,
             completion_tokens: 2
           });
-        for (const trace of traces) {
+        const nativeTraces = traces.filter(
+          (trace) => trace.request_snapshot.operation === 'inference'
+        );
+        expect(nativeTraces).toHaveLength(1);
+        expect(nativeTraces[0]).toMatchObject({
+          status: 'succeeded',
+          request_snapshot: {
+            protocol: providerCounting ? 'openai.responses' : 'openai.chat',
+            operation: 'inference',
+            encoding: 'json'
+          }
+        });
+        for (const trace of traces.filter((row) => row !== nativeTraces[0])) {
           expect(trace.status).toBe('succeeded');
           expect(trace.request_snapshot.inputSize?.version).toBe('runtime-model-input-size-v1');
           expect(trace.request_snapshot.inputSize?.totalBytes).toBeGreaterThan(0);
@@ -777,7 +809,11 @@ describePg('production API and worker execution composition', () => {
             )
           ).toBe(true);
           // A planning reservation must never become an output truncation parameter.
-          for (const body of requests) expect(JSON.parse(body)).not.toHaveProperty('max_tokens');
+          for (const body of requests.slice(1)) {
+            const limit = JSON.parse(body)[providerCounting ? 'max_output_tokens' : 'max_tokens'];
+            expect(limit).toBeGreaterThan(0);
+            expect(limit).not.toBe(contextBudget.reservedOutputTokens);
+          }
         } else expect(countedInputs).toHaveLength(0);
         submitWorkerSelection = true;
         const workerRequestStart = requests.length;

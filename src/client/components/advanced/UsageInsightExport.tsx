@@ -384,31 +384,21 @@ export function UsageInsightExportButton({
                 showIcon
                 type="info"
                 style={{ marginTop: 12 }}
-                title={usageInsightExportFetchingDetail()}
-                description={
-                  fetchElapsedSec > 0
-                    ? `已等待 ${fetchElapsedSec} 秒。按需查询可能需要几秒到十几秒，请继续等待。`
-                    : '按需查询可能需要几秒到十几秒，请耐心等待。'
-                }
+                title={interfaceCopy(usageInsightExportFetchingDetail())}
               />
             ) : null}
 
             {phase === 'preview' && previewUrl ? (
               <div className="usage-insight-export-preview">
-                <Alert
-                  showIcon
-                  type="info"
-                  title={interfaceCopy(
-                    '请先预览长图。确认无误后再下载；不满意可返回重新选择范围或指标。'
-                  )}
-                />
                 <div className="usage-insight-export-preview-frame">
                   <img alt="用量洞察导出预览" src={previewUrl} />
                 </div>
                 <div className="usage-insight-export-progress-actions">
                   <Space wrap>
                     <Button onClick={backToConfig}>{interfaceCopy('重新选择')}</Button>
-                    <Button onClick={() => void runExport()}>{interfaceCopy('重新生成')}</Button>
+                    <Button variant="outlined" onClick={() => void runExport()}>
+                      {interfaceCopy('重新生成')}
+                    </Button>
                     <Button type="primary" onClick={confirmDownloadPreview}>
                       {interfaceCopy('确认下载')}
                     </Button>
@@ -465,7 +455,7 @@ export function UsageInsightExportButton({
                       {format === 'png' ? (
                         <Button onClick={backToConfig}>{interfaceCopy('继续导出')}</Button>
                       ) : null}
-                      <Button type="primary" onClick={closeModal}>
+                      <Button color="primary" onClick={closeModal}>
                         {interfaceCopy('完成')}
                       </Button>
                     </Space>
@@ -479,15 +469,10 @@ export function UsageInsightExportButton({
             <Alert
               showIcon
               type={needsOnDemandFetch ? 'warning' : 'info'}
-              title={
-                needsOnDemandFetch
-                  ? interfaceCopy('将按所选时间范围按需查询后生成')
-                  : interfaceCopy('将使用当前洞察数据生成')
-              }
+              title={interfaceCopy(usageInsightExportOnDemandHint(needsOnDemandFetch))}
               description={
                 <>
-                  <div>{usageInsightExportOnDemandHint(needsOnDemandFetch)}</div>
-                  <div style={{ marginTop: 6 }}>
+                  <div>
                     {format === 'png'
                       ? interfaceCopy(
                           'PNG 会先生成预览，确认后再下载；请勿在生成过程中刷新或离开本页面。'
@@ -540,7 +525,7 @@ export function UsageInsightExportButton({
 
             <div className="usage-insight-export-form-actions">
               <Button onClick={closeModal}>{interfaceCopy('取消')}</Button>
-              <Button disabled={!canSubmit} type="primary" onClick={() => void runExport()}>
+              <Button disabled={!canSubmit} color="primary" onClick={() => void runExport()}>
                 {submitLabel}
               </Button>
             </div>

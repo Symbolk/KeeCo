@@ -4,7 +4,11 @@ import {
   type DocumentCommand,
   type OfficeChartSeries
 } from './protocol.js';
+import { assertOfficeControlBudget } from './resource-budget.js';
 import { isDeckTheme, isSlideLayout, SLIDE_LAYOUTS } from './templates.js';
+import { isOfficeThemeId, OFFICE_THEME_IDS } from './theme-ids.js';
+import { isThemeVariant } from './theme-variants.js';
+import { THEME_LAYOUTS } from './theme-package.js';
 
 const fields: Record<DocumentCommand['type'], string[]> = {
   replaceText: ['elementId', 'paragraphId', 'expectedText', 'text'],
@@ -16,7 +20,17 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   duplicateSlide: ['sourceSlideId', 'titleElementId', 'bodyElementId', 'afterSlideId', 'clientRef'],
   moveSlide: ['slideId', 'afterSlideId'],
   deleteSlide: ['slideId'],
-  insertImage: ['slideId', 'clientRef', 'assetId', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  insertImage: [
+    'slideId',
+    'clientRef',
+    'assetId',
+    'name',
+    'requirePlaceholder',
+    'xEmu',
+    'yEmu',
+    'cxEmu',
+    'cyEmu'
+  ],
   insertChart: [
     'slideId',
     'clientRef',
@@ -61,7 +75,11 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   deleteElement: ['elementId'],
   setThemeColors: ['colors'],
   setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
-  setMasterBackground: ['color']
+  setMasterBackground: ['color'],
+  setBrandMark: ['assetId'],
+  setSlideLayout: ['slideId', 'layout'],
+  rearrangeTheme: ['theme', 'variant'],
+  convertLegacy: []
 };
 const styleFields = [
   'fillColor',
@@ -90,8 +108,10 @@ const optional = new Set([
   'bodyElementId',
   'afterSlideId',
   'name',
+  'requirePlaceholder',
   'theme',
   'layout',
+  'variant',
   'bullets',
   'colors',
   'majorLatin',
@@ -127,8 +147,9 @@ function rejectArguments(path: string, reason = 'fields are missing or unsupport
 }
 
 export function validateCommands(value: unknown): asserts value is DocumentCommand[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 100)
-    rejectArguments('commands', 'expected 1 to 100 command objects');
+  if (!Array.isArray(value) || value.length < 1)
+    rejectArguments('commands', 'expected a non-empty command array');
+  assertOfficeControlBudget(value);
   const refs = new Set<string>();
   for (let index = 0; index < value.length; index += 1) {
     const command = value[index];
@@ -157,15 +178,21 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         continue;
       if (
-        command.type === 'insertImage' &&
+        (command.type === 'insertImage' ||
+          command.type === 'insertChart' ||
+          command.type === 'insertTable') &&
         ['xEmu', 'yEmu', 'cxEmu', 'cyEmu'].includes(field) &&
         item === undefined
       )
         continue;
+      if (field === 'requirePlaceholder') {
+        if (item !== undefined && typeof item !== 'boolean') invalid();
+        continue;
+      }
       if (['paragraphs', 'range', 'bullets', 'colors', 'categories', 'series'].includes(field))
         continue;
       if (field === 'expectedMatches') {
-        if (!integer(item) || item < 1 || item > 100) invalid();
+        if (!integer(item) || item < 1) invalid();
         continue;
       }
       if (styleFields.includes(field)) continue;
@@ -195,7 +222,12 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       refs.add(command.clientRef);
     }
     if (command.type === 'insertSlide') {
-      if (command.theme !== undefined && !isDeckTheme(command.theme)) invalid();
+      if (
+        command.theme !== undefined &&
+        !isDeckTheme(command.theme) &&
+        !isOfficeThemeId(command.theme)
+      )
+        invalid();
       if (command.layout !== undefined && !isSlideLayout(command.layout)) {
         invalid(`insertSlide layout must be one of ${SLIDE_LAYOUTS.join(', ')}`);
       }
@@ -205,11 +237,6 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           command.bullets.some((line: unknown) => !text(line))
         ) {
           invalid('insertSlide bullets must be an array of plain text strings');
-        }
-        if (command.bullets.length > 6) {
-          invalid(
-            'insertSlide accepts at most 6 bullets on one slide. A longer plain-text list is stored as consecutive slides when clientRef is set'
-          );
         }
       }
     }
@@ -235,6 +262,19 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         invalid();
       for (const value of Object.values(colors)) if (value !== undefined && !hex(value)) invalid();
     }
+    if (
+      command.type === 'setSlideLayout' &&
+      !THEME_LAYOUTS.includes(command.layout as (typeof THEME_LAYOUTS)[number])
+    )
+      invalid(`setSlideLayout layout must be one of ${THEME_LAYOUTS.join(', ')}`);
+    if (command.type === 'rearrangeTheme' && !isOfficeThemeId(command.theme))
+      invalid(`rearrangeTheme theme must be one of ${OFFICE_THEME_IDS.join(', ')}`);
+    if (
+      command.type === 'rearrangeTheme' &&
+      command.variant !== undefined &&
+      !isThemeVariant(command.theme, command.variant)
+    )
+      invalid('rearrangeTheme variant must belong to the chosen theme');
     if (command.type === 'setThemeFonts') {
       if (
         !['majorLatin', 'majorEa', 'minorLatin', 'minorEa'].some(
@@ -331,20 +371,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     }
     if (command.type === 'insertTable') {
       for (const key of ['rows', 'columns']) {
-        if (
-          !integer(command[key]) ||
-          command[key] < 1 ||
-          (key === 'rows' && command[key] > 20) ||
-          (key === 'columns' && command[key] > 10)
-        )
-          invalid();
+        if (!integer(command[key]) || command[key] < 1) invalid();
       }
-      if (
-        !integer(command.cxEmu) ||
-        !integer(command.cyEmu) ||
-        command.cxEmu <= 0 ||
-        command.cyEmu <= 0
-      )
+      const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
+      const present = geometry.some((value) => value !== undefined);
+      if (present && (!geometry.every(integer) || command.cxEmu! <= 0 || command.cyEmu! <= 0))
         invalid();
     }
     if (command.type === 'insertImage') {
@@ -368,14 +399,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (
         !Array.isArray(command.categories) ||
         command.categories.length < 1 ||
-        command.categories.length > 12 ||
-        command.categories.some(
-          (value: unknown) => typeof value !== 'string' || !text(value) || [...value].length > 64
-        )
+        command.categories.some((value: unknown) => typeof value !== 'string' || !text(value))
       )
         invalid();
-      if (!Array.isArray(command.series) || command.series.length < 1 || command.series.length > 6)
-        invalid();
+      if (!Array.isArray(command.series) || command.series.length < 1) invalid();
       for (const item of command.series as OfficeChartSeries[]) {
         if (
           !item ||
@@ -383,7 +410,6 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           Object.keys(item).some((key) => !['name', 'values'].includes(key)) ||
           typeof item.name !== 'string' ||
           !item.name.trim() ||
-          [...item.name].length > 64 ||
           !Array.isArray(item.values) ||
           item.values.length !== command.categories.length ||
           item.values.some((value) => !finite(value) || Math.abs(value) > 1e15)
@@ -392,31 +418,24 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
       if (
         command.title !== undefined &&
-        (typeof command.title !== 'string' || [...command.title].length > 120)
+        (typeof command.title !== 'string' || !text(command.title))
       )
         invalid();
-      if (
-        command.type === 'insertChart' &&
-        (![command.xEmu, command.yEmu, command.cxEmu, command.cyEmu].every(integer) ||
-          command.cxEmu <= 0 ||
-          command.cyEmu <= 0)
-      )
-        invalid();
+      if (command.type === 'insertChart') {
+        const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
+        const present = geometry.some((value) => value !== undefined);
+        if (present && !geometry.every(integer)) invalid();
+        if (present && (command.cxEmu! <= 0 || command.cyEmu! <= 0)) invalid();
+      }
     }
     if (command.type === 'setTextBody') {
       if (command.stylePolicy !== undefined && command.stylePolicy !== 'inheritFirstRun') invalid();
-      if (
-        !Array.isArray(command.paragraphs) ||
-        command.paragraphs.length < 1 ||
-        command.paragraphs.length > 100
-      )
-        invalid();
+      if (!Array.isArray(command.paragraphs) || command.paragraphs.length < 1) invalid();
       for (const paragraph of command.paragraphs) {
         if (
           !paragraph ||
           Object.keys(paragraph).some((key) => key !== 'runs') ||
-          !Array.isArray(paragraph.runs) ||
-          paragraph.runs.length > 100
+          !Array.isArray(paragraph.runs)
         )
           invalid();
         for (const run of paragraph.runs) {

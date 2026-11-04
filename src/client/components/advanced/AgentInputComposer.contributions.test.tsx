@@ -6,7 +6,13 @@ import { Activity } from 'react';
 afterEach(cleanup);
 
 it('removes permission portals when the retained composer is hidden and returns with its draft', async () => {
-  const content = <AgentInputComposer value="保留草稿" onValueChange={() => undefined} onSubmit={() => undefined} />;
+  const content = (
+    <AgentInputComposer
+      value="保留草稿"
+      onValueChange={() => undefined}
+      onSubmit={() => undefined}
+    />
+  );
   const view = render(<Activity mode="visible">{content}</Activity>);
   fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
   await screen.findByRole('menu', { name: '执行权限' });
@@ -14,7 +20,9 @@ it('removes permission portals when the retained composer is hidden and returns 
   expect(screen.queryByRole('menu', { name: '执行权限' })).toBeNull();
   view.rerender(<Activity mode="visible">{content}</Activity>);
   expect(screen.queryByRole('menu', { name: '执行权限' })).toBeNull();
-  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe('保留草稿');
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '保留草稿'
+  );
   fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
   expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
 });

@@ -162,7 +162,8 @@ export default function AdminApp() {
       const changed = (key: string) => event.key === null || event.key === key;
       if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
       if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
-      if (changed(CUSTOM_THEME_COLOR_STORAGE_KEY)) setCustomThemeColor(readStoredCustomThemeColor());
+      if (changed(CUSTOM_THEME_COLOR_STORAGE_KEY))
+        setCustomThemeColor(readStoredCustomThemeColor());
       if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
       if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
     };
@@ -220,7 +221,10 @@ export default function AdminApp() {
   const themeCssVars = useMemo(
     () =>
       themePackageId === 'custom'
-        ? createThemeCssVars(customThemePalette(customThemeColor, resolvedThemeMode), resolvedThemeMode)
+        ? createThemeCssVars(
+            customThemePalette(customThemeColor, resolvedThemeMode),
+            resolvedThemeMode
+          )
         : createThemePackageCssVars(themePackageId, resolvedThemeMode),
     [resolvedThemeMode, themePackageId, customThemeColor]
   );

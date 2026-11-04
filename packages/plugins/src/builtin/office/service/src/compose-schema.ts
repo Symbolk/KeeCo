@@ -1,4 +1,9 @@
-import { DECK_THEMES, SLIDE_LAYOUTS } from '@keeco/office-kernel';
+import {
+  DECK_THEMES,
+  OFFICE_CHART_KINDS,
+  OFFICE_THEME_IDS,
+  SLIDE_LAYOUTS
+} from '@keeco/office-kernel';
 
 /** Model-facing projection of kernel/compose.ts DeckPlan and SlideSpec.
  * Document/template ownership and resource-dependent checks stay in composeDeck. */
@@ -7,13 +12,12 @@ export const DECK_PLAN_SCHEMA = {
   properties: {
     title: { type: 'string' },
     audience: { type: 'string' },
-    theme: { type: 'string', enum: Object.keys(DECK_THEMES) },
+    theme: { type: 'string', enum: [...Object.keys(DECK_THEMES), ...OFFICE_THEME_IDS] },
     replaceExisting: { type: 'boolean' },
     designMode: { type: 'string', enum: ['preserveTemplate', 'newTheme'] },
     slides: {
       type: 'array',
       minItems: 1,
-      maxItems: 30,
       items: {
         type: 'object',
         properties: {
@@ -24,7 +28,48 @@ export const DECK_PLAN_SCHEMA = {
           layout: { type: 'string', enum: [...SLIDE_LAYOUTS] },
           templateSlideId: { type: 'string', minLength: 1 },
           titleElementId: { type: 'string', minLength: 1 },
-          bodyElementId: { type: 'string', minLength: 1 }
+          bodyElementId: { type: 'string', minLength: 1 },
+          image: {
+            type: 'object',
+            properties: {
+              assetId: { type: 'string', minLength: 1 },
+              name: { type: 'string' }
+            },
+            required: ['assetId'],
+            additionalProperties: false
+          },
+          chart: {
+            type: 'object',
+            properties: {
+              chartType: { type: 'string', enum: [...OFFICE_CHART_KINDS] },
+              title: { type: 'string' },
+              categories: { type: 'array', minItems: 1, items: { type: 'string' } },
+              series: {
+                type: 'array',
+                minItems: 1,
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string' },
+                    values: { type: 'array', minItems: 1, items: { type: 'number' } }
+                  },
+                  required: ['name', 'values'],
+                  additionalProperties: false
+                }
+              }
+            },
+            required: ['chartType', 'categories', 'series'],
+            additionalProperties: false
+          },
+          table: {
+            type: 'object',
+            properties: {
+              rows: { type: 'integer', minimum: 1 },
+              columns: { type: 'integer', minimum: 1 }
+            },
+            required: ['rows', 'columns'],
+            additionalProperties: false
+          }
         },
         required: ['title', 'clientRef'],
         additionalProperties: false
@@ -41,13 +86,12 @@ export const WORD_PLAN_SCHEMA = {
   type: 'object',
   properties: {
     kind: { type: 'string', const: 'docx' },
-    title: { type: 'string', minLength: 1, maxLength: 1024 },
+    title: { type: 'string', minLength: 1 },
     replaceExisting: { type: 'boolean' },
     pageLayout: { type: 'object' },
     blocks: {
       type: 'array',
       minItems: 1,
-      maxItems: 500,
       items: {
         anyOf: [
           {
@@ -70,8 +114,7 @@ export const WORD_PLAN_SCHEMA = {
               rows: {
                 type: 'array',
                 minItems: 1,
-                maxItems: 100,
-                items: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string' } }
+                items: { type: 'array', minItems: 1, items: { type: 'string' } }
               }
             },
             required: ['type', 'rows'],

@@ -14,7 +14,10 @@ import {
   builtinTestCapabilities,
   type RunStore
 } from '@keeco/agent-runtime';
-import { CollaborationService, PgCollaborationStore } from './helpers/retired-collaboration/index.js';
+import {
+  CollaborationService,
+  PgCollaborationStore
+} from './helpers/retired-collaboration/index.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -127,6 +130,17 @@ async function makeStack(): Promise<Stack> {
     }
   });
   await migrate(pool, resolve('migrations'), schema);
+  // Only the retired collaboration writer uses its historical schema.
+  const legacySchema = schema + '_legacy';
+  const legacyPool = createPool({ ...fileConfig.database, schema: legacySchema }, () => {});
+  cleanup.push(async () => {
+    try {
+      await legacyPool.query(`DROP SCHEMA IF EXISTS "${legacySchema}" CASCADE`);
+    } finally {
+      await legacyPool.end();
+    }
+  });
+  await migrate(legacyPool, resolve('migrations'), legacySchema, { throughVersion: '0202' });
   const platformStore = new PgAgentPlatformStore(pool);
   const platform: Platform = {
     authoring: new AgentAuthoringService(platformStore),
@@ -147,7 +161,7 @@ async function makeStack(): Promise<Stack> {
     makeId
   });
   const collab = new CollaborationService({
-    store: new PgCollaborationStore(pool, { pollIntervalMs: 25 }),
+    store: new PgCollaborationStore(legacyPool, { pollIntervalMs: 25 }),
     runs,
     runLedger: runStore,
     scope: SCOPE,

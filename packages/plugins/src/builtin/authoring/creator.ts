@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   CreatorError,
   type CreatorActor,
+  type CreatorCreationContext,
   type CreatorPin,
   type CreatorRegistry,
   type CreatorService
@@ -31,7 +32,21 @@ export interface CreatorMcpOptions {
   service(): CreatorService;
   /** Live model, Skill and tool inventory under this user's actual authority. */
   catalog(actor: CreatorActor): Promise<Record<string, unknown>>;
+  /** Host reads the actual admitted native/ledger dispatch; never a model parameter. */
+  creation?: CreatorNativeCreationReader;
 }
+
+export type CreatorNativeCreationReader = (input: {
+  run: Parameters<BuiltinToolContribution['run']>[1];
+  arguments: Record<string, unknown>;
+  dispatch: NonNullable<Parameters<BuiltinToolContribution['run']>[3]>;
+  commandName: string;
+}) => Promise<CreatorCreationContext>;
+
+export const creatorCreationArgumentsSchema = z.strictObject({
+  requestKey: z.string().min(1).max(200),
+  input: z.record(z.string(), z.unknown())
+});
 
 /** All contributed tools stop at private drafts/evidence/confirmation proposals.
  * No human decision or domain commit is exposed by this catalog. */
@@ -61,7 +76,8 @@ interface CreatorTool {
     actor: CreatorActor,
     input: Record<string, unknown>,
     signal?: AbortSignal,
-    sourceInputSeq?: number
+    sourceInputSeq?: number,
+    creation?: CreatorCreationContext
   ): Promise<Record<string, unknown>>;
 }
 
@@ -109,12 +125,9 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       name: `${prefix}_create`,
       display: { provider: command.title, operation: '保存草稿' },
       mutates: true,
-      schema: z.strictObject({
-        requestKey: z.string().min(1).max(200),
-        input: z.record(z.string(), z.unknown())
-      }),
+      schema: creatorCreationArgumentsSchema,
       description: `通过 /${commandName} 创建私有草稿。先读取目录获取输入结构；requestKey 是重试时复用的非秘密请求别名，不是实体 ID。此操作不会发布。${command.instruction}`,
-      async run(actor, input, signal, sourceInputSeq) {
+      async run(actor, input, signal, sourceInputSeq, creation) {
         available();
         return {
           creation: await options
@@ -125,7 +138,8 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
               input['input'] as Record<string, unknown>,
               String(input['requestKey']),
               signal,
-              sourceInputSeq
+              sourceInputSeq,
+              creation
             )
         };
       }
@@ -318,12 +332,20 @@ export function createCreatorNativeTools(
         // One test operation includes dependency tests and bounded automatic
         // repairs. The generic 60-second command window cannot own that work.
         ...(tool.name.endsWith('_test') ? { executionTimeoutMs: 15 * 60_000 } : {}),
-        async run(input, run, signal) {
+        async run(input, run, signal, dispatch) {
+          input = structuredClone(tool.schema.parse(input));
+          run = structuredClone(run);
           const principal = run.input.principal;
           const sessionId = run.input.sessionContext?.sessionId;
           if (!principal || principal.subject.kind !== 'user' || !sessionId)
             throw new CreatorError('creator_session_required');
           const modelOrigin = currentModelInvocationOrigin();
+          let creation: CreatorCreationContext | undefined;
+          if (tool.name === `${commandName.replaceAll('-', '_')}_create`) {
+            if (!options.creation) throw new CreatorError('creator_creation_origin_unavailable');
+            if (!dispatch) throw new CreatorError('creator_creation_execution_unverifiable');
+            creation = await options.creation({ run, arguments: input, dispatch, commandName });
+          }
           return tool.run(
             {
               tenantId: principal.tenantId,
@@ -333,7 +355,8 @@ export function createCreatorNativeTools(
             },
             input,
             signal,
-            run.input.sessionContext?.answeringInputSeq
+            run.input.sessionContext?.answeringInputSeq,
+            creation
           );
         }
       }))

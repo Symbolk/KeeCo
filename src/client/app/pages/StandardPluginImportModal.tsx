@@ -147,7 +147,7 @@ export function StandardPluginImportModal({
       {error && <p role="alert">{error}</p>}
       <Button
         aria-label={interfaceCopy('导入插件目录')}
-        type="text"
+        type="primary"
         loading={busy}
         disabled={!files.length || busy || !ready}
         onClick={() => void submit()}

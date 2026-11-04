@@ -1,3 +1,4 @@
+import { assertDocumentResources, documentByteBudget } from '@keeco/document/portable';
 import { OfficeError, attr, directChildren, type XmlElement } from '@keeco/office-kernel';
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -30,8 +31,9 @@ export interface WordTableView {
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
   if (!element) return fallback;
   const parsed = Number(value(element));
-  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > 128)
-    throw new OfficeError('packageRejected', 'Word table grid exceeds the supported limits.');
+  if (!Number.isSafeInteger(parsed) || parsed < minimum)
+    throw new OfficeError('packageRejected', 'Word 表格网格坐标必须是有效的非负整数。');
+  assertDocumentResources(parsed * 8, 'Word 表格网格读取');
   return parsed;
 }
 
@@ -40,7 +42,8 @@ function integer(element: XmlElement | undefined, fallback: number, minimum = 0)
  */
 export function wordTableGeometry(table: XmlElement, blockId: string, parentTable?: string) {
   const rows = directChildren(table, WORD, 'tr');
-  if (rows.length > 5000) throw new OfficeError('packageRejected', 'Word table has too many rows.');
+  const budget = documentByteBudget();
+  assertDocumentResources(rows.length * 128, 'Word 表格行读取');
   const grid = child(table, 'tblGrid');
   const gridColumns = grid ? directChildren(grid, WORD, 'gridCol') : [];
   const widths = gridColumns.map((node) => Number(attr(node, 'w', WORD)) / 20);
@@ -70,8 +73,11 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
     const groups: Array<{ cell: WordCellView; vertical: string | undefined }> = [];
     let horizontal: WordCellView | undefined;
     for (const source of directChildren(row, WORD, 'tc')) {
-      if (sources.length >= 20000)
-        throw new OfficeError('packageRejected', 'Word table has too many cells.');
+      if ((sources.length + 1) * 256 + rows.length * 128 > budget)
+        throw new OfficeError(
+          'packageRejected',
+          `Word 表格单元格读取超过本次可用内存预算 ${budget} 字节；原文件未修改。`
+        );
       const props = child(source, 'tcPr');
       const span = integer(props && child(props, 'gridSpan'), 1, 1);
       const cell: WordCellView = {
@@ -106,8 +112,11 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
         horizontal = horizontalValue === 'restart' ? cell : undefined;
       }
       column += span;
-      if (column > 128)
-        throw new OfficeError('packageRejected', 'Word table has too many grid columns.');
+      if (!Number.isSafeInteger(column) || column * 8 > budget)
+        throw new OfficeError(
+          'packageRejected',
+          `Word 表格网格读取超过本次可用内存预算 ${budget} 字节；原文件未修改。`
+        );
     }
     const next = new Map<string, WordCellView>();
     for (const { cell, vertical } of groups) {
@@ -127,8 +136,7 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       column + integer(rowProps && child(rowProps, 'gridAfter'), 0)
     );
   }
-  if (view.columns > 128)
-    throw new OfficeError('packageRejected', 'Word table has too many grid columns.');
+  assertDocumentResources(view.columns * 8, 'Word 表格网格读取');
   if (warnings.size) view.layoutWarnings = [...warnings];
   return { view, sources };
 }

@@ -1,3 +1,5 @@
+import { verifyWhiteboardListing } from './helpers/whiteboard-listing.js';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,14 +30,12 @@ async function world() {
   cleanup.push(() => rm(rootDir, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(rootDir, 'isolated.sqlite'));
   cleanup.push(() => db.close());
-  const accountId = newEntityId();
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
-  await db.query('INSERT INTO identity_accounts VALUES(?)', [accountId]);
+  const { ownerId } = await ensureTestLocalOwner(db);
   const root = new Context();
   const plugin = root.plugin(createWhiteboardPlugin(await createSqliteWhiteboardStore(db)));
   await plugin;
   cleanup.push(() => plugin.dispose());
-  const actor: BoardActor = { accountId, source: 'human' };
+  const actor: BoardActor = { ownerId, source: 'human' };
   const service = root.whiteboard;
   const board = await service.create(actor, '方案白板');
   const add = async (text = '需求', key = 'add') =>
@@ -145,9 +145,9 @@ it('reverts one agent group, keeps independent human changes, and refuses to era
 it('enforces owner, explicit scope, source freshness and plugin disposal', async () => {
   const w = await world();
   let b = await w.add();
-  await expect(
-    w.service.read({ ...w.actor, accountId: newEntityId() }, b.id)
-  ).rejects.toMatchObject({ statusCode: 404 });
+  await expect(w.service.read({ ...w.actor, ownerId: newEntityId() }, b.id)).rejects.toMatchObject({
+    statusCode: 404
+  });
   await expect(w.service.read({ ...w.actor, source: 'agent' }, b.id)).rejects.toMatchObject({
     statusCode: 403
   });
@@ -279,7 +279,7 @@ it('requires authenticated same-origin HTTP writes and checks session sharing', 
   mountWhiteboards(
     app,
     () => w.service,
-    (r) => (r.headers['x-test-actor'] === 'owner' ? w.actor.accountId : undefined),
+    (r) => (r.headers['x-test-actor'] === 'owner' ? w.actor.ownerId : undefined),
     async () => {
       throw Object.assign(new Error('no session access'), { statusCode: 403 });
     }
@@ -504,4 +504,40 @@ it('persists native drawing profiles through reload and renders them without rew
     objectSvg({ ...loaded.objects[0]!, brushEngine: undefined }, loaded.objects)
   );
   expect(objectSvg({ ...loaded.objects[0]!, points: [[0, 0, 0.5]] }, [])).toContain('Z');
+});
+
+it('finds all boards and active session scopes beyond the old 200-row boundary', async () => {
+  const w = await world();
+  const store = await createSqliteWhiteboardStore(w.db);
+  // world() has one original board; keep it outside this owner's list.
+  await w.db.query('DELETE FROM whiteboards WHERE id=?', [w.board.id]);
+  await verifyWhiteboardListing(w.service, store, w.actor, { ...w.actor, ownerId: newEntityId() });
+});
+
+it('serves bounded pages through the original authenticated route and rejects malformed cursors', async () => {
+  const w = await world();
+  await w.service.create(w.actor, 'Second');
+  await w.service.create(w.actor, 'Third');
+  const app = Fastify();
+  cleanup.push(() => app.close());
+  mountWhiteboards(
+    app,
+    () => w.service,
+    (request) => (request.headers.authorization ? w.actor.ownerId : undefined),
+    async () => {}
+  );
+  expect((await app.inject('/api/v1/whiteboards/page')).statusCode).toBe(401);
+  const get = (url: string) => app.inject({ url, headers: { authorization: 'isolated-owner' } });
+  const first = await get('/api/v1/whiteboards/page?limit=2');
+  expect(first.statusCode).toBe(200);
+  expect(first.json().items).toHaveLength(2);
+  const cursor = first.json().nextCursor;
+  await w.service.create(w.actor, 'New after first page');
+  const second = await get(`/api/v1/whiteboards/page?limit=2&cursor=${encodeURIComponent(cursor)}`);
+  expect(second.statusCode).toBe(200);
+  expect(second.json().items.map((row: { id: string }) => row.id)).toEqual([w.board.id]);
+  expect(second.json().nextCursor).toBeNull();
+  for (const query of ['limit=0', 'limit=201', 'limit=1.5', 'cursor=invalid', 'cursor=']) {
+    expect((await get(`/api/v1/whiteboards/page?${query}`)).statusCode).toBe(400);
+  }
 });

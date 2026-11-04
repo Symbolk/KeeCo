@@ -23,7 +23,7 @@ export class LocalRunContinuation {
       sessions: SessionStore & Pick<SessionGoalStore, 'listGoals'>;
       context: SessionContextService;
       tasks: LocalPeerDelegation;
-      actor(): Promise<{ tenantId: string; userId: string; accountId?: string } | null>;
+      actor(): Promise<{ tenantId: string; userId: string; ownerId?: string } | null>;
     }
   ) {}
   async prepare(
@@ -33,7 +33,7 @@ export class LocalRunContinuation {
     const actor = await this.deps.actor();
     const source = await this.deps.runs.getRun(input.runId);
     if (
-      !actor?.accountId ||
+      !actor?.ownerId ||
       caller.tenantId !== actor.tenantId ||
       caller.input.principal?.subject.id !== actor.userId ||
       !source ||
@@ -70,7 +70,7 @@ export class LocalRunContinuation {
       )
     )
       throw new PeerTrustError('peer_material_audience_denied');
-    const target = (await this.deps.tasks.targets(actor.accountId)).find(
+    const target = (await this.deps.tasks.targets(actor.ownerId)).find(
       (item) => item.target === input.target && 'execution' in item
     );
     if (
@@ -82,7 +82,7 @@ export class LocalRunContinuation {
       throw new PeerTrustError('peer_task_target_unavailable');
     const match = /^device:([a-f0-9-]{36}):([a-f0-9-]{36})$/.exec(input.target);
     const pair = match
-      ? (await this.deps.peer.trust.pairsForAccount(actor.accountId)).find(
+      ? (await this.deps.peer.trust.pairsForOwner(actor.ownerId)).find(
           (value) => value.state === 'paired' && value.peerDeviceId === match[1]
         )
       : null;
@@ -90,8 +90,11 @@ export class LocalRunContinuation {
     const assert = async () => {
       // A sealed Run cannot stop a separate goal from admitting its next wake.
       // The user must first pause/stop the source goal; transfer never renews its budget.
-      const goals = await this.deps.sessions.listGoals({ tenantId: actor.tenantId }, source.sessionId!);
-      if (goals.some(goal => goal.status === 'active'))
+      const goals = await this.deps.sessions.listGoals(
+        { tenantId: actor.tenantId },
+        source.sessionId!
+      );
+      if (goals.some((goal) => goal.status === 'active'))
         throw new PeerTrustError('run_continuation_goal_active', 409);
       const current = await this.deps.runs.getRun(caller.id);
       if (
@@ -142,6 +145,7 @@ export class LocalRunContinuation {
       sourceDeviceId: pair.localDeviceId,
       targetDeviceId: pair.peerDeviceId,
       targetScope: input.target,
+      targetCapabilities: target.execution.capabilities ?? [],
       delegationId: input.delegationId,
       maxCalls: target.execution.maxCalls,
       deadlineAt: Math.min(

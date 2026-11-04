@@ -6,16 +6,16 @@
 
 所有适配器经同一个展示发布器合并快照，先持久化再投影到已有 Session 消息、步骤及工具条目。提供方、会话、外部线程、轮次和条目共同限定快照；后端分配 UUID v7，前端只消费权威标识。过程文字和最终答复分开，收尾复用已存在的最终消息，避免 Run 结算再次显示同一答复。
 
-| 提供方 | 消息与活动来源 | 工作步骤 |
-| --- | --- | --- |
-| Codex | App Server item 增量、完成回执、工具条目 | turn/plan/updated |
-| Claude Code | 官方 print stream-json，开启部分消息；assistant 完整快照替换增量；tool_use/tool_result 归并 | TodoWrite 快照 |
-| OpenCode | 消费 ACP 更新队列，保留消息及 tool_call/tool_call_update | ACP plan |
-| ZCode | session/event 的 model.streaming、tool.updated；按会话和轮次过滤、按事件 ID 去重 | TodoWrite 与 session.updated 的 todos |
-| WorkBuddy | 原生 ACP 消息、工具和计划；A2A 路径按任务快照更新产物 | ACP plan 或 TodoWrite |
-| DeepSeek Harness | 原生 ACP 消息、工具与计划 | ACP plan |
-| Hermes Agent | 原生 ACP 消息、工具与计划 | ACP plan |
-| OpenClaw | A2A 产物／状态消息快照；CLI 续聊的终态回复；KeeCo 文件执行点实际观察 | 仅显示协议实际提供的信息，不虚构步骤 |
+| 提供方           | 消息与活动来源                                                                              | 工作步骤                              |
+| ---------------- | ------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Codex            | App Server item 增量、完成回执、工具条目                                                    | turn/plan/updated                     |
+| Claude Code      | 官方 print stream-json，开启部分消息；assistant 完整快照替换增量；tool_use/tool_result 归并 | TodoWrite 快照                        |
+| OpenCode         | 消费 ACP 更新队列，保留消息及 tool_call/tool_call_update                                    | ACP plan                              |
+| ZCode            | session/event 的 model.streaming、tool.updated；按会话和轮次过滤、按事件 ID 去重            | TodoWrite 与 session.updated 的 todos |
+| WorkBuddy        | 原生 ACP 消息、工具和计划；A2A 路径按任务快照更新产物                                       | ACP plan 或 TodoWrite                 |
+| DeepSeek Harness | 原生 ACP 消息、工具与计划                                                                   | ACP plan                              |
+| Hermes Agent     | 原生 ACP 消息、工具与计划                                                                   | ACP plan                              |
+| OpenClaw         | A2A 产物／状态消息快照；CLI 续聊的终态回复；KeeCo 文件执行点实际观察                        | 仅显示协议实际提供的信息，不虚构步骤  |
 
 允许受限的步骤记录工具，保留现有文件审批、命令限制和资源授权。对端报告与 KeeCo 实际观察分别记录；某轮成功不会把未收到完成回执的工具或步骤自动标为成功。私有思考块不进入展示，工具输出有长度上限和截断标记。
 

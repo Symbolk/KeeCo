@@ -1,4 +1,5 @@
-import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { Service, type Context } from '@keeco/cordis';
+import type { PluginObject } from '@keeco/plugin-metadata';
 import { PgPersonalCompanion, type PersonalCompanionRepository } from '@keeco/session';
 import type { Pool } from 'pg';
 import { personalCompanionContributor } from './context.js';
@@ -62,7 +63,7 @@ export class H2hService extends Service {
     return this.sessions.isSession(...args);
   }
 }
-export function createH2hPlugin(pool: Pool, workspaceId: string): Plugin.Object {
+export function createH2hPlugin(pool: Pool, workspaceId: string): PluginObject {
   return {
     name: '@keeco/h2h',
     apply(ctx) {

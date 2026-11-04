@@ -2579,7 +2579,9 @@ export class LlmRuntime extends Service {
    * exactly like a first registration.
    */
   private commitRoutes(owned: Set<string>, registrations: AdapterRegistration[]): void {
-    const previous = new Map([...owned].map((provider) => [provider, this.adapters.get(provider)!]));
+    const previous = new Map(
+      [...owned].map((provider) => [provider, this.adapters.get(provider)!])
+    );
     for (const provider of owned) this.adapters.delete(provider);
     owned.clear();
     for (const registration of registrations) {

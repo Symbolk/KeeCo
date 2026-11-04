@@ -13,7 +13,7 @@ export function sourceAliases() {
       }
       const manifest = JSON.parse(readFileSync(`${directory}/package.json`, 'utf8'));
       for (const [key, entry] of Object.entries(manifest.exports ?? {})) {
-        let target = typeof entry === 'string' ? entry : entry.import ?? entry.default;
+        let target = typeof entry === 'string' ? entry : (entry.import ?? entry.default);
         if (typeof target !== 'string' || !key.startsWith('.')) continue;
         if (key === './*' && target === './dist/*.js') {
           for (const file of readdirSync(`${directory}/src`, { recursive: true })) {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, CircleHelp, LogOut, Settings2, UserRound } from 'lucide-react';
+import { Bell, CircleHelp, LogOut, Settings2, UserRound, Monitor, Link2, Menu } from 'lucide-react';
 import { App, Button, NameAvatar, Popover } from '@keeco/components/basic';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useAppNotifications } from '@keeco/shared/hooks';
@@ -19,6 +19,8 @@ export function WorkspaceAccountMenu() {
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
   const signedIn = status === 'authenticated';
+  const localOwner = user?.kind === 'local-owner';
+  const menuLabel = localOwner ? interfaceCopy('应用菜单') : interfaceCopy('账户菜单');
   const hasNotifications = useHostFeature('notifications');
   const notifications = useAppNotifications(
     { limit: 20 },
@@ -47,7 +49,7 @@ export function WorkspaceAccountMenu() {
           id={id}
           className="workspace-account-menu"
           role="menu"
-          aria-label={interfaceCopy('账户菜单')}
+          aria-label={menuLabel}
           onClick={(event) => {
             if (event.target instanceof Element && event.target.closest('a[role="menuitem"]'))
               setOpen(false);
@@ -70,14 +72,27 @@ export function WorkspaceAccountMenu() {
             }
           }}
         >
-          <Link to="/profile" role="menuitem" className="workspace-account-identity">
-            <NameAvatar fullText={user?.name} fallbackText="K" size={36} />
-            <strong>{user?.name || interfaceCopy('我的账号')}</strong>
-          </Link>
+          {localOwner ? (
+            <Link to="/profile/devices" role="menuitem" className="workspace-account-identity">
+              <Monitor size={18} />
+              <strong>{user.deviceName || interfaceCopy('本机设备')}</strong>
+            </Link>
+          ) : (
+            <Link to="/profile" role="menuitem" className="workspace-account-identity">
+              <NameAvatar fullText={user?.name} fallbackText="K" size={36} />
+              <strong>{user?.name || interfaceCopy('我的账号')}</strong>
+            </Link>
+          )}
           <Link to="/settings" role="menuitem">
             <Settings2 size={18} />
             <span>{interfaceCopy('设置')}</span>
           </Link>
+          {localOwner && (
+            <Link to="/profile/connections" role="menuitem">
+              <Link2 size={18} />
+              <span>{interfaceCopy('连接')}</span>
+            </Link>
+          )}
           <Link to="/notifications" role="menuitem" data-control="notifications">
             <Bell size={18} />
             <span>{interfaceCopy('通知')}</span>
@@ -89,38 +104,39 @@ export function WorkspaceAccountMenu() {
             <CircleHelp size={18} />
             <span>{interfaceCopy('帮助')}</span>
           </a>
-          {signedIn ? (
-            <Button
-              type="text"
-              danger
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                modal.confirm({
-                  title: interfaceCopy('退出登录'),
-                  content: interfaceCopy('确定退出当前账号？'),
-                  okText: interfaceCopy('退出登录'),
-                  cancelText: interfaceCopy('取消'),
-                  onOk: logout
-                });
-              }}
-            >
-              <LogOut size={18} />
-              <span>{interfaceCopy('退出登录')}</span>
-            </Button>
-          ) : (
-            <Button
-              type="text"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                requestLogin('manual');
-              }}
-            >
-              <UserRound size={18} />
-              <span>{interfaceCopy('登录 KeeCo')}</span>
-            </Button>
-          )}
+          {!localOwner &&
+            (signedIn ? (
+              <Button
+                type="text"
+                danger
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  modal.confirm({
+                    title: interfaceCopy('退出登录'),
+                    content: interfaceCopy('确定退出当前账号？'),
+                    okText: interfaceCopy('退出登录'),
+                    cancelText: interfaceCopy('取消'),
+                    onOk: logout
+                  });
+                }}
+              >
+                <LogOut size={18} />
+                <span>{interfaceCopy('退出登录')}</span>
+              </Button>
+            ) : (
+              <Button
+                type="text"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  requestLogin('manual');
+                }}
+              >
+                <UserRound size={18} />
+                <span>{interfaceCopy('登录 KeeCo')}</span>
+              </Button>
+            ))}
         </div>
       }
     >
@@ -128,7 +144,7 @@ export function WorkspaceAccountMenu() {
         ref={trigger}
         type="text"
         className="workspace-account-trigger"
-        aria-label={unread ? interfaceCopy('账户菜单，有未读通知') : interfaceCopy('账户菜单')}
+        aria-label={unread ? `${menuLabel}，${interfaceCopy('未读')}` : menuLabel}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -139,7 +155,11 @@ export function WorkspaceAccountMenu() {
           }
         }}
       >
-        <NameAvatar fullText={user?.name} fallbackText="K" size={32} />
+        {localOwner ? (
+          <Menu size={20} />
+        ) : (
+          <NameAvatar fullText={user?.name} fallbackText="K" size={32} />
+        )}
         {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
       </Button>
     </Popover>

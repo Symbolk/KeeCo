@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   AuthorityHandoffCoordinator,
@@ -36,6 +37,7 @@ let handoff: SqliteHandoffStore;
 
 const open = async (): Promise<void> => {
   const next = await SqliteDatabase.open(join(dir, 'restart.db'));
+  await applyIdentitySqliteMigrations(next);
   state = new SqliteSyncStateStore(next);
   await state.initialize();
   handoff = new SqliteHandoffStore(next);

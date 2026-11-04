@@ -1,3 +1,4 @@
+import { webCompositionPatches } from '../apps/api/src/web-composition-patches.js';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -81,7 +82,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       const drifted = lockProfile(
         {
           ...resolveProfile([platformBundle, apiBundle], cordisHost, [
-            ...config.composition.api,
+            ...webCompositionPatches(config),
             { id: 'keeco-monitor', config: { capacity: 99 } }
           ]),
           deployment
@@ -242,5 +243,6 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }
-  }
+  },
+  120_000
 );

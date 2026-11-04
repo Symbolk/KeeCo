@@ -94,10 +94,10 @@ export function registerLocalWorkflowRoutes(
     },
     async listApprovers(actor) {
       const result = await options.db.query(
-        `SELECT u.id,u.email,u.display_name FROM identity_local_defaults d
-         JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'
-         JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
-         WHERE d.singleton=1 AND u.id=? AND u.tenant_id=?`,
+        `SELECT u.id,u.email,u.display_name FROM host_owners h
+         JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+         JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+         WHERE u.id=? AND u.tenant_id=?`,
         [actor.userId, actor.tenantId]
       );
       return result.rows.map((row) => ({

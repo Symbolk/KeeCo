@@ -32,6 +32,8 @@ function encryptForTest(plaintext: string, encryptKey: string): string {
   const padded = Buffer.concat([data, Buffer.alloc(padding, padding)]);
   const iv = Buffer.from('0123456789abcdef', 'utf8');
   const cipher = createCipheriv('aes-256-cbc', key, iv);
+  // This independent sender pads explicitly exactly once, as the platform does.
+  cipher.setAutoPadding(false);
   const ciphertext = Buffer.concat([cipher.update(padded), cipher.final()]);
   return Buffer.concat([iv, ciphertext]).toString('base64');
 }
@@ -96,6 +98,34 @@ function codeOf(error: unknown): string {
 }
 
 describe('decodeFeishuEvent — legacy protocol fidelity', () => {
+  it.each([undefined, null, '', '   '])(
+    'rejects a missing or empty event app identity instead of adopting the configured app (%s)',
+    (appId) => {
+      for (const encrypted of [false, true]) {
+        const creds = {
+          appId: 'cli-app',
+          verificationToken: 'verify-token',
+          encryptKey: encrypted ? 'isolated-encrypt-key' : '',
+          botOpenId: '',
+          groupMentions: false,
+          timestampWindowSec: 300
+        };
+        const event = JSON.parse(feishuTextEvent('evt-no-app', 'p2p', 'text'));
+        event.header.app_id = appId;
+        const plaintext = JSON.stringify(event);
+        const body = encrypted
+          ? JSON.stringify({ encrypt: encryptForTest(plaintext, creds.encryptKey) })
+          : plaintext;
+        const timestamp = String(NOW.getTime() / 1000);
+        const eventHeaders = encrypted
+          ? signedHeaders(timestamp, 'nonce-missing-app', creds.encryptKey, body)
+          : NO_HEADERS;
+        expect(
+          codeOf(capture(() => decodeFeishuEvent(creds, eventHeaders, Buffer.from(body), NOW)))
+        ).toBe('channel_event_unauthorized');
+      }
+    }
+  );
   it('echoes the url_verification challenge and enforces the token', () => {
     const body = JSON.stringify({ challenge: 'c-1', token: 'tok', type: 'url_verification' });
     const outcome = decodeFeishuEvent(
@@ -327,6 +357,48 @@ describe('decodeFeishuEvent — legacy protocol fidelity', () => {
       )
     ).toBe('channel_invalid');
   });
+
+  it('rejects a Unicode token with equal character length as unauthorized without a byte-length exception', () => {
+    const creds = {
+      appId: '',
+      verificationToken: 'token',
+      encryptKey: '',
+      botOpenId: '',
+      groupMentions: false,
+      timestampWindowSec: 300
+    };
+    const body = Buffer.from(
+      JSON.stringify({ type: 'url_verification', challenge: 'test', token: '汉汉汉汉汉' })
+    );
+    expect(codeOf(capture(() => decodeFeishuEvent(creds, NO_HEADERS, body, NOW)))).toBe(
+      'channel_event_unauthorized'
+    );
+  });
+
+  it.each(Array.from({ length: 16 }, (_, i) => i))(
+    'preserves encrypted challenge bytes at block offset %i',
+    (length) => {
+      const creds = {
+        appId: 'cli-app',
+        verificationToken: 'verify-token',
+        encryptKey: 'encrypt-key',
+        botOpenId: '',
+        groupMentions: false,
+        timestampWindowSec: 300
+      };
+      const challenge = '汉字-' + 'x'.repeat(length);
+      const inner = JSON.stringify({ type: 'url_verification', token: 'verify-token', challenge });
+      const body = JSON.stringify({ encrypt: encryptForTest(inner, creds.encryptKey) });
+      expect(
+        decodeFeishuEvent(
+          creds,
+          signedHeaders('1800000000', 'nonce', creds.encryptKey, body),
+          Buffer.from(body),
+          NOW
+        )
+      ).toEqual({ challenge });
+    }
+  );
 });
 
 function capture(fn: () => unknown): unknown {
@@ -337,3 +409,38 @@ function capture(fn: () => unknown): unknown {
   }
   throw new Error('expected the call to throw');
 }
+
+it('rejects invalid PKCS#7 even when the enclosing callback signature is valid', () => {
+  const creds = {
+    appId: 'cli-app',
+    verificationToken: 'verify-token',
+    encryptKey: 'encrypt-key',
+    botOpenId: '',
+    groupMentions: false,
+    timestampWindowSec: 300
+  };
+  const iv = Buffer.from('0123456789abcdef');
+  const cipher = createCipheriv(
+    'aes-256-cbc',
+    createHash('sha256').update(creds.encryptKey).digest(),
+    iv
+  );
+  cipher.setAutoPadding(false);
+  const invalidPadded = Buffer.alloc(16, 0); // PKCS#7 never permits padding length zero.
+  const encrypted = Buffer.concat([iv, cipher.update(invalidPadded), cipher.final()]).toString(
+    'base64'
+  );
+  const body = JSON.stringify({ encrypt: encrypted });
+  expect(
+    codeOf(
+      capture(() =>
+        decodeFeishuEvent(
+          creds,
+          signedHeaders('1800000000', 'nonce', creds.encryptKey, body),
+          Buffer.from(body),
+          NOW
+        )
+      )
+    )
+  ).toBe('channel_invalid');
+});

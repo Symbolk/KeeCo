@@ -86,8 +86,19 @@ export class SessionRunAdmissionError extends Error {
 }
 
 export interface SubmitRunInput extends RunScope {
+  /** Original ledger evidence for a retained binding, checked again at INSERT. Never wire input. */
+  bindingSource?: {
+    runId: string;
+    binding: ExecutionBinding;
+    childBudget?: {
+      sessionId: string;
+      delegationId: string;
+      reservation: import('../domain/state.js').ChildBudgetReservation;
+    };
+  };
   /** Verified target-owned attachment parts; trusted admission only, never RunSubmit wire. */
   readonly materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
+  materialProvenance?: import('@keeco/agent-protocol').MaterialInputProvenance;
   /** Host-owned bounded authoring tool session; no autonomous model loop. */
   toolSession?: { ownerSessionId: string };
   sessionAdmission?: SessionRunAdmission;
@@ -264,8 +275,24 @@ export interface EventsPage {
 }
 
 export interface RunStore {
+  /** Existing persisted Run only; a preflight binding is not acceptance evidence.
+   * Implementations must also recheck bindingSource in submitRun's transaction. */
+  findAcceptedBinding?(
+    scope: RunScope,
+    binding: ExecutionBinding
+  ): Promise<{ runId: string } | null>;
+  /** Exact parent binding, minus session.question, with its actual reserved child budget.
+   * Implementations must fence the original binding and reservation at final INSERT. */
+  findAcceptedChildBinding?(
+    scope: RunScope,
+    binding: ExecutionBinding,
+    admission: SessionRunAdmission,
+    context: import('../context.js').RunSessionContext
+  ): Promise<SubmitRunInput['bindingSource'] | null>;
   /** Seal a terminal predecessor once, to one target/order, under its original Run lock. */
-  sealRemoteContinuation?(input: import('../remote-continuation.js').SealRemoteRunContinuationInput): Promise<import('../remote-continuation.js').RemoteRunContinuation>;
+  sealRemoteContinuation?(
+    input: import('../remote-continuation.js').SealRemoteRunContinuationInput
+  ): Promise<import('../remote-continuation.js').RemoteRunContinuation>;
 
   changeApprovalMode?(
     input: import('../domain/approval.js').ApprovalModeChange
@@ -288,6 +315,52 @@ export interface RunStore {
   submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
 
   getRun(runId: string): Promise<RunRecord | null>;
+  /** Internal read side; callers must authorize before projecting these records. */
+  listConnectionRequests(
+    runId: string
+  ): Promise<import('../connection-request.js').RunConnectionRequestRecord[]>;
+  /** Discovery only; every result still requires current owner and Session authorization. */
+  listSessionConnectionRequestRunIds(
+    scope: RunScope & { sessionId: string; userId: string }
+  ): Promise<string[]>;
+  /** Persists a subordinate connection request only before native dispatch; never grants execution. */
+  recordConnectionRequest(
+    input: import('../connection-request.js').RecordConnectionRequestInput
+  ): Promise<import('../connection-request.js').RunConnectionRequestRecord | null>;
+  /** Caller supplies verified original actor; a selected reference is never a grant. */
+  respondConnectionRequest(
+    input: import('../connection-request.js').RespondConnectionRequestInput
+  ): Promise<import('../connection-request.js').RunConnectionRequestRecord | null>;
+  /** Null is stale/unavailable; absence alone permits normal resolution. */
+  readPreparedConnectionRequest(
+    reference: import('@keeco/contracts').NativeToolPreparationReference
+  ): Promise<import('../connection-request.js').PreparedConnectionRequestObservation | null>;
+  readNativeConnectionChoice(
+    reference: import('@keeco/contracts').NativeToolDispatchReference
+  ): Promise<import('../connection-request.js').NativeConnectionChoice | null>;
+  /** Atomic native correlation + original writer observation; no legacy fallback. */
+  readNativeToolDispatch(
+    reference: import('@keeco/contracts').NativeToolDispatchReference
+  ): Promise<import('../native-tool-dispatch.js').NativeToolDispatchSnapshot | null>;
+  /** Durable attempt facts for authorization at resource execution boundaries. */
+  getAttempt(attemptId: string): Promise<AttemptRecord | null>;
+  /** One storage snapshot fences the final authorization decision after asynchronous checks. */
+  isDispatchCurrent(input: {
+    runId: string;
+    callId: string;
+    attemptId: string;
+    generation: number;
+    bindingDigest: string;
+  }): Promise<boolean>;
+  /** Immutable per-run connector choice, retained across retries and generation changes. */
+  getRunConnection(
+    runId: string,
+    connectorId: string
+  ): Promise<import('../run-connection-binding.js').RunConnectionSelection | null>;
+  /** Atomically admits the first choice or returns the existing winner; null means stale dispatch. */
+  bindRunConnection(
+    input: import('../run-connection-binding.js').BindRunConnectionInput
+  ): Promise<import('../run-connection-binding.js').RunConnectionSelection | null>;
   /** Exact current history authority and sealed snapshot; excludes unrelated execution data. */
   getHistorySource?(
     runId: string
@@ -307,9 +380,11 @@ export interface RunStore {
   getWorkingSnapshot?(
     runId: string
   ): Promise<import('../task-working-state.js').RunWorkingSnapshot | null>;
-  /** Current Session membership/stop/delegation authority, checked before dispatch. */
+  /** Current Session membership/stop/delegation authority, checked before dispatch.
+   * An expected Session also requires the actual row binding, not only input.sessionContext. */
   revalidateSessionRun?(
-    runId: string
+    runId: string,
+    expectedSessionId?: string
   ): Promise<{ ok: true } | { ok: false; reason: string; message: string }>;
 
   /**
@@ -417,7 +492,10 @@ export interface RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -506,7 +584,10 @@ export interface RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]>;
 
   /**

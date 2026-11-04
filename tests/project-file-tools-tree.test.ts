@@ -1,3 +1,4 @@
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -69,22 +70,21 @@ it('uses session-owned real and persisted trees through native tools with confli
     }
   );
   try {
-    const bootstrap = await runtime.accounts.localDefault({
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-tree-tools'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_tree_tools=${bootstrap.login.token}`
+      cookie: `isolated_tree_tools=${bootstrap.token}`
     };
     const post = async (url: string, payload: object) => {
       const response = await runtime.app.inject({ method: 'POST', url, payload, headers });
       expect(response.statusCode, response.body).toBe(200);
       return response.json();
     };
-    const me = (await runtime.app.inject({ url: '/api/v1/me', headers })).json();
-    const actor = { tenantId: me.tenantId as string, userId: me.id as string };
+    const actor = { tenantId: bootstrap.owner.tenantId, userId: bootstrap.owner.userId };
     const persisted = (
       await post('/api/v1/projects', { name: 'Stored', commandKey: 'tree-tools-stored' })
     ).project;
@@ -99,13 +99,10 @@ it('uses session-owned real and persisted trees through native tools with confli
     const context = runtime.runtime.context;
     const files = await SqliteProjectFiles.open(context.sqliteDatabase);
     const projects = new SqliteProjects(context.sqliteDatabase);
-    const authorizations = (
-      await runtime.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-    ).json().capabilities;
-    for (const name of names)
-      expect(
-        authorizations.some((entry: { id: string }) => entry.id === `project.files.${name}`)
-      ).toBe(true);
+    await grantLocalApplicationPermissions(runtime, headers, bootstrap.owner.ownerId, 'projects', [
+      'projects.files.read',
+      'projects.files.write'
+    ]);
     for (const project of [persisted, local]) {
       const session = await context.personalLocalSessions.store.createSession({
         sessionId: newEntityId(),

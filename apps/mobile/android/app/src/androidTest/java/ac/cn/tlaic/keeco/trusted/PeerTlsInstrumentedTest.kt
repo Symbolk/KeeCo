@@ -24,13 +24,13 @@ class PeerTlsInstrumentedTest {
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             ids.forEach { assertNull(store.getKey("keeco.peer.$it", null).encoded) }
             val listener = call(b, "listen", JSONObject().put("device", certificates[1]).put("privateKey", certificates[1].getString("privateKey")).put("address", "127.0.0.1").put("port", 0)) as JSONObject
-            fun send(pin: JSONObject): Long = (call(a, "request", JSONObject()
+            fun send(pin: JSONObject, compact: Boolean = false): Long = (call(a, "request", JSONObject()
                 .put("endpoint", "https://127.0.0.1:${listener.getInt("port")}")
                 .put("certificate", certificates[0].getString("certificate"))
                 .put("privateKey", certificates[0].getString("privateKey"))
-                .put("peerCertificate", pin.getString("certificate"))
+                .put(if (compact) "peerFingerprint" else "peerCertificate", pin.getString(if (compact) "fingerprint" else "certificate"))
                 .put("path", "/v1/hello").put("body", JSONObject().put("version", 1))) as Number).toLong()
-            val request = send(certificates[1])
+            val request = send(certificates[1], true)
             var result: JSONObject? = null
             val deadline = System.currentTimeMillis() + 10000
             while (result == null && System.currentTimeMillis() < deadline) {
@@ -47,7 +47,7 @@ class PeerTlsInstrumentedTest {
             assertNotNull("TLS response missing", result)
             assertEquals(result.toString() + failures.joinToString(), "result", result!!.getString("kind"))
             assertTrue(result!!.getJSONObject("value").getBoolean("accepted"))
-            val rejected = send(certificates[2]); result = null
+            val rejected = send(certificates[2], true); result = null
             val refusalDeadline = System.currentTimeMillis() + 10000
             while (result == null && System.currentTimeMillis() < refusalDeadline) {
                 val outgoing = call(a, "poll") as org.json.JSONArray

@@ -13,8 +13,17 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { groupLocalProjectNavigation } from './project-navigation.js';
 import type { Pool } from 'pg';
+import type {
+  ProjectApplicationGuard,
+  ProjectApplicationPermission
+} from '@keeco/plugins/builtin/projects';
+import { projectApplicationFailureOf } from './project-application-policy.js';
 import type { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
 import type { LocalCodingService } from '@keeco/plugins/builtin/project-files';
+import {
+  sessionApplicationFailureOf,
+  type SessionApplicationGuard
+} from './session-application-policy.js';
 import { z } from 'zod';
 import {
   projectCreateSchema,
@@ -52,7 +61,8 @@ import {
 /** Document authority for pinning material versions; reads go through its owner checks. */
 export type ProjectDocumentSource = (
   actor: { tenantId: string; userId: string },
-  documentId: string
+  documentId: string,
+  request: FastifyRequest
 ) => Promise<ProjectMaterialDocument | null>;
 
 export function registerProjectRoutes(
@@ -61,6 +71,8 @@ export function registerProjectRoutes(
     | Pool
     | {
         projects: ProjectRepository;
+        sessionApplication?: SessionApplicationGuard;
+        projectApplication?: ProjectApplicationGuard;
         localFolders?: LocalProjectFolders;
         localCoding?: LocalCodingService;
         nativeSources?: Pick<
@@ -86,13 +98,31 @@ export function registerProjectRoutes(
         >;
       },
   workspace?: ProjectWorkspaceManager,
-  documents?: ProjectDocumentSource
+  documents?: ProjectDocumentSource,
+  applications?: {
+    projectApplication?: ProjectApplicationGuard;
+    sessionApplication?: SessionApplicationGuard;
+  }
 ): ProjectRepository {
   const pool = 'projects' in storage ? undefined : storage;
   const projects = 'projects' in storage ? storage.projects : new PgProjects(storage);
   const localFolders = 'projects' in storage ? storage.localFolders : undefined;
   const localCoding = 'projects' in storage ? storage.localCoding : undefined;
   const nativeSources = 'projects' in storage ? storage.nativeSources : undefined;
+  const projectApplication =
+    ('projects' in storage ? storage.projectApplication : undefined) ??
+    applications?.projectApplication;
+  const sessionApplication =
+    ('projects' in storage ? storage.sessionApplication : undefined) ??
+    applications?.sessionApplication;
+  const readSessions = async <T>(actor: ProjectActor, read: () => Promise<T>): Promise<T> => {
+    if (!sessionApplication) return read();
+    const result = await sessionApplication.withPermissions(actor, ['sessions.read'], read);
+    // Source decoration can await other providers. Recheck after the final await
+    // before exposing titles through either project history entry point.
+    await sessionApplication.withPermissions(actor, ['sessions.read'], async () => undefined);
+    return result;
+  };
   const withSource = async (
     actor: ProjectActor,
     project: import('@keeco/contracts').ProjectView
@@ -112,6 +142,7 @@ export function registerProjectRoutes(
   };
   const use =
     (
+      required: readonly ProjectApplicationPermission[],
       operation: (
         actor: ProjectActor,
         request: FastifyRequest,
@@ -129,8 +160,18 @@ export function registerProjectRoutes(
           .code(401)
           .send({ error: { code: 'authentication_required', message: '请先登录。' } });
       try {
-        return await operation({ tenantId: user.tenantId, userId: user.id }, request, reply);
+        const actor = { tenantId: user.tenantId, userId: user.id };
+        const execute = () => operation(actor, request, reply);
+        return projectApplication
+          ? await projectApplication.withPermissions(actor, required, execute)
+          : await execute();
       } catch (error) {
+        const application =
+          projectApplicationFailureOf(error) ?? sessionApplicationFailureOf(error);
+        if (application)
+          return reply
+            .code(application.status)
+            .send({ error: { code: application.code, message: application.message } });
         if (error instanceof ProjectSandboxError)
           return reply
             .code(503)
@@ -167,7 +208,7 @@ export function registerProjectRoutes(
   };
   app.get(
     '/api/v1/projects/:projectId/workspace/environment',
-    use(async (actor, request) =>
+    use(['projects.files.read'], async (actor, request) =>
       (await environments(actor, idOf(request))).review(
         actor,
         idOf(request),
@@ -177,36 +218,37 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/environment/cache',
-    use(async (actor, request) =>
+    use(['projects.files.read'], async (actor, request) =>
       (await environments(actor, idOf(request))).cache(actor, idOf(request))
     )
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/environment/prepare',
-    use(async (actor, request, reply) => {
+    use(['projects.execute'], async (actor, request, reply) => {
       const record = await (
         await environments(actor, idOf(request))
       ).start(actor, idOf(request), projectEnvironmentStartSchema.parse(request.body));
-      return reply.code(record.status === 'preparing' ? 202 : 200).send(record);
+      reply.code(record.status === 'preparing' ? 202 : 200);
+      return record;
     })
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/environment/clear',
-    use(async (actor, request) => {
+    use(['projects.manage'], async (actor, request) => {
       z.strictObject({}).parse(request.body);
       return (await environments(actor, idOf(request))).clear(actor, idOf(request));
     })
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/environment/cancel',
-    use(async (actor, request) => {
+    use([], async (actor, request) => {
       const { id } = z.strictObject({ id: projectIdSchema }).parse(request.body);
       return (await environments(actor, idOf(request))).cancel(actor, idOf(request), id);
     })
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/executions',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const projectId = idOf(request);
       const query = projectExecutionQuerySchema.parse(request.query);
       if (localCoding && localFolders && (await localFolders.has(actor, projectId)))
@@ -220,7 +262,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects',
-    use(async (actor, request) => {
+    use(['projects.read'], async (actor, request) => {
       const pages = await Promise.all(
         (request.resourceActors ?? [actor]).map(async (subject) => {
           const page = await projects.list(subject);
@@ -258,7 +300,7 @@ export function registerProjectRoutes(
     };
     app.post(
       '/api/v1/projects/local-folder/choose',
-      use(async (actor, request) => {
+      use(['projects.manage'], async (actor, request) => {
         requireLocalOrigin(request);
         z.strictObject({}).parse(request.body);
         return { selection: await localFolders.choose(actor) };
@@ -266,7 +308,7 @@ export function registerProjectRoutes(
     );
     app.post(
       '/api/v1/projects/:projectId/local-folder',
-      use(async (actor, request) => {
+      use(['projects.manage'], async (actor, request) => {
         requireLocalOrigin(request);
         const input = projectFolderUpdateSchema.parse(request.body);
         return {
@@ -284,7 +326,7 @@ export function registerProjectRoutes(
     );
     app.post(
       '/api/v1/projects/local-folder/create',
-      use(async (actor, request) => {
+      use(['projects.create'], async (actor, request) => {
         requireLocalOrigin(request);
         const { selectionToken, ...input } = projectCreateSchema
           .extend({
@@ -297,70 +339,91 @@ export function registerProjectRoutes(
   }
   app.post(
     '/api/v1/projects',
-    use(async (actor, request) => ({
+    use(['projects.create'], async (actor, request) => ({
       project: await projects.create(actor, projectCreateSchema.parse(request.body))
     }))
   );
   app.get(
     '/api/v1/projects/:projectId',
-    use(async (actor, request) => ({
+    use(['projects.read'], async (actor, request) => ({
       project: await withSource(actor, await projects.get(actor, idOf(request)))
     }))
   );
   app.post(
     '/api/v1/projects/:projectId/update',
-    use(async (actor, request) => ({
+    use(['projects.manage'], async (actor, request) => ({
       project: await projects.update(actor, idOf(request), projectUpdateSchema.parse(request.body))
     }))
   );
-  app.post('/api/v1/projects/session-pages', use(async (actor, request) => {
-    const input = projectSessionBatchSchema.parse(request.body);
-    const pages = await projects.sessionPages(actor, input.queries);
-    const sources = await nativeSources?.sources(actor, 'session', pages.flatMap(page => page.ok ? page.sessions.map(session => session.id) : []));
-    return { pages: pages.map(page => page.ok ? { ...page, sessions: page.sessions.map(session => ({
-      ...session, ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
-    })) } : page) };
-  }));
+  app.post(
+    '/api/v1/projects/session-pages',
+    use(['projects.read'], async (actor, request) =>
+      readSessions(actor, async () => {
+        const input = projectSessionBatchSchema.parse(request.body);
+        const pages = await projects.sessionPages(actor, input.queries);
+        const sources = await nativeSources?.sources(
+          actor,
+          'session',
+          pages.flatMap((page) => (page.ok ? page.sessions.map((session) => session.id) : []))
+        );
+        return {
+          pages: pages.map((page) =>
+            page.ok
+              ? {
+                  ...page,
+                  sessions: page.sessions.map((session) => ({
+                    ...session,
+                    ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
+                  }))
+                }
+              : page
+          )
+        };
+      })
+    )
+  );
   app.get(
     '/api/v1/projects/:projectId/sessions',
-    use(async (actor, request) => {
-      const sessions = await projects.sessions(actor, idOf(request));
-      const sources = await nativeSources?.sources(
-        actor,
-        'session',
-        sessions.map((s) => s.id)
-      );
-      return {
-        sessions: sessions.map((session) => ({
-          ...session,
-          ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
-        }))
-      };
-    })
+    use(['projects.read'], async (actor, request) =>
+      readSessions(actor, async () => {
+        const sessions = await projects.sessions(actor, idOf(request));
+        const sources = await nativeSources?.sources(
+          actor,
+          'session',
+          sessions.map((s) => s.id)
+        );
+        return {
+          sessions: sessions.map((session) => ({
+            ...session,
+            ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
+          }))
+        };
+      })
+    )
   );
   app.get(
     '/api/v1/projects/:projectId/materials',
-    use(async (actor, request) => ({
+    use(['projects.read'], async (actor, request) => ({
       materials: await requireMaterials().list(actor, idOf(request))
     }))
   );
   app.post(
     '/api/v1/projects/:projectId/materials',
-    use(async (actor, request, reply) => {
+    use(['projects.manage'], async (actor, request, reply) => {
       if (!documents)
         return reply.code(503).send({
           error: { code: 'project_unavailable', message: '项目资料等待服务更新。' }
         });
       const input = projectMaterialAddSchema.parse(request.body);
       const material = await requireMaterials().add(actor, idOf(request), input, (documentId) =>
-        documents(actor, documentId)
+        documents(actor, documentId, request)
       );
       return { material };
     })
   );
   app.post(
     '/api/v1/projects/:projectId/materials/:materialId/remove',
-    use(async (actor, request) => {
+    use(['projects.manage'], async (actor, request) => {
       const materialId = z
         .string()
         .min(1)
@@ -374,14 +437,14 @@ export function registerProjectRoutes(
   // writes the session tools use — one authority, no separate surface.
   app.get(
     '/api/v1/projects/:projectId/files',
-    use(async (actor, request) => {
+    use(['projects.files.read'], async (actor, request) => {
       const query = request.query as Record<string, string | undefined>;
       return requireFiles().list(actor, idOf(request), query.prefix || undefined);
     })
   );
   app.get(
     '/api/v1/projects/:projectId/files/changes',
-    use(async (actor, request) => {
+    use(['projects.files.read'], async (actor, request) => {
       const id = idOf(request);
       await projects.get(actor, id);
       if (localCoding && localFolders && (await localFolders.has(actor, id)))
@@ -391,14 +454,14 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/files/node',
-    use(async (actor, request) => {
+    use(['projects.files.read'], async (actor, request) => {
       const query = z.strictObject({ path: projectFilePathSchema }).parse(request.query);
       return requireFiles().observeNode(actor, idOf(request), query.path);
     })
   );
   app.post(
     '/api/v1/projects/:projectId/files/directories',
-    use(async (actor, request) =>
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
       requireFiles().createDirectory(
         actor,
         idOf(request),
@@ -408,19 +471,19 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/files/move',
-    use(async (actor, request) =>
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
       requireFiles().move(actor, idOf(request), projectFileMoveSchema.parse(request.body))
     )
   );
   app.post(
     '/api/v1/projects/:projectId/files/copy',
-    use(async (actor, request) =>
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
       requireFiles().copy(actor, idOf(request), projectFileCopySchema.parse(request.body))
     )
   );
   app.post(
     '/api/v1/projects/:projectId/files/copy-to-project',
-    use(async (actor, request) => {
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) => {
       const input = projectFileCopyToProjectSchema.parse(request.body);
       const sourceId = idOf(request);
       if (input.targetProjectId === sourceId) return requireFiles().copy(actor, sourceId, input);
@@ -434,7 +497,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/files/remove-node',
-    use(async (actor, request) =>
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
       requireFiles().removeNode(
         actor,
         idOf(request),
@@ -444,7 +507,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/files/entry',
-    use(async (actor, request) => {
+    use(['projects.files.read'], async (actor, request) => {
       const query = z
         .strictObject({
           path: projectFilePathSchema,
@@ -463,7 +526,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/files/search',
-    use(async (actor, request) => {
+    use(['projects.files.read'], async (actor, request) => {
       const query = z
         .strictObject({
           query: z.string().trim().min(1).max(200),
@@ -480,7 +543,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/files/paths',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const controller = new AbortController();
       const closed = () => {
         if (!reply.raw.writableEnded) controller.abort();
@@ -495,7 +558,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/files/write',
-    use(async (actor, request) => ({
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) => ({
       file: await requireFiles().write(
         actor,
         idOf(request),
@@ -505,13 +568,13 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/files/edit',
-    use(async (actor, request) =>
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
       requireFiles().edit(actor, idOf(request), projectFileEditSchema.parse(request.body))
     )
   );
   app.post(
     '/api/v1/projects/:projectId/files/remove',
-    use(async (actor, request) => ({
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) => ({
       file: await requireFiles().remove(
         actor,
         idOf(request),
@@ -532,7 +595,7 @@ export function registerProjectRoutes(
     });
   app.get(
     '/api/v1/projects/:projectId/workspace/recovery',
-    use(async (actor, request) => {
+    use(['projects.files.read'], async (actor, request) => {
       await projects.get(actor, idOf(request));
       return workspace
         ? workspace.recoveryReview(actor, idOf(request))
@@ -541,7 +604,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/recovery/download',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       await projects.get(actor, idOf(request));
       const query = z
         .strictObject({ path: projectFilePathSchema, revision: z.string().regex(/^[a-f0-9]{64}$/) })
@@ -553,18 +616,18 @@ export function registerProjectRoutes(
         query.path,
         query.revision
       );
-      return reply
+      reply
         .type('application/octet-stream')
         .header(
           'Content-Disposition',
           `attachment; filename*=UTF-8''${encodeURIComponent(query.path.split('/').at(-1)!)}`
-        )
-        .send(bytes);
+        );
+      return bytes;
     })
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/recovery/entry',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       await projects.get(actor, idOf(request));
       const query = z.strictObject({ path: projectFilePathSchema }).parse(request.query);
       return workspace
@@ -574,7 +637,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/recovery/resolve',
-    use(async (actor, request, reply) => {
+    use(['projects.manage'], async (actor, request, reply) => {
       await projects.get(actor, idOf(request));
       const input = projectRecoveryResolveSchema.parse(request.body);
       return workspace
@@ -584,7 +647,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       if (localFolders && (await localFolders.has(actor, idOf(request))))
         return localFolders.status(actor, idOf(request));
       if (!workspace || !pool) return workspaceUnavailable(reply);
@@ -598,7 +661,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/diff',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const query = z
         .strictObject({
           path: projectFilePathSchema.optional(),
@@ -627,7 +690,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/log',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const query = z
         .strictObject({
           limit: z.coerce.number().int().min(1).max(50).optional(),
@@ -652,7 +715,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/operation',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
         return localCoding
@@ -663,7 +726,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/operation',
-    use(async (actor, request, reply) => {
+    use(['projects.git'], async (actor, request, reply) => {
       const id = idOf(request);
       const input = projectGitOperationActionSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
@@ -675,7 +738,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/conflict',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       const { path } = z.object({ path: projectFilePathSchema }).parse(request.query);
       if (localFolders && (await localFolders.has(actor, id)))
@@ -687,7 +750,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/conflict',
-    use(async (actor, request, reply) => {
+    use(['projects.git'], async (actor, request, reply) => {
       const id = idOf(request);
       const input = projectGitConflictResolveSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
@@ -701,7 +764,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/index',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
         return localCoding ? localCoding.git.indexReview(actor, id) : workspaceUnavailable(reply);
@@ -711,7 +774,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/index',
-    use(async (actor, request, reply) => {
+    use(['projects.git'], async (actor, request, reply) => {
       const id = idOf(request);
       const input = projectGitIndexUpdateSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
@@ -724,7 +787,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/branches',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
         return localCoding ? localCoding.git.branches(actor, id) : workspaceUnavailable(reply);
@@ -733,7 +796,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/branches',
-    use(async (actor, request, reply) => {
+    use(['projects.git'], async (actor, request, reply) => {
       const id = idOf(request);
       const input = projectGitBranchChangeSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
@@ -745,7 +808,7 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/workspace/commit-preview',
-    use(async (actor, request, reply) => {
+    use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
         return localCoding ? localCoding.git.commitReview(actor, id) : workspaceUnavailable(reply);
@@ -755,7 +818,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/commit-staged',
-    use(async (actor, request, reply) => {
+    use(['projects.git'], async (actor, request, reply) => {
       const id = idOf(request);
       const input = projectGitCommitSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
@@ -766,7 +829,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/workspace/commit',
-    use(async (actor, request, reply) => {
+    use(['projects.git'], async (actor, request, reply) => {
       if (!workspace) return workspaceUnavailable(reply);
       const input = z
         .strictObject({
@@ -787,7 +850,7 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/sessions/:sessionId/project',
-    use(async (actor, request) => {
+    use(['projects.manage'], async (actor, request) => {
       const sessionId = z
         .string()
         .min(1)
@@ -799,7 +862,11 @@ export function registerProjectRoutes(
           expectedRevision: z.number().int().nonnegative()
         })
         .parse(request.body);
-      await projects.assign(actor, sessionId, input.projectId, input.expectedRevision);
+      const assign = () =>
+        projects.assign(actor, sessionId, input.projectId, input.expectedRevision);
+      if (sessionApplication)
+        await sessionApplication.withPermissions(actor, ['sessions.manage'], assign);
+      else await assign();
       return { updated: true };
     })
   );

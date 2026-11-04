@@ -91,8 +91,15 @@ export type AccountSessionProof =
     };
 
 export interface ExecutionPrincipal {
+  readonly localOwnerAuthentication?: import('@keeco/contracts').LocalOwnerExecutionProof;
   /** Verified remote transport provenance; it never expands the owner's authority. */
-  readonly peerAccess?: { readonly pairingId: string; readonly grantId: string; readonly revision: number; readonly deviceId: string; readonly sessionId: string };
+  readonly peerAccess?: {
+    readonly pairingId: string;
+    readonly grantId: string;
+    readonly revision: number;
+    readonly deviceId: string;
+    readonly sessionId: string;
+  };
   readonly accountAuthentication?: AccountSessionProof;
   readonly tenantId: string;
   readonly workspaceId: string;
@@ -198,6 +205,14 @@ export interface BoundPlugin {
  * an old attempt can never masquerade as a new metering subject.
  */
 export interface InvocationContext {
+  /** Minted only by the trusted native model adapter and rechecked against its original ledger. */
+  readonly nativeModelDispatch?: {
+    readonly kind: 'native-model-dispatch';
+    readonly runtimeSessionId: string;
+    readonly writerFence: string;
+    readonly requestDigest: string;
+  };
+
   readonly runId: string;
   /** Trusted conversation association for user interaction; never an authorization grant. */
   readonly sessionId?: string;
@@ -227,6 +242,7 @@ export interface InvocationContext {
   readonly modelParameters?: ModelParameterSelections;
   /** Only the verified graph node's persisted generation settings. */
   readonly modelGenerationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
+  readonly agentId?: string;
   readonly agentReleaseId: string | null;
   /**
    * B03: the executor registry epoch sealed in the binding for the claimed

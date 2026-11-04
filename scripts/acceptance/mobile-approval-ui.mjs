@@ -29,7 +29,7 @@ import '@keeco/components/basic/reset.css';
 import '${client}/app/styles.css';
 import '${client}/app/session/session.css';
 await setupI18n('zh-CN');
-const approval={itemId:'fixture-memory-call',runId:'019a0000-0000-7000-8000-000000000001',callId:'provider-memory-call',requestDigest:'a'.repeat(64),action:'读取记忆',category:'memory',mode:'on_demand',reason:'仅授权本次调用，不会开启持续授权。',changes:[],more:0};
+const approval={itemId:'fixture-document-call',runId:'019a0000-0000-7000-8000-000000000001',callId:'provider-document-call',requestDigest:'a'.repeat(64),action:'创建文档',target:'AgentOS汇报.pptx',category:'edit',mode:'on_demand',changes:[],more:0};
 window.__calls=[]; window.__fail=true;
 window.__keecoNativeBridge={request:async envelope=>{
   const {key,operation,payload}=envelope;
@@ -45,7 +45,7 @@ window.__keecoNativeBridge={request:async envelope=>{
 function App(){
   const [pending,setPending]=useState(true);
   return <main className="sess-root" style={{maxWidth:700,margin:'24px auto',padding:16,display:'block'}}>
-    <InteractionDock questions={[]} approvals={pending?[approval]:[]} allowPersistentPermission={false} onAnswer={()=>{}}
+    <InteractionDock questions={[]} approvals={pending?[approval]:[]} onAnswer={()=>{}}
       onDecideApproval={async(request,decision,offerDigest)=>{
         await decideRunApproval(request.runId,request.callId,{requestDigest:request.requestDigest,decision,offerDigest});
         setPending(false);
@@ -97,6 +97,13 @@ createRoot(document.getElementById('root')).render(<App/>);
     await page.goto(`${origin}/__approval`);
     const allow = page.getByRole('button', { name: '仅本次允许', exact: true });
     await allow.waitFor();
+    for (const button of [allow, page.getByRole('button', { name: '拒绝', exact: true })]) {
+      const box = await button.boundingBox();
+      assert.ok(
+        box && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 844
+      );
+    }
+    await page.screenshot({ path: join(output, `approval-${width}-pending.png`) });
     await allow.focus();
     await page.keyboard.press('Enter');
     await page.getByRole('alert').waitFor();

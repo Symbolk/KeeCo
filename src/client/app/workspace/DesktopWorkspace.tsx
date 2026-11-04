@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Activity, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -21,6 +22,7 @@ import DesktopHome from '../desktop/DesktopHome';
 import SessionLayout from '../session/SessionLayout';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import './UnifiedWorkspace.css';
 
 interface Surface {
@@ -58,7 +60,7 @@ export default function DesktopWorkspace(props: { routes: RouteObject[]; uxRevie
   // Clear retained pages when ownership or the available product surface changes.
   return (
     <WorkspaceHost
-      key={`${user?.accountId ?? user?.id}:${user?.tenantId}:${managementEnabled}`}
+      key={`${authSubjectId(user) ?? user?.id}:${user?.tenantId}:${managementEnabled}`}
       {...props}
     />
   );
@@ -167,6 +169,7 @@ function SurfacePanel({
 }) {
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
+  const compactViewport = useCompactViewport();
   const home = surface.id === 'home';
   const resources = ['files', 'highlights'].includes(surface.id);
   return (
@@ -180,6 +183,7 @@ function SurfacePanel({
           value={{
             embedded: true,
             navigationProvided: true,
+            capabilityNavigationProvided: !compactViewport,
             titlebarElement,
             catalogPreview: uxReview,
             foreground: active,

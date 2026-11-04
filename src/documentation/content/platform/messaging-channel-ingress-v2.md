@@ -78,7 +78,7 @@ transient infrastructure faults request redelivery, permanent channel states
 `channel_outbound_messages` (migration 0252) is provider-neutral:
 
 - Delivery key = SHA-256 over `(provider, accountId, providerConversation,
-  runId, kind)` — one durable message per run and kind (`status_notice`,
+runId, kind)` — one durable message per run and kind (`status_notice`,
   `final_reply`, `failure_notice`).
 - State machine `pending -> delivering -> sent`, with `dead` after
   `max_attempts`. Claims use `FOR UPDATE SKIP LOCKED` plus a stale-lease
@@ -102,23 +102,23 @@ transient infrastructure faults request redelivery, permanent channel states
 
 ## v2 support matrix
 
-| Capability | Feishu v2 | Future adapters |
-|---|---:|---|
-| Verified p2p text ingress + execution + final reply | Yes | Register adapter in channel registry |
-| Processing acknowledgment (status notice) | Yes (configurable) | Same outbox contract |
-| Group @bot text (human-is-authority policy) | Yes | Provider adapter resolves bot identity |
-| Duplicate event / reply protection | Yes | Same stable identities + delivery key |
-| Rich media outbound | Text only | Outbox kinds extend per contract |
-| Interactive rounds (questions/approvals) on channel | Deferral notice | Requires channel interaction contract |
-| Multiple app bindings per provider | Not yet | Account-scoped binding tables |
+| Capability                                          |          Feishu v2 | Future adapters                        |
+| --------------------------------------------------- | -----------------: | -------------------------------------- |
+| Verified p2p text ingress + execution + final reply |                Yes | Register adapter in channel registry   |
+| Processing acknowledgment (status notice)           | Yes (configurable) | Same outbox contract                   |
+| Group @bot text (human-is-authority policy)         |                Yes | Provider adapter resolves bot identity |
+| Duplicate event / reply protection                  |                Yes | Same stable identities + delivery key  |
+| Rich media outbound                                 |          Text only | Outbox kinds extend per contract       |
+| Interactive rounds (questions/approvals) on channel |    Deferral notice | Requires channel interaction contract  |
+| Multiple app bindings per provider                  |            Not yet | Account-scoped binding tables          |
 
 ## Evidence contract
 
-| Goal signal or risk | Cheapest credible evidence | Pass condition | Persistence |
-|---|---|---|---|
-| Reply never duplicates | Outbox service unit tests | same run+kind enqueues once; delivery key stable | regression |
-| Redelivery recovers, never double-executes | Driver unit tests | non-`received` runs no-op; `received` dispatches once | regression |
-| Group policy enforced | Feishu decoder unit tests | only bot mention admits; text stripped; unresolvable bot identity ignores | regression |
-| Outbound credential gate | Identity service tests | disabled/ambiguous/secretless apps reject resolution | regression |
-| Provider protocol conformance | Feishu sender httptest suite | token cache, stale refresh, rejection codes bounded | regression |
-| Channel pluggability | Registry + handler tests | unregistered provider 404 before decode | regression |
+| Goal signal or risk                        | Cheapest credible evidence   | Pass condition                                                            | Persistence |
+| ------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------- | ----------- |
+| Reply never duplicates                     | Outbox service unit tests    | same run+kind enqueues once; delivery key stable                          | regression  |
+| Redelivery recovers, never double-executes | Driver unit tests            | non-`received` runs no-op; `received` dispatches once                     | regression  |
+| Group policy enforced                      | Feishu decoder unit tests    | only bot mention admits; text stripped; unresolvable bot identity ignores | regression  |
+| Outbound credential gate                   | Identity service tests       | disabled/ambiguous/secretless apps reject resolution                      | regression  |
+| Provider protocol conformance              | Feishu sender httptest suite | token cache, stale refresh, rejection codes bounded                       | regression  |
+| Channel pluggability                       | Registry + handler tests     | unregistered provider 404 before decode                                   | regression  |

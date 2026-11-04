@@ -41,7 +41,7 @@ it('persists encrypted grants, restores them once and balances leases across rep
   const file = await location();
   const cipher = storage();
   const releases: ReturnType<typeof vi.fn>[] = [];
-  const start = vi.fn(() => {
+  const start = vi.fn((_bookmark: string) => {
     const release = vi.fn();
     releases.push(release);
     return release;

@@ -1251,7 +1251,10 @@ function planSurfaceEvent(
   const surfaceOp = validateSurfaceMetadata(event);
   assertDeveloperHeader(event, events, baseSeq);
   if (event.type === 'surface/claimed' || event.type === 'surface/discarded') {
-    if (!Array.isArray(event.data.messageIds) || event.data.messageIds.some((id) => typeof id !== 'string'))
+    if (
+      !Array.isArray(event.data.messageIds) ||
+      event.data.messageIds.some((id) => typeof id !== 'string')
+    )
       throw new Error('surface_claim_invalid');
     const ids = new Set(event.data.messageIds);
     const moved = state.nodes.filter((seq) => {
@@ -1259,7 +1262,13 @@ function planSurfaceEvent(
       return source?.type === 'user/message' && ids.has(source.data.id);
     });
     const selected = new Set(moved);
-    return { kind: 'move', nodes: [...state.nodes.filter((seq) => !selected.has(seq)), ...(event.type === 'surface/claimed' ? moved : [])] };
+    return {
+      kind: 'move',
+      nodes: [
+        ...state.nodes.filter((seq) => !selected.has(seq)),
+        ...(event.type === 'surface/claimed' ? moved : [])
+      ]
+    };
   }
   const projection = projections.find((item) => item.type === event.type);
   if (projection !== undefined)
@@ -1320,8 +1329,7 @@ function applySurfacePlan(
   else if (plan?.kind === 'move') {
     state.nodes = plan.nodes;
     state.contentGeneration += 1;
-  }
-  else if (plan?.kind === 'replace') {
+  } else if (plan?.kind === 'replace') {
     state.nodes.splice(plan.startIdx, plan.endIdx - plan.startIdx + 1, plan.seq);
     state.replaceGeneration += 1;
     state.contentGeneration += 1;
@@ -2592,15 +2600,7 @@ function invokeContainedSessionObservers(
   args: unknown[],
   callbacks: readonly SessionObserver[]
 ): void {
-  for (const callback of callbacks)
-    try {
-      const returned = callback(...args);
-      Promise.resolve(returned).catch((error) => {
-        ctx.logger.warn(`session "${id}": ${name} listener rejected: ${String(error)}`);
-      });
-    } catch (error) {
-      ctx.logger.warn(`session "${id}": ${name} listener threw: ${String(error)}`);
-    }
+  ctx.events.invokeSafe(callbacks, args, `session "${id}": ${name} listener failed`);
 }
 
 /** The store's live attachment to one Session; module-private to keep Session store-agnostic publicly. */
@@ -2833,7 +2833,16 @@ export class Session {
       state.surface.nodes.some((seq) => !state.events.some((event) => event.seq === seq))
     )
       throw new Error('session_checkpoint_invalid');
-    const session = new Session(id, state.events, header, 'detached', inherited, messageProjections, state, suffix);
+    const session = new Session(
+      id,
+      state.events,
+      header,
+      'detached',
+      inherited,
+      messageProjections,
+      state,
+      suffix
+    );
     if (registry) {
       const floor = registry.restoreFloor(state.projections);
       if (floor !== undefined)
@@ -2882,9 +2891,10 @@ export class Session {
       const resident = this.log.resident().filter((event) => event.seq >= offset && event.seq < to);
       // Checkpoints retain sparse anchors as well as a contiguous live tail.
       const gap = resident.findIndex((event, index) => event.seq !== offset + index);
-      const page = resident[0]?.seq === offset
-        ? resident.slice(0, Math.min(256, gap < 0 ? resident.length : gap))
-        : await this.archiveReader(offset, Math.min(256, (resident[0]?.seq ?? to) - offset));
+      const page =
+        resident[0]?.seq === offset
+          ? resident.slice(0, Math.min(256, gap < 0 ? resident.length : gap))
+          : await this.archiveReader(offset, Math.min(256, (resident[0]?.seq ?? to) - offset));
       if (!page.length) throw new Error('session_history_missing');
       for (const event of page) {
         if (event.seq !== from + events.length || event.seq >= to)

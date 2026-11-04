@@ -1,3 +1,4 @@
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -42,7 +43,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
   let overflow = false;
   let overflowRejected = false;
   let summaries = 0;
-  let observedSummary = false;
+  let observedSummary: boolean;
   let expectedSummarySessions = 0;
   let observingPressure = false;
   const pressureEvidence: {
@@ -329,14 +330,14 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       headers: { host: '127.0.0.1' }
     });
     expect(denied.statusCode).toBe(401);
-    const boot = await host.accounts.localDefault({
+    const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-coding'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `${config.identity.cookieName}=${boot.login.token}`
+      cookie: `${config.identity.cookieName}=${boot.token}`
     };
     const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
       const result = await host!.app.inject({
@@ -380,27 +381,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    const permissions = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
-    const ids = [
-      'agent.capabilities',
-      'agent.result',
-      'agent.finish',
-      'project.files.read',
-      'project.files.edit'
-    ];
-    const grants = permissions.filter((capability: { id: string }) => ids.includes(capability.id));
-    expect(grants).toHaveLength(ids.length);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: grants.map(
-        (capability: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: capability.id,
-          revision: capability.settingsRevision,
-          definitionDigest: capability.definitionDigest
-        })
-      )
-    });
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'projects', [
+      'projects.files.read',
+      'projects.files.write'
+    ]);
     const chosen = await call('POST', '/api/v1/projects/local-folder/choose', {});
     const { project } = await call('POST', '/api/v1/projects/local-folder/create', {
       name: '编程技能隔离项目',

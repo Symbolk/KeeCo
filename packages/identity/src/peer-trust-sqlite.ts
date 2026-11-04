@@ -62,7 +62,7 @@ CREATE TABLE identity_peer_use_credentials (
 type Row = Record<string, string | number | null | Uint8Array>;
 const localOf = (r: Row): LocalPeerDevice => ({
   deviceId: String(r.id),
-  accountId: String(r.account_id),
+  ownerId: String(r.owner_id),
   label: String(r.label),
   certificate: String(r.certificate),
   fingerprint: String(r.fingerprint)
@@ -84,9 +84,14 @@ const pairOf = (r: Row): PeerPair => ({
   updatedAt: String(r.updated_at),
   webRtcExpiresAt: r.webrtc_expires_at == null ? null : String(r.webrtc_expires_at),
   relayRoutes: JSON.parse(String(r.relay_routes ?? '[]')) as PeerRelayRoute[],
-  remoteRoute: r.remote_route == null ? null : JSON.parse(String(r.remote_route)) as PeerRemoteRoute,
-  connectionPolicy: r.connection_policy == null ? null : JSON.parse(String(r.connection_policy)) as NonNullable<PeerPair['connectionPolicy']>,
-  networkOffer: r.network_offer == null ? null : JSON.parse(String(r.network_offer)) as PeerNetworkOffer
+  remoteRoute:
+    r.remote_route == null ? null : (JSON.parse(String(r.remote_route)) as PeerRemoteRoute),
+  connectionPolicy:
+    r.connection_policy == null
+      ? null
+      : (JSON.parse(String(r.connection_policy)) as NonNullable<PeerPair['connectionPolicy']>),
+  networkOffer:
+    r.network_offer == null ? null : (JSON.parse(String(r.network_offer)) as PeerNetworkOffer)
 });
 
 /** Identity's existing SQLite owner and host-key sealer own all trust facts. */
@@ -113,7 +118,7 @@ export class SqlitePeerTrustStore {
         ])
       ).rows[0]?.version ?? 0
     );
-    if (current > 9) throw new PeerTrustError('peer_schema_newer_than_runtime', 503);
+    if (current > 10) throw new PeerTrustError('peer_schema_newer_than_runtime', 503);
     await applyDomainMigrations(db, 'identity-peer-trust', [
       { version: 1, statements: [{ sql: schema, script: true }] },
       {
@@ -212,7 +217,56 @@ export class SqlitePeerTrustStore {
         version: 8,
         statements: [{ sql: 'ALTER TABLE identity_peer_pairings ADD COLUMN network_offer TEXT' }]
       },
-      { version: 9, statements: [{ sql: 'ALTER TABLE identity_peer_pairings ADD COLUMN connection_policy TEXT' }] }
+      {
+        version: 9,
+        statements: [
+          { sql: 'ALTER TABLE identity_peer_pairings ADD COLUMN connection_policy TEXT' }
+        ]
+      },
+      {
+        version: 10,
+        statements: [
+          {
+            sql: 'SELECT 1 FROM identity_peer_devices d WHERE NOT EXISTS(SELECT 1 FROM host_owner_legacy_accounts m WHERE m.account_id=d.account_id) LIMIT 1',
+            expectRows: 0
+          },
+          { sql: 'PRAGMA defer_foreign_keys=ON' },
+          {
+            script: true,
+            sql: `
+          DROP TRIGGER identity_peer_device_created;
+          DROP TRIGGER identity_peer_grant_created;
+          DROP TRIGGER identity_peer_grant_revoked;
+          CREATE TABLE host_peer_devices_next (
+            id TEXT PRIMARY KEY,owner_id TEXT NOT NULL UNIQUE REFERENCES host_owners(owner_id),
+            label TEXT NOT NULL,certificate TEXT NOT NULL,fingerprint TEXT NOT NULL UNIQUE,
+            private_key_sealed TEXT NOT NULL,settings TEXT,created_at TEXT NOT NULL);
+          INSERT INTO host_peer_devices_next SELECT d.id,m.owner_id,d.label,d.certificate,d.fingerprint,
+            d.private_key_sealed,d.settings,d.created_at FROM identity_peer_devices d
+            JOIN host_owner_legacy_accounts m ON m.account_id=d.account_id;
+          DROP TABLE identity_peer_devices;
+          ALTER TABLE host_peer_devices_next RENAME TO identity_peer_devices;
+          CREATE TRIGGER identity_peer_device_created AFTER INSERT ON identity_peer_devices BEGIN
+            INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+            VALUES('local-owner',NEW.owner_id,'peer.device.create','peer_device',NEW.id,'{}',NEW.created_at);
+          END;
+          CREATE TRIGGER identity_peer_grant_created AFTER INSERT ON identity_peer_grants BEGIN
+            INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+            SELECT 'local-owner',d.owner_id,'peer.grant.approve','peer_grant',NEW.id,
+              json_object('pairingId',NEW.pairing_id,'resourceId',NEW.resource_id,'action',NEW.action,'scope',json(NEW.scope_json),'expiresAt',NEW.expires_at),NEW.created_at
+            FROM identity_peer_devices d WHERE d.id=NEW.resource_id;
+          END;
+          CREATE TRIGGER identity_peer_grant_revoked AFTER UPDATE ON identity_peer_grants WHEN OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
+            INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+            SELECT 'local-owner',d.owner_id,'peer.grant.revoke','peer_grant',NEW.id,json_object('revision',NEW.revision),NEW.revoked_at
+            FROM identity_peer_devices d WHERE d.id=NEW.resource_id;
+          END;
+        `
+          },
+          { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 },
+          { sql: 'PRAGMA defer_foreign_keys=OFF' }
+        ]
+      }
     ]);
     return new SqlitePeerTrustStore(db, sealer, now, crypto);
   }
@@ -225,27 +279,26 @@ export class SqlitePeerTrustStore {
     });
   }
 
-  /** Rechecked inside every local mutation transaction; UI never supplies accountId. */
-  async session(token: string): Promise<{ accountId: string; guard: SqliteOwnerStatement }> {
+  /** Rechecked inside every local mutation transaction; UI never supplies ownerId. */
+  async session(token: string): Promise<{ ownerId: string; guard: SqliteOwnerStatement }> {
     const guard: SqliteOwnerStatement = {
-      sql: `SELECT a.id FROM identity_account_sessions s
-        JOIN identity_accounts a ON a.id=s.account_id AND a.status='active'
-        JOIN identity_local_defaults l ON l.account_id=a.id
-        JOIN identity_account_credentials c ON c.account_id=a.id AND c.version=s.credential_version
-        JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
+      sql: `SELECT h.owner_id AS id FROM host_access_sessions s
+        JOIN host_owners h ON h.owner_id=s.owner_id
+        JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+        JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
         WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
       params: [this.crypto.sha256Hex(token), await this.time()],
       expectRows: 1
     };
     const rows = (await this.db.query(guard.sql, guard.params)).rows;
     if (rows.length !== 1) throw new PeerTrustError('peer_local_auth_required', 401);
-    return { accountId: String(rows[0]!.id), guard };
+    return { ownerId: String(rows[0]!.id), guard };
   }
 
   async local(token: string): Promise<LocalPeerDevice | null> {
-    const { accountId } = await this.session(token);
+    const { ownerId } = await this.session(token);
     const row = (
-      await this.db.query('SELECT * FROM identity_peer_devices WHERE account_id=?', [accountId])
+      await this.db.query('SELECT * FROM identity_peer_devices WHERE owner_id=?', [ownerId])
     ).rows[0];
     return row ? localOf(row) : null;
   }
@@ -266,22 +319,26 @@ export class SqlitePeerTrustStore {
         await this.db.transaction([
           proof.guard,
           {
-            sql: 'UPDATE identity_peer_devices SET label=? WHERE id=? AND account_id=?',
-            params: [label.trim(), existing.deviceId, proof.accountId]
+            sql: 'UPDATE identity_peer_devices SET label=? WHERE id=? AND owner_id=?',
+            params: [label.trim(), existing.deviceId, proof.ownerId]
           }
         ]);
         return { ...existing, label: label.trim() };
       }
-      const deviceId = newEntityId();
+      const owner = (
+        await this.db.query('SELECT device_id FROM host_owners WHERE owner_id=?', [proof.ownerId])
+      ).rows[0];
+      if (!owner) throw new PeerTrustError('peer_local_auth_required', 401);
+      const deviceId = String(owner.device_id);
       const keys = await generate(deviceId);
       const sealed = await this.sealer.seal(keys.privateKey, aad(deviceId));
       await this.db.transaction([
         proof.guard,
         {
-          sql: 'INSERT INTO identity_peer_devices(id,account_id,label,certificate,fingerprint,private_key_sealed,created_at) VALUES(?,?,?,?,?,?,?)',
+          sql: 'INSERT INTO identity_peer_devices(id,owner_id,label,certificate,fingerprint,private_key_sealed,created_at) VALUES(?,?,?,?,?,?,?)',
           params: [
             deviceId,
-            proof.accountId,
+            proof.ownerId,
             label.trim(),
             keys.certificate,
             keys.fingerprint,
@@ -292,7 +349,7 @@ export class SqlitePeerTrustStore {
       ]);
       return {
         deviceId,
-        accountId: proof.accountId,
+        ownerId: proof.ownerId,
         label: label.trim(),
         certificate: keys.certificate,
         fingerprint: keys.fingerprint
@@ -304,8 +361,8 @@ export class SqlitePeerTrustStore {
     const row = (
       await this.db.query(
         `SELECT d.* FROM identity_peer_devices d
-      JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'
-      JOIN identity_local_defaults l ON l.account_id=a.id WHERE d.id=?`,
+      JOIN host_owners h ON h.owner_id=d.owner_id
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active' WHERE d.id=?`,
         [deviceId]
       )
     ).rows[0];
@@ -316,22 +373,64 @@ export class SqlitePeerTrustStore {
 
   /** Explicit local-owner recovery. The device identity stays stable; old pins and
    * grants are revoked atomically and must be paired again with human verification. */
-  async renewCertificate(token: string, fingerprint: string, generate: (id: string) => Promise<{ certificate: string; fingerprint: string; privateKey: string }>) {
+  async renewCertificate(
+    token: string,
+    fingerprint: string,
+    generate: (
+      id: string
+    ) => Promise<{ certificate: string; fingerprint: string; privateKey: string }>
+  ) {
     return this.db.coordinate('identity-peer-local', async () => {
       const proof = await this.session(token);
       const device = await this.local(token);
-      if (!device || device.fingerprint !== fingerprint) throw new PeerTrustError('peer_certificate_changed', 409);
+      if (!device || device.fingerprint !== fingerprint)
+        throw new PeerTrustError('peer_certificate_changed', 409);
       const keys = await generate(device.deviceId);
       const sealed = await this.sealer.seal(keys.privateKey, aad(device.deviceId));
       const now = await this.time();
       await this.db.transaction([
         proof.guard,
-        { sql: 'UPDATE identity_peer_devices SET certificate=?,fingerprint=?,private_key_sealed=? WHERE id=? AND account_id=? AND fingerprint=? RETURNING id', params: [keys.certificate, keys.fingerprint, sealed, device.deviceId, proof.accountId, fingerprint], expectRows: 1 },
-        { sql: 'UPDATE identity_peer_invitations SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL', params: [now, device.deviceId] },
-        { sql: "UPDATE identity_peer_pairings SET state='revoked',revocation_pending=1,invitation_sealed=NULL,updated_at=? WHERE local_device_id=? AND state IN ('paired','pending')", params: [now, device.deviceId] },
-        { sql: 'UPDATE identity_peer_grants SET revoked_at=?,revision=revision+1 WHERE pairing_id IN (SELECT id FROM identity_peer_pairings WHERE local_device_id=?) AND revoked_at IS NULL', params: [now, device.deviceId] },
-        { sql: 'DELETE FROM identity_peer_use_credentials WHERE grant_id IN (SELECT g.id FROM identity_peer_grants g JOIN identity_peer_pairings p ON p.id=g.pairing_id WHERE p.local_device_id=?)', params: [device.deviceId] },
-        { sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('account',?,'peer.certificate.renew','peer_device',?,?,?)", params: [proof.accountId, device.deviceId, JSON.stringify({ previousFingerprint: fingerprint, fingerprint: keys.fingerprint, repair: 're-pair-required' }), now] }
+        {
+          sql: 'UPDATE identity_peer_devices SET certificate=?,fingerprint=?,private_key_sealed=? WHERE id=? AND owner_id=? AND fingerprint=? RETURNING id',
+          params: [
+            keys.certificate,
+            keys.fingerprint,
+            sealed,
+            device.deviceId,
+            proof.ownerId,
+            fingerprint
+          ],
+          expectRows: 1
+        },
+        {
+          sql: 'UPDATE identity_peer_invitations SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL',
+          params: [now, device.deviceId]
+        },
+        {
+          sql: "UPDATE identity_peer_pairings SET state='revoked',revocation_pending=1,invitation_sealed=NULL,updated_at=? WHERE local_device_id=? AND state IN ('paired','pending')",
+          params: [now, device.deviceId]
+        },
+        {
+          sql: 'UPDATE identity_peer_grants SET revoked_at=?,revision=revision+1 WHERE pairing_id IN (SELECT id FROM identity_peer_pairings WHERE local_device_id=?) AND revoked_at IS NULL',
+          params: [now, device.deviceId]
+        },
+        {
+          sql: 'DELETE FROM identity_peer_use_credentials WHERE grant_id IN (SELECT g.id FROM identity_peer_grants g JOIN identity_peer_pairings p ON p.id=g.pairing_id WHERE p.local_device_id=?)',
+          params: [device.deviceId]
+        },
+        {
+          sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('local-owner',?,'peer.certificate.renew','peer_device',?,?,?)",
+          params: [
+            proof.ownerId,
+            device.deviceId,
+            JSON.stringify({
+              previousFingerprint: fingerprint,
+              fingerprint: keys.fingerprint,
+              repair: 're-pair-required'
+            }),
+            now
+          ]
+        }
       ]);
       return { ...device, certificate: keys.certificate, fingerprint: keys.fingerprint };
     });
@@ -340,7 +439,7 @@ export class SqlitePeerTrustStore {
   async configured(): Promise<{ device: LocalPeerDevice; settings: PeerListenerSettings } | null> {
     const row = (
       await this.db.query(`SELECT d.* FROM identity_peer_devices d
-      JOIN identity_local_defaults l ON l.account_id=d.account_id WHERE d.settings IS NOT NULL`)
+      JOIN host_owners h ON h.owner_id=d.owner_id WHERE d.settings IS NOT NULL`)
     ).rows[0];
     return row
       ? { device: localOf(row), settings: JSON.parse(String(row.settings)) as PeerListenerSettings }
@@ -349,9 +448,11 @@ export class SqlitePeerTrustStore {
 
   /** Host-only lookup; remote connectivity does not require a LAN listener. */
   async hostDevice(): Promise<LocalPeerDevice | null> {
-    const row = (await this.db.query(`SELECT d.* FROM identity_peer_devices d
-      JOIN identity_local_defaults l ON l.account_id=d.account_id
-      JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'`)).rows[0];
+    const row = (
+      await this.db.query(`SELECT d.* FROM identity_peer_devices d
+      JOIN host_owners h ON h.owner_id=d.owner_id
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'`)
+    ).rows[0];
     return row ? localOf(row) : null;
   }
 
@@ -372,51 +473,115 @@ export class SqlitePeerTrustStore {
     const secret = this.crypto.randomUrlSafeToken();
     const ticket = this.crypto.randomUrlSafeToken();
     const window = {
-      ...service, ticketHash: this.crypto.sha256Hex(ticket),
+      ...service,
+      ticketHash: this.crypto.sha256Hex(ticket),
       routeExpiresAt: new Date(Date.parse(now) + ttlSeconds * 1000).toISOString()
     };
     await this.db.transaction([
       proof.guard,
-      { sql: "SELECT id FROM identity_account_connections WHERE id=? AND local_account_id=? AND instance_id=? AND device_id=? AND base_url=? AND state='connected'", params: [service.connectionId, proof.accountId, service.instanceId, service.deviceId, service.baseUrl], expectRows: 1 },
-      { sql: 'UPDATE identity_peer_invitations SET revoked_at=? WHERE device_id=? AND consumed_pair_id IS NULL AND revoked_at IS NULL', params: [now, local.deviceId] },
-      { sql: 'INSERT INTO identity_peer_invitations(id,device_id,secret_hash,expires_at,created_at,remote_window) VALUES(?,?,?,?,?,?)', params: [invitationId, local.deviceId, this.crypto.sha256Hex(secret), expiresAt, now, JSON.stringify(window)] }
+      {
+        sql: "SELECT id FROM identity_account_connections WHERE id=? AND owner_id=? AND instance_id=? AND device_id=? AND base_url=? AND state='connected'",
+        params: [
+          service.connectionId,
+          proof.ownerId,
+          service.instanceId,
+          service.deviceId,
+          service.baseUrl
+        ],
+        expectRows: 1
+      },
+      {
+        sql: 'UPDATE identity_peer_invitations SET revoked_at=? WHERE device_id=? AND consumed_pair_id IS NULL AND revoked_at IS NULL',
+        params: [now, local.deviceId]
+      },
+      {
+        sql: 'INSERT INTO identity_peer_invitations(id,device_id,secret_hash,expires_at,created_at,remote_window) VALUES(?,?,?,?,?,?)',
+        params: [
+          invitationId,
+          local.deviceId,
+          this.crypto.sha256Hex(secret),
+          expiresAt,
+          now,
+          JSON.stringify(window)
+        ]
+      }
     ]);
-    return { version: 2, invitationId, secret, deviceId: local.deviceId,
-      certificate: local.certificate, endpoint: null, expiresAt, label: local.label,
-      relay: { baseUrl: service.baseUrl, instanceId: service.instanceId, deviceId: service.deviceId, ticket } };
+    return {
+      version: 2,
+      invitationId,
+      secret,
+      deviceId: local.deviceId,
+      certificate: local.certificate,
+      endpoint: null,
+      expiresAt,
+      label: local.label,
+      relay: {
+        baseUrl: service.baseUrl,
+        instanceId: service.instanceId,
+        deviceId: service.deviceId,
+        ticket
+      }
+    };
   }
 
   async remoteWindows(): Promise<PeerRemoteWindow[]> {
     const now = await this.time();
-    return (await this.db.query(`SELECT i.* FROM identity_peer_invitations i
+    return (
+      await this.db.query(
+        `SELECT i.* FROM identity_peer_invitations i
       JOIN identity_peer_devices d ON d.id=i.device_id
-      JOIN identity_local_defaults l ON l.account_id=d.account_id
-      JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'
-      WHERE i.remote_window IS NOT NULL AND i.revoked_at IS NULL AND i.expires_at>?`, [now])).rows.map(row => ({
-        ...JSON.parse(String(row.remote_window)) as Omit<PeerRemoteWindow, 'invitationId' | 'localDeviceId' | 'expiresAt' | 'consumedPairId'>,
-        invitationId: String(row.id), localDeviceId: String(row.device_id), expiresAt: String(row.expires_at),
+      JOIN host_owners h ON h.owner_id=d.owner_id
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
+      WHERE i.remote_window IS NOT NULL AND i.revoked_at IS NULL AND i.expires_at>?`,
+        [now]
+      )
+    ).rows
+      .map((row) => ({
+        ...(JSON.parse(String(row.remote_window)) as Omit<
+          PeerRemoteWindow,
+          'invitationId' | 'localDeviceId' | 'expiresAt' | 'consumedPairId'
+        >),
+        invitationId: String(row.id),
+        localDeviceId: String(row.device_id),
+        expiresAt: String(row.expires_at),
         consumedPairId: row.consumed_pair_id == null ? null : String(row.consumed_pair_id)
-      })).filter(window => window.routeExpiresAt > now);
+      }))
+      .filter((window) => window.routeExpiresAt > now);
   }
 
   async approveRemoteRoute(token: string, pairingId: string) {
     const pair = await this.owned(token, pairingId);
     if (pair.state !== 'paired' || !pair.remoteRoute) return;
-    if (pair.remoteRoute.expiresAt <= await this.time()) return;
+    if (pair.remoteRoute.expiresAt <= (await this.time())) return;
     const { baseUrl: _baseUrl, ...route } = pair.remoteRoute;
-    const link = (await this.db.query("SELECT device_id FROM identity_account_connections WHERE id=? AND state='connected'", [route.connectionId])).rows[0];
+    const link = (
+      await this.db.query(
+        "SELECT device_id FROM identity_account_connections WHERE id=? AND state='connected'",
+        [route.connectionId]
+      )
+    ).rows[0];
     if (!link?.device_id) throw new PeerTrustError('peer_remote_service_required', 409);
-    await this.configureNetworkOffer(token, pairingId, { connectionId: route.connectionId,
-      instanceId: route.instanceId, deviceId: String(link.device_id), baseUrl: pair.remoteRoute.baseUrl, expiresAt: route.expiresAt });
+    await this.configureNetworkOffer(token, pairingId, {
+      connectionId: route.connectionId,
+      instanceId: route.instanceId,
+      deviceId: String(link.device_id),
+      baseUrl: pair.remoteRoute.baseUrl,
+      expiresAt: route.expiresAt
+    });
     await this.configureRelay(token, pairingId, [route]);
   }
 
-  async recordConnectionObservation(pairingId: string, observation: {
-    state: 'connected' | 'unavailable' | 'blocked'; path: 'lan' | 'webrtc-direct' | 'wss-relay' | null; error: string | null;
-  }) {
+  async recordConnectionObservation(
+    pairingId: string,
+    observation: {
+      state: 'connected' | 'unavailable' | 'blocked';
+      path: 'lan' | 'webrtc-direct' | 'wss-relay' | null;
+      error: string | null;
+    }
+  ) {
     await this.db.query(
       `INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
-       SELECT 'account',d.account_id,'peer.connection.observe','peer_pairing',p.id,?,?
+       SELECT 'local-owner',d.owner_id,'peer.connection.observe','peer_pairing',p.id,?,?
        FROM identity_peer_pairings p JOIN identity_peer_devices d ON d.id=p.local_device_id WHERE p.id=?`,
       [JSON.stringify(observation), await this.time(), pairingId]
     );
@@ -424,30 +589,86 @@ export class SqlitePeerTrustStore {
 
   async networkOfferIsLive(pair: PeerPair): Promise<boolean> {
     const offer = pair.networkOffer;
-    if (!offer || offer.expiresAt <= await this.time()) return false;
-    return (await this.db.query(
-      "SELECT c.id FROM identity_account_connections c JOIN identity_peer_devices d ON d.account_id=c.local_account_id WHERE d.id=? AND c.id=? AND c.instance_id=? AND c.device_id=? AND c.base_url=? AND c.state='connected'",
-      [pair.localDeviceId, offer.connectionId, offer.instanceId, offer.deviceId, offer.baseUrl]
-    )).rows.length === 1;
+    if (!offer || offer.expiresAt <= (await this.time())) return false;
+    return (
+      (
+        await this.db.query(
+          "SELECT c.id FROM identity_account_connections c JOIN identity_peer_devices d ON d.owner_id=c.owner_id WHERE d.id=? AND c.id=? AND c.instance_id=? AND c.device_id=? AND c.base_url=? AND c.state='connected'",
+          [pair.localDeviceId, offer.connectionId, offer.instanceId, offer.deviceId, offer.baseUrl]
+        )
+      ).rows.length === 1
+    );
   }
 
-  async configureNetworkOffer(token: string, pairingId: string, offer: PeerNetworkOffer | null, policy?: Omit<NonNullable<PeerPair['connectionPolicy']>, 'generation'>) {
+  async configureNetworkOffer(
+    token: string,
+    pairingId: string,
+    offer: PeerNetworkOffer | null,
+    policy?: Omit<NonNullable<PeerPair['connectionPolicy']>, 'generation'>
+  ) {
     const proof = await this.session(token);
     const pair = await this.owned(token, pairingId);
     const now = await this.time();
-    if (pair.state !== 'paired' || (offer && (!Number.isFinite(Date.parse(offer.expiresAt)) || offer.expiresAt <= now || Date.parse(offer.expiresAt) > Date.parse(now) + 86400000)))
+    if (
+      pair.state !== 'paired' ||
+      (offer &&
+        (!Number.isFinite(Date.parse(offer.expiresAt)) ||
+          offer.expiresAt <= now ||
+          Date.parse(offer.expiresAt) > Date.parse(now) + 86400000))
+    )
       throw new PeerTrustError('peer_relay_policy_invalid', 400);
-    const connectionPolicy = { ...(policy ?? { mode: offer ? 'relay-only' as const : 'lan-only' as const }), generation: (pair.connectionPolicy?.generation ?? 0) + 1 };
+    const connectionPolicy = {
+      ...(policy ?? { mode: offer ? ('relay-only' as const) : ('lan-only' as const) }),
+      generation: (pair.connectionPolicy?.generation ?? 0) + 1
+    };
     if (connectionPolicy.mode === 'direct-preferred' && (!offer || !connectionPolicy.interfaceName))
       throw new PeerTrustError('peer_webrtc_policy_invalid', 400);
-    const retained = offer ? (pair.relayRoutes ?? []).filter(route => route.connectionId === offer.connectionId &&
-      route.instanceId === offer.instanceId && route.expiresAt > now).map(route => ({ ...route,
-        expiresAt: route.expiresAt < offer.expiresAt ? route.expiresAt : offer.expiresAt })) : [];
+    const retained = offer
+      ? (pair.relayRoutes ?? [])
+          .filter(
+            (route) =>
+              route.connectionId === offer.connectionId &&
+              route.instanceId === offer.instanceId &&
+              route.expiresAt > now
+          )
+          .map((route) => ({
+            ...route,
+            expiresAt: route.expiresAt < offer.expiresAt ? route.expiresAt : offer.expiresAt
+          }))
+      : [];
     await this.db.transaction([
       proof.guard,
-      ...(offer ? [{ sql: "SELECT id FROM identity_account_connections WHERE id=? AND local_account_id=? AND instance_id=? AND device_id=? AND base_url=? AND state='connected'", params: [offer.connectionId, proof.accountId, offer.instanceId, offer.deviceId, offer.baseUrl], expectRows: 1 }] : []),
-      { sql: "UPDATE identity_peer_pairings SET network_offer=?,relay_routes=?,connection_policy=?,webrtc_expires_at=?,updated_at=? WHERE id=? AND state='paired' RETURNING id", params: [offer ? JSON.stringify(offer) : null, JSON.stringify(retained), JSON.stringify(connectionPolicy), connectionPolicy.mode === 'direct-preferred' ? offer!.expiresAt : null, now, pair.id], expectRows: 1 },
-      { sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('account',?,'peer.network.configure','peer_pairing',?,?,?)", params: [proof.accountId, pair.id, JSON.stringify({ offer, connectionPolicy }), now] }
+      ...(offer
+        ? [
+            {
+              sql: "SELECT id FROM identity_account_connections WHERE id=? AND owner_id=? AND instance_id=? AND device_id=? AND base_url=? AND state='connected'",
+              params: [
+                offer.connectionId,
+                proof.ownerId,
+                offer.instanceId,
+                offer.deviceId,
+                offer.baseUrl
+              ],
+              expectRows: 1
+            }
+          ]
+        : []),
+      {
+        sql: "UPDATE identity_peer_pairings SET network_offer=?,relay_routes=?,connection_policy=?,webrtc_expires_at=?,updated_at=? WHERE id=? AND state='paired' RETURNING id",
+        params: [
+          offer ? JSON.stringify(offer) : null,
+          JSON.stringify(retained),
+          JSON.stringify(connectionPolicy),
+          connectionPolicy.mode === 'direct-preferred' ? offer!.expiresAt : null,
+          now,
+          pair.id
+        ],
+        expectRows: 1
+      },
+      {
+        sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('local-owner',?,'peer.network.configure','peer_pairing',?,?,?)",
+        params: [proof.ownerId, pair.id, JSON.stringify({ offer, connectionPolicy }), now]
+      }
     ]);
   }
 
@@ -456,13 +677,41 @@ export class SqlitePeerTrustStore {
     const pair = await this.pair(pairingId);
     const local = pair.networkOffer;
     const now = await this.time();
-    if (pair.state !== 'paired' || !local || local.expiresAt <= now || !Number.isFinite(Date.parse(remote.expiresAt)) || remote.expiresAt <= now ||
-      local.instanceId !== remote.instanceId || local.baseUrl !== remote.baseUrl || !isEntityId(remote.deviceId)) return;
+    if (
+      pair.state !== 'paired' ||
+      !local ||
+      local.expiresAt <= now ||
+      !Number.isFinite(Date.parse(remote.expiresAt)) ||
+      remote.expiresAt <= now ||
+      local.instanceId !== remote.instanceId ||
+      local.baseUrl !== remote.baseUrl ||
+      !isEntityId(remote.deviceId)
+    )
+      return;
     const expiresAt = local.expiresAt < remote.expiresAt ? local.expiresAt : remote.expiresAt;
-    const route: PeerRelayRoute = { connectionId: local.connectionId, instanceId: local.instanceId, remoteDeviceId: remote.deviceId, expiresAt };
+    const route: PeerRelayRoute = {
+      connectionId: local.connectionId,
+      instanceId: local.instanceId,
+      remoteDeviceId: remote.deviceId,
+      expiresAt
+    };
     await this.db.transaction([
-      { sql: "SELECT c.id FROM identity_account_connections c JOIN identity_peer_devices d ON d.account_id=c.local_account_id WHERE d.id=? AND c.id=? AND c.instance_id=? AND c.device_id=? AND c.base_url=? AND c.state='connected'", params: [pair.localDeviceId, local.connectionId, local.instanceId, local.deviceId, local.baseUrl], expectRows: 1 },
-      { sql: "UPDATE identity_peer_pairings SET relay_routes=?,updated_at=? WHERE id=? AND state='paired' AND network_offer=? RETURNING id", params: [JSON.stringify([route]), now, pair.id, JSON.stringify(local)], expectRows: 1 }
+      {
+        sql: "SELECT c.id FROM identity_account_connections c JOIN identity_peer_devices d ON d.owner_id=c.owner_id WHERE d.id=? AND c.id=? AND c.instance_id=? AND c.device_id=? AND c.base_url=? AND c.state='connected'",
+        params: [
+          pair.localDeviceId,
+          local.connectionId,
+          local.instanceId,
+          local.deviceId,
+          local.baseUrl
+        ],
+        expectRows: 1
+      },
+      {
+        sql: "UPDATE identity_peer_pairings SET relay_routes=?,updated_at=? WHERE id=? AND state='paired' AND network_offer=? RETURNING id",
+        params: [JSON.stringify([route]), now, pair.id, JSON.stringify(local)],
+        expectRows: 1
+      }
     ]);
   }
 
@@ -471,8 +720,8 @@ export class SqlitePeerTrustStore {
     await this.db.transaction([
       proof.guard,
       {
-        sql: 'UPDATE identity_peer_devices SET settings=? WHERE account_id=? RETURNING id',
-        params: [JSON.stringify(settings), proof.accountId],
+        sql: 'UPDATE identity_peer_devices SET settings=? WHERE owner_id=? RETURNING id',
+        params: [JSON.stringify(settings), proof.ownerId],
         expectRows: 1
       }
     ]);
@@ -521,6 +770,64 @@ export class SqlitePeerTrustStore {
     };
   }
 
+  /** Reveal metadata only to a TLS-authenticated holder of the live invitation secret. */
+  async resolveInvitation(
+    deviceId: string,
+    peer: PeerCertificate,
+    secret: string,
+    endpoint: string | null,
+    ticket?: string
+  ): Promise<PeerAnyInvitation> {
+    const { device } = await this.key(deviceId);
+    const now = await this.time();
+    const row = (
+      await this.db.query(
+        'SELECT * FROM identity_peer_invitations WHERE device_id=? AND secret_hash=? AND revoked_at IS NULL AND expires_at>?',
+        [deviceId, this.crypto.sha256Hex(secret), now]
+      )
+    ).rows[0];
+    if (!row) throw new PeerTrustError('peer_invitation_unavailable', 410);
+    if (row.consumed_pair_id) {
+      const pair = await this.pair(String(row.consumed_pair_id));
+      if (
+        !['pending', 'paired'].includes(pair.state) ||
+        pair.peerDeviceId !== peer.deviceId ||
+        pair.peerFingerprint !== peer.fingerprint
+      )
+        throw new PeerTrustError('peer_invitation_unavailable', 410);
+    }
+    const common = {
+      invitationId: String(row.id),
+      secret,
+      deviceId,
+      certificate: device.certificate,
+      label: device.label,
+      expiresAt: String(row.expires_at)
+    };
+    if (row.remote_window) {
+      const window = JSON.parse(String(row.remote_window)) as PeerRemoteWindow;
+      if (
+        !ticket ||
+        window.ticketHash !== this.crypto.sha256Hex(ticket) ||
+        window.routeExpiresAt <= now
+      )
+        throw new PeerTrustError('peer_invitation_unavailable', 410);
+      return {
+        ...common,
+        version: 2,
+        endpoint: null,
+        relay: {
+          baseUrl: window.baseUrl,
+          instanceId: window.instanceId,
+          deviceId: window.deviceId,
+          ticket
+        }
+      };
+    }
+    if (!endpoint || ticket) throw new PeerTrustError('peer_invitation_unavailable', 410);
+    return { ...common, version: 1, endpoint };
+  }
+
   async cancelInvites(token: string) {
     const proof = await this.session(token);
     const local = await this.local(token);
@@ -555,8 +862,8 @@ export class SqlitePeerTrustStore {
         expectRows: 1
       },
       {
-        sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('account',?,'peer.webrtc.configure','peer_pairing',?,?,?)",
-        params: [proof.accountId, pair.id, JSON.stringify({ expiresAt }), now]
+        sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('local-owner',?,'peer.webrtc.configure','peer_pairing',?,?,?)",
+        params: [proof.ownerId, pair.id, JSON.stringify({ expiresAt }), now]
       }
     ]);
   }
@@ -583,8 +890,8 @@ export class SqlitePeerTrustStore {
     await this.db.transaction([
       proof.guard,
       ...routes.map((route) => ({
-        sql: "SELECT id FROM identity_account_connections WHERE id=? AND local_account_id=? AND instance_id=? AND state='connected'",
-        params: [route.connectionId, proof.accountId, route.instanceId],
+        sql: "SELECT id FROM identity_account_connections WHERE id=? AND owner_id=? AND instance_id=? AND state='connected'",
+        params: [route.connectionId, proof.ownerId, route.instanceId],
         expectRows: 1
       })),
       {
@@ -593,8 +900,8 @@ export class SqlitePeerTrustStore {
         expectRows: 1
       },
       {
-        sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('account',?,'peer.relay.configure','peer_pairing',?,?,?)",
-        params: [proof.accountId, pair.id, JSON.stringify({ routes }), now]
+        sql: "INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('local-owner',?,'peer.relay.configure','peer_pairing',?,?,?)",
+        params: [proof.ownerId, pair.id, JSON.stringify({ routes }), now]
       }
     ]);
   }
@@ -612,10 +919,12 @@ export class SqlitePeerTrustStore {
 
   /** Transport admission only; resource calls still require their live grant proof. */
   async hasPairedCertificate(localDeviceId: string, peer: PeerCertificate): Promise<boolean> {
-    return !!(await this.db.query(
-      "SELECT 1 FROM identity_peer_pairings WHERE local_device_id=? AND peer_device_id=? AND peer_fingerprint=? AND state='paired' LIMIT 1",
-      [localDeviceId, peer.deviceId, peer.fingerprint]
-    )).rows.length;
+    return !!(
+      await this.db.query(
+        "SELECT 1 FROM identity_peer_pairings WHERE local_device_id=? AND peer_device_id=? AND peer_fingerprint=? AND state='paired' LIMIT 1",
+        [localDeviceId, peer.deviceId, peer.fingerprint]
+      )
+    ).rows.length;
   }
 
   /** Called by trusted transport only after pinned-certificate verification at the candidate endpoint. */
@@ -641,28 +950,28 @@ export class SqlitePeerTrustStore {
   }
 
   /** Trusted runtime account, resolved by the existing execution authorization owner. */
-  async pairsForAccount(accountId: string): Promise<PeerPair[]> {
+  async pairsForOwner(ownerId: string): Promise<PeerPair[]> {
     return (
       await this.db.query(
         `SELECT p.* FROM identity_peer_pairings p
        JOIN identity_peer_devices d ON d.id=p.local_device_id
-       JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'
-       JOIN identity_local_defaults l ON l.account_id=a.id
-       WHERE d.account_id=? ORDER BY p.created_at DESC LIMIT 200`,
-        [accountId]
+       JOIN host_owners h ON h.owner_id=d.owner_id
+       JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
+       WHERE d.owner_id=? ORDER BY p.created_at DESC LIMIT 200`,
+        [ownerId]
       )
     ).rows.map(pairOf);
   }
 
-  async ownedByAccount(accountId: string, id: string): Promise<PeerPair> {
+  async ownedByOwner(ownerId: string, id: string): Promise<PeerPair> {
     const row = (
       await this.db.query(
         `SELECT p.* FROM identity_peer_pairings p
        JOIN identity_peer_devices d ON d.id=p.local_device_id
-       JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'
-       JOIN identity_local_defaults l ON l.account_id=a.id
-       WHERE d.account_id=? AND p.id=?`,
-        [accountId, id]
+       JOIN host_owners h ON h.owner_id=d.owner_id
+       JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
+       WHERE d.owner_id=? AND p.id=?`,
+        [ownerId, id]
       )
     ).rows[0];
     if (!row) throw new PeerTrustError('peer_pair_not_found', 404);
@@ -697,9 +1006,18 @@ export class SqlitePeerTrustStore {
       ).rows[0];
       if (prior) {
         const savedRoute = pairOf(prior).remoteRoute;
-        if (prior.peer_fingerprint !== peer.fingerprint || prior.endpoint !== invite.endpoint ||
-          Boolean(savedRoute) !== Boolean(remoteRoute) || (savedRoute && remoteRoute &&
-          ['connectionId', 'instanceId', 'baseUrl', 'remoteDeviceId'].some(key => savedRoute[key as keyof PeerRemoteRoute] !== remoteRoute[key as keyof PeerRemoteRoute])))
+        if (
+          prior.peer_fingerprint !== peer.fingerprint ||
+          prior.endpoint !== invite.endpoint ||
+          Boolean(savedRoute) !== Boolean(remoteRoute) ||
+          (savedRoute &&
+            remoteRoute &&
+            ['connectionId', 'instanceId', 'baseUrl', 'remoteDeviceId'].some(
+              (key) =>
+                savedRoute[key as keyof PeerRemoteRoute] !==
+                remoteRoute[key as keyof PeerRemoteRoute]
+            ))
+        )
           throw new PeerTrustError('peer_pair_conflict', 409);
         return pairOf(prior);
       }
@@ -739,8 +1057,15 @@ export class SqlitePeerTrustStore {
             now,
             now
           ]
-        }
-        ,...(remoteRoute ? [{ sql: 'UPDATE identity_peer_pairings SET remote_route=? WHERE id=?', params: [JSON.stringify(remoteRoute), id] }] : [])
+        },
+        ...(remoteRoute
+          ? [
+              {
+                sql: 'UPDATE identity_peer_pairings SET remote_route=? WHERE id=?',
+                params: [JSON.stringify(remoteRoute), id]
+              }
+            ]
+          : [])
       ]);
       return this.pair(id);
     });
@@ -798,10 +1123,16 @@ export class SqlitePeerTrustStore {
           [request.invitationId, localDeviceId, this.crypto.sha256Hex(request.secret), now]
         )
       ).rows[0];
-      if (!invitation || Boolean(invitation.remote_window) !== Boolean(remoteRoute)) throw new PeerTrustError('peer_invitation_unavailable');
+      if (!invitation || Boolean(invitation.remote_window) !== Boolean(remoteRoute))
+        throw new PeerTrustError('peer_invitation_unavailable');
       if (remoteRoute) {
         const window = JSON.parse(String(invitation.remote_window)) as PeerRemoteWindow;
-        if (window.connectionId !== remoteRoute.connectionId || window.instanceId !== remoteRoute.instanceId || window.baseUrl !== remoteRoute.baseUrl || window.routeExpiresAt !== remoteRoute.expiresAt)
+        if (
+          window.connectionId !== remoteRoute.connectionId ||
+          window.instanceId !== remoteRoute.instanceId ||
+          window.baseUrl !== remoteRoute.baseUrl ||
+          window.routeExpiresAt !== remoteRoute.expiresAt
+        )
           throw new PeerTrustError('peer_not_authorized');
       }
       await this.db.transaction([
@@ -834,8 +1165,15 @@ export class SqlitePeerTrustStore {
             now,
             now
           ]
-        }
-        ,...(remoteRoute ? [{ sql: 'UPDATE identity_peer_pairings SET remote_route=? WHERE id=?', params: [JSON.stringify(remoteRoute), request.pairingId] }] : [])
+        },
+        ...(remoteRoute
+          ? [
+              {
+                sql: 'UPDATE identity_peer_pairings SET remote_route=? WHERE id=?',
+                params: [JSON.stringify(remoteRoute), request.pairingId]
+              }
+            ]
+          : [])
       ]);
       return this.receipt(localDeviceId, peer, request.pairingId);
     });

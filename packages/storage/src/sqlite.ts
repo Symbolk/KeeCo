@@ -20,10 +20,65 @@ export interface SqliteStatement {
   params?: SqliteValue[];
   expectRows?: number;
   script?: boolean;
+  /** Trusted predicate author asserts a deterministic, side-effect-free SELECT.
+   * Identical guards may share one check within an uninterrupted read-only prefix
+   * of ONE worker transaction. Never use for time/random/connection-state reads. */
+  repeatableRead?: true;
+  /** For a trusted SELECT supplied to withCommitGuard: repeat immediately
+   * before COMMIT as well. Required for time-dependent conditions; ordinary
+   * row predicates stay protected by the original SQLite transaction lock. */
+  beforeCommit?: true;
 }
 export interface SqliteResult {
   rows: Record<string, SqliteValue>[];
   changes: number;
+}
+
+function compactCommitGuards(guards: readonly SqliteStatement[]): SqliteStatement[] {
+  const seen = new Set<string>();
+  const result: SqliteStatement[] = [];
+  for (const guard of guards) {
+    if (
+      guard.repeatableRead !== true ||
+      guard.script ||
+      guard.expectRows === undefined ||
+      !/^\s*SELECT\b/i.test(guard.sql)
+    ) {
+      // Unknown statements can mutate state, including a SELECT backed by a
+      // volatile function. They retain their order and break equivalence.
+      seen.clear();
+      result.push(guard);
+      continue;
+    }
+    // Key and dispatch must describe the same values even if write headroom
+    // checking yields before postMessage and a caller mutates its input array.
+    const snapshot = {
+      ...guard,
+      ...(guard.params
+        ? {
+            params: guard.params.map((value) =>
+              value instanceof Uint8Array ? new Uint8Array(value) : value
+            )
+          }
+        : {})
+    };
+    const key = JSON.stringify([
+      snapshot.sql,
+      snapshot.beforeCommit ?? false,
+      snapshot.params?.map((value) =>
+        value instanceof Uint8Array
+          ? ['bytes', ...value]
+          : typeof value === 'number'
+            ? ['number', String(value)]
+            : value
+      ),
+      snapshot.expectRows
+    ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(snapshot);
+  }
+  return result;
 }
 
 /**
@@ -65,13 +120,123 @@ export interface SqliteBackupManifest {
 /** Desktop-lite authority: one OS-locked owner, bounded IPC, real transactions.
  * Mobile implementations implement domain ports, not this Node transport. */
 export class SqliteDatabase {
-  private readonly commitGuards = new AsyncLocalStorage<readonly { active: boolean; guards: readonly SqliteStatement[] }[]>();
+  private readonly commitGuards = new AsyncLocalStorage<
+    readonly { active: boolean; guards: readonly SqliteStatement[] }[]
+  >();
+
+  private readonly lifecycleFences = new AsyncLocalStorage<readonly Int32Array[]>();
+
+  /** Opt-in host lifetime fence, separate from durable owner/application SQL predicates.
+   * Revocation is monotonic; detached descendants retain the revoked word after closure. */
+  async withLifecycleCommitGuard<T>(
+    lifecycle: { readonly active: boolean; onDispose(callback: () => void): () => void },
+    task: () => Promise<T>
+  ): Promise<T> {
+    const fence = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+    const revoke = () => {
+      Atomics.store(fence, 0, 1);
+    };
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = lifecycle.onDispose(revoke);
+      if (!lifecycle.active) revoke();
+      if (Atomics.load(fence, 0)) throw new SqliteOwnerError('sqlite_lifecycle_revoked');
+      return await this.lifecycleFences.run(
+        [...(this.lifecycleFences.getStore() ?? []), fence],
+        async () => {
+          const result = await task();
+          if (Atomics.load(fence, 0)) throw new SqliteOwnerError('sqlite_lifecycle_revoked');
+          return result;
+        }
+      );
+    } finally {
+      revoke();
+      unsubscribe();
+    }
+  }
+
+  private readonly readConsumers = new AsyncLocalStorage<
+    readonly {
+      active: boolean;
+      guards: Map<string, SqliteStatement>;
+      failed: boolean;
+      error?: unknown;
+    }[]
+  >();
+
+  /** Explicit local model-input read interval; default commit-guard lifetimes are unchanged. */
+  async withReadConsumerGuard<T>(task: () => Promise<T>): Promise<T> {
+    const scope = {
+      active: true,
+      guards: new Map<string, SqliteStatement>(),
+      failed: false,
+      error: undefined as unknown
+    };
+    try {
+      return await this.readConsumers.run(
+        [...(this.readConsumers.getStore() ?? []), scope],
+        async () => {
+          const result = await task();
+          // Freeze collection before the final awaited fence. Detached children cannot
+          // append after closure or inherit these retained predicates as active rights.
+          scope.active = false;
+          if (scope.failed) throw scope.error;
+          await this.withCommitGuard([...scope.guards.values()], () => this.query('SELECT 1'));
+          return result;
+        }
+      );
+    } finally {
+      scope.active = false;
+    }
+  }
 
   /** Trusted owner predicates run inside the same worker transaction as writes. */
   async withCommitGuard<T>(guards: readonly SqliteStatement[], task: () => Promise<T>): Promise<T> {
     const scope = { active: true, guards };
-    try { return await this.commitGuards.run([...(this.commitGuards.getStore() ?? []), scope], task); }
-    finally { scope.active = false; }
+    const consumers = (this.readConsumers.getStore() ?? []).filter((scope) => scope.active);
+    const snapshots = consumers.length
+      ? guards.map((guard) => ({
+          ...guard,
+          ...(guard.params
+            ? {
+                params: guard.params.map((value) =>
+                  value instanceof Uint8Array ? new Uint8Array(value) : value
+                )
+              }
+            : {})
+        }))
+      : [];
+    try {
+      const result = await this.commitGuards.run(
+        [...(this.commitGuards.getStore() ?? []), scope],
+        task
+      );
+      for (const consumer of consumers)
+        if (consumer.active) {
+          for (const guard of snapshots) {
+            const key = JSON.stringify([
+              guard.sql,
+              guard.beforeCommit ?? false,
+              guard.params?.map((value) =>
+                value instanceof Uint8Array ? { bytes: [...value] } : value
+              ),
+              guard.expectRows,
+              guard.script
+            ]);
+            consumer.guards.set(key, guard);
+          }
+        }
+      return result;
+    } catch (error) {
+      for (const consumer of consumers)
+        if (consumer.active) {
+          consumer.failed = true;
+          consumer.error = error;
+        }
+      throw error;
+    } finally {
+      scope.active = false;
+    }
   }
   private sequence = 0;
   // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
@@ -185,15 +350,31 @@ export class SqliteDatabase {
     backupPath?: string,
     hostFacts?: SqliteBackupHostFacts
   ): Promise<{ results: SqliteResult[]; manifest?: SqliteBackupManifest }> {
-    const guards = !close && !backupPath ? (this.commitGuards.getStore() ?? []).filter((scope) => scope.active).flatMap((scope) => scope.guards) : [];
+    const guards =
+      !close && !backupPath
+        ? compactCommitGuards(
+            (this.commitGuards.getStore() ?? [])
+              .filter((scope) => scope.active)
+              .flatMap((scope) => scope.guards)
+          )
+        : [];
+    const finalGuards = guards.filter((guard) => guard.beforeCommit === true);
     if (guards.length) {
-      statements = [...guards, ...statements];
+      statements = [...guards, ...statements, ...finalGuards];
       transaction = true;
     }
+    // Closed scopes remain enlisted in detached descendants and fail closed.
+    // Backup/close retain their existing separate lifecycle contracts.
+    const lifecycleFences = !close && !backupPath ? this.lifecycleFences.getStore() : undefined;
+    if (lifecycleFences?.length) transaction = true;
     if (this.closed || (this.closing && !close))
       return Promise.reject(new SqliteOwnerError('sqlite_owner_closed'));
     if (this.pending.size >= 128) return Promise.reject(new SqliteOwnerError('sqlite_queue_full'));
-    if (statements.length > 1000 || Buffer.byteLength(JSON.stringify(statements)) > 2 * 1024 * 1024)
+    if (
+      statements.length > 1000 ||
+      (lifecycleFences?.length ?? 0) > 1000 ||
+      Buffer.byteLength(JSON.stringify(statements)) > 2 * 1024 * 1024
+    )
       return Promise.reject(new SqliteOwnerError('sqlite_request_limit'));
     if (this.writeReservationBytes > 0 && (transaction || backupPath)) {
       // statfs failures propagate: a missing volume is never admission.
@@ -207,8 +388,31 @@ export class SqliteDatabase {
         this.fail(new SqliteOwnerError('sqlite_request_deadline'));
         void this.worker.terminate();
       }, 15_000);
-      this.pending.set(id, { resolve: (answer) => resolveRequest(guards.length ? { ...answer, results: answer.results.slice(guards.length) } : answer), reject, timer });
-      this.worker.postMessage({ id, statements, transaction, close, backupPath, hostFacts });
+      this.pending.set(id, {
+        resolve: (answer) =>
+          resolveRequest(
+            guards.length
+              ? {
+                  ...answer,
+                  results: answer.results.slice(
+                    guards.length,
+                    answer.results.length - finalGuards.length
+                  )
+                }
+              : answer
+          ),
+        reject,
+        timer
+      });
+      this.worker.postMessage({
+        id,
+        statements,
+        transaction,
+        close,
+        backupPath,
+        hostFacts,
+        lifecycleFences
+      });
     });
   }
   async query(sql: string, params: SqliteValue[] = []): Promise<SqliteResult> {

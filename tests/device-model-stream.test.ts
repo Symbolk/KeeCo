@@ -94,10 +94,20 @@ it.each(['provider_timeout', 'secret upstream response'])(
   }
 );
 
-it.each(['model_dlp_input_denied', 'model_dlp_output_denied', 'model_dlp_transport_unsupported', 'model_dlp_policy_unavailable'])(
-  'preserves the safe content-policy refusal %s across streaming and JSON transports', async (code) => {
-    await expect(readDeviceModelResponse(response([{ type: 'error', code }]), options())).rejects.toMatchObject({ code });
-    await expect(readDeviceModelResponse(Response.json({ error: { code } }, { status: 502 }), options())).rejects.toMatchObject({ code });
+it.each([
+  'model_dlp_input_denied',
+  'model_dlp_output_denied',
+  'model_dlp_transport_unsupported',
+  'model_dlp_policy_unavailable'
+])(
+  'preserves the safe content-policy refusal %s across streaming and JSON transports',
+  async (code) => {
+    await expect(
+      readDeviceModelResponse(response([{ type: 'error', code }]), options())
+    ).rejects.toMatchObject({ code });
+    await expect(
+      readDeviceModelResponse(Response.json({ error: { code } }, { status: 502 }), options())
+    ).rejects.toMatchObject({ code });
   }
 );
 

@@ -1,0 +1,19 @@
+{
+  "status": "failed",
+  "cause": "asset placed outside configured repoRoot/public",
+  "browserExecuted": false,
+  "checks": [
+    {
+      "origin": "http://127.0.0.1:49645",
+      "status": 200,
+      "contentType": "text/html",
+      "bytes": 776
+    },
+    {
+      "origin": "http://127.0.0.1:5173",
+      "status": 200,
+      "contentType": "text/html",
+      "bytes": 776
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { withRetiredTables } from './helpers/retired-execution/historical-schema.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -39,7 +40,9 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `agent_mcp_worker_${randomBytes(8).toString('hex')}`;
     const database = { ...loaded.database, schema };
-    const pool = createPool(database, () => undefined);
+    const current = createPool(database, () => undefined);
+    const historical = await withRetiredTables(database, configSchema.parse({}).runtime.authority);
+    const pool = historical.reader;
     const artifactDir = mkdtempSync(resolve(tmpdir(), 'keeco-agent-mcp-'));
     const peer = await loopbackPeer();
     const modelRequests: Record<string, unknown>[] = [];
@@ -108,7 +111,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrate(current, resolve('migrations'), schema);
       await new Promise<void>((done) => modelServer.listen(0, '127.0.0.1', done));
       const baseUrl = `http://127.0.0.1:${(modelServer.address() as AddressInfo).port}/v1`;
       const config = configSchema.parse({
@@ -127,7 +130,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         const result = await api!.app.inject({
           method,
           url,
-          headers: { cookie },
+          headers: { cookie, origin: 'http://localhost' },
           ...(payload === undefined ? {} : { payload })
         });
         expect(result.statusCode, `${method} ${url}: ${result.body}`).toBeLessThan(300);
@@ -235,7 +238,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
           providerId: provider.id,
           modelId: 'agent-mcp-model',
           upstreamModelId: 'agent-mcp-upstream',
-          name: { zh: 'Agent MCP model' }
+          name: 'Agent MCP model'
         })
       ).data;
       const modelRevision = await call(
@@ -321,14 +324,19 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         cookie,
         {}
       );
-      const release = await call('POST', `/api/v1/agents/releases?agentId=${agent.id}`, cookie, {
-        revisionId: admitted.revision.id,
-        channel: 'stable'
+      const refused = await api.app.inject({
+        method: 'POST',
+        url: `/api/v1/agents/releases?agentId=${agent.id}`,
+        headers: { cookie, origin: 'http://localhost' },
+        payload: { revisionId: admitted.revision.id, channel: 'stable' }
       });
-      await call('POST', '/api/v1/agent-installations', cookie, {
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.json().error.code).toBe('agent_admission_forbidden');
+      const personal = await call('POST', '/api/v1/agents/personal-use-activation', cookie, {
         agentId: agent.id,
-        releaseId: release.id
+        revisionId: admitted.revision.id
       });
+      expect(personal.release.audience).toBe('personal');
       const configuration = await call(
         'POST',
         `${base}/configuration-resolution?agentId=${agent.id}&candidateId=${candidateId}`,
@@ -612,8 +620,9 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       await peer.close();
       modelServer.closeAllConnections();
       await new Promise<void>((done) => modelServer.close(() => done()));
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      await pool.end();
+      await historical.close();
+      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await current.end();
       rmSync(artifactDir, { recursive: true, force: true });
     }
   }, 120_000);

@@ -36,6 +36,13 @@ it('keeps approval paths bounded and disallows persistent permission escalation'
 
 it('requires input permission before adding attachment permission', () => {
   const sessionIds = [newEntityId()];
-  expect(PeerSessionScopeSchema.safeParse({ sessionIds, actions: ['read', 'attachment.submit'] }).success).toBe(false);
-  expect(PeerSessionScopeSchema.safeParse({ sessionIds, actions: ['read', 'input.submit', 'attachment.submit'] }).success).toBe(true);
+  expect(
+    PeerSessionScopeSchema.safeParse({ sessionIds, actions: ['read', 'attachment.submit'] }).success
+  ).toBe(false);
+  expect(
+    PeerSessionScopeSchema.safeParse({
+      sessionIds,
+      actions: ['read', 'input.submit', 'attachment.submit']
+    }).success
+  ).toBe(true);
 });

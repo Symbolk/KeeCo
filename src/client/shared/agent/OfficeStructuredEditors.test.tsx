@@ -1523,10 +1523,15 @@ it('loads a distant cell with the same baseline and preserves drafts across wind
   fireEvent.submit(address.closest('form')!);
   const far = await screen.findByRole('textbox', { name: '末表 AZ1200' });
   await waitFor(() => expect((far as HTMLInputElement).value).toBe('远端原文'));
-  expect(invokeOffice).toHaveBeenCalledWith('inspect', {
-    documentId: 'word',
-    target: { sheetId: 's31', rowStart: 1151, columnStart: 41, rowCount: 50, columnCount: 20 }
-  });
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'inspect',
+    {
+      documentId: 'word',
+      target: { sheetId: 's31', rowStart: 1151, columnStart: 41, rowCount: 50, columnCount: 20 }
+    },
+    undefined,
+    expect.any(AbortSignal)
+  );
   fireEvent.change(far, { target: { value: '远端草稿' } });
   fireEvent.change(address, { target: { value: 'A1' } });
   fireEvent.submit(address.closest('form')!);
@@ -2397,7 +2402,7 @@ it('revisits an Excel range on another worksheet without collapsing it to the fi
   };
   const props = { documentId: 'word', name: '台账.xlsx', onClose: () => {} };
   const mounted = render(<OfficeDocumentEditor {...props} />);
-  await screen.findByRole('textbox', { name: 'Sheet1 A1' });
+  await screen.findByLabelText('Sheet1 A1', { selector: 'input, textarea' });
   const selection: OfficeSelection = {
     documentId: 'word',
     version: 1,
@@ -2411,11 +2416,11 @@ it('revisits an Excel range on another worksheet without collapsing it to the fi
   for (const id of ['first', 'again']) {
     mounted.rerender(<OfficeDocumentEditor {...props} focusRequest={{ id, selection }} />);
     await waitFor(() => expect(document.activeElement?.getAttribute('data-focus-cell')).toBe('B2'));
-    expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
-      'B2:C3'
-    );
+    expect(
+      (screen.getByLabelText('跳转到单元格', { selector: 'input' }) as HTMLInputElement).value
+    ).toBe('B2:C3');
     expect(mounted.container.querySelectorAll('td[data-in-range="true"]')).toHaveLength(4);
-    fireEvent.focus(screen.getByRole('textbox', { name: 'Sheet2 D4' }));
+    fireEvent.focus(screen.getByLabelText('Sheet2 D4', { selector: 'input, textarea' }));
   }
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
@@ -2997,7 +3002,7 @@ function gridFixture() {
   };
 }
 function gridCell(address: string) {
-  return screen.getByRole('gridcell', { name: `数据 ${address} 单元格` });
+  return screen.getByLabelText(`数据 ${address} 单元格`, { selector: '[role="gridcell"]' });
 }
 function pointCell(address: string) {
   fireEvent.pointerDown(gridCell(address), { pointerId: 1, button: 0, buttons: 1 });
@@ -3174,7 +3179,9 @@ it('preserves embedded cell newlines while editing through the cell and formula 
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
   await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
   pointCell('A1');
-  const cell = screen.getByRole('textbox', { name: '数据 A1' }) as HTMLTextAreaElement;
+  const cell = within(gridCell('A1')).getByRole('textbox', {
+    name: '数据 A1'
+  }) as HTMLTextAreaElement;
   expect(cell.tagName).toBe('TEXTAREA');
   expect(cell.value).toBe('first\nsecond');
   fireEvent.keyDown(gridCell('A1'), { key: 'F2' });

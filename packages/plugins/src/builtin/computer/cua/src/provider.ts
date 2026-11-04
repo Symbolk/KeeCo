@@ -924,7 +924,7 @@ export class CuaProvider implements Provider {
     // an oversized capture is a precise result_too_large refusal, never a
     // silently dropped part.
     const admitted = await admitMedia({
-      ownerAccountId: envelope.accountId,
+      ownerSubjectId: envelope.subjectId,
       runId: envelope.runId,
       mimeType: 'image/png',
       base64: Buffer.from(bytes).toString('base64'),

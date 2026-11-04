@@ -50,8 +50,8 @@ export function ProfileUnifiedConnection({
     setNotice('');
     try {
       await work();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '操作未完成，请重试。');
+    } catch {
+      setError('操作未完成，请重试。');
     } finally {
       setBusy(false);
     }
@@ -211,6 +211,7 @@ export function ProfileUnifiedConnection({
               type="text"
               onClick={() => {
                 setNotice('');
+                setError('');
                 setRevokeId(connection.id);
               }}
             >
@@ -227,43 +228,34 @@ export function ProfileUnifiedConnection({
     <section className="account-connection" aria-label={interfaceCopy('服务连接')}>
       {!summary && (
         <header className="account-connection-heading">
-          {!compact && (
-            <h2>
-              {cloud
-                ? interfaceCopy('授权本地设备')
-                : compact
-                  ? interfaceCopy('企业连接')
-                  : interfaceCopy('连接的服务')}
-            </h2>
-          )}
+          {!compact && <h2>{cloud ? interfaceCopy('授权本地设备') : interfaceCopy('企业连接')}</h2>}
           {compact && !native && current.length > 0 && (
             <Link className="profile-link" to="/profile/devices">
               {interfaceCopy('管理连接')}
             </Link>
           )}
-          {(cloud || current.length === 0) &&
-            (cloud ? (
-              <Button type="text" href="/device/authorize" icon={<Link2 size={16} />}>
-                {interfaceCopy('授权一台本地设备')}
-              </Button>
-            ) : (
-              <Button
-                type="text"
-                icon={<Link2 size={16} />}
-                onClick={() => {
-                  setOpen(true);
-                  setError('');
-                  setNotice('');
-                }}
-              >
-                {history.length ? interfaceCopy('连接服务') : interfaceCopy('连接服务')}
-              </Button>
-            ))}
+          {cloud ? (
+            <Button type="text" href="/device/authorize" icon={<Link2 size={16} />}>
+              {interfaceCopy('授权一台本地设备')}
+            </Button>
+          ) : (
+            <Button
+              type="text"
+              icon={<Link2 size={16} />}
+              onClick={() => {
+                setOpen(true);
+                setError('');
+                setNotice('');
+              }}
+            >
+              {interfaceCopy('连接企业')}
+            </Button>
+          )}
         </header>
       )}
       {summary && current.length === 0 && <p>{interfaceCopy('尚未连接企业')}</p>}
       {cloud && <AccountConnectionCode />}
-      {error && <Alert type="error" title={error} />}
+      {error && !revokeId && <Alert type="error" title={interfaceCopy(error)} />}
       {notice && <Alert type="success" title={notice} />}
       {current.map(renderConnection)}
       {history.length > 0 && (
@@ -284,14 +276,16 @@ export function ProfileUnifiedConnection({
           if (!busy) setRevokeId(null);
         }}
       >
+        {error && <Alert type="error" title={interfaceCopy(error)} />}
         <p>
           {interfaceCopy(
             '将停止所选设备使用该账号的远端资源，并撤销云端设备授权。本机资料、历史额度和用量保留；企业成员关系、管理员分配的权限和其他设备不受影响。'
           )}
         </p>
         <Button
-          type="text"
+          type="primary"
           loading={busy}
+          danger
           onClick={() =>
             void run(async () => {
               await apiRequest(
@@ -299,6 +293,7 @@ export function ProfileUnifiedConnection({
                 { method: 'POST' }
               );
               setRevokeId(null);
+              setNotice('撤销请求已提交');
               await refresh();
             })
           }
@@ -312,7 +307,7 @@ export function ProfileUnifiedConnection({
         onClose={() => setOpen(false)}
         onConnected={() => {
           setOpen(false);
-          setNotice('');
+          setNotice('账号已连接');
           void refresh();
         }}
       />

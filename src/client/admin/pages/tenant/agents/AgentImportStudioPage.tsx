@@ -159,7 +159,7 @@ function SourceImportUnavailable() {
         title="源代码包导入尚未开放"
         description="可从空白配置开始，或使用 Git 仓库导入。"
         actions={
-          <Button type="text" onClick={() => navigate(agentLibraryPath(tenantId))}>
+          <Button type="primary" onClick={() => navigate(agentLibraryPath(tenantId))}>
             返回智能体管理
           </Button>
         }

@@ -4,6 +4,7 @@ import type {
   CredentialRecordEntry,
   CredentialRecordInfo,
   CredentialStore,
+  CredentialMutationReader,
   OpenedCredential
 } from './store.js';
 
@@ -22,8 +23,16 @@ export class CredentialHost extends Service {
     super(ctx, 'credentials');
   }
 
-  readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined> {
-    return this.store.readRecord(tenantId, key);
+  readRecord(
+    tenantId: string,
+    key: CredentialKey,
+    reader?: CredentialMutationReader
+  ): Promise<unknown | undefined> {
+    return this.store.readRecord(tenantId, key, reader);
+  }
+
+  prepareRecord(tenantId: string, key: CredentialKey, payload: unknown) {
+    return this.store.prepareRecord(tenantId, key, payload);
   }
 
   describeRecord(tenantId: string, key: CredentialKey): Promise<CredentialRecordInfo> {
@@ -37,13 +46,21 @@ export class CredentialHost extends Service {
   modifyRecord(
     tenantId: string,
     key: CredentialKey,
-    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined
+    mutate: Parameters<CredentialStore['modifyRecord']>[2]
   ): Promise<unknown | undefined> {
     return this.store.modifyRecord(tenantId, key, mutate);
   }
 
   deleteRecord(tenantId: string, key: CredentialKey): Promise<void> {
     return this.store.deleteRecord(tenantId, key);
+  }
+
+  deleteRecordIf(
+    tenantId: string,
+    key: CredentialKey,
+    guard: () => Promise<boolean> | boolean
+  ): Promise<boolean> {
+    return this.store.deleteRecordIf(tenantId, key, guard);
   }
 
   readSole(key: CredentialKey): Promise<OpenedCredential | undefined> {

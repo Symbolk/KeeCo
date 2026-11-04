@@ -137,7 +137,11 @@ export async function importProductionModelCatalog(
             original.parameter_policy,
             `${group.table}.parameter_policy`
           );
-        if (group.key === 'models') value.legacy_model_spec_id = original.model_spec_id ?? null;
+        if (group.key === 'models') {
+          value.legacy_model_spec_id = original.model_spec_id ?? null;
+          value.name = JSON.stringify(value.display_name);
+          delete value.display_name;
+        }
         if (group.key === 'grants') {
           const grant = row as (typeof plan.selected.grants)[number];
           if (grant.scope === 'tenant') value.subject_id = tenant(grant.subject_id);

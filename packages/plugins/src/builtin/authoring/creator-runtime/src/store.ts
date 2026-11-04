@@ -1,5 +1,10 @@
 import type { Pool } from 'pg';
 import {
+  assertCreatorCreationReplay,
+  assertCreatorCreationUnchanged,
+  validateCreatorCreationJob
+} from './creation-evidence.js';
+import {
   CreatorError,
   type CreatorActor,
   type CreatorJob,
@@ -14,6 +19,7 @@ export function mergeCreatorCheckpoint(
   step?: CreatorStep | null,
   resume?: Parameters<CreatorCheckpoint>[1]
 ): void {
+  assertCreatorCreationUnchanged(job, current);
   const decisions = new Map((current.publicationDecisions ?? []).map((entry) => [entry.id, entry]));
   for (const confirmation of [current.confirmation, job.confirmation]) {
     if (confirmation?.decision && !decisions.has(confirmation.id))
@@ -76,27 +82,30 @@ export class MemoryCreatorStore implements CreatorStore {
   }
 
   async create(job: CreatorJob): Promise<CreatorJob> {
+    validateCreatorCreationJob(job);
     const previous = [...this.jobs.values()].find(
       (entry) => owns(job, entry) && entry.requestKey === job.requestKey
     );
     if (previous) {
-      if (previous.requestDigest !== job.requestDigest)
-        throw new CreatorError('creator_request_conflict');
+      assertCreatorCreationReplay(job, previous);
       return structuredClone(previous);
     }
+    if (this.jobs.has(job.id)) throw new CreatorError('creator_id_conflict');
     this.jobs.set(job.id, structuredClone(job));
     return structuredClone(job);
   }
 
   async get(actor: CreatorActor, id: string): Promise<CreatorJob | null> {
     const job = this.jobs.get(id);
-    return job && owns(actor, job) ? structuredClone(job) : null;
+    return job && owns(actor, job)
+      ? structuredClone(validateCreatorCreationJob(job, actor, id))
+      : null;
   }
 
   async list(actor: CreatorActor): Promise<CreatorJob[]> {
     return [...this.jobs.values()]
       .filter((job) => owns(actor, job))
-      .map((job) => structuredClone(job));
+      .map((job) => structuredClone(validateCreatorCreationJob(job, actor)));
   }
 
   async requestCancellation(
@@ -106,6 +115,7 @@ export class MemoryCreatorStore implements CreatorStore {
   ): Promise<CreatorJob> {
     const job = this.jobs.get(id);
     if (!job || !owns(actor, job)) throw new CreatorError('creator_not_found');
+    validateCreatorCreationJob(job, actor, id);
     if (job.state !== 'published' && !job.cancellation) {
       job.cancellation = structuredClone(request);
       job.state = job.activeStep ? 'cancelling' : 'cancelled';
@@ -156,6 +166,7 @@ export class PgCreatorStore implements CreatorStore {
   }
 
   async create(job: CreatorJob): Promise<CreatorJob> {
+    validateCreatorCreationJob(job);
     const result = await this.pool.query<{ body: CreatorJob }>(
       `INSERT INTO session_creations (id,tenant_id,owner_user_id,session_id,request_key,body)
        VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id,owner_user_id,session_id,request_key)
@@ -163,8 +174,7 @@ export class PgCreatorStore implements CreatorStore {
       [job.id, job.tenantId, job.userId, job.sessionId, job.requestKey, job]
     );
     const saved = result.rows[0]!.body;
-    if (saved.requestDigest !== job.requestDigest)
-      throw new CreatorError('creator_request_conflict');
+    assertCreatorCreationReplay(job, saved);
     return saved;
   }
 
@@ -173,15 +183,15 @@ export class PgCreatorStore implements CreatorStore {
       'SELECT body FROM session_creations WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND session_id=$4',
       [id, actor.tenantId, actor.userId, actor.sessionId]
     );
-    return result.rows[0]?.body ?? null;
+    return result.rows[0] ? validateCreatorCreationJob(result.rows[0].body, actor, id) : null;
   }
 
   async list(actor: CreatorActor): Promise<CreatorJob[]> {
-    const result = await this.pool.query<{ body: CreatorJob }>(
-      'SELECT body FROM session_creations WHERE tenant_id=$1 AND owner_user_id=$2 AND session_id=$3 ORDER BY created_at',
+    const result = await this.pool.query<{ id: string; body: CreatorJob }>(
+      'SELECT id,body FROM session_creations WHERE tenant_id=$1 AND owner_user_id=$2 AND session_id=$3 ORDER BY created_at',
       [actor.tenantId, actor.userId, actor.sessionId]
     );
-    return result.rows.map((row) => row.body);
+    return result.rows.map((row) => validateCreatorCreationJob(row.body, actor, row.id));
   }
 
   async requestCancellation(
@@ -200,7 +210,7 @@ export class PgCreatorStore implements CreatorStore {
       [id, actor.tenantId, actor.userId, actor.sessionId, request]
     );
     if (!result.rows[0]) throw new CreatorError('creator_not_found');
-    return result.rows[0].body;
+    return validateCreatorCreationJob(result.rows[0].body, actor, id);
   }
 
   locked<T>(
@@ -236,6 +246,7 @@ export class PgCreatorStore implements CreatorStore {
       );
       const job = result.rows[0]?.body;
       if (!job) throw new CreatorError('creator_not_found');
+      validateCreatorCreationJob(job, actor, id);
       return await work(job, async (step, resume) => {
         // Only the checkpoint spans a row transaction. Cancellation never waits for external IO.
         await client.query('BEGIN');

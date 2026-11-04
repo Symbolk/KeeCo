@@ -106,7 +106,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         [otherAgent, owner]
       ] as const)
         await pool.query(
-          'INSERT INTO agents(id,tenant_id,name,created_by,updated_by) VALUES($1,$2,$3,$4,$4)',
+          'INSERT INTO agents(id,tenant_id,name,created_by,updated_by) VALUES($1,$2,to_jsonb($3::text),$4,$4)',
           [id, user.tenant_id, '隔离助手', user.id]
         );
       const project = (

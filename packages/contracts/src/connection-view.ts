@@ -117,7 +117,8 @@ const managedConnectionFields = {
   connectorId: z.string().min(1),
   // Read-side compatibility for authoritative account IDs persisted by migration 0079.
   // This DTO neither allocates accounts nor accepts client assertions of ownership.
-  ownerAccountId: z.union([z.uuidv7(), z.string().regex(/^acct:[A-Za-z0-9_-]{1,200}$/)]),
+  ownerAccountId: z.union([z.uuidv7(), z.string().regex(/^acct:[A-Za-z0-9_-]{1,200}$/)]).optional(),
+  ownerId: z.uuidv7().optional(),
   visibility: z.enum(['personal', 'organization']),
   accountLabel: z.string(),
   grantedOperations: z.array(z.string()),
@@ -128,22 +129,26 @@ const managedConnectionFields = {
     .enum(['oauth', 'access-token', 'bearer', 'app-password', 'provider-authorization'])
     .optional()
 };
-export const managedConnectionSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ ...managedConnectionFields, kind: z.literal('service') }),
-  z.strictObject({
-    ...managedConnectionFields,
-    kind: z.literal('device'),
-    device: z.strictObject({
-      direction: z.enum(['inbound', 'outbound']),
-      peer: z.strictObject({
-        kind: z.enum(['desktop', 'web', 'cloud', 'mobile', 'device']),
-        label: z.string()
-      }),
-      credentialGeneration: z.number().int().nonnegative(),
-      lastSeenAt: z.string()
+export const managedConnectionSchema = z
+  .discriminatedUnion('kind', [
+    z.strictObject({ ...managedConnectionFields, kind: z.literal('service') }),
+    z.strictObject({
+      ...managedConnectionFields,
+      kind: z.literal('device'),
+      device: z.strictObject({
+        direction: z.enum(['inbound', 'outbound']),
+        peer: z.strictObject({
+          kind: z.enum(['desktop', 'web', 'cloud', 'mobile', 'device']),
+          label: z.string()
+        }),
+        credentialGeneration: z.number().int().nonnegative(),
+        lastSeenAt: z.string()
+      })
     })
-  })
-]);
+  ])
+  .refine((value) => Boolean(value.ownerId) !== Boolean(value.ownerAccountId), {
+    message: 'Exactly one connection owner is required'
+  });
 export const connectionsListSchema = z.strictObject({
   connections: z.array(managedConnectionSchema)
 });

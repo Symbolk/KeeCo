@@ -8,7 +8,7 @@ import {
   ActiveBrowserResources,
   createBrowserToolInvoker,
   createLedgerPreRunFacts,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
 
 /**
@@ -25,23 +25,24 @@ function fakeAccountDirectory(world: {
   accounts?: Record<string, { userId: string; tenantId: string }>;
   users?: Record<string, string>;
   proofs?: Array<{ accountId: string; sessionId: string }>;
-}): InteractionAccountDirectory {
+}): InteractionIdentityDirectory {
   const accounts = world.accounts ?? {};
   const users = world.users ?? {};
   const proofs = new Set(
     (world.proofs ?? []).map((proof) => `${proof.accountId}:${proof.sessionId}`)
   );
   return {
-    async accountOfAuthentication(auth) {
+    kind: 'account',
+    async subjectOfAuthentication(auth) {
       return proofs.has(`${auth.accountId}:${auth.sessionId}`) && accounts[auth.accountId]
         ? auth.accountId
         : null;
     },
-    async accountOfUser(userId) {
+    async subjectOfUser(userId) {
       const accountId = users[userId];
       return accountId && accounts[accountId] ? accountId : null;
     },
-    async ownerContextOfAccount(accountId) {
+    async ownerContextOfSubject(accountId) {
       return accounts[accountId] ?? null;
     }
   };
@@ -133,7 +134,7 @@ const LOCAL_NODE = 'node-local';
 
 function ledgerFacts(
   store: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
-  directory: InteractionAccountDirectory,
+  directory: InteractionIdentityDirectory,
   extra: {
     providerOnline?: () => boolean;
     nodeOnlineRemote?: (nodeId: string) => Promise<boolean>;

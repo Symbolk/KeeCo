@@ -10,7 +10,6 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AppNotificationView } from '@keeco/shared/api';
 import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
-import { SettingsSectionPanel } from '@keeco/components/advanced';
 import { useSignedIn } from '../guestAccess';
 import './NotificationsPage.css';
 
@@ -28,10 +27,7 @@ function NotificationsPage() {
   const acting = useRef(false);
   const [actionError, setActionError] = useState<string>();
 
-  // Translated invites navigate to the unified session (LegacySessionRedirect
-  // resolves ?cid=): the roster there is the membership authority — the retired
-  // aggregate's join never minted anything, so nothing is lost by not calling it.
-  async function handleAction(item: AppNotificationView) {
+  async function handleMarkRead(item: AppNotificationView) {
     if (acting.current) return;
     acting.current = true;
     setActionError(undefined);
@@ -40,7 +36,6 @@ function NotificationsPage() {
       if (!item.readAt) {
         await markRead.mutateAsync(item.id);
       }
-      navigate(item.actionRoute);
     } catch {
       setActionError(item.id);
     } finally {
@@ -57,20 +52,20 @@ function NotificationsPage() {
     >
       <WindowToolbar as="header" className="app-notifications-header">
         <div>{!embedded && <h1>{interfaceCopy('通知中心')}</h1>}</div>
-        {signedIn ? <span>{interfaceCopy('{{v0}} 条最近通知', { v0: items.length })}</span> : null}
       </WindowToolbar>
-      <SettingsSectionPanel title={interfaceCopy('最近通知')}>
-        <NotificationList
-          signedIn={signedIn}
-          items={items}
-          loading={notifications.isLoading || notifications.isFetching}
-          error={Boolean(notifications.error)}
-          joiningId={joiningId}
-          actionError={actionError}
-          onRetry={() => void notifications.refetch()}
-          onAction={(item) => void handleAction(item)}
-        />
-      </SettingsSectionPanel>
+      <NotificationList
+        signedIn={signedIn}
+        items={items}
+        loading={notifications.isLoading || notifications.isFetching}
+        error={Boolean(notifications.error)}
+        joiningId={joiningId}
+        actionError={actionError}
+        onRetry={() => void notifications.refetch()}
+        onAction={(item) => {
+          if (safeNotificationRoute(item.actionRoute)) void navigate(item.actionRoute);
+        }}
+        onMarkRead={(item) => void handleMarkRead(item)}
+      />
     </main>
   );
 }
@@ -83,7 +78,8 @@ function NotificationList({
   joiningId,
   actionError,
   onRetry,
-  onAction
+  onAction,
+  onMarkRead
 }: {
   signedIn: boolean;
   items: AppNotificationView[];
@@ -93,6 +89,7 @@ function NotificationList({
   actionError?: string;
   onRetry: () => void;
   onAction: (item: AppNotificationView) => void;
+  onMarkRead: (item: AppNotificationView) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -149,27 +146,40 @@ function NotificationList({
           <span className={`app-notifications-dot is-${item.level}`} aria-hidden="true" />
           <strong>{item.title}</strong>
           {item.body ? <span>{item.body}</span> : null}
-          {item.actionLabel && item.actionRoute ? (
+          <div className="app-notifications-actions">
+            <small>{formatShortDateTime(item.createdAt)}</small>
+            {item.actionLabel && safeNotificationRoute(item.actionRoute) ? (
+              <Button size="small" type="link" onClick={() => onAction(item)}>
+                {item.actionLabel}
+              </Button>
+            ) : null}
             <Button
               size="small"
-              type="link"
+              type="text"
               loading={joiningId === item.id}
-              disabled={Boolean(joiningId && joiningId !== item.id)}
-              onClick={() => onAction(item)}
+              disabled={Boolean(item.readAt || (joiningId && joiningId !== item.id))}
+              onClick={() => onMarkRead(item)}
             >
-              {item.actionLabel}
+              {interfaceCopy(item.readAt ? '已读' : '标记已读')}
             </Button>
-          ) : (
-            <small>{formatShortDateTime(item.createdAt)}</small>
-          )}
+          </div>
           {actionError === item.id ? (
             <span className="app-notifications-action-error" role="alert">
-              {interfaceCopy('操作失败，请重试')}
+              {interfaceCopy('标记已读失败，请重试')}
             </span>
           ) : null}
         </article>
       ))}
     </div>
+  );
+}
+
+function safeNotificationRoute(route: string): boolean {
+  return (
+    route.startsWith('/') &&
+    !route.startsWith('//') &&
+    !route.includes('\\') &&
+    ![...route].some((character) => character.charCodeAt(0) <= 32)
   );
 }
 

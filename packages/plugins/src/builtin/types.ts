@@ -28,6 +28,11 @@ export interface BuiltinToolContribution {
     input: Record<string, unknown>,
     run: RunRecord,
     signal?: AbortSignal,
-    dispatch?: { readonly callId: string; readonly toolCatalog?: readonly ModelToolSpec[] }
+    dispatch?: {
+      readonly callId: string;
+      readonly attemptId?: string;
+      readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+      readonly toolCatalog?: readonly ModelToolSpec[];
+    }
   ): Promise<Record<string, unknown>>;
 }

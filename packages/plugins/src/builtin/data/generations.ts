@@ -1,5 +1,6 @@
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { Representation } from './store.js';
+import { splitDataGeneration } from './repository.js';
 
 /** Generation parts retain their parent's ID; row positions are not new entities.
  * Every statement runs in the same migration transaction, before legacy payloads
@@ -59,40 +60,26 @@ export const dataGenerationPartsMigration: SqliteStatement[] = [
 ];
 
 export function dataGenerationInsert(
-  accountId: string,
+  subjectId: string,
   sourceKey: string,
   value: Representation
 ): SqliteStatement[] {
-  if (
-    (value.table &&
-      (value.table.rowLocators.length !== value.rows.length ||
-        value.table.cellTypes.length !== value.rows.length)) ||
-    (value.graphEvidence && value.graphEvidence.length !== value.rows.length)
-  )
-    throw new Error('data_generation_parts_invalid');
-  const compact: Representation = {
-    ...value,
-    text: '',
-    rows: [],
-    vector: [],
-    ...(value.table ? { table: { ...value.table, rowLocators: [], cellTypes: [] } } : {}),
-    ...(value.graphEvidence ? { graphEvidence: [] } : {})
-  };
-  const parts = value.rows.map((values, index) => ({
+  const { compact, bytes, rows } = splitDataGeneration(value);
+  const parts = rows.map(({ values, locator, cellTypes, evidence }) => ({
     values,
-    locator: value.table?.rowLocators[index] ?? null,
-    cellTypes: value.table?.cellTypes[index] ?? null,
-    graphEvidence: value.graphEvidence?.[index] ?? null
+    locator,
+    cellTypes,
+    graphEvidence: evidence
   }));
   return [
     {
-      sql: 'INSERT INTO data_generations(id,account_id,source_key,representation,payload_bytes,row_count,vector_count) VALUES(?,?,?,?,?,?,?)',
+      sql: 'INSERT INTO data_generations(id,owner_id,source_key,representation,payload_bytes,row_count,vector_count) VALUES(?,?,?,?,?,?,?)',
       params: [
         value.id,
-        accountId,
+        subjectId,
         sourceKey,
         JSON.stringify(compact),
-        Buffer.byteLength(JSON.stringify(value)),
+        bytes,
         value.rows.length,
         value.vector.length
       ]
@@ -111,21 +98,21 @@ export function dataGenerationInsert(
 /** Internal storage read. The caller still owns manifest/session/resource authorization. */
 export async function readDataGeneration(
   db: SqliteDatabase,
-  accountId: string,
+  subjectId: string,
   id: string
 ): Promise<Representation | undefined> {
   const results = await db.transaction([
     {
-      sql: 'SELECT representation,row_count,vector_count,payload_bytes FROM data_generations WHERE account_id=? AND id=?',
-      params: [accountId, id]
+      sql: 'SELECT representation,row_count,vector_count,payload_bytes FROM data_generations WHERE owner_id=? AND id=?',
+      params: [subjectId, id]
     },
     {
-      sql: 'SELECT c.text,c.vector FROM data_generation_content c JOIN data_generations g ON g.id=c.generation_id WHERE g.account_id=? AND g.id=?',
-      params: [accountId, id]
+      sql: 'SELECT c.text,c.vector FROM data_generation_content c JOIN data_generations g ON g.id=c.generation_id WHERE g.owner_id=? AND g.id=?',
+      params: [subjectId, id]
     },
     {
-      sql: 'SELECT r.* FROM data_generation_rows r JOIN data_generations g ON g.id=r.generation_id WHERE g.account_id=? AND g.id=? ORDER BY r.row_index',
-      params: [accountId, id]
+      sql: 'SELECT r.* FROM data_generation_rows r JOIN data_generations g ON g.id=r.generation_id WHERE g.owner_id=? AND g.id=? ORDER BY r.row_index',
+      params: [subjectId, id]
     }
   ]);
   const header = results[0]!.rows[0];

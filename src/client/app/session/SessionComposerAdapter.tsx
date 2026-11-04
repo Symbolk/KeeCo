@@ -1,9 +1,10 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { useMobileMediaPicker } from './useMobileMediaPicker';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
-import { assetSearchText } from '@keeco/contracts';
+import { assetSearchText, appStoreSessionSelectionSchema } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
 import { apiCommand } from '../../shared/api/client';
@@ -19,6 +20,7 @@ import { externalAgentOptions } from '../permissions/externalAgentPresentation';
 import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDialog';
 import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
+import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
 import { VoiceInputSettings } from '../shells/VoiceInputSettings';
 import { useExternalAgents } from '../../shared/hooks/useExternalAgents';
 import type { RunApprovalModeView } from './sessionApi';
@@ -67,7 +69,7 @@ import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker'
 import SubmissionRecovery from './SubmissionRecovery';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import SessionStart from './SessionStart';
-import { consumeSessionLaunch } from './sessionLaunchContext';
+import { consumeSessionLaunch, hasConsumedSessionLaunch } from './sessionLaunchContext';
 import SessionComposerInput from './SessionComposerInput';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { SessionDocumentReferences } from './SessionDocumentReferences';
@@ -96,12 +98,9 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
-import {
-  useAgentCatalog,
-  useRuntimeModes,
-  useSelfExecutionModels,
-  useSelfSkills
-} from '@keeco/shared/hooks';
+import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@keeco/shared/hooks';
+import { useSessionSkills } from './useSessionSkills';
+import { resolveSessionSkillSelections, installedSkillSelections } from './sessionSkillCatalog';
 import { selectedRuntimeMode } from '@keeco/shared/api';
 import {
   type AgentInputComposerAgent,
@@ -132,6 +131,8 @@ interface SessionComposerAdapterProps {
   onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
+  /** Background or remote home surfaces leave local setup to the active composer. */
+  promptForModelSetup?: boolean;
   focusRequest?: string;
   /** Router intent key; keeps fresh-draft preparation ahead of user editing. */
   freshStartKey?: string;
@@ -146,6 +147,8 @@ interface SessionComposerAdapterProps {
   /** Session archived: input disabled (the server also refuses). */
   locked?: boolean;
   agentId?: string;
+  agentInstallationId?: string;
+  agentInstallationRevisionId?: string;
   agentName?: string;
   onAgentChange?: (agent: AgentInputComposerAgent | undefined) => void;
   /**
@@ -163,7 +166,8 @@ interface SessionComposerAdapterProps {
     files?: File[];
     attachmentIds?: string[];
     /** Skill Hub「使用」: selects the installed skill for the next turn. */
-    skillReference?: { skillId: string; revisionId: string; name: string };
+    skillReference?: SessionSkillSelection & { name: string };
+    skillReferences?: (SessionSkillSelection & { name: string })[];
   };
   /** Waiting approvals/questions above the input; new-draft project selection yields to them. */
   attachedTop?: ReactNode;
@@ -185,10 +189,13 @@ export default function SessionComposerAdapter({
   onSubmitted,
   locked,
   agentId,
+  agentInstallationId,
+  agentInstallationRevisionId,
   agentName,
   onAgentChange,
   prefill,
   showStart,
+  promptForModelSetup = true,
   focusRequest,
   freshStartKey,
   attachedTop,
@@ -218,8 +225,13 @@ export default function SessionComposerAdapter({
   const signedIn = status === 'authenticated';
   const compactViewport = useCompactViewport();
   const remoteSession = useRemoteSession();
-  const remoteAttachments = useMemo(() => remoteSession ? createRemoteSessionAttachments(remoteSession) : undefined, [remoteSession]);
-  const remoteAttachmentsAllowed = Boolean(remoteSession && session.state.session?.remoteAccess?.actions.includes('attachment.submit'));
+  const remoteAttachments = useMemo(
+    () => (remoteSession ? createRemoteSessionAttachments(remoteSession) : undefined),
+    [remoteSession]
+  );
+  const remoteAttachmentsAllowed = Boolean(
+    remoteSession && session.state.session?.remoteAccess?.actions.includes('attachment.submit')
+  );
   const { getRunApprovalMode, changeRunApprovalMode, createEmptySession } = useSessionApi();
   const defaultModel = useUserDefaultModel();
   const userId = user?.id;
@@ -368,21 +380,32 @@ export default function SessionComposerAdapter({
   }));
   const selectedSkills =
     skillsSelectionDraft.key === operationScope ? skillsSelectionDraft.values : [];
+  const skillsSelectionRef = useRef(skillsSelectionDraft);
   const setSelectedSkills = useCallback(
     (
       update:
         SessionSkillSelection[] | ((prior: SessionSkillSelection[]) => SessionSkillSelection[])
     ) => {
-      setSkillsSelectionDraft((prior) => ({
+      const prior = skillsSelectionRef.current;
+      const next = {
         key: operationScope,
         values:
           typeof update === 'function'
             ? update(prior.key === operationScope ? prior.values : [])
             : update
-      }));
+      };
+      skillsSelectionRef.current = next;
+      setSkillsSelectionDraft(next);
     },
     [operationScope]
   );
+  const [pendingSkillLaunch, setPendingSkillLaunch] = useState<{
+    scope: string;
+    key: string | number;
+  }>();
+  const [skillLaunchAttempt, setSkillLaunchAttempt] = useState(0);
+  const skillLaunchBlocked =
+    pendingSkillLaunch?.scope === operationScope && pendingSkillLaunch.key === prefill?.key;
   const [appendMode] = useMessageAppendMode(userId);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const displayCommand = useAssetDisplay();
@@ -417,7 +440,14 @@ export default function SessionComposerAdapter({
   const [contributionCreating, setContributionCreating] = useState(false);
   const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
   const contributionCreation = useRef<
-    { scope: string; owner: object; contributionKey: string; commandKey: string; pending: boolean } | undefined
+    | {
+        scope: string;
+        owner: object;
+        contributionKey: string;
+        commandKey: string;
+        pending: boolean;
+      }
+    | undefined
   >(undefined);
   const contributionScope = useMemo(() => ({}), [operationScope]);
   const currentContributionScope = useRef(contributionScope);
@@ -428,7 +458,9 @@ export default function SessionComposerAdapter({
     currentContributionScope.current = contributionScope;
     contributionCreation.current = undefined;
     setContributionCreating(false);
-    return () => { currentContributionScope.current = {}; };
+    return () => {
+      currentContributionScope.current = {};
+    };
   }, [contributionScope]);
   const navigate = useNavigate();
   async function openContribution(contribution: SessionComposerContribution) {
@@ -441,11 +473,16 @@ export default function SessionComposerAdapter({
     if (session.state.session?.id || scope.startsWith('session:')) {
       if (action.onOpen) action.onOpen();
       else if (session.state.session?.id)
-        navigate(`/session/${session.state.session.id}?${new URLSearchParams(action.newSession.query)}`);
+        navigate(
+          `/session/${session.state.session.id}?${new URLSearchParams(action.newSession.query)}`
+        );
       return;
     }
     if (contributionCreation.current?.pending || projectSwitchBlocked) return;
-    if (contributionCreation.current?.scope !== operationScope || contributionCreation.current?.contributionKey !== contribution.key)
+    if (
+      contributionCreation.current?.scope !== operationScope ||
+      contributionCreation.current?.contributionKey !== contribution.key
+    )
       contributionCreation.current = {
         scope: operationScope,
         owner: contributionScope,
@@ -463,12 +500,21 @@ export default function SessionComposerAdapter({
         ...(projectContext?.projectId ? { projectId: projectContext.projectId } : {})
       });
       if (currentContributionScope.current !== creation.owner) return;
-      if (!currentContributions.current.some((entry) => entry.key === creation.contributionKey && entry.voiceAction)) return;
+      if (
+        !currentContributions.current.some(
+          (entry) => entry.key === creation.contributionKey && entry.voiceAction
+        )
+      )
+        return;
       if (!canCarryDraftRef.current()) {
         setNotice(interfaceCopy('请等待附件上传或恢复完成；失败的附件请先重试或移除。'));
         return;
       }
-      saveSessionDraftSnapshot(userId, `session:${receipt.sessionId}`, currentSnapshotRef.current());
+      saveSessionDraftSnapshot(
+        userId,
+        `session:${receipt.sessionId}`,
+        currentSnapshotRef.current()
+      );
       navigate(`/session/${receipt.sessionId}?${new URLSearchParams(action.newSession.query)}`);
     } catch (cause) {
       if (currentContributionScope.current === creation.owner)
@@ -491,7 +537,7 @@ export default function SessionComposerAdapter({
     includePersonalProviders: true,
     selectedModelId:
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
-    scopeKey: user?.accountId
+    scopeKey: authSubjectId(user)
   });
   const effectiveModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
@@ -529,8 +575,7 @@ export default function SessionComposerAdapter({
   }, [scope]);
   useEffect(() => {
     setExternalProject(undefined);
-  }, [user?.accountId]);
-  const [modelSetupOpen, setModelSetupOpen] = useState(false);
+  }, [authSubjectId(user)]);
   const externalProvider = agentId?.startsWith('external:')
     ? (agentId.slice('external:'.length) as import('@keeco/contracts').ExternalAgentProvider)
     : undefined;
@@ -546,7 +591,7 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     pendingAuthorizedSend.current = undefined;
     setAuthorizedSend(undefined);
-  }, [user?.accountId, scope, externalProvider]);
+  }, [authSubjectId(user), scope, externalProvider]);
   const nativeSessionId = session.state.session?.id;
   useEffect(() => {
     if (remoteSession || !signedIn || !nativeHistory?.resumeSupported || !nativeSessionId) return;
@@ -565,7 +610,7 @@ export default function SessionComposerAdapter({
     };
   }, [
     signedIn,
-    user?.accountId,
+    authSubjectId(user),
     nativeSessionId,
     nativeHistory?.provider,
     nativeHistory?.resumeSupported
@@ -629,14 +674,60 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     if (!prefill || prefill.key === lastPrefillKey.current) return;
     lastPrefillKey.current = prefill.key;
+    setPendingSkillLaunch(undefined);
+    if (
+      prefill.oncePerNavigation &&
+      hasConsumedSessionLaunch(userIdRef.current, scope, prefill.key)
+    )
+      return;
+    if (
+      prefill.skillReferences &&
+      (!appStoreSessionSelectionSchema.safeParse({
+        skills: prefill.skillReferences.map(
+          ({ skillId, revisionId, storeInstallationId, storeInstallationRevisionId }) => ({
+            skillId,
+            revisionId,
+            storeInstallationId,
+            ...(storeInstallationRevisionId ? { storeInstallationRevisionId } : {})
+          })
+        )
+      }).success ||
+        new Set(prefill.skillReferences.map((skill) => skill.storeInstallationId)).size !== 1)
+    ) {
+      setNotice(interfaceCopy('技能安装绑定已变化，请从应用商店重新选择。'));
+      return;
+    }
+    const incoming =
+      prefill.skillReferences ?? (prefill.skillReference ? [prefill.skillReference] : []);
+    const prior =
+      prefill.clearSkillSelections || skillsSelectionRef.current.key !== operationScope
+        ? []
+        : skillsSelectionRef.current.values;
+    const incomingIds = new Set(incoming.map((skill) => skill.skillId));
+    const merged = [
+      ...prior.filter((skill) => !incomingIds.has(skill.skillId)),
+      ...incoming.map(
+        ({ skillId, revisionId, storeInstallationId, storeInstallationRevisionId }) => ({
+          skillId,
+          revisionId,
+          ...(storeInstallationId ? { storeInstallationId } : {}),
+          ...(storeInstallationRevisionId ? { storeInstallationRevisionId } : {})
+        })
+      )
+    ];
+    if (merged.length > 8) {
+      setPendingSkillLaunch({ scope: operationScope, key: prefill.key });
+      return;
+    }
     if (prefill.oncePerNavigation && !consumeSessionLaunch(userIdRef.current, scope, prefill.key))
       return;
     if (prefill.plugins) setSelectedPlugins(prefill.plugins);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.files?.length) handleFiles(prefill.files);
     if (prefill.attachmentIds?.length)
-      void Promise.all(prefill.attachmentIds.map((id) => attachmentsApi.importAttachment(id, true)))
-        .catch(() => setNotice(interfaceCopy('部分附件未能恢复，请检查附件后再发送。')));
+      void Promise.all(
+        prefill.attachmentIds.map((id) => attachmentsApi.importAttachment(id, true))
+      ).catch(() => setNotice(interfaceCopy('部分附件未能恢复，请检查附件后再发送。')));
     if (prefill.resourceReference) {
       const reference = prefill.resourceReference;
       setResourceReferences((prior) =>
@@ -648,16 +739,7 @@ export default function SessionComposerAdapter({
           : [...prior, reference].slice(-16)
       );
     }
-    if (prefill.skillReference) {
-      const skill = prefill.skillReference;
-      // Same skill re-launched switches to that revision; the count stays ≤ 8.
-      setSelectedSkills((prior) =>
-        [
-          ...prior.filter((entry) => entry.skillId !== skill.skillId),
-          { skillId: skill.skillId, revisionId: skill.revisionId }
-        ].slice(-8)
-      );
-    }
+    if (incoming.length) setSelectedSkills(merged);
     if (!prefill.text.trim()) {
       composerInput.current?.focus();
       return;
@@ -668,7 +750,7 @@ export default function SessionComposerAdapter({
     setValue(next);
     persist(next);
     composerInput.current?.focus();
-  }, [prefill, persist, setSelectedSkills, handleFiles]);
+  }, [prefill, persist, setSelectedSkills, handleFiles, operationScope, scope, skillLaunchAttempt]);
 
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
     initialCapabilities.plugins
@@ -680,9 +762,16 @@ export default function SessionComposerAdapter({
   );
   const { current: currentPlugins, drift: toolDrift } = sessionPlugins;
 
-  const skillsCatalog = useSelfSkills({
-    enabled: signedIn && (catalogsWanted || selectedSkills.length > 0)
-  });
+  const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
+  const latestSkillsCatalog = useRef(skillsCatalog);
+  latestSkillsCatalog.current = skillsCatalog;
+  const pendingSkillSelections = useRef(new Map<string, { skills: Set<string> }>());
+  const [skillSelecting, setSkillSelecting] = useState(false);
+  useEffect(() => {
+    pendingSkillSelections.current.clear();
+    setSkillSelecting(false);
+    return () => pendingSkillSelections.current.clear();
+  }, [operationScope]);
   // Only revisions admission can actually seal: active skill, ready
   // non-revoked revision. The server re-verifies regardless.
   const skillChoices = (skillsCatalog.data ?? []).filter(
@@ -692,53 +781,131 @@ export default function SessionComposerAdapter({
       !skill.latestRevisionRevoked &&
       (skill.latestRevisionStatus ?? 'ready') === 'ready'
   );
-  const toggleSkill = (skillId: string, selected: boolean) => {
+  const toggleSkill = async (installationId: string, selected: boolean) => {
     if (!selected) {
-      setSelectedSkills((prior) => prior.filter((entry) => entry.skillId !== skillId));
+      pendingSkillSelections.current.delete(installationId);
+      setSkillSelecting(pendingSkillSelections.current.size > 0);
+      setSelectedSkills((prior) =>
+        prior.filter((entry) => (entry.storeInstallationId ?? entry.skillId) !== installationId)
+      );
       return;
     }
-    const revisionId = skillChoices.find((skill) => skill.id === skillId)?.latestRevisionId;
-    if (!revisionId) return;
-    setSelectedSkills((prior) =>
-      prior.length >= 8
-        ? prior
-        : [...prior.filter((entry) => entry.skillId !== skillId), { skillId, revisionId }]
-    );
+    const choice = skillChoices.find((skill) => skill.storeInstallationId === installationId);
+    if (!choice) return;
+    const expected = installedSkillSelections(choice);
+    const token = { skills: new Set(expected.map((skill) => skill.skillId)) };
+    // The latest explicit choice wins when two installations contain the same skill.
+    for (const [id, pending] of pendingSkillSelections.current)
+      if ([...pending.skills].some((id) => token.skills.has(id)))
+        pendingSkillSelections.current.delete(id);
+    pendingSkillSelections.current.set(installationId, token);
+    setSkillSelecting(true);
+    try {
+      const selections = await resolveSessionSkillSelections(installationId);
+      if (
+        pendingSkillSelections.current.get(installationId) !== token ||
+        activeScope.current !== operationScope
+      )
+        return;
+      const current = latestSkillsCatalog.current.data?.find(
+        (entry) => entry.storeInstallationId === installationId
+      );
+      if (
+        !current ||
+        latestSkillsCatalog.current.error ||
+        current.status !== 'active' ||
+        current.latestRevisionRevoked ||
+        (current.latestRevisionStatus ?? 'ready') !== 'ready' ||
+        JSON.stringify(installedSkillSelections(current)) !== JSON.stringify(expected) ||
+        selections.length !== token.skills.size ||
+        selections.some((skill) => !token.skills.has(skill.skillId))
+      )
+        throw new Error(interfaceCopy('技能安装已变化，请刷新后重试。'));
+      const prior =
+        skillsSelectionRef.current.key === operationScope ? skillsSelectionRef.current.values : [];
+      const merged = [
+        ...prior.filter(
+          (skill) =>
+            skill.storeInstallationId !== installationId && !token.skills.has(skill.skillId)
+        ),
+        ...selections
+      ];
+      if (merged.length > 8)
+        throw new Error(interfaceCopy('最多选择 8 项技能；请先移除部分选择，再重新选择该应用。'));
+      setSelectedSkills(merged);
+      setNotice(undefined);
+    } catch (error) {
+      if (
+        pendingSkillSelections.current.get(installationId) === token &&
+        activeScope.current === operationScope
+      )
+        setNotice(error instanceof Error ? error.message : interfaceCopy('技能读取失败，请重试。'));
+    } finally {
+      if (pendingSkillSelections.current.get(installationId) === token) {
+        pendingSkillSelections.current.delete(installationId);
+        setSkillSelecting(pendingSkillSelections.current.size > 0);
+      }
+    }
   };
   const skillDrift =
     !skillsCatalog.isLoading &&
     !skillsCatalog.error &&
     selectedSkills.some((selection) => {
-      const skill = skillsCatalog.data?.find((entry) => entry.id === selection.skillId);
+      const skill = skillsCatalog.data?.find(
+        (entry) =>
+          (selection.storeInstallationRevisionId ||
+            installedSkillSelections(entry).some((pin) => pin.skillId === selection.skillId)) &&
+          entry.storeInstallationId === selection.storeInstallationId
+      );
       return (
         !skill ||
         skill.status !== 'active' ||
-        (skill.latestRevisionId === selection.revisionId &&
+        (installedSkillSelections(skill).find((pin) => pin.skillId === selection.skillId)
+          ?.revisionId === selection.revisionId &&
           (skill.latestRevisionRevoked || (skill.latestRevisionStatus ?? 'ready') !== 'ready'))
+      );
+    });
+  const skillCompositionChanged =
+    !skillsCatalog.isLoading &&
+    !skillsCatalog.error &&
+    (skillsCatalog.data ?? []).some((skill) => {
+      const selected = selectedSkills.filter(
+        (pin) => pin.storeInstallationId === skill.storeInstallationId
+      );
+      if (selected.some((pin) => pin.storeInstallationRevisionId)) return false;
+      const pins = installedSkillSelections(skill);
+      return (
+        selected.length > 0 &&
+        (selected.length !== pins.length ||
+          pins.some((pin) => !selected.some((prior) => prior.skillId === pin.skillId)))
       );
     });
   const skillVersionUpdated =
     !skillsCatalog.isLoading &&
     !skillsCatalog.error &&
     selectedSkills.some((selection) => {
-      const skill = skillsCatalog.data?.find((entry) => entry.id === selection.skillId);
+      const skill = skillsCatalog.data?.find(
+        (entry) =>
+          installedSkillSelections(entry).some((pin) => pin.skillId === selection.skillId) &&
+          entry.storeInstallationId === selection.storeInstallationId
+      );
       return (
         skill?.status === 'active' &&
         Boolean(skill.latestRevisionId) &&
-        skill.latestRevisionId !== selection.revisionId
+        installedSkillSelections(skill).find((pin) => pin.skillId === selection.skillId)
+          ?.revisionId !== selection.revisionId
       );
     });
   const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
-  const selectedSkillById = new Map(selectedSkills.map((entry) => [entry.skillId, entry]));
   const skillGroup: AgentInputComposerCapabilityGroup = {
     id: 'skill',
     label: interfaceCopy('技能'),
     description: interfaceCopy('为本轮任务启用已安装的技能'),
     icon: Sparkles,
     limit: 8,
-    loading: skillsCatalog.isLoading,
+    loading: skillsCatalog.isLoading || skillSelecting,
     error: skillsCatalog.error ? interfaceCopy('技能目录读取失败') : undefined,
-    emptyText: interfaceCopy('还没有可用的技能，可先在技能中心安装'),
+    emptyText: interfaceCopy('还没有可用的技能，可先在应用商店安装'),
     disabledReason: !signedIn
       ? interfaceCopy('登录后可选择技能')
       : agentId
@@ -746,32 +913,68 @@ export default function SessionComposerAdapter({
         : undefined,
     onOpen: openCatalogs,
     onReload: () => void skillsCatalog.refetch(),
-    onToggle: (item, selected) => toggleSkill(item.id, selected),
+    onToggle: (item, selected) => void toggleSkill(item.id, selected),
     items: [
       ...skillChoices.map((skill) => {
-        const selection = selectedSkillById.get(skill.id);
+        const selected = selectedSkills.filter(
+          (pin) => pin.storeInstallationId === skill.storeInstallationId
+        );
+        const selection = selected.length > 0;
+        const pins = installedSkillSelections(skill);
+        const compositionChanged =
+          selection &&
+          !selected.some((pin) => pin.storeInstallationRevisionId) &&
+          (selected.length !== pins.length ||
+            pins.some((pin) => !selected.some((prior) => prior.skillId === pin.skillId)));
         return {
-          id: skill.id,
+          id: skill.storeInstallationId,
           name: skill.name,
           enterpriseProvided: skill.enterpriseProvided,
           description:
-            selection && selection.revisionId !== skill.latestRevisionId
-              ? interfaceCopy('有新版本；取消后重新选择即可改用')
+            selection &&
+            pins.some(
+              (pin) =>
+                selected.find((prior) => prior.skillId === pin.skillId)?.revisionId !==
+                pin.revisionId
+            )
+              ? interfaceCopy(
+                  selected.some((pin) => pin.storeInstallationRevisionId)
+                    ? '版本已更新，保留所选版本'
+                    : '版本已更新，新任务使用当前安装版本'
+                )
               : skill.description || undefined,
           selected: Boolean(selection),
           warning:
-            selection && agentId ? interfaceCopy('智能体发布自带技能，发送前请移除') : undefined
+            selection && agentId
+              ? interfaceCopy('智能体发布自带技能，发送前请移除')
+              : compositionChanged
+                ? interfaceCopy('技能组成已变化，请更新此应用的选择。')
+                : undefined
         };
       }),
       ...selectedSkills
-        .filter((selection) => !skillChoices.some((skill) => skill.id === selection.skillId))
+        .filter(
+          (selection) =>
+            !skillChoices.some(
+              (skill) => skill.storeInstallationId === selection.storeInstallationId
+            )
+        )
+        .filter(
+          (selection, index, selections) =>
+            selections.findIndex(
+              (entry) =>
+                (entry.storeInstallationId ?? entry.skillId) ===
+                (selection.storeInstallationId ?? selection.skillId)
+            ) === index
+        )
         .map((selection) => ({
-          id: selection.skillId,
+          id: selection.storeInstallationId ?? selection.skillId,
           name:
             skillsCatalog.data?.find((skill) => skill.id === selection.skillId)?.name ??
-            (prefill?.skillReference?.skillId === selection.skillId
-              ? prefill.skillReference.name
-              : interfaceCopy('已选择技能')),
+            (
+              prefill?.skillReferences ?? (prefill?.skillReference ? [prefill.skillReference] : [])
+            ).find((skill) => skill.skillId === selection.skillId)?.name ??
+            interfaceCopy('已选择技能'),
           selected: true,
           warning: skillsCatalog.data ? interfaceCopy('该技能已不可用，请移除') : undefined
         }))
@@ -833,16 +1036,32 @@ export default function SessionComposerAdapter({
   const [preparedFreshKey, setPreparedFreshKey] = useState<string>();
   const freshPreparation = freshStartKey ? `${operationScope}:${freshStartKey}` : undefined;
   const preparingFresh = Boolean(freshPreparation && preparedFreshKey !== freshPreparation);
-  const contributionNavigationReason = contributions.find((entry) => entry.navigationDisabledReason)?.navigationDisabledReason;
+  const [modelSetupOpen, setModelSetupOpen] = useModelSetupPrompt(
+    authSubjectId(user),
+    promptForModelSetup &&
+      signedIn &&
+      !remoteSession &&
+      !externalProvider &&
+      !preparingFresh &&
+      !locked &&
+      !session.state.session &&
+      modelId === 'auto' &&
+      defaultModel.isSuccess &&
+      !defaultModel.data?.available &&
+      (!defaultModel.data?.defaultModelId || defaultModel.data.defaultModelId === 'auto')
+  );
+  const contributionNavigationReason = contributions.find(
+    (entry) => entry.navigationDisabledReason
+  )?.navigationDisabledReason;
   const projectSwitchBlocked =
-    contributionCreating || Boolean(contributionNavigationReason) ||
+    contributionCreating ||
+    Boolean(contributionNavigationReason) ||
     session.submitting ||
     !attachmentRestoreSettled ||
     attachments.some((item) => item.state === 'uploading' || !item.attachment);
-  const projectSwitchReason =
-    contributionCreating
-      ? interfaceCopy('正在准备新会话…')
-      : contributionNavigationReason
+  const projectSwitchReason = contributionCreating
+    ? interfaceCopy('正在准备新会话…')
+    : contributionNavigationReason
       ? contributionNavigationReason
       : session.submitting
         ? interfaceCopy('请等待发送结果后切换项目。')
@@ -862,13 +1081,24 @@ export default function SessionComposerAdapter({
       skills: selectedSkills,
       references: resourceReferences,
       documents: documentReferences,
-      agent: agentId ? { id: agentId, name: agentName ?? interfaceCopy('已选择智能体') } : undefined
+      agent: agentId
+        ? {
+            id: agentId,
+            name: agentName ?? interfaceCopy('已选择智能体'),
+            ...(agentInstallationId ? { installationId: agentInstallationId } : {}),
+            ...(agentInstallationRevisionId
+              ? { installationRevisionId: agentInstallationRevisionId }
+              : {})
+          }
+        : undefined
     });
   const navigationGuardRef = useRef<() => boolean>(() => true);
   const currentSnapshotRef = useRef(currentSnapshot);
   currentSnapshotRef.current = currentSnapshot;
   const canCarryDraftRef = useRef<() => boolean>(() => true);
-  canCarryDraftRef.current = () => attachmentRestoreSettled && !attachments.some((item) => item.state === 'uploading' || !item.attachment);
+  canCarryDraftRef.current = () =>
+    attachmentRestoreSettled &&
+    !attachments.some((item) => item.state === 'uploading' || !item.attachment);
   navigationGuardRef.current = () => {
     if (!userId) return true;
     if (projectSwitchBlocked) {
@@ -965,7 +1195,7 @@ export default function SessionComposerAdapter({
           externalProvider === 'cursor' ||
           externalProvider === 'openclaw') && (
           <ExternalProjectAccess
-            key={`${user?.accountId}:${externalProvider}:${scope}`}
+            key={`${authSubjectId(user)}:${externalProvider}:${scope}`}
             authorized={
               !!externalAgents.data?.agents.find((entry) => entry.provider === externalProvider)
                 ?.available
@@ -1023,12 +1253,19 @@ export default function SessionComposerAdapter({
       if (preparingFresh) return;
       if (remoteSession) {
         if (locked || session.submitting || !valueRef.current.trim()) return;
-        if (attachments.length && (!remoteAttachmentsAllowed || attachments.some(item => item.state !== 'ready'))) {
-          setNotice(interfaceCopy(remoteAttachmentsAllowed ? '请先处理未就绪的附件。' : '此会话尚未授权发送附件。'));
+        if (
+          attachments.length &&
+          (!remoteAttachmentsAllowed || attachments.some((item) => item.state !== 'ready'))
+        ) {
+          setNotice(
+            interfaceCopy(
+              remoteAttachmentsAllowed ? '请先处理未就绪的附件。' : '此会话尚未授权发送附件。'
+            )
+          );
           return;
         }
         const text = valueRef.current;
-        const sentAttachments = attachments.map(item => item.localId);
+        const sentAttachments = attachments.map((item) => item.localId);
         const result = await session.submit({ text, attachments: submitRefs, kind: sendMode });
         if (!result.ok) {
           setNotice(result.error ?? interfaceCopy('发送未完成'));
@@ -1059,7 +1296,7 @@ export default function SessionComposerAdapter({
       ) {
         setNotice(
           interfaceCopy(
-            '持续目标请使用原生助手或智能体；文档修改选区请先单独发送。当前草稿已保留。'
+            '此选择暂不支持持续目标，请切换到 KeeCo 助手或智能体。文档选区需单独发送，当前草稿已保留。'
           )
         );
         return;
@@ -1073,10 +1310,18 @@ export default function SessionComposerAdapter({
           ? '请根据所选技能处理这些材料。'
           : '');
       const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
-      if ((!text && !annotationsAttached) || session.submitting || creatorDeciding) return;
+      if (
+        (!text && !annotationsAttached) ||
+        session.submitting ||
+        creatorDeciding ||
+        skillLaunchBlocked
+      )
+        return;
       if (nativeHistory && !nativeHistory.resumeSupported) {
         setNotice(
-          interfaceCopy('此会话的原生续聊尚未接通 KeeCo 目录授权与审批，暂不能在这里发送。')
+          interfaceCopy(
+            '此智能体的原有会话暂不支持在 KeeCo 中继续发送，请在原应用中继续或新建会话。'
+          )
         );
         return;
       }
@@ -1174,8 +1419,22 @@ export default function SessionComposerAdapter({
       if (sendMode === 'advance' && (reviewedPlan || !documentReferences.length) && toolDrift) {
         return;
       }
+      if (sendMode === 'advance' && skillCompositionChanged) return;
       if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
         setNotice(interfaceCopy('智能体发布自带技能，不能追加技能选择。'));
+        return;
+      }
+      if (sendMode === 'advance' && pendingSkillSelections.current.size) {
+        setNotice(interfaceCopy('正在读取技能安装，请稍后发送。'));
+        return;
+      }
+      if (
+        sendMode === 'advance' &&
+        selectedSkills.some(
+          (skill) => !appStoreSessionSelectionSchema.safeParse({ skills: [skill] }).success
+        )
+      ) {
+        setNotice(interfaceCopy('所选技能缺少有效安装，请从应用商店重新选择，或移除后发送。'));
         return;
       }
       setNotice(undefined);
@@ -1251,7 +1510,9 @@ export default function SessionComposerAdapter({
       // Each owner presents its own persistence recovery; ordinary chat remains usable.
       for (const contribution of contributions)
         if (contribution.onSubmitBackground)
-          void Promise.resolve().then(contribution.onSubmitBackground).catch(() => undefined);
+          void Promise.resolve()
+            .then(contribution.onSubmitBackground)
+            .catch(() => undefined);
       const result = await session.submit({
         text,
         ...(!reviewedPlan && goalOptions ? { goal: goalOptions } : {}),
@@ -1285,7 +1546,13 @@ export default function SessionComposerAdapter({
         externalProject.grant.state === 'active'
           ? { externalProjectGrantId: externalProject.grant.id }
           : {}),
-        ...(sendMode === 'advance' && submittedAgentId ? { agentId: submittedAgentId } : {}),
+        ...(sendMode === 'advance' && submittedAgentId
+          ? {
+              agentId: submittedAgentId,
+              ...(agentInstallationId ? { agentInstallationId } : {}),
+              ...(agentInstallationRevisionId ? { agentInstallationRevisionId } : {})
+            }
+          : {}),
         ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
         ...(!reviewedPlan && sendMode === 'advance' && documentReferences.length
           ? { documentReferences }
@@ -1354,12 +1621,16 @@ export default function SessionComposerAdapter({
       persist,
       selectedPlugins,
       selectedSkills,
+      skillLaunchBlocked,
+      skillCompositionChanged,
       attachments,
       remoteAttachmentsAllowed,
       executionOptions,
       goalOptions,
       operationScope,
       agentId,
+      agentInstallationId,
+      agentInstallationRevisionId,
       externalProvider,
       currentProjectId,
       nativeHistory,
@@ -1688,12 +1959,63 @@ export default function SessionComposerAdapter({
             </div>
           ) : null}
           {notice ||
+          skillLaunchBlocked ||
+          skillCompositionChanged ||
           (skillDrift && selectedSkills.length) ||
           skillVersionUpdated ||
           runtimeModeDrift ||
           toolDrift ||
           agents.error ? (
             <div className="sess-composer-notices">
+              {skillLaunchBlocked ? (
+                <p className="sess-notice" role="alert">
+                  {interfaceCopy('最多选择 8 项技能；请先移除部分选择，再重试添加。')}
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={() => {
+                      lastPrefillKey.current = undefined;
+                      setSkillLaunchAttempt((attempt) => attempt + 1);
+                    }}
+                  >
+                    {interfaceCopy('重试添加技能')}
+                  </ControlButton>
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={() => {
+                      if (prefill?.oncePerNavigation)
+                        consumeSessionLaunch(userIdRef.current, scope, prefill.key);
+                      setPendingSkillLaunch(undefined);
+                    }}
+                  >
+                    {interfaceCopy('不添加')}
+                  </ControlButton>
+                </p>
+              ) : null}
+              {skillCompositionChanged ? (
+                <p className="sess-notice" role="alert">
+                  {interfaceCopy('技能组成已变化，请更新此应用的选择。')}
+                  {skillChoices
+                    .filter((skill) =>
+                      selectedSkills.some(
+                        (pin) =>
+                          pin.storeInstallationId === skill.storeInstallationId &&
+                          !pin.storeInstallationRevisionId
+                      )
+                    )
+                    .map((skill) => (
+                      <ControlButton
+                        key={skill.storeInstallationId}
+                        type="text"
+                        disabled={skillSelecting}
+                        onClick={() => void toggleSkill(skill.storeInstallationId, true)}
+                      >
+                        {interfaceCopy('更新选择')} · {skill.name}
+                      </ControlButton>
+                    ))}
+                </p>
+              ) : null}
               {notice ? (
                 <p className="sess-notice" role="alert">
                   {notice}
@@ -1701,12 +2023,16 @@ export default function SessionComposerAdapter({
               ) : null}
               {skillDrift && selectedSkills.length ? (
                 <p className="sess-notice" role="alert">
-                  {interfaceCopy('所选技能已变更，请重新选择')}
+                  {interfaceCopy('所选技能暂不可用，请检查安装状态或移除后发送')}
                 </p>
               ) : null}
               {!skillDrift && skillVersionUpdated ? (
                 <p className="sess-notice" data-tone="info">
-                  {interfaceCopy('技能有新版本；本轮保留已选版本，发送时检查是否可用。')}
+                  {interfaceCopy(
+                    selectedSkills.some((pin) => pin.storeInstallationRevisionId)
+                      ? '技能已更新，固定选择保留所选版本。'
+                      : '技能已更新，新任务使用当前安装版本。'
+                  )}
                 </p>
               ) : null}
               {runtimeModeDrift ? (
@@ -1772,7 +2098,7 @@ export default function SessionComposerAdapter({
           </Modal>
           {agentAccessProvider && (
             <ExternalAgentAccessDialog
-              key={`${user?.accountId}:${scope}:${agentAccessProvider}`}
+              key={`${authSubjectId(user)}:${scope}:${agentAccessProvider}`}
               provider={agentAccessProvider}
               agent={externalAgents.data?.agents.find(
                 (entry) => entry.provider === agentAccessProvider
@@ -1832,20 +2158,36 @@ export default function SessionComposerAdapter({
                 : {}),
               model: !preparingFresh && !externalProvider,
               runtimeModes: false,
-              ...(hasMobileNativeCarrier() ? { files: false, agents: false } : {})
+              ...(hasMobileNativeCarrier() ? { agents: false } : {})
             }}
-            voiceDisabledReason={contributions.find((entry) => entry.voiceDisabledReason)?.voiceDisabledReason}
-            voiceActions={contributions.flatMap((entry) => entry.voiceAction ? [{
-              id: entry.key,
-              label: entry.voiceAction.label,
-              icon: entry.voiceAction.icon,
-              disabledReason: preparingFresh || contributionCreating ? interfaceCopy('正在准备新会话…')
-                : locked ? interfaceCopy('当前会话不可操作')
-                : !session.state.session?.id && !scope.startsWith('session:') && projectSwitchBlocked ? projectSwitchReason
-                : entry.voiceAction.disabledReason,
-              onExecute: () => void openContribution(entry)
-            }] : [])}
-            voiceMenuLabel={contributions.length === 1 ? contributions[0].voiceAction?.menuLabel : undefined}
+            voiceDisabledReason={
+              contributions.find((entry) => entry.voiceDisabledReason)?.voiceDisabledReason
+            }
+            voiceActions={contributions.flatMap((entry) =>
+              entry.voiceAction
+                ? [
+                    {
+                      id: entry.key,
+                      label: entry.voiceAction.label,
+                      icon: entry.voiceAction.icon,
+                      disabledReason:
+                        preparingFresh || contributionCreating
+                          ? interfaceCopy('正在准备新会话…')
+                          : locked
+                            ? interfaceCopy('当前会话不可操作')
+                            : !session.state.session?.id &&
+                                !scope.startsWith('session:') &&
+                                projectSwitchBlocked
+                              ? projectSwitchReason
+                              : entry.voiceAction.disabledReason,
+                      onExecute: () => void openContribution(entry)
+                    }
+                  ]
+                : []
+            )}
+            voiceMenuLabel={
+              contributions.length === 1 ? contributions[0].voiceAction?.menuLabel : undefined
+            }
             onVoiceSettings={() => setVoiceSettingsOpen(true)}
             contextControls={attachedTop ? undefined : projectChrome}
             attachedTop={
@@ -1855,7 +2197,9 @@ export default function SessionComposerAdapter({
                     <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />
                   )}
                   {attachedTop}
-                  {contributions.map((entry) => <Fragment key={entry.key}>{entry.controls}</Fragment>)}
+                  {contributions.map((entry) => (
+                    <Fragment key={entry.key}>{entry.controls}</Fragment>
+                  ))}
                 </>
               ) : undefined
             }
@@ -1922,12 +2266,6 @@ export default function SessionComposerAdapter({
             }
             leadingChrome={
               <>
-                {!preparingFresh && !externalProvider && modelId === 'auto' && defaultModel.errorMessage && (
-                  <div className="sess-model-recovery" role="status">
-                    <span>{defaultModel.errorMessage}</span>
-                    <ControlButton type="text" onClick={() => setModelSetupOpen(true)}>{interfaceCopy('连接模型')}</ControlButton>
-                  </div>
-                )}
                 {session.state.session?.nativeHistory?.state === 'unavailable' && (
                   <ControlButton
                     type="text"
@@ -1968,7 +2306,8 @@ export default function SessionComposerAdapter({
             onSubmit={async () => {
               await handleSubmit();
             }}
-            extensionActions={preparingFresh ? [] : mobileMedia.actions}
+            onSelectPhotos={mobileMedia.selectPhotos}
+            attachmentPickerBusy={mobileMedia.busy}
             onSelectFiles={mobileMedia.selectFile}
             onFilesSelected={preparingFresh ? undefined : handleFiles}
             attachments={attachments}
@@ -2026,6 +2365,8 @@ export default function SessionComposerAdapter({
             }}
             submitPending={session.submitting || creatorDeciding}
             submitDisabled={
+              skillLaunchBlocked ||
+              (sendMode === 'advance' && skillCompositionChanged) ||
               compaction.pending ||
               Boolean(locked) ||
               (externalProject?.provider === externalProvider &&
@@ -2132,6 +2473,7 @@ export default function SessionComposerAdapter({
           {mobileMedia.error ? <p role="alert">{mobileMedia.error}</p> : null}
           {previewAttachment ? (
             <SessionAttachmentPreview
+              purpose="input"
               attachment={previewAttachment}
               onClose={() => setPreviewAttachment(undefined)}
             />

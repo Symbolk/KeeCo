@@ -72,7 +72,10 @@ compact JSON encoding below, with files sorted lexicographically by path. Every
 regular package file, including `plugin.json`, appears once:
 
 ```json
-{"schemaVersion":"tlaic.plugin.descriptor-closure/v1","files":[{"path":"plugin.json","digest":"sha256:<hex>","bytes":123,"executable":false}]}
+{
+  "schemaVersion": "tlaic.plugin.descriptor-closure/v1",
+  "files": [{ "path": "plugin.json", "digest": "sha256:<hex>", "bytes": 123, "executable": false }]
+}
 ```
 
 The Release's `descriptorClosureDigest` identifies this portable index, and

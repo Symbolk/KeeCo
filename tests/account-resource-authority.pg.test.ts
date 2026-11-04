@@ -15,6 +15,8 @@ import {
   resolveAuthorizedModelById
 } from '@keeco/model-gateway';
 import { buildApp } from '../apps/api/src/app.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { managementCookie } from './helpers/account-world.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'one account discovers and opens resources without context switching; membership restrictions affect only their resources',
@@ -23,7 +25,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     if (!loaded.database) throw new Error('Dedicated TEST database required');
     const schema = 'resource_authority_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-resource-authority-'));
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
@@ -175,10 +177,19 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         })
       ).json().companion;
       const catalogTarget = `resourceTenantId=${encodeURIComponent(team.id)}`;
+      const managementHeaders = {
+        'x-keeco-credential-audience': 'management',
+        cookie: await managementCookie(
+          app,
+          person.headers.cookie,
+          'Resource-authority-test-123',
+          team.id as string
+        )
+      };
       const provider = await app.inject({
         method: 'POST',
         url: `/api/v1/model-providers?${catalogTarget}`,
-        headers: person.headers,
+        headers: managementHeaders,
         payload: {
           providerKey: 'company',
           name: 'Company',
@@ -190,16 +201,26 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const model = await app.inject({
         method: 'POST',
         url: `/api/v1/models?${catalogTarget}`,
-        headers: person.headers,
+        headers: managementHeaders,
         payload: {
           providerId: provider.json().data.id,
           modelId: 'shared-model',
           upstreamModelId: 'shared-model',
-          name: { zh: 'Shared model' }
+          name: 'Shared model'
         }
       });
       expect(model.statusCode, model.body).toBe(201);
       const modelId = model.json().data.id as string;
+      expect(
+        (await app.inject({ url: '/api/v1/models/available', headers: person.headers })).json().data
+      ).toEqual([]);
+      const grant = await app.inject({
+        method: 'POST',
+        url: `/api/v1/model-grants?${catalogTarget}`,
+        headers: managementHeaders,
+        payload: { modelCatalogId: modelId, scope: 'user', subjectId: member.userId }
+      });
+      expect(grant.statusCode, grant.body).toBe(201);
       const catalog = new PgModelCatalogStore(pool);
       const policy = new TenantScopeModelAccessPolicy(catalog, async (principal) => {
         const identity = await readResourceIdentity(pool, {
@@ -207,10 +228,19 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         });
         return identity?.members.map((m) => ({ tenantId: m.tenant_id, userId: m.id })) ?? [];
       });
-      const assertPerson = async () => {
-        expect((await app.inject({ url: '/api/v1/me', headers: person.headers })).json()).toEqual(
-          person.me
+      const assertPerson = async (memberOfTeam: boolean) => {
+        const current = (await app.inject({ url: '/api/v1/me', headers: person.headers })).json();
+        const memberships = current.principal.memberships as { tenantId: string }[];
+        expect(memberships.some((membership) => membership.tenantId === team.id)).toBe(
+          memberOfTeam
         );
+        expect({
+          ...current,
+          principal: {
+            ...current.principal,
+            memberships: memberships.filter((membership) => membership.tenantId !== team.id)
+          }
+        }).toEqual(person.me);
         expect(
           (
             await app.inject({
@@ -228,7 +258,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           expect.arrayContaining([expect.objectContaining({ kind: 'personal', writable: true })])
         );
       };
-      await assertPerson();
+      await assertPerson(true);
       const list = await app.inject({ url: '/api/v1/sessions?limit=1', headers: person.headers });
       expect(list.statusCode, list.body).toBe(200);
       const next = await app.inject({
@@ -285,12 +315,12 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           })
         ).statusCode
       ).toBe(403);
-      for (const restriction of [
-        'UPDATE identity_tenants SET sso_required=true WHERE id=$1',
-        "UPDATE identity_tenants SET sso_required=false,status='suspended' WHERE id=$1"
-      ]) {
+      for (const [restriction, membershipVisible] of [
+        ['UPDATE identity_tenants SET sso_required=true WHERE id=$1', true],
+        ["UPDATE identity_tenants SET sso_required=false,status='suspended' WHERE id=$1", false]
+      ] as const) {
         await pool.query(restriction, [team.id]);
-        await assertPerson();
+        await assertPerson(membershipVisible);
         expect(
           (
             await app.inject({
@@ -333,7 +363,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         "UPDATE identity_account_memberships SET status='left',left_at=now() WHERE user_id=$1",
         [member.userId]
       );
-      await assertPerson();
+      await assertPerson(false);
       expect(
         (await app.inject({ url: '/api/v1/projects', headers: person.headers })).json().projects
       ).toEqual([]);

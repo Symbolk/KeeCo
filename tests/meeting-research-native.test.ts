@@ -10,6 +10,8 @@ import { MEETING_RESEARCH_TOOLS, MEETING_RESEARCH_BUDGET } from '@keeco/contract
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
+// Deterministic transport verifies authorization, native budgets and persistence only.
+// It does not validate model reasoning, recording or transcription.
 it('automatically researches a finalized meeting in a bounded native read-only run and fences revoked work', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-meeting-research-'));
   const results: string[] = [];
@@ -149,6 +151,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
       }),
       {
         admissionRuns: true,
+        userTerminalHome: join(directory, 'home'),
         hostKey: {
           id: 'test-only',
           state: async () => 'available',
@@ -158,11 +161,11 @@ it('automatically researches a finalized meeting in a bounded native read-only r
         }
       }
     );
-    const login = await host.accounts.localDefault({ ip: null, userAgent: 'isolated' });
+    const login = await host.owners.bootstrap({ ip: null, userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `meeting_research=${login.login.token}`
+      cookie: `meeting_research=${login.token}`
     };
     const send = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
@@ -170,7 +173,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
     const providerId = newEntityId();
     await catalog.createProvider({
       id: providerId,
-      tenantId: login.tenantId,
+      tenantId: login.owner.tenantId,
       providerKey: 'isolated-meeting-research',
       name: 'Protocol fixture',
       baseUrl: `http://127.0.0.1:${address.port}`,
@@ -185,7 +188,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
     for (const [index, id] of modelIds.entries()) {
       await catalog.createModel({
         id,
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         providerId,
         ownerUserId: null,
         modelId: `fixture-${index}`,
@@ -206,7 +209,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
         status: 'enabled'
       });
       await catalog.createManualRoute({
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         modelCatalogId: id,
         providerId,
         upstreamModelId: `fixture-${index}`,
@@ -218,36 +221,36 @@ it('automatically researches a finalized meeting in a bounded native read-only r
         status: 'enabled'
       });
     }
-    const capabilities = (
-      await host.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-    ).json().capabilities;
-    const allowed = [
-      'agent.capabilities',
-      'session.meeting.read',
-      'session.meeting.next',
-      'session.meeting.update'
-    ];
-    const grant = await send('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: allowed.map((id) => {
-        const item = capabilities.find((capability: { id: string }) => capability.id === id);
-        expect(item, id).toBeDefined();
-        return {
-          capability: id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        };
-      })
-    });
-    expect(grant.statusCode, grant.body).toBe(200);
-    const me = (await host.app.inject({ url: '/api/v1/me', headers })).json();
+    const ready = await host.runtime.context.appStore.meetingHost!.admitted();
+    expect(ready, 'the original host must prepare the meeting application').toBeTruthy();
+    const permissions = `/api/v1/app-store/items/${ready!.plan.itemId}/permissions`;
+    for (const capability of [
+      'meeting.read',
+      'meeting.capture',
+      'meeting.organize',
+      'meeting.research'
+    ]) {
+      const response = await host.app.inject({ url: permissions, headers });
+      expect(response.statusCode, response.body).toBe(200);
+      const item = response
+        .json()
+        .capabilities.find((row: { id: string }) => row.id === capability);
+      expect(item, capability).toBeDefined();
+      const grant = await send(`${permissions}/mode`, {
+        capability,
+        mode: 'allow',
+        revision: item.settingsRevision,
+        definitionDigest: item.definitionDigest
+      });
+      expect(grant.statusCode, grant.body).toBe(200);
+    }
     const sessionId = newEntityId();
     await host.runtime.context.personalLocalSessions.store.createSession({
       sessionId,
-      tenantId: login.tenantId,
+      tenantId: login.owner.tenantId,
       workspaceId: configSchema.parse({}).runtime.workspaceId,
       ownerType: 'human',
-      ownerId: me.id,
+      ownerId: login.owner.userId,
       title: '隔离会议研究',
       now: new Date()
     });
@@ -267,7 +270,11 @@ it('automatically researches a finalized meeting in a bounded native read-only r
       const response = await send(path, payload);
       expect(response.statusCode, response.body).toBe(200);
     }
-    const actor = { accountId: me.accountId, tenantId: me.tenantId, userId: me.id };
+    const actor = {
+      ownerId: login.owner.ownerId,
+      tenantId: login.owner.tenantId,
+      userId: login.owner.userId
+    };
     const digest = {
       notes: [],
       overview: [],
@@ -341,6 +348,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
       ok: false,
       reason: 'meeting_research_source_changed'
     });
+    expect((await db.query('SELECT id FROM identity_accounts')).rows).toHaveLength(0);
   } finally {
     await host?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));

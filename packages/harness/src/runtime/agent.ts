@@ -102,7 +102,10 @@ export interface Agent {
    * handoffs run while inference waits, or after the driver becomes idle.
    * atBoundary is reserved for recovery or a tool hook that already suspends
    * the loop; it must not be used to bypass the live admission window. */
-  handoffInput<T>(task: () => Promise<T>, options?: { atBoundary: boolean; signal?: AbortSignal; timeoutMs?: number }): Promise<T>;
+  handoffInput<T>(
+    task: () => Promise<T>,
+    options?: { atBoundary: boolean; signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<T>;
 
   /**
    * Run one non-turn maintenance task from the true idle phase. The task starts
@@ -939,22 +942,7 @@ export function agentEvents(
     ({ ...payload, agent }) as PayloadOf<K>;
   return {
     emit(name, payload) {
-      // Cordis emit invokes callbacks through Array.map: one synchronous throw
-      // starves later listeners, and returned promises are discarded. Agent
-      // notifications are non-vetoing, so resolve the same filtered callback
-      // set ourselves and contain both failure modes independently.
-      const args: unknown[] = [carrier, name, fused(payload)];
-      const callbacks = ctx.events.dispatch('emit', args);
-      for (const callback of callbacks) {
-        try {
-          const returned: unknown = callback(...args);
-          void Promise.resolve(returned).catch((error: unknown) => {
-            ctx.logger.warn(`agent event "${name}" listener rejected: ${String(error)}`);
-          });
-        } catch (error: unknown) {
-          ctx.logger.warn(`agent event "${name}" listener threw: ${String(error)}`);
-        }
-      }
+      ctx.events.emitSafe(carrier, name, fused(payload));
     },
     async serial(name, payload) {
       // The events mixin accessor returns a pre-bound function; the variadic

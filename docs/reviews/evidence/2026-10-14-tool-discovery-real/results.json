@@ -38,9 +38,7 @@
             "cacheWriteTokens": 48263,
             "completionTokens": 125
           },
-          "toolCalls": [
-            "session.prompt"
-          ]
+          "toolCalls": ["session.prompt"]
         },
         {
           "round": 2,
@@ -64,9 +62,7 @@
             "cacheWriteTokens": 2894,
             "completionTokens": 118
           },
-          "toolCalls": [
-            "agent.finish"
-          ]
+          "toolCalls": ["agent.finish"]
         }
       ],
       "output": "你好！我是 Claude Code，可以帮你写代码、查资料、整理文档、做演示文稿这些事。说说你想做什么就行。"
@@ -189,10 +185,7 @@
           "cacheWriteTokens": 1969,
           "completionTokens": 335
         },
-        "toolCalls": [
-          "agent.plan",
-          "agent.capabilities"
-        ]
+        "toolCalls": ["agent.plan", "agent.capabilities"]
       },
       {
         "round": 2,
@@ -204,9 +197,7 @@
           "cacheWriteTokens": 7242,
           "completionTokens": 47
         },
-        "toolCalls": [
-          "project.files.list"
-        ]
+        "toolCalls": ["project.files.list"]
       },
       {
         "round": 3,
@@ -218,10 +209,7 @@
           "cacheWriteTokens": 4732,
           "completionTokens": 378
         },
-        "toolCalls": [
-          "agent.plan",
-          "project.files.read"
-        ]
+        "toolCalls": ["agent.plan", "project.files.read"]
       },
       {
         "round": 4,
@@ -233,11 +221,7 @@
           "cacheWriteTokens": 5222,
           "completionTokens": 882
         },
-        "toolCalls": [
-          "agent.plan",
-          "project.files.write",
-          "project.files.write"
-        ]
+        "toolCalls": ["agent.plan", "project.files.write", "project.files.write"]
       },
       {
         "round": 5,
@@ -266,19 +250,12 @@
           "cacheWriteTokens": 8785,
           "completionTokens": 437
         },
-        "toolCalls": [
-          "agent.finish"
-        ]
+        "toolCalls": ["agent.finish"]
       }
     ],
     "output": "销售分析交付已完成并通过核对。\n\n产出文件（写入项目工作区，源文件 sales.csv 未改动，仍为 8 行原样）：\n- summary.json：completedCount=6，canceledCount=2，totalAmount=710，regionTotals={east:200, north:250, south:260}\n- report.md（中文）：含统计口径、地区金额表、取消订单处理说明、总额\n\n核对结果：重新读取两个输出文件与 sales.csv 逐条比对——completed 订单 6 条（O-001/002/003/005/006/008），金额 east 120+80=200、south 200+60=260、north 150+100=250，合计 710；canceled 2 条（O-004 south 50、O-007 east 30，共 80）已排除。计数 6+2=8 与源数据条数一致，地区金额与总额均与源数据吻合，无差异。"
   },
-  "realPlanCheckpoints": [
-    3,
-    4,
-    5,
-    6
-  ],
+  "realPlanCheckpoints": [3, 4, 5, 6],
   "completionGuardReplay": {
     "kind": "deterministic host replay using the real accepted plan; no additional model calls",
     "prematureTextRejected": true,
@@ -568,10 +545,7 @@
   "cleanup": {
     "greeting": true,
     "complex": true,
-    "schemaNames": [
-      "tool_discovery_e308f3e978175eaf",
-      "tool_discovery_61517f05f008068e"
-    ],
+    "schemaNames": ["tool_discovery_e308f3e978175eaf", "tool_discovery_61517f05f008068e"],
     "attachmentsRemoved": true
   },
   "artifacts": {

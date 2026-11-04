@@ -7,8 +7,10 @@ import {
 } from '@keeco/plugins';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SystemPrompt, renderPrompt, renderContextSections } from '@keeco/harness/runtime/context';
-import { modelFacingToolSchema } from '@keeco/agent-runtime';
+import { nativeToolParameters } from './tool-parameters.js';
 import { defineNativeTargetToolDefinitions, type NativeRunResolver } from './native-tool-bridge.js';
+import { SessionPluginBindingError } from './session-plugin-error.js';
+import type { AgentBindingUseGuard } from '../agent-binding-use.js';
 
 /** The scoped host port used by plugins that choose to expose governed tools.
  * A plugin that only provides services/hooks has no dependency on this port. */
@@ -18,7 +20,8 @@ class SessionCapabilities extends Service {
     private readonly binding: ExecutionBinding,
     private readonly targets: readonly ExecutionTarget[],
     private readonly runFor: NativeRunResolver,
-    private readonly modelTools: ToolRuntime | undefined
+    private readonly modelTools: ToolRuntime | undefined,
+    private readonly withBindingCommitGuard?: AgentBindingUseGuard
   ) {
     super(ctx, 'sessionCapabilities');
   }
@@ -35,16 +38,19 @@ class SessionCapabilities extends Service {
       if (!tool) continue;
       const target = this.targets.find((value) => value.describeCapability?.(id));
       if (!target || target.describeCapability?.(id)?.version !== tool.capabilityVersion)
-        throw new Error('session_plugin_capability_changed');
+        throw new SessionPluginBindingError('session_plugin_capability_changed');
       for (const definition of defineNativeTargetToolDefinitions({
         target,
         capabilityId: id,
-        runFor: this.runFor
+        runFor: this.runFor,
+        ...(this.withBindingCommitGuard
+          ? { withBindingCommitGuard: this.withBindingCommitGuard }
+          : {})
       }))
         runtime!.register({
           ...definition,
           ...(options.initiallyVisible?.includes(id) ? { initiallyVisible: true as const } : {}),
-          parameters: modelFacingToolSchema(definition.parameters, tool)
+          parameters: nativeToolParameters(definition.parameters, tool)
         });
     }
   }
@@ -55,13 +61,16 @@ export async function sessionPluginComposition(
   binding: ExecutionBinding,
   targets: readonly ExecutionTarget[],
   runFor: NativeRunResolver,
-  resolve: (entry: BoundSessionPlugin) => Promise<PluginRegistration>
+  resolve: (entry: BoundSessionPlugin) => Promise<PluginRegistration>,
+  withBindingCommitGuard?: AgentBindingUseGuard
 ): Promise<readonly Plugin[]> {
-  if (!binding.pluginComposition) return sessionPluginAdapters(binding, targets, runFor);
+  if (!binding.pluginComposition)
+    return sessionPluginAdapters(binding, targets, runFor, withBindingCommitGuard);
   const installed = sessionPluginAdapters(
     { ...binding, tools: binding.tools.filter((tool) => !tool.cordis) },
     targets,
-    runFor
+    runFor,
+    withBindingCommitGuard
   );
   if (!binding.pluginComposition.length) return installed;
   const registrations = await Promise.all(binding.pluginComposition.map(resolve));
@@ -73,7 +82,7 @@ export async function sessionPluginComposition(
   }));
   for (const [index, registration] of registrations.entries()) {
     if (registration.name !== entries[index]!.name || registration.id !== entries[index]!.id)
-      throw new Error('session_plugin_module_changed');
+      throw new SessionPluginBindingError('session_plugin_module_changed');
   }
   const modules = new Map<string, PluginRegistration>();
   for (const registration of registrations) {
@@ -110,7 +119,14 @@ export async function sessionPluginComposition(
         const host: Plugin.Object = {
           name: 'session-capabilities',
           apply(hostCtx) {
-            new SessionCapabilities(hostCtx, binding, targets, runFor, modelTools);
+            new SessionCapabilities(
+              hostCtx,
+              binding,
+              targets,
+              runFor,
+              modelTools,
+              withBindingCommitGuard
+            );
           }
         };
         await scope.plugin(host);
@@ -235,38 +251,73 @@ export class GraphSessionCompositions implements GraphSessionCompositionPort {
 export function sessionPluginAdapters(
   binding: ExecutionBinding,
   targets: readonly ExecutionTarget[],
-  runFor: NativeRunResolver
+  runFor: NativeRunResolver,
+  withBindingCommitGuard?: AgentBindingUseGuard
 ): readonly Plugin[] {
   const groups = new Map<string, (typeof binding.tools)[number][]>();
   for (const tool of binding.tools) {
-    if (!tool.cordis && !tool.plugin) continue;
+    if (!tool.cordis && !tool.plugin && !tool.connector) continue;
     const id = tool.cordis
       ? `${tool.cordis.sourceNamespace}:${tool.cordis.packageKey}`
-      : tool.plugin!.installationId;
+      : tool.plugin
+        ? tool.plugin.installationId
+        : `connector:${tool.connector!.connectorId}`;
     const group = groups.get(id) ?? [];
     group.push(tool);
     groups.set(id, group);
   }
   return [...groups].map(([id, tools]) => ({
     name: `session-adapter:${id}`,
-    inject: ['tools'],
+    inject: ['tools', 'systemPrompt'],
     apply(ctx) {
-      const runtime = ctx.get('tools') as ToolRuntime;
+      const runtime = ctx.tools;
+      const unavailable: string[] = [];
       for (const tool of tools) {
-        const target = targets.find((value) => value.describeCapability?.(tool.capability));
-        const capability = target?.describeCapability?.(tool.capability);
-        if (!target || !capability || capability.version !== tool.capabilityVersion)
-          throw new Error('session_plugin_adapter_changed');
-        const definitions = defineNativeTargetToolDefinitions({
-          target,
-          capabilityId: tool.capability,
-          runFor
-        });
-        for (const definition of definitions)
-          runtime.register({
-            ...definition,
-            parameters: modelFacingToolSchema(definition.parameters, tool)
+        // Free conversations discover these tools without selecting a connection
+        // or declaring them as task dependencies. Availability is not authority:
+        // an unavailable optional tool is removed, never rebound or executed.
+        const optional =
+          !binding.agent &&
+          !binding.agentDebug &&
+          !binding.graph &&
+          tool.connector?.unbound === true &&
+          !tool.plugin &&
+          !tool.cordis &&
+          !tool.sessionPlugin &&
+          !tool.workflow;
+        const registrations: (() => void)[] = [];
+        try {
+          const target = targets.find((value) => value.describeCapability?.(tool.capability));
+          const capability = target?.describeCapability?.(tool.capability);
+          if (!target || !capability || capability.version !== tool.capabilityVersion)
+            throw new SessionPluginBindingError('session_plugin_adapter_changed');
+          const definitions = defineNativeTargetToolDefinitions({
+            target,
+            capabilityId: tool.capability,
+            runFor,
+            ...(withBindingCommitGuard ? { withBindingCommitGuard } : {})
           });
+          for (const definition of definitions)
+            registrations.push(
+              runtime.register({
+                ...definition,
+                parameters: nativeToolParameters(definition.parameters, tool)
+              })
+            );
+        } catch (error) {
+          for (const dispose of registrations.reverse()) dispose();
+          if (!optional) throw error;
+          unavailable.push(tool.capability);
+          ctx.logger('session-tools').warn('optional_tool_unavailable: %s', tool.capability);
+        }
+      }
+      if (unavailable.length) {
+        ctx.systemPrompt.context({
+          name: `optional-tools:${id}`,
+          order: ctx.systemPrompt.getContextOrder('OPTIONAL_TOOL_AVAILABILITY'),
+          interpolate: false,
+          text: `These optional tools are unavailable for this run: ${unavailable.join(', ')}. Do not call them or claim to have used them. Continue work that does not require them. If the user's task needs one, explain that the required tool is currently unavailable.`
+        });
       }
     }
   }));

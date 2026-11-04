@@ -52,6 +52,60 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('decodes a graph string result for display without altering the authoritative output', async () => {
+    const s = sources();
+    const text = '计算结果是 391。\n"引号"仍是正文';
+    const graphRun = {
+      ...run(),
+      output: JSON.stringify(text),
+      binding: { graph: {} }
+    } as RunRecord;
+    s.runs.getRun.mockResolvedValue(graphRun);
+    const completion = { ...item('completion'), payload: { runId: 'run' } };
+    expect((await hydrateSessionItems(scope, [completion], s))[0]?.payload).toMatchObject({ text });
+    expect(graphRun.output).toBe(JSON.stringify(text));
+    s.runs.getRun.mockResolvedValue({ ...graphRun, tenantId: 'other-tenant' });
+    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([completion]);
+    s.runs.getRun.mockResolvedValue({
+      ...graphRun,
+      input: { sessionContext: { sessionId: 'other-session' } }
+    } as RunRecord);
+    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([completion]);
+  });
+
+  it.each(['{"answer":391}', '[391]', '391', 'null', 'legacy plain text', '"unfinished'])(
+    'retains structured and legacy graph output %s verbatim',
+    async (output) => {
+      const s = sources();
+      s.runs.getRun.mockResolvedValue({ ...run(), output, binding: { graph: {} } } as RunRecord);
+      const completion = { ...item('completion'), payload: { runId: 'run' } };
+      expect((await hydrateSessionItems(scope, [completion], s))[0]?.payload).toMatchObject({
+        text: output
+      });
+    }
+  );
+
+  it('preserves intentional quotes in ordinary output and existing historical messages', async () => {
+    const s = sources();
+    s.runs.getRun.mockResolvedValue({ ...run(), output: '"quoted answer"' });
+    const completion = { ...item('completion'), payload: { runId: 'run' } };
+    expect((await hydrateSessionItems(scope, [completion], s))[0]?.payload).toMatchObject({
+      text: '"quoted answer"'
+    });
+    s.runs.getRun.mockResolvedValue({
+      ...run(),
+      output: '"new graph output"',
+      binding: { graph: {} }
+    } as RunRecord);
+    const historical = {
+      ...completion,
+      payload: { runId: 'run', historical: true, text: 'old content' }
+    };
+    expect((await hydrateSessionItems(scope, [historical], s))[0]?.payload).toMatchObject(
+      historical.payload
+    );
+  });
+
   it('hydrates a terminal completion from its pinned control receipt', async () => {
     const s = sources();
     const finish: CallCorrelationRecord = {

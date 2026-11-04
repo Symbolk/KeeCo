@@ -121,7 +121,10 @@ export function repeatedToolFailureSteps(
   const calls = new Map<string, { name: string; arguments: string }>();
   const steps = new Map<
     number,
-    { calls: Set<string>; results: Map<string, { isError: boolean; content: unknown; authorizationCode?: string }> }
+    {
+      calls: Set<string>;
+      results: Map<string, { isError: boolean; content: unknown; authorizationCode?: string }>;
+    }
   >();
   for (const event of session
     .workingEvents()
@@ -146,7 +149,9 @@ export function repeatedToolFailureSteps(
       step.results.set(message.toolCallId, {
         isError: !!message.isError,
         content: message.content,
-        ...(authorizationFailure(event.data.error?.code) ? { authorizationCode: event.data.error!.code } : {})
+        ...(authorizationFailure(event.data.error?.code)
+          ? { authorizationCode: event.data.error!.code }
+          : {})
       });
       steps.set(event.data.step, step);
     }
@@ -166,10 +171,14 @@ export function repeatedToolFailureSteps(
     const signatures = [...step.calls]
       .map(
         (id) =>
-          sealModelDispatchInput(step.results.get(id)?.authorizationCode
-            ? { tool: calls.get(id)!.name, authorization: step.results.get(id)!.authorizationCode }
-            : { call: calls.get(id), result: step.results.get(id) })
-            .requestDigest
+          sealModelDispatchInput(
+            step.results.get(id)?.authorizationCode
+              ? {
+                  tool: calls.get(id)!.name,
+                  authorization: step.results.get(id)!.authorizationCode
+                }
+              : { call: calls.get(id), result: step.results.get(id) }
+          ).requestDigest
       )
       .sort();
     const fingerprint = signatures.join(':');
@@ -279,10 +288,17 @@ export async function reviewAgentCompletion(
   const { turn, step } = position;
   // Final delivery still obeys the user's completion preference. Other concluding
   // tools retain their own wait/continuation protocol (e.g. session.question).
-  const finalDeliveryCalls = new Set(agent.session.workingEvents().flatMap((event) =>
-    event.type === 'assistant/message' && event.data.turn === turn && event.data.step === step
-      ? event.data.message.content.flatMap((block) => block.type === 'tool-call' && block.name === 'agent.finish' ? [block.id] : [])
-      : []));
+  const finalDeliveryCalls = new Set(
+    agent.session
+      .workingEvents()
+      .flatMap((event) =>
+        event.type === 'assistant/message' && event.data.turn === turn && event.data.step === step
+          ? event.data.message.content.flatMap((block) =>
+              block.type === 'tool-call' && block.name === 'agent.finish' ? [block.id] : []
+            )
+          : []
+      )
+  );
   if (
     agent.session
       .workingEvents()
@@ -363,7 +379,11 @@ export async function reviewAgentToolFailures(
   // A refusal is not a transient execution failure. Let the model explain the
   // actual denial or take an independently authorized action; do not fabricate
   // an automatic recovery decision. Changing query text cannot reset its loop.
-  if (results.every((event) => event.type === 'tool/result' && authorizationFailure(event.data.error?.code))) {
+  if (
+    results.every(
+      (event) => event.type === 'tool/result' && authorizationFailure(event.data.error?.code)
+    )
+  ) {
     if (repeated >= 3) throw new DecisionBlockedError(null, 'repeated_authorization_denial');
     return;
   }

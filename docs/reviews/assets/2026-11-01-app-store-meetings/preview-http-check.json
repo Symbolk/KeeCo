@@ -1,0 +1,14 @@
+{
+  "origin": "http://127.0.0.1:49653",
+  "pid": 70834,
+  "checkpoint": "task-6/core-build2",
+  "itemId": "01a194d2-4592-7719-83de-701041755eca",
+  "version": "2026.11.01.1",
+  "state": "ready",
+  "permissions": ["meeting.read", "meeting.capture", "meeting.organize", "meeting.research"],
+  "catalogItems": 0,
+  "businessFixturesCreated": false,
+  "browserExecuted": false,
+  "realModel": false,
+  "currentViteFrontend": true
+}

@@ -5,6 +5,8 @@ import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import {
   AgentAdmissionService,
   AgentAuthoringService,
@@ -221,7 +223,7 @@ async function database(directory = resolve('migrations')) {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `graph_build_${randomBytes(8).toString('hex')}`;
-  const config = { ...loaded.database, schema };
+  const config = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
@@ -397,7 +399,7 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0105')
         await cp(join('migrations', name), join(directory, name));
     const { pool, config } = await database(directory);
-    const store = new PgAgentPlatformStore(pool);
+    const store = historicalAgentStore(pool);
     const h = await seed(store, sourceOf(historic('declaration')));
     const old = await h.builder.build(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_artifact_revisions')).rows;

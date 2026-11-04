@@ -10,7 +10,9 @@ function canonical(value: JsonValue): string {
   if (value !== null && typeof value === 'object')
     return `{${Object.keys(value)
       .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, JsonValue>)[key]!)}`)
+      .map(
+        (key) => `${JSON.stringify(key)}:${canonical((value as Record<string, JsonValue>)[key]!)}`
+      )
       .join(',')}}`;
   return JSON.stringify(value);
 }

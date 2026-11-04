@@ -52,8 +52,8 @@ export class CompanionWindow {
     return new Promise((resolve) => {
       const items: { id: DesktopCompanionMenuAction; label: string }[] = [
         { id: 'open', label: '打开会话' },
-        { id: 'settings', label: '考拉设置' },
-        { id: 'hide', label: '隐藏考拉' }
+        { id: 'settings', label: '常驻会话设置' },
+        { id: 'hide', label: '隐藏KeeCo' }
       ];
       let selected: DesktopCompanionMenuAction | null = null;
       const menu = Menu.buildFromTemplate(
@@ -142,7 +142,7 @@ export class CompanionWindow {
         maximizable: false,
         fullscreenable: false,
         hasShadow: false,
-        title: '考拉',
+        title: 'KeeCo',
         webPreferences: {
           preload: this.options.preload,
           contextIsolation: true,

@@ -17,20 +17,36 @@ const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
 
 // Trusted desktop launch metadata only. Native runtimes retain credential/model ownership.
-const nativeAcpPath = z.string().min(1).max(4096).refine(isAbsolute, 'absolute runtime path required');
+const nativeAcpPath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(isAbsolute, 'absolute runtime path required');
 const nativeAcpConnectionSchema = z.strictObject({
   provider: z.enum(['deepseek-harness', 'openclaw', 'hermes-agent', 'cursor']),
-  executable: nativeAcpPath, entrypoint: nativeAcpPath, resourceRoot: nativeAcpPath,
-  home: nativeAcpPath, workspaceRoot: nativeAcpPath,
+  executable: nativeAcpPath,
+  entrypoint: nativeAcpPath,
+  resourceRoot: nativeAcpPath,
+  home: nativeAcpPath,
+  workspaceRoot: nativeAcpPath,
   nativeConfiguration: z.literal(true),
   nativeAcp: z.strictObject({
     args: z.array(z.string().max(4096)).max(16),
     runtimeExecutable: nativeAcpPath.optional(),
     execEntrypoints: z.array(nativeAcpPath).max(8).optional(),
-    readRoots: z.array(nativeAcpPath).max(16), stateRoots: z.array(nativeAcpPath).max(8),
-    environment: z.strictObject({ DSH_HOME: nativeAcpPath.optional(), HERMES_HOME: nativeAcpPath.optional(), OPENCLAW_STATE_DIR: nativeAcpPath.optional(), OPENCLAW_CONFIG_PATH: nativeAcpPath.optional() }).optional()
+    readRoots: z.array(nativeAcpPath).max(16),
+    stateRoots: z.array(nativeAcpPath).max(8),
+    environment: z
+      .strictObject({
+        DSH_HOME: nativeAcpPath.optional(),
+        HERMES_HOME: nativeAcpPath.optional(),
+        OPENCLAW_STATE_DIR: nativeAcpPath.optional(),
+        OPENCLAW_CONFIG_PATH: nativeAcpPath.optional()
+      })
+      .optional()
   }),
-  writable: z.boolean().default(true), timeoutMs: z.number().int().min(1000).max(600_000).default(180_000),
+  writable: z.boolean().default(true),
+  timeoutMs: z.number().int().min(1000).max(600_000).default(180_000),
   egressHosts: z.array(z.string()).max(0).default([])
 });
 
@@ -112,10 +128,22 @@ export const knowledgeConfigSchema = z
   });
 
 export const configSchema = z.strictObject({
+  /** Operator-owned fixed scanner installation. Missing configuration is explicitly unavailable. */
+  appStoreScanner: z
+    .strictObject({
+      toolDirectory: z.string().min(1).max(4096).refine(isAbsolute),
+      tempDirectory: z.string().min(1).max(4096).refine(isAbsolute)
+    })
+    .optional(),
   /** Operator-owned STUN service advertised only to authenticated peer clients. */
-  peerRelay: z.strictObject({
-    stunServers: z.array(z.string().regex(/^stun:[a-zA-Z0-9.-]+:[0-9]{1,5}$/)).max(2).default([])
-  }).optional(),
+  peerRelay: z
+    .strictObject({
+      stunServers: z
+        .array(z.string().regex(/^stun:[a-zA-Z0-9.-]+:[0-9]{1,5}$/))
+        .max(2)
+        .default([])
+    })
+    .optional(),
   /** Product-owned public desktop OAuth metadata. No secrets or arbitrary endpoints. */
   calendarConnections: calendarProductAppsSchema.optional(),
   /** Benchmark-specific deployment settings are validated by their Cordis plugin. */
@@ -893,7 +921,7 @@ export const configSchema = z.strictObject({
    *  live in PostgreSQL, never in YAML. */
   identity: z
     .strictObject({
-      /** Explicit deployment posture; never inferred from a failed login. */
+      /** Deprecated compatibility input, ignored by composition roots for one release. */
       mode: z.enum(['managed', 'local-default']).default('managed'),
       localOrigin: z.url().optional(),
       cookieName: z
@@ -938,12 +966,15 @@ export const configSchema = z.strictObject({
   repositoryOAuthFile: z.string().max(1024).refine(isAbsolute).nullable().default(null),
   notificationPush: z
     .strictObject({
-      subject: z.string().max(2048).refine(
-        (value) => /^mailto:[^\s@]+@[^\s@]+$/.test(value) || /^https:\/\/[^\s]+$/.test(value)
-      ),
+      subject: z
+        .string()
+        .max(2048)
+        .refine(
+          (value) => /^mailto:[^\s@]+@[^\s@]+$/.test(value) || /^https:\/\/[^\s]+$/.test(value)
+        ),
       publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
       privateKeyFile: z.string().max(1024).refine(isAbsolute),
-      privateKeyEncoding: z.enum(['raw','sealed']).default('raw')
+      privateKeyEncoding: z.enum(['raw', 'sealed']).default('raw')
     })
     .nullable()
     .default(null),
@@ -1133,10 +1164,22 @@ export const configSchema = z.strictObject({
             .optional(),
           zcode: z.null().optional(),
           workbuddy: z.null().optional(),
-          cursor: nativeAcpConnectionSchema.refine((c) => c.provider === 'cursor').nullable().optional(),
-          'deepseek-harness': nativeAcpConnectionSchema.refine((c) => c.provider === 'deepseek-harness').nullable().optional(),
-          openclaw: nativeAcpConnectionSchema.refine((c) => c.provider === 'openclaw').nullable().optional(),
-          'hermes-agent': nativeAcpConnectionSchema.refine((c) => c.provider === 'hermes-agent').nullable().optional(),
+          cursor: nativeAcpConnectionSchema
+            .refine((c) => c.provider === 'cursor')
+            .nullable()
+            .optional(),
+          'deepseek-harness': nativeAcpConnectionSchema
+            .refine((c) => c.provider === 'deepseek-harness')
+            .nullable()
+            .optional(),
+          openclaw: nativeAcpConnectionSchema
+            .refine((c) => c.provider === 'openclaw')
+            .nullable()
+            .optional(),
+          'hermes-agent': nativeAcpConnectionSchema
+            .refine((c) => c.provider === 'hermes-agent')
+            .nullable()
+            .optional(),
           opencode: z
             .strictObject({
               executable: z.string().min(1).refine(isAbsolute, 'absolute executable required'),

@@ -1,3 +1,4 @@
+import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
 import { meetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -88,49 +89,24 @@ it('routes meeting analysis through the selected enterprise connection and recov
         }
       }
     });
-    const login = await host.accounts.localDefault({
+    const login = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-meeting'
     });
     const headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `isolated_meeting=${login.login.token}`
+      cookie: `isolated_meeting=${login.token}`
     };
-    const me = (await host.app.inject({ url: '/api/v1/me', headers })).json();
-    const capabilities = (
-      await host.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-    ).json().capabilities;
-    const grants = capabilities.filter((item: { id: string }) =>
-      [
-        'agent.capabilities',
-        'session.meeting.read',
-        'session.meeting.next',
-        'session.meeting.update'
-      ].includes(item.id)
-    );
-    expect(grants).toHaveLength(4);
-    const enabled = await host.app.inject({
-      method: 'POST',
-      url: '/api/v1/account/capability-settings/batch',
-      headers,
-      payload: {
-        enabled: true,
-        items: grants.map(
-          (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: item.id,
-            revision: item.settingsRevision,
-            definitionDigest: item.definitionDigest
-          })
-        )
-      }
-    });
-    expect(enabled.statusCode).toBe(200);
+    await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'meeting', [
+      'meeting.read',
+      'meeting.organize'
+    ]);
     const db = host.runtime.context.sqliteDatabase;
     const sealer = new SecretsAccessOutboundSealer(host.secrets!);
     const links = new SqliteAccountConnections(db, sealer);
     const connection = await links.begin({
-      localAccountId: me.accountId,
+      ownerId: login.owner.ownerId,
       accountId,
       deviceId: newEntityId(),
       baseUrl: 'https://meeting.example',
@@ -150,21 +126,36 @@ it('routes meeting analysis through the selected enterprise connection and recov
       'connected/' +
       [connection.id, connection.deviceId!, tenantId, modelId].map(encodeURIComponent).join('/');
     const creation = { commandKey: 'isolated-meeting-empty-session', title: '隔离会议' };
-    const create = (payload = creation, requestHeaders = headers) => host!.app.inject({
-      method: 'POST', url: '/api/v1/sessions', headers: requestHeaders, payload
-    });
-    expect((await create(creation, { host: '127.0.0.1', origin: 'http://127.0.0.1', cookie: '' })).statusCode).toBe(401);
+    const create = (payload = creation, requestHeaders = headers) =>
+      host!.app.inject({
+        method: 'POST',
+        url: '/api/v1/sessions',
+        headers: requestHeaders,
+        payload
+      });
+    expect(
+      (await create(creation, { host: '127.0.0.1', origin: 'http://127.0.0.1', cookie: '' }))
+        .statusCode
+    ).toBe(401);
     const created = await create();
     expect(created.statusCode, created.body).toBe(201);
     const sessionId = created.json().sessionId;
     expect((await create()).json().sessionId).toBe(sessionId);
     expect((await create({ ...creation, title: '不同标题' })).statusCode).toBe(409);
     const inaccessible = await host.app.inject({
-      method: 'POST', url: '/api/v1/sessions', headers,
-      payload: { ...creation, commandKey: 'isolated-inaccessible-project', projectId: newEntityId() }
+      method: 'POST',
+      url: '/api/v1/sessions',
+      headers,
+      payload: {
+        ...creation,
+        commandKey: 'isolated-inaccessible-project',
+        projectId: newEntityId()
+      }
     });
     expect(inaccessible.statusCode).toBe(403);
-    expect((await db.query('SELECT id FROM session_inputs WHERE session_id=?', [sessionId])).rows).toHaveLength(0);
+    expect(
+      (await db.query('SELECT id FROM session_inputs WHERE session_id=?', [sessionId])).rows
+    ).toHaveLength(0);
     expect(conversations).toHaveLength(0);
     const url = `/api/v1/sessions/${sessionId}/meeting`;
     const post = async (payload: object) => {
@@ -179,7 +170,7 @@ it('routes meeting analysis through the selected enterprise connection and recov
     await expect.poll(async () => (await read()).analysis, { timeout: 10000 }).toBe('failed');
     expect((await read()).sources).toHaveLength(1);
     expect((await read()).error).toContain('授权不可用');
-    expect((await links.list(me.accountId))[0]?.state).toBe('connected');
+    expect((await links.list(login.owner.ownerId))[0]?.state).toBe('connected');
     const failedAppend = await post({
       action: 'append',
       position: 2,

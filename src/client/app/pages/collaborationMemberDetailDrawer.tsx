@@ -1,7 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { IconButton } from '@keeco/components/basic';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
 import { Dropdown, Empty, NameAvatar, Tabs } from '@keeco/components/basic';
 import type { MatterView, UserDTO } from '@keeco/shared/api';
@@ -350,9 +349,6 @@ export function CollaborationMemberDetailDrawer({
               children:
                 references.length > 0 ? (
                   <>
-                    <p className="collaboration-member-drawer-note">
-                      {interfaceCopy('该成员在当前会话中产出的近期成果。')}
-                    </p>
                     <CatalogLayout
                       layout="list"
                       surface="outlined"
@@ -372,17 +368,6 @@ export function CollaborationMemberDetailDrawer({
                             }}
                             ariaLabel={`查看成果 ${item.title}`}
                             onOpen={onPreviewReference ? () => onPreviewReference(item) : undefined}
-                            actions={
-                              onPreviewReference ? (
-                                <ControlButton
-                                  htmlType="button"
-                                  className="collaboration-member-item-open"
-                                  onClick={() => onPreviewReference(item)}
-                                >
-                                  {interfaceCopy('查看')}
-                                </ControlButton>
-                              ) : undefined
-                            }
                           />
                         ))}
                       </div>

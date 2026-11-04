@@ -1,7 +1,12 @@
+import { MAX_OFFICE_CONTROL_BYTES } from './resource-budget.js';
 import { bytesEqual, utf8Decode, utf8Encode } from './bytes.js';
 import { coerceCommands } from './coerce-commands.js';
 import { standardizeCommands } from './standardize-commands.js';
 import { validateCommands } from './validate-command.js';
+import { applySetSlideLayout } from './theme-slide.js';
+import { convertLegacyParts, rearrangeThemeParts } from './theme-package.js';
+import { isOfficeThemeId, officeChartStyle } from './theme-ids.js';
+import { templateStyleDigests } from './style-parts.js';
 import type { KernelHost } from './host.js';
 import {
   assertGraphemeBoundary,
@@ -43,6 +48,7 @@ import {
   applyDeleteSlide,
   applyDuplicateSlide,
   applyInsertChart,
+  applyBrandMark,
   applyInsertImage,
   applyInsertSlide,
   applyInsertTable,
@@ -91,6 +97,7 @@ export interface OpenedDocument {
   zip: ParsedZip;
   model: DocumentModel;
   parts: Map<string, Uint8Array>;
+  host: KernelHost;
 }
 
 export interface InspectView {
@@ -101,11 +108,16 @@ export interface InspectView {
   pageHeightEmu: number;
   theme: ReturnType<typeof inspectThemeOfParts>;
   masterBackground?: string | undefined;
+  /** Names of slide layouts in this package, in file order. */
+  layouts: string[];
   slides: Array<{
     slideId: string;
     partName: string;
     orderKey: number;
     notes?: string | undefined;
+    layout?: string | undefined;
+    /** No title text and no body text. A cover or end slide with a title is not empty. */
+    empty: boolean;
     elements: Array<{
       elementId: string;
       kind: ElementModel['kind'] | 'table' | 'chart';
@@ -122,6 +134,7 @@ export interface InspectView {
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;
+      overflow: boolean;
       bold?: boolean | undefined;
       italic?: boolean | undefined;
       underline?: boolean | undefined;
@@ -152,6 +165,11 @@ export interface InspectView {
   }>;
   capabilities: ReturnType<typeof g0Capabilities>;
   unsupportedFeatures: string[];
+  /** Digests of theme, master, layout and table-style parts. Body slides are not included. */
+  styleParts: Record<string, string>;
+  tableStyles?: Array<{ styleId: string; name: string; note?: string }>;
+  /** Built-in chart style index read from the theme name. */
+  chartStyle?: number;
 }
 
 export interface EditCandidate {
@@ -224,8 +242,41 @@ export function openDocument(sourceBlob: Uint8Array, host: KernelHost): OpenedDo
     sourceDigest,
     zip,
     parts,
+    host,
     model: projectDocument(parts, host, sourceDigest)
   };
+}
+
+function layoutXmlForSlide(
+  parts: Map<string, Uint8Array>,
+  slidePart: string
+): XmlElement | undefined {
+  const relBytes = parts.get(relsPath(slidePart));
+  if (!relBytes) return undefined;
+  const layout = readRelationships(relBytes).find((item) => item.type.endsWith('/slideLayout'));
+  if (!layout) return undefined;
+  const bytes = parts.get(joinPart(slidePart, layout.target));
+  return bytes ? parseXml(bytes) : undefined;
+}
+
+function layoutNameForSlide(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
+  const layout = layoutXmlForSlide(parts, slidePart);
+  const canvas = layout && elementsByNs(layout, NS.presentation, 'cSld')[0];
+  const name = canvas ? attr(canvas, 'name') : undefined;
+  return name || undefined;
+}
+
+function packageLayoutNames(parts: Map<string, Uint8Array>): string[] {
+  return [...parts.keys()]
+    .filter((name) => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(name))
+    .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }))
+    .flatMap((part) => {
+      const bytes = parts.get(part);
+      if (!bytes) return [];
+      const canvas = elementsByNs(parseXml(bytes), NS.presentation, 'cSld')[0];
+      const name = canvas ? attr(canvas, 'name') : undefined;
+      return name ? [name] : [];
+    });
 }
 
 function projectDocument(
@@ -276,7 +327,8 @@ function projectDocument(
         index,
         attr(item, 'id') ?? String(256 + index),
         themeScheme,
-        inheritedBackground
+        inheritedBackground,
+        layoutXmlForSlide(parts, partName)
       )
     );
   });
@@ -298,7 +350,78 @@ function projectDocument(
   };
 }
 
+function borderOn(scope: XmlElement | undefined, edge: string): boolean {
+  if (!scope) return false;
+  const node = directChildren(scope, NS.drawing, edge)[0];
+  if (!node) return false;
+  return (
+    elementsByNs(node, NS.drawing, 'solidFill').length > 0 &&
+    elementsByNs(node, NS.drawing, 'noFill').length === 0
+  );
+}
+
+function areaFill(scope: XmlElement | undefined): boolean {
+  const style = scope ? directChildren(scope, NS.drawing, 'tcStyle')[0] : undefined;
+  if (!style) return false;
+  return directChildren(style, NS.drawing, 'fill').some(
+    (fill) => elementsByNs(fill, NS.drawing, 'solidFill').length > 0
+  );
+}
+
+function presentationTableStyles(
+  parts: Map<string, Uint8Array>
+): Array<{ styleId: string; name: string; note?: string }> {
+  const bytes = parts.get('ppt/tableStyles.xml');
+  if (!bytes) return [];
+  return elementsByNs(parseXml(bytes), NS.drawing, 'tblStyle')
+    .slice(0, 8)
+    .flatMap((style) => {
+      const styleId = attr(style, 'styleId') ?? '';
+      const name = attr(style, 'styleName') || styleId;
+      if (styleId === '' && name === '') return [];
+      const borders = elementsByNs(style, NS.drawing, 'wholeTbl')
+        .flatMap((item) => elementsByNs(item, NS.drawing, 'tcBdr'))
+        .at(0);
+      const on = (edge: string) => borderOn(borders, edge);
+      const outer = (['top', 'left', 'bottom', 'right'] as const).filter(on);
+      const notes: string[] = [];
+      if (outer.length === 4 && (on('insideH') || on('insideV'))) notes.push('全框线');
+      else if (outer.length === 4) notes.push('外框');
+      else if (on('top') && on('bottom') && outer.length === 2) notes.push('上下边线');
+      else if (on('bottom') && outer.length === 1) notes.push('下边线');
+      const first = elementsByNs(style, NS.drawing, 'firstRow')[0];
+      if (areaFill(first)) notes.push('表头填充');
+      const headerBorders = first ? elementsByNs(first, NS.drawing, 'tcBdr').at(0) : undefined;
+      if (borderOn(headerBorders, 'bottom')) notes.push('表头下边线');
+      const bold = first ? elementsByNs(first, NS.drawing, 'tcTxStyle')[0] : undefined;
+      if (bold && attr(bold, 'b') === 'on' && !notes.some((item) => item.startsWith('表头')))
+        notes.push('表头加粗');
+      if (elementsByNs(style, NS.drawing, 'band1H').some(areaFill)) notes.push('隔行填色');
+      const last = elementsByNs(style, NS.drawing, 'lastRow')[0];
+      const lastBorders = last ? elementsByNs(last, NS.drawing, 'tcBdr').at(0) : undefined;
+      if (borderOn(lastBorders, 'top')) notes.push('末行上边线');
+      return [
+        {
+          styleId,
+          name,
+          ...(notes.length > 0 ? { note: notes.join(' ') } : {})
+        }
+      ];
+    });
+}
+
+function presentationChartStyle(parts: Map<string, Uint8Array>): number | undefined {
+  for (const [name, bytes] of parts) {
+    if (!/^ppt\/theme\/theme\d+\.xml$/.test(name)) continue;
+    const themeName = attr(parseXml(bytes), 'name');
+    if (themeName) return officeChartStyle(themeName);
+  }
+  return undefined;
+}
+
 export function inspectDocument(opened: OpenedDocument): InspectView {
+  const tableStyles = presentationTableStyles(opened.parts);
+  const chartStyle = presentationChartStyle(opened.parts);
   return {
     protocolVersion: PROTOCOL_VERSION,
     kernelVersion: KERNEL_VERSION,
@@ -307,15 +430,19 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
     pageHeightEmu: opened.model.pageHeightEmu,
     theme: inspectThemeOfParts(opened.parts),
     masterBackground: inheritedMasterBackground(opened.parts, themeSchemeForParts(opened.parts)),
-    slides: opened.model.slides.map((slide) => ({
-      slideId: slide.slideId,
-      partName: slide.partName,
-      orderKey: slide.orderKey,
-      notes: inspectNotes(opened.parts, slide.partName),
-      elements: slide.elements.map((element) => {
+    layouts: packageLayoutNames(opened.parts),
+    slides: opened.model.slides.map((slide) => {
+      const elements = slide.elements.map((element) => {
         const cells = inspectCells(opened.parts, element);
         const chart = chartData(opened.parts, element);
-        const capacity = element.text.trim() ? textOccupancy(element, []) : undefined;
+        const occupancyParagraphs = element.paragraphs.length
+          ? element.paragraphs.map((paragraph) => ({ text: paragraph.text }))
+          : element.text.trim()
+            ? [{ text: element.text }]
+            : [];
+        const capacity = occupancyParagraphs.length
+          ? textOccupancy(element, occupancyParagraphs)
+          : undefined;
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -332,6 +459,11 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
           estimatedMaxLines: capacity?.estimatedMaxLines,
           approximateCJKPerLine: capacity?.approximateCJKPerLine,
+          overflow: Boolean(
+            capacity &&
+            capacity.estimatedMaxLines > 0 &&
+            capacity.estimatedLines > capacity.estimatedMaxLines
+          ),
           bold: element.bold,
           italic: element.italic,
           underline: element.underline,
@@ -348,10 +480,24 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           columnCount: cells ? Math.max(0, ...cells.map((cell) => cell.column + 1)) : undefined,
           chart
         };
-      })
-    })),
+      });
+      return {
+        slideId: slide.slideId,
+        partName: slide.partName,
+        orderKey: slide.orderKey,
+        notes: inspectNotes(opened.parts, slide.partName),
+        layout: layoutNameForSlide(opened.parts, slide.partName),
+        empty: !elements.some(
+          (element) => /^(title|body)\b|标题|正文/i.test(element.name) && element.text.trim() !== ''
+        ),
+        elements
+      };
+    }),
     capabilities: g0Capabilities(),
-    unsupportedFeatures: ['master.structure.edit']
+    unsupportedFeatures: ['master.structure.edit'],
+    styleParts: templateStyleDigests(opened.parts, (data) => opened.host.sha256(data)),
+    ...(tableStyles.length > 0 ? { tableStyles } : {}),
+    ...(chartStyle !== undefined ? { chartStyle } : {})
   };
 }
 
@@ -576,14 +722,7 @@ function planDeckReplaceAll(
   commands: ReplaceTextRangeCommand[];
   receipt: EditCandidate['shortcutReceipts'][number];
 } {
-  const search = searchDeckText(model, command.find, command.slideId, command.elementId);
-  if (search.matchCount > 100) {
-    throw new OfficeError(
-      'textPreconditionFailed',
-      'Found more than 100 matches; narrow the slide or object scope before replacing.',
-      { matches: search.matchCount }
-    );
-  }
+  const search = searchDeckText(model, command.find, command.slideId, command.elementId, true);
   if (search.matchCount !== command.expectedMatches) {
     throw new OfficeError(
       'textPreconditionFailed',
@@ -647,7 +786,8 @@ export function searchDeckText(
   model: DocumentModel,
   find: string,
   slideId?: string,
-  elementId?: string
+  elementId?: string,
+  allMatches = false
 ): DeckTextSearch {
   if (!find || [...find].length > 256 || /[\r\n]/u.test(find)) {
     throw new OfficeError(
@@ -663,6 +803,7 @@ export function searchDeckText(
       throw new OfficeError('targetMissing', 'The selected element is outside the selected slide.');
   }
   const result: DeckTextSearch = { matchCount: 0, locationsTruncated: false, locations: [] };
+  let locationBytes = 0;
   const matchScalars = scalarCount(find);
   for (const slide of slides) {
     for (const element of slide.elements) {
@@ -673,7 +814,7 @@ export function searchDeckText(
           const index = paragraph.text.indexOf(find, cursor);
           if (index < 0) break;
           result.matchCount++;
-          if (result.locations.length < 100) {
+          if (allMatches || result.locations.length < 100) {
             const startScalar = scalarCount(paragraph.text.slice(0, index));
             const endScalar = startScalar + matchScalars;
             let replaceable = element.kind === 'shape' && element.capability === 'editableVerified';
@@ -685,14 +826,21 @@ export function searchDeckText(
                 replaceable = false;
               }
             }
-            result.locations.push({
+            const location = {
               slideId: slide.slideId,
               elementId: element.elementId,
               paragraphId: paragraph.paragraphId,
               startScalar,
               endScalar,
               replaceable
-            });
+            };
+            locationBytes += utf8Encode(JSON.stringify(location)).length;
+            if (allMatches && locationBytes > MAX_OFFICE_CONTROL_BYTES)
+              throw new OfficeError(
+                'operationInvalid',
+                `全文替换定位数据为 ${locationBytes} 字节，超过本次控制消息预算 ${MAX_OFFICE_CONTROL_BYTES} 字节；请缩小替换范围，原文件未修改。`
+              );
+            result.locations.push(location);
           } else {
             result.locationsTruncated = true;
           }
@@ -907,9 +1055,10 @@ function assertTextFits(
 export function applyCommands(
   opened: OpenedDocument,
   requested: DocumentCommand[],
-  host: KernelHost
+  host: KernelHost,
+  options: { singleSlide?: boolean } = {}
 ): EditCandidate {
-  const commands = standardizeCommands(coerceCommands(requested));
+  const commands = standardizeCommands(coerceCommands(requested), options.singleSlide);
   validateCommands(commands);
   const parts = new Map(opened.parts);
   const inverse: DocumentCommand[] = [];
@@ -996,6 +1145,24 @@ export function applyCommands(
       applyThemeFonts(parts, command);
     } else if (command.type === 'setMasterBackground') {
       applyMasterBackground(parts, command);
+    } else if (command.type === 'setBrandMark') {
+      if (!host.asset)
+        throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
+      applyBrandMark(parts, host.asset(command.assetId));
+    } else if (command.type === 'setSlideLayout') {
+      const target = model.slides.find((slide) => slide.slideId === command.slideId);
+      if (!target) throw new OfficeError('targetMissing', 'Slide not found.');
+      const unmatched = applySetSlideLayout(parts, target.partName, command.layout);
+      if (unmatched.length > 0) allocatedIds['unmatched'] = unmatched.join('\n');
+    } else if (command.type === 'rearrangeTheme') {
+      if (!isOfficeThemeId(command.theme))
+        throw new OfficeError('operationInvalid', 'Theme is not an Office theme.');
+      const unmatched = rearrangeThemeParts(parts, command.theme, command.variant, host);
+      if (unmatched.length > 0) allocatedIds['unmatched'] = unmatched.join('\n');
+    } else if (command.type === 'convertLegacy') {
+      const converted = convertLegacyParts(parts);
+      if (converted.mapped.length > 0) allocatedIds['mapped'] = converted.mapped.join('\n');
+      if (converted.kept.length > 0) allocatedIds['kept'] = converted.kept.join('\n');
     } else if (command.type === 'insertTextBox') {
       applyInsertTextBox(parts, model, command);
     } else if (command.type === 'deleteElement') {

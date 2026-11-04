@@ -6,7 +6,8 @@ import type { RunRecord } from '../domain/state.js';
 /** Shared by both execution paths; Session permission is not a model grant. */
 export async function revalidateSessionRun(
   database: Pick<PoolClient, 'query'>,
-  runId: string
+  runId: string,
+  expectedSessionId?: string
 ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
   const result = await database.query<{
     tenant_id: string;
@@ -33,13 +34,20 @@ export async function revalidateSessionRun(
     message: '会话执行授权已失效，已停止继续派发。'
   });
   if (!run) return denied('run_missing');
+  if (expectedSessionId !== undefined && run.session_id !== expectedSessionId)
+    return denied('session_binding_mismatch');
   // Non-Session business runs keep their existing binding policy.
   if (!run.session_id) return { ok: true };
   if (run.h2h) {
     const facts = (
       await database.query(
-        `SELECT i.authority_ceiling,c.settings,c.revision,a.source_id AS account_id FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=$1 LEFT JOIN companion_settings c ON c.account_id=a.source_id WHERE a.session_id=$2 AND a.source_kind='personal-companion'`,
-        [run.input.sessionContext?.answeringInputSeq ?? run.input.sessionContext?.sourceInputSeq ?? -1, run.session_id]
+        `SELECT i.authority_ceiling,c.settings,COALESCE(c.execution_revision,c.revision) AS revision,a.source_id AS account_id FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=$1 LEFT JOIN companion_settings c ON c.account_id=a.source_id WHERE a.session_id=$2 AND a.source_kind='personal-companion'`,
+        [
+          run.input.sessionContext?.answeringInputSeq ??
+            run.input.sessionContext?.sourceInputSeq ??
+            -1,
+          run.session_id
+        ]
       )
     ).rows[0];
     if (!companionBindingAllowed(run.binding, facts)) return denied('companion_policy_changed');
@@ -74,11 +82,23 @@ export async function revalidateSessionRun(
     ]
   );
   if (!membership.rowCount) return denied('session_authorization_revoked');
-  if (!(await authorizeMeetingResearch(async (sql, values) => {
-    let i = 0;
-    return (await database.query(sql.replace(/\?/g, () => '$' + ++i), values)).rows;
-  }, run.session_id, context.answeringInputSeq ?? context.sourceInputSeq,
-  context.executionOptions?.taskMode))) return denied('meeting_research_source_changed');
+  if (
+    !(await authorizeMeetingResearch(
+      async (sql, values) => {
+        let i = 0;
+        return (
+          await database.query(
+            sql.replace(/\?/g, () => '$' + ++i),
+            values
+          )
+        ).rows;
+      },
+      run.session_id,
+      context.answeringInputSeq ?? context.sourceInputSeq,
+      context.executionOptions?.taskMode
+    ))
+  )
+    return denied('meeting_research_source_changed');
   const peer = await database.query<{ binding: unknown }>(
     `SELECT i.authority_ceiling->'peerAccess' AS binding
        FROM session_inputs i WHERE i.session_id=$1 AND i.tenant_id=$2 AND i.input_seq=$3
@@ -87,7 +107,7 @@ export async function revalidateSessionRun(
   );
   if (peer.rows.length) {
     const permission = await database.query<{ permitted: boolean }>(
-      'SELECT keeco_peer_session_allowed($1::jsonb) AND $1::jsonb->>\'sessionId\'=$2 AS permitted',
+      "SELECT keeco_peer_session_allowed($1::jsonb) AND $1::jsonb->>'sessionId'=$2 AS permitted",
       [peer.rows[0]!.binding, run.session_id]
     );
     if (permission.rows[0]?.permitted !== true) return denied('peer_session_authorization_revoked');

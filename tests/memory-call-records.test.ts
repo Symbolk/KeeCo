@@ -29,20 +29,28 @@ async function fixture(projected = true) {
   });
   const itemId = `native-call:${runId}:${callId}`;
   const payload = { kind: 'model', runId, callId, sourceInputSeq: 1 };
-  if (projected) await sessions.foldItemEvent(actor, sessionId, {
-    itemId,
-    kind: 'call',
-    parentItemId: null,
-    audience: 'members',
-    throughSeq: 1,
-    payload,
-    now: new Date()
-  });
-  else await sessions.appendEvents(actor, sessionId, [{
-    eventId: `call-event:${callId}`, itemId, type: 'call.updated',
-    source: { kind: 'run', id: runId, eventId: `call-event:${callId}` },
-    actor: { type: 'service', id: 'run-projection' }, payload, occurredAt: new Date()
-  }]);
+  if (projected)
+    await sessions.foldItemEvent(actor, sessionId, {
+      itemId,
+      kind: 'call',
+      parentItemId: null,
+      audience: 'members',
+      throughSeq: 1,
+      payload,
+      now: new Date()
+    });
+  else
+    await sessions.appendEvents(actor, sessionId, [
+      {
+        eventId: `call-event:${callId}`,
+        itemId,
+        type: 'call.updated',
+        source: { kind: 'run', id: runId, eventId: `call-event:${callId}` },
+        actor: { type: 'service', id: 'run-projection' },
+        payload,
+        occurredAt: new Date()
+      }
+    ]);
   const run = {
     id: runId,
     tenantId: actor.tenantId,
@@ -167,9 +175,36 @@ it('projects memory presence only for a sealed entered request of this session a
   expect(hasEnteredMemory(f.call(), { ...scope, userId: newEntityId() })).toBe(false);
   expect(hasEnteredMemory(f.call(), { ...scope, sessionId: newEntityId() })).toBe(false);
   const call = f.call();
-  expect(hasEnteredMemory({ ...call, modelInput: { ...call.modelInput!, entry: { ...call.modelInput!.entry!, phase: 'prepared' } } }, scope)).toBe(false);
-  expect(hasEnteredMemory({ ...call, modelInput: { ...call.modelInput!, requestDigest: 'sha256:' + '0'.repeat(64) } }, scope)).toBe(false);
-  expect(hasEnteredMemory({ ...call, modelInput: { ...sealModelDispatchInput({ contextEvidence: [] }), entry: call.modelInput!.entry! } }, scope)).toBe(false);
+  expect(
+    hasEnteredMemory(
+      {
+        ...call,
+        modelInput: {
+          ...call.modelInput!,
+          entry: { ...call.modelInput!.entry!, phase: 'prepared' }
+        }
+      },
+      scope
+    )
+  ).toBe(false);
+  expect(
+    hasEnteredMemory(
+      { ...call, modelInput: { ...call.modelInput!, requestDigest: 'sha256:' + '0'.repeat(64) } },
+      scope
+    )
+  ).toBe(false);
+  expect(
+    hasEnteredMemory(
+      {
+        ...call,
+        modelInput: {
+          ...sealModelDispatchInput({ contextEvidence: [] }),
+          entry: call.modelInput!.entry!
+        }
+      },
+      scope
+    )
+  ).toBe(false);
 });
 it('hides all source metadata when authorization is revoked', async () => {
   const f = await fixture();
@@ -240,5 +275,9 @@ it('keeps a source outage distinct from a denied or empty memory result', async 
 
 it('reads a committed memory call before a separate items request advances the projection', async () => {
   const f = await fixture(false);
-  expect(await f.read()).toMatchObject({ state: 'entered', restricted: false, materials: [expect.objectContaining({ text: '历史原文' })] });
+  expect(await f.read()).toMatchObject({
+    state: 'entered',
+    restricted: false,
+    materials: [expect.objectContaining({ text: '历史原文' })]
+  });
 });

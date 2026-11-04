@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,9 +30,7 @@ it('moves the original session ID and authorized history without recreating sour
       const store = new SqliteHandoffStore(db);
       await store.initialize();
       const owner = {
-        tenantId: newEntityId(),
-        userId: newEntityId(),
-        accountId: newEntityId(),
+        ...(await ensureTestLocalOwner(db)),
         pairingId: newEntityId(),
         grantId: newEntityId()
       };

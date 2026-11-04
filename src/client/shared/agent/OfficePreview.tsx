@@ -1329,7 +1329,7 @@ export function OfficeConversationReview() {
           {!stale ? (
             <Button
               size="small"
-              type="primary"
+              color="primary"
               disabled={disabled}
               loading={review.busy === 'confirm'}
               onClick={() => void workspace.confirmOfficeProposal(proposal.proposalId)}

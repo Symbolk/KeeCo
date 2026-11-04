@@ -80,6 +80,10 @@ export function createCalendarPager(
     for (const [key, value] of pages) if (value.expires <= now()) pages.delete(key);
     if (request.action !== 'read') {
       const value = systemCalendarReply.parse(await read(request));
+      if (value.permission !== 'granted') {
+        pages.clear();
+        return { permission: value.permission };
+      }
       if (Buffer.byteLength(JSON.stringify(value)) > 48 * 1024)
         throw new Error('日历列表超过容量限制');
       return value;
@@ -102,11 +106,24 @@ export function createCalendarPager(
       }
       if (reply.permission !== 'granted') {
         pages.clear();
-        return reply;
+        return { permission: reply.permission };
       }
       if (!reply.events || reply.cursor) throw new Error('系统日历快照不完整');
       events = reply.events;
       for (const [cursor, value] of pages) if (value.key === key) pages.delete(cursor);
+    }
+    // A cursor grants no OS authority. Recheck even for immutable cached pages,
+    // and after the initial helper read so a revoked snapshot is never returned.
+    let permission: SystemCalendarReply['permission'];
+    try {
+      permission = systemCalendarReply.parse(await read({ action: 'status' })).permission;
+    } catch (error) {
+      pages.clear();
+      throw error;
+    }
+    if (permission !== 'granted') {
+      pages.clear();
+      return { permission };
     }
     const chunk: SystemCalendarEvent[] = [];
     let bytes = 256;

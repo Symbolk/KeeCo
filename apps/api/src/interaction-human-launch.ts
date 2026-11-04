@@ -8,10 +8,13 @@ import {
 } from '@keeco/interaction-runtime';
 import { ClientPortError } from '@keeco/interaction-view';
 import type { SessionPrincipal } from './session-auth.js';
-import type { InteractionAccountDirectory } from './interaction-compose.js';
+import type { InteractionIdentityDirectory } from './interaction-compose.js';
 
 export type HumanLaunchInput =
   { kind: 'browser'; url: string } | { kind: 'computer'; appRef: string };
+export type HumanInteractionPrincipal =
+  | Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>
+  | { kind: 'local-owner'; ownerId: string; tenantId: string; userId: string };
 export interface HumanLaunchProvider {
   provider: Provider;
   nodeId: string;
@@ -20,26 +23,35 @@ export interface HumanLaunchProvider {
 /** Explicit human provisioning has session authority, never a fabricated agent run. */
 export function createHumanInteractionLauncher(input: {
   store: InteractionStore;
-  directory: InteractionAccountDirectory;
+  directory: InteractionIdentityDirectory;
   workspaceId: string;
   browser: HumanLaunchProvider | null;
   computer: HumanLaunchProvider | null;
 }) {
-  const launch = async (
-    principal: Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>,
-    request: HumanLaunchInput
-  ) => {
-    const authentication = principal.accountAuthentication;
-    const accountId = principal.accountId;
+  const launch = async (principal: HumanInteractionPrincipal, request: HumanLaunchInput) => {
+    const local = 'ownerId' in principal;
+    const subjectId = local ? principal.ownerId : principal.accountId;
     const requireOwner = async () => {
-      if (
-        !accountId ||
-        !authentication ||
-        (await input.directory.accountOfAuthentication(authentication)) !== accountId
-      )
+      if (local) {
+        if (
+          input.directory.kind !== 'local-owner' ||
+          (await input.directory.subjectOfUser(principal.userId)) !== subjectId
+        )
+          throw new ClientPortError('resource_use_forbidden', '本机访问已失效，请重新打开 KeeCo。');
+      } else if (
+        input.directory.kind !== 'account' ||
+        !subjectId ||
+        !principal.accountAuthentication ||
+        (await input.directory.subjectOfAuthentication(principal.accountAuthentication)) !==
+          subjectId
+      ) {
         throw new ClientPortError('resource_use_forbidden', '账号会话已失效，请重新登录。');
-      const owner = await input.directory.ownerContextOfAccount(accountId);
+      }
+      if (!subjectId) throw new ClientPortError('resource_use_forbidden', '无法解析个人资源归属。');
+      const owner = await input.directory.ownerContextOfSubject(subjectId);
       if (!owner) throw new ClientPortError('resource_use_forbidden', '无法解析个人资源归属。');
+      if (local && (owner.userId !== principal.userId || owner.tenantId !== principal.tenantId))
+        throw new ClientPortError('resource_use_forbidden', '本机资源归属不匹配。');
       return owner;
     };
     const owner = await requireOwner();
@@ -67,7 +79,7 @@ export function createHumanInteractionLauncher(input: {
     const resourceId = newEntityId();
     const provisioned = await manager.provision({
       scope: { tenantId: owner.tenantId, workspaceId: input.workspaceId },
-      ownerAccountId: accountId!,
+      ownerSubjectId: subjectId!,
       exclusivityKey: null,
       spec: {
         resourceId,
@@ -97,7 +109,7 @@ export function createHumanInteractionLauncher(input: {
       await requireOwner();
       const takeover = await new LeaseManager({ store: input.store }).takeover({
         resourceId,
-        accountId: accountId!,
+        subjectId: subjectId!,
         ttlMs: 300_000
       });
       if ('refused' in takeover)
@@ -116,10 +128,7 @@ export function createHumanInteractionLauncher(input: {
     }
   };
   let queue: Promise<unknown> = Promise.resolve();
-  return (
-    principal: Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>,
-    request: HumanLaunchInput
-  ) => {
+  return (principal: HumanInteractionPrincipal, request: HumanLaunchInput) => {
     const result = queue.then(() => launch(principal, request));
     queue = result.catch(() => {});
     return result;

@@ -3,7 +3,7 @@ import { Context } from '@keeco/cordis';
 import { createGenuiPlugin } from '@keeco/genui';
 import { buildExecutionBinding, type RunRecord } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
-import { isEntityId } from '@keeco/ids';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import { fixture, scope } from './helpers/session-question-fixture.js';
 
 it('session.prompt, user.prompt and task questions share the durable question owner and source replay', async () => {
@@ -68,6 +68,44 @@ it('session.prompt, user.prompt and task questions share the durable question ow
       });
     }
     expect(await h.store.listQuestions(scope, h.sessionId)).toHaveLength(4);
+    for (const input of [
+      { question: '长'.repeat(161) },
+      { question: '选择哪项？', options: ['一', '二', '三', '四', '五', '六'] },
+      { question: '选择哪项？', options: ['长'.repeat(81)] },
+      { question: '   ' }
+    ]) {
+      await expect(
+        target.invokeTool('session.question', input, run, undefined, {
+          callId: 'invalid-question'
+        })
+      ).rejects.toThrow();
+    }
+    expect(await h.store.listQuestions(scope, h.sessionId)).toHaveLength(4);
+    const imageAttachmentId = newEntityId();
+    const themed = await target.invokeTool(
+      'session.question',
+      {
+        question: '用哪套主题？',
+        options: [{ label: '商务汇报', imageAttachmentId }, '极简']
+      },
+      run,
+      undefined,
+      { callId: 'theme-choice' }
+    );
+    const themedSaved = await h.store.getQuestion(scope, h.sessionId, themed.questionId as string);
+    expect(themedSaved?.options).toEqual([{ label: '商务汇报', imageAttachmentId }, '极简']);
+    await expect(
+      target.invokeTool(
+        'session.question',
+        {
+          question: '用哪套主题？',
+          options: [{ label: '商务汇报', imageAttachmentId: 'https://example.com/a.png' }]
+        },
+        run,
+        undefined,
+        { callId: 'theme-url' }
+      )
+    ).rejects.toThrow();
   } finally {
     await target.close();
     await ctx.fiber.dispose();

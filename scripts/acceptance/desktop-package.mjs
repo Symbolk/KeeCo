@@ -122,7 +122,7 @@ async function boot() {
   assert.ok(config.includes('cookieName: keeco_desktop_acceptance'));
   assert.ok(config.includes(data));
   assert.ok(config.includes('database: null'));
-  const response = await fetch(`${origin}/api/v1/auth/local-default`, {
+  const response = await fetch(`${origin}/api/v1/auth/local-host`, {
     method: 'POST',
     headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
     body: '{}'
@@ -130,12 +130,14 @@ async function boot() {
   assert.equal(response.status, 200);
   const identity = await response.json();
   assert.match(
-    identity.accountId,
+    identity.ownerId,
     /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   );
+  assert.equal(identity.kind, 'local-owner');
+  assert.equal('accountId' in identity, false);
   cookie = response.headers.get('set-cookie')?.split(';')[0];
   assert.ok(cookie?.startsWith('keeco_desktop_acceptance='));
-  return identity.accountId;
+  return identity.ownerId;
 }
 async function request(path, body) {
   const response = await fetch(origin + path, {
@@ -150,7 +152,7 @@ try {
   report.appAsarSha256 = createHash('sha256')
     .update(await readFile(join(app, 'Contents/Resources/app.asar')))
     .digest('hex');
-  const accountId = await boot();
+  const ownerId = await boot();
   report.checks.push('installed_app_first_launch_os_keychain_sqlite_uuidv7_no_login');
   const html = await fetch(origin).then((r) => r.text());
   assert.match(html, /\/assets\/[^"']+\.js/);
@@ -159,13 +161,23 @@ try {
   assert.equal((await fetch(origin + asset)).status, 200);
   report.checks.push('bundled_client_and_assets_served_without_vite');
   const me = await request('/api/v1/me');
-  assert.equal(me.accountId, accountId);
-  assert.equal(me.displayName, 'default');
+  assert.equal(me.ownerId, ownerId);
+  assert.equal(me.kind, 'local-owner');
+  assert.equal('accountId' in me, false);
+  assert.equal('displayName' in me, false);
+  assert.deepEqual(me.accountLinks, []);
+  assert.notEqual(me.deviceId, me.ownerId);
   report.readiness = await request('/health/ready');
   const preferences = await request('/api/v1/account/decision-preferences');
   await request('/api/v1/account/decision-preferences', { ...preferences, completion: 'human' });
   report.pluginCatalog = await request('/api/v1/session-plugins');
   report.checks.push('authenticated_settings_and_plugin_catalog');
+  const highlights = await request('/api/v1/highlights');
+  assert.equal(highlights.total, 0);
+  assert.deepEqual(highlights.highlights, []);
+  const memory = await request('/api/v1/memory/scopes');
+  assert.ok(memory.scopes.some((scope) => scope.kind === 'personal' && scope.id === ownerId));
+  report.checks.push('local_owner_highlights_and_personal_memory_routes');
   if (args.includes('--hold')) {
     await writeFile(
       join(evidence, 'visual-handoff.json'),
@@ -182,9 +194,9 @@ try {
   }
   await stop();
   report.checks.push('quit_drains_bundled_backend');
-  assert.equal(await boot(), accountId);
+  assert.equal(await boot(), ownerId);
   assert.equal((await request('/api/v1/account/decision-preferences')).completion, 'human');
-  report.checks.push('relaunch_preserves_authoritative_account_and_preferences');
+  report.checks.push('relaunch_preserves_local_owner_and_preferences');
   if (args.includes('--hold-after-relaunch')) {
     await writeFile(
       join(evidence, 'relaunch-handoff.json'),
@@ -226,6 +238,7 @@ try {
   );
   report.keychainCleaned = keychainCleanup.status === 0 || keychainCleanup.status === 44;
   report.cleaned = !report.shutdownFailure && report.keychainCleaned;
+  report.passed = !report.failure && report.cleaned;
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
   console.log(
     JSON.stringify({ checks: report.checks, cleaned: report.cleaned, failure: report.failure })

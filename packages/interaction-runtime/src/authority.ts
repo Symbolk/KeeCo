@@ -8,7 +8,7 @@ import type { DispatchContext } from './controller.js';
 
 /**
  * Interaction authority (WP04, design §13.1) — the ONLY source of envelope
- * authority facts. accountId, policyRevision and grantRef are resolved from
+ * authority facts. subjectId, policyRevision and grantRef are resolved from
  * the ledger-backed authority source (the same discipline as the native run
  * resolver: run binding + session revalidation), never accepted from a model
  * payload, a client call or a provider capability list.
@@ -25,7 +25,7 @@ export type AuthorityStage = (typeof AUTHORITY_STAGES)[number];
 
 /** Envelope authority facts — server-injected, per §8 "模型只提交业务动作参数". */
 export interface AuthorityFacts {
-  readonly accountId: string;
+  readonly subjectId: string;
   readonly policyRevision: string;
   readonly grantRef: string;
   /** Grant-derived routing selection (§3.3): never client/model-reported. */
@@ -136,7 +136,7 @@ export class InteractionAuthority {
       stage: 'call',
       snapshot,
       dispatch: {
-        accountId: snapshot.facts.accountId,
+        subjectId: snapshot.facts.subjectId,
         policyRevision: snapshot.facts.policyRevision,
         grantRef: snapshot.facts.grantRef
       }

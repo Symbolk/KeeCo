@@ -39,6 +39,10 @@ it('keeps active checkpoints local and recovers incomplete audio after recreatio
   expect(ports.upload).not.toHaveBeenCalled();
   const restored = new MeetingAudioJournal('account/session', store, ports);
   await restored.drain(true);
+  expect(ports.upload).toHaveBeenCalledWith(
+    expect.any(Blob),
+    expect.objectContaining({ captureId: 'backend-capture' })
+  );
   expect(ports.bind).toHaveBeenCalledWith(
     expect.objectContaining({
       captureId: 'backend-capture',

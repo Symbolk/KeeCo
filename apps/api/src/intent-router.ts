@@ -32,19 +32,17 @@ export function registerIntentRouterRoutes(app: FastifyInstance, router: IntentR
             .code(400)
             .send({ error: { code: 'intent_invalid', message: '请检查建议内容。' } });
         if (error instanceof IntentRouterError)
-          return reply
-            .code(error.code === 'denied' ? 404 : 409)
-            .send({
-              error: {
-                code: `intent_${error.code}`,
-                message:
-                  error.code === 'expired'
-                    ? '建议已过期，请重新生成。'
-                    : error.code === 'conflict'
-                      ? '这项建议已按之前的选择处理，请刷新查看。'
-                      : '建议或目标已不可用，请重新选择。'
-              }
-            });
+          return reply.code(error.code === 'denied' ? 404 : 409).send({
+            error: {
+              code: `intent_${error.code}`,
+              message:
+                error.code === 'expired'
+                  ? '建议已过期，请重新生成。'
+                  : error.code === 'conflict'
+                    ? '这项建议已按之前的选择处理，请刷新查看。'
+                    : '建议或目标已不可用，请重新选择。'
+            }
+          });
         throw error;
       }
     };

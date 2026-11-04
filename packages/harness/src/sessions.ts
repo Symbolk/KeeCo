@@ -129,6 +129,12 @@ export type BeginDispatchResult =
 
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  /** Trusted permission declaration reference; presentation only, never a grant. */
+  readonly applicationDeclaration?: {
+    readonly id: string;
+    readonly capability: string;
+    readonly destination: string;
+  };
   /** A terminal refusal recorded before dispatch; this record never authorizes execution. */
   readonly notDispatched?: true;
   readonly display?: AssetLocalization & {
@@ -292,7 +298,7 @@ export function isRunInputProcessed(record: RunInputRecord): boolean {
 
 /** Fold durable inbox claims into per-input turn completion evidence.
  * A splice that removes pending messages is a claim only without canceled.
- * Synthetic interrupted/forked endings do not prove execution completed. */
+ * Interrupted, forked or blocked endings do not prove execution completed. */
 export function foldInputProcessing(events: readonly SessionEvent[]): {
   completed: ReadonlyMap<string, number>;
   unresolved: ReadonlySet<string>;
@@ -335,6 +341,7 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
       if (
         reason.kind !== 'interrupted' &&
         reason.kind !== 'forked' &&
+        reason.kind !== 'blocked' &&
         reason.kind !== 'waiting-decision' &&
         !(reason.kind === 'aborted' && reason.reason?.kind === 'disposed')
       ) {
@@ -460,7 +467,8 @@ export type QueuedRunClaimRefusal =
   /** A mapping-less advancing run belongs to the legacy loop (I-12). */
   | 'already-advancing'
   /** A live writer fence holds the session; its holder settles the run. */
-  | 'writer-conflict';
+  | 'writer-conflict'
+  | 'binding-changed';
 
 /**
  * Result of atomically claiming one queued run (F02.1): the pending→running
@@ -478,6 +486,7 @@ export type QueuedRunClaim =
        * transition (with its `run.started` event). false when the claim took
        * over an already-running bridged run whose holder died.
        */
+      readonly executionSeal?: { readonly generation: number; readonly bindingDigest: string };
       readonly transitioned: boolean;
     }
   | {
@@ -496,6 +505,16 @@ export type QueuedRunClaim =
  * consumes the final result, and every write verifies the current fence.
  */
 export interface RunLedgerPort {
+  /** Optional native authority proof. A host selects this explicitly; absence is not a legacy fallback. */
+  readModelDispatch?(
+    ownership: SessionOwnershipRecord,
+    callId: string
+  ): Promise<{
+    generation: number;
+    bindingDigest: string;
+    correlation: CallCorrelationRecord;
+  } | null>;
+
   /** Fail a quiescent, unrecoverable run without replaying uncertain effects.
    * Implementations retain call/input evidence and verify the current fence. */
   failUnrecoverableRun?(ownership: SessionOwnershipRecord, reason: string): Promise<boolean>;
@@ -592,7 +611,10 @@ export interface RunLedgerPort {
    */
   claimQueuedRun(
     record: SessionClaimInput,
-    options?: { readonly leaseMs?: number }
+    options?: {
+      readonly leaseMs?: number;
+      readonly expectedExecution?: { readonly generation: number; readonly bindingDigest: string };
+    }
   ): Promise<QueuedRunClaim>;
   /** Extend the current holder's lease; false when the hold was lost (R04.6). */
   renewWriter(
@@ -755,7 +777,8 @@ export interface RunToolApprovalPort {
 /** One durable bridged approval row (P11), as persisted. */
 export interface BridgedToolApprovalRecord {
   /** Trusted classification persisted in the existing reason column; old free text has no classification. */
-  readonly approvalReason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
+  readonly approvalReason?:
+    'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
   readonly runId: string;
   readonly runtimeSessionId: string;
   readonly callId: string;

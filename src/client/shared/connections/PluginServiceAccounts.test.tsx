@@ -94,11 +94,25 @@ it('shows a recoverable read error rather than an empty account list', async () 
 it('opens Tencent account management without offering or triggering meeting sync', async () => {
   request.mockImplementation(async (path: string) => {
     if (path === '/api/v1/connections') return { connections: [] };
-    if (path === '/api/v1/connectors') return { connectors: [{ connectorId: 'tencent-meeting-cli', kind: 'service', operations: [] }] };
-    if (path === '/api/v1/connectors/tencent-meeting') return { available: true, phase: 'connected', connections: [{ id: 'existing', label: 'Tencent account', status: 'active' }] };
+    if (path === '/api/v1/connectors')
+      return {
+        connectors: [{ connectorId: 'tencent-meeting-cli', kind: 'service', operations: [] }]
+      };
+    if (path === '/api/v1/connectors/tencent-meeting')
+      return {
+        available: true,
+        phase: 'connected',
+        connections: [{ id: 'existing', label: 'Tencent account', status: 'active' }]
+      };
     throw Error('unavailable');
   });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PluginServiceAccounts provider="tencent-meeting" /></QueryClientProvider>);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <PluginServiceAccounts provider="tencent-meeting" />
+    </QueryClientProvider>
+  );
   await screen.findByText('尚未连接账号');
   fireEvent.click(screen.getByRole('button', { name: '连接账号' }));
   await screen.findByText('Tencent account · 已授权');

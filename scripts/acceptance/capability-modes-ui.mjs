@@ -1,3 +1,4 @@
+/* global document */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
@@ -41,7 +42,10 @@ export async function verifyCapabilityModes(page, origin, evidence) {
     assert.equal(current.enabled, mode === 'allow');
     previous = current;
     await open();
-    await page.waitForFunction((label) => document.querySelector('.cap-row .ant-select')?.textContent?.includes(label), label);
+    await page.waitForFunction(
+      (label) => document.querySelector('.cap-row .ant-select')?.textContent?.includes(label),
+      label
+    );
   }
   const stale = await page.request.post(origin + '/api/v1/account/capability-settings/mode', {
     data: {

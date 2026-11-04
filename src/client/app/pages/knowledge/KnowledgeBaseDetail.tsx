@@ -277,7 +277,7 @@ function DocumentsTab({
         data={documentsQuery.data ?? []}
         isEmpty={(data) => data.length === 0}
         onRetry={() => documentsQuery.refetch()}
-        emptyDescription={canManage ? '还没有文档，上传一个试试' : '还没有文档'}
+        emptyDescription="暂无文档"
       >
         {(data) => (
           <Table
@@ -323,10 +323,6 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
 
   return (
     <div className="knowledge-panel">
-      <p className="knowledge-panel-lead">
-        {interfaceCopy('输入问题，查看这个知识库实际召回的切片与相似度。')}
-      </p>
-
       {!canRetrieve ? (
         <ContentState
           title={base.enabled ? interfaceCopy('知识库尚未准备好') : interfaceCopy('知识库已停用')}
@@ -430,10 +426,7 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
               </section>
             )
           ) : (
-            <ContentState
-              title={interfaceCopy('输入问题开始检索')}
-              description={interfaceCopy('可以使用文档里的原话，或一个具体业务问题。')}
-            />
+            <ContentState title={interfaceCopy('输入问题开始检索')} />
           )}
         </>
       )}
@@ -473,7 +466,6 @@ function SettingsTab({
         <header className="knowledge-settings-card-head">
           <div>
             <h2>{interfaceCopy('基本信息')}</h2>
-            <p>{interfaceCopy('名称、描述与谁可以看见这份知识。')}</p>
           </div>
           {canManage ? (
             <Button type="text" icon={<Pencil size={14} />} onClick={onEdit}>
@@ -517,7 +509,6 @@ function SettingsTab({
         <header className="knowledge-settings-card-head">
           <div>
             <h2>{interfaceCopy('检索引擎')}</h2>
-            <p>{interfaceCopy('绑定状态决定文档能否被智能体检索到。')}</p>
           </div>
           <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
             {baseStatusLabels[base.status] ?? base.status}

@@ -127,7 +127,12 @@ export function ensureOutputContinuation(
             }
           ]
         });
-  if (events.some((event) => event.type === 'surface/discarded' && event.data.messageIds.includes(message.id))) return;
+  if (
+    events.some(
+      (event) => event.type === 'surface/discarded' && event.data.messageIds.includes(message.id)
+    )
+  )
+    return;
   if (!existing) agent.session.append('user/message', message, { surfaceOp: 'append' });
   // Session observers may synchronously cancel during append. Never recreate
   // runnable work after cancel() has emptied the queues.

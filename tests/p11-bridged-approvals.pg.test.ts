@@ -224,6 +224,9 @@ describe.skipIf(!existsSync(configPath))('P11 bridged tool approvals (PostgreSQL
 
     const waited = await port.awaitApproval('run-p11e', 'call-e1', new AbortController().signal);
     expect(waited).toBe('expired');
+    expect(await port.awaitApproval('run-p11e', 'call-e1', new AbortController().signal)).toBe(
+      'expired'
+    );
     // The waiter's lazy expiry flipped the row: decided_by records 'expired'.
     const flipped = await pool.query<{ status: string; decided_by: string }>(
       'SELECT status, decided_by FROM agent_run_tool_approvals WHERE run_id = $1 AND call_id = $2',

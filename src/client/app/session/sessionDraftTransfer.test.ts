@@ -37,7 +37,11 @@ const snapshot = () =>
     references: [{ resourceId: 'doc', versionRef: 'v2' }],
     skills: [{ skillId: 'skill', revisionId: 'r1' }],
     documents: [],
-    agent: { id: 'agent', name: '写作助手' }
+    agent: {
+      id: '019f0000-0000-7000-8000-000000000001',
+      name: '写作助手',
+      installationId: '019f0000-0000-7000-8000-000000000002'
+    }
   });
 it('moves the complete snapshot atomically and later edits remain readable after reload', () => {
   const target = captureSessionDraft('owner', 'project:p');
@@ -46,7 +50,10 @@ it('moves the complete snapshot atomically and later edits remain readable after
   expect(loadSessionAttachmentRefs('owner', 'project:p')[0]?.fileId).toBe('server-file');
   expect(loadSessionCapabilities('owner', 'project:p').modelId).toBe('chosen-model');
   expect(loadSessionReferences('owner', 'project:p')[0]?.versionRef).toBe('v2');
-  expect(loadSessionDraftAgent('owner', 'project:p')?.id).toBe('agent');
+  expect(loadSessionDraftAgent('owner', 'project:p')).toMatchObject({
+    id: '019f0000-0000-7000-8000-000000000001',
+    installationId: '019f0000-0000-7000-8000-000000000002'
+  });
   saveSessionDraft('owner', 'project:p', '切换后继续编辑');
   expect(loadSessionDraft('owner', 'project:p')).toBe('切换后继续编辑');
   expect(loadSessionAttachmentRefs('owner', 'project:p')).toHaveLength(1);

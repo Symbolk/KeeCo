@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import { newEntityId } from '@keeco/ids';
 import type { SessionSqliteDatabase, SessionSqlStatement } from '../sqlite.js';
@@ -5,7 +6,7 @@ import type { SyncChange, SyncResourceKind } from './types.js';
 
 export interface SyncReplicaStream {
   id: string;
-  accountId: string;
+  ownerId: string;
   sourceDeviceId: string;
   grantId: string;
   kind: SyncResourceKind;
@@ -53,22 +54,26 @@ export class SqliteSyncReplicas {
         ]
       }
     ]);
+    await migrateLocalOwnerTables(this.database, 'sync_replicas', [
+      { table: 'sync_replica_streams', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+      { table: 'sync_independent_imports', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
   }
   async get(
-    accountId: string,
+    ownerId: string,
     sourceDeviceId: string,
     grantId: string
   ): Promise<SyncReplicaStream | null> {
     const r = (
       await this.database.query(
-        'SELECT * FROM sync_replica_streams WHERE account_id=? AND source_device_id=? AND grant_id=?',
-        [accountId, sourceDeviceId, grantId]
+        'SELECT * FROM sync_replica_streams WHERE owner_id=? AND source_device_id=? AND grant_id=?',
+        [ownerId, sourceDeviceId, grantId]
       )
     ).rows[0];
     if (!r) return null;
     return {
       id: String(r.id),
-      accountId,
+      ownerId,
       sourceDeviceId,
       grantId,
       kind: r.resource_kind as SyncResourceKind,
@@ -82,23 +87,20 @@ export class SqliteSyncReplicas {
     };
   }
   async ensure(
-    input: Pick<
-      SyncReplicaStream,
-      'accountId' | 'sourceDeviceId' | 'grantId' | 'kind' | 'expiresAt'
-    >
+    input: Pick<SyncReplicaStream, 'ownerId' | 'sourceDeviceId' | 'grantId' | 'kind' | 'expiresAt'>
   ) {
     await this.database.query(
-      "INSERT INTO sync_replica_streams(id,account_id,source_device_id,grant_id,resource_kind,phase,expires_at) VALUES(?,?,?,?,?,'snapshot',?) ON CONFLICT(account_id,source_device_id,grant_id) DO NOTHING",
+      "INSERT INTO sync_replica_streams(id,owner_id,source_device_id,grant_id,resource_kind,phase,expires_at) VALUES(?,?,?,?,?,'snapshot',?) ON CONFLICT(owner_id,source_device_id,grant_id) DO NOTHING",
       [
         newEntityId(),
-        input.accountId,
+        input.ownerId,
         input.sourceDeviceId,
         input.grantId,
         input.kind,
         input.expiresAt
       ]
     );
-    return (await this.get(input.accountId, input.sourceDeviceId, input.grantId))!;
+    return (await this.get(input.ownerId, input.sourceDeviceId, input.grantId))!;
   }
   async snapshot(
     stream: SyncReplicaStream,
@@ -203,7 +205,7 @@ export class SqliteSyncReplicas {
     ]);
   }
   async read(stream: SyncReplicaStream, now: string) {
-    const live = await this.get(stream.accountId, stream.sourceDeviceId, stream.grantId);
+    const live = await this.get(stream.ownerId, stream.sourceDeviceId, stream.grantId);
     if (!live || live.phase !== 'active' || live.expiresAt <= now)
       throw new Error('sync_replica_unavailable');
     const rows = (

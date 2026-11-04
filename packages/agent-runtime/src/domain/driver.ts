@@ -82,6 +82,7 @@ export const DRIVER_STATE_VERSION = 2;
  */
 export interface SteerAttachmentSource {
   kind: 'attachment';
+  processing?: 'plain-text-v1' | 'document-parse-v1';
   attachmentId: string;
   digest?: string;
   mediaType: string;

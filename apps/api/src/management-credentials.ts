@@ -1,18 +1,37 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { agentManagementOperation } from '@keeco/contracts';
+export { agentManagementOperation } from '@keeco/contracts';
 import {
   ManagementSessionError,
-  type ManagementSessionService,
-  type ManagementScope,
   type AccountIdentityService,
   type IdentityService,
+  type ManagementScope,
+  type ManagementSessionService,
   type OperationProfile
 } from '@keeco/identity';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readSessionToken } from './session-auth.js';
 
-export const managementRequestContext = new AsyncLocalStorage<{ scope: ManagementScope | null }>();
+export const managementRequestContext = new AsyncLocalStorage<{
+  scope: (ManagementScope & { credentialReference?: string }) | null;
+}>();
 export const cloudOperationProfile = (): OperationProfile =>
   managementRequestContext.getStore()?.scope ? 'web' : 'use-only';
+
+const skillManagementOperation = (path: string, method: string): boolean =>
+  method === 'POST' &&
+  ([
+    '/api/v1/skill',
+    '/api/v1/skill/revisions',
+    '/api/v1/skill/profile',
+    '/api/v1/skill/delete',
+    '/api/v1/skill/revisions/revocations'
+  ].includes(path) ||
+    /^\/api\/v1\/skill\/revisions\/[^/]+\/store-publications$/.test(path));
+
+const modelDescriptorManagementOperation = (path: string, method: string): boolean =>
+  method === 'POST' &&
+  /^\/api\/v1\/models\/[^/]+\/(?:descriptor-revisions|store-publications)$/.test(path);
 
 /** Explicit control-plane families, including semantic reads carried by POST.
  * Personal authoring is resource-scoped and still uses its domain owner check.
@@ -22,6 +41,7 @@ export function managementOperation(path: string): boolean {
   return (
     path.startsWith('/api/center/v1/') ||
     path.startsWith('/prometheus/') ||
+    /^\/api\/v1\/enterprise-codes(?:\/revoke)?$/.test(path.split('?')[0]!) ||
     /^\/api\/v1\/interactions\/(?:ops|enterprise-attach-endpoints|enterprise-devices|computer-use)(?:\/|$)/.test(
       path
     ) ||
@@ -31,7 +51,7 @@ export function managementOperation(path: string): boolean {
   );
 }
 
-function sameOrigin(request: FastifyRequest): boolean {
+export function sameOrigin(request: FastifyRequest): boolean {
   const origin = request.headers.origin;
   if (!origin) return false;
   try {
@@ -66,10 +86,15 @@ export function registerManagementCredentials(
         if (
           request.headers['x-keeco-credential-audience'] === 'management' &&
           (managementOperation(path) ||
+            ((/^\/api\/v1\/app-store(?:\/|$)/.test(path) ||
+              agentManagementOperation(path) ||
+              skillManagementOperation(path, request.method) ||
+              modelDescriptorManagementOperation(path, request.method)) &&
+              new URL(request.url, 'http://request.local').searchParams.has('enterpriseId')) ||
             /^\/api\/v1\/(?:workflows\/authorization-mode|mcp\/(?:approvals|input-requests)|imports\/ecosystem)(?:\/|$)/.test(
               path
             ) ||
-            /^\/api\/v1\/(?:tags|knowledge|model-providers|model-grants|model-routes|models|skills|skill|skill-imports|standard-plugins|plugin-packages|plugin-market|service-accounts)(?:\/|$)/.test(
+            /^\/api\/v1\/(?:tags|knowledge|model-providers|model-grants|model-routes|models|skills|skill|skill-imports|standard-plugins|plugin-packages|plugin-installations|runtime-plugins|runtime-compositions|plugin-configuration|service-accounts)(?:\/|$)/.test(
               path
             )) &&
           !/(?:\/available|\/invoke|\/call|\/execute|\/runs|\/hub)(?:\/|$)/.test(path) &&
@@ -136,7 +161,12 @@ export function registerManagementCredentials(
           reply.raw.once('finish', clear);
           reply.raw.once('close', clear);
         }
-        if (managementOperation(path) && !context.scope) {
+        const explicitAuthoringTarget =
+          (agentManagementOperation(path) ||
+            skillManagementOperation(path, request.method) ||
+            modelDescriptorManagementOperation(path, request.method)) &&
+          new URL(request.url, 'http://request.local').searchParams.has('enterpriseId');
+        if ((managementOperation(path) || explicitAuthoringTarget) && !context.scope) {
           // Preserve authentication-before-authorization for anonymous requests.
           const account = await principal(request);
           await reply.code(account ? 403 : 401).send({
@@ -159,8 +189,18 @@ export function registerManagementCredentials(
       return reply
         .code(403)
         .send({ error: { code: 'management_denied', message: '管理授权已失效。' } });
-    const target = (request.query as { tenantId?: unknown }).tenantId;
-    if (scope.tenantId && target !== undefined && target !== scope.tenantId)
+    const query = request.query as { tenantId?: unknown; enterpriseId?: unknown };
+    const enterpriseTarget =
+      agentManagementOperation(request.url.split('?')[0]!) ||
+      skillManagementOperation(request.url.split('?')[0]!, request.method) ||
+      modelDescriptorManagementOperation(request.url.split('?')[0]!, request.method)
+        ? query.enterpriseId
+        : undefined;
+    const target = query.tenantId;
+    if (
+      (scope.tenantId && target !== undefined && target !== scope.tenantId) ||
+      (enterpriseTarget !== undefined && enterpriseTarget !== scope.tenantId)
+    )
       return reply
         .code(403)
         .send({ error: { code: 'management_scope_mismatch', message: '管理范围不匹配。' } });

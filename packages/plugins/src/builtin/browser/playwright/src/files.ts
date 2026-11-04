@@ -42,7 +42,7 @@ export const DOWNLOAD_SETTLE_TIMEOUT_MS = 30_000;
 /** Stage one finished download into the owned attachment store. */
 export async function stageDownload(input: {
   download: Download;
-  ownerAccountId: string;
+  ownerSubjectId: string;
   runId: string;
   attachments: OwnedAttachmentPort;
   maxBytes?: number;
@@ -108,7 +108,7 @@ export async function stageDownload(input: {
     const { readFile } = await import('node:fs/promises');
     const bytes = new Uint8Array(await readFile(target));
     const written = await input.attachments.write({
-      ownerAccountId: input.ownerAccountId,
+      ownerSubjectId: input.ownerSubjectId,
       runId: input.runId,
       mimeType: guessMimeType(filename),
       byteSize: size,
@@ -145,14 +145,14 @@ export async function stageDownload(input: {
 export async function stageUpload(
   input: {
     attachmentId: string;
-    asAccountId: string;
+    asSubjectId: string;
     attachments: OwnedAttachmentPort;
   },
   body: (path: string, meta: { mimeType: string; digest: string }) => Promise<void>
 ): Promise<void | InteractionError> {
   const opened = await input.attachments.open({
     attachmentId: input.attachmentId,
-    asAccountId: input.asAccountId
+    asSubjectId: input.asSubjectId
   });
   if ('refused' in opened)
     return interactionError(

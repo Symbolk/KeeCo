@@ -30,7 +30,7 @@ export default function ParticipantPane({
   role,
   policyRevision
 }: ParticipantPaneProps): JSX.Element | null {
- const { listSessionMembers } = useSessionApi();
+  const { listSessionMembers } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;

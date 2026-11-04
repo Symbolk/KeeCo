@@ -1,3 +1,4 @@
+import { executeAdmittedNativeTool } from './cordis-native-services.js';
 import { createHash } from 'node:crypto';
 import {
   AgentPlatformError,
@@ -144,12 +145,20 @@ export function nativeTextExecutor(options: NativeTextOptions): PluginOperationE
             const signal = AbortSignal.any(signals);
             signal.throwIfAborted();
             const tools = owned.generation.internalContext().get('tools') as ToolRuntime;
-            const result = await tools.execute({
-              callId: ToolCallId(context.invocation.callId),
-              name: TEXT_TOOL_NAME,
-              arguments: { text: context.input['text'] },
-              signal
-            });
+            const result = await executeAdmittedNativeTool(
+              tools,
+              {
+                tenantId: context.invocation.principal.tenantId,
+                installationId: pin.installationId,
+                publicationId: owned.generation.publicationId
+              },
+              {
+                callId: ToolCallId(context.invocation.callId),
+                name: TEXT_TOOL_NAME,
+                arguments: { text: context.input['text'] },
+                signal
+              }
+            );
             if (
               result.isError ||
               !result.value ||

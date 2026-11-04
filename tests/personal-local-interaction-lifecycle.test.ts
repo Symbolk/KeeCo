@@ -55,8 +55,8 @@ it('rejects unowned upgrades and closes a local host with active interaction soc
       });
     });
   try {
-    const login = await host.accounts.localDefault({ ip: null, userAgent: 'lifecycle' });
-    const headers = { origin: 'http://127.0.0.1', cookie: `isolated_ws=${login.login.token}` };
+    const login = await host.owners.bootstrap({ ip: null, userAgent: 'lifecycle' });
+    const headers = { origin: 'http://127.0.0.1', cookie: `isolated_ws=${login.token}` };
     await closed(connect('/api/v1/unsupported-presence', headers));
     await closed(connect('/unknown', headers));
     await closed(
@@ -69,16 +69,19 @@ it('rejects unowned upgrades and closes a local host with active interaction soc
       live.once('error', reject);
     });
     const ended = closed(live);
-    await host.accounts.logout(login.login.token);
+    await host.runtime.context.sqliteDatabase.query(
+      'UPDATE host_access_sessions SET revoked_at=? WHERE revoked_at IS NULL',
+      [new Date().toISOString()]
+    );
     await ended;
     expect(live.readyState).toBe(WebSocket.CLOSED);
-    const replacement = await host.accounts.localDefault({
+    const replacement = await host.owners.bootstrap({
       ip: null,
       userAgent: 'lifecycle replacement'
     });
     const next = connect('/api/v1/interactions/view', {
       ...headers,
-      cookie: `isolated_ws=${replacement.login.token}`
+      cookie: `isolated_ws=${replacement.token}`
     });
     await new Promise<void>((resolve, reject) => {
       next.once('open', resolve);

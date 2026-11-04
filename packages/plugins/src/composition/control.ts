@@ -1,4 +1,4 @@
-import type { Fiber, Plugin } from '@keeco/cordis';
+import type { Context, Fiber, Plugin } from '@keeco/cordis';
 import type { PluginRegistration } from './mount.js';
 const activity = new WeakMap<object, () => boolean>();
 export function controlledPluginIsActive(plugin: Plugin | undefined): boolean | undefined {
@@ -21,16 +21,53 @@ export interface RuntimePluginState {
   commandKey: string | null;
 }
 export interface RuntimePluginControlStore {
+  readonly scopeKey?: string;
   read(key: string): Promise<RuntimePluginState>;
   claim(
     key: string,
     expected: number,
     enabled: boolean,
     commandKey: string,
-    accountId: string
+    subjectId: string
   ): Promise<RuntimePluginState>;
   settle(key: string, revision: number, phase: 'idle' | 'failed'): Promise<void>;
 }
+const pluginControlAliases: Record<string, readonly string[]> = {
+  'keeco-meeting': ['keeco-meeting', 'keeco.meeting'],
+  'keeco-office': ['keeco-office', 'keeco.office']
+};
+
+/**
+ * A plugin key is enabled unless a runtime-control row explicitly disables it
+ * or records a failed change. A missing table means this host has no control
+ * rows, so nothing has been disabled.
+ */
+export async function pluginKeyEnabled(
+  query: (sql: string, values: readonly string[]) => Promise<readonly object[]>,
+  scope: string,
+  pluginKey: string
+): Promise<boolean> {
+  const keys = pluginControlAliases[pluginKey] ?? [pluginKey];
+  for (const key of keys) {
+    let rows: readonly object[];
+    try {
+      rows = await query(
+        'SELECT enabled, phase FROM runtime_plugin_controls WHERE scope_key=$1 AND plugin_key=$2',
+        [scope, key]
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/runtime_plugin_controls|no such table|42P01/i.test(message)) return true;
+      return false;
+    }
+    const row = rows[0];
+    if (!row || !('enabled' in row)) continue;
+    const phase = 'phase' in row ? row.phase : undefined;
+    if (Number(row.enabled) !== 1 || phase === 'failed') return false;
+  }
+  return true;
+}
+
 export class RuntimePluginControlError extends Error {
   constructor(readonly code: 'conflict' | 'unavailable' | 'denied') {
     super(code);
@@ -39,6 +76,13 @@ export class RuntimePluginControlError extends Error {
 
 /** Management adapter for explicitly supplied Cordis entries. Cordis owns all resources;
  * this adapter stores intent and never discovers modules or supplies resource permissions. */
+export interface RuntimePluginLifecycle {
+  initialize?(ctx: Context): void;
+  /** Explicit disabled intent, including recovery. Never called by ordinary fiber disposal. */
+  disable(ctx: Context): Promise<void>;
+  enable?(ctx: Context): Promise<void>;
+}
+
 export class RuntimePluginControls {
   private readonly entries = new Map<
     string,
@@ -51,22 +95,48 @@ export class RuntimePluginControls {
   private readonly applying = new Set<string>();
   constructor(private readonly store: RuntimePluginControlStore) {}
 
-  registration(key: string, registration: PluginRegistration): PluginRegistration {
-    if (typeof registration.plugin !== 'object')
-      throw new Error('Controlled entry must declare an object plugin');
-    return { ...registration, plugin: this.wrap(key, registration.plugin) };
+  get scopeKey(): string {
+    if (!this.store.scopeKey) throw new Error('runtime_control_scope_missing');
+    return this.store.scopeKey;
   }
 
-  wrap<C>(key: string, plugin: Plugin.Object<C>): Plugin.Object<C> {
+  async authorizationSnapshot(
+    key: string
+  ): Promise<{ scopeKey: string; key: string; revision: number } | null> {
+    if (!this.store.scopeKey) throw new Error('runtime_control_scope_missing');
+    const state = await this.store.read(key);
+    return state.enabled && state.phase === 'idle'
+      ? { scopeKey: this.store.scopeKey, key, revision: state.revision }
+      : null;
+  }
+
+  registration(
+    key: string,
+    registration: PluginRegistration,
+    lifecycle?: RuntimePluginLifecycle
+  ): PluginRegistration {
+    if (typeof registration.plugin !== 'object')
+      throw new Error('Controlled entry must declare an object plugin');
+    return { ...registration, plugin: this.wrap(key, registration.plugin, lifecycle) };
+  }
+
+  wrap<C>(
+    key: string,
+    plugin: Plugin.Object<C>,
+    lifecycle?: RuntimePluginLifecycle
+  ): Plugin.Object<C> {
     const wrapper: Plugin.Object<C> = {
       ...plugin,
       name: `${plugin.name}-control`,
       apply: async (ctx, config) => {
+        lifecycle?.initialize?.(ctx);
         if (this.entries.has(key)) throw new Error('Duplicate runtime plugin control');
         let fiber: Fiber | undefined;
         const entry = {
           current: () => fiber,
           async apply(enabled: boolean) {
+            if (!enabled) await lifecycle?.disable(ctx);
+            else await lifecycle?.enable?.(ctx);
             if (enabled && fiber?.state === 2) return;
             if (fiber) {
               await fiber.dispose();
@@ -126,7 +196,7 @@ export class RuntimePluginControls {
     expected: number,
     enabled: boolean,
     commandKey: string,
-    accountId: string,
+    subjectId: string,
     authorize: () => Promise<boolean> = async () => true
   ) {
     const job = this.tail
@@ -143,7 +213,14 @@ export class RuntimePluginControls {
         }
         this.applying.add(key);
         try {
-          const claimed = await this.store.claim(key, expected, enabled, commandKey, accountId);
+          // Finish a previously persisted stop before replacing its intent with enable.
+          // A crash here must still recover the stop, not silently resurrect old attempts.
+          if (enabled && !current.enabled && current.phase !== 'idle') {
+            if (current.revision !== expected) throw new RuntimePluginControlError('conflict');
+            await owner.apply(false);
+            await this.store.settle(key, current.revision, 'idle');
+          }
+          const claimed = await this.store.claim(key, expected, enabled, commandKey, subjectId);
           try {
             await owner.apply(enabled);
             await this.store.settle(key, claimed.revision, 'idle');

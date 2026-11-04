@@ -87,7 +87,9 @@ function run(command, args, label, { cwd = repoRoot } = {}) {
     fail(`${label} could not be started (${command}): ${result.error.message}`);
   }
   if (result.status !== 0) {
-    fail(`${label} exited with status ${result.status}; the Generated tree was left untouched by this step`);
+    fail(
+      `${label} exited with status ${result.status}; the Generated tree was left untouched by this step`
+    );
   }
 }
 
@@ -160,7 +162,10 @@ async function copyTree(sourceDir, destDir, copied) {
 //    never a symlink path the carrier builder or the cleanup below would
 //    write through), and the shared dist-ui root, if present, must not be
 //    a symlink.
-await assertOwnedRoot(generatedDir, { createIfAbsent: true, label: 'the owned Generated output root' });
+await assertOwnedRoot(generatedDir, {
+  createIfAbsent: true,
+  label: 'the owned Generated output root'
+});
 await assertOwnedRoot(distUiDir, { allowAbsent: true, label: 'the shared dist-ui root' });
 
 // 1. The LATEST compiled @keeco/contracts exports (phase 4C1): the shared
@@ -224,7 +229,9 @@ if (typeof config.appName !== 'string' || config.appName.length === 0) {
   fail('shared capacitor.config.json appName must be a non-empty string');
 }
 if (config.webDir !== 'dist-ui') {
-  fail(`shared capacitor.config.json webDir '${config.webDir}' is not the shared build output 'dist-ui'`);
+  fail(
+    `shared capacitor.config.json webDir '${config.webDir}' is not the shared build output 'dist-ui'`
+  );
 }
 const server = config.server ?? {};
 for (const key of ['url', 'iosScheme', 'hostname']) {

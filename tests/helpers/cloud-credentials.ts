@@ -7,7 +7,12 @@ import { createPool, migrate } from '@keeco/storage';
 import { generateMasterKey } from '@keeco/secrets';
 import { buildApp } from '../../apps/api/src/app.js';
 
-export async function cloudCredentialWorld(options: { uiUpstream?: string } = {}) {
+export async function cloudCredentialWorld(
+  options: {
+    uiUpstream?: string;
+    appStoreScanner?: { toolDirectory: string; tempDirectory: string };
+  } = {}
+) {
   if (options.uiUpstream && !/^http:\/\/127\.0\.0\.1:\d+$/.test(options.uiUpstream))
     throw new Error('Isolated UI upstream must be local');
   const loaded = await loadConfig('.local/test-database.yaml');
@@ -44,16 +49,16 @@ export async function cloudCredentialWorld(options: { uiUpstream?: string } = {}
   };
   try {
     await migrate(pool, resolve('migrations'), schema);
-    const { app } = await buildApp(
-      configSchema.parse({
-        database,
-        artifacts: { directory: root },
-        identity: { cookieName },
-        logging: { level: 'silent' },
-        secrets: { masterKey: generateMasterKey() },
-        ...(options.uiUpstream ? { dev: { ui: { upstream: options.uiUpstream } } } : {})
-      })
-    );
+    const config = configSchema.parse({
+      database,
+      ...(options.appStoreScanner ? { appStoreScanner: options.appStoreScanner } : {}),
+      artifacts: { directory: root },
+      identity: { cookieName },
+      logging: { level: 'silent' },
+      secrets: { masterKey: generateMasterKey() },
+      ...(options.uiUpstream ? { dev: { ui: { upstream: options.uiUpstream } } } : {})
+    });
+    let { app, runtime } = await buildApp(config);
     const cookieOf = (response: { headers: Record<string, unknown> }, management = false) => {
       const value = response.headers['set-cookie'];
       const name = management ? `${cookieName}_management` : cookieName;
@@ -64,7 +69,16 @@ export async function cloudCredentialWorld(options: { uiUpstream?: string } = {}
       return cookie.split(';')[0]!;
     };
     return {
-      app,
+      get runtime() {
+        return runtime;
+      },
+      get app() {
+        return app;
+      },
+      async restart() {
+        await app.close();
+        ({ app, runtime } = await buildApp(config));
+      },
       pool,
       cookieName,
       cookieOf,

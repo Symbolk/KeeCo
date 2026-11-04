@@ -16,7 +16,14 @@ import {
   validateNativeBinding,
   type AuthorizedNativeBinding
 } from './native-binding.js';
-import { checkModelContent, nativeContentChannels, nativeContentText, opaqueModelMedia, readModelContentPolicy, readPolicyResponse } from './model-content-policy.js';
+import {
+  checkModelContent,
+  nativeContentChannels,
+  nativeContentText,
+  opaqueModelMedia,
+  readModelContentPolicy,
+  readPolicyResponse
+} from './model-content-policy.js';
 
 export interface NativeModelCallDeps {
   store: ModelCatalogStore;
@@ -72,8 +79,16 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
     const inspectInput = async () => {
       contentPolicy = await readModelContentPolicy(deps.store, binding.model.tenantId);
       if (!contentPolicy.dlpEnabled) return;
-      if (input.request.body instanceof FormData || opaqueModelMedia(input.request.body) || (!embedding && !isLanguageProtocol(protocol.id) && protocol.role !== 'rerank'))
-        throw new ProviderHttpError('model_dlp_transport_unsupported', 403, 'Model content policy requires inspectable text input and output');
+      if (
+        input.request.body instanceof FormData ||
+        opaqueModelMedia(input.request.body) ||
+        (!embedding && !isLanguageProtocol(protocol.id) && protocol.role !== 'rerank')
+      )
+        throw new ProviderHttpError(
+          'model_dlp_transport_unsupported',
+          403,
+          'Model content policy requires inspectable text input and output'
+        );
       checkModelContent(contentPolicy, input.request.body, 'input');
     };
     const provider = await currentProviderOrFail(
@@ -132,7 +147,10 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       checkModelContent(outputPolicy, text, 'output');
       // SSE fragments may divide a forbidden phrase across separate JSON chunks.
       // Decode and join text fields before releasing any native response bytes.
-      if (outputPolicy.dlpEnabled && result.headers['content-type']?.includes('text/event-stream')) {
+      if (
+        outputPolicy.dlpEnabled &&
+        result.headers['content-type']?.includes('text/event-stream')
+      ) {
         const fragments: string[] = [];
         const channels = new Map<string, string>();
         for (const line of text.split(/\r?\n/)) {
@@ -140,7 +158,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           const data = line.slice(5).trim();
           if (data && data !== '[DONE]') {
             const decoded: unknown = JSON.parse(data);
-            if (opaqueModelMedia(decoded)) throw new ProviderHttpError('model_dlp_transport_unsupported', 403, 'Model content policy requires inspectable text input and output');
+            if (opaqueModelMedia(decoded))
+              throw new ProviderHttpError(
+                'model_dlp_transport_unsupported',
+                403,
+                'Model content policy requires inspectable text input and output'
+              );
             checkModelContent(outputPolicy, decoded, 'output');
             fragments.push(nativeContentText(decoded));
             for (const [channel, fragment] of nativeContentChannels(decoded))
@@ -151,11 +174,17 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         for (const text of channels.values()) checkModelContent(outputPolicy, text, 'output');
       } else if (outputPolicy.dlpEnabled) {
         const decoded: unknown = JSON.parse(text);
-        if (opaqueModelMedia(decoded)) throw new ProviderHttpError('model_dlp_transport_unsupported', 403, 'Model content policy requires inspectable text input and output');
+        if (opaqueModelMedia(decoded))
+          throw new ProviderHttpError(
+            'model_dlp_transport_unsupported',
+            403,
+            'Model content policy requires inspectable text input and output'
+          );
         checkModelContent(outputPolicy, decoded, 'output');
         checkModelContent(outputPolicy, nativeContentText(decoded), 'output');
       }
-      if (embedding) validateEmbeddingResponse(JSON.parse(text), input.request.body as Record<string, unknown>);
+      if (embedding)
+        validateEmbeddingResponse(JSON.parse(text), input.request.body as Record<string, unknown>);
       if (receipt) await lifecycle?.settle(receipt);
       return { ...result, body: new Response(bytes).body! };
     } catch (error) {

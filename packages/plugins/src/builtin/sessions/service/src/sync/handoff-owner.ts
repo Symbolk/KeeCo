@@ -1,17 +1,17 @@
+import type { PersonalDataOwner } from '@keeco/identity/portable';
 import type { SessionSqlStatement } from '../sqlite.js';
 import type { HandoffRecord, HandoffStore } from './handoff.js';
 import type { SyncResourceKind } from './types.js';
 
 /** Verified receiving-host identity; never copied from a source snapshot. */
-export interface HandoffLocalOwner {
+export type HandoffLocalOwner = PersonalDataOwner & {
   transferId: string;
   tenantId: string;
   userId: string;
-  accountId: string;
   pairingId: string;
   grantId: string;
   role: 'source' | 'target';
-}
+};
 
 /** Statements belong to the resource owner's storage dialect and commit with the authority CAS. */
 export interface HandoffResourceOwner {

@@ -1,3 +1,4 @@
+import { prepareLocalRepositoryPush } from './helpers/local-repository-push.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -9,7 +10,6 @@ import { newEntityId } from '@keeco/ids';
 import {
   RepositoryPush,
   RepositoryPushStore,
-  repositoryPushSubmissionsTable,
   repositoryPushArguments,
   repositoryPushOutcome,
   type RepositoryPushAccess,
@@ -65,15 +65,12 @@ async function fixture() {
   const databasePath = join(root, 'state.sqlite');
   let db = await SqliteDatabase.open(databasePath);
   cleanup.push(() => db.close());
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
-  const accountId = newEntityId(),
+  const { ownerId } = await prepareLocalRepositoryPush(db),
     connectionId = newEntityId(),
     projectId = newEntityId();
-  await db.query('INSERT INTO identity_accounts(id) VALUES(?)', [accountId]);
-  await db.query(repositoryPushSubmissionsTable);
   let store = new RepositoryPushStore(db, 'sqlite');
   const validate = vi.fn(async () => {});
-  const access: RepositoryPushAccess = { accountId, connectionId, validate };
+  const access: RepositoryPushAccess = { ownerId, connectionId, validate };
   const source: ProjectGitIndexPort = {
     root: work,
     gitDir: join(work, '.git'),
@@ -392,9 +389,7 @@ it('reports an interrupted admission without redispatch after restart and scopes
   expect(
     await f.store.find({ ...f.access, connectionId: newEntityId() }, request, identity)
   ).toBeNull();
-  expect(
-    await f.store.find({ ...f.access, accountId: newEntityId() }, request, identity)
-  ).toBeNull();
+  expect(await f.store.find({ ...f.access, ownerId: newEntityId() }, request, identity)).toBeNull();
   expect(f.send).not.toHaveBeenCalled();
 });
 

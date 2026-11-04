@@ -28,6 +28,7 @@ export const mobileDeviceActions = {
   'media.pick': z.strictObject({}),
   'file.pick': z.strictObject({}),
   'file.export': z.strictObject({ attachmentId: z.string().uuid() }),
+  'file.share': z.strictObject({ attachmentId: z.string().uuid() }),
   'contact.pick': z.strictObject({}),
   'calendar.list': z.strictObject(interval).refine(validInterval),
   'calendar.create': z
@@ -89,6 +90,7 @@ export const mobileDeviceLabels: Record<MobileDeviceAction, string> = {
   'media.pick': '选择照片或视频',
   'file.pick': '选择文件',
   'file.export': '导出文件',
+  'file.share': '转发文件',
   'contact.pick': '选择联系人号码',
   'calendar.list': '查询手机日历',
   'calendar.create': '新建手机日程',

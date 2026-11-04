@@ -63,11 +63,21 @@ try {
     assert.equal(response.status(), status, `${path}: ${await response.text()}`);
     return response.json();
   };
-  const project = (await post('/api/v1/projects', {
-    name: '标题事件项目', description: '', commandKey: 'title-project'
-  }, 200)).project;
+  const project = (
+    await post(
+      '/api/v1/projects',
+      {
+        name: '标题事件项目',
+        description: '',
+        commandKey: 'title-project'
+      },
+      200
+    )
+  ).project;
   const created = await post('/api/v1/sessions', {
-    title: '初始标题', commandKey: 'title-session', projectId: project.id
+    title: '初始标题',
+    commandKey: 'title-session',
+    projectId: project.id
   });
   const sessionId = created.sessionId ?? created.session?.id ?? created.id;
   assert.ok(sessionId, 'Session creation returns its authoritative ID');
@@ -77,7 +87,8 @@ try {
     assert.equal(detailResponse.status(), 200);
     const detail = await detailResponse.json();
     const response = await context.request.patch(origin + path, {
-      headers: { origin }, data: { title, expectedRevision: detail.session.revision }
+      headers: { origin },
+      data: { title, expectedRevision: detail.session.revision }
     });
     assert.equal(response.status(), 200, await response.text());
     return response.json();
@@ -86,7 +97,7 @@ try {
   page.setDefaultTimeout(20_000);
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
   let historyReads = 0;
-  page.on('request', request => {
+  page.on('request', (request) => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/v1/sessions')
       historyReads++;
   });
@@ -99,11 +110,15 @@ try {
   // rename. Fetch its real items only afterward, so their watermark covers
   // the title event although the earlier detail response does not.
   let releaseItems;
-  const released = new Promise(resolve => { releaseItems = resolve; });
+  const released = new Promise((resolve) => {
+    releaseItems = resolve;
+  });
   let itemsStarted;
-  const started = new Promise(resolve => { itemsStarted = resolve; });
+  const started = new Promise((resolve) => {
+    itemsStarted = resolve;
+  });
   let held = false;
-  await context.route(`**${path}/items?*`, async route => {
+  await context.route(`**${path}/items?*`, async (route) => {
     if (held) return route.continue();
     held = true;
     itemsStarted();
@@ -112,16 +127,19 @@ try {
     report.initialItemWatermark = (await response.json()).through;
     await route.fulfill({ response });
   });
-  const streamReady = page.waitForResponse(response =>
-    new URL(response.url()).pathname === `${path}/events` &&
-    response.headers()['content-type']?.includes('text/event-stream'));
+  const streamReady = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `${path}/events` &&
+      response.headers()['content-type']?.includes('text/event-stream')
+  );
   await page.getByRole('link', { name: '初始标题', exact: true }).click();
   await Promise.all([started, streamReady]);
   await rename('事件到达后的标题');
   const events = await context.request.get(origin + path + '/events');
   assert.equal(events.status(), 200);
-  report.renameSequence = (await events.json()).events.find(event =>
-    event.type === 'session.renamed' && event.payload.title === '事件到达后的标题')?.seq;
+  report.renameSequence = (await events.json()).events.find(
+    (event) => event.type === 'session.renamed' && event.payload.title === '事件到达后的标题'
+  )?.seq;
   assert.ok(report.renameSequence, 'Real durable tail contains the committed rename');
   // Two durable-tail beats let the established real SSE consumer receive it.
   await page.waitForTimeout(2200);
@@ -130,7 +148,9 @@ try {
   await heading.getByText('事件到达后的标题', { exact: true }).waitFor();
   await page.getByRole('link', { name: '事件到达后的标题', exact: true }).waitFor();
   assert.ok(Number(report.initialItemWatermark) >= Number(report.renameSequence));
-  report.checks.push('real title event survives initial item watermark; session heading and project navigation converge');
+  report.checks.push(
+    'real title event survives initial item watermark; session heading and project navigation converge'
+  );
   await page.screenshot({ path: join(evidence, 'desktop-title.png') });
 
   await rename('新的会话');

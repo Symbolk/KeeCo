@@ -9,7 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsAccess } from '@keeco/secrets';
 import {
-  SqliteAccountIdentityStore,
+  SqliteLocalOwnerStore,
   SqliteAccountConnections,
   SqliteDeviceTrustStore,
   SqlitePeerTrustStore
@@ -68,7 +68,11 @@ async function world() {
   });
   return { instanceId, baseUrl, credentials, packets };
 }
-async function host(server: Awaited<ReturnType<typeof world>>, label: string, hasInterface = false) {
+async function host(
+  server: Awaited<ReturnType<typeof world>>,
+  label: string,
+  hasInterface = false
+) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-remote-isolated-'));
   const db = await SqliteDatabase.open(join(directory, 'identity.sqlite'));
   const key = randomBytes(32);
@@ -78,23 +82,23 @@ async function host(server: Awaited<ReturnType<typeof world>>, label: string, ha
     historical: async () => null
   });
   const sealer = new SecretsAccessOutboundSealer(secrets);
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await SqliteLocalOwnerStore.open(db, {
     sessionTtlMs: 86400000,
-    rememberMeTtlMs: 86400000
+    deviceName: label,
+    sealer
   });
-  const identity = await accounts.localDefault({
+  const identity = await accounts.bootstrap({
     ip: '127.0.0.1',
-    userAgent: 'isolated-remote',
-    deviceKey: randomBytes(32).toString('base64url')
+    userAgent: 'isolated-remote'
   });
-  const accountId = identity.login.principal.authentication.accountId;
-  const token = identity.login.token;
+  const ownerId = identity.owner.ownerId;
+  const token = identity.token;
   const deviceId = newEntityId(),
     deviceKey = randomBytes(32).toString('base64url');
   const credentials = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
   const links = new SqliteAccountConnections(db, sealer);
   const connection = await links.begin({
-    localAccountId: accountId,
+    ownerId,
     accountId: newEntityId(),
     deviceId,
     instanceId: server.instanceId,
@@ -119,7 +123,21 @@ async function host(server: Awaited<ReturnType<typeof world>>, label: string, ha
   let service: PeerConnectionsService;
   let relay: LocalPeerRelay;
   const start = async () => {
-    service = new PeerConnectionsService(trust, { addresses: () => hasInterface ? [{ interfaceName: 'isolated', address: '127.0.0.1', cidr: '127.0.0.1/8', family: 'IPv4', internal: false, discoveryAvailable: true }] : [] });
+    service = new PeerConnectionsService(trust, {
+      addresses: () =>
+        hasInterface
+          ? [
+              {
+                interfaceName: 'isolated',
+                address: '127.0.0.1',
+                cidr: '127.0.0.1/8',
+                family: 'IPv4',
+                internal: false,
+                discoveryAvailable: true
+              }
+            ]
+          : []
+    });
     await service.ensureIdentity(token, label);
     relay = new LocalPeerRelay({ peer: service, credentials, links });
     service.attachTransport(relay);
@@ -280,15 +298,26 @@ it('rejects bootstrap resource calls, canceled invitations, expired consent and 
 }, 40000);
 
 it('delivers remote revocation over a restricted control channel and rejects resource traffic afterwards', async () => {
-  const server = await world(), a = await host(server, 'A'), b = await host(server, 'B');
-  const invitation = await a.command<{ code: string }>('remote-invite', { connectionId: a.connection.id, ttlSeconds: 3600 });
-  const { pairingId } = await b.command<{ pairingId: string }>('remote-join', { code: invitation.code, connectionId: b.connection.id, ttlSeconds: 3600 });
+  const server = await world(),
+    a = await host(server, 'A'),
+    b = await host(server, 'B');
+  const invitation = await a.command<{ code: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 3600
+  });
+  const { pairingId } = await b.command<{ pairingId: string }>('remote-join', {
+    code: invitation.code,
+    connectionId: b.connection.id,
+    ttlSeconds: 3600
+  });
   await a.command('decide', { pairingId, approve: true });
   await b.command('sync', { pairingId });
   await b.command('revoke', { pairingId });
   expect((await b.status()).pairs[0]).toMatchObject({ state: 'revoked', revocationPending: false });
   expect((await a.status()).pairs[0]).toMatchObject({ state: 'revoked', revocationPending: false });
-  await expect(b.service.call(await b.trust.pair(pairingId), '/v1/hello', { version: 1 })).rejects.toThrow();
+  await expect(
+    b.service.call(await b.trust.pair(pairingId), '/v1/hello', { version: 1 })
+  ).rejects.toThrow();
   // Re-delivering the same notice is safe, including after a process restart.
   await b.restart();
   await b.command('sync', { pairingId });
@@ -296,39 +325,83 @@ it('delivers remote revocation over a restricted control channel and rejects res
 }, 30000);
 
 it('recovers the original pairing after the real request succeeded but its receipt was lost', async () => {
-  const server = await world(), a = await host(server, 'A'), b = await host(server, 'B');
-  const invitation = await a.command<{ code: string }>('remote-invite', { connectionId: a.connection.id, ttlSeconds: 3600 });
+  const server = await world(),
+    a = await host(server, 'A'),
+    b = await host(server, 'B');
+  const invitation = await a.command<{ code: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 3600
+  });
   const original = b.service.call.bind(b.service);
   let dropped = false;
   b.service.call = async (...args) => {
     const response = await original(...args);
-    if (!dropped && args[1] === '/v1/pair/request') { dropped = true; throw new Error('isolated_receipt_lost'); }
+    if (!dropped && args[1] === '/v1/pair/request') {
+      dropped = true;
+      throw new Error('isolated_receipt_lost');
+    }
     return response;
   };
-  await expect(b.command('remote-join', { code: invitation.code, connectionId: b.connection.id, ttlSeconds: 3600 })).rejects.toThrow('isolated_receipt_lost');
+  await expect(
+    b.command('remote-join', {
+      code: invitation.code,
+      connectionId: b.connection.id,
+      ttlSeconds: 3600
+    })
+  ).rejects.toThrow('isolated_receipt_lost');
   const pairingId = (await b.status()).pairs[0]!.id;
   await a.command('decide', { pairingId, approve: true });
   await b.restart();
-  const retried = await b.command<{ pairingId: string }>('remote-join', { code: invitation.code, connectionId: b.connection.id, ttlSeconds: 3600 });
+  const retried = await b.command<{ pairingId: string }>('remote-join', {
+    code: invitation.code,
+    connectionId: b.connection.id,
+    ttlSeconds: 3600
+  });
   expect(retried.pairingId).toBe(pairingId);
   expect((await a.status()).pairs).toHaveLength(1);
   expect((await b.status()).pairs).toHaveLength(1);
-  expect((await b.status()).pairs[0]).toMatchObject({ state: 'paired', acknowledged: true, grants: [] });
+  expect((await b.status()).pairs[0]).toMatchObject({
+    state: 'paired',
+    acknowledged: true,
+    grants: []
+  });
 }, 30000);
 
 it('persists relay-only consent and reports the actual encrypted route without starting ICE', async () => {
-  const server = await world(), a = await host(server, 'A'), b = await host(server, 'B');
-  const invitation = await a.command<{ code: string }>('remote-invite', { connectionId: a.connection.id, ttlSeconds: 3600 });
-  const { pairingId } = await b.command<{ pairingId: string }>('remote-join', { code: invitation.code, connectionId: b.connection.id, ttlSeconds: 3600 });
+  const server = await world(),
+    a = await host(server, 'A'),
+    b = await host(server, 'B');
+  const invitation = await a.command<{ code: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 3600
+  });
+  const { pairingId } = await b.command<{ pairingId: string }>('remote-join', {
+    code: invitation.code,
+    connectionId: b.connection.id,
+    ttlSeconds: 3600
+  });
   await a.command('decide', { pairingId, approve: true });
   await b.command('sync', { pairingId });
-  await b.command('remote-configure', { pairingId, connectionId: b.connection.id, ttlSeconds: 900, mode: 'relay-only' });
+  await b.command('remote-configure', {
+    pairingId,
+    connectionId: b.connection.id,
+    ttlSeconds: 900,
+    mode: 'relay-only'
+  });
   await b.restart();
   await b.command('check-connection', { pairingId });
-  expect((await b.status()).pairs[0]).toMatchObject({ connectionMode: 'relay-only', webRtcExpiresAt: null,
-    connection: { state: 'connected', path: 'wss-relay' } });
-  const observations = await b.trust.db.query("SELECT payload FROM identity_audit_log WHERE action='peer.connection.observe' AND resource_id=?", [pairingId]);
-  expect(observations.rows.some(row => JSON.parse(String(row.payload)).path === 'wss-relay')).toBe(true);
+  expect((await b.status()).pairs[0]).toMatchObject({
+    connectionMode: 'relay-only',
+    webRtcExpiresAt: null,
+    connection: { state: 'connected', path: 'wss-relay' }
+  });
+  const observations = await b.trust.db.query(
+    "SELECT payload FROM identity_audit_log WHERE action='peer.connection.observe' AND resource_id=?",
+    [pairingId]
+  );
+  expect(
+    observations.rows.some((row) => JSON.parse(String(row.payload)).path === 'wss-relay')
+  ).toBe(true);
   expect(JSON.stringify(observations.rows)).not.toContain(invitation.code);
   const before = (await b.status()).device!;
   await b.command('renew-certificate', { fingerprint: before.fingerprint, confirmRePair: true });
@@ -339,31 +412,112 @@ it('persists relay-only consent and reports the actual encrypted route without s
 }, 30000);
 
 it('falls back before business submission when public ICE has no usable candidate and rejects stale policy offers', async () => {
-  const server = await world(), a = await host(server, 'A', true), b = await host(server, 'B', true);
-  const invitation = await a.command<{ code: string }>('remote-invite', { connectionId: a.connection.id, ttlSeconds: 3600 });
-  const { pairingId } = await b.command<{ pairingId: string }>('remote-join', { code: invitation.code, connectionId: b.connection.id, ttlSeconds: 3600 });
+  const server = await world(),
+    a = await host(server, 'A', true),
+    b = await host(server, 'B', true);
+  const invitation = await a.command<{ code: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 3600
+  });
+  const { pairingId } = await b.command<{ pairingId: string }>('remote-join', {
+    code: invitation.code,
+    connectionId: b.connection.id,
+    ttlSeconds: 3600
+  });
   await a.command('decide', { pairingId, approve: true });
   await b.command('sync', { pairingId });
-  for (const peer of [a,b]) await peer.command('remote-configure', { pairingId, connectionId: peer.connection.id, ttlSeconds: 3600, mode: 'direct-preferred' });
+  for (const peer of [a, b])
+    await peer.command('remote-configure', {
+      pairingId,
+      connectionId: peer.connection.id,
+      ttlSeconds: 3600,
+      mode: 'direct-preferred'
+    });
   await b.restart();
   await b.command('check-connection', { pairingId });
-  expect((await b.status()).pairs[0]).toMatchObject({ connectionMode: 'direct-preferred', connection: { path: 'wss-relay' } });
+  expect((await b.status()).pairs[0]).toMatchObject({
+    connectionMode: 'direct-preferred',
+    connection: { path: 'wss-relay' }
+  });
   const cachedGather = vi.spyOn(RTCIceTransport.prototype, 'gather');
   try {
     await b.command('check-connection', { pairingId });
     expect(cachedGather).not.toHaveBeenCalled();
-  } finally { cachedGather.mockRestore(); }
-  const prepared = await b.service.call(await b.trust.pair(pairingId), '/v1/transports/webrtc', { version: 2, phase: 'prepare', pairingId }) as { generation: number };
-  await a.command('remote-configure', { pairingId, connectionId: a.connection.id, ttlSeconds: 3600, mode: 'direct-preferred' });
+  } finally {
+    cachedGather.mockRestore();
+  }
+  const prepared = (await b.service.call(await b.trust.pair(pairingId), '/v1/transports/webrtc', {
+    version: 2,
+    phase: 'prepare',
+    pairingId
+  })) as { generation: number };
+  await a.command('remote-configure', {
+    pairingId,
+    connectionId: a.connection.id,
+    ttlSeconds: 3600,
+    mode: 'direct-preferred'
+  });
   const gather = vi.spyOn(RTCIceTransport.prototype, 'gather');
   try {
-    await expect(b.service.call(await b.trust.pair(pairingId), '/v1/transports/webrtc', {
-      version: 2, phase: 'offer', pairingId, generation: prepared.generation, nonce: randomBytes(32).toString('base64url'),
-      expiresAt: new Date(Date.now() + 25000).toISOString(), sdp: 'invalid'
-    })).rejects.toThrow('peer_ice_negotiation_expired');
+    await expect(
+      b.service.call(await b.trust.pair(pairingId), '/v1/transports/webrtc', {
+        version: 2,
+        phase: 'offer',
+        pairingId,
+        generation: prepared.generation,
+        nonce: randomBytes(32).toString('base64url'),
+        expiresAt: new Date(Date.now() + 25000).toISOString(),
+        sdp: 'invalid'
+      })
+    ).rejects.toThrow('peer_ice_negotiation_expired');
     expect(gather).not.toHaveBeenCalled();
-    await b.command('remote-configure', { pairingId, connectionId: b.connection.id, ttlSeconds: 3600, mode: 'relay-only' });
+    await b.command('remote-configure', {
+      pairingId,
+      connectionId: b.connection.id,
+      ttlSeconds: 3600,
+      mode: 'relay-only'
+    });
     await b.command('check-connection', { pairingId });
     expect(gather).not.toHaveBeenCalled();
-  } finally { gather.mockRestore(); }
+  } finally {
+    gather.mockRestore();
+  }
 }, 40000);
+
+it('resolves compact remote QR only through the existing authorized relay and retains explicit pairing', async () => {
+  const server = await world(),
+    a = await host(server, '远端电脑'),
+    b = await host(server, '本机');
+  const issued = await a.command<{ code: string; qrCode: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 900
+  });
+  expect(issued.qrCode.length).toBeLessThan(280);
+  expect(await b.command('preview', { code: issued.qrCode })).toMatchObject({
+    label: '远端电脑',
+    remote: true
+  });
+  expect((await b.status()).pairs).toHaveLength(0);
+  const joined = await b.command<{ pairingId: string }>('remote-join', {
+    code: issued.qrCode,
+    connectionId: b.connection.id,
+    ttlSeconds: 900
+  });
+  expect((await a.status()).pairs.find((p) => p.id === joined.pairingId)).toMatchObject({
+    state: 'pending',
+    grants: []
+  });
+  await a.command('decide', { pairingId: joined.pairingId, approve: true });
+  await b.command('sync', { pairingId: joined.pairingId });
+  expect((await b.status()).pairs.find((p) => p.id === joined.pairingId)).toMatchObject({
+    state: 'paired',
+    grants: []
+  });
+  const next = await a.command<{ qrCode: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 900
+  });
+  await a.command('cancel-invite');
+  await expect(b.command('preview', { code: next.qrCode })).rejects.toBeTruthy();
+  expect(server.packets.join('')).not.toContain('BEGIN CERTIFICATE');
+});

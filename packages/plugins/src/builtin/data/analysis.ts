@@ -295,52 +295,59 @@ export async function analyzeData(
     coverage,
     issues: [...issues, reason]
   });
-  const catalog = [];
-  let remaining = 90000;
-  for (const r of await store.list(inv)) {
-    inv.signal.throwIfAborted();
-    const text = await store.resources.read(inv, r.source);
-    if (textDigest(text) !== sourceTextDigest(r.source)) return empty('source_changed');
-    const id = `s${sources.size + 1}`;
-    const window = documentWindow(text, question);
-    const item = {
-      id,
-      name: r.name ?? r.source.resource,
-      kind: r.kind,
-      ...(r.kind === 'document'
-        ? { text: window.text, complete: window.complete }
-        : {
-            columns: r.columns,
-            rowCount: r.rows.length,
-            preview: r.rows.slice(0, 12),
-            ...(r.table
-              ? {
-                  rowCitations: r.rows.slice(0, 12).map((row, recordIndex) => ({
-                    recordIndex,
-                    quote: JSON.stringify(row),
-                    locator: r.table!.rowLocators[recordIndex]
-                  }))
-                }
-              : {}),
-            citationText: r.table ? undefined : r.text.slice(0, 12000),
-            citationTextComplete: r.text.length <= 12000
-          })
-    };
-    const size = JSON.stringify(item).length;
-    if (size > remaining) {
-      coverage.push({ source: r.id, name: r.name ?? r.id, complete: false });
-      issues.push(`catalog_limit: ${r.name ?? r.id} was not read by the planner`);
-      continue;
+  const catalog: unknown[] = [];
+  const readCatalog = async () => {
+    let remaining = 90000;
+    for (const r of await store.list(inv)) {
+      inv.signal.throwIfAborted();
+      const text = await store.resources.read(inv, r.source);
+      if (textDigest(text) !== sourceTextDigest(r.source)) return false;
+      const id = `s${sources.size + 1}`;
+      const window = documentWindow(text, question);
+      const item = {
+        id,
+        name: r.name ?? r.source.resource,
+        kind: r.kind,
+        ...(r.kind === 'document'
+          ? { text: window.text, complete: window.complete }
+          : {
+              columns: r.columns,
+              rowCount: r.rows.length,
+              preview: r.rows.slice(0, 12),
+              ...(r.table
+                ? {
+                    rowCitations: r.rows.slice(0, 12).map((row, recordIndex) => ({
+                      recordIndex,
+                      quote: JSON.stringify(row),
+                      locator: r.table!.rowLocators[recordIndex]
+                    }))
+                  }
+                : {}),
+              citationText: r.table ? undefined : r.text.slice(0, 12000),
+              citationTextComplete: r.text.length <= 12000
+            })
+      };
+      const size = JSON.stringify(item).length;
+      if (size > remaining) {
+        coverage.push({ source: r.id, name: r.name ?? r.id, complete: false });
+        issues.push(`catalog_limit: ${r.name ?? r.id} was not read by the planner`);
+        continue;
+      }
+      remaining -= size;
+      sources.set(id, r);
+      catalog.push(item);
+      coverage.push({
+        source: id,
+        name: r.name ?? id,
+        complete: r.kind === 'document' ? window.complete : !r.graphTruncated
+      });
     }
-    remaining -= size;
-    sources.set(id, r);
-    catalog.push(item);
-    coverage.push({
-      source: id,
-      name: r.name ?? id,
-      complete: r.kind === 'document' ? window.complete : !r.graphTruncated
-    });
-  }
+    return true;
+  };
+  const loaded = store.authority.withRead
+    ? await store.authority.withRead(inv, readCatalog)
+    : await readCatalog();
+  if (!loaded) return empty('source_changed');
   if (!sources.size) return empty('no_sources: upload files and ingest them first');
   if (!store.models.analyze || !store.models.verify)
     throw new Error('data_analysis_model_unavailable');
@@ -455,13 +462,20 @@ export async function analyzeData(
       if (!review.success) return empty('invalid_semantic_review');
       if (!review.data.supported)
         return empty(`semantic_review_failed: ${review.data.issues.join('; ')}`);
-      for (const id of used) {
-        const r = sources.get(id)!;
-        if (textDigest(await store.resources.read(inv, r.source)) !== sourceTextDigest(r.source))
-          return empty('source_changed');
-      }
-      await store.authority.authorize(inv, 'query');
-      inv.signal.throwIfAborted();
+      const revalidateSources = async () => {
+        for (const id of used) {
+          const r = sources.get(id)!;
+          if (textDigest(await store.resources.read(inv, r.source)) !== sourceTextDigest(r.source))
+            return false;
+        }
+        await store.authority.authorize(inv, 'query');
+        inv.signal.throwIfAborted();
+        return true;
+      };
+      const sourcesCurrent = store.authority.withRead
+        ? await store.authority.withRead(inv, revalidateSources)
+        : await revalidateSources();
+      if (!sourcesCurrent) return empty('source_changed');
       issues.push(...plan.limitations, ...review.data.issues);
       if (evidenceTruncated) issues.push('evidence_display_limit');
       const partial =

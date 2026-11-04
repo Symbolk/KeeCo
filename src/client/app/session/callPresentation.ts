@@ -27,9 +27,18 @@ export function hasPendingApproval(payload: unknown): boolean {
   const value = record(payload);
   return (
     record(value?.approval)?.status === 'pending' &&
-    !['succeeded', 'completed', 'ok', 'failed', 'canceled', 'cancelled'].includes(
-      String(value?.status).toLowerCase()
-    )
+    ![
+      'succeeded',
+      'completed',
+      'ok',
+      'failed',
+      'error',
+      'rejected',
+      'refused',
+      'superseded',
+      'canceled',
+      'cancelled'
+    ].includes(String(value?.status).toLowerCase())
   );
 }
 type RecordValue = Record<string, unknown>;

@@ -4,6 +4,16 @@ import type { PgWorkflowRuntime } from '@keeco/execution-plane';
 import { describe, it, expect } from 'vitest';
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
 
+// The route reads ownership before invoking an interaction. Keep the tenant and
+// execution id predicates in the fixture so foreign or missing rows fail closed.
+function executionPool(tenantId: string, userId: string): Pool {
+  return {
+    query: async (_sql: string, [tenant, id]: string[]) => ({
+      rows: tenant === tenantId && id === 'e' ? [{ id, tenant_id: tenant, created_by: userId }] : []
+    })
+  } as unknown as Pool;
+}
+
 describe('CR06 authenticated workflow interaction routes', () => {
   it('uses actor tenant/user, answers through durable port and maps version conflict', async () => {
     const calls: unknown[][] = [];
@@ -22,7 +32,7 @@ describe('CR06 authenticated workflow interaction routes', () => {
     } as unknown as PgWorkflowRuntime;
     const app = Fastify();
     registerRuntimeExecRoutes(app, {
-      pool: {} as Pool,
+      pool: executionPool('actor-tenant', 'actor-user'),
       workflowRuntime: runtime,
       resolveActor: () => ({ tenantId: 'actor-tenant', userId: 'actor-user' }),
       authorize: async () => true
@@ -41,6 +51,13 @@ describe('CR06 authenticated workflow interaction routes', () => {
       expect(response.statusCode).toBe(200);
       expect(calls[0]?.slice(0, 3)).toEqual(['actor-tenant', 'e', 'actor-user']);
       expect(calls[0]?.[4]).toBe(true);
+      const foreign = await app.inject({
+        method: 'POST',
+        url: '/api/runtime/v1/executions/question-answer?executionID=other',
+        payload: { answer: 'yes', expectedVersion: 1 }
+      });
+      expect(foreign.statusCode).toBe(404);
+      expect(calls).toHaveLength(1);
       const conflict = await app.inject({
         method: 'POST',
         url: '/api/runtime/v1/human-tasks/decisions?humanTaskID=wait',
@@ -92,7 +109,7 @@ describe('CR06 authenticated workflow interaction routes', () => {
   it('refuses malformed interaction bodies before invoking the port', async () => {
     const app = Fastify();
     registerRuntimeExecRoutes(app, {
-      pool: {} as Pool,
+      pool: executionPool('t', 'u'),
       workflowRuntime: { graph: { interactions: {} } } as PgWorkflowRuntime,
       resolveActor: () => ({ tenantId: 't', userId: 'u' }),
       authorize: async () => true

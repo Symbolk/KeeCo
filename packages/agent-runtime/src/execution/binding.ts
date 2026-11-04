@@ -264,6 +264,13 @@ export interface BoundAgentDebug {
 }
 
 export interface BoundAgent {
+  /** Present only for an actual admitted App Store installation revision. */
+  readonly storeInstallation?: {
+    readonly installationRevisionId: string;
+    readonly itemId: string;
+    readonly versionId: string;
+    readonly artifactDigest: string;
+  };
   readonly agentId: string;
   readonly installationId: string;
   /** Installation CAS version at resolution time (P12 installation generation). */
@@ -279,7 +286,44 @@ export interface BoundAgent {
   readonly compilerVersion: string;
 }
 
+/** Original installed source references only; permission and current lifecycle
+ * remain with their owning application/installation authorities. */
+export interface BoundApplicationSource {
+  readonly installationId: string;
+  readonly itemId: string;
+  readonly revisionId: string;
+  readonly versionId: string;
+  readonly artifactDigest: string;
+}
+
+export function assertBoundApplicationSources(sources: readonly BoundApplicationSource[]): void {
+  if (!Array.isArray(sources) || sources.length > 128)
+    throw new Error('execution binding: invalid application sources');
+  const seen = new Set<string>();
+  const keys = ['installationId', 'itemId', 'revisionId', 'versionId'] as const;
+  for (const source of sources) {
+    if (
+      !source ||
+      typeof source !== 'object' ||
+      Array.isArray(source) ||
+      Object.keys(source).length !== 5 ||
+      Object.keys(source).some((key) => ![...keys, 'artifactDigest'].includes(key))
+    )
+      throw new Error('execution binding: invalid application source fields');
+    for (const key of keys)
+      if (!isEntityId(source[key]))
+        throw new Error(`execution binding: application source ${key} must be a UUID v7`);
+    assertDigest(source.artifactDigest, 'application source artifactDigest');
+    if (seen.has(source.installationId))
+      throw new Error('execution binding: duplicate application source installation');
+    seen.add(source.installationId);
+  }
+}
+
 export interface BoundTool {
+  /** Absent on historical bindings. An explicit empty array seals no sources;
+   * a later installation must not silently expand an accepted task. */
+  readonly applicationSources?: readonly BoundApplicationSource[];
   /** User's session-level plugin grant, independent of an Agent publication. */
   readonly sessionPlugin?: import('@keeco/contracts').SessionPluginSelection;
   /** Actual Cordis plugin supplying a session-local adapter. Protocol identity,
@@ -338,6 +382,15 @@ export interface BoundTool {
  *   NOT the full closure.
  */
 export interface BoundSkill extends AssetLocalization {
+  /** Absent on historical/domain-only pins; never inferred from revision identity. */
+  readonly storeInstallation?: {
+    readonly installationId: string;
+    readonly installationRevisionId: string;
+    readonly itemId: string;
+    readonly versionId: string;
+    readonly artifactDigest: string;
+    readonly publicationDigest: string;
+  };
   readonly skillId: string;
   readonly revisionId: string;
   readonly revisionSourceDigest: string;
@@ -366,12 +419,28 @@ export interface BoundWorkflowTask {
  * Optional on BoundTool: its absence preserves historical closure digests.
  */
 export interface BoundConnectorTool {
+  /** Original admitted installation revision; never resolved again from a mutable installation head. */
+  readonly storeBinding?: {
+    readonly installationId: string;
+    readonly itemId: string;
+    readonly revisionId: string;
+    readonly versionId: string;
+    readonly artifactDigest: string;
+  };
   readonly connectorId: string;
-  readonly connectionId: string;
-  readonly ownerAccountId: string;
+  /**
+   * 已建立连接的引用（UUID v7）。新模型“未绑定”引脚（2026-10-30 设计
+   * §7.4.1：工具在会话目录可见、连接在派发时解析）为 null，此时
+   * `unbound` 必须为 true。
+   */
+  readonly connectionId: string | null;
+  readonly ownerAccountId: string | null;
+  readonly ownerId?: string;
   readonly visibility: 'personal' | 'organization';
-  readonly accountLabel: string;
+  readonly accountLabel: string | null;
   readonly grantedOperations: readonly string[];
+  /** 新模型未绑定引脚：派发经统一授权端口逐次解析连接（§4.4）。 */
+  readonly unbound?: true;
 }
 
 export interface TargetRequirements {
@@ -399,6 +468,22 @@ export interface ExecutionBinding {
   readonly targetRequirements: TargetRequirements;
   readonly compilerVersion: string;
   readonly closureDigest: string;
+}
+
+/** Both installed Agents and native application sources retain their original owners. */
+export function requiresBindingCommitGuard(
+  binding: ExecutionBinding | null | undefined,
+  capabilityId?: string
+): boolean {
+  return (
+    !!binding &&
+    (!!binding.agent?.storeInstallation ||
+      binding.tools.some(
+        (tool) =>
+          tool.applicationSources !== undefined &&
+          (capabilityId === undefined || tool.capability === capabilityId)
+      ))
+  );
 }
 
 export interface BoundSessionPlugin {
@@ -444,6 +529,8 @@ export type SubmissionRefusal =
    *  owned elsewhere (installed-agent publication) or the selection itself
    *  is not sealable. */
   | 'skill_selection_unauthorized'
+  /** The skill manifest requires a plugin that is not enabled. */
+  | 'skill_plugin_unavailable'
   | 'graph_semantics_unsupported'
   | 'binding_digest_drift'
   // E01 H1 — trusted multi-turn history admission (same vocabulary at submit
@@ -523,8 +610,13 @@ function stableStringify(value: unknown): string {
   return `{${entries.join(',')}}`;
 }
 
+/** Stable evidence for JSON values: object key order is not part of their meaning. */
+export function executionValueDigest(value: unknown): string {
+  return `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(stableStringify(value))}`;
+}
+
 export function bindingClosureDigest(binding: Omit<ExecutionBinding, 'closureDigest'>): string {
-  return `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(stableStringify(binding))}`;
+  return executionValueDigest(binding);
 }
 
 export function newBindingId(): string {
@@ -560,9 +652,14 @@ export function buildExecutionBinding(
     );
   if (principal.source === 'peer-device') {
     const peer = principal.peerAccess;
-    if (principal.subject.kind !== 'user' || principal.machine || !peer ||
-        ![peer.pairingId, peer.grantId, peer.deviceId, peer.sessionId].every(isEntityId) ||
-        !Number.isSafeInteger(peer.revision) || peer.revision < 1)
+    if (
+      principal.subject.kind !== 'user' ||
+      principal.machine ||
+      !peer ||
+      ![peer.pairingId, peer.grantId, peer.deviceId, peer.sessionId].every(isEntityId) ||
+      !Number.isSafeInteger(peer.revision) ||
+      peer.revision < 1
+    )
       throw new Error('execution binding: peer device authorization evidence required');
   }
   if (principal.delegatedBy !== null) {
@@ -577,6 +674,23 @@ export function buildExecutionBinding(
       200
     );
   }
+  if (principal.localOwnerAuthentication) {
+    const local = principal.localOwnerAuthentication;
+    if (
+      principal.subject.kind !== 'user' ||
+      principal.machine ||
+      principal.delegatedBy ||
+      principal.accountAuthentication ||
+      local.kind !== 'local-owner' ||
+      !['trusted-local', 'automation', 'peer-device'].includes(principal.source) ||
+      !isEntityId(local.ownerId) ||
+      !isEntityId(local.deviceId) ||
+      local.proof?.kind !== 'loopback' ||
+      !['loopback', 'trusted-host'].includes(local.proof.channel) ||
+      !Number.isFinite(Date.parse(local.proof.verifiedAt))
+    )
+      throw new Error('execution binding: invalid local owner authentication provenance');
+  }
   if (principal.accountAuthentication) {
     const proof = principal.accountAuthentication;
     if (
@@ -585,7 +699,8 @@ export function buildExecutionBinding(
       principal.delegatedBy ||
       (proof.kind === 'account-session'
         ? !['http-session', 'ws-session', 'automation', 'peer-device'].includes(principal.source)
-        : proof.kind !== 'device-resource' || !['http-device', 'peer-device'].includes(principal.source))
+        : proof.kind !== 'device-resource' ||
+          !['http-device', 'peer-device'].includes(principal.source))
     )
       throw new Error('execution binding: invalid account authentication provenance');
     assertOpaqueString(proof.accountId, 'account.accountId', 1, 200);
@@ -639,6 +754,18 @@ export function buildExecutionBinding(
     assertRowId(agent.decisionId, 'agent.decisionId');
     for (const field of ['revisionDigest', 'candidateDigest', 'behaviorDigest'] as const)
       assertDigest(agent[field], `agent.${field}`);
+    if (agent.storeInstallation) {
+      if (!isEntityId(agent.installationId))
+        throw new Error('execution binding: store Agent installationId must be a UUID v7');
+      for (const key of ['installationRevisionId', 'itemId', 'versionId'] as const) {
+        if (!isEntityId(agent.storeInstallation[key]))
+          throw new Error(`execution binding: agent.storeInstallation.${key} must be a UUID v7`);
+      }
+      assertDigest(
+        agent.storeInstallation.artifactDigest,
+        'agent.storeInstallation.artifactDigest'
+      );
+    }
   }
   const checkModel = (model: BoundModel) => {
     // model-gateway modelId/legacyModelIds rule: opaque 1..256 (path/variant
@@ -683,6 +810,8 @@ export function buildExecutionBinding(
   }
   const seen = new Set<string>();
   for (const tool of source.tools) {
+    if (tool.applicationSources !== undefined)
+      assertBoundApplicationSources(tool.applicationSources);
     // contracts capabilitySchema id / runSubmit tools: opaque 1..120
     // ('test.echo', 'test.side-effects' are legal values).
     assertOpaqueString(tool.capability, 'tool.capability', 1, 120);
@@ -742,19 +871,52 @@ export function buildExecutionBinding(
         throw new Error(
           'execution binding: tool.connector.connectorId must be a lowercase identifier'
         );
-      if (
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-          connector.connectionId
+      if (connector.storeBinding !== undefined) {
+        if (connector.unbound === true || connector.connectionId === null)
+          throw new Error('execution binding: store connector requires an explicit connection');
+        for (const key of ['installationId', 'itemId', 'revisionId', 'versionId'] as const)
+          if (!isEntityId(connector.storeBinding[key]))
+            throw new Error(
+              `execution binding: tool.connector.storeBinding.${key} must be a UUID v7`
+            );
+        assertDigest(
+          connector.storeBinding.artifactDigest,
+          'tool.connector.storeBinding.artifactDigest'
+        );
+      }
+      if (connector.unbound === true) {
+        // 新模型未绑定引脚（§7.4.1）：连接在派发时解析，不在此处引用。
+        if (
+          connector.connectionId !== null ||
+          connector.ownerAccountId !== null ||
+          connector.ownerId !== undefined ||
+          connector.accountLabel !== null
         )
-      )
-        throw new Error('execution binding: tool.connector.connectionId must be a UUID v7');
-      if (!isEntityId(connector.ownerAccountId))
-        throw new Error('execution binding: tool.connector.ownerAccountId must be a UUID v7');
+          throw new Error(
+            'execution binding: unbound connector pin must not carry connection references'
+          );
+      } else {
+        if (
+          typeof connector.connectionId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+            connector.connectionId
+          )
+        )
+          throw new Error('execution binding: tool.connector.connectionId must be a UUID v7');
+        if (
+          connector.ownerId !== undefined
+            ? !isEntityId(connector.ownerId) || connector.ownerAccountId !== null
+            : typeof connector.ownerAccountId !== 'string' || !isEntityId(connector.ownerAccountId)
+        )
+          throw new Error('execution binding: tool.connector.ownerAccountId must be a UUID v7');
+        if (typeof connector.accountLabel !== 'string')
+          throw new Error('execution binding: tool.connector.accountLabel must be a string');
+        assertOpaqueString(connector.accountLabel, 'tool.connector.accountLabel', 1, 200);
+      }
       if (connector.visibility !== 'personal' && connector.visibility !== 'organization')
         throw new Error(
           'execution binding: tool.connector.visibility must be personal|organization'
         );
-      assertOpaqueString(connector.accountLabel, 'tool.connector.accountLabel', 1, 200);
       if (connector.grantedOperations.length === 0)
         throw new Error('execution binding: tool.connector.grantedOperations must not be empty');
       for (const operation of connector.grantedOperations)
@@ -825,6 +987,19 @@ export function buildExecutionBinding(
     }
   }
   for (const skill of source.skills) {
+    if (skill.storeInstallation) {
+      const origin = skill.storeInstallation;
+      for (const key of [
+        'installationId',
+        'installationRevisionId',
+        'itemId',
+        'versionId'
+      ] as const)
+        if (!isEntityId(origin[key]))
+          throw new Error(`execution binding: skill.storeInstallation.${key} must be a UUID v7`);
+      assertDigest(origin.artifactDigest, 'skill.storeInstallation.artifactDigest');
+      assertDigest(origin.publicationDigest, 'skill.storeInstallation.publicationDigest');
+    }
     assertRowId(skill.skillId, 'skill.skillId');
     assertRowId(skill.revisionId, 'skill.revisionId');
     assertDigest(skill.revisionSourceDigest, 'skill.revisionSourceDigest');
@@ -923,6 +1098,7 @@ export function invocationOf(
     ...(model?.generationParameters
       ? { modelGenerationParameters: model.generationParameters }
       : {}),
+    ...(binding?.agent?.agentId ? {agentId:binding.agent.agentId} : {}),
     agentReleaseId: binding?.agent?.releaseId ?? null,
     // B03: the sealed epoch rides at invocation top level so the pinned
     // dispatch in PluginExecutionTarget resolves it without re-reading the

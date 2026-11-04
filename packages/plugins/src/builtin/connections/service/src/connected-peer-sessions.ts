@@ -21,16 +21,34 @@ const directorySchema = z.strictObject({
         updatedAt: z.string(),
         pairingId: z.uuidv7(),
         grantId: z.uuidv7(),
-        actions: z.array(z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit']))
+        actions: z.array(
+          z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit'])
+        )
       })
     )
     .max(3200)
 });
 
+// A connection row ID alone does not identify its current authority: a
+// reconnect can replace the remote account, device credential or endpoint.
+const authorityKey = (connection: AccountConnection): string =>
+  JSON.stringify([
+    connection.id,
+    connection.ownerId,
+    connection.accountId,
+    connection.deviceId,
+    connection.instanceId,
+    connection.baseUrl,
+    connection.targetScope
+  ]);
+
 /** Uses the original account links and sealed device credentials. No cookie,
  * account merge, new node, or fallback to a different cloud. */
 export class ConnectedPeerSessions {
-  private readonly directories = new Map<string, { expiresAt: number; sessions: z.infer<typeof directorySchema>['sessions'] }>();
+  private readonly directories = new Map<
+    string,
+    { authority: string; expiresAt: number; sessions: z.infer<typeof directorySchema>['sessions'] }
+  >();
   constructor(
     private readonly deps: {
       links: Pick<SqliteAccountConnections, 'list'>;
@@ -41,13 +59,9 @@ export class ConnectedPeerSessions {
   ) {}
 
   private async call(connection: AccountConnection, path: string, body: unknown) {
-    const current = (await this.deps.links.list(connection.localAccountId)).find(
-      (item) =>
-        item.id === connection.id &&
-        item.deviceId === connection.deviceId &&
-        item.instanceId === connection.instanceId &&
-        item.accountId === connection.accountId &&
-        item.state === 'connected'
+    const authority = authorityKey(connection);
+    const current = (await this.deps.links.list(connection.ownerId)).find(
+      (item) => authorityKey(item) === authority && item.state === 'connected'
     );
     if (!current?.instanceId) throw new PeerTrustError('peer_not_authorized');
     await this.deps.verifyInstance(current);
@@ -55,6 +69,12 @@ export class ConnectedPeerSessions {
     if (
       credential?.kind !== 'ok' ||
       new URL(credential.baseUrl).href !== new URL(current.baseUrl).href
+    )
+      throw new PeerTrustError('peer_not_authorized');
+    if (
+      !(await this.deps.links.list(current.ownerId)).some(
+        (item) => item.state === 'connected' && authorityKey(item) === authority
+      )
     )
       throw new PeerTrustError('peer_not_authorized');
     const response = await (this.deps.fetchImpl ?? fetch)(
@@ -93,9 +113,8 @@ export class ConnectedPeerSessions {
     }
     // A local disconnect during a request must not publish its result into the UI.
     if (
-      !(await this.deps.links.list(current.localAccountId)).some(
-        (item) =>
-          item.id === current.id && item.state === 'connected' && item.deviceId === current.deviceId
+      !(await this.deps.links.list(current.ownerId)).some(
+        (item) => item.state === 'connected' && authorityKey(item) === authority
       )
     )
       throw new PeerTrustError('peer_not_authorized');
@@ -127,8 +146,13 @@ export class ConnectedPeerSessions {
         )
           throw new PeerTrustError('peer_resource_denied');
         group.sessions = result.sessions;
-        this.directories.set(connection.id, { expiresAt: Date.now() + 30000, sessions: result.sessions });
+        this.directories.set(connection.id, {
+          authority: authorityKey(connection),
+          expiresAt: Date.now() + 30000,
+          sessions: result.sessions
+        });
       } catch {
+        this.directories.delete(connection.id);
         group.state = 'unavailable';
       }
       groups.push(group);
@@ -139,21 +163,48 @@ export class ConnectedPeerSessions {
   async request(accountId: string, request: PeerSessionRequest) {
     peerSessionOperation(request);
     const connection = (await this.deps.links.list(accountId)).find(
-      (link) => link.instanceId === request.targetDeviceId
+      (link) => link.instanceId === request.targetDeviceId && link.state === 'connected'
     );
     if (!connection) return null;
     if (connection.state !== 'connected') return null;
     let directory = this.directories.get(connection.id);
-    if (!directory || directory.expiresAt <= Date.now()) {
+    if (
+      !directory ||
+      directory.authority !== authorityKey(connection) ||
+      directory.expiresAt <= Date.now()
+    ) {
       let result: z.infer<typeof directorySchema>;
-      try { result = directorySchema.parse(await this.call(connection, '/api/v1/device-resources/sessions', { targetDeviceId: connection.instanceId })); }
-      catch { return null; } // Discovery has no business effect; a separately authorized LAN pair may serve it.
-      if (result.deviceId !== connection.instanceId || result.accountId !== connection.accountId || result.sourceDeviceId !== connection.deviceId)
+      try {
+        result = directorySchema.parse(
+          await this.call(connection, '/api/v1/device-resources/sessions', {
+            targetDeviceId: connection.instanceId
+          })
+        );
+      } catch {
+        return null;
+      } // Discovery has no business effect; a separately authorized LAN pair may serve it.
+      if (
+        result.deviceId !== connection.instanceId ||
+        result.accountId !== connection.accountId ||
+        result.sourceDeviceId !== connection.deviceId
+      )
         throw new PeerTrustError('peer_resource_denied');
-      directory = { expiresAt: Date.now() + 30000, sessions: result.sessions };
+      directory = {
+        authority: authorityKey(connection),
+        expiresAt: Date.now() + 30000,
+        sessions: result.sessions
+      };
       this.directories.set(connection.id, directory);
     }
-    if (!directory.sessions.some((session) => session.id === request.sessionId && session.pairingId === request.pairingId && session.grantId === request.grantId)) return null;
+    if (
+      !directory.sessions.some(
+        (session) =>
+          session.id === request.sessionId &&
+          session.pairingId === request.pairingId &&
+          session.grantId === request.grantId
+      )
+    )
+      return null;
     return PeerSessionResponseSchema.parse(
       await this.call(connection, '/api/v1/device-resources/session-request', request)
     );

@@ -88,7 +88,7 @@ export interface SkillInstructionDocument {
   entry: SkillAssetEntry;
   manifestDigest: string;
   schemaVersion: string;
-  /** The tenant artifact record that proved the v2 bytes; null for v1. */
+  /** Ordinary tenant artifact proof, or null for inline/original external container reads. */
   artifactId: string | null;
 }
 
@@ -284,6 +284,11 @@ export async function readInstructionDocument(input: {
   pinned?: { manifestDigest: string; entryContentDigest: string };
 }): Promise<SkillInstructionDocument> {
   const { tenantId, revision } = input;
+  if (revision.externalSource != null)
+    throw new SkillError(
+      'skill_bytes_missing',
+      'External revision requires its original encrypted source reader'
+    );
   const artifacts = input.artifacts ?? null;
   const pinned = input.pinned ?? null;
   if (revision.tenantId !== tenantId || !isTrustedRevision(tenantId, revision))

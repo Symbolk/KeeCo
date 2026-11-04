@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -27,7 +28,7 @@ export default function McpInputRequests({
   const { user } = useAuth();
   const unavailable = user?.unavailableFeatures?.includes('mcpInputs') === true;
   const query = useQuery({
-    queryKey: ['mcp-input-requests', user?.accountId, runId, sessionId],
+    queryKey: ['mcp-input-requests', authSubjectId(user), runId, sessionId],
     enabled: !unavailable,
     // This polling query owns read recovery; do not stack the transport's
     // 30-second recovery loop on top of its explicit retry control.

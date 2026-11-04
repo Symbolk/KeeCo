@@ -4,6 +4,7 @@ import { AgentPlatformError, type AgentRecord } from './types.js';
 import type { AgentPlatformStore } from './store.js';
 import { AgentLifecycleService } from './lifecycle-service.js';
 import { authorityDigest, type AgentCandidateRecord } from './lifecycle.js';
+import { candidateWithValidatedSource } from './candidate-source.js';
 import { canonicalizeSpec } from './spec.js';
 import {
   verifyNativeCandidate,
@@ -131,6 +132,7 @@ export class AgentAdmissionService {
       evidence.push(row);
     };
     await run('workflow-static', async () => {
+      candidateWithValidatedSource(candidate);
       let canonical;
       try {
         canonical = canonicalizeSpec(candidate.canonicalSpec);
@@ -139,7 +141,12 @@ export class AgentAdmissionService {
       }
       if (
         candidate.behaviorDigest !== canonical.digest ||
-        candidate.candidateDigest !== authorityDigest(canonical.digest) ||
+        candidate.candidateDigest !==
+          authorityDigest(
+            canonical.digest,
+            candidate.sourceEvidence?.workflowBindings ?? [],
+            candidate.sourceEvidence?.contentDigest
+          ) ||
         candidate.compilerVersion !== canonical.compilerVersion
       )
         throw new AgentPlatformError('agent_binding_drift', 'candidate content changed');

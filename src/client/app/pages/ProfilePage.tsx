@@ -8,7 +8,8 @@ import AccountQuotaSummary from '../components/AccountQuotaSummary';
 import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileDeviceConnections from './ProfileDeviceConnections';
 import ConnectionCardPage from './ConnectionCardPage';
-import { useAccountConnection } from './ProfileUnifiedConnection';
+import ProfileConnectionsPage from './ProfileConnectionsPage';
+import { ProfileUnifiedConnection, useAccountConnection } from './ProfileUnifiedConnection';
 import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import {
@@ -30,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import {
   usageApi,
+  isAccountMeResponse,
   type UsageBillingPeriod,
   type UsageBreakdown,
   type UsageQueryParams
@@ -72,6 +74,7 @@ import ProfileAPIKeysSection from './ProfileAPIKeysSection';
 import DesktopDownloadsPage from './DesktopDownloadsPage';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useAuth } from '@keeco/shared/auth';
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
 type ProfileSection =
@@ -214,9 +217,24 @@ export default function ProfilePage() {
   const section = resolveProfileSection(useLocation().pathname);
   const signedIn = useSignedIn();
   const connection = useAccountConnection();
+  const { user } = useAuth();
+  const localOwner = user?.kind === 'local-owner';
   if (section === 'overview')
     return <ProfilePageLayout currentSection={section} sectionContent={<ConnectionCardPage />} />;
-  if (section === 'connections') return <Navigate to="/market/plugins" replace />;
+  // 2026-10-30 身份、设备与连接器的插件设计 §8：设置中的“连接”落在
+  // 通用连接面（提供方目录 + 当前主体可见的连接 + 通用连接对话框）。
+  if (signedIn && section === 'connections')
+    return (
+      <ProfilePageLayout
+        currentSection={section}
+        sectionContent={
+          <>
+            {localOwner && <ProfileUnifiedConnection />}
+            <ProfileConnectionsPage />
+          </>
+        }
+      />
+    );
   if (section === 'downloads')
     return <ProfilePageLayout currentSection={section} sectionContent={<DesktopDownloadsPage />} />;
   if (signedIn && section === 'devices')
@@ -226,7 +244,7 @@ export default function ProfilePage() {
         sectionContent={
           <>
             <ProfileDeviceConnections />
-            <ProfileDevicesSection collapsible />
+            {!localOwner && <ProfileDevicesSection collapsible />}
           </>
         }
       />
@@ -252,7 +270,7 @@ export default function ProfilePage() {
         }
       />
     );
-  if (signedIn && connection.data?.mode === 'local') {
+  if (signedIn && (localOwner || connection.data?.mode === 'local')) {
     if (section === 'token' || section === 'billing' || section === 'insights')
       return <Navigate to="/profile" replace />;
     if (section === 'model-access')
@@ -296,7 +314,9 @@ function ProfileAccountPage() {
   const isOverviewSection = currentSection === 'insights';
   const needsDetailUsage = currentSection === 'token' || currentSection === 'billing';
   const profile = useSelfProfile({ enabled: signedIn });
-  const memberships = useAccountWorkContexts(profile.data?.id, signedIn);
+  const profileData = profile.data;
+  const accountProfile = isAccountMeResponse(profileData) ? profileData : undefined;
+  const memberships = useAccountWorkContexts(accountProfile?.id, signedIn && !!accountProfile);
   const quota = useAccountQuotas({ enabled: signedIn });
   const usageSummaryParams = useMemo<UsageQueryParams>(
     () => ({ period: 'billing', sections: PROFILE_USAGE_SUMMARY_SECTIONS }),
@@ -531,7 +551,7 @@ function ProfileAccountPage() {
     );
   }
 
-  const user = profile.data;
+  const user = accountProfile;
   const usageSummary = needsDetailUsage
     ? (usageDetailQuery.data ?? usageSummaryQuery.data)
     : usageSummaryQuery.data;

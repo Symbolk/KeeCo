@@ -38,9 +38,7 @@
       "hlink": "#467886",
       "folHlink": "#96607D"
     },
-    "typefaces": [
-      "Hiragino Sans GB"
-    ]
+    "typefaces": ["Hiragino Sans GB"]
   },
   "inheritedLayers": [
     {
@@ -67,12 +65,7 @@
       "aid": "sh/ridwb2d8",
       "id": "1",
       "name": "diagram::rect::0",
-      "bbox": [
-        0,
-        0,
-        2560,
-        1856
-      ],
+      "bbox": [0, 0, 2560, 1856],
       "geometry": "rect",
       "fillColor": "#FFFFFF",
       "lineWidth": 1.33
@@ -84,12 +77,7 @@
       "aid": "sh/cjmxknet",
       "id": "2",
       "name": "diagram::rect::1",
-      "bbox": [
-        53.33,
-        26.67,
-        1210.67,
-        153.33
-      ],
+      "bbox": [53.33, 26.67, 1210.67, 153.33],
       "geometry": "roundRect",
       "fillColor": "#FFFCF6",
       "lineColor": "#996D2E",
@@ -102,12 +90,7 @@
       "aid": "sh/dkvedsve",
       "id": "3",
       "name": "diagram::text::2",
-      "bbox": [
-        529.75,
-        29.93,
-        257.83,
-        45.47
-      ],
+      "bbox": [529.75, 29.93, 257.83, 45.47],
       "rotation": 0,
       "geometry": "rect",
       "text": "灵玑OS客户端形态",
@@ -173,12 +156,7 @@
       "aid": "sh/el4fmxwz",
       "id": "4",
       "name": "client-0::rect::3",
-      "bbox": [
-        74.67,
-        80,
-        157.71,
-        81.33
-      ],
+      "bbox": [74.67, 80, 157.71, 81.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#E3D1AF",
@@ -191,12 +169,7 @@
       "aid": "sh/zmdgf2d4",
       "id": "5",
       "name": "client-0::rect::4",
-      "bbox": [
-        133.52,
-        91.33,
-        40,
-        26.67
-      ],
+      "bbox": [133.52, 91.33, 40, 26.67],
       "geometry": "roundRect",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -208,12 +181,7 @@
       "aid": "sh/0nmxo7ep",
       "id": "6",
       "name": "client-0::freeform::5::5",
-      "bbox": [
-        133.52,
-        99.33,
-        40,
-        0.02
-      ],
+      "bbox": [133.52, 99.33, 40, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -225,12 +193,7 @@
       "aid": "sh/18fyhcva",
       "id": "7",
       "name": "client-0::freeform::5::6",
-      "bbox": [
-        140.19,
-        95.33,
-        1.33,
-        0.02
-      ],
+      "bbox": [140.19, 95.33, 1.33, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -242,12 +205,7 @@
       "aid": "sh/upkfadwf",
       "id": "8",
       "name": "client-0::freeform::5::7",
-      "bbox": [
-        146.86,
-        95.33,
-        1.33,
-        0.02
-      ],
+      "bbox": [146.86, 95.33, 1.33, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -259,12 +217,7 @@
       "aid": "sh/fqtw3id0",
       "id": "9",
       "name": "client-0::freeform::5::8",
-      "bbox": [
-        153.52,
-        95.33,
-        1.33,
-        0.02
-      ],
+      "bbox": [153.52, 95.33, 1.33, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -276,12 +229,7 @@
       "aid": "sh/36dc3a1w",
       "id": "10",
       "name": "client-0::text::6",
-      "bbox": [
-        81.33,
-        122.43,
-        144.38,
-        35.13
-      ],
+      "bbox": [81.33, 122.43, 144.38, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "Web",
@@ -344,12 +292,7 @@
       "aid": "sh/254va5kb",
       "id": "11",
       "name": "client-1::rect::7",
-      "bbox": [
-        243.05,
-        80,
-        157.71,
-        81.33
-      ],
+      "bbox": [243.05, 80, 157.71, 81.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#E3D1AF",
@@ -362,12 +305,7 @@
       "aid": "sh/p8vu50jm",
       "id": "12",
       "name": "client-1::rect::8",
-      "bbox": [
-        301.9,
-        89.33,
-        40,
-        25.33
-      ],
+      "bbox": [301.9, 89.33, 40, 25.33],
       "geometry": "roundRect",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -379,12 +317,7 @@
       "aid": "sh/47mdcv21",
       "id": "13",
       "name": "client-1::freeform::9::12",
-      "bbox": [
-        321.9,
-        114.67,
-        0.02,
-        5.33
-      ],
+      "bbox": [321.9, 114.67, 0.02, 5.33],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -396,12 +329,7 @@
       "aid": "sh/v2tczq1k",
       "id": "14",
       "name": "client-1::freeform::9::13",
-      "bbox": [
-        311.24,
-        120,
-        21.33,
-        0.02
-      ],
+      "bbox": [311.24, 120, 21.33, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -413,12 +341,7 @@
       "aid": "sh/u1kv6lkz",
       "id": "15",
       "name": "client-1::text::10",
-      "bbox": [
-        249.71,
-        122.43,
-        144.38,
-        35.13
-      ],
+      "bbox": [249.71, 122.43, 144.38, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "Desktop",
@@ -481,12 +404,7 @@
       "aid": "sh/h4vu10jq",
       "id": "16",
       "name": "client-2::rect::11",
-      "bbox": [
-        411.43,
-        80,
-        157.71,
-        81.33
-      ],
+      "bbox": [411.43, 80, 157.71, 81.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#E3D1AF",
@@ -499,12 +417,7 @@
       "aid": "sh/g32d8v25",
       "id": "17",
       "name": "client-2::rect::12",
-      "bbox": [
-        481.62,
-        87.33,
-        17.33,
-        33.33
-      ],
+      "bbox": [481.62, 87.33, 17.33, 33.33],
       "geometry": "roundRect",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -516,12 +429,7 @@
       "aid": "sh/7etcvq1o",
       "id": "18",
       "name": "client-2::freeform::13::17",
-      "bbox": [
-        486.95,
-        92,
-        6.67,
-        0.02
-      ],
+      "bbox": [486.95, 92, 6.67, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -533,12 +441,7 @@
       "aid": "sh/6dkv2lk3",
       "id": "19",
       "name": "client-2::freeform::13::18",
-      "bbox": [
-        487.62,
-        116,
-        5.33,
-        0.02
-      ],
+      "bbox": [487.62, 116, 5.33, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -550,12 +453,7 @@
       "aid": "sh/a90vel4v",
       "id": "20",
       "name": "client-2::text::14",
-      "bbox": [
-        418.1,
-        122.43,
-        144.38,
-        35.13
-      ],
+      "bbox": [418.1, 122.43, 144.38, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "手机",
@@ -618,12 +516,7 @@
       "aid": "sh/ba9wn65g",
       "id": "21",
       "name": "client-3::rect::15",
-      "bbox": [
-        579.81,
-        80,
-        157.71,
-        81.33
-      ],
+      "bbox": [579.81, 80, 157.71, 81.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#E3D1AF",
@@ -636,12 +529,7 @@
       "aid": "sh/wbidgbm1",
       "id": "22",
       "name": "client-3::rect::16",
-      "bbox": [
-        643.33,
-        87.33,
-        30.67,
-        33.33
-      ],
+      "bbox": [643.33, 87.33, 30.67, 33.33],
       "geometry": "roundRect",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -653,12 +541,7 @@
       "aid": "sh/xcrepg3m",
       "id": "23",
       "name": "client-3::freeform::17::22",
-      "bbox": [
-        655.33,
-        116,
-        6.67,
-        0.02
-      ],
+      "bbox": [655.33, 116, 6.67, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -670,12 +553,7 @@
       "aid": "sh/yxkvil4r",
       "id": "24",
       "name": "client-3::text::18",
-      "bbox": [
-        586.48,
-        122.43,
-        144.38,
-        35.13
-      ],
+      "bbox": [586.48, 122.43, 144.38, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "Pad",
@@ -738,12 +616,7 @@
       "aid": "sh/jytwrqlc",
       "id": "25",
       "name": "client-4::rect::19",
-      "bbox": [
-        748.19,
-        80,
-        157.71,
-        81.33
-      ],
+      "bbox": [748.19, 80, 157.71, 81.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#E3D1AF",
@@ -756,12 +629,7 @@
       "aid": "sh/kz2dkvmx",
       "id": "26",
       "name": "client-4::freeform::20::25",
-      "bbox": [
-        804.38,
-        90.67,
-        45.33,
-        24.67
-      ],
+      "bbox": [804.38, 90.67, 45.33, 24.67],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -773,12 +641,7 @@
       "aid": "sh/l0bet03i",
       "id": "27",
       "name": "client-4::freeform::20::26",
-      "bbox": [
-        811.71,
-        100.67,
-        31.33,
-        0.02
-      ],
+      "bbox": [811.71, 100.67, 31.33, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -790,12 +653,7 @@
       "aid": "sh/61kfm543",
       "id": "28",
       "name": "client-4::freeform::20::27",
-      "bbox": [
-        813.05,
-        115.33,
-        0.02,
-        4
-      ],
+      "bbox": [813.05, 115.33, 0.02, 4],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -807,12 +665,7 @@
       "aid": "sh/72twvqlo",
       "id": "29",
       "name": "client-4::freeform::20::28",
-      "bbox": [
-        841.05,
-        115.33,
-        0.02,
-        4
-      ],
+      "bbox": [841.05, 115.33, 0.02, 4],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -824,12 +677,7 @@
       "aid": "sh/hwfyl4nq",
       "id": "30",
       "name": "client-4::freeform::20::29",
-      "bbox": [
-        811.05,
-        108.67,
-        6,
-        0.02
-      ],
+      "bbox": [811.05, 108.67, 6, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -841,12 +689,7 @@
       "aid": "sh/gvmhcz65",
       "id": "31",
       "name": "client-4::freeform::20::30",
-      "bbox": [
-        837.05,
-        108.67,
-        6,
-        0.02
-      ],
+      "bbox": [837.05, 108.67, 6, 0.02],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -858,12 +701,7 @@
       "aid": "sh/fudgjupk",
       "id": "32",
       "name": "client-4::text::21",
-      "bbox": [
-        754.86,
-        122.43,
-        144.38,
-        35.13
-      ],
+      "bbox": [754.86, 122.43, 144.38, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "车载设备",
@@ -926,12 +764,7 @@
       "aid": "sh/ut4zapoz",
       "id": "33",
       "name": "client-5::rect::22",
-      "bbox": [
-        916.57,
-        80,
-        157.71,
-        81.33
-      ],
+      "bbox": [916.57, 80, 157.71, 81.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#E3D1AF",
@@ -944,12 +777,7 @@
       "aid": "sh/p0fyp4n2",
       "id": "34",
       "name": "client-5::freeform::23::33",
-      "bbox": [
-        989.43,
-        85.33,
-        12,
-        8
-      ],
+      "bbox": [989.43, 85.33, 12, 8],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -961,12 +789,7 @@
       "aid": "sh/4z6hgz6h",
       "id": "35",
       "name": "client-5::freeform::23::34",
-      "bbox": [
-        989.43,
-        114.67,
-        12,
-        8
-      ],
+      "bbox": [989.43, 114.67, 12, 8],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -978,12 +801,7 @@
       "aid": "sh/3yxgnu5w",
       "id": "36",
       "name": "client-5::rect::24",
-      "bbox": [
-        984.1,
-        93.33,
-        22.67,
-        21.33
-      ],
+      "bbox": [984.1, 93.33, 22.67, 21.33],
       "geometry": "roundRect",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -995,12 +813,7 @@
       "aid": "sh/2xozepob",
       "id": "37",
       "name": "client-5::freeform::25::36",
-      "bbox": [
-        995.43,
-        98.67,
-        4.67,
-        9.33
-      ],
+      "bbox": [995.43, 98.67, 4.67, 9.33],
       "geometry": "custom",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -1012,12 +825,7 @@
       "aid": "sh/dozitony",
       "id": "38",
       "name": "client-5::text::26",
-      "bbox": [
-        923.24,
-        122.43,
-        144.38,
-        35.13
-      ],
+      "bbox": [923.24, 122.43, 144.38, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "穿戴设备",
@@ -1080,12 +888,7 @@
       "aid": "sh/cn6hkj6d",
       "id": "39",
       "name": "client-6::rect::27",
-      "bbox": [
-        1084.95,
-        80,
-        157.71,
-        81.33
-      ],
+      "bbox": [1084.95, 80, 157.71, 81.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#E3D1AF",
@@ -1098,12 +901,7 @@
       "aid": "sh/8vut87ux",
       "id": "40",
       "name": "client-6::circle::28",
-      "bbox": [
-        1151.14,
-        102,
-        4,
-        4
-      ],
+      "bbox": [1151.14, 102, 4, 4],
       "geometry": "ellipse",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -1115,12 +913,7 @@
       "aid": "sh/9w3a1cbi",
       "id": "41",
       "name": "client-6::circle::29",
-      "bbox": [
-        1161.81,
-        102,
-        4,
-        4
-      ],
+      "bbox": [1161.81, 102, 4, 4],
       "geometry": "ellipse",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -1132,12 +925,7 @@
       "aid": "sh/mtcb6xcr",
       "id": "42",
       "name": "client-6::circle::30",
-      "bbox": [
-        1172.48,
-        102,
-        4,
-        4
-      ],
+      "bbox": [1172.48, 102, 4, 4],
       "geometry": "ellipse",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -1149,12 +937,7 @@
       "aid": "sh/nulsz2tc",
       "id": "43",
       "name": "client-6::text::31",
-      "bbox": [
-        1091.62,
-        122.43,
-        144.38,
-        35.13
-      ],
+      "bbox": [1091.62, 122.43, 144.38, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "……",
@@ -1217,12 +1000,7 @@
       "aid": "sh/07at47ul",
       "id": "44",
       "name": "diagram::rect::32",
-      "bbox": [
-        1296,
-        26.67,
-        1210.67,
-        153.33
-      ],
+      "bbox": [1296, 26.67, 1210.67, 153.33],
       "geometry": "roundRect",
       "fillColor": "#EAF4EE",
       "lineColor": "#BED5C8",
@@ -1235,12 +1013,7 @@
       "aid": "sh/lsjaxcb6",
       "id": "45",
       "name": "diagram::text::33",
-      "bbox": [
-        1793.33,
-        29.93,
-        216,
-        45.47
-      ],
+      "bbox": [1793.33, 29.93, 216, 45.47],
       "rotation": 0,
       "geometry": "rect",
       "text": "通用智能体应用",
@@ -1306,12 +1079,7 @@
       "aid": "sh/y5sb2xcv",
       "id": "46",
       "name": "application-0::rect::34",
-      "bbox": [
-        1317.33,
-        80,
-        171.49,
-        81.33
-      ],
+      "bbox": [1317.33, 80, 171.49, 81.33],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -1324,12 +1092,7 @@
       "aid": "sh/z61sv2dg",
       "id": "47",
       "name": "application-0::text::35",
-      "bbox": [
-        1324,
-        100.9,
-        158.15,
-        39.27
-      ],
+      "bbox": [1324, 100.9, 158.15, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "MiClaw",
@@ -1395,12 +1158,7 @@
       "aid": "sh/k3etgru5",
       "id": "48",
       "name": "application-1::rect::36",
-      "bbox": [
-        1499.49,
-        80,
-        171.49,
-        81.33
-      ],
+      "bbox": [1499.49, 80, 171.49, 81.33],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -1413,12 +1171,7 @@
       "aid": "sh/5onu9wbq",
       "id": "49",
       "name": "application-1::text::37",
-      "bbox": [
-        1506.15,
-        100.9,
-        158.15,
-        39.27
-      ],
+      "bbox": [1506.15, 100.9, 158.15, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "CoClaw",
@@ -1484,12 +1237,7 @@
       "aid": "sh/fipwzqds",
       "id": "50",
       "name": "application-2::rect::38",
-      "bbox": [
-        1681.64,
-        80,
-        171.49,
-        81.33
-      ],
+      "bbox": [1681.64, 80, 171.49, 81.33],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -1502,12 +1250,7 @@
       "aid": "sh/uxgv6lw7",
       "id": "51",
       "name": "application-2::text::39",
-      "bbox": [
-        1688.31,
-        100.9,
-        158.15,
-        39.27
-      ],
+      "bbox": [1688.31, 100.9, 158.15, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "OpenClaw",
@@ -1573,12 +1316,7 @@
       "aid": "sh/1kre10vy",
       "id": "52",
       "name": "application-3::rect::40",
-      "bbox": [
-        1863.79,
-        80,
-        257.23,
-        81.33
-      ],
+      "bbox": [1863.79, 80, 257.23, 81.33],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -1591,12 +1329,7 @@
       "aid": "sh/gjid8ved",
       "id": "53",
       "name": "application-3::text::41",
-      "bbox": [
-        1870.46,
-        100.9,
-        243.9,
-        39.27
-      ],
+      "bbox": [1870.46, 100.9, 243.9, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "自建 Agent / 应用",
@@ -1662,12 +1395,7 @@
       "aid": "sh/3m9w3ado",
       "id": "54",
       "name": "external-agent-consumer::rect::42",
-      "bbox": [
-        2131.69,
-        80,
-        257.23,
-        81.33
-      ],
+      "bbox": [2131.69, 80, 257.23, 81.33],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -1680,12 +1408,7 @@
       "aid": "sh/2l0va5w3",
       "id": "55",
       "name": "external-agent-consumer::text::43",
-      "bbox": [
-        2138.36,
-        100.9,
-        243.9,
-        39.27
-      ],
+      "bbox": [2138.36, 100.9, 243.9, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "外部智能体服务",
@@ -1751,12 +1474,7 @@
       "aid": "sh/pore50vu",
       "id": "56",
       "name": "application-5::rect::44",
-      "bbox": [
-        2399.59,
-        80,
-        85.74,
-        81.33
-      ],
+      "bbox": [2399.59, 80, 85.74, 81.33],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -1769,12 +1487,7 @@
       "aid": "sh/onidcfe9",
       "id": "57",
       "name": "application-5::text::45",
-      "bbox": [
-        2406.26,
-        100.9,
-        72.41,
-        39.27
-      ],
+      "bbox": [2406.26, 100.9, 72.41, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "……",
@@ -1840,12 +1553,7 @@
       "aid": "sh/jq5cr6dk",
       "id": "58",
       "name": "diagram::freeform::46::57",
-      "bbox": [
-        26.67,
-        338.67,
-        2506.67,
-        1377.33
-      ],
+      "bbox": [26.67, 338.67, 2506.67, 1377.33],
       "geometry": "custom",
       "fillColor": "#FDFCF9",
       "lineWidth": 0.67
@@ -1857,12 +1565,7 @@
       "aid": "sh/ipwvy1wz",
       "id": "59",
       "name": "diagram::rect::47",
-      "bbox": [
-        53.33,
-        217.33,
-        2453.33,
-        100
-      ],
+      "bbox": [53.33, 217.33, 2453.33, 100],
       "geometry": "roundRect",
       "fillColor": "#EAF1FA",
       "lineWidth": 1.33
@@ -1874,12 +1577,7 @@
       "aid": "sh/ml4z69gn",
       "id": "60",
       "name": "diagram::text::48",
-      "bbox": [
-        75.28,
-        245.3,
-        206.78,
-        43.4
-      ],
+      "bbox": [75.28, 245.3, 206.78, 43.4],
       "rotation": 0,
       "geometry": "rect",
       "text": "Agent Harness",
@@ -1945,12 +1643,7 @@
       "aid": "sh/nmdgfex8",
       "id": "61",
       "name": "harness-0::rect::49",
-      "bbox": [
-        320,
-        234.67,
-        346.67,
-        65.33
-      ],
+      "bbox": [320, 234.67, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -1963,12 +1656,7 @@
       "aid": "sh/87mh8jyt",
       "id": "62",
       "name": "harness-0::text::50",
-      "bbox": [
-        326.67,
-        246.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 246.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "决策推进",
@@ -2034,12 +1722,7 @@
       "aid": "sh/98vyhofe",
       "id": "63",
       "name": "harness-1::rect::51",
-      "bbox": [
-        682.67,
-        234.67,
-        346.67,
-        65.33
-      ],
+      "bbox": [682.67, 234.67, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -2052,12 +1735,7 @@
       "aid": "sh/yhkz29gb",
       "id": "64",
       "name": "harness-1::text::52",
-      "bbox": [
-        689.33,
-        246.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 246.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "上下文策略",
@@ -2123,12 +1801,7 @@
       "aid": "sh/zitgbexw",
       "id": "65",
       "name": "harness-2::rect::53",
-      "bbox": [
-        1045.33,
-        234.67,
-        346.67,
-        65.33
-      ],
+      "bbox": [1045.33, 234.67, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -2141,12 +1814,7 @@
       "aid": "sh/0jmh4jyh",
       "id": "66",
       "name": "harness-2::text::54",
-      "bbox": [
-        1052,
-        246.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 246.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "工具与技能策略",
@@ -2212,12 +1880,7 @@
       "aid": "sh/lkvyd4f2",
       "id": "67",
       "name": "harness-3::rect::55",
-      "bbox": [
-        1408,
-        234.67,
-        346.67,
-        65.33
-      ],
+      "bbox": [1408, 234.67, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -2230,12 +1893,7 @@
       "aid": "sh/qdkfypgf",
       "id": "68",
       "name": "harness-3::text::56",
-      "bbox": [
-        1414.67,
-        246.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 246.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "协作编排",
@@ -2301,12 +1959,7 @@
       "aid": "sh/betg7ux0",
       "id": "69",
       "name": "harness-4::rect::57",
-      "bbox": [
-        1770.67,
-        234.67,
-        346.67,
-        65.33
-      ],
+      "bbox": [1770.67, 234.67, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -2319,12 +1972,7 @@
       "aid": "sh/t8z2dszi",
       "id": "70",
       "name": "harness-4::text::58",
-      "bbox": [
-        1777.33,
-        246.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [1777.33, 246.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "领域流程",
@@ -2390,12 +2038,7 @@
       "aid": "sh/s7q14nix",
       "id": "71",
       "name": "harness-5::rect::59",
-      "bbox": [
-        2133.33,
-        234.67,
-        346.67,
-        65.33
-      ],
+      "bbox": [2133.33, 234.67, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -2408,12 +2051,7 @@
       "aid": "sh/76hkb2hc",
       "id": "72",
       "name": "harness-5::text::60",
-      "bbox": [
-        2140,
-        246.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [2140, 246.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "恢复语义",
@@ -2479,12 +2117,7 @@
       "aid": "sh/658j2x0r",
       "id": "73",
       "name": "diagram::rect::61",
-      "bbox": [
-        53.33,
-        344,
-        2453.33,
-        229.33
-      ],
+      "bbox": [53.33, 344, 2453.33, 229.33],
       "geometry": "roundRect",
       "fillColor": "#F0F5FB",
       "lineColor": "#B9CEE5",
@@ -2497,12 +2130,7 @@
       "aid": "sh/54z29szm",
       "id": "74",
       "name": "diagram::circle::62",
-      "bbox": [
-        1272,
-        321.33,
-        16,
-        16
-      ],
+      "bbox": [1272, 321.33, 16, 16],
       "geometry": "ellipse",
       "fillColor": "#FFFFFF",
       "lineColor": "#35679C",
@@ -2514,12 +2142,7 @@
       "scope": "slide",
       "aid": "sh/k3q10ni1",
       "id": "75",
-      "bbox": [
-        1280,
-        337.33,
-        0,
-        6.67
-      ],
+      "bbox": [1280, 337.33, 0, 6.67],
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -2531,12 +2154,7 @@
       "aid": "sh/j2h07ihg",
       "id": "76",
       "name": "application-interface-layer-label::rect::64",
-      "bbox": [
-        74.67,
-        360,
-        229.33,
-        197.33
-      ],
+      "bbox": [74.67, 360, 229.33, 197.33],
       "geometry": "roundRect",
       "fillColor": "#EAF1FA",
       "lineWidth": 1.33
@@ -2548,12 +2166,7 @@
       "aid": "sh/i1ojyd0v",
       "id": "77",
       "name": "application-interface-layer-label::text::65",
-      "bbox": [
-        81.33,
-        437.3,
-        216,
-        43.4
-      ],
+      "bbox": [81.33, 437.3, 216, 43.4],
       "rotation": 0,
       "geometry": "rect",
       "text": "应用接口",
@@ -2619,12 +2232,7 @@
       "aid": "sh/xgfi58za",
       "id": "78",
       "name": "diagram::rect::66",
-      "bbox": [
-        314.67,
-        354.67,
-        357.33,
-        205.33
-      ],
+      "bbox": [314.67, 354.67, 357.33, 205.33],
       "geometry": "roundRect",
       "fillColor": "#EAF1FA",
       "lineWidth": 1.33
@@ -2636,12 +2244,7 @@
       "aid": "sh/wf61w3ip",
       "id": "79",
       "name": "diagram::text::67",
-      "bbox": [
-        442.67,
-        347.77,
-        101.33,
-        35.13
-      ],
+      "bbox": [442.67, 347.77, 101.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "交互接口",
@@ -2707,12 +2310,7 @@
       "aid": "sh/8fipojux",
       "id": "80",
       "name": "diagram::rect::68",
-      "bbox": [
-        677.33,
-        354.67,
-        1445.33,
-        205.33
-      ],
+      "bbox": [677.33, 354.67, 1445.33, 205.33],
       "geometry": "roundRect",
       "fillColor": "#EAF1FA",
       "lineWidth": 1.33
@@ -2724,12 +2322,7 @@
       "aid": "sh/9gr6hobi",
       "id": "81",
       "name": "diagram::text::69",
-      "bbox": [
-        1326.67,
-        347.77,
-        146.67,
-        35.13
-      ],
+      "bbox": [1326.67, 347.77, 146.67, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "资源服务接口",
@@ -2795,12 +2388,7 @@
       "aid": "sh/md07m9c7",
       "id": "82",
       "name": "diagram::rect::70",
-      "bbox": [
-        2128,
-        354.67,
-        357.33,
-        205.33
-      ],
+      "bbox": [2128, 354.67, 357.33, 205.33],
       "geometry": "roundRect",
       "fillColor": "#EAF1FA",
       "lineWidth": 1.33
@@ -2812,12 +2400,7 @@
       "aid": "sh/7e9ofetc",
       "id": "83",
       "name": "diagram::text::71",
-      "bbox": [
-        2256,
-        347.77,
-        101.33,
-        35.13
-      ],
+      "bbox": [2256, 347.77, 101.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "管理接口",
@@ -2883,12 +2466,7 @@
       "aid": "sh/wjips3u9",
       "id": "84",
       "name": "diagram::circle::72",
-      "bbox": [
-        486.67,
-        377.33,
-        13.33,
-        13.33
-      ],
+      "bbox": [486.67, 377.33, 13.33, 13.33],
       "geometry": "ellipse",
       "fillColor": "#FFFFFF",
       "lineColor": "#35679C",
@@ -2901,12 +2479,7 @@
       "aid": "sh/hkb6l8bu",
       "id": "85",
       "name": "route-anchor::493.3333,397.3333",
-      "bbox": [
-        493.32,
-        397.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [493.32, 397.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -2916,12 +2489,7 @@
       "scope": "slide",
       "aid": "sh/uh07qtc3",
       "id": "86",
-      "bbox": [
-        493.33,
-        390.67,
-        0.02,
-        6.67
-      ],
+      "bbox": [493.33, 390.67, 0.02, 6.67],
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -2933,12 +2501,7 @@
       "aid": "sh/vi9ojyto",
       "id": "87",
       "name": "protocol-atomui::rect::74",
-      "bbox": [
-        320,
-        397.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [320, 397.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -2951,12 +2514,7 @@
       "aid": "sh/4n2pw3u5",
       "id": "88",
       "name": "protocol-atomui::text::75",
-      "bbox": [
-        326.67,
-        411.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 411.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "AtomUI",
@@ -3022,12 +2580,7 @@
       "aid": "sh/58b6p8bq",
       "id": "89",
       "name": "protocol-task-session::rect::76",
-      "bbox": [
-        682.67,
-        397.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [682.67, 397.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3040,12 +2593,7 @@
       "aid": "sh/f2dsf2ds",
       "id": "90",
       "name": "protocol-task-session::text::77",
-      "bbox": [
-        689.33,
-        411.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 411.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "任务与会话",
@@ -3111,12 +2659,7 @@
       "aid": "sh/eh4rmxw7",
       "id": "91",
       "name": "protocol-agent-communication::rect::78",
-      "bbox": [
-        1045.33,
-        397.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [1045.33, 397.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3129,12 +2672,7 @@
       "aid": "sh/14fahcvy",
       "id": "92",
       "name": "protocol-agent-communication::text::79",
-      "bbox": [
-        1052,
-        411.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 411.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "智能体通信",
@@ -3200,12 +2738,7 @@
       "aid": "sh/g369o7ed",
       "id": "93",
       "name": "protocol-model-inference::rect::80",
-      "bbox": [
-        1408,
-        397.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [1408, 397.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3218,12 +2751,7 @@
       "aid": "sh/red8b2dw",
       "id": "94",
       "name": "protocol-model-inference::text::81",
-      "bbox": [
-        1414.67,
-        411.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 411.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "模型推理",
@@ -3289,12 +2817,7 @@
       "aid": "sh/6d4rixwb",
       "id": "95",
       "name": "protocol-tools-skills::rect::82",
-      "bbox": [
-        1770.67,
-        397.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [1770.67, 397.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3307,12 +2830,7 @@
       "aid": "sh/tgvadsv2",
       "id": "96",
       "name": "protocol-tools-skills::text::83",
-      "bbox": [
-        1777.33,
-        411.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1777.33, 411.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "工具与技能",
@@ -3378,12 +2896,7 @@
       "aid": "sh/sfm9k7eh",
       "id": "97",
       "name": "protocol-identity-authorization::rect::84",
-      "bbox": [
-        2133.33,
-        397.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [2133.33, 397.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3396,12 +2909,7 @@
       "aid": "sh/baxsnmd0",
       "id": "98",
       "name": "protocol-identity-authorization::text::85",
-      "bbox": [
-        2140,
-        411.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [2140, 411.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "身份与授权",
@@ -3467,12 +2975,7 @@
       "aid": "sh/q9oruhwf",
       "id": "99",
       "name": "protocol-agent-ui::rect::86",
-      "bbox": [
-        320,
-        485.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [320, 485.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3485,12 +2988,7 @@
       "aid": "sh/7udkbids",
       "id": "100",
       "name": "protocol-agent-ui::text::87",
-      "bbox": [
-        326.67,
-        499.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 499.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "Agent-UI",
@@ -3556,12 +3054,7 @@
       "aid": "sh/6tk32dc7",
       "id": "101",
       "name": "protocol-memory-search::rect::88",
-      "bbox": [
-        682.67,
-        485.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [682.67, 485.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3574,12 +3067,7 @@
       "aid": "sh/twv2dsvy",
       "id": "102",
       "name": "protocol-memory-search::text::89",
-      "bbox": [
-        689.33,
-        499.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 499.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "记忆与检索",
@@ -3645,12 +3133,7 @@
       "aid": "sh/svml4nud",
       "id": "103",
       "name": "protocol-workspace-artifact::rect::90",
-      "bbox": [
-        1045.33,
-        485.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [1045.33, 485.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3663,12 +3146,7 @@
       "aid": "sh/fyd4fid4",
       "id": "104",
       "name": "protocol-workspace-artifact::text::91",
-      "bbox": [
-        1052,
-        499.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 499.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "工作区与产物",
@@ -3734,12 +3212,7 @@
       "aid": "sh/ux436xcj",
       "id": "105",
       "name": "protocol-environment-device::rect::92",
-      "bbox": [
-        1408,
-        485.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [1408, 485.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3752,12 +3225,7 @@
       "aid": "sh/hkvmhsvu",
       "id": "106",
       "name": "protocol-environment-device::text::93",
-      "bbox": [
-        1414.67,
-        499.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 499.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "环境与设备",
@@ -3823,12 +3291,7 @@
       "aid": "sh/gzml8nu9",
       "id": "107",
       "name": "protocol-event-subscription::rect::94",
-      "bbox": [
-        1770.67,
-        485.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [1770.67, 485.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3841,12 +3304,7 @@
       "aid": "sh/b29k3ydk",
       "id": "108",
       "name": "protocol-event-subscription::text::95",
-      "bbox": [
-        1777.33,
-        499.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1777.33, 499.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "事件订阅",
@@ -3912,12 +3370,7 @@
       "aid": "sh/a103utwz",
       "id": "109",
       "name": "protocol-audit-usage::rect::96",
-      "bbox": [
-        2133.33,
-        485.33,
-        346.67,
-        69.33
-      ],
+      "bbox": [2133.33, 485.33, 346.67, 69.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -3930,12 +3383,7 @@
       "aid": "sh/07yh4zax",
       "id": "110",
       "name": "protocol-audit-usage::text::97",
-      "bbox": [
-        2140,
-        499.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [2140, 499.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "审计与用量",
@@ -4001,12 +3449,7 @@
       "aid": "sh/187ix4bi",
       "id": "111",
       "name": "diagram::text::98",
-      "bbox": [
-        50,
-        895.47,
-        80,
-        53.73
-      ],
+      "bbox": [50, 895.47, 80, 53.73],
       "rotation": 0,
       "geometry": "rect",
       "text": "灵玑",
@@ -4072,12 +3515,7 @@
       "aid": "sh/e5gz2psr",
       "id": "112",
       "name": "diagram::text::99",
-      "bbox": [
-        59.95,
-        947.47,
-        60.1,
-        53.73
-      ],
+      "bbox": [59.95, 947.47, 60.1, 53.73],
       "rotation": 0,
       "geometry": "rect",
       "text": "OS",
@@ -4143,12 +3581,7 @@
       "aid": "sh/z6p0vutc",
       "id": "113",
       "name": "runtime-label::rect::100",
-      "bbox": [
-        157.33,
-        610.67,
-        146.67,
-        74.67
-      ],
+      "bbox": [157.33, 610.67, 146.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#F8F0E1",
       "lineColor": "#E3D1AF",
@@ -4161,12 +3594,7 @@
       "aid": "sh/c3eh0fa1",
       "id": "114",
       "name": "runtime-label::text::101",
-      "bbox": [
-        164,
-        630.43,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 630.43, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "运行与控制",
@@ -4232,12 +3660,7 @@
       "aid": "sh/d47itkbm",
       "id": "115",
       "name": "runtime-0::rect::102",
-      "bbox": [
-        320,
-        610.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [320, 610.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -4250,12 +3673,7 @@
       "aid": "sh/q1wzypcv",
       "id": "116",
       "name": "runtime-0::text::103",
-      "bbox": [
-        326.67,
-        627.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 627.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "Agent 实例管理",
@@ -4321,12 +3739,7 @@
       "aid": "sh/r250ratg",
       "id": "117",
       "name": "runtime-1::rect::104",
-      "bbox": [
-        682.67,
-        610.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [682.67, 610.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -4339,12 +3752,7 @@
       "aid": "sh/wzi1cja5",
       "id": "118",
       "name": "runtime-1::text::105",
-      "bbox": [
-        689.33,
-        627.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 627.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "任务调度与唤醒",
@@ -4410,12 +3818,7 @@
       "aid": "sh/x0ri5obq",
       "id": "119",
       "name": "runtime-2::rect::106",
-      "bbox": [
-        1045.33,
-        610.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [1045.33, 610.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -4428,12 +3831,7 @@
       "aid": "sh/l4nq9kzi",
       "id": "120",
       "name": "runtime-2::text::107",
-      "bbox": [
-        1052,
-        627.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 627.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "执行状态与检查点",
@@ -4499,12 +3897,7 @@
       "aid": "sh/kju90fyx",
       "id": "121",
       "name": "runtime-3::rect::108",
-      "bbox": [
-        1408,
-        610.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [1408, 610.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -4517,12 +3910,7 @@
       "aid": "sh/jil87ahs",
       "id": "122",
       "name": "runtime-3::text::109",
-      "bbox": [
-        1414.67,
-        627.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 627.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "消息与事件",
@@ -4588,12 +3976,7 @@
       "aid": "sh/yhcry5g7",
       "id": "123",
       "name": "component-management-label::rect::110",
-      "bbox": [
-        157.33,
-        733.33,
-        146.67,
-        90.67
-      ],
+      "bbox": [157.33, 733.33, 146.67, 90.67],
       "geometry": "roundRect",
       "fillColor": "#EAF1FA",
       "lineColor": "#B9CEE5",
@@ -4606,12 +3989,7 @@
       "aid": "sh/xg3q50zm",
       "id": "124",
       "name": "component-management-label::text::111",
-      "bbox": [
-        164,
-        743.77,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 743.77, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "协议与组件",
@@ -4677,12 +4055,7 @@
       "aid": "sh/wfu9wfy1",
       "id": "125",
       "name": "component-management-label::text::112",
-      "bbox": [
-        164,
-        778.43,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 778.43, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "管理",
@@ -4748,12 +4121,7 @@
       "aid": "sh/bel83ahg",
       "id": "126",
       "name": "component-management-0::rect::113",
-      "bbox": [
-        320,
-        733.33,
-        346.67,
-        90.67
-      ],
+      "bbox": [320, 733.33, 346.67, 90.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -4766,12 +4134,7 @@
       "aid": "sh/adcru5gv",
       "id": "127",
       "name": "component-management-0::text::114",
-      "bbox": [
-        326.67,
-        736.7,
-        333.33,
-        39.27
-      ],
+      "bbox": [326.67, 736.7, 333.33, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "协议适配",
@@ -4837,12 +4200,7 @@
       "aid": "sh/9cjq10za",
       "id": "128",
       "name": "component-management-0::text::115",
-      "bbox": [
-        326.67,
-        774.03,
-        333.33,
-        39.27
-      ],
+      "bbox": [326.67, 774.03, 333.33, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "A2A · MCP · ACP 兼容",
@@ -4908,12 +4266,7 @@
       "aid": "sh/oba9svyp",
       "id": "129",
       "name": "component-management-1::rect::116",
-      "bbox": [
-        682.67,
-        733.33,
-        346.67,
-        90.67
-      ],
+      "bbox": [682.67, 733.33, 346.67, 90.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -4926,12 +4279,7 @@
       "aid": "sh/eh8n21wn",
       "id": "130",
       "name": "component-management-1::text::117",
-      "bbox": [
-        689.33,
-        736.7,
-        333.33,
-        39.27
-      ],
+      "bbox": [689.33, 736.7, 333.33, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "Agent Plugins",
@@ -4997,12 +4345,7 @@
       "aid": "sh/zihob6x8",
       "id": "131",
       "name": "component-management-1::text::118",
-      "bbox": [
-        689.33,
-        774.03,
-        333.33,
-        39.27
-      ],
+      "bbox": [689.33, 774.03, 333.33, 39.27],
       "rotation": 0,
       "geometry": "rect",
       "text": "装载与生命周期",
@@ -5068,12 +4411,7 @@
       "aid": "sh/0jq54bet",
       "id": "132",
       "name": "component-management-2::rect::119",
-      "bbox": [
-        1045.33,
-        733.33,
-        346.67,
-        90.67
-      ],
+      "bbox": [1045.33, 733.33, 346.67, 90.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -5086,12 +4424,7 @@
       "aid": "sh/1kz6dgfe",
       "id": "133",
       "name": "component-management-2::text::120",
-      "bbox": [
-        1052,
-        758,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 758, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "版本与依赖管理",
@@ -5157,12 +4490,7 @@
       "aid": "sh/qtonyhwr",
       "id": "134",
       "name": "component-management-3::rect::121",
-      "bbox": [
-        1408,
-        733.33,
-        346.67,
-        90.67
-      ],
+      "bbox": [1408, 733.33, 346.67, 90.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#B9CEE5",
@@ -5175,12 +4503,7 @@
       "aid": "sh/reho7mxc",
       "id": "135",
       "name": "component-management-3::text::122",
-      "bbox": [
-        1414.67,
-        758,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 758, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "组件注册与发现",
@@ -5246,12 +4569,7 @@
       "aid": "sh/cfq50reh",
       "id": "136",
       "name": "model-tools-label::rect::123",
-      "bbox": [
-        157.33,
-        872,
-        146.67,
-        74.67
-      ],
+      "bbox": [157.33, 872, 146.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#F8F0E1",
       "lineColor": "#E3D1AF",
@@ -5264,12 +4582,7 @@
       "aid": "sh/dgz69wf2",
       "id": "137",
       "name": "model-tools-label::text::124",
-      "bbox": [
-        164,
-        891.77,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 891.77, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "模型与能力",
@@ -5335,12 +4648,7 @@
       "aid": "sh/2ponuhwf",
       "id": "138",
       "name": "model-gateway::rect::125",
-      "bbox": [
-        320,
-        872,
-        709.33,
-        74.67
-      ],
+      "bbox": [320, 872, 709.33, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -5353,12 +4661,7 @@
       "aid": "sh/3qxo3mx0",
       "id": "139",
       "name": "model-gateway::text::126",
-      "bbox": [
-        326.67,
-        888.67,
-        696,
-        41.33
-      ],
+      "bbox": [326.67, 888.67, 696, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "模型访问网关",
@@ -5424,12 +4727,7 @@
       "aid": "sh/v2hkfi1w",
       "id": "140",
       "name": "tool-skill-service::rect::127",
-      "bbox": [
-        1045.33,
-        872,
-        709.33,
-        74.67
-      ],
+      "bbox": [1045.33, 872, 709.33, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -5442,12 +4740,7 @@
       "aid": "sh/u1836d0b",
       "id": "141",
       "name": "tool-skill-service::text::128",
-      "bbox": [
-        1052,
-        888.67,
-        696,
-        41.33
-      ],
+      "bbox": [1052, 888.67, 696, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "工具与技能服务",
@@ -5513,12 +4806,7 @@
       "aid": "sh/h4z2hsj2",
       "id": "142",
       "name": "diagram::rect::129",
-      "bbox": [
-        149.33,
-        984,
-        1613.33,
-        133.33
-      ],
+      "bbox": [149.33, 984, 1613.33, 133.33],
       "geometry": "roundRect",
       "fillColor": "#FFF8EC",
       "lineColor": "#E3D1AF",
@@ -5531,12 +4819,7 @@
       "aid": "sh/g3ql8nih",
       "id": "143",
       "name": "engine-label::rect::130",
-      "bbox": [
-        157.33,
-        1010.67,
-        146.67,
-        74.67
-      ],
+      "bbox": [157.33, 1010.67, 146.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#F8F0E1",
       "lineColor": "#E3D1AF",
@@ -5549,12 +4832,7 @@
       "aid": "sh/7exkbi1k",
       "id": "144",
       "name": "engine-label::text::131",
-      "bbox": [
-        164,
-        1013.1,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 1013.1, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "能力转化",
@@ -5620,12 +4898,7 @@
       "aid": "sh/6doj2d0f",
       "id": "145",
       "name": "engine-label::text::132",
-      "bbox": [
-        164,
-        1047.77,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 1047.77, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "引擎",
@@ -5691,12 +4964,7 @@
       "aid": "sh/tgz2d8jq",
       "id": "146",
       "name": "engine-0::rect::133",
-      "bbox": [
-        320,
-        1010.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [320, 1010.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -5709,12 +4977,7 @@
       "aid": "sh/8fq14ni5",
       "id": "147",
       "name": "engine-0::text::134",
-      "bbox": [
-        326.67,
-        1027.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 1027.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "存量业务系统",
@@ -5780,12 +5043,7 @@
       "aid": "sh/zaxk7y1o",
       "id": "148",
       "name": "engine-1::rect::135",
-      "bbox": [
-        682.67,
-        1010.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [682.67, 1010.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -5798,12 +5056,7 @@
       "aid": "sh/y9ojyt03",
       "id": "149",
       "name": "engine-1::text::136",
-      "bbox": [
-        689.33,
-        1027.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 1027.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "静态编译",
@@ -5869,12 +5122,7 @@
       "aid": "sh/of2h8zy1",
       "id": "150",
       "name": "engine-2::rect::137",
-      "bbox": [
-        1045.33,
-        1010.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [1045.33, 1010.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -5887,12 +5135,7 @@
       "aid": "sh/pgvi14zm",
       "id": "151",
       "name": "engine-2::text::138",
-      "bbox": [
-        1052,
-        1027.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 1027.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "动态编译",
@@ -5958,12 +5201,7 @@
       "aid": "sh/2dkz6pgv",
       "id": "152",
       "name": "engine-3::rect::139",
-      "bbox": [
-        1408,
-        1010.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [1408, 1010.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFDFA",
       "lineColor": "#E3D1AF",
@@ -5976,12 +5214,7 @@
       "aid": "sh/net0zuhg",
       "id": "153",
       "name": "engine-3::text::140",
-      "bbox": [
-        1414.67,
-        1027.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 1027.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "Skill 封装",
@@ -6047,12 +5280,7 @@
       "aid": "sh/cjmhcjyx",
       "id": "154",
       "name": "route-anchor::493.3333,1000.0000",
-      "bbox": [
-        493.32,
-        999.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [493.32, 999.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6062,12 +5290,7 @@
       "scope": "slide",
       "aid": "sh/xkvi5ozi",
       "id": "155",
-      "bbox": [
-        493.33,
-        1000,
-        0.02,
-        10.67
-      ],
+      "bbox": [493.33, 1000, 0.02, 10.67],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
@@ -6080,12 +5303,7 @@
       "aid": "sh/ah4za9g7",
       "id": "156",
       "name": "route-anchor::1218.6667,1000.0000",
-      "bbox": [
-        1218.65,
-        999.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1218.65, 999.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6095,12 +5313,7 @@
       "scope": "slide",
       "aid": "sh/bid03ehc",
       "id": "157",
-      "bbox": [
-        493.35,
-        1000,
-        725.33,
-        0
-      ],
+      "bbox": [493.35, 1000, 725.33, 0],
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -6112,12 +5325,7 @@
       "aid": "sh/snih0fyt",
       "id": "158",
       "name": "route-anchor::1218.6667,1008.6667",
-      "bbox": [
-        1218.65,
-        1008.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1218.65, 1008.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6127,12 +5335,7 @@
       "scope": "slide",
       "aid": "sh/dobytkze",
       "id": "159",
-      "bbox": [
-        1218.68,
-        1000,
-        0,
-        8.67
-      ],
+      "bbox": [1218.68, 1000, 0, 8.67],
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -6144,12 +5347,7 @@
       "aid": "sh/t8j6hcnq",
       "id": "160",
       "name": "route-anchor::856.0000,1000.0000",
-      "bbox": [
-        855.98,
-        999.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [855.98, 999.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6160,12 +5358,7 @@
       "aid": "sh/87a587m5",
       "id": "161",
       "name": "route-anchor::856.0000,1008.6667",
-      "bbox": [
-        855.98,
-        1008.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [855.98, 1008.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6175,12 +5368,7 @@
       "scope": "slide",
       "aid": "sh/76hof250",
       "id": "162",
-      "bbox": [
-        856.02,
-        1000,
-        0,
-        8.67
-      ],
+      "bbox": [856.02, 1000, 0, 8.67],
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -6192,12 +5380,7 @@
       "aid": "sh/658n6hof",
       "id": "163",
       "name": "route-anchor::856.0000,1098.6667",
-      "bbox": [
-        855.98,
-        1098.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [855.98, 1098.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6207,12 +5390,7 @@
       "scope": "slide",
       "aid": "sh/hwj6lwn2",
       "id": "164",
-      "bbox": [
-        856,
-        1085.33,
-        0.02,
-        13.33
-      ],
+      "bbox": [856, 1085.33, 0.02, 13.33],
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -6224,12 +5402,7 @@
       "aid": "sh/gvapcrmh",
       "id": "165",
       "name": "route-anchor::1581.3333,1098.6667",
-      "bbox": [
-        1581.32,
-        1098.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1581.32, 1098.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6239,12 +5412,7 @@
       "scope": "slide",
       "aid": "sh/vu1ojm5w",
       "id": "166",
-      "bbox": [
-        856.02,
-        1098.67,
-        725.33,
-        0
-      ],
+      "bbox": [856.02, 1098.67, 725.33, 0],
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -6256,12 +5424,7 @@
       "aid": "sh/u9snah4b",
       "id": "167",
       "name": "route-anchor::1581.3333,1087.3333",
-      "bbox": [
-        1581.32,
-        1087.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [1581.32, 1087.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6271,12 +5434,7 @@
       "scope": "slide",
       "aid": "sh/5036pwny",
       "id": "168",
-      "bbox": [
-        1581.35,
-        1087.33,
-        0,
-        11.33
-      ],
+      "bbox": [1581.35, 1087.33, 0, 11.33],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
@@ -6289,12 +5447,7 @@
       "aid": "sh/4zupgrmd",
       "id": "169",
       "name": "route-anchor::1218.6667,1098.6667",
-      "bbox": [
-        1218.65,
-        1098.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1218.65, 1098.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -6304,12 +5457,7 @@
       "scope": "slide",
       "aid": "sh/2543at4v",
       "id": "170",
-      "bbox": [
-        1218.67,
-        1085.33,
-        0.02,
-        13.33
-      ],
+      "bbox": [1218.67, 1085.33, 0.02, 13.33],
       "geometry": "straightConnector1",
       "lineColor": "#996D2E",
       "lineWidth": 2
@@ -6321,12 +5469,7 @@
       "aid": "sh/n6dkjylg",
       "id": "171",
       "name": "information-label::rect::145",
-      "bbox": [
-        157.33,
-        1160,
-        146.67,
-        74.67
-      ],
+      "bbox": [157.33, 1160, 146.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#F0EAF8",
       "lineColor": "#D7CDE7",
@@ -6339,12 +5482,7 @@
       "aid": "sh/o7mlc3m1",
       "id": "172",
       "name": "information-label::text::146",
-      "bbox": [
-        164,
-        1179.77,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 1179.77, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "数据与资产",
@@ -6410,12 +5548,7 @@
       "aid": "sh/p8fml83m",
       "id": "173",
       "name": "information-0::rect::147",
-      "bbox": [
-        320,
-        1160,
-        346.67,
-        74.67
-      ],
+      "bbox": [320, 1160, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FBF9FE",
       "lineColor": "#D7CDE7",
@@ -6428,12 +5561,7 @@
       "aid": "sh/a9o3edk7",
       "id": "174",
       "name": "information-0::text::148",
-      "bbox": [
-        326.67,
-        1176.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 1176.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "会话记录管理",
@@ -6499,12 +5627,7 @@
       "aid": "sh/bax4nils",
       "id": "175",
       "name": "information-1::rect::149",
-      "bbox": [
-        682.67,
-        1160,
-        346.67,
-        74.67
-      ],
+      "bbox": [682.67, 1160, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FBF9FE",
       "lineColor": "#D7CDE7",
@@ -6517,12 +5640,7 @@
       "aid": "sh/cb6lg32x",
       "id": "176",
       "name": "information-1::text::150",
-      "bbox": [
-        689.33,
-        1176.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 1176.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "记忆存取与治理",
@@ -6588,12 +5706,7 @@
       "aid": "sh/xcfmp83i",
       "id": "177",
       "name": "information-2::rect::151",
-      "bbox": [
-        1045.33,
-        1160,
-        346.67,
-        74.67
-      ],
+      "bbox": [1045.33, 1160, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FBF9FE",
       "lineColor": "#D7CDE7",
@@ -6606,12 +5719,7 @@
       "aid": "sh/ydo3idk3",
       "id": "178",
       "name": "information-2::text::152",
-      "bbox": [
-        1052,
-        1176.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 1176.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "资源检索接入",
@@ -6677,12 +5785,7 @@
       "aid": "sh/jex4rilo",
       "id": "179",
       "name": "information-3::rect::153",
-      "bbox": [
-        1408,
-        1160,
-        346.67,
-        74.67
-      ],
+      "bbox": [1408, 1160, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FBF9FE",
       "lineColor": "#D7CDE7",
@@ -6695,12 +5798,7 @@
       "aid": "sh/j6d0nap4",
       "id": "180",
       "name": "information-3::text::154",
-      "bbox": [
-        1414.67,
-        1176.67,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 1176.67, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "工作区与产物管理",
@@ -6766,12 +5864,7 @@
       "aid": "sh/i54zepoj",
       "id": "181",
       "name": "governance-label::rect::155",
-      "bbox": [
-        157.33,
-        1282.67,
-        146.67,
-        74.67
-      ],
+      "bbox": [157.33, 1282.67, 146.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#F7EBEF",
       "lineColor": "#E3C9D0",
@@ -6784,12 +5877,7 @@
       "aid": "sh/5svipk7a",
       "id": "182",
       "name": "governance-label::text::156",
-      "bbox": [
-        164,
-        1302.43,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 1302.43, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "安全与治理",
@@ -6855,12 +5943,7 @@
       "aid": "sh/4rmhgf6p",
       "id": "183",
       "name": "governance-0::rect::157",
-      "bbox": [
-        320,
-        1282.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [320, 1282.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFF9FA",
       "lineColor": "#E3C9D0",
@@ -6873,12 +5956,7 @@
       "aid": "sh/rux0rup0",
       "id": "184",
       "name": "governance-0::text::158",
-      "bbox": [
-        326.67,
-        1299.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 1299.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "身份与空间",
@@ -6944,12 +6022,7 @@
       "aid": "sh/6tozipov",
       "id": "185",
       "name": "governance-1::rect::159",
-      "bbox": [
-        682.67,
-        1282.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [682.67, 1282.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFF9FA",
       "lineColor": "#E3C9D0",
@@ -6962,12 +6035,7 @@
       "aid": "sh/twfit476",
       "id": "186",
       "name": "governance-1::text::160",
-      "bbox": [
-        689.33,
-        1299.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 1299.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "授权与委托",
@@ -7033,12 +6101,7 @@
       "aid": "sh/sv6hkz6l",
       "id": "187",
       "name": "governance-2::rect::161",
-      "bbox": [
-        1045.33,
-        1282.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [1045.33, 1282.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFF9FA",
       "lineColor": "#E3C9D0",
@@ -7051,12 +6114,7 @@
       "aid": "sh/fyx0vepc",
       "id": "188",
       "name": "governance-2::text::162",
-      "bbox": [
-        1052,
-        1299.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 1299.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "凭据与数据保护",
@@ -7122,12 +6180,7 @@
       "aid": "sh/exozm9or",
       "id": "189",
       "name": "governance-3::rect::163",
-      "bbox": [
-        1408,
-        1282.67,
-        346.67,
-        74.67
-      ],
+      "bbox": [1408, 1282.67, 346.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFF9FA",
       "lineColor": "#E3C9D0",
@@ -7140,12 +6193,7 @@
       "aid": "sh/c3qhcjmp",
       "id": "190",
       "name": "governance-3::text::164",
-      "bbox": [
-        1414.67,
-        1299.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 1299.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "审计与可观测性",
@@ -7211,12 +6259,7 @@
       "aid": "sh/d4zy543a",
       "id": "191",
       "name": "execution-label::rect::165",
-      "bbox": [
-        157.33,
-        1405.33,
-        146.67,
-        74.67
-      ],
+      "bbox": [157.33, 1405.33, 146.67, 74.67],
       "geometry": "roundRect",
       "fillColor": "#EFF3F7",
       "lineColor": "#CBD5E0",
@@ -7229,12 +6272,7 @@
       "aid": "sh/q18za94z",
       "id": "192",
       "name": "execution-label::text::166",
-      "bbox": [
-        164,
-        1425.1,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 1425.1, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "执行与资源",
@@ -7300,12 +6338,7 @@
       "aid": "sh/b2hg3elk",
       "id": "193",
       "name": "sandbox-environment::rect::167",
-      "bbox": [
-        320,
-        1405.33,
-        709.33,
-        74.67
-      ],
+      "bbox": [320, 1405.33, 709.33, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -7318,12 +6351,7 @@
       "aid": "sh/oz6h8zmt",
       "id": "194",
       "name": "sandbox-environment::text::168",
-      "bbox": [
-        326.67,
-        1422,
-        696,
-        41.33
-      ],
+      "bbox": [326.67, 1422, 696, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "沙箱与执行环境",
@@ -7389,12 +6417,7 @@
       "aid": "sh/p0fy143e",
       "id": "195",
       "name": "device-resources::rect::169",
-      "bbox": [
-        1045.33,
-        1405.33,
-        709.33,
-        74.67
-      ],
+      "bbox": [1045.33, 1405.33, 709.33, 74.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -7407,12 +6430,7 @@
       "aid": "sh/2xoz6p4n",
       "id": "196",
       "name": "device-resources::text::170",
-      "bbox": [
-        1052,
-        1422,
-        696,
-        41.33
-      ],
+      "bbox": [1052, 1422, 696, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "设备与资源管理",
@@ -7478,12 +6496,7 @@
       "aid": "sh/3yxgzu58",
       "id": "197",
       "name": "diagram::rect::171",
-      "bbox": [
-        1770.67,
-        593.33,
-        709.33,
-        897.33
-      ],
+      "bbox": [1770.67, 593.33, 709.33, 897.33],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -7496,12 +6509,7 @@
       "aid": "sh/gv6x4zmx",
       "id": "198",
       "name": "diagram::text::172",
-      "bbox": [
-        2008.73,
-        602.6,
-        233.2,
-        45.47
-      ],
+      "bbox": [2008.73, 602.6, 233.2, 45.47],
       "rotation": 0,
       "geometry": "rect",
       "text": "灵玑 Hub 与评测",
@@ -7567,12 +6575,7 @@
       "aid": "sh/1wfyxkn2",
       "id": "199",
       "name": "lingji-hub::rect::173",
-      "bbox": [
-        1909.33,
-        766.67,
-        506.67,
-        136
-      ],
+      "bbox": [1909.33, 766.67, 506.67, 136],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -7585,12 +6588,7 @@
       "aid": "sh/ozq5kfa5",
       "id": "200",
       "name": "lingji-hub::text::174",
-      "bbox": [
-        1916,
-        775.33,
-        493.33,
-        41.33
-      ],
+      "bbox": [1916, 775.33, 493.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "灵玑 Hub",
@@ -7656,12 +6654,7 @@
       "aid": "sh/p0z6dkrq",
       "id": "201",
       "name": "hub-type-0::rect::175",
-      "bbox": [
-        1916,
-        824,
-        92,
-        53.33
-      ],
+      "bbox": [1916, 824, 92, 53.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#BED5C8",
@@ -7674,12 +6667,7 @@
       "aid": "sh/2xoni5sz",
       "id": "202",
       "name": "hub-type-0::text::176",
-      "bbox": [
-        1922.67,
-        835.17,
-        78.67,
-        31
-      ],
+      "bbox": [1922.67, 835.17, 78.67, 31],
       "rotation": 0,
       "geometry": "rect",
       "text": "Agent",
@@ -7745,12 +6733,7 @@
       "aid": "sh/3yxoba9k",
       "id": "203",
       "name": "hub-type-1::rect::177",
-      "bbox": [
-        2012,
-        824,
-        81.33,
-        53.33
-      ],
+      "bbox": [2012, 824, 81.33, 53.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#BED5C8",
@@ -7763,12 +6746,7 @@
       "aid": "sh/c3q5ofa1",
       "id": "204",
       "name": "hub-type-1::text::178",
-      "bbox": [
-        2018.67,
-        835.17,
-        68,
-        31
-      ],
+      "bbox": [2018.67, 835.17, 68, 31],
       "rotation": 0,
       "geometry": "rect",
       "text": "Skill",
@@ -7834,12 +6812,7 @@
       "aid": "sh/d4z6hkrm",
       "id": "205",
       "name": "hub-type-2::rect::179",
-      "bbox": [
-        2097.33,
-        824,
-        93.33,
-        53.33
-      ],
+      "bbox": [2097.33, 824, 93.33, 53.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#BED5C8",
@@ -7852,12 +6825,7 @@
       "aid": "sh/q18nm5sb",
       "id": "206",
       "name": "hub-type-2::text::180",
-      "bbox": [
-        2104,
-        835.17,
-        80,
-        31
-      ],
+      "bbox": [2104, 835.17, 80, 31],
       "rotation": 0,
       "geometry": "rect",
       "text": "Plugin",
@@ -7923,12 +6891,7 @@
       "aid": "sh/b2hofa9w",
       "id": "207",
       "name": "hub-type-3::rect::181",
-      "bbox": [
-        2194.67,
-        824,
-        113.33,
-        53.33
-      ],
+      "bbox": [2194.67, 824, 113.33, 53.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#BED5C8",
@@ -7941,12 +6904,7 @@
       "aid": "sh/07apszqd",
       "id": "208",
       "name": "hub-type-3::text::182",
-      "bbox": [
-        2201.22,
-        835.17,
-        100.23,
-        31
-      ],
+      "bbox": [2201.22, 835.17, 100.23, 31],
       "rotation": 0,
       "geometry": "rect",
       "text": "Workflow",
@@ -8012,12 +6970,7 @@
       "aid": "sh/lsj6l4ry",
       "id": "209",
       "name": "hub-type-4::rect::183",
-      "bbox": [
-        2312,
-        824,
-        97.33,
-        53.33
-      ],
+      "bbox": [2312, 824, 97.33, 53.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#BED5C8",
@@ -8030,12 +6983,7 @@
       "aid": "sh/vml8byt0",
       "id": "210",
       "name": "hub-type-4::text::184",
-      "bbox": [
-        2318.67,
-        835.17,
-        84,
-        31
-      ],
+      "bbox": [2318.67, 835.17, 84, 31],
       "rotation": 0,
       "geometry": "rect",
       "text": "GenUI",
@@ -8101,12 +7049,7 @@
       "aid": "sh/a1critcf",
       "id": "211",
       "name": "skill-evaluation::rect::185",
-      "bbox": [
-        1909.33,
-        1053.33,
-        506.67,
-        136
-      ],
+      "bbox": [1909.33, 1053.33, 506.67, 136],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -8119,12 +7062,7 @@
       "aid": "sh/xo3qd8b6",
       "id": "212",
       "name": "skill-evaluation::text::186",
-      "bbox": [
-        1916,
-        1100.67,
-        493.33,
-        41.33
-      ],
+      "bbox": [1916, 1100.67, 493.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "产物评测平台",
@@ -8190,12 +7128,7 @@
       "aid": "sh/wnu9k3al",
       "id": "213",
       "name": "skill-candidate::rect::187",
-      "bbox": [
-        1909.33,
-        1340,
-        506.67,
-        136
-      ],
+      "bbox": [1909.33, 1340, 506.67, 136],
       "geometry": "roundRect",
       "fillColor": "#F5FAF7",
       "lineColor": "#BED5C8",
@@ -8208,12 +7141,7 @@
       "aid": "sh/ny187et4",
       "id": "214",
       "name": "skill-candidate::text::188",
-      "bbox": [
-        1916,
-        1387.33,
-        493.33,
-        41.33
-      ],
+      "bbox": [1916, 1387.33, 493.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "候选产物",
@@ -8279,12 +7207,7 @@
       "aid": "sh/mxsre9cj",
       "id": "215",
       "name": "route-anchor::2162.6667,1328.0000",
-      "bbox": [
-        2162.65,
-        1327.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [2162.65, 1327.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8295,12 +7218,7 @@
       "aid": "sh/903q9obu",
       "id": "216",
       "name": "route-anchor::2162.6667,1202.6667",
-      "bbox": [
-        2162.65,
-        1202.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [2162.65, 1202.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8310,12 +7228,7 @@
       "scope": "slide",
       "aid": "sh/8zu9gju9",
       "id": "217",
-      "bbox": [
-        2162.68,
-        1202.67,
-        0,
-        125.33
-      ],
+      "bbox": [2162.68, 1202.67, 0, 125.33],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#407760",
@@ -8328,12 +7241,7 @@
       "aid": "sh/7u5sjit8",
       "id": "218",
       "name": "route-anchor::2162.6667,1041.3333",
-      "bbox": [
-        2162.65,
-        1041.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [2162.65, 1041.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8344,12 +7252,7 @@
       "aid": "sh/6twrqdsn",
       "id": "219",
       "name": "route-anchor::2162.6667,916.0000",
-      "bbox": [
-        2162.65,
-        915.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [2162.65, 915.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8359,12 +7262,7 @@
       "scope": "slide",
       "aid": "sh/2103y1g7",
       "id": "220",
-      "bbox": [
-        2162.68,
-        916,
-        0,
-        125.33
-      ],
+      "bbox": [2162.68, 916, 0, 125.33],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#407760",
@@ -8377,12 +7275,7 @@
       "aid": "sh/n29k76hs",
       "id": "221",
       "name": "diagram::text::191",
-      "bbox": [
-        2196,
-        1246.43,
-        101.33,
-        35.13
-      ],
+      "bbox": [2196, 1246.43, 101.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "提交评测",
@@ -8445,12 +7338,7 @@
       "aid": "sh/on2l0byx",
       "id": "222",
       "name": "diagram::text::192",
-      "bbox": [
-        2196,
-        959.77,
-        124,
-        35.13
-      ],
+      "bbox": [2196, 959.77, 124, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "通过后发布",
@@ -8513,12 +7401,7 @@
       "aid": "sh/pob29gzi",
       "id": "223",
       "name": "route-anchor::1800.0000,648.0000",
-      "bbox": [
-        1799.98,
-        647.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1799.98, 647.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8528,12 +7411,7 @@
       "scope": "slide",
       "aid": "sh/apk32lg3",
       "id": "224",
-      "bbox": [
-        1754.67,
-        648,
-        45.35,
-        0
-      ],
+      "bbox": [1754.67, 648, 45.35, 0],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#407760",
@@ -8546,12 +7424,7 @@
       "aid": "sh/bqtkbqho",
       "id": "225",
       "name": "route-anchor::1800.0000,1408.0000",
-      "bbox": [
-        1799.98,
-        1407.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1799.98, 1407.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8561,12 +7434,7 @@
       "scope": "slide",
       "aid": "sh/cr2l4vy9",
       "id": "226",
-      "bbox": [
-        1800.02,
-        648,
-        0,
-        760
-      ],
+      "bbox": [1800.02, 648, 0, 760],
       "geometry": "straightConnector1",
       "lineColor": "#407760",
       "lineWidth": 2
@@ -8578,12 +7446,7 @@
       "aid": "sh/xsb2d0zu",
       "id": "227",
       "name": "route-anchor::1904.0000,1408.0000",
-      "bbox": [
-        1903.98,
-        1407.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1903.98, 1407.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8593,12 +7456,7 @@
       "scope": "slide",
       "aid": "sh/6tgjqh0z",
       "id": "228",
-      "bbox": [
-        1800.02,
-        1408,
-        104,
-        0
-      ],
+      "bbox": [1800.02, 1408, 104, 0],
       "geometry": "straightConnector1",
       "lineColor": "#407760",
       "lineWidth": 2
@@ -8610,12 +7468,7 @@
       "aid": "sh/rupkzmhk",
       "id": "229",
       "name": "diagram::text::194",
-      "bbox": [
-        1781.33,
-        603.77,
-        101.33,
-        35.13
-      ],
+      "bbox": [1781.33, 603.77, 101.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "经验沉淀",
@@ -8678,12 +7531,7 @@
       "aid": "sh/9of65kj2",
       "id": "230",
       "name": "route-anchor::1800.0000,1048.0000",
-      "bbox": [
-        1799.98,
-        1047.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1799.98, 1047.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8693,12 +7541,7 @@
       "scope": "slide",
       "aid": "sh/8n65wzih",
       "id": "231",
-      "bbox": [
-        1754.67,
-        1048,
-        45.35,
-        0
-      ],
+      "bbox": [1754.67, 1048, 45.35, 0],
       "geometry": "straightConnector1",
       "lineColor": "#407760",
       "lineWidth": 2
@@ -8710,12 +7553,7 @@
       "aid": "sh/7mxo3u1w",
       "id": "232",
       "name": "diagram::circle::196",
-      "bbox": [
-        1796.67,
-        1044.67,
-        6.67,
-        6.67
-      ],
+      "bbox": [1796.67, 1044.67, 6.67, 6.67],
       "geometry": "ellipse",
       "fillColor": "#407760",
       "lineWidth": 0.67
@@ -8727,12 +7565,7 @@
       "aid": "sh/ml4nup0b",
       "id": "233",
       "name": "diagram::text::197",
-      "bbox": [
-        1928,
-        667.77,
-        192,
-        35.13
-      ],
+      "bbox": [1928, 667.77, 192, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "内部组件发现接口",
@@ -8798,12 +7631,7 @@
       "aid": "sh/hcf694jy",
       "id": "234",
       "name": "diagram::circle::198",
-      "bbox": [
-        2016,
-        712,
-        16,
-        16
-      ],
+      "bbox": [2016, 712, 16, 16],
       "geometry": "ellipse",
       "fillColor": "#FFFFFF",
       "lineColor": "#35679C",
@@ -8816,12 +7644,7 @@
       "aid": "sh/wr650zid",
       "id": "235",
       "name": "route-anchor::2024.0000,766.6667",
-      "bbox": [
-        2023.98,
-        766.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [2023.98, 766.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8831,12 +7654,7 @@
       "scope": "slide",
       "aid": "sh/vqxo7u18",
       "id": "236",
-      "bbox": [
-        2024,
-        728,
-        0.02,
-        38.67
-      ],
+      "bbox": [2024, 728, 0.02, 38.67],
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -8848,12 +7666,7 @@
       "aid": "sh/uponyp0n",
       "id": "237",
       "name": "diagram::text::200",
-      "bbox": [
-        2205.33,
-        667.77,
-        192,
-        35.13
-      ],
+      "bbox": [2205.33, 667.77, 192, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "应用组件服务接口",
@@ -8919,12 +7732,7 @@
       "aid": "sh/xgvmx0ju",
       "id": "238",
       "name": "diagram::circle::201",
-      "bbox": [
-        2293.33,
-        712,
-        16,
-        16
-      ],
+      "bbox": [2293.33, 712, 16, 16],
       "geometry": "ellipse",
       "fillColor": "#FFFFFF",
       "lineColor": "#35679C",
@@ -8937,12 +7745,7 @@
       "aid": "sh/cvm5of29",
       "id": "239",
       "name": "route-anchor::2301.3333,766.6667",
-      "bbox": [
-        2301.32,
-        766.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [2301.32, 766.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8952,12 +7755,7 @@
       "scope": "slide",
       "aid": "sh/gba9c32x",
       "id": "240",
-      "bbox": [
-        2301.33,
-        728,
-        0.02,
-        38.67
-      ],
+      "bbox": [2301.33, 728, 0.02, 38.67],
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -8969,12 +7767,7 @@
       "aid": "sh/1cjq583i",
       "id": "241",
       "name": "route-anchor::1865.3333,720.0000",
-      "bbox": [
-        1865.32,
-        719.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1865.32, 719.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -8984,12 +7777,7 @@
       "scope": "slide",
       "aid": "sh/e9sradkr",
       "id": "242",
-      "bbox": [
-        1865.35,
-        720,
-        150.65,
-        0
-      ],
+      "bbox": [1865.35, 720, 150.65, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#FFFFFF",
@@ -9002,12 +7790,7 @@
       "aid": "sh/fa183ilc",
       "id": "243",
       "name": "route-anchor::1865.3333,778.6667",
-      "bbox": [
-        1865.32,
-        778.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1865.32, 778.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -9017,12 +7800,7 @@
       "scope": "slide",
       "aid": "sh/s7a9832l",
       "id": "244",
-      "bbox": [
-        1865.35,
-        720,
-        0,
-        58.67
-      ],
+      "bbox": [1865.35, 720, 0, 58.67],
       "geometry": "straightConnector1",
       "lineColor": "#FFFFFF",
       "lineWidth": 6
@@ -9034,12 +7812,7 @@
       "aid": "sh/t8jq1836",
       "id": "245",
       "name": "route-anchor::1808.0000,778.6667",
-      "bbox": [
-        1807.98,
-        778.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1807.98, 778.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -9049,12 +7822,7 @@
       "scope": "slide",
       "aid": "sh/6ls76tkv",
       "id": "246",
-      "bbox": [
-        1808.02,
-        778.67,
-        57.33,
-        0
-      ],
+      "bbox": [1808.02, 778.67, 57.33, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#FFFFFF",
@@ -9067,12 +7835,7 @@
       "aid": "sh/r618zylg",
       "id": "247",
       "name": "diagram::curve::203::223",
-      "bbox": [
-        1792,
-        771.33,
-        16,
-        7.33
-      ],
+      "bbox": [1792, 771.33, 16, 7.33],
       "geometry": "custom",
       "lineColor": "#FFFFFF",
       "lineWidth": 6
@@ -9084,12 +7847,7 @@
       "aid": "sh/4jqp4j2p",
       "id": "248",
       "name": "route-anchor::1792.0000,778.6667",
-      "bbox": [
-        1791.98,
-        778.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1791.98, 778.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -9099,12 +7857,7 @@
       "scope": "slide",
       "aid": "sh/5kzqxo3a",
       "id": "249",
-      "bbox": [
-        1754.67,
-        778.67,
-        37.35,
-        0
-      ],
+      "bbox": [1754.67, 778.67, 37.35, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#FFFFFF",
@@ -9116,12 +7869,7 @@
       "scope": "slide",
       "aid": "sh/7ehs7e5w",
       "id": "250",
-      "bbox": [
-        1865.35,
-        720,
-        150.65,
-        0
-      ],
+      "bbox": [1865.35, 720, 150.65, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -9133,12 +7881,7 @@
       "scope": "slide",
       "aid": "sh/mdoretob",
       "id": "251",
-      "bbox": [
-        1865.35,
-        720,
-        0,
-        58.67
-      ],
+      "bbox": [1865.35, 720, 0, 58.67],
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -9149,12 +7892,7 @@
       "scope": "slide",
       "aid": "sh/9gza9on2",
       "id": "252",
-      "bbox": [
-        1808.02,
-        778.67,
-        57.33,
-        0
-      ],
+      "bbox": [1808.02, 778.67, 57.33, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -9167,12 +7905,7 @@
       "aid": "sh/8fq9gj6h",
       "id": "253",
       "name": "diagram::curve::204::228",
-      "bbox": [
-        1792,
-        771.33,
-        16,
-        7.33
-      ],
+      "bbox": [1792, 771.33, 16, 7.33],
       "geometry": "custom",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -9183,12 +7916,7 @@
       "scope": "slide",
       "aid": "sh/vihsby58",
       "id": "254",
-      "bbox": [
-        1754.67,
-        778.67,
-        37.35,
-        0
-      ],
+      "bbox": [1754.67, 778.67, 37.35, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -9201,12 +7929,7 @@
       "aid": "sh/uh8riton",
       "id": "255",
       "name": "diagram::rect::205",
-      "bbox": [
-        53.33,
-        1529.33,
-        2453.33,
-        166.67
-      ],
+      "bbox": [53.33, 1529.33, 2453.33, 166.67],
       "geometry": "roundRect",
       "fillColor": "#F1F4F7",
       "lineColor": "#CBD5E0",
@@ -9219,12 +7942,7 @@
       "aid": "sh/h4zad8ny",
       "id": "256",
       "name": "os-adaptation-label::rect::206",
-      "bbox": [
-        157.33,
-        1541.33,
-        146.67,
-        142.67
-      ],
+      "bbox": [157.33, 1541.33, 146.67, 142.67],
       "geometry": "roundRect",
       "fillColor": "#EFF3F7",
       "lineColor": "#CBD5E0",
@@ -9237,12 +7955,7 @@
       "aid": "sh/wjq9k36t",
       "id": "257",
       "name": "os-adaptation-label::text::207",
-      "bbox": [
-        164,
-        1577.77,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 1577.77, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "操作系统",
@@ -9308,12 +8021,7 @@
       "aid": "sh/j61sfy54",
       "id": "258",
       "name": "os-adaptation-label::text::208",
-      "bbox": [
-        164,
-        1612.43,
-        133.33,
-        35.13
-      ],
+      "bbox": [164, 1612.43, 133.33, 35.13],
       "rotation": 0,
       "geometry": "rect",
       "text": "适配层",
@@ -9379,12 +8087,7 @@
       "aid": "sh/i5srmdoj",
       "id": "259",
       "name": "os-capability-0::rect::209",
-      "bbox": [
-        320,
-        1541.33,
-        528,
-        54.67
-      ],
+      "bbox": [320, 1541.33, 528, 54.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -9397,12 +8100,7 @@
       "aid": "sh/e1cvex8r",
       "id": "260",
       "name": "os-capability-0::text::210",
-      "bbox": [
-        326.67,
-        1548,
-        514.67,
-        41.33
-      ],
+      "bbox": [326.67, 1548, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "执行环境适配",
@@ -9468,12 +8166,7 @@
       "aid": "sh/f2lc72pc",
       "id": "261",
       "name": "os-capability-1::rect::211",
-      "bbox": [
-        864,
-        1541.33,
-        528,
-        54.67
-      ],
+      "bbox": [864, 1541.33, 528, 54.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -9486,12 +8179,7 @@
       "aid": "sh/g3udg7qx",
       "id": "262",
       "name": "os-capability-1::text::212",
-      "bbox": [
-        870.67,
-        1548,
-        514.67,
-        41.33
-      ],
+      "bbox": [870.67, 1548, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "文件与工作区适配",
@@ -9557,12 +8245,7 @@
       "aid": "sh/143u9c7i",
       "id": "263",
       "name": "os-capability-2::rect::213",
-      "bbox": [
-        1408,
-        1541.33,
-        528,
-        54.67
-      ],
+      "bbox": [1408, 1541.33, 528, 54.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -9575,12 +8258,7 @@
       "aid": "sh/6dcbax8v",
       "id": "264",
       "name": "os-capability-2::text::214",
-      "bbox": [
-        1414.67,
-        1548,
-        514.67,
-        41.33
-      ],
+      "bbox": [1414.67, 1548, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "设备与系统操作适配",
@@ -9646,12 +8324,7 @@
       "aid": "sh/rylc32pg",
       "id": "265",
       "name": "os-capability-3::rect::215",
-      "bbox": [
-        1952,
-        1541.33,
-        528,
-        54.67
-      ],
+      "bbox": [1952, 1541.33, 528, 54.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -9664,12 +8337,7 @@
       "aid": "sh/szutc7q1",
       "id": "266",
       "name": "os-capability-3::text::216",
-      "bbox": [
-        1958.67,
-        1548,
-        514.67,
-        41.33
-      ],
+      "bbox": [1958.67, 1548, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "系统授权与凭据适配",
@@ -9735,12 +8403,7 @@
       "aid": "sh/t03u5c76",
       "id": "267",
       "name": "diagram::rect::217",
-      "bbox": [
-        320,
-        1624,
-        2160,
-        54.67
-      ],
+      "bbox": [320, 1624, 2160, 54.67],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -9753,12 +8416,7 @@
       "aid": "sh/a9wvm18z",
       "id": "268",
       "name": "route-anchor::1400.0000,1596.0000",
-      "bbox": [
-        1399.98,
-        1595.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1399.98, 1595.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -9768,12 +8426,7 @@
       "scope": "slide",
       "aid": "sh/bu5cfmpk",
       "id": "269",
-      "bbox": [
-        1400,
-        1596,
-        0.02,
-        28
-      ],
+      "bbox": [1400, 1596, 0.02, 28],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#64768C",
@@ -9786,12 +8439,7 @@
       "aid": "sh/l0r61kvy",
       "id": "270",
       "name": "os-adapter-0::text::219",
-      "bbox": [
-        326.67,
-        1630.67,
-        514.67,
-        41.33
-      ],
+      "bbox": [326.67, 1630.67, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "Android",
@@ -9857,12 +8505,7 @@
       "aid": "sh/kzipsfed",
       "id": "271",
       "name": "route-anchor::856.0000,1636.0000",
-      "bbox": [
-        855.98,
-        1635.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [855.98, 1635.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -9873,12 +8516,7 @@
       "aid": "sh/je9ozads",
       "id": "272",
       "name": "route-anchor::856.0000,1666.6667",
-      "bbox": [
-        855.98,
-        1666.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [855.98, 1666.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -9888,12 +8526,7 @@
       "scope": "slide",
       "aid": "sh/yd0nq5wn",
       "id": "273",
-      "bbox": [
-        856.02,
-        1636,
-        0,
-        30.67
-      ],
+      "bbox": [856.02, 1636, 0, 30.67],
       "geometry": "straightConnector1",
       "lineColor": "#CBD5E0",
       "lineWidth": 2
@@ -9905,12 +8538,7 @@
       "aid": "sh/xcr6xkv2",
       "id": "274",
       "name": "os-adapter-1::text::221",
-      "bbox": [
-        870.67,
-        1630.67,
-        514.67,
-        41.33
-      ],
+      "bbox": [870.67, 1630.67, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "Linux",
@@ -9976,12 +8604,7 @@
       "aid": "sh/wbi5ofeh",
       "id": "275",
       "name": "route-anchor::1400.0000,1636.0000",
-      "bbox": [
-        1399.98,
-        1635.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1399.98, 1635.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -9992,12 +8615,7 @@
       "aid": "sh/ba9ovadw",
       "id": "276",
       "name": "route-anchor::1400.0000,1666.6667",
-      "bbox": [
-        1399.98,
-        1666.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1399.98, 1666.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -10007,12 +8625,7 @@
       "scope": "slide",
       "aid": "sh/a9gnm5wb",
       "id": "277",
-      "bbox": [
-        1400.02,
-        1636,
-        0,
-        30.67
-      ],
+      "bbox": [1400.02, 1636, 0, 30.67],
       "geometry": "straightConnector1",
       "lineColor": "#CBD5E0",
       "lineWidth": 2
@@ -10024,12 +8637,7 @@
       "aid": "sh/h8b694v6",
       "id": "278",
       "name": "os-adapter-2::text::223",
-      "bbox": [
-        1414.67,
-        1630.67,
-        514.67,
-        41.33
-      ],
+      "bbox": [1414.67, 1630.67, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "Windows",
@@ -10095,12 +8703,7 @@
       "aid": "sh/g72p0zel",
       "id": "279",
       "name": "route-anchor::1944.0000,1636.0000",
-      "bbox": [
-        1943.98,
-        1635.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [1943.98, 1635.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -10111,12 +8714,7 @@
       "aid": "sh/s36983yt",
       "id": "280",
       "name": "route-anchor::1944.0000,1666.6667",
-      "bbox": [
-        1943.98,
-        1666.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [1943.98, 1666.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -10126,12 +8724,7 @@
       "scope": "slide",
       "aid": "sh/d4fa18fe",
       "id": "281",
-      "bbox": [
-        1944.02,
-        1636,
-        0,
-        30.67
-      ],
+      "bbox": [1944.02, 1636, 0, 30.67],
       "geometry": "straightConnector1",
       "lineColor": "#CBD5E0",
       "lineWidth": 2
@@ -10143,12 +8736,7 @@
       "aid": "sh/q1or6tgn",
       "id": "282",
       "name": "os-adapter-3::text::225",
-      "bbox": [
-        1958.67,
-        1630.67,
-        514.67,
-        41.33
-      ],
+      "bbox": [1958.67, 1630.67, 514.67, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "macOS",
@@ -10214,12 +8802,7 @@
       "aid": "sh/r2xszyx8",
       "id": "283",
       "name": "diagram::rect::226",
-      "bbox": [
-        53.33,
-        1736,
-        2453.33,
-        100
-      ],
+      "bbox": [53.33, 1736, 2453.33, 100],
       "geometry": "roundRect",
       "fillColor": "#EFF3F7",
       "lineColor": "#64768C",
@@ -10232,12 +8815,7 @@
       "aid": "sh/0r69cne5",
       "id": "284",
       "name": "diagram::text::227",
-      "bbox": [
-        115.69,
-        1762.57,
-        125.95,
-        47.53
-      ],
+      "bbox": [115.69, 1762.57, 125.95, 47.53],
       "rotation": 0,
       "geometry": "rect",
       "text": "传统 OS",
@@ -10303,12 +8881,7 @@
       "aid": "sh/1sza5sfa",
       "id": "285",
       "name": "os-0::rect::228",
-      "bbox": [
-        320,
-        1753.33,
-        346.67,
-        65.33
-      ],
+      "bbox": [320, 1753.33, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -10321,12 +8894,7 @@
       "aid": "sh/eporadgz",
       "id": "286",
       "name": "os-0::text::229",
-      "bbox": [
-        326.67,
-        1765.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [326.67, 1765.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "进程与线程",
@@ -10392,12 +8960,7 @@
       "aid": "sh/fqxs3ixk",
       "id": "287",
       "name": "os-1::rect::230",
-      "bbox": [
-        682.67,
-        1753.33,
-        346.67,
-        65.33
-      ],
+      "bbox": [682.67, 1753.33, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -10410,12 +8973,7 @@
       "aid": "sh/gvm90jyl",
       "id": "288",
       "name": "os-1::text::231",
-      "bbox": [
-        689.33,
-        1765.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [689.33, 1765.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "CPU 调度",
@@ -10481,12 +9039,7 @@
       "aid": "sh/hwvqtof6",
       "id": "289",
       "name": "os-2::rect::232",
-      "bbox": [
-        1045.33,
-        1753.33,
-        346.67,
-        65.33
-      ],
+      "bbox": [1045.33, 1753.33, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -10499,12 +9052,7 @@
       "aid": "sh/jq1czmho",
       "id": "290",
       "name": "os-2::text::233",
-      "bbox": [
-        1052,
-        1765.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1052, 1765.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "内存管理",
@@ -10570,12 +9118,7 @@
       "aid": "sh/ypsb6hg3",
       "id": "291",
       "name": "os-3::rect::234",
-      "bbox": [
-        1408,
-        1753.33,
-        346.67,
-        65.33
-      ],
+      "bbox": [1408, 1753.33, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -10588,12 +9131,7 @@
       "aid": "sh/ls3u1wzu",
       "id": "292",
       "name": "os-3::text::235",
-      "bbox": [
-        1414.67,
-        1765.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1414.67, 1765.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "文件与存储",
@@ -10659,12 +9197,7 @@
       "aid": "sh/krud8ry9",
       "id": "293",
       "name": "os-4::rect::236",
-      "bbox": [
-        1770.67,
-        1753.33,
-        346.67,
-        65.33
-      ],
+      "bbox": [1770.67, 1753.33, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -10677,12 +9210,7 @@
       "aid": "sh/bm1cvmhs",
       "id": "294",
       "name": "os-4::text::237",
-      "bbox": [
-        1777.33,
-        1765.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [1777.33, 1765.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "网络与 IPC",
@@ -10748,12 +9276,7 @@
       "aid": "sh/alsb2h07",
       "id": "295",
       "name": "os-5::rect::238",
-      "bbox": [
-        2133.33,
-        1753.33,
-        346.67,
-        65.33
-      ],
+      "bbox": [2133.33, 1753.33, 346.67, 65.33],
       "geometry": "roundRect",
       "fillColor": "#FFFFFF",
       "lineColor": "#CBD5E0",
@@ -10766,12 +9289,7 @@
       "aid": "sh/xojuxczi",
       "id": "296",
       "name": "os-5::text::239",
-      "bbox": [
-        2140,
-        1765.33,
-        333.33,
-        41.33
-      ],
+      "bbox": [2140, 1765.33, 333.33, 41.33],
       "rotation": 0,
       "geometry": "rect",
       "text": "设备与系统保护",
@@ -10837,12 +9355,7 @@
       "aid": "sh/wnat4rid",
       "id": "297",
       "name": "diagram::rect::240",
-      "bbox": [
-        53.33,
-        217.33,
-        2453.33,
-        100
-      ],
+      "bbox": [53.33, 217.33, 2453.33, 100],
       "geometry": "roundRect",
       "lineColor": "#8CAACB",
       "lineWidth": 1.33
@@ -10854,12 +9367,7 @@
       "aid": "sh/nyhcr2hg",
       "id": "298",
       "name": "diagram::rect::241",
-      "bbox": [
-        53.33,
-        1736,
-        2453.33,
-        100
-      ],
+      "bbox": [53.33, 1736, 2453.33, 100],
       "geometry": "roundRect",
       "lineColor": "#9AAABB",
       "lineWidth": 1.33
@@ -10871,12 +9379,7 @@
       "aid": "sh/2x8byx0v",
       "id": "299",
       "name": "diagram::freeform::242::267",
-      "bbox": [
-        26.67,
-        338.67,
-        2506.67,
-        1377.33
-      ],
+      "bbox": [26.67, 338.67, 2506.67, 1377.33],
       "geometry": "custom",
       "lineColor": "#C09A61",
       "lineWidth": 1.33
@@ -10888,12 +9391,7 @@
       "aid": "sh/psnupsre",
       "id": "300",
       "name": "route-anchor::2546.6667,720.0000",
-      "bbox": [
-        2546.65,
-        719.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [2546.65, 719.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -10903,12 +9401,7 @@
       "scope": "slide",
       "aid": "sh/oretwnqt",
       "id": "301",
-      "bbox": [
-        2309.33,
-        720,
-        237.35,
-        0
-      ],
+      "bbox": [2309.33, 720, 237.35, 0],
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -10920,12 +9413,7 @@
       "aid": "sh/3q5cni9o",
       "id": "302",
       "name": "route-anchor::2546.6667,197.3333",
-      "bbox": [
-        2546.65,
-        197.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [2546.65, 197.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -10935,12 +9423,7 @@
       "scope": "slide",
       "aid": "sh/2pwbud83",
       "id": "303",
-      "bbox": [
-        2546.68,
-        197.33,
-        0,
-        522.67
-      ],
+      "bbox": [2546.68, 197.33, 0, 522.67],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -10953,12 +9436,7 @@
       "aid": "sh/dw7utsrq",
       "id": "304",
       "name": "route-anchor::1901.3333,197.3333",
-      "bbox": [
-        1901.32,
-        197.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [1901.32, 197.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -10968,12 +9446,7 @@
       "scope": "slide",
       "aid": "sh/cvet0nq5",
       "id": "305",
-      "bbox": [
-        1901.35,
-        197.33,
-        645.33,
-        0
-      ],
+      "bbox": [1901.35, 197.33, 645.33, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -10985,12 +9458,7 @@
       "scope": "slide",
       "aid": "sh/bu5cri9k",
       "id": "306",
-      "bbox": [
-        1901.33,
-        180,
-        0.02,
-        17.33
-      ],
+      "bbox": [1901.33, 180, 0.02, 17.33],
       "horizontalFlip": true,
       "verticalFlip": true,
       "geometry": "straightConnector1",
@@ -11004,12 +9472,7 @@
       "aid": "sh/qtwbyd8z",
       "id": "307",
       "name": "route-anchor::325.3333,384.0000",
-      "bbox": [
-        325.32,
-        383.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [325.32, 383.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11019,12 +9482,7 @@
       "scope": "slide",
       "aid": "sh/t03ahor6",
       "id": "308",
-      "bbox": [
-        325.35,
-        384,
-        161.32,
-        0
-      ],
+      "bbox": [325.35, 384, 161.32, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -11037,12 +9495,7 @@
       "aid": "sh/szuto3q1",
       "id": "309",
       "name": "diagram::curve::244::273",
-      "bbox": [
-        312,
-        370.67,
-        13.33,
-        13.33
-      ],
+      "bbox": [312, 370.67, 13.33, 13.33],
       "geometry": "custom",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -11054,12 +9507,7 @@
       "aid": "sh/i5srypoj",
       "id": "310",
       "name": "route-anchor::312.0000,370.6667",
-      "bbox": [
-        311.98,
-        370.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [311.98, 370.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11070,12 +9518,7 @@
       "aid": "sh/j618rup4",
       "id": "311",
       "name": "route-anchor::312.0000,342.6667",
-      "bbox": [
-        311.98,
-        342.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [311.98, 342.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11085,12 +9528,7 @@
       "scope": "slide",
       "aid": "sh/4ra90z6p",
       "id": "312",
-      "bbox": [
-        312.02,
-        342.67,
-        0,
-        28
-      ],
+      "bbox": [312.02, 342.67, 0, 28],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -11103,12 +9541,7 @@
       "aid": "sh/5sjqt47a",
       "id": "313",
       "name": "diagram::curve::244::275",
-      "bbox": [
-        298.67,
-        329.33,
-        13.33,
-        13.33
-      ],
+      "bbox": [298.67, 329.33, 13.33, 13.33],
       "geometry": "custom",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -11120,12 +9553,7 @@
       "aid": "sh/6tsr29ov",
       "id": "314",
       "name": "route-anchor::298.6667,329.3333",
-      "bbox": [
-        298.65,
-        329.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [298.65, 329.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11136,12 +9564,7 @@
       "aid": "sh/ru18vepg",
       "id": "315",
       "name": "route-anchor::29.3333,329.3333",
-      "bbox": [
-        29.32,
-        329.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [29.32, 329.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11151,12 +9574,7 @@
       "scope": "slide",
       "aid": "sh/sva94j6l",
       "id": "316",
-      "bbox": [
-        29.35,
-        329.33,
-        269.33,
-        0
-      ],
+      "bbox": [29.35, 329.33, 269.33, 0],
       "horizontalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -11169,12 +9587,7 @@
       "aid": "sh/twjqxo76",
       "id": "317",
       "name": "diagram::curve::244::277",
-      "bbox": [
-        16,
-        316,
-        13.33,
-        13.33
-      ],
+      "bbox": [16, 316, 13.33, 13.33],
       "geometry": "custom",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -11186,12 +9599,7 @@
       "aid": "sh/mxo7q5ob",
       "id": "318",
       "name": "route-anchor::16.0000,316.0000",
-      "bbox": [
-        15.98,
-        315.98,
-        0.03,
-        0.03
-      ],
+      "bbox": [15.98, 315.98, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11202,12 +9610,7 @@
       "aid": "sh/7yh8japw",
       "id": "319",
       "name": "route-anchor::16.0000,116.6667",
-      "bbox": [
-        15.98,
-        116.65,
-        0.03,
-        0.03
-      ],
+      "bbox": [15.98, 116.65, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11217,12 +9620,7 @@
       "scope": "slide",
       "aid": "sh/b2dor65o",
       "id": "320",
-      "bbox": [
-        16.02,
-        116.67,
-        0,
-        199.33
-      ],
+      "bbox": [16.02, 116.67, 0, 199.33],
       "verticalFlip": true,
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
@@ -11235,12 +9633,7 @@
       "aid": "sh/ah4nil43",
       "id": "321",
       "name": "diagram::curve::244::279",
-      "bbox": [
-        16,
-        103.33,
-        13.33,
-        13.33
-      ],
+      "bbox": [16, 103.33, 13.33, 13.33],
       "geometry": "custom",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -11252,12 +9645,7 @@
       "aid": "sh/x4v6tgnu",
       "id": "322",
       "name": "route-anchor::29.3333,103.3333",
-      "bbox": [
-        29.32,
-        103.32,
-        0.03,
-        0.03
-      ],
+      "bbox": [29.32, 103.32, 0.03, 0.03],
       "geometry": "ellipse",
       "lineWidth": 0
     },
@@ -11267,12 +9655,7 @@
       "scope": "slide",
       "aid": "sh/c3m5kbm9",
       "id": "323",
-      "bbox": [
-        29.35,
-        103.33,
-        23.98,
-        0
-      ],
+      "bbox": [29.35, 103.33, 23.98, 0],
       "geometry": "straightConnector1",
       "lineColor": "#35679C",
       "lineWidth": 2
@@ -11284,12 +9667,7 @@
       "aid": "sh/neton65s",
       "id": "324",
       "name": "diagram::rect::245",
-      "bbox": [
-        47.33,
-        97.33,
-        12,
-        12
-      ],
+      "bbox": [47.33, 97.33, 12, 12],
       "geometry": "rect",
       "fillColor": "#FFFFFF",
       "lineColor": "#35679C",
@@ -11302,12 +9680,7 @@
       "aid": "sh/2dkne147",
       "id": "325",
       "name": "diagram::text::246",
-      "bbox": [
-        -75.89,
-        199.77,
-        218.44,
-        35.13
-      ],
+      "bbox": [-75.89, 199.77, 218.44, 35.13],
       "rotation": -90,
       "geometry": "rect",
       "text": "界面渲染 · 交互事件",

@@ -1,5 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
-import { MAX_DOCUMENT_BYTES } from '@keeco/document';
+import { documentByteBudget } from '@keeco/document';
 
 /**
  * Host callback payload validators (P14 batch 2), ported from the legacy Go
@@ -119,9 +119,9 @@ export function validCodeArchive(content: Buffer): boolean {
     const unixMode = externalAttributes >>> 16;
     if (unixMode !== 0 && (unixMode & 0o170000) !== 0o100000) return false;
     names.add(name);
-    if (uncompressedSize > MAX_DOCUMENT_BYTES) return false;
+    if (uncompressedSize > documentByteBudget()) return false;
     total += uncompressedSize;
-    if (total > MAX_DOCUMENT_BYTES) return false;
+    if (total > documentByteBudget()) return false;
 
     // Read the local header to locate the entry bytes, then verify size+CRC
     // exactly like Go's archive/zip checksum reader.

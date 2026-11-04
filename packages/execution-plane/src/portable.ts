@@ -99,6 +99,14 @@ export {
   type ConnectedResource
 } from './local-connected-models.js';
 
-export { LocalConnectedSpeechModels, type ConnectedSpeechModelView } from './local-connected-speech.js';
+export {
+  LocalConnectedSpeechModels,
+  type ConnectedSpeechModelView
+} from './local-connected-speech.js';
 
 export { PortableDocumentHostAttachments } from './document-attachment-owner.js';
+
+export {
+  createSqliteSessionOfficeAuthorizer,
+  localSessionOfficeTool
+} from './sqlite-session-office.js';

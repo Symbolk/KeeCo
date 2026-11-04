@@ -117,7 +117,7 @@ function serviceOf(store: InMemoryInteractionStore, capacity?: { maxLive: number
 
 const runContext = (): RunContext => ({
   runId: newEntityId(),
-  accountId: FAKE_AUTHORITY_ACCOUNT,
+  subjectId: FAKE_AUTHORITY_ACCOUNT,
   policyRevision: 'policy-cap',
   grantRef: 'grant-cap'
 });

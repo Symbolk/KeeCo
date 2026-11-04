@@ -40,7 +40,7 @@ export type WaitingOn = z.infer<typeof waitingOnSchema>;
 export interface ClientResourceState {
   readonly resourceId: string;
   readonly controlMode: ControlMode;
-  readonly controller: { readonly accountId: string; readonly since: string } | null;
+  readonly controller: { readonly subjectId: string; readonly since: string } | null;
   readonly currentTarget: { readonly targetRef: string; readonly label: string } | null;
   readonly waitingOn: WaitingOn;
   readonly lastFrameAt: string | null;
@@ -54,7 +54,7 @@ export interface ClientResourceState {
 export interface StateFacts {
   readonly resourceId: string;
   readonly controlMode: ControlMode;
-  readonly controller: { accountId: string; since: string } | null;
+  readonly controller: { subjectId: string; since: string } | null;
   readonly currentTarget: { targetRef: string; label: string } | null;
   readonly waitingOn: WaitingOn;
   readonly lastFrameAt: string | null;

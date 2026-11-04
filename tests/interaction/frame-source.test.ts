@@ -12,7 +12,7 @@ import type {
 import type { ScreenFrame } from '@keeco/interaction-view';
 import {
   createArtifactOwnedAttachmentPort,
-  type InteractionAccountDirectory
+  type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
 
 /**
@@ -28,10 +28,11 @@ const ACCOUNT = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8493';
 // Distinct id spaces (AGENTS.md accountId 边界): ACCOUNT is the authoritative
 // account; OWNER_USER is its legacy owner user for artifact attribution.
 const OWNER_USER = '0192f6a1-4c8a-7d2e-9f1b-6a5b4c3d2e1f';
-const directory: InteractionAccountDirectory = {
-  accountOfAuthentication: async () => null,
-  accountOfUser: async (userId) => (userId === OWNER_USER ? ACCOUNT : null),
-  ownerContextOfAccount: async (accountId) =>
+const directory: InteractionIdentityDirectory = {
+  kind: 'account',
+  subjectOfAuthentication: async () => null,
+  subjectOfUser: async (userId) => (userId === OWNER_USER ? ACCOUNT : null),
+  ownerContextOfSubject: async (accountId) =>
     accountId === ACCOUNT ? { userId: OWNER_USER, tenantId: 'tenant' } : null
 };
 
@@ -136,14 +137,14 @@ class FakeScreencastProvider implements ScreencastCapableProvider {
 
 async function seedResource(
   store: InMemoryInteractionStore,
-  ownerAccountId = ACCOUNT
+  ownerSubjectId = ACCOUNT
 ): Promise<string> {
   const resourceId = newEntityId();
   const nodeId = newEntityId();
   await store.openResource({
     resourceId,
     scope: { tenantId: 'tenant', workspaceId: 'workspace' },
-    ownerAccountId,
+    ownerSubjectId,
     nodeId,
     kind: 'browser',
     exclusivityKey: null,
@@ -181,9 +182,9 @@ interface Harness {
 
 async function harness(options?: {
   minFrameIntervalMs?: number;
-  identity?: InteractionAccountDirectory;
+  identity?: InteractionIdentityDirectory;
   useGuard?: (input: {
-    accountId: string;
+    subjectId: string;
     resourceId: string;
   }) => Promise<{ allowed: true } | { refused: { code: string } }>;
   guardRecheckIntervalMs?: number;
@@ -192,7 +193,7 @@ async function harness(options?: {
   const provider = new FakeScreencastProvider();
   const store = new InMemoryInteractionStore();
   const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
-  const identity: InteractionAccountDirectory = options?.identity ?? directory;
+  const identity: InteractionIdentityDirectory = options?.identity ?? directory;
   const port = createArtifactOwnedAttachmentPort({ artifacts, identity });
   const ingested: Harness['ingested'] = [];
   const dropped: string[] = [];
@@ -248,7 +249,7 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
 
     // The dataRef is a real owner-scoped attachment: bytes and digest resolve.
     const expected = jpegBytes(400, 300);
-    const opened = await h.port.open({ attachmentId: frame.dataRef, asAccountId: ACCOUNT });
+    const opened = await h.port.open({ attachmentId: frame.dataRef, asSubjectId: ACCOUNT });
     expect('refused' in opened).toBe(false);
     if (!('refused' in opened)) {
       expect(Buffer.from(opened.bytes)).toEqual(expected);
@@ -304,9 +305,10 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
     // The identity directory knows nobody: every write is refused.
     const h = await harness({
       identity: {
-        accountOfAuthentication: async () => null,
-        accountOfUser: async () => null,
-        ownerContextOfAccount: async () => null
+        kind: 'account',
+        subjectOfAuthentication: async () => null,
+        subjectOfUser: async () => null,
+        ownerContextOfSubject: async () => null
       }
     });
     const resourceId = await seedResource(h.store);
@@ -441,14 +443,14 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
     // before the ingesting frame, so both removals are complete by now).
     for (const id of dataRefs.slice(0, 2)) {
       expect((await h.artifacts.get('tenant', id)).status).toBe('deleted');
-      expect(await h.port.open({ attachmentId: id, asAccountId: ACCOUNT })).toEqual({
+      expect(await h.port.open({ attachmentId: id, asSubjectId: ACCOUNT })).toEqual({
         refused: 'not-found'
       });
     }
     // Every id still inside the window remains byte-readable by the owner.
     for (const id of dataRefs.slice(2)) {
       expect((await h.artifacts.get('tenant', id)).status).toBe('available');
-      const opened = await h.port.open({ attachmentId: id, asAccountId: ACCOUNT });
+      const opened = await h.port.open({ attachmentId: id, asSubjectId: ACCOUNT });
       expect('refused' in opened).toBe(false);
     }
 

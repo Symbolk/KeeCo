@@ -11,12 +11,16 @@ import {
   markSessionPresent,
   onSessionChange
 } from '../api/session';
-import type { LoginResponse, LoginSurface } from '../api/types';
+import type { LoginResponse, LoginSurface, MeResponse } from '../api/types';
 import { queryKeys } from '../hooks/queryKeys';
 import type { RoleCode } from '../domain';
 import { clearLoginContexts } from './loginFlow';
 
 export interface AuthUser {
+  kind?: 'account' | 'local-owner';
+  ownerId?: string;
+  deviceId?: string;
+  deviceName?: string;
   productSurface?: 'application' | 'web';
   unavailableFeatures?: string[];
   accountId?: string;
@@ -48,18 +52,24 @@ export interface AuthContextValue {
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Map the /me wire shape into the canonical AuthUser (camelCase). */
-function mapMe(me: {
-  productSurface?: 'application' | 'web';
-  unavailableFeatures?: string[];
-  accountId?: string;
-  id: string;
-  tenantId?: string;
-  email: string;
-  displayName: string;
-  roles: RoleCode[];
-  passwordChangeRequired?: boolean;
-}): AuthUser {
+function mapMe(me: MeResponse): AuthUser {
+  if (me.kind === 'local-owner') {
+    return {
+      kind: 'local-owner',
+      ownerId: me.ownerId,
+      deviceId: me.deviceId,
+      deviceName: me.deviceName,
+      productSurface: me.productSurface,
+      unavailableFeatures: me.unavailableFeatures,
+      id: me.scope.userId,
+      tenantId: me.scope.tenantId,
+      name: '',
+      email: '',
+      roles: []
+    };
+  }
   return {
+    kind: 'account',
     ...(me.productSurface ? { productSurface: me.productSurface } : {}),
     ...(me.unavailableFeatures ? { unavailableFeatures: me.unavailableFeatures } : {}),
     ...(me.accountId ? { accountId: me.accountId } : {}),
@@ -111,6 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Deployment posture is authoritative; managed login failure never
       // triggers local identity fallback. Bootstrap is automatic only here.
       const mode = await authApi.getAuthMode();
+      if (mode.mode === 'local-host') await authApi.localHost();
       if (mode.mode === 'local-default') await authApi.localDefault();
       return authApi.me({ tolerate401: true });
     },
@@ -155,7 +166,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const user = meUser;
   useLoginDevicePresence(
-    sessionFlag && !!meUser && !meUser.unavailableFeatures?.includes('loginPresence')
+    sessionFlag &&
+      !!meUser &&
+      meUser.kind !== 'local-owner' &&
+      !meUser.unavailableFeatures?.includes('loginPresence')
   );
 
   useEffect(() => {

@@ -132,6 +132,12 @@ function statusOfError(error: unknown): { status: GatewayTraceStatus; errorCode:
 function summarizeRequest(request: ModelGenerateRequest): Record<string, unknown> {
   const roles = request.transcript.map((entry) => entry.role);
   return {
+    ...(request.invocation
+      ? {
+          runId: request.invocation.runId,
+          ...(request.invocation.sessionId ? { sessionId: request.invocation.sessionId } : {})
+        }
+      : {}),
     inputSize: measureModelInputSize(request),
     ...(request.callBudget ? { callBudget: { ...request.callBudget } } : {}),
     ...(request.contextBudget ? { contextBudget: structuredClone(request.contextBudget) } : {}),
@@ -273,7 +279,7 @@ export function createTracedModelClient(
         protocol: context.protocol,
         streaming,
         callerType: invocation ? 'platform' : 'unknown',
-        agentId: invocation?.runId ?? null,
+        agentId: invocation?.agentId ?? null,
         ...ZERO_USAGE,
         latencyMs: 0,
         firstChunkLatencyMs: 0,
@@ -361,7 +367,7 @@ export function createTracedModelClient(
           protocol: context.protocol,
           streaming,
           callerType: invocation ? 'platform' : 'unknown',
-          agentId: invocation?.runId ?? null,
+          agentId: invocation?.agentId ?? null,
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
           totalTokens: usage.totalTokens,

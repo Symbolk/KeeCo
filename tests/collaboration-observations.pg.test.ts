@@ -1,3 +1,11 @@
+import Fastify from 'fastify';
+import { MonitorService } from '@keeco/monitor';
+import { PgSessionStore } from '@keeco/session';
+import { compatPrincipal } from './helpers/compat-principal.js';
+import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
+import { registerCollaborationLegacyRoutes } from './helpers/retired-api/collaboration-legacy.js';
+import { registerCollaborationObservationRoutes } from './helpers/retired-api/collaboration-observations.js';
+import { withRetiredTables } from './helpers/retired-execution/historical-schema.js';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -27,7 +35,43 @@ describePg('collaboration observations from production execution ledgers', () =>
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `observations_${randomBytes(8).toString('hex')}`;
     const database = { ...loaded.database, schema };
-    const pool = createPool(database, () => {});
+    const current = createPool(database, () => {});
+    const config = configSchema.parse({
+      database,
+      logging: { level: 'silent' },
+      secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
+    });
+    const historicalTables = await withRetiredTables(database, config.runtime.authority);
+    const pool = historicalTables.reader;
+    const archives = () => {
+      const app = Fastify();
+      app.addHook('onRequest', async (request) => {
+        const me = await api!.app.inject({
+          url: '/api/v1/me',
+          headers: { cookie: request.headers.cookie ?? '' }
+        });
+        if (me.statusCode === 200) {
+          const user = me.json();
+          if (user.id && user.tenantId)
+            request.sessionPrincipal = compatPrincipal(user.tenantId, user.id);
+        }
+      });
+      const observations = new PgCollaborationObservations(pool);
+      const compat = new CollaborationCompat({
+        store: new PgSessionStore(pool),
+        pool,
+        observations
+      });
+      registerCollaborationLegacyRoutes(app, {
+        compat: () => compat,
+        monitor: new MonitorService(new Context(), { capacity: 32 }),
+        guard: null,
+        observations
+      });
+      registerCollaborationObservationRoutes(app, observations);
+      return app;
+    };
+    let archive = archives();
     let requests = 0;
     const provider = createServer(async (request, response) => {
       for await (const chunk of request) void chunk;
@@ -51,12 +95,7 @@ describePg('collaboration observations from production execution ledgers', () =>
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
-      const config = configSchema.parse({
-        database,
-        logging: { level: 'silent' },
-        secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
-      });
+      await migrate(current, resolve('migrations'), schema);
       api = await buildApp(config);
       const register = async (email: string) => {
         const result = await api!.app.inject({
@@ -98,11 +137,16 @@ describePg('collaboration observations from production execution ledgers', () =>
           providerId: connected.json().data.id,
           modelId: 'observed-model',
           upstreamModelId: 'observed-model',
-          name: { zh: 'Observed' },
+          name: 'Observed',
           pricing: { inputPer1k: '1', outputPer1k: '2', currency: 'CNY' }
         }
       });
       expect(model.statusCode, model.body).toBe(201);
+      // This billing regression exercises platform-funded usage, not a personal BYOK receipt.
+      await pool.query('UPDATE model_providers SET owner_user_id = NULL WHERE id=$1', [
+        connected.json().data.id
+      ]);
+
       // US11 slice (b): the legacy WS is now the session-backed translator and
       // refuses writes on seeded historical rows, so the observation fixtures
       // seed the transitional store directly and drive the outer run through
@@ -153,7 +197,7 @@ describePg('collaboration observations from production execution ledgers', () =>
       if (!settled) throw new Error('Observation run did not settle');
       expect((await outerLane.reconcile(runId))?.status).toBe('succeeded');
       expect(requests).toBe(1);
-      const summaries = await api.app.inject({
+      const summaries = await archive.inject({
         url: '/api/self/v1/collaboration-runs',
         headers: owner.headers
       });
@@ -163,7 +207,7 @@ describePg('collaboration observations from production execution ledgers', () =>
       );
       expect(
         (
-          await api.app.inject({
+          await archive.inject({
             url: '/api/self/v1/collaboration-runs',
             headers: stranger.headers
           })
@@ -172,7 +216,7 @@ describePg('collaboration observations from production execution ledgers', () =>
 
       const usageUrl = `/api/v1/collaboration-usage?collaborationId=${collaborationId}`;
       const activityUrl = `/api/v1/collaboration-activities?collaborationId=${collaborationId}&runId=${runId}`;
-      const usage = await api.app.inject({ url: usageUrl, headers: owner.headers });
+      const usage = await archive.inject({ url: usageUrl, headers: owner.headers });
       expect(usage.statusCode, usage.body).toBe(200);
       expect(usage.json()).toMatchObject({
         collaborationId,
@@ -187,7 +231,7 @@ describePg('collaboration observations from production execution ledgers', () =>
         unpricedRequests: 0,
         unmeteredAttempts: 0
       });
-      const history = await api.app.inject({ url: activityUrl, headers: owner.headers });
+      const history = await archive.inject({ url: activityUrl, headers: owner.headers });
       expect(history.statusCode, history.body).toBe(200);
       expect(history.json().activities).toHaveLength(1);
       expect(history.json().activities[0]).toMatchObject({
@@ -213,9 +257,9 @@ describePg('collaboration observations from production execution ledgers', () =>
       expect(history.body).not.toContain('private-model-output');
       expect(history.body).not.toContain('private-prompt');
       for (const url of [usageUrl, activityUrl]) {
-        expect((await api.app.inject({ url })).statusCode).toBe(401);
-        expect((await api.app.inject({ url, headers: stranger.headers })).statusCode).toBe(403);
-        const alias = await api.app.inject({
+        expect((await archive.inject({ url })).statusCode).toBe(401);
+        expect((await archive.inject({ url, headers: stranger.headers })).statusCode).toBe(403);
+        const alias = await archive.inject({
           url: url.replace('/api/v1/', '/api/self/v1/'),
           headers: owner.headers
         });
@@ -223,7 +267,7 @@ describePg('collaboration observations from production execution ledgers', () =>
       }
       for (const suffix of ['&limit=0', '&limit=201', '&before=-1', '&before=9007199254740992'])
         expect(
-          (await api.app.inject({ url: activityUrl + suffix, headers: owner.headers })).statusCode
+          (await archive.inject({ url: activityUrl + suffix, headers: owner.headers })).statusCode
         ).toBe(400);
 
       // US11 slice (b) retirement: the session-backed WS translator no longer
@@ -634,31 +678,42 @@ describePg('collaboration observations from production execution ledgers', () =>
       expect(await count()).toBe(changedCount);
 
       api = await buildApp(config);
-      expect((await api.app.inject({ url: usageUrl, headers: owner.headers })).json()).toEqual(
+      await archive.close();
+      archive = archives();
+      expect((await archive.inject({ url: usageUrl, headers: owner.headers })).json()).toEqual(
         usage.json()
       );
-      expect((await api.app.inject({ url: activityUrl, headers: owner.headers })).json()).toEqual(
+      expect((await archive.inject({ url: activityUrl, headers: owner.headers })).json()).toEqual(
         updated
       );
       await pool.query('UPDATE usage_events SET currency=NULL WHERE id=$1', [metered.id]);
-      const invalidCurrency = await api.app.inject({ url: usageUrl, headers: owner.headers });
+      const invalidCurrency = await archive.inject({ url: usageUrl, headers: owner.headers });
       expect(invalidCurrency.statusCode).toBe(503);
       expect(invalidCurrency.json().error.code).toBe('usage_currency_mismatch');
       await pool.query('UPDATE usage_events SET currency=$1 WHERE id=$2', ['CNY', metered.id]);
-      await pool.query('ALTER TABLE usage_events RENAME TO unavailable_usage_events');
+      // Both fixture schemas have a usage ledger. Simulate losing that source entirely.
+      await historicalTables.legacy.query(
+        'ALTER TABLE usage_events RENAME TO unavailable_usage_events'
+      );
+      await current.query('ALTER TABLE usage_events RENAME TO unavailable_usage_events');
       try {
-        const unavailable = await api.app.inject({ url: usageUrl, headers: owner.headers });
+        const unavailable = await archive.inject({ url: usageUrl, headers: owner.headers });
         expect(unavailable.statusCode).toBe(503);
         expect(unavailable.json().error.code).toBe('collaboration_observations_unavailable');
       } finally {
-        await pool.query('ALTER TABLE unavailable_usage_events RENAME TO usage_events');
+        await current.query('ALTER TABLE unavailable_usage_events RENAME TO usage_events');
+        await historicalTables.legacy.query(
+          'ALTER TABLE unavailable_usage_events RENAME TO usage_events'
+        );
       }
     } finally {
       await worker?.close();
+      await archive.close();
       await api?.app.close();
       await new Promise<void>((done) => provider.close(() => done()));
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      await pool.end();
+      await historicalTables.close();
+      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await current.end();
     }
   }, 45_000);
 });

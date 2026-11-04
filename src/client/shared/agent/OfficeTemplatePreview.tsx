@@ -33,7 +33,6 @@ export function OfficeTemplatePreview({
       ) : (
         <span>{current?.failed ? '此模板页暂不可预览' : '正在读取模板页…'}</span>
       )}
-      <figcaption>实际模板页 · 内容按本页主题与目标生成</figcaption>
     </figure>
   );
 }

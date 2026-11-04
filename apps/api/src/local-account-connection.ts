@@ -1,7 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { newSessionToken, type OutboundCredentialPort, type SqliteAccountConnections } from '@keeco/identity';
-import { createDeviceAuthorizationFlow, deviceAuthorizationInputSchema } from '@keeco/execution-plane';
+import {
+  newSessionToken,
+  type OutboundCredentialPort,
+  type SqliteAccountConnections
+} from '@keeco/identity';
+import {
+  createDeviceAuthorizationFlow,
+  deviceAuthorizationInputSchema
+} from '@keeco/execution-plane';
 
 /**
  * Fastify registrar over the SHARED Node-free device-authorization owner
@@ -17,7 +24,7 @@ export function registerLocalAccountConnection(
   deps: {
     links: SqliteAccountConnections;
     credentials: OutboundCredentialPort;
-    actor(request: FastifyRequest): { accountId?: string } | null;
+    actor(request: FastifyRequest): { ownerId?: string } | null;
     coordinate<T>(work: () => Promise<T>): Promise<T>;
     fetchImpl?: typeof fetch;
   }
@@ -31,14 +38,14 @@ export function registerLocalAccountConnection(
     userAgent: 'KeeCo Desktop'
   });
   app.get('/api/v1/account/connection', async (request, reply) => {
-    const accountId = deps.actor(request)?.accountId;
-    if (!accountId) return reply.code(401).send();
-    return flow.listConnections(accountId);
+    const ownerId = deps.actor(request)?.ownerId;
+    if (!ownerId) return reply.code(401).send();
+    return flow.listConnections(ownerId);
   });
   for (const action of ['start', 'status', 'cancel'] as const) {
     app.post(`/api/v1/account/connection/authorization/${action}`, async (request, reply) => {
-      const accountId = deps.actor(request)?.accountId;
-      if (!accountId) return reply.code(401).send();
+      const ownerId = deps.actor(request)?.ownerId;
+      if (!ownerId) return reply.code(401).send();
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send();
       reply.header('Cache-Control', 'no-store');
@@ -46,10 +53,10 @@ export function registerLocalAccountConnection(
         return await deps.coordinate(async () => {
           if (action === 'start') {
             const input = z.strictObject({ origin: z.string().max(2048) }).parse(request.body);
-            return flow.authorizationStart(accountId, input);
+            return flow.authorizationStart(ownerId, input);
           }
-          if (action === 'cancel') return flow.authorizationCancel(accountId);
-          return flow.authorizationStatus(accountId);
+          if (action === 'cancel') return flow.authorizationCancel(ownerId);
+          return flow.authorizationStatus(ownerId);
         });
       } catch (error) {
         return reply.code(409).send({
@@ -68,8 +75,8 @@ export function registerLocalAccountConnection(
   }
   for (const action of ['preview', 'connect'] as const) {
     app.post(`/api/v1/account/connection/${action}`, async (request, reply) => {
-      const localAccountId = deps.actor(request)?.accountId;
-      if (!localAccountId) return reply.code(401).send();
+      const ownerId = deps.actor(request)?.ownerId;
+      if (!ownerId) return reply.code(401).send();
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send();
       const parsed = deviceAuthorizationInputSchema.safeParse(request.body);
@@ -79,7 +86,7 @@ export function registerLocalAccountConnection(
           .send({ error: { code: 'invalid_authorization', message: '授权码格式无效。' } });
       try {
         return await deps.coordinate(async () =>
-          flow.connectWithCode(localAccountId, parsed.data, action)
+          flow.connectWithCode(ownerId, parsed.data, action)
         );
       } catch (error) {
         return reply.code(409).send({
@@ -97,15 +104,12 @@ export function registerLocalAccountConnection(
     });
   }
   app.post('/api/v1/account/connection/:id/revoke', async (request, reply) => {
-    const accountId = deps.actor(request)?.accountId;
-    if (!accountId) return reply.code(401).send();
+    const ownerId = deps.actor(request)?.ownerId;
+    if (!ownerId) return reply.code(401).send();
     if (request.headers.origin !== `${request.protocol}://${request.host}`)
       return reply.code(403).send();
     return deps.coordinate(async () => {
-      const outcome = await flow.revokeConnection(
-        accountId,
-        (request.params as { id: string }).id
-      );
+      const outcome = await flow.revokeConnection(ownerId, (request.params as { id: string }).id);
       if (outcome.kind === 'missing') return reply.code(404).send();
       if (outcome.kind === 'proof_unavailable')
         return reply.code(409).send({

@@ -15,7 +15,7 @@ export function localDataAttachments(options: {
   extract(actor: DocumentActor, id: string): Promise<AttachmentTextExtraction>;
 }) {
   const read = async (id: string) => {
-    const actor = await options.actor();
+    const actor = { ...(await options.actor()) };
     const file = await options.attachments.read(actor, id);
     const digest = `sha256:${createHash('sha256').update(file.content).digest('hex')}`;
     const source: VersionRef = {
@@ -45,16 +45,19 @@ export function localDataAttachments(options: {
         source.extraction = { digest: textDigest(text), parserVersion: 'office-sheets-v1' };
       }
     }
-    await options.actor();
+    const current = await options.actor();
+    if (current.tenantId !== actor.tenantId || current.userId !== actor.userId)
+      throw new Error('data_authorization_changed');
     return { name: file.name, text, source };
   };
   const resources: DataResourceOwner = {
-    async authorizeRead(_inv, source) {
-      if (source.resource.kind !== 'keeco' || source.resource.owner !== 'artifact')
-        throw new Error('data_source_unsupported');
-      await options.attachments.read(await options.actor(), source.resource.entityId);
+    async authorizeRead(inv, source) {
+      // Retained model evidence requires the original bytes and extraction,
+      // as well as current access to the attachment.
+      await resources.read(inv, source);
     },
-    async read(_inv, source) {
+    async read(inv, source) {
+      inv.signal.throwIfAborted();
       if (
         source.resource.kind !== 'keeco' ||
         source.resource.owner !== 'artifact' ||
@@ -69,6 +72,7 @@ export function localDataAttachments(options: {
         current.source.extraction?.parserVersion !== source.extraction?.parserVersion
       )
         throw new Error('data_source_changed');
+      inv.signal.throwIfAborted();
       return current.text;
     }
   };

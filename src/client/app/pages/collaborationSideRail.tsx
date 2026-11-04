@@ -156,10 +156,7 @@ export function CollaborationMemorySection({ items }: { items: CollaborationMemo
           )}
         />
       ) : (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={interfaceCopy('暂无记忆记录')}
-        />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('暂无记忆记录')} />
       )}
     </section>
   );
@@ -175,12 +172,7 @@ export function CollaborationReferenceSection({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   if (!items.length) {
-    return (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={interfaceCopy('暂无引用')}
-      />
-    );
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('暂无引用')} />;
   }
   return (
     <List

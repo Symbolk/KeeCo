@@ -1,4 +1,7 @@
-import { desktopCompanionPreferencesSchema, type DesktopCompanionPreferences } from '@keeco/contracts';
+import {
+  desktopCompanionPreferencesSchema,
+  type DesktopCompanionPreferences
+} from '@keeco/contracts';
 /**
  * Desktop startup inputs: argument parsing, data-root resolution, directory
  * permissions, a loopback port, and the first-run config template.
@@ -344,7 +347,9 @@ export async function readDesktopSettings(path: string): Promise<DesktopSettings
   const dataRoot = record['dataRoot'];
   return {
     v: 1,
-    ...(desktopCompanionPreferencesSchema.safeParse(record.companion).success ? { companion: desktopCompanionPreferencesSchema.parse(record.companion) } : {}),
+    ...(desktopCompanionPreferencesSchema.safeParse(record.companion).success
+      ? { companion: desktopCompanionPreferencesSchema.parse(record.companion) }
+      : {}),
     dataRoot: typeof dataRoot === 'string' && isAbsolute(dataRoot) ? dataRoot : null,
     ...(record.language === 'zh-CN' || record.language === 'en-US'
       ? { language: record.language }

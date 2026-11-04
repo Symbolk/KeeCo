@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ApplicationsWindow from './ApplicationsWindow';
+import { applicationCatalog } from '../../shared/applications/catalog';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), scopes: vi.fn() }));
@@ -238,17 +239,20 @@ describe('ApplicationsWindow（“更多”窗口）', () => {
     expect(screen.queryByRole('button', { name: /^个人中心/ })).toBeNull();
   });
   it.each([
-    ['文件与资料', '/files'],
-    ['系统设置', '/settings']
-  ])('finds and opens the visible %s application for anonymous visitors', (name, destination) => {
-    mocks.auth.mockReturnValue(anonymous);
-    setup();
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索应用与菜单' }), {
-      target: { value: name }
-    });
-    fireEvent.click(screen.getByRole('option', { name: new RegExp(name) }));
-    expect(screen.getByRole('status', { name: '导航落点' }).textContent).toBe(destination);
-  });
+    [applicationCatalog.files.name, '/files', '工作资料'],
+    ['系统设置', '/settings', '系统设置']
+  ])(
+    'finds and opens the visible %s application for anonymous visitors',
+    (name, destination, keyword) => {
+      mocks.auth.mockReturnValue(anonymous);
+      setup();
+      fireEvent.change(screen.getByRole('searchbox', { name: '搜索应用与菜单' }), {
+        target: { value: keyword }
+      });
+      fireEvent.click(screen.getByRole('option', { name: new RegExp(name) }));
+      expect(screen.getByRole('status', { name: '导航落点' }).textContent).toBe(destination);
+    }
+  );
 
   it('does not expose management through anonymous catalog preview', () => {
     mocks.auth.mockReturnValue(anonymous);

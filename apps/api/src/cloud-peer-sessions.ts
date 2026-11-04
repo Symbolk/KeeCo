@@ -60,7 +60,7 @@ export async function registerCloudPeerSessions(
   });
   registerRunRoutes(owner, {
     ...deps.runs,
-    bindInteractions: !deps.runs.genui,
+    bindInteractions: !(deps.runs.genui || deps.runs.interactionOwner),
     principalOf: () => {
       const actor = current.getStore()?.actor;
       return actor
@@ -92,7 +92,8 @@ export async function registerCloudPeerSessions(
     sessionId: string,
     actions: z.infer<typeof PeerSessionScopeSchema>['actions']
   ) => {
-    if (actions.includes('attachment.submit')) throw new PeerTrustError('peer_operation_unavailable', 501);
+    if (actions.includes('attachment.submit'))
+      throw new PeerTrustError('peer_operation_unavailable', 501);
     const identity = await readResourceIdentity(deps.pool, { account: proof });
     if (!identity) throw new PeerTrustError('peer_not_authorized');
     const row = (
@@ -121,7 +122,9 @@ export async function registerCloudPeerSessions(
               ? 'session.read'
               : action === 'approval.respond'
                 ? 'interaction.respond'
-                : action === 'attachment.submit' ? 'input.submit' : action
+                : action === 'attachment.submit'
+                  ? 'input.submit'
+                  : action
           )
       )
     )
@@ -150,7 +153,12 @@ export async function registerCloudPeerSessions(
     request: z.infer<typeof PeerSessionRequestSchema>
   ) => {
     const operation = peerSessionOperation(request);
-    if (operation === 'attachment.submit' || ((request.body as { attachmentVersionIds?: unknown[] })?.attachmentVersionIds?.length ?? 0) > 0) throw new PeerTrustError('peer_operation_unavailable', 501);
+    if (
+      operation === 'attachment.submit' ||
+      ((request.body as { attachmentVersionIds?: unknown[] })?.attachmentVersionIds?.length ?? 0) >
+        0
+    )
+      throw new PeerTrustError('peer_operation_unavailable', 501);
     const { grant, binding } = await grants.authorize(proof, request, operation);
     const actor = await actorOf(proof, request.sessionId, [operation]);
     if (request.path.startsWith('/api/v1/genui/runs/')) {
@@ -174,19 +182,30 @@ export async function registerCloudPeerSessions(
       );
       if (!draft.rowCount) throw new PeerTrustError('peer_resource_denied');
     }
-    if (request.path === `/api/v1/sessions/${request.sessionId}/controls` && (request.body as { action?: string })?.action === 'cancel_queued') {
-      const own = await deps.pool.query(`SELECT 1 FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3
+    if (
+      request.path === `/api/v1/sessions/${request.sessionId}/controls` &&
+      (request.body as { action?: string })?.action === 'cancel_queued'
+    ) {
+      const own = await deps.pool.query(
+        `SELECT 1 FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3
         AND authority_ceiling->'peerAccess'->>'deviceId'=$4 AND authority_ceiling->'peerAccess'->>'pairingId'=$5
         AND authority_ceiling->'peerAccess'->>'grantId'=$6`,
-        [(request.body as { inputId: string }).inputId,request.sessionId,actor.tenantId,binding.deviceId,binding.pairingId,binding.grantId]);
+        [
+          (request.body as { inputId: string }).inputId,
+          request.sessionId,
+          actor.tenantId,
+          binding.deviceId,
+          binding.pairingId,
+          binding.grantId
+        ]
+      );
       if (!own.rowCount) throw new PeerTrustError('peer_resource_denied');
     }
     const query = { ...request.query };
     if (request.method === 'GET' && !request.path.includes('session-submissions'))
       query.limit = String(Math.min(200, Math.max(1, Number(query.limit) || 100)));
-    const response = await grants.guard(binding, operation, () => current.run(
-      { actor, binding, proof },
-      async () => {
+    const response = await grants.guard(binding, operation, () =>
+      current.run({ actor, binding, proof }, async () => {
         const response = await owner.inject({
           method: request.method,
           url:
@@ -203,22 +222,39 @@ export async function registerCloudPeerSessions(
           if (bound.rowCount !== 1) throw new PeerTrustError('peer_resource_denied');
         }
         return response;
-      }
-    ));
+      })
+    );
     const body = response.json();
     // A revoked grant must not return data buffered before revocation.
-    try { await grants.authorize(proof, request, operation); }
-    catch (error) {
-      if (request.method === 'POST') throw new PeerTrustError('peer_authorization_changed_after_dispatch', 503);
+    try {
+      await grants.authorize(proof, request, operation);
+    } catch (error) {
+      if (request.method === 'POST')
+        throw new PeerTrustError('peer_authorization_changed_after_dispatch', 503);
       throw error;
     }
     if (request.path === `/api/v1/sessions/${request.sessionId}` && response.statusCode === 200) {
       if (Array.isArray(body.inputs)) {
-        const ownInputs = new Set((await deps.pool.query<{ id: string }>(`SELECT id FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
+        const ownInputs = new Set(
+          (
+            await deps.pool.query<{ id: string }>(
+              `SELECT id FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
           AND authority_ceiling->'peerAccess'->>'deviceId'=$3 AND authority_ceiling->'peerAccess'->>'pairingId'=$4
           AND authority_ceiling->'peerAccess'->>'grantId'=$5`,
-          [request.sessionId,actor.tenantId,binding.deviceId,binding.pairingId,binding.grantId])).rows.map(row => row.id));
-        body.inputs = body.inputs.map((item: { id: string }) => ({ ...item, remoteWithdrawAllowed: ownInputs.has(item.id) }));
+              [
+                request.sessionId,
+                actor.tenantId,
+                binding.deviceId,
+                binding.pairingId,
+                binding.grantId
+              ]
+            )
+          ).rows.map((row) => row.id)
+        );
+        body.inputs = body.inputs.map((item: { id: string }) => ({
+          ...item,
+          remoteWithdrawAllowed: ownInputs.has(item.id)
+        }));
       }
       body.role =
         grant.session!.actions.includes('input.submit') && ['owner', 'editor'].includes(body.role)

@@ -80,17 +80,15 @@ const describeResult = (
   result: { protocol: { major: 1, minor: 4 }, capabilities, platformLabel: 'android' }
 });
 
-const accountView = {
-  accountId: '0192abba-0000-7000-8000-000000000001',
-  displayName: 'default',
-  email: 'default.0192abba-0000-7000-8000-000000000001@accounts.invalid',
-  ownerUser: {
+const ownerView = {
+  kind: 'local-owner',
+  ownerId: '0192abba-0000-7000-8000-000000000001',
+  deviceId: '0192abba-0000-7000-8000-000000000004',
+  deviceName: 'KeeCo mobile',
+  scope: {
     userId: '0192abba-0000-7000-8000-000000000002',
     tenantId: '0192abba-0000-7000-8000-000000000003',
-    email: 'default.0192abba-0000-7000-8000-000000000001@accounts.invalid',
-    displayName: 'default',
-    status: 'active',
-    roles: ['tenant_admin']
+    status: 'active'
   }
 };
 
@@ -105,16 +103,16 @@ it('maps meeting creation to the native owner with project and retry identity in
   const input = {
     title: '会议记录',
     commandKey: 'meeting-retry-command',
-    projectId: accountView.accountId
+    projectId: ownerView.ownerId
   };
   const { calls } = installCarrier((call, key) =>
     call.operation === 'host.describe'
       ? describeResult(key)
-      : resultEnvelope(key, { sessionId: accountView.ownerUser.userId })
+      : resultEnvelope(key, { sessionId: ownerView.scope.userId })
   );
   const response = await handleMobileNativeApiRequest('POST', '/api/v1/sessions', undefined, input);
   expect(response?.status).toBe(201);
-  expect(await response?.json()).toEqual({ sessionId: accountView.ownerUser.userId });
+  expect(await response?.json()).toEqual({ sessionId: ownerView.scope.userId });
   expect(calls.find((call) => call.operation === 'session.create')?.payload).toEqual(input);
   const invalid = await handleMobileNativeApiRequest('POST', '/api/v1/sessions', undefined, {
     title: '会议'
@@ -206,7 +204,7 @@ describe('mobile native transport activation', () => {
 
   it('re-reads the carrier every call: absence is never cached, reappearance is honored', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
+      call.operation === 'owner.current' ? resultEnvelope(key, ownerView) : describeResult(key)
     );
     // 1. carrier present: mapped answer
     const withCarrier = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
@@ -219,7 +217,7 @@ describe('mobile native transport activation', () => {
     // 3. carrier reappears (next launch generation): picked up on the very
     //    next call with a fresh handshake, no restart needed
     installCarrier((call, key) =>
-      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
+      call.operation === 'owner.current' ? resultEnvelope(key, ownerView) : describeResult(key)
     );
     const again = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(again?.status).toBe(200);
@@ -230,7 +228,7 @@ describe('mobile native transport activation', () => {
     installCarrier((call, key) =>
       call.operation === 'host.describe'
         ? describeResult(key, ready ? READY_CAPABILITIES : { local_sqlite: true })
-        : resultEnvelope(key, accountView)
+        : resultEnvelope(key, ownerView)
     );
     const first = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(first?.status).toBe(503);
@@ -247,7 +245,7 @@ describe('mobile native transport activation', () => {
   it('a READY verdict never leaks to a different carrier object', async () => {
     // Carrier A earns READY and serves a mapped call…
     installCarrier((call, key) =>
-      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
+      call.operation === 'owner.current' ? resultEnvelope(key, ownerView) : describeResult(key)
     );
     const onA = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(onA?.status).toBe(200);
@@ -256,7 +254,7 @@ describe('mobile native transport activation', () => {
     installCarrier((call, key) =>
       call.operation === 'host.describe'
         ? describeResult(key, { verified_mobile_runtime: false, local_sqlite: true })
-        : resultEnvelope(key, accountView)
+        : resultEnvelope(key, ownerView)
     );
     const onB = await handleMobileNativeApiRequest('GET', '/api/public/v1/auth-mode');
     expect(onB?.status).toBe(503);
@@ -267,7 +265,7 @@ describe('mobile native transport activation', () => {
       kind: 'result',
       protocol: { major: 2, minor: 0 },
       key,
-      result: accountView
+      result: ownerView
     }));
     const onBroken = await handleMobileNativeApiRequest('GET', '/api/public/v1/auth-mode');
     expect(onBroken?.status).toBe(503);
@@ -275,43 +273,86 @@ describe('mobile native transport activation', () => {
   });
 });
 
-describe('mapped trusted-account paths', () => {
-  it('auth-mode reports the real local-default posture', async () => {
+describe('mapped trusted-owner paths', () => {
+  it('auth-mode reports local-host', async () => {
     installCarrier((call, key) => describeResult(key));
     const response = await handleMobileNativeApiRequest('GET', '/api/public/v1/auth-mode');
     expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({ mode: 'local-default' });
+    await expect(response?.json()).resolves.toEqual({ mode: 'local-host' });
   });
 
-  it('local-default drives trusted account.bootstrap and returns the account id', async () => {
+  it('local-host drives owner bootstrap without creating account fields', async () => {
     const { calls } = installCarrier((call, key) =>
-      call.operation === 'account.bootstrap'
-        ? resultEnvelope(key, accountView)
-        : describeResult(key)
+      call.operation === 'owner.bootstrap' ? resultEnvelope(key, ownerView) : describeResult(key)
     );
-    const response = await handleMobileNativeApiRequest('POST', '/api/v1/auth/local-default');
+    const response = await handleMobileNativeApiRequest('POST', '/api/v1/auth/local-host');
     expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({ accountId: accountView.accountId });
-    expect(calls.some((call) => call.operation === 'account.bootstrap')).toBe(true);
+    await expect(response?.json()).resolves.toEqual({
+      kind: ownerView.kind,
+      ownerId: ownerView.ownerId,
+      deviceId: ownerView.deviceId,
+      deviceName: ownerView.deviceName,
+      accountLinks: []
+    });
+    expect(calls.some((call) => call.operation === 'owner.bootstrap')).toBe(true);
   });
 
   it('me derives the owner-user view verbatim (no role synthesis)', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current' ? resultEnvelope(key, accountView) : describeResult(key)
+      call.operation === 'owner.current' ? resultEnvelope(key, ownerView) : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(200);
     const me = (await response?.json()) as Record<string, unknown>;
-    expect(me['accountId']).toBe(accountView.accountId);
-    expect(me['id']).toBe(accountView.ownerUser?.userId);
-    expect(me['tenantId']).toBe(accountView.ownerUser?.tenantId);
-    expect(me['roles']).toEqual(['tenant_admin']);
+    expect(me['ownerId']).toBe(ownerView.ownerId);
+    expect(me).not.toHaveProperty('accountId');
+    expect(me).not.toHaveProperty('email');
+    expect(me['scope']).toEqual({
+      userId: ownerView.scope.userId,
+      tenantId: ownerView.scope.tenantId
+    });
+    expect(me).not.toHaveProperty('roles');
     expect(me['productSurface']).toBe('application');
   });
 
-  it('a null current account is an honest 401', async () => {
+  it('preserves remote account links across bootstrap and me without changing the local owner', async () => {
+    const link = {
+      linkId: '0192abba-0000-7000-8000-000000000005',
+      accountId: '0192abba-0000-7000-8000-000000000006',
+      displayName: '',
+      authority: 'https://cloud.example.test',
+      state: 'active'
+    };
     installCarrier((call, key) =>
-      call.operation === 'account.current' ? resultEnvelope(key, null) : describeResult(key)
+      call.operation.startsWith('owner.')
+        ? resultEnvelope(key, { ...ownerView, accountLinks: [link] })
+        : describeResult(key)
+    );
+    for (const [method, path] of [
+      ['POST', '/api/v1/auth/local-host'],
+      ['GET', '/api/v1/me']
+    ] as const) {
+      const response = await handleMobileNativeApiRequest(method, path);
+      expect(response?.status).toBe(200);
+      expect(await response?.json()).toMatchObject({
+        ownerId: ownerView.ownerId,
+        accountLinks: [link]
+      });
+    }
+  });
+
+  it('refuses malformed remote link projections instead of hiding the failure', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'owner.current'
+        ? resultEnvelope(key, { ...ownerView, accountLinks: [{ accountId: 'remote' }] })
+        : describeResult(key)
+    );
+    expect((await handleMobileNativeApiRequest('GET', '/api/v1/me'))?.status).toBe(503);
+  });
+
+  it('a null current owner is an honest 401', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'owner.current' ? resultEnvelope(key, null) : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(401);
@@ -319,13 +360,13 @@ describe('mapped trusted-account paths', () => {
 
   it('a view without the owner projection answers typed unavailability, not a guessed user', async () => {
     installCarrier((call, key) =>
-      call.operation === 'account.current'
-        ? resultEnvelope(key, { ...accountView, ownerUser: null })
+      call.operation === 'owner.current'
+        ? resultEnvelope(key, { ...ownerView, scope: null })
         : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(503);
-    expect((await errorBody(response)).error.code).toBe('mobile_native_runtime_not_ready');
+    expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
   });
 });
 
@@ -348,7 +389,7 @@ describe('unbacked paths and carrier misbehavior', () => {
       kind: 'result',
       protocol: { major: 1, minor: 1 },
       key: 'nb-00000000deadbeef',
-      result: accountView
+      result: ownerView
     }));
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(503);
@@ -360,7 +401,7 @@ describe('unbacked paths and carrier misbehavior', () => {
       kind: 'result',
       protocol: { major: 2, minor: 0 },
       key,
-      result: accountView
+      result: ownerView
     }));
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(503);
@@ -421,31 +462,80 @@ describe('unbacked paths and carrier misbehavior', () => {
 describe('mobile project and title search mappings', () => {
   it('preserves incremental meeting cursors and explicit history reads', async () => {
     const id = '0192abba-0000-7000-8000-000000000010';
-    const { calls } = installCarrier((call, key) => call.operation === 'host.describe'
-      ? describeResult(key) : resultEnvelope(key, { meeting: null }));
-    expect((await handleMobileNativeApiRequest('GET', `/api/v1/sessions/${id}/meeting?history=1&afterSource=12&meetingId=${id}`))?.status).toBe(200);
-    expect((await handleMobileNativeApiRequest('POST', `/api/v1/sessions/${id}/meeting?afterSource=12&meetingId=${id}`, undefined, { action: 'heartbeat', captureId: id }))?.status).toBe(200);
-    await apiCommand(`/api/v1/sessions/${id}/meeting`, { action: 'heartbeat', captureId: id }, { query: { afterSource: 13, meetingId: id } });
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, { meeting: null })
+    );
+    expect(
+      (
+        await handleMobileNativeApiRequest(
+          'GET',
+          `/api/v1/sessions/${id}/meeting?history=1&afterSource=12&meetingId=${id}`
+        )
+      )?.status
+    ).toBe(200);
+    expect(
+      (
+        await handleMobileNativeApiRequest(
+          'POST',
+          `/api/v1/sessions/${id}/meeting?afterSource=12&meetingId=${id}`,
+          undefined,
+          { action: 'heartbeat', captureId: id }
+        )
+      )?.status
+    ).toBe(200);
+    await apiCommand(
+      `/api/v1/sessions/${id}/meeting`,
+      { action: 'heartbeat', captureId: id },
+      { query: { afterSource: 13, meetingId: id } }
+    );
     expect(calls.filter((call) => call.operation.startsWith('meeting.'))).toEqual([
-      { operation: 'meeting.get', payload: { sessionId: id, history: true, afterSource: 12, meetingId: id } },
-      { operation: 'meeting.command', payload: { sessionId: id, command: { action: 'heartbeat', captureId: id }, afterSource: 12, meetingId: id } },
-      { operation: 'meeting.command', payload: { sessionId: id, command: { action: 'heartbeat', captureId: id }, afterSource: 13, meetingId: id } }
+      {
+        operation: 'meeting.get',
+        payload: { sessionId: id, history: true, afterSource: 12, meetingId: id }
+      },
+      {
+        operation: 'meeting.command',
+        payload: {
+          sessionId: id,
+          command: { action: 'heartbeat', captureId: id },
+          afterSource: 12,
+          meetingId: id
+        }
+      },
+      {
+        operation: 'meeting.command',
+        payload: {
+          sessionId: id,
+          command: { action: 'heartbeat', captureId: id },
+          afterSource: 13,
+          meetingId: id
+        }
+      }
     ]);
   });
   it('preserves meeting filters and pagination through the native bridge', async () => {
     const id = '0192abba-0000-7000-8000-000000000010';
     const { calls } = installCarrier((call, key) =>
-      call.operation === 'host.describe'
-        ? describeResult(key)
-        : resultEnvelope(key, { items: [] })
+      call.operation === 'host.describe' ? describeResult(key) : resultEnvelope(key, { items: [] })
     );
-    const response = await handleMobileNativeApiRequest('GET',
-      `/api/v1/meetings?projectId=${id}&after=${id}&from=2024-01-01T00:00:00.000Z&until=2024-02-01T00:00:00.000Z`);
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/meetings?projectId=${id}&after=${id}&from=2024-01-01T00:00:00.000Z&until=2024-02-01T00:00:00.000Z`
+    );
     expect(response?.status).toBe(200);
-    expect(calls.filter((call) => call.operation === 'meeting.list')).toEqual([{
-      operation: 'meeting.list',
-      payload: { projectId: id, after: id, from: '2024-01-01T00:00:00.000Z', until: '2024-02-01T00:00:00.000Z' }
-    }]);
+    expect(calls.filter((call) => call.operation === 'meeting.list')).toEqual([
+      {
+        operation: 'meeting.list',
+        payload: {
+          projectId: id,
+          after: id,
+          from: '2024-01-01T00:00:00.000Z',
+          until: '2024-02-01T00:00:00.000Z'
+        }
+      }
+    ]);
   });
   it('routes project reads, creation and search to the native owner', async () => {
     const id = '0192abba-0000-7000-8000-000000000010';
@@ -461,7 +551,13 @@ describe('mobile project and title search mappings', () => {
     ]) {
       expect((await handleMobileNativeApiRequest('GET', path))?.status).toBe(200);
     }
-    expect((await handleMobileNativeApiRequest('POST', '/api/v1/projects/session-pages', undefined, { queries: [{ projectIds: [id] }] }))?.status).toBe(200);
+    expect(
+      (
+        await handleMobileNativeApiRequest('POST', '/api/v1/projects/session-pages', undefined, {
+          queries: [{ projectIds: [id] }]
+        })
+      )?.status
+    ).toBe(200);
     expect(
       (
         await handleMobileNativeApiRequest('POST', '/api/v1/projects', undefined, {
@@ -1502,4 +1598,33 @@ describe('mobile shared meeting transport', () => {
     );
     expect(response?.status).toBe(403);
   });
+});
+
+it('routes shared Office reads with the same idempotency key and refuses phone edits before dispatch', async () => {
+  const { calls } = installCarrier((call, key) =>
+    call.operation === 'host.describe'
+      ? describeResult(key)
+      : resultEnvelope(key, { documentId: 'document', version: 1, format: 'docx' })
+  );
+  const base = '/api/self/v1/plugins/deployment%3Akeeco.office.office/tools/';
+  const response = await handleMobileNativeApiRequest(
+    'POST',
+    base + 'export',
+    undefined,
+    { input: { documentId: 'document', targetVersion: 1 } },
+    { 'Idempotency-Key': 'same-export' }
+  );
+  expect(response?.status).toBe(200);
+  expect(calls.find((call) => call.operation === 'office.read')?.payload).toEqual({
+    operation: 'export',
+    input: { documentId: 'document', targetVersion: 1 },
+    requestKey: 'same-export'
+  });
+  const count = calls.length;
+  expect(
+    (await handleMobileNativeApiRequest('POST', base + 'transact', undefined, { input: {} }))
+      ?.status
+  ).toBe(403);
+  expect(calls.filter((call) => call.operation === 'office.read')).toHaveLength(1);
+  expect(calls.length).toBeGreaterThanOrEqual(count);
 });

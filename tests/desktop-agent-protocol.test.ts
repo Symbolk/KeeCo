@@ -204,12 +204,22 @@ it('does not preauthorize ZCode writes and rejects wrong-session or persistent-o
 });
 
 it('streams ZCode activities only for the bound session and observed turn, and detaches at completion', async () => {
-  const rpc = { ...peer({
-    'session/create': { protocol: { name: 'ZCode Protocol', version: 1 }, session: { sessionId: 's' }, settings: { permission: { mode: 'build' } } },
-    'session/send': { accepted: true }
-  }), ended: new Promise<void>(() => {}) };
+  const rpc = {
+    ...peer({
+      'session/create': {
+        protocol: { name: 'ZCode Protocol', version: 1 },
+        session: { sessionId: 's' },
+        settings: { permission: { mode: 'build' } }
+      },
+      'session/send': { accepted: true }
+    }),
+    ended: new Promise<void>(() => {})
+  };
   const onActivity = vi.fn();
-  const p = desktopProtocol('zcode', rpc as unknown as DesktopAgentRpc, { ...options(), onActivity });
+  const p = desktopProtocol('zcode', rpc as unknown as DesktopAgentRpc, {
+    ...options(),
+    onActivity
+  });
   await p.prepare();
   const task = p.execute('task', 'm', async () => {});
   await Promise.resolve();

@@ -1,4 +1,4 @@
-import type { SpeechAudioSource } from './meetingAudioSource';
+import { acquireSpeechAudio, type SpeechAudioSource } from './meetingAudioSource';
 import { ASRStreamClient } from '../../shared/api/asrStream';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
@@ -54,6 +54,11 @@ export function streamingSpeechCaptureSupported(): boolean {
 }
 
 export function streamingSpeechCaptureUnsupportedMessage(): string {
+  if (hasMobileNativeCarrier()) {
+    if (typeof navigator.mediaDevices?.getUserMedia !== 'function')
+      return '当前应用无法访问系统麦克风，请检查 KeeCo 的麦克风权限并重新打开应用。';
+    return '当前应用无法启动音频采集，请检查系统和 KeeCo 更新后重试。';
+  }
   if (typeof window !== 'undefined' && !window.isSecureContext) {
     return '语音识别只在 HTTPS 环境下可用，当前是不安全的 HTTP 连接';
   }
@@ -61,8 +66,9 @@ export function streamingSpeechCaptureUnsupportedMessage(): string {
 }
 
 export function streamingSpeechCaptureErrorMessage(cause: unknown): string {
-  const name =
-    typeof DOMException !== 'undefined' && cause instanceof DOMException ? cause.name : '';
+  const original =
+    cause instanceof Error && cause.cause instanceof DOMException ? cause.cause : cause;
+  const name = original instanceof DOMException ? original.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     if (readHostBridge() || hasMobileNativeCarrier()) {
       return '无法访问麦克风，请在系统设置的隐私权限中允许 KeeCo 使用麦克风，然后重启应用重试';
@@ -72,7 +78,7 @@ export function streamingSpeechCaptureErrorMessage(cause: unknown): string {
   if (name === 'NotFoundError') return '未检测到可用的麦克风';
   return cause instanceof Error && cause.message
     ? cause.message
-    : readHostBridge()
+    : readHostBridge() || hasMobileNativeCarrier()
       ? '无法启动麦克风采集，请检查系统麦克风权限后重试'
       : '无法启动麦克风采集，请确认浏览器权限后重试';
 }
@@ -85,6 +91,7 @@ export function streamingSpeechCaptureErrorMessage(cause: unknown): string {
 export class StreamingSpeechCapture {
   private client: ASRStreamClient | null = null;
   private stream: MediaStream | null = null;
+  private inputRequest: AbortController | null = null;
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private node: AudioWorkletNode | null = null;
@@ -168,32 +175,32 @@ export class StreamingSpeechCapture {
       }
       await this.openClient(client);
       if (!this.active) return;
-      const prepared = this.options.preparedAudio;
-      const stream =
-        prepared?.stream ?? (await navigator.mediaDevices.getUserMedia({ audio: true }));
+      this.inputRequest = new AbortController();
+      const prepared =
+        this.options.preparedAudio ??
+        (await acquireSpeechAudio(this.inputRequest.signal, 'microphone'));
+      const { stream, tracks, context: mixer } = prepared;
       if (!this.active) {
-        stream.getTracks().forEach((track) => track.stop());
+        prepared.dispose();
         return;
       }
       this.stream = stream;
       const deviceEnded = () => {
         if (this.active) this.fail('音频设备已断开，录音已停止；请检查设备后继续。', 'device');
       };
-      const tracks = prepared?.tracks ?? stream.getTracks();
       const mixerChanged = () => {
-        if (prepared && prepared.context.state !== 'running') deviceEnded();
+        if (mixer && mixer.state !== 'running') deviceEnded();
       };
       if (
-        prepared &&
-        (tracks.some((track) => track.readyState !== 'live') ||
-          prepared.context.state !== 'running')
+        tracks.some((track) => track.readyState !== 'live') ||
+        (mixer && mixer.state !== 'running')
       )
         throw new Error('音频采集已中断，请重新开始录制');
-      prepared?.context.addEventListener('statechange', mixerChanged);
+      mixer?.addEventListener('statechange', mixerChanged);
       for (const track of tracks) track.addEventListener('ended', deviceEnded);
       this.releaseDeviceListeners = () => {
         for (const track of tracks) track.removeEventListener('ended', deviceEnded);
-        prepared?.context.removeEventListener('statechange', mixerChanged);
+        mixer?.removeEventListener('statechange', mixerChanged);
       };
       const origin = performance.now();
       if (this.options.recordAudio || this.options.requireAudio) this.startRecorder(stream, origin);
@@ -336,6 +343,8 @@ export class StreamingSpeechCapture {
       } else if (event.type === 'ended') {
         if (this.active && this.startedPerf !== null && this.options.reconnectSpeech) {
           this.reconnect();
+        } else if (this.active) {
+          this.fail('语音服务已结束连接，请重新开始录音。');
         } else {
           this.handlers.onPartial('');
           this.resolveEndedOnce();
@@ -598,7 +607,8 @@ export class StreamingSpeechCapture {
     this.context = null;
     if (context) context.onstatechange = null;
     if (context && context.state !== 'closed') void context.close().catch(() => undefined);
-    this.stream?.getTracks().forEach((track) => track.stop());
+    this.inputRequest?.abort();
+    this.inputRequest = null;
     this.stream = null;
     this.options.preparedAudio?.dispose();
   }

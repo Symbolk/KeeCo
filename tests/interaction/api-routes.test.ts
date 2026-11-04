@@ -88,7 +88,7 @@ async function routesWithProvisionedResource(extra?: {
     scope: testScope(),
     // The session principal is ACCOUNT (A11): the resource must be theirs or
     // every port face correctly refuses with resource_not_found.
-    ownerAccountId: ACCOUNT,
+    ownerSubjectId: ACCOUNT,
     spec: makeSpec(),
     exclusivityKey: null
   });
@@ -121,7 +121,7 @@ async function routesWithProvisionedResource(extra?: {
         leases,
         gateway,
         control,
-        accountId,
+        subjectId: accountId,
         context: {
           viewFacts: async () => ({
             viewTransports: [],
@@ -374,7 +374,7 @@ describe('interaction routes — deep paths over the app.ts composition', () => 
     await store.associateSessionResource({
       sessionId: 'sess-44',
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now: new Date()
     });
 
@@ -578,7 +578,7 @@ describe('interaction routes — file deliveries over HTTP (WP09 §10.3)', () =>
       deliveryId: newEntityId(),
       callId: 'call-1',
       resourceId: wired.resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       attachmentId: 'att-1',
       filename: 'first.txt',
       byteSize: 10,
@@ -588,7 +588,7 @@ describe('interaction routes — file deliveries over HTTP (WP09 §10.3)', () =>
       deliveryId: newEntityId(),
       callId: 'call-2',
       resourceId: wired.resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       attachmentId: 'att-2',
       filename: 'report.pdf',
       byteSize: 2048,

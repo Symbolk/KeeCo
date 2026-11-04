@@ -138,7 +138,7 @@ writeFileSync(${JSON.stringify(join(profile, 'state'))},'own-profile');console.l
         '.git/config': 'denied',
         'nested/.env.local': 'denied',
         'nested/.npmrc': 'denied',
-      '.ENV': 'denied',
+        '.ENV': 'denied',
         'code.ts': 'written',
         '.git/config:read': 'denied',
         'nested/.env.local:read': 'denied'

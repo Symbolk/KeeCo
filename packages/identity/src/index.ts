@@ -1,5 +1,8 @@
 import { nodeIdentityCrypto } from './platform-crypto-node.js';
-export { PgPeerSessionAuthorization, type CloudPeerSessionBinding } from './peer-authorization-pg.js';
+export {
+  PgPeerSessionAuthorization,
+  type CloudPeerSessionBinding
+} from './peer-authorization-pg.js';
 export {
   readResourceAuthenticatedAccount,
   type DeviceResourceAuthentication,
@@ -217,6 +220,50 @@ export {
   IdentityAuthorizationServiceHost,
   createIdentityAuthorizationPlugin
 } from './authorization-plugin.js';
+// 统一授权端口（2026-10-30 身份、设备与连接器的插件设计 §4.2）。
+export {
+  AuthorizationPortService,
+  createAuthorizationPortPlugin,
+  identityAuthorizationEvaluator,
+  resourceAuthorizationEvaluator,
+  DELEGATION_RESOURCE_TYPE,
+  type AuthorizationAuditEntry,
+  type AuthorizationPortOptions,
+  type ResourceEvaluator
+} from './authorization-port.js';
+// 统一主体服务（同设计 §4.1）：principal 权威位只有一个服务，
+// 各主体种类以 facet 形式交给 PrincipalHost 组合。
+export {
+  PrincipalHost,
+  createCompositePrincipalPlugin,
+  requestHeader,
+  type PrincipalFacet,
+  type PrincipalService
+} from './principal-service.js';
+export {
+  AccountPrincipalFacet,
+  createAccountPrincipalPlugin,
+  type AccountPrincipalDirectory,
+  type AccountSessionFacts
+} from './account-principal.js';
+export {
+  LocalOwnerPrincipalFacet,
+  TRUSTED_HOST_CHANNEL_HEADER,
+  createLocalOwnerPrincipalPlugin,
+  type LocalOwnerFacts
+} from './local-owner-principal.js';
+export {
+  DevicePrincipalFacet,
+  createDevicePrincipalPlugin,
+  type DeviceCredentialAuthority
+} from './device-principal.js';
+export {
+  RunPrincipalFacet,
+  createRunPrincipalPlugin,
+  runPrincipalOf,
+  type RunAuthorizationSource,
+  type SealedRunAuthorization
+} from './run-principal.js';
 // P01c: tenant service accounts — machine identities governed by api.manage.
 export type {
   ServiceAccountReadQuery,
@@ -254,6 +301,11 @@ export { PersonalSpaceBusyError } from './personal-space-purge.js';
 export type { PersonalSpaceDeletion } from './personal-space-purge.js';
 export { OrgSyncService, OrgSyncError } from './org-sync.js';
 export type { OrgSnapshot, OrgSyncInput } from './org-sync.js';
+export type {
+  OrgSyncSourceProof,
+  OrgSyncSourceAuthority,
+  OrgSyncSourceReader
+} from './org-sync-source-proof.js';
 export {
   AccountIdentityService,
   AccountIdentityError,
@@ -316,7 +368,7 @@ export {
 // EC-05 sync-plane ports identity owns (structurally compatible with A03's
 // consuming interfaces; A01 injects them at composition).
 export {
-  SqliteCatalogAccountResolver,
+  SqliteCatalogOwnerResolver,
   SqliteHandoffGovernance,
   PgHandoffGovernance,
   SqliteMaterialPolicy,
@@ -462,6 +514,7 @@ export {
 } from './account-authentication.js';
 export {
   readResourceIdentity,
+  readResourceUserAccount,
   enterpriseContextsOfAccount,
   type ResourceIdentitySource,
   type ResourceIdentity,
@@ -480,6 +533,8 @@ export {
 } from './login-devices.js';
 
 export { nodeIdentityCrypto };
+export * from './local-owner-store.js';
+export * from './local-owner-migration.js';
 export { SqliteAccountConnections, type AccountConnection } from './account-connections-sqlite.js';
 export { PgDeviceAccess } from './device-access-pg.js';
 
@@ -487,3 +542,13 @@ export { enterpriseModelAccessAllowed } from './enterprise-model-access.js';
 export * from './peer-trust.js';
 export * from './peer-trust-sqlite.js';
 export * from './peer-authorization-sqlite.js';
+
+export {
+  personalDataOwnerId,
+  personalDataOwnerRef,
+  type PersonalDataOwner
+} from './personal-data-owner.js';
+
+export * from './authorization-audit.js';
+export * from './authorization-evidence.js';
+export * from './governance-evidence.js';

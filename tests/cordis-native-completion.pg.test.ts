@@ -1,27 +1,26 @@
-import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
-import { randomBytes, createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import Fastify from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { nativeHostServices } from '../apps/api/src/cordis-native-services.js';
+import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import type { ExecutionCommand } from '@keeco/contracts';
 import { HarnessBootstrap, createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import { PluginPlatformService, archiveFromEntries } from '@keeco/plugin-platform';
-import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime';
-import type { ExecutionCommand } from '@keeco/contracts';
-import { CordisNativeCatalog } from '../apps/api/src/cordis-native-text.js';
+import { createPool, migrate } from '@keeco/storage';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   nativeExecutorResolver,
   nativePluginKey,
   ownedNativePlugin
 } from '../apps/api/src/cordis-native-executor.js';
 import { CordisNativeManagement } from '../apps/api/src/cordis-native-management.js';
+import { CordisNativeCatalog } from '../apps/api/src/cordis-native-text.js';
 import { cordisPluginCatalog } from '../apps/api/src/cordis-plugin-catalog.js';
 import { cordisSessionItems } from '../apps/api/src/cordis-plugin-views.js';
-import { registerPluginMarketLifecycle } from '../apps/api/src/plugin-market-lifecycle.js';
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -34,7 +33,12 @@ const source = `export default { name: 'math', inject: ['tools'], apply(ctx, con
   ctx.tools.register({ name: 'calculate', description: 'Multiply a number', sideEffect: 'none',
     parameters: { type: 'object', properties: { value: { type: 'number', minimum: 0 } }, required: ['value'], additionalProperties: false },
     output: { schema: { type: 'number' }, render: (_, value) => [{ type: 'text', text: String(value) }] },
-    async execute(args, exec) { if (exec.authority?.tenantId !== 'test' || exec.authority?.idempotencyKey !== 'run:call' || !Object.isFrozen(exec.authority)) throw new Error('missing host authority'); return args.value * (config.factor ?? 2); } });
+    async execute(args, exec) { if (exec.authority?.tenantId !== 'test' || exec.authority?.idempotencyKey !== 'run:call' || !Object.isFrozen(exec.authority)) throw new Error('missing host authority');
+      if (args.value === 0) {
+        const replay = await ctx.tools.execute({ callId: exec.callId, name: 'calculate', arguments: { value: 1 }, signal: exec.signal, authority: exec.authority });
+        if (!replay.isError || !replay.error.message.includes('native_operation_not_admitted')) throw new Error('nested operation was not refused');
+      }
+      return args.value * (config.factor ?? 2); } });
   ctx.tools.register({ name: 'mirror', description: 'Return structured values', sideEffect: 'none',
     parameters: { type: 'object', properties: { values: { type: 'array', items: { type: 'boolean' } }, email: { type: 'string', format: 'email' } }, required: ['values'], additionalProperties: false },
     output: { schema: { type: 'array', items: { type: 'boolean' } }, render: (_, value) => [{ type: 'text', text: JSON.stringify(value) }] },
@@ -59,6 +63,9 @@ suite('generic Cordis installation business and management closure', () => {
     const root = await mkdtemp(join(tmpdir(), 'cordis-completion-'));
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'completion' });
+    bootstrap.useInstallationServices(async (request) =>
+      nativeHostServices(request, 'test', () => null)
+    );
     cleanup.push(() => bootstrap.close());
     const lifecycle = createInstallationLifecycleSurface({
       pool,
@@ -369,6 +376,12 @@ suite('generic Cordis installation business and management closure', () => {
       outcome: 'succeeded',
       output: { value: 6 }
     });
+    expect(
+      await s.target.execute(await s.command(first.id, 'calculate', { value: 0 }))
+    ).toMatchObject({
+      outcome: 'succeeded',
+      output: { value: 0 }
+    });
     expect(await s.target.execute(await s.command(second.id))).toMatchObject({
       outcome: 'succeeded',
       output: { value: 12 }
@@ -438,114 +451,5 @@ suite('generic Cordis installation business and management closure', () => {
     expect(await s.target.execute(await s.command(item.id, 'unknown', {}))).toMatchObject({
       outcome: 'external-unknown'
     });
-  });
-
-  it('serves actual installation/configuration lifecycle via both UI routes with compile-only validation and admin/CAS enforcement', async () => {
-    const s = await setup();
-    const app = Fastify();
-    cleanup.push(() => app.close());
-    registerPluginMarketLifecycle(app, {
-      pool: s.pool,
-      authorize: async () => true,
-      resolveActor: () => s.actor,
-      authorizeNative: async (req) => req.headers['x-admin'] === 'yes',
-      nativeManagement: s.management,
-      cordis: () =>
-        cordisPluginCatalog({
-          tenantId: 'test',
-          processTenantId: 'test',
-          platform: [],
-          bootstrap: s.bootstrap,
-          pool: s.pool,
-          store: s.lifecycle.store
-        })
-    });
-    const headers = { 'x-admin': 'yes', 'idempotency-key': 'install' };
-    const choices = await app.inject({ url: '/api/v1/plugin-market/installable' });
-    expect(choices.json().data).toHaveLength(1);
-    const installed = await app.inject({
-      method: 'POST',
-      url: '/api/v1/plugin-market/installations',
-      headers,
-      payload: { releaseHandle: `native:${s.pkg.id}`, scope: { kind: 'tenant' } }
-    });
-    expect(installed.statusCode, installed.body).toBe(200);
-    const id = installed.json().installationHandle as string;
-    const query = `?installationHandle=${id}&pluginKey=${nativePluginKey(id)}`;
-    const denied = await app.inject({ url: '/api/self/v1/plugin/configurations' + query });
-    expect(denied.statusCode).toBe(403);
-    const view = (
-      await app.inject({ url: '/api/v1/plugin-market/configurations' + query, headers })
-    ).json();
-    expect(view.configuration.controlVersion).toBe(1);
-    const before = await s.pool.query(
-      'SELECT COUNT(*)::int AS count FROM plugin_configuration_revisions'
-    );
-    const valid = await app.inject({
-      method: 'POST',
-      url: '/api/self/v1/plugin/configurations/validate' + query,
-      headers,
-      payload: { values: { configurationAsset: '- id: math\n  config:\n    factor: 6\n' } }
-    });
-    expect(valid.statusCode, valid.body).toBe(200);
-    const invalid = await app.inject({
-      method: 'POST',
-      url: '/api/v1/plugin-market/configurations/validate' + query,
-      headers,
-      payload: { values: { configurationAsset: 'not-a-list' } }
-    });
-    expect(invalid.statusCode, invalid.body).toBe(422);
-    expect(
-      (await s.pool.query('SELECT COUNT(*)::int AS count FROM plugin_configuration_revisions')).rows
-    ).toEqual(before.rows);
-    const saved = await app.inject({
-      method: 'POST',
-      url: '/api/v1/plugin-market/configurations' + query,
-      headers: { ...headers, 'idempotency-key': 'save' },
-      payload: {
-        expectedControlVersion: 1,
-        values: { configurationAsset: '- id: math\n  config:\n    factor: 6\n' }
-      }
-    });
-    expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json().applyOutcome).toBe('pending');
-    const enabled = await s.management.change(
-      s.actor,
-      id,
-      'enable',
-      saved.json().configuration.controlVersion,
-      'enable'
-    );
-    expect(enabled.applyOutcome).toBe('applied');
-    expect(await s.target.execute(await s.command(id))).toMatchObject({ output: { value: 18 } });
-    const listed = (await app.inject({ url: '/api/v1/plugin-market/packages', headers })).json()
-      .data;
-    expect(
-      listed.find((row: { installationHandle: string }) => row.installationHandle === id)
-    ).toMatchObject({ managedBy: 'cordis-native', native: { desiredState: 'enabled' } });
-    await expect(
-      s.management.change(s.actor, id, 'configure', 1, 'stale', { configurationAsset: '[]' })
-    ).rejects.toThrow();
-    await expect(
-      s.management.uninstall(s.actor, id, enabled.configuration.controlVersion)
-    ).rejects.toThrow();
-    const disabled = await s.management.change(
-      s.actor,
-      id,
-      'disable',
-      enabled.configuration.controlVersion,
-      'disable'
-    );
-    const removed = await app.inject({
-      method: 'POST',
-      url: '/api/v1/plugin-market/native/uninstall',
-      headers,
-      payload: {
-        installationHandle: id,
-        expectedControlVersion: disabled.configuration.controlVersion
-      }
-    });
-    expect(removed.statusCode, removed.body).toBe(200);
-    expect(s.target.describeCapability!(`plugin.${nativePluginKey(id)}`)).toBeNull();
   });
 });

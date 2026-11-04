@@ -114,6 +114,23 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     const body = request.body as Buffer;
     if (!Buffer.isBuffer(body) || body.length === 0 || body.length > MAX_CHANNEL_EVENT_BYTES)
       return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
+    const signatureHeader =
+      provider === 'telegram'
+        ? 'x-telegram-bot-api-secret-token'
+        : provider === 'dingtalk'
+          ? 'sign'
+          : 'x-lark-signature';
+    if (provider === 'telegram') {
+      const names = request.raw.rawHeaders.filter((_, index) => index % 2 === 0);
+      if (names.filter((name) => name.toLowerCase() === signatureHeader).length > 1)
+        return fail(
+          reply,
+          request,
+          401,
+          'channel_event_unauthorized',
+          'Channel event authentication failed.'
+        );
+    }
     let outcome;
     try {
       outcome = await decoder.decode(
@@ -123,9 +140,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
             request.headers[provider === 'dingtalk' ? 'timestamp' : 'x-lark-request-timestamp']
           ),
           nonce: headerString(request.headers['x-lark-request-nonce']),
-          signature: headerString(
-            request.headers[provider === 'dingtalk' ? 'sign' : 'x-lark-signature']
-          ),
+          signature: headerString(request.headers[signatureHeader]),
           query: request.query as Record<string, string | string[] | undefined>
         },
         body

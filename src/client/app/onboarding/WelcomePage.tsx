@@ -9,7 +9,8 @@ export default function WelcomePage() {
   const { requestLogin } = useAuthChallenge();
   const navigate = useNavigate();
   const signedIn = status === 'authenticated' && !user?.passwordChangeRequired;
-  const storageKey = user?.accountId ?? 'welcome-guest';
+  const storageKey =
+    (user?.kind === 'local-owner' ? user.ownerId : user?.accountId) ?? 'welcome-guest';
   const finish = () => {
     dismissStartupSetup(storageKey);
     navigate('/');

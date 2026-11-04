@@ -41,6 +41,12 @@ describe('CR01/CR05 durable processing evidence', () => {
       expect([...folded.unresolved]).toEqual(['first']);
     }
   );
+  it('rejects a missing event even when the remaining turn appears complete', () => {
+    const incomplete = events('completed').filter((event) => event.seq !== 3);
+    expect(() => foldInputProcessing(incomplete)).toThrow(
+      'input_processing_requires_complete_history'
+    );
+  });
   it('legacy delivery is not processing proof', () => {
     expect(
       isRunInputProcessed({

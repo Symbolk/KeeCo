@@ -4,11 +4,22 @@ import {
   type CredentialRecordEntry,
   type CredentialRecordInfo,
   type CredentialStore,
-  type OpenedCredential
+  type OpenedCredential,
+  type PreparedCredentialRecord
 } from './store.js';
 
 /** Process-local records. Concurrent modifications of one key run one at a time. */
 export class InMemoryCredentialStore implements CredentialStore {
+  async prepareRecord(
+    _tenantId: string,
+    _key: CredentialKey,
+    _payload: unknown
+  ): Promise<PreparedCredentialRecord> {
+    throw new CredentialError(
+      'credential_readonly',
+      'Atomic durable publication requires an encrypted credential store.'
+    );
+  }
   private readonly records = new Map<
     string,
     { tenantId: string; key: CredentialKey; payload: unknown }
@@ -33,7 +44,7 @@ export class InMemoryCredentialStore implements CredentialStore {
   async modifyRecord(
     tenantId: string,
     key: CredentialKey,
-    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined
+    mutate: Parameters<CredentialStore['modifyRecord']>[2]
   ): Promise<unknown | undefined> {
     return this.exclusive(address(tenantId, key), async () => {
       const current = this.records.get(address(tenantId, key))?.payload;
@@ -66,6 +77,18 @@ export class InMemoryCredentialStore implements CredentialStore {
     }
     const record = found[0]!;
     return { tenantId: record.tenantId, payload: record.payload };
+  }
+
+  async deleteRecordIf(
+    tenantId: string,
+    key: CredentialKey,
+    guard: () => Promise<boolean> | boolean
+  ): Promise<boolean> {
+    return this.exclusive(address(tenantId, key), async () => {
+      if (!(await guard())) return false;
+      this.records.delete(address(tenantId, key));
+      return true;
+    });
   }
 
   private exclusive<T>(lockKey: string, work: () => Promise<T>): Promise<T> {

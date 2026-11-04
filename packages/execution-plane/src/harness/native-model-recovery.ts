@@ -76,10 +76,26 @@ export function nativeInputRecoveryPlan(
   events: readonly SessionEvent[],
   inputs: readonly RunInputRecord[],
   calls: readonly CallCorrelationRecord[],
-  allowNewInputs = false
+  {
+    allowNewInputs = false,
+    excludeFromBoundary
+  }: {
+    readonly allowNewInputs?: boolean;
+    readonly excludeFromBoundary?: ReadonlySet<string>;
+  } = {}
 ): NativeInputRecoveryPlan {
   const none: NativeInputRecoveryPlan = { restored: new Set<string>() };
   const processing = foldInputProcessing(events);
+  // A correction accepted during inference was absent from that request.
+  // Keep its original seq in the complete log used to prove input processing.
+  const boundaryEvents = excludeFromBoundary?.size
+    ? events.filter(
+        (event) =>
+          event.type !== 'user/message' ||
+          event.data.source.kind !== 'user' ||
+          !excludeFromBoundary.has(event.data.source.inputId ?? '')
+      )
+    : events;
   let pending = inputs.filter(
     (row) =>
       !isRunInputProcessed(row) &&
@@ -181,7 +197,7 @@ export function nativeInputRecoveryPlan(
         call.receipt.outcome === 'external-unknown')
   );
   if (unsettled.length > 1) return none;
-  const replayBoundary = nativeModelBoundary(events);
+  const replayBoundary = nativeModelBoundary(boundaryEvents);
   const replay = unsettled.length === 0;
   const call = replay
     ? byId.get(`dsh:${ownership.runtimeSessionId}:boundary:${replayBoundary?.seq}`)
@@ -256,7 +272,7 @@ export function nativeInputRecoveryPlan(
   if (replay && fresh.length) return none;
   const freshIds = new Set(fresh.map((row) => row.inputId));
   const boundary = nativeModelBoundary(
-    events.filter(
+    boundaryEvents.filter(
       (event) =>
         !(
           event.type === 'user/message' &&

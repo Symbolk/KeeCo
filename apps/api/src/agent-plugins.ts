@@ -46,6 +46,7 @@ function fail(
 function toPluginView(view: AgentPluginView) {
   return {
     installationHandle: view.installationHandle,
+    ...(view.installationScope ? { installationScope: view.installationScope } : {}),
     packageKey: view.packageKey,
     packageVersion: view.packageVersion,
     pluginKey: view.pluginKey,

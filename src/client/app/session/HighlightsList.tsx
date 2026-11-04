@@ -494,7 +494,7 @@ export function HighlightsList({
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
-              <SaveButton disabled={busy || !title.trim()} htmlType="submit">
+              <SaveButton variant="solid" disabled={busy || !title.trim()} htmlType="submit">
                 {interfaceCopy('保存')}
               </SaveButton>
             </form>

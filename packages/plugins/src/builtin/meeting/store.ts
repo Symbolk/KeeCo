@@ -17,23 +17,28 @@ export function publicMeeting(
 
 export interface MeetingStore {
   /** Serialize a session's mutations. The callback receives the locked transaction. */
-  coordinate<T>(sessionId: string, action: (store: MeetingStore) => Promise<T>): Promise<T>;
+  coordinate<T>(
+    sessionId: string,
+    action: (store: MeetingStore) => Promise<T>,
+    beforeCommit?: () => Promise<void>
+  ): Promise<T>;
   read(
     sessionId: string,
     options?: { history?: boolean }
-  ): Promise<{ accountId: string; meeting: SessionMeeting } | null>;
+  ): Promise<{ subjectId: string; meeting: SessionMeeting } | null>;
   revisionForCall(
     sessionId: string,
     runId: string,
     callId: string
   ): Promise<NonNullable<SessionMeeting['revisions']>[number] | null>;
   save(
-    accountId: string,
+    subjectId: string,
     record: SessionMeeting,
-    delivery?: MeetingResearchDelivery | null
+    delivery?: MeetingResearchDelivery | null,
+    beforeCommit?: () => Promise<void>
   ): Promise<void>;
   list(
-    accountId: string,
+    subjectId: string,
     after: string | undefined,
     limit: number,
     all?: boolean,

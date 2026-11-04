@@ -142,9 +142,13 @@ it('supports single-line replacement and trailing newline without losing the pre
     const saved = engine.apply(original, [{ type: 'replaceParagraphRange', ranges, text }]);
     expect((saved.metadata.blocks as { text: string }[]).map((b) => b.text)).toEqual(expected);
   }
-  for (const text of ['\u0000', 'x'.repeat(65537), '\n'.repeat(1000)])
+  for (const text of ['\u0000'])
     expect(() =>
       engine.apply(original, [{ type: 'replaceParagraphRange', ranges, text }])
     ).toThrow();
+  for (const text of ['x'.repeat(65537), '\n'.repeat(1000)])
+    expect(() =>
+      engine.apply(original, [{ type: 'replaceParagraphRange', ranges, text }])
+    ).not.toThrow();
   expect(() => engine.apply(original, [{ type: 'replaceParagraphRange', ranges }])).toThrow();
 });

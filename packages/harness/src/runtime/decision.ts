@@ -57,7 +57,10 @@ export type DecisionAnswer =
       readonly status: 'resolved';
       readonly choice: string;
       readonly uncertainty?: DecisionUncertainty;
-      readonly respondent?: { readonly accountId: string; readonly answeredAt: string };
+      readonly respondent?: (
+        | { readonly accountId: string; readonly ownerId?: never }
+        | { readonly ownerId: string; readonly accountId?: never }
+      ) & { readonly answeredAt: string };
     }
   | { readonly status: 'pending'; readonly reason: string; readonly expiresAt: string }
   | { readonly status: 'abstained'; readonly reason: string };
@@ -228,7 +231,8 @@ function validateOutcome(outcome: DecisionOutcome, record: DecisionRecord): void
     if (
       outcome.respondent &&
       (record.providerKind !== 'human' ||
-        !isEntityId(outcome.respondent.accountId) ||
+        Boolean(outcome.respondent.ownerId) === Boolean(outcome.respondent.accountId) ||
+        !isEntityId(outcome.respondent.ownerId ?? outcome.respondent.accountId) ||
         !Number.isFinite(Date.parse(outcome.respondent.answeredAt)))
     )
       throw new Error('decision_invalid_respondent');

@@ -47,7 +47,9 @@ it('fences source updates, revocation, identity changes and malformed authority 
                 : { meetingResearch: basis }
             }
           ]
-        : [{ account_id: storedAccount, body: encoded ? JSON.stringify(meeting) : meeting }];
+        : sql.includes('session_meeting_sources')
+          ? [{ source_count: meeting.sources.length }]
+          : [{ account_id: storedAccount, body: encoded ? JSON.stringify(meeting) : meeting }];
     const allowed = () => authorizeMeetingResearch(query, sessionId, 1, 'ask');
     expect(await allowed()).toBe(true);
     const original = structuredClone(meeting);

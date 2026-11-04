@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,7 @@ async function world() {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
   cleanup.push(() => db.close());
+  await ensureTestLocalOwner(db);
   return { db, store: await openExternalAgentStore(db) };
 }
 it('isolates matching protocol references across all providers, sessions and turns, and restores unfinished facts honestly', async () => {
@@ -46,7 +48,7 @@ it('isolates matching protocol references across all providers, sessions and tur
       'other turn'
     ]);
   }
-  expect(ids.size).toBe(8);
+  expect(ids.size).toBe(externalAgentProviderSchema.options.length);
   const restarted = await openExternalAgentStore(db);
   for (const provider of externalAgentProviderSchema.options) {
     const snapshots = await restarted.forProvider(provider).activities(session);

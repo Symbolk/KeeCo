@@ -265,6 +265,7 @@
       "orgApply": "동기화 실행",
       "orgReplaceConfirmTitle": "이 원본을 기준으로 동기화할까요?",
       "orgReplaceConfirmDesc": "동일 원본에서 이번에 누락된 데이터만 비활성화하며 로컬 및 다른 원본 데이터는 유지합니다.",
+      "orgOnlineReplaceConfirmDesc": "이 원본에 없고 다른 원본에서도 유지하지 않는 팀 소속만 제거합니다. 팀, 멤버 및 수동으로 추가한 소속은 유지합니다.",
       "orgExcelFormat": "Departments와 People 시트가 필요하며 Roles는 선택 사항입니다. 내부 ID는 자동 생성됩니다.",
       "orgExcelFileRequired": ".xlsx 파일을 선택하세요",
       "orgSyncSummary": "부서 {{departments}}개, 사용자 {{users}}명, 소속 {{memberships}}개, 역할 {{roles}}개, 역할 할당 {{assignments}}개를 처리했습니다",
@@ -292,6 +293,7 @@
       "orgTargetHint": "동기화된 조직 구조를 어느 팀 아래에 둘지 선택합니다. 기본값은 테넌트 최상위 팀입니다.",
       "orgStrategyLabel": "동기화 정책",
       "orgStrategyHint": "병합: 기존 팀과 멤버를 유지하고 추가·업데이트만 수행합니다. 기준 적용: 소스에 없는 부서와 멤버는 비활성화됩니다.",
+      "orgOnlineStrategyHint": "병합은 기존 소속을 유지합니다. 기준 적용은 이 원본에 없는 팀 소속을 제거합니다.",
       "orgPreviewReady": "미리보기가 생성되었습니다. 확인 후 ‘동기화 실행’을 클릭하세요.",
       "orgStatDepartmentsCreated": "신규 부서",
       "orgStatDepartmentsUpdated": "갱신 부서",
@@ -572,46 +574,9 @@
     },
     "tenant": {
       "sandboxes": "Sandbox 거버넌스",
-      "pluginMarket": "Plugin Market",
       "enterpriseIntegration": "엔터프라이즈 연동",
       "defaultPassword": "기본 초기 비밀번호",
       "speechRecognition": "음성 인식"
-    }
-  },
-  "pluginMarket": {
-    "page": {
-      "kicker": "에이전트 및 앱 / 기능 제어 영역",
-      "title": "Plugin Market",
-      "description": "테넌트에 표시되는 불변 기능 리비전을 탐색합니다. 검색, 설치, 활성화 및 구성 선택은 서로 다른 상태입니다.",
-      "hero": "검색은 실행이 아닙니다. 모든 선택에는 증거가 필요합니다.",
-      "bindingNotice": "카탈로그 변경은 기존 바인딩을 자동으로 교체하지 않습니다",
-      "bindingNoticeDetail": "사용 불가 또는 저하된 항목도 확인할 수 있으며, 새 선택은 서버 승인에서 fail closed 됩니다.",
-      "loadFailed": "기능 카탈로그를 불러올 수 없습니다",
-      "empty": "필터와 일치하는 기능이 없습니다"
-    },
-    "filters": {
-      "search": "이름, Offer ID 또는 기능 요약 검색",
-      "kind": "기능 종류",
-      "source": "소스",
-      "availability": "가용성"
-    },
-    "intent": {
-      "inherit": "정확한 시스템 기본값 사용",
-      "explicit": "사용자 지정 선택",
-      "disabled": "사용 안 함"
-    },
-    "selector": {
-      "title": "정확한 기능 구성",
-      "description": "정책이 선택 의도를 해석하며 게시 전 서버 미리보기가 최종 기준입니다.",
-      "loadFailed": "기능 구성 정책을 불러올 수 없습니다",
-      "publishSuccess": "기능 구성이 게시되었습니다",
-      "runtimeAttachable": "실행 전에 연결 가능",
-      "versionConflict": "다른 편집자가 이 구성을 업데이트했습니다",
-      "versionConflictHint": "현재 구성을 비교하거나 다시 불러오세요. 자동으로 덮어쓰지 않습니다.",
-      "reload": "다시 불러오기",
-      "issueSummary": "구성 문제 {{count}}개 발견",
-      "disabledHint": "이 선택 슬롯은 명시적으로 비활성화되며 기본값으로 돌아가지 않습니다.",
-      "publish": "미리보기 및 게시"
     }
   },
   "loginHostsPage": {}

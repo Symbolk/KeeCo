@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,6 @@ import { randomBytes } from 'node:crypto';
 import { Context } from '@keeco/cordis';
 import { SecretsBox } from '@keeco/secrets';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { newEntityId } from '@keeco/ids';
 import type { AsrClientFactory, AsrStreamClient } from '@keeco/asr';
 import { createSpeechPlugin } from '@keeco/plugins/builtin/speech';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -18,9 +18,7 @@ async function world(dial: AsrClientFactory) {
   cleanup.push(() => rm(path, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(path, 'isolated.sqlite'));
   cleanup.push(() => db.close());
-  const accountId = newEntityId();
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
-  await db.query('INSERT INTO identity_accounts VALUES(?)', [accountId]);
+  const { tenantId, userId } = await ensureTestLocalOwner(db);
   const box = new SecretsBox({ masterKey: randomBytes(32).toString('base64') });
   const root = new Context();
   root.provide('sqliteDatabase', db);
@@ -38,12 +36,12 @@ async function world(dial: AsrClientFactory) {
     return plugin;
   };
   const plugin = await mount();
-  await root.speech.updatePreference(accountId, accountId, {
+  await root.speech.updatePreference(tenantId, userId, {
     mode: 'stream',
     provider: 'aliyun_dashscope',
     providerConfig: { apiKey: 'isolated-protocol-key' }
   });
-  return { root, plugin, accountId, mount };
+  return { root, plugin, tenantId, userId, mount };
 }
 function client(): AsrStreamClient {
   return {
@@ -59,18 +57,18 @@ it('unloads active streams and refuses old bindings while retaining encrypted pr
   const upstream = client();
   const w = await world(async () => upstream);
   const service = w.root.speech;
-  const stream = await service.openStream(w.accountId, w.accountId);
+  const stream = await service.openStream(w.tenantId, w.userId);
   await stream.client.sendAudio(Buffer.from([1, 2]));
   await w.plugin.dispose();
   expect(upstream.close).toHaveBeenCalledTimes(1);
   expect(w.root.speech).toBeUndefined();
-  await expect(service.openStream(w.accountId, w.accountId)).rejects.toMatchObject({
+  await expect(service.openStream(w.tenantId, w.userId)).rejects.toMatchObject({
     code: 'asr_unavailable'
   });
   await stream.client.close();
   expect(upstream.close).toHaveBeenCalledTimes(1);
   await w.mount();
-  expect((await w.root.speech.getPreferenceView(w.accountId, w.accountId)).configured).toBe(true);
+  expect((await w.root.speech.getPreferenceView(w.tenantId, w.userId)).configured).toBe(true);
 });
 it('waits for a stream opening during unload to close before reporting disposal complete', async () => {
   let connect!: (value: AsrStreamClient) => void;
@@ -81,7 +79,7 @@ it('waits for a stream opening during unload to close before reporting disposal 
       })
   );
   const w = await world(dial);
-  const opening = w.root.speech.openStream(w.accountId, w.accountId).catch((error) => error);
+  const opening = w.root.speech.openStream(w.tenantId, w.userId).catch((error) => error);
   await vi.waitFor(() => expect(dial).toHaveBeenCalledTimes(1));
   let disposed = false;
   const closing = w.plugin.dispose().then(() => {
@@ -95,6 +93,7 @@ it('waits for a stream opening during unload to close before reporting disposal 
         finish = resolve;
       })
   );
+  await vi.waitFor(() => expect(w.root.speech).toBeUndefined());
   connect(upstream);
   await vi.waitFor(() => expect(upstream.close).toHaveBeenCalledTimes(1));
   expect(disposed).toBe(false);

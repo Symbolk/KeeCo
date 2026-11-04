@@ -16,6 +16,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
         responseFormat: 'json_object'
       },
       expected: {
+        max_tokens: 256_000,
         temperature: 0.25,
         top_p: 0.8,
         frequency_penalty: 0,
@@ -28,6 +29,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
       protocol: 'openai.responses',
       parameters: { ...params, responseFormat: 'json_object' },
       expected: {
+        max_output_tokens: 256_000,
         temperature: 0.25,
         top_p: 0.8,
         text: { format: { type: 'json_object' } }
@@ -56,6 +58,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
       },
       expected: {
         generationConfig: {
+          maxOutputTokens: 256_000,
           temperature: 0.25,
           topP: 0.8,
           topK: 20,
@@ -101,10 +104,13 @@ describe('sealed graph generation parameters', () => {
         });
         expect(requests).toHaveLength(1);
         expect(requests[0]).toMatchObject(expected);
-        if (protocol !== 'anthropic.messages') expect(requests[0]).not.toHaveProperty('max_tokens');
-        expect(requests[0]).not.toHaveProperty('max_output_tokens');
+        if (protocol !== 'anthropic.messages' && protocol !== 'openai.chat')
+          expect(requests[0]).not.toHaveProperty('max_tokens');
+        if (protocol !== 'openai.responses')
+          expect(requests[0]).not.toHaveProperty('max_output_tokens');
         expect(requests[0]).not.toHaveProperty('max_completion_tokens');
-        expect(requests[0]).not.toHaveProperty('generationConfig.maxOutputTokens');
+        if (protocol !== 'gemini.generate_content')
+          expect(requests[0]).not.toHaveProperty('generationConfig.maxOutputTokens');
       } finally {
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));

@@ -82,20 +82,20 @@ describe('PublishAgentModal', () => {
     expect(screen.getByText('KeeCo 办公助手')).toBeTruthy();
     expect(screen.getByText('记忆已配置')).toBeTruthy();
     expect(screen.getByText('沙箱已开启')).toBeTruthy();
-    expect(screen.getByText(/成员可见范围不会自动改变/)).toBeTruthy();
+    expect(screen.getByText(/成员可见范围保持原设置/)).toBeTruthy();
     expect(screen.queryByText('代码仓库')).toBeNull();
     expect(screen.queryByText('容器镜像')).toBeNull();
     expect(screen.queryByText('灰度发布')).toBeNull();
     expect(screen.queryByText('发布历史')).toBeNull();
     expect(screen.queryByRole('combobox', { name: '发布版本' })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('版本说明 · 简体中文'), {
+    fireEvent.change(screen.getByLabelText('版本说明 · 标准字段'), {
       target: { value: '优化办公问答体验' }
     });
     fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
 
     await waitFor(() => expect(onPublish).toHaveBeenCalledTimes(1));
-    expect(onPublish.mock.calls[0][0]).toMatchObject({ releaseNotes: { zh: '优化办公问答体验' } });
+    expect(onPublish.mock.calls[0][0]).toMatchObject({ releaseNotes: '优化办公问答体验' });
     expect(await screen.findByText('发布完成')).toBeTruthy();
   });
 

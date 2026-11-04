@@ -1,5 +1,9 @@
 import { newEntityId } from '@keeco/ids';
-import type { AgendaReminderBatch, AgendaReminderReceipt, SystemCalendarPort } from '@keeco/contracts';
+import type {
+  AgendaReminderBatch,
+  AgendaReminderReceipt,
+  SystemCalendarPort
+} from '@keeco/contracts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -538,13 +542,26 @@ describe('host-control server lifetime', () => {
 
 it('keeps native project selection behind the authenticated host channel', async () => {
   let calls = 0;
-  const chooseProject = async () => { calls++; return '/isolated/project'; };
+  const chooseProject = async () => {
+    calls++;
+    return '/isolated/project';
+  };
   const unauthenticated = session({ chooseProject });
-  expect(parse((await unauthenticated.handleLine(request('pick', 'project.choose'))).reply).ok).toBe(false);
+  expect(
+    parse((await unauthenticated.handleLine(request('pick', 'project.choose'))).reply).ok
+  ).toBe(false);
   expect(calls).toBe(0);
   const authenticated = session({ chooseProject });
   await handshake(authenticated);
-  expect(parse((await authenticated.handleLine(request('pick', 'project.choose', { path: '/ignored-client-path' }))).reply)).toMatchObject({ ok: true, result: { path: '/isolated/project' } });
+  expect(
+    parse(
+      (
+        await authenticated.handleLine(
+          request('pick', 'project.choose', { path: '/ignored-client-path' })
+        )
+      ).reply
+    )
+  ).toMatchObject({ ok: true, result: { path: '/isolated/project' } });
   expect(calls).toBe(1);
 });
 
@@ -600,33 +617,87 @@ it('limits native meeting launch to authenticated requests and validated meeting
 
 it('keeps native reminder synchronization behind the host handshake and bounded payload validator', async () => {
   const batches: AgendaReminderBatch[] = [];
-  const syncAgendaReminders = async (batch: AgendaReminderBatch) => { batches.push(batch); return { supported: true, shown: [], failed: [] }; };
-  const batch = { accountId: newEntityId(), reminders: [{ eventId: newEntityId(), title: '例会', startsAt: null, revision: 'a'.repeat(64), announce: true }] };
+  const syncAgendaReminders = async (batch: AgendaReminderBatch) => {
+    batches.push(batch);
+    return { supported: true, shown: [], failed: [] };
+  };
+  const batch = {
+    accountId: newEntityId(),
+    reminders: [
+      {
+        eventId: newEntityId(),
+        title: '例会',
+        startsAt: null,
+        revision: 'a'.repeat(64),
+        announce: true
+      }
+    ]
+  };
   const unsigned = session({ syncAgendaReminders });
-  expect(parse((await unsigned.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).ok).toBe(false);
+  expect(
+    parse((await unsigned.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).ok
+  ).toBe(false);
   expect(batches).toEqual([]);
   const target = session({ syncAgendaReminders });
   await handshake(target);
-  expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject({ agendaReminders: true });
-  expect(parse((await target.handleLine(request('notify', 'agenda.reminders', { batch: { ...batch, url: 'https://evil.test' } }))).reply).ok).toBe(false);
+  expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject(
+    { agendaReminders: true }
+  );
+  expect(
+    parse(
+      (
+        await target.handleLine(
+          request('notify', 'agenda.reminders', { batch: { ...batch, url: 'https://evil.test' } })
+        )
+      ).reply
+    ).ok
+  ).toBe(false);
   expect(batches).toEqual([]);
-  expect(parse((await target.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).result).toEqual({ supported: true, shown: [], failed: [] });
+  expect(
+    parse((await target.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).result
+  ).toEqual({ supported: true, shown: [], failed: [] });
   expect(batches).toEqual([batch]);
 });
 
-
 it('accepts only typed native calendar operations after the authenticated handshake', async () => {
   const calls: unknown[] = [];
-  const systemCalendar: SystemCalendarPort = async (value) => { calls.push(value); return { permission: 'not-determined' }; };
+  const systemCalendar: SystemCalendarPort = async (value) => {
+    calls.push(value);
+    return { permission: 'not-determined' };
+  };
   const unsigned = session({ systemCalendar });
-  expect(parse((await unsigned.handleLine(request('cal', 'agenda.calendar', { request: { action: 'authorize' } }))).reply).ok).toBe(false);
+  expect(
+    parse(
+      (
+        await unsigned.handleLine(
+          request('cal', 'agenda.calendar', { request: { action: 'authorize' } })
+        )
+      ).reply
+    ).ok
+  ).toBe(false);
   expect(calls).toEqual([]);
   const target = session({ systemCalendar });
   await handshake(target);
-  expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject({ systemCalendar: true });
-  for (const bad of [{ action: 'write' }, { action: 'read', calendarId: 'id' }, { action: 'authorize', path: '/private/data' }])
-    expect(parse((await target.handleLine(request('cal', 'agenda.calendar', { request: bad }))).reply).ok).toBe(false);
+  expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject(
+    { systemCalendar: true }
+  );
+  for (const bad of [
+    { action: 'write' },
+    { action: 'read', calendarId: 'id' },
+    { action: 'authorize', path: '/private/data' }
+  ])
+    expect(
+      parse((await target.handleLine(request('cal', 'agenda.calendar', { request: bad }))).reply).ok
+    ).toBe(false);
   expect(calls).toEqual([]);
-  expect(parse((await target.handleLine(request('cal', 'agenda.calendar', { request: { action: 'authorize' } }))).reply).result).toEqual({ permission: 'not-determined' });
+  expect(
+    parse(
+      (
+        await target.handleLine(
+          request('cal', 'agenda.calendar', { request: { action: 'authorize' } })
+        )
+      ).reply
+    ).result
+  ).toEqual({ permission: 'not-determined' });
   expect(calls).toEqual([{ action: 'authorize' }]);
 });

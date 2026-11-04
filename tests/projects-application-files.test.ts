@@ -1,0 +1,283 @@
+import { LocalProjectEnvironments } from '../packages/plugins/dist/builtin/project-files/local-environments.js';
+import { createNpmDependencyRuntime } from '@keeco/execution-plane';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { LocalCodeExecution } from '../packages/plugins/dist/builtin/project-files/local-execution.js';
+import { LocalProjectGit } from '../packages/plugins/dist/builtin/project-files/local-git.js';
+import { mkdtemp, mkdir, realpath, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
+import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
+import { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
+import { LocalCodeFiles } from '../packages/plugins/dist/builtin/project-files/local-files.js';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
+
+async function world() {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-files-policy-')));
+  const data = join(root, 'data');
+  const repository = join(root, 'repository');
+  await mkdir(data);
+  await mkdir(repository);
+  await writeFile(join(repository, 'private.txt'), 'private source');
+  const db = await SqliteDatabase.open(join(data, 'test.db'));
+  try {
+    const owner = await ensureTestLocalOwner(db);
+    const actor = { tenantId: owner.tenantId, userId: owner.userId };
+    const sessions = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
+    await sessions.initialize();
+    const projects = await SqliteProjects.open(db);
+    const folders = new LocalProjectFolders(projects, data, async () => repository);
+    const selected = await folders.choose(actor);
+    const project = await folders.create(
+      actor,
+      { commandKey: newEntityId(), name: 'Repository', description: '' },
+      selected!.token
+    );
+    const files = new LocalCodeFiles(db, folders);
+    await files.initialize();
+    const denied = new Set<string>();
+    folders.attachApplicationGuard({
+      async withPermissions<T>(
+        _actor: typeof actor,
+        permissions: readonly string[],
+        task: () => Promise<T>
+      ): Promise<T> {
+        if (permissions.some((permission) => denied.has(permission)))
+          throw Object.assign(new Error('project application denied'), {
+            applicationPublicMessage: '项目权限已拒绝'
+          });
+        return task();
+      }
+    });
+    return {
+      ownerId: owner.ownerId,
+      db,
+      actor,
+      folders,
+      project,
+      files,
+      denied,
+      repository,
+      close: async () => {
+        files.dispose();
+        folders.dispose();
+        await db.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    };
+  } catch (error) {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+it('revalidates project file read permission on an already acquired folder handle', async () => {
+  const w = await world();
+  try {
+    const access = await w.folders.access(w.actor, w.project.id);
+    w.denied.add('projects.files.read');
+    await expect(access.validate()).rejects.toThrow('project application denied');
+    await expect(w.files.read(w.actor, w.project.id, 'private.txt')).rejects.toThrow(
+      'project application denied'
+    );
+    w.denied.clear();
+    expect(await w.files.read(w.actor, w.project.id, 'private.txt')).toMatchObject({
+      text: 'private source'
+    });
+  } finally {
+    await w.close();
+  }
+});
+
+it('refuses text and tree mutations while preserving the original file', async () => {
+  const w = await world();
+  try {
+    const read = await w.files.read(w.actor, w.project.id, 'private.txt');
+    const node = await w.files.observeNode(w.actor, w.project.id, 'private.txt');
+    w.denied.add('projects.files.write');
+    await expect(
+      w.files.write(w.actor, w.project.id, {
+        path: 'private.txt',
+        content: 'changed',
+        expectedVersion: read.file.version
+      })
+    ).rejects.toThrow('project application denied');
+    await expect(
+      w.files.move(w.actor, w.project.id, {
+        path: 'private.txt',
+        destination: 'moved.txt',
+        expectedRevision: node.revision
+      })
+    ).rejects.toThrow('project application denied');
+    expect(await readFile(join(w.repository, 'private.txt'), 'utf8')).toBe('private source');
+    w.denied.clear();
+    await w.files.write(w.actor, w.project.id, {
+      path: 'private.txt',
+      content: 'restored',
+      expectedVersion: read.file.version
+    });
+    expect(await readFile(join(w.repository, 'private.txt'), 'utf8')).toBe('restored');
+  } finally {
+    await w.close();
+  }
+});
+
+it('refuses Git index changes without the Git application permission', async () => {
+  const w = await world();
+  const git = new LocalProjectGit(w.folders, w.files);
+  try {
+    await promisify(execFile)('git', ['init', '-q'], { cwd: w.repository });
+    const review = await git.indexReview(w.actor, w.project.id);
+    w.denied.add('projects.git');
+    await expect(
+      git.updateIndex(w.actor, w.project.id, {
+        action: 'stage',
+        paths: ['private.txt'],
+        expectedRevision: review.revision
+      })
+    ).rejects.toThrow('project application denied');
+    const staged = await promisify(execFile)('git', ['diff', '--cached', '--name-only'], {
+      cwd: w.repository
+    });
+    expect(staged.stdout).toBe('');
+  } finally {
+    git.dispose();
+    await w.close();
+  }
+});
+
+it('denies new command dispatch before allocating an execution when execute is revoked', async () => {
+  const w = await world();
+  const execution = new LocalCodeExecution(
+    w.db,
+    w.files,
+    join(w.repository, 'execution-snapshots'),
+    {
+      recover: async () => {},
+      run: async () => {
+        throw new Error('sandbox must never be reached');
+      }
+    }
+  );
+  try {
+    await execution.initialize();
+    w.denied.add('projects.execute');
+    await expect(
+      execution.run({
+        actor: w.actor,
+        projectId: w.project.id,
+        sessionId: newEntityId(),
+        runId: newEntityId(),
+        callId: newEntityId(),
+        command: ['node', '--version'],
+        validate: async () => {}
+      })
+    ).rejects.toThrow('project application denied');
+    expect((await w.db.query('SELECT id FROM local_code_executions')).rows).toHaveLength(0);
+  } finally {
+    await execution.dispose();
+    await w.close();
+  }
+});
+
+it('does not disclose cached file bytes after revocation during the final metadata lookup', async () => {
+  const w = await world();
+  const query = w.db.query.bind(w.db);
+  try {
+    w.db.query = async (...args: Parameters<SqliteDatabase['query']>) => {
+      const result = await query(...args);
+      if (args[0] === 'SELECT id FROM local_code_files WHERE project_id=? AND path=?')
+        w.denied.add('projects.files.read');
+      return result;
+    };
+    await expect(w.files.readBytes(w.actor, w.project.id, 'private.txt')).rejects.toThrow(
+      'project application denied'
+    );
+  } finally {
+    w.db.query = query;
+    await w.close();
+  }
+});
+
+it.each(['create', 'bind'] as const)(
+  'rechecks project creation on a delayed clone %s capability',
+  async (operation) => {
+    const w = await world();
+    try {
+      const token = await w.folders.choose(w.actor);
+      const prepared = await w.folders.prepareChild(w.actor, token!.token, 'child-repository');
+      if (operation === 'create') {
+        w.denied.add('projects.create');
+        await expect(prepared.create()).rejects.toThrow('project application denied');
+      } else {
+        const child = await prepared.create();
+        w.denied.add('projects.create');
+        await expect(
+          child.bind({ commandKey: newEntityId(), name: 'Unauthorized child', description: '' })
+        ).rejects.toThrow('project application denied');
+      }
+      expect((await w.db.query('SELECT id FROM projects')).rows).toHaveLength(1);
+    } finally {
+      await w.close();
+    }
+  }
+);
+
+it('keeps resource ownership checks available to cancel dependency work after read revocation', async () => {
+  const w = await world();
+  try {
+    w.denied.add('projects.files.read');
+    expect(await w.files.ownerId(w.actor, w.project.id)).toBe(w.ownerId);
+    await expect(w.files.read(w.actor, w.project.id, 'private.txt')).rejects.toThrow(
+      'project application denied'
+    );
+  } finally {
+    await w.close();
+  }
+});
+
+it('checks execute permission for dependency preparation and restores the original request', async () => {
+  const w = await world();
+  const dependencies = new LocalProjectEnvironments(
+    w.db,
+    w.files,
+    join(w.repository, '..', 'dependency-cache'),
+    createNpmDependencyRuntime()
+  );
+  try {
+    await writeFile(
+      join(w.repository, 'package.json'),
+      JSON.stringify({ name: 'isolated-empty-package', version: '1.0.0', dependencies: {} })
+    );
+    await writeFile(
+      join(w.repository, 'package-lock.json'),
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: { '': { name: 'isolated-empty-package', version: '1.0.0', dependencies: {} } }
+      })
+    );
+    await dependencies.initialize();
+    const review = await dependencies.review(w.actor, w.project.id);
+    const input = {
+      actor: w.actor,
+      projectId: w.project.id,
+      expectedDigest: review.digest,
+      runId: newEntityId(),
+      callId: newEntityId(),
+      validate: async () => {}
+    };
+    w.denied.add('projects.execute');
+    await expect(dependencies.prepare(input)).rejects.toThrow('project application denied');
+    expect((await w.db.query('SELECT id FROM local_project_environments')).rows).toHaveLength(0);
+    w.denied.clear();
+    expect((await dependencies.prepare(input)).status).toBe('prepared');
+  } finally {
+    await dependencies.dispose();
+    await w.close();
+  }
+});

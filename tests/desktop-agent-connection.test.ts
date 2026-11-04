@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, mkdir, realpath, rm, writeFile, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -14,12 +15,16 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'hermes-agent' | 'openclaw', mode = '') {
+async function world(
+  provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'hermes-agent' | 'openclaw',
+  mode = ''
+) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-desktop-agent-test-')));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'app.asar'), 'test package binding');
   const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
   cleanup.push(() => db.close());
+  const owner = await ensureTestLocalOwner(db);
   const all = await openExternalAgentStore(db),
     store = all.forProvider(provider);
   const launches: Parameters<DesktopHostFactory>[0][] = [];
@@ -39,18 +44,67 @@ async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'her
           await bound('external-task', 'external-session');
           if (mode === 'presentation') {
             if (provider === 'zcode') {
-              input.onActivity?.({ protocol: 'zcode', value: { type: 'model.streaming', payload: { kind: 'text_delta', assistantMessageId: 'm', delta: '正在检查' } } });
-              input.onActivity?.({ protocol: 'zcode', value: { type: 'tool.updated', payload: { kind: 'started', toolCallId: 'read', toolName: 'Read' } } });
+              input.onActivity?.({
+                protocol: 'zcode',
+                value: {
+                  type: 'model.streaming',
+                  payload: { kind: 'text_delta', assistantMessageId: 'm', delta: '正在检查' }
+                }
+              });
+              input.onActivity?.({
+                protocol: 'zcode',
+                value: {
+                  type: 'tool.updated',
+                  payload: { kind: 'started', toolCallId: 'read', toolName: 'Read' }
+                }
+              });
             } else if (provider === 'openclaw') {
               await input.fileIO!.read('missing.txt').catch(() => {});
-              input.onActivity?.({ protocol: 'a2a', value: { artifacts: [{ artifactId: 'a', parts: [{ text: '正在检查' }] }] } });
+              input.onActivity?.({
+                protocol: 'a2a',
+                value: { artifacts: [{ artifactId: 'a', parts: [{ text: '正在检查' }] }] }
+              });
             } else {
-              input.onActivity?.({ protocol: 'acp', value: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '正在检查' } } });
-              input.onActivity?.({ protocol: 'acp', value: { sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read', kind: 'read' } });
+              input.onActivity?.({
+                protocol: 'acp',
+                value: {
+                  sessionUpdate: 'agent_message_chunk',
+                  content: { type: 'text', text: '正在检查' }
+                }
+              });
+              input.onActivity?.({
+                protocol: 'acp',
+                value: {
+                  sessionUpdate: 'tool_call',
+                  toolCallId: 'read',
+                  title: 'Read',
+                  kind: 'read'
+                }
+              });
             }
-            await new Promise(done => setTimeout(done, 150));
-            if (provider === 'zcode') input.onActivity?.({ protocol: 'zcode', value: { type: 'tool.updated', payload: { kind: 'result', toolCallId: 'read', result: { success: true, output: 'data' } } } });
-            else if (provider !== 'openclaw') input.onActivity?.({ protocol: 'acp', value: { sessionUpdate: 'tool_call_update', toolCallId: 'read', status: 'completed', rawOutput: 'data' } });
+            await new Promise((done) => setTimeout(done, 150));
+            if (provider === 'zcode')
+              input.onActivity?.({
+                protocol: 'zcode',
+                value: {
+                  type: 'tool.updated',
+                  payload: {
+                    kind: 'result',
+                    toolCallId: 'read',
+                    result: { success: true, output: 'data' }
+                  }
+                }
+              });
+            else if (provider !== 'openclaw')
+              input.onActivity?.({
+                protocol: 'acp',
+                value: {
+                  sessionUpdate: 'tool_call_update',
+                  toolCallId: 'read',
+                  status: 'completed',
+                  rawOutput: 'data'
+                }
+              });
           }
           if (mode === 'native-concurrent') {
             const writes = await Promise.allSettled([
@@ -119,7 +173,12 @@ async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'her
     writable: mode === 'write' || mode === 'write-repeat' || mode.startsWith('native-'),
     timeoutMs: 5000,
     ...(mode.startsWith('native-')
-      ? { nativeConfiguration: true, ...(['deepseek-harness', 'hermes-agent'].includes(provider) ? { nativeAcp: { args: ['acp'], readRoots: [], stateRoots: [] } } : {}) }
+      ? {
+          nativeConfiguration: true,
+          ...(['deepseek-harness', 'hermes-agent'].includes(provider)
+            ? { nativeAcp: { args: ['acp'], readRoots: [], stateRoots: [] } }
+            : {})
+        }
       : {
           model: 'test-model',
           apiCredentials: { baseUrl: 'https://example.com/v1', apiKey: 'never-log-this' }
@@ -130,7 +189,7 @@ async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'her
   cleanup.push(() => connection.close());
   const controller = new AbortController();
   const input = {
-    accountId: newEntityId(),
+    ownerId: owner.ownerId,
     sessionId: newEntityId(),
     runId: newEntityId(),
     callId: 'request-1',
@@ -173,9 +232,14 @@ it.skipIf(process.platform !== 'darwin')(
     expect(await readFile(join(w.launches[0]!.cwd, 'code.ts'), 'utf8')).toBe('first change');
   }
 );
-it
-  .skipIf(process.platform !== 'darwin')
-  .each((['workbuddy', 'deepseek-harness', 'hermes-agent'] as const).flatMap((provider) => ['approve', 'reject', 'changed', 'revoked', 'aborted', 'no-handler'].map((scenario) => ({ provider, scenario }))))(
+it.skipIf(process.platform !== 'darwin').each(
+  (['workbuddy', 'deepseek-harness', 'hermes-agent'] as const).flatMap((provider) =>
+    ['approve', 'reject', 'changed', 'revoked', 'aborted', 'no-handler'].map((scenario) => ({
+      provider,
+      scenario
+    }))
+  )
+)(
   'native host file writes require exact live KeeCo approval: $provider $scenario',
   async ({ provider, scenario }) => {
     const w = await world(provider, 'native-write');
@@ -272,7 +336,7 @@ it('refuses missing authority before launching and rejects symlink profiles', as
   await expect(w.connection.run(w.input)).rejects.toThrow('revoked');
   expect(w.launches).toHaveLength(0);
   await mkdir(w.config.home);
-  await symlink(w.root, join(w.config.home, w.input.accountId));
+  await symlink(w.root, join(w.config.home, w.input.ownerId));
   await expect(w.connection.run(w.input)).rejects.toThrow('profile_symlink');
 });
 it.each(['lost', 'cleanup'])(
@@ -345,21 +409,41 @@ it('coalesces repeated permission checks for one call without reusing approval a
 });
 
 it.each(['zcode', 'workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'] as const)(
-  '%s publishes provider-scoped live activities and recoverable terminal snapshots', async provider => {
+  '%s publishes provider-scoped live activities and recoverable terminal snapshots',
+  async (provider) => {
     const w = await world(provider, 'presentation');
-    const snapshots: Array<{ provider?: string; value: { kind: string; status: string; text?: string } }> = [];
-    const result = await w.connection.run({ ...w.input, present: async x => { snapshots.push(x); } });
+    const snapshots: Array<{
+      provider?: string;
+      value: { kind: string; status: string; text?: string };
+    }> = [];
+    const result = await w.connection.run({
+      ...w.input,
+      present: async (x) => {
+        snapshots.push(x);
+      }
+    });
     expect(result.state).toBe('completed');
-    expect(snapshots.some(x => x.value.kind === 'message' && x.value.text === '正在检查')).toBe(true);
+    expect(snapshots.some((x) => x.value.kind === 'message' && x.value.text === '正在检查')).toBe(
+      true
+    );
     const saved = await w.store.activities(w.input.sessionId);
-    expect(saved.every(x => x.provider === provider)).toBe(true);
-    expect(saved.filter(x => x.value.phase === 'final_answer')).toHaveLength(1);
-    expect(saved.filter(x => x.value.kind === 'tool')).toHaveLength(1);
-    if (provider === 'openclaw') expect(saved.find(x => x.value.kind === 'tool')?.value).toMatchObject({ status: 'failed', evidence: 'keeco-observed' });
-    else expect(snapshots.some(x => x.value.kind === 'tool' && x.value.status === 'running')).toBe(true);
+    expect(saved.every((x) => x.provider === provider)).toBe(true);
+    expect(saved.filter((x) => x.value.phase === 'final_answer')).toHaveLength(1);
+    expect(saved.filter((x) => x.value.kind === 'tool')).toHaveLength(1);
+    if (provider === 'openclaw')
+      expect(saved.find((x) => x.value.kind === 'tool')?.value).toMatchObject({
+        status: 'failed',
+        evidence: 'keeco-observed'
+      });
+    else
+      expect(snapshots.some((x) => x.value.kind === 'tool' && x.value.status === 'running')).toBe(
+        true
+      );
     expect(await w.all.forProvider('codex').activities(w.input.sessionId)).toEqual([]);
     expect(await w.store.activities(newEntityId())).toEqual([]);
     const reopened = (await openExternalAgentStore(w.db)).forProvider(provider);
-    expect((await reopened.activities(w.input.sessionId)).map(x => x.id)).toEqual(saved.map(x => x.id));
+    expect((await reopened.activities(w.input.sessionId)).map((x) => x.id)).toEqual(
+      saved.map((x) => x.id)
+    );
   }
 );

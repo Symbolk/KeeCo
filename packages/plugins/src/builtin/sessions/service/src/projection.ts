@@ -77,6 +77,7 @@ export interface SessionProjectionStore {
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
     }

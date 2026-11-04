@@ -1,7 +1,8 @@
 import {
   StreamingSpeechCapture,
   type SpeechAudioSource,
-  streamingSpeechCaptureSupported
+  streamingSpeechCaptureSupported,
+  streamingSpeechCaptureUnsupportedMessage
 } from '@keeco/components/advanced';
 import type { CaptureInterruptionReason } from '@keeco/contracts';
 
@@ -98,9 +99,7 @@ export class MeetingTranscriptionController {
   async start(): Promise<void> {
     if (this.phase !== 'idle') return;
     if (!meetingTranscriptionSupported()) {
-      throw new Error(
-        '当前浏览器不支持流式语音识别，请改用较新版本的 Chrome / Edge 并通过 HTTPS 或 localhost 访问'
-      );
+      throw new Error(streamingSpeechCaptureUnsupportedMessage());
     }
     this.originPerf = null;
     this.stopping = null;

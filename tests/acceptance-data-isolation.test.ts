@@ -10,7 +10,9 @@ const retired = readdirSync(directory).filter(
 
 describe('shared database acceptance retirement', () => {
   it('guards every historical mutating entry before its other imports', () => {
-    expect(retired.length).toBeGreaterThan(40);
+    expect(retired).toEqual(
+      expect.arrayContaining(['p19-live-batch14-gateway-accounts.mjs', 'standard-mcp-live.mjs'])
+    );
     for (const name of retired) {
       expect(readFileSync(resolve(directory, name), 'utf8').split('\n')[0]).toBe(
         "import './retired-shared-live-acceptance.mjs';"

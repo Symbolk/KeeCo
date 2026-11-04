@@ -1,0 +1,12 @@
+{
+  "workspaceOverflow": {
+    "scroll": 390,
+    "width": 390
+  },
+  "workspace": "新的会话\n日程\n编辑\n归档\n项目概览\n新建日程\n文本生成日程\n刷新\n日程列表\n日程来源\n14:00 – 14:30\n30 分钟\nK\nKeeCo 日程\n应用商店路径验收\n\n会议链接待确认\n\n缺少会议链接\n打开会议",
+  "formOverflow": {
+    "scroll": 390,
+    "width": 390
+  },
+  "form": "新建日程\n标题\n开始时间\n结束时间\n时区（UTC 偏移）\n取消\n创建"
+}

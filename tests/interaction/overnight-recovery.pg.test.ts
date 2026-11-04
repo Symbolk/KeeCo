@@ -47,7 +47,7 @@ describeInteractionPg('WP13 pg: overnight recovery', () => {
     const resources = new ResourceManager({ store, provider });
     const result = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -65,7 +65,7 @@ describeInteractionPg('WP13 pg: overnight recovery', () => {
     await storeA.associateSessionResource({
       sessionId,
       resourceId: resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now: new Date()
     });
 
@@ -101,10 +101,10 @@ describeInteractionPg('WP13 pg: overnight recovery', () => {
     await storeA.associateSessionResource({
       sessionId,
       resourceId: fresh.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now: new Date()
     });
-    const linked = await storeA.listSessionResources({ ownerAccountId: ACCOUNT, sessionId });
+    const linked = await storeA.listSessionResources({ ownerSubjectId: ACCOUNT, sessionId });
     expect(linked.map((row) => row.id).sort()).toEqual([resource.id, fresh.id].sort());
   });
 
@@ -114,7 +114,7 @@ describeInteractionPg('WP13 pg: overnight recovery', () => {
     const resourcesA = new ResourceManager({ store: storeA, provider });
     const surface = await resourcesA.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId, kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });
@@ -145,7 +145,7 @@ describeInteractionPg('WP13 pg: overnight recovery', () => {
     // unconfirmed, no matter which row or process asks.
     const retry = await resourcesA.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId, kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });

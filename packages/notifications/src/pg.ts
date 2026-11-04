@@ -1,4 +1,5 @@
 import type { Pool, QueryResultRow } from 'pg';
+import { pgExecutor } from '@keeco/storage';
 import {
   NotificationError,
   type CreateNotification,
@@ -57,7 +58,7 @@ export class PgNotificationStore implements NotificationStore {
 
   /** Legacy listSQL: unread count is a window over the full owner scope. */
   async list(tenantId: string, userId: string, limit: number): Promise<ListResult> {
-    const result = await this.pool.query<ListRow>(
+    const result = await pgExecutor(this.pool).query<ListRow>(
       `SELECT ${COLUMNS},
               COUNT(*) FILTER (WHERE read_at IS NULL) OVER () AS unread_count
          FROM app_notifications
@@ -74,7 +75,7 @@ export class PgNotificationStore implements NotificationStore {
 
   /** Legacy markReadSQL: COALESCE keeps the first read timestamp. */
   async markRead(tenantId: string, userId: string, id: string): Promise<Notification> {
-    const result = await this.pool.query<NotificationRow>(
+    const result = await pgExecutor(this.pool).query<NotificationRow>(
       `UPDATE app_notifications
           SET read_at = COALESCE(read_at, now()), updated_at = now()
         WHERE id = $1 AND tenant_id = $2 AND user_id = $3
@@ -88,7 +89,7 @@ export class PgNotificationStore implements NotificationStore {
 
   /** Legacy createSQL: refuses owners that are missing or not active. */
   async create(input: CreateNotification): Promise<Notification> {
-    const result = await this.pool.query<NotificationRow>(
+    const result = await pgExecutor(this.pool).query<NotificationRow>(
       `INSERT INTO app_notifications (
          id, tenant_id, user_id, title, body, level, action_label, action_route, created_at, updated_at, source_key
        )

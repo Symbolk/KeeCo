@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { readResourceIdentity, type IdentityService } from '@keeco/identity';
+import { agentManagementOperation } from './management-credentials.js';
 
 export type ResourceActor = { tenantId: string; userId: string };
 declare module 'fastify' {
@@ -36,6 +37,7 @@ export async function resolveRequestResourceActor(
     [/^\/api\/v1\/projects\/([^/]+)(?:\/|$)/, 'projects'],
     [/^\/api\/v1\/runs\/([^/]+)(?:\/|$)/, 'agent_runs'],
     [/^\/api\/v1\/agents\/([^/]+)(?:\/|$)/, 'agents'],
+    [/^\/api\/v1\/skill\/revisions\/([^/]+)\/publication-revisions$/, 'skill_revisions'],
     [/^\/api\/v1\/skills\/([^/]+)(?:\/|$)/, 'skills'],
     [/^\/api\/v1\/models\/([^/]+)(?:\/|$)/, 'models']
   ];
@@ -47,6 +49,11 @@ export async function resolveRequestResourceActor(
       break;
     }
   }
+  // Agent authoring uses static operation names plus an actual resource locator.
+  // The locator selects an existing row; the membership lookup below grants no new rights.
+  const agentId = (request.query as { agentId?: unknown }).agentId;
+  if (agentManagementOperation(path) && typeof agentId === 'string')
+    target = { table: 'agents', id: agentId };
   // New inputs attached to an existing project/session retain that resource's
   // ownership. Other body fields never influence the actor.
   if (
@@ -68,6 +75,64 @@ export async function resolveRequestResourceActor(
     request.body && typeof request.body === 'object'
       ? (request.body as Record<string, unknown>)
       : {};
+  // Workflow and installation operations follow the actual resource, without
+  // asking the account to switch contexts. Account-level reads/removal remain
+  // available after membership loss; installation references are owner-scoped.
+  if (!target) {
+    const parameters = request.query as Record<string, unknown>;
+    const workflowRoute = /^\/api\/v1\/workflows(?:\/|$)/.test(path);
+    const installationRoute = /^\/api\/self\/v1\/workflow-installations(?:\/|$)/.test(path);
+    const executionRoute = /^\/api\/runtime\/v1\/executions(?:\/|$)/.test(path);
+    const updateId =
+      /^\/api\/self\/v1\/workflow-installations\/([^/]+)\/(?:update|run-contract)$/.exec(path)?.[1];
+    const installationId = updateId ?? (executionRoute ? body.installationId : undefined);
+    if (typeof installationId === 'string' && account?.accountId) {
+      const installed = (
+        await pool.query<{ tenant_id: string }>(
+          'SELECT tenant_id FROM workflow_account_installations WHERE id=$1 AND account_id=$2',
+          [installationId, account.accountId]
+        )
+      ).rows[0];
+      if (installed) {
+        const member = actors.find((candidate) => candidate.tenantId === installed.tenant_id);
+        if (!member) return false;
+        const user = await identity.userById(member.userId);
+        if (!user || user.status !== 'active') return false;
+        request.sessionPrincipal = {
+          ...principal,
+          user,
+          authenticatedUserId: principal.authenticatedUserId ?? principal.user.id
+        };
+        return true;
+      }
+    }
+    const workflowId = parameters.workflowId ?? body.workflowId ?? body.workflow_id;
+    if (
+      (workflowRoute ||
+        executionRoute ||
+        (installationRoute && request.method === 'POST' && !updateId)) &&
+      typeof workflowId === 'string'
+    )
+      target = { table: 'workflows', id: workflowId };
+    else if (
+      executionRoute &&
+      typeof (body.runtimeRevisionId ?? parameters.runtimeRevisionId) === 'string'
+    )
+      target = {
+        table: 'workflow_runtime_revisions',
+        id: String(body.runtimeRevisionId ?? parameters.runtimeRevisionId)
+      };
+    else if (executionRoute && typeof (parameters.executionID ?? body.executionID) === 'string')
+      target = {
+        table: 'workflow_executions',
+        id: String(parameters.executionID ?? body.executionID)
+      };
+    else if (
+      path === '/api/runtime/v1/human-tasks/decisions' &&
+      typeof parameters.humanTaskID === 'string'
+    )
+      target = { table: 'workflow_runtime_waits', id: parameters.humanTaskID };
+  }
   if (!target && /^\/api\/(?:self\/)?v1\/knowledge(?:\/|$)/.test(path)) {
     const parameters = request.query as Record<string, unknown>;
     const baseId = parameters.knowledgeBaseId ?? body.knowledgeBaseId;
@@ -112,9 +177,10 @@ export async function resolveRequestResourceActor(
   if (!target) return true;
   // Static table allowlist above; only the ID is request data.
   const row = (
-    await pool.query<{ tenant_id: string }>(`SELECT tenant_id FROM ${target.table} WHERE ${target.table === 'session_surfaces' ? 'surface_id' : 'id'}=$1`, [
-      target.id
-    ])
+    await pool.query<{ tenant_id: string }>(
+      `SELECT tenant_id FROM ${target.table} WHERE ${target.table === 'session_surfaces' ? 'surface_id' : 'id'}=$1`,
+      [target.id]
+    )
   ).rows[0];
   if (!row) return true; // Preserve domain-specific validation and not-found replies.
   const actor = actors.find((candidate) => candidate.tenantId === row.tenant_id);

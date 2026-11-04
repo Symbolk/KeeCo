@@ -28,6 +28,8 @@ const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSl
 const execPath = 'node'; // Executables belong to the project runtime image, not the API host.
 
 describePg('project workspace: materialization, process sync-back, git and facts', () => {
+  // The full flow starts multiple real containers. Individual commands and recovery polls
+  // retain their own deadlines when the Docker host is under load.
   it('runs controlled commands against the database-authoritative tree', async () => {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw Error('Dedicated test database required');
@@ -922,7 +924,7 @@ describePg('project workspace: materialization, process sync-back, git and facts
             path: 'native.txt',
             expectedRevision: nativeConflict.revision
           })
-        ).rejects.toThrow(/变化/);
+        ).resolves.toMatchObject({ state: 'not_applied', reason: expect.stringMatching(/变化/) });
         const newConflict = await nativeGit('review', { view: 'conflict', path: 'native.txt' });
         expect(
           await nativeGit('conflict_resolve', {
@@ -1273,5 +1275,5 @@ describePg('project workspace: materialization, process sync-back, git and facts
         }
       }
     }
-  }, 180_000);
+  }, 300_000);
 });

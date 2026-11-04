@@ -53,7 +53,9 @@ try {
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let output = '';
-  child.stdout.on('data', chunk => { output += chunk.toString(); });
+  child.stdout.on('data', (chunk) => {
+    output += chunk.toString();
+  });
   child.stderr.on('data', () => {});
   const timeout = setTimeout(() => child.kill('SIGTERM'), 30_000);
   try {
@@ -61,8 +63,10 @@ try {
       child.once('exit', resolve);
       child.once('error', reject);
     });
-  } finally { clearTimeout(timeout); }
-  const receipt = output.split('\n').find(line => line.startsWith('NATIVE_RECEIPT '));
+  } finally {
+    clearTimeout(timeout);
+  }
+  const receipt = output.split('\n').find((line) => line.startsWith('NATIVE_RECEIPT '));
   if (receipt) report.receipt = JSON.parse(receipt.slice('NATIVE_RECEIPT '.length));
   report.passed = report.exitCode === 0 && report.receipt?.shown === 1;
   if (!report.passed) process.exitCode = 1;

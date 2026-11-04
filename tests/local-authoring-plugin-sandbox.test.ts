@@ -190,18 +190,17 @@ it.runIf(process.platform === 'darwin')(
     };
     try {
       host = await startPersonalLocal(config, options);
-      const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+      const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const headers = {
         host: '127.0.0.1',
         origin: 'http://127.0.0.1',
-        cookie: `${config.identity.cookieName}=${boot.login.token}`
+        cookie: `${config.identity.cookieName}=${boot.token}`
       };
       const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
         const r = await host!.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
         expect(r.statusCode, r.body).toBe(status);
         return r.json();
       };
-      const me = await call('GET', '/api/v1/me');
 
       const files = [
         {
@@ -232,7 +231,7 @@ it.runIf(process.platform === 'darwin')(
         packageId: imported.revision.packageId,
         idempotencyKey: 'isolated-install',
         scopeKind: 'user',
-        scopeId: me.id
+        scopeId: boot.owner.userId
       });
       installationId = installed.id;
       await call(
@@ -264,7 +263,7 @@ it.runIf(process.platform === 'darwin')(
       };
       const commands = await call('GET', '/api/v1/session-commands');
       expect(commands.commands.map((c: { command: string }) => c.command)).toEqual(
-        expect.arrayContaining(['/agent-creator', '/agent-creator'])
+        expect.arrayContaining(['/agent-creator', '/skill-creator'])
       );
       const provider = await call(
         'POST',
@@ -296,7 +295,7 @@ it.runIf(process.platform === 'darwin')(
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
       const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
         .capabilities;
-      const required = ['agent.capabilities', 'agent_creator_create', 'agent_creator_test'];
+      const required = ['agent_creator_create', 'agent_creator_test'];
       const selected = capabilities.filter((item: { id: string }) => required.includes(item.id));
       expect(selected).toHaveLength(required.length);
       await call('POST', '/api/v1/account/capability-settings/batch', {
@@ -350,7 +349,7 @@ it.runIf(process.platform === 'darwin')(
         runId: run!.id,
         sessionId: turn.sessionId,
         bindingDigest: run!.binding!.closureDigest,
-        principal: { subjectId: me.id }
+        principal: { subjectId: boot.owner.userId }
       });
       expect(job.pins['agent.create'].code.artifacts.length).toBeGreaterThan(1);
       const codeOwner = (
@@ -358,7 +357,7 @@ it.runIf(process.platform === 'darwin')(
           'SELECT id FROM authoring_code_owner WHERE singleton=1'
         )
       ).rows[0]!.id;
-      expect(codeOwner).not.toBe(me.id);
+      expect(codeOwner).not.toBe(boot.owner.userId);
       for (const pin of job.pins['agent.create'].code.artifacts) {
         const row = (
           await host.runtime.context.sqliteDatabase.query(
@@ -593,7 +592,7 @@ it.runIf(process.platform === 'darwin')(
           (row) => row.status === 'succeeded' && String(row.binding).includes(installationId)
         )
       ).toBe(true);
-      expect((await call('GET', '/api/v1/session-commands')).commands).toHaveLength(4);
+      expect((await call('GET', '/api/v1/session-commands')).commands).toEqual(commands.commands);
     } finally {
       await host?.close();
       await new Promise<void>((done) => wire.close(() => done()));

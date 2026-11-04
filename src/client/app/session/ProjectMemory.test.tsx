@@ -108,7 +108,9 @@ it('does not show a late document from a previous project', async () => {
     )
     .mockResolvedValue({ ...document, memory: { text: '' } });
   const view = render(<ProjectMemory key="a" projectId="project-a" active />);
-  await waitFor(() => expect(api.read).toHaveBeenCalledWith('project-a', { signal: expect.any(AbortSignal) }));
+  await waitFor(() =>
+    expect(api.read).toHaveBeenCalledWith('project-a', { signal: expect.any(AbortSignal) })
+  );
   view.rerender(<ProjectMemory key="b" projectId="project-b" active />);
   await screen.findByText(/还没有项目记忆/);
   finish(document);

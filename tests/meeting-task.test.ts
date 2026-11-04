@@ -49,7 +49,7 @@ it('submits the meeting through ordinary admission and reads its real run status
       getInput: async () => ({ status: 'runtime_received' }),
       listInputs: async () => [{ targetRunId: 'shared-run', status: 'runtime_received' }]
     } as unknown as SessionAdmissionStore,
-    runs: () => ({ getRunByIdempotency }) as unknown as RunStore
+    runs: () => ({ getRunByIdempotency, getRun: async () => null }) as unknown as RunStore
   });
   const task = {
     submissionToken: await port.prepare(actor),

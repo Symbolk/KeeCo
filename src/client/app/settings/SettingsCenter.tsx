@@ -1,3 +1,4 @@
+import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { Suspense, useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
@@ -8,7 +9,6 @@ import { SettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
 import {
   isSettingsManagedPath,
   settingsPageTitle,
@@ -34,22 +34,25 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const host = useDesktopWindow();
   const nativeMobile = hasMobileNativeCarrier();
   const compact = useCompactViewport();
-  const { status } = useAuth();
-  const connection = useAccountConnection({ enabled: status === 'authenticated' });
+  const { user } = useAuth();
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
-  const groups = translatedSettingsGroups({ native: nativeMobile, local: connection.data?.mode === 'local' })
+  const { scopes } = useManagementScopes(user);
+  const groups = translatedSettingsGroups({
+    management: scopes.length > 0,
+    native: nativeMobile,
+    local: user?.kind === 'local-owner'
+  })
     .map((group) => ({
       label: group.label,
-      items: group.items
-        .map(({ Icon, ...item }) => ({
-          ...item,
-          label:
-            compact && item.id === activeId
-              ? settingsPageTitle(location.pathname, location.search, location.hash)
-              : item.label,
-          icon: <Icon size={17} />
-        }))
+      items: group.items.map(({ Icon, ...item }) => ({
+        ...item,
+        label:
+          compact && item.id === activeId
+            ? settingsPageTitle(location.pathname, location.search, location.hash)
+            : item.label,
+        icon: <Icon size={17} />
+      }))
     }))
     .filter((group) => group.items.length > 0);
   return (
@@ -82,6 +85,18 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
 
 export function SettingsProfileLayout() {
   const { user } = useAuth();
+  const location = useLocation();
+  if (user?.kind === 'local-owner' || hasMobileNativeCarrier()) {
+    const path = location.pathname.replace(/\/$/, '');
+    if (['/profile', '/profile/card'].includes(path))
+      return <Navigate to="/profile/devices" state={location.state} replace />;
+    if (
+      ['/profile/api-keys', '/profile/token', '/profile/billing', '/profile/insights'].includes(
+        path
+      )
+    )
+      return <Navigate to="/profile/connections" state={location.state} replace />;
+  }
   if (user?.passwordChangeRequired) return <Navigate to={LOGIN_CONTINUE_PATH} replace />;
   return <Outlet />;
 }

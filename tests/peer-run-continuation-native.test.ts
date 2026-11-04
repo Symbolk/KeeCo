@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import type { PeerGrantView } from '@keeco/contracts';
 import { PeerTrustError } from '@keeco/identity';
+import { readRemoteRunContinuation } from '@keeco/agent-runtime';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
 import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
 
@@ -103,6 +104,10 @@ it('continues a sealed native predecessor through agent plugins and the same pee
       [attachmentId, imageId]
     );
     expect(sourceRunId).not.toBe('');
+    const sourceBefore = await a.runtime.runs!.store.getRun(sourceRunId);
+    expect(sourceBefore?.binding?.tools.length).toBeGreaterThan(256);
+    const sourceBinding = JSON.stringify(sourceBefore!.binding);
+    const sourceWorking = await a.runtime.runs!.store.getWorkingSnapshot(sourceRunId);
     const sourceGrant = await a.command<PeerGrantView>('grant', {
       pairingId,
       resourceId: pair.localDeviceId,
@@ -153,6 +158,15 @@ it('continues a sealed native predecessor through agent plugins and the same pee
         throw new PeerTrustError('isolated_material_offline', 503);
       return originalCall(...args);
     };
+    const controlBytes: number[] = [];
+    const sourceCall = a.service.call.bind(a.service);
+    a.service.call = async (...args: Parameters<typeof sourceCall>) => {
+      if (args[1] === '/v1/tasks/submit') {
+        controlBytes.push(Buffer.byteLength(JSON.stringify(args[2])));
+        expect(controlBytes.at(-1)).toBeLessThanOrEqual(32768);
+      }
+      return sourceCall(...args);
+    };
     const result = (await invokeNativePeerTool(a, 'session.continue.remote', {
       runId: sourceRunId,
       target: `device:${pair.peerDeviceId}:${targetGrant.id}`,
@@ -160,6 +174,11 @@ it('continues a sealed native predecessor through agent plugins and the same pee
     })) as { delegationId: string; sourceRunId: string; checkpointId: string };
     expect(result, JSON.stringify(result)).toHaveProperty('checkpointId');
     expect(result.sourceRunId).toBe(sourceRunId);
+    expect(controlBytes.length).toBeGreaterThan(0);
+    // The real transport must still enforce the unchanged control envelope ceiling.
+    await expect(
+      sourceCall(pair, '/v1/tasks/submit', { padding: 'x'.repeat(32768) })
+    ).rejects.toThrow('peer_request_too_large');
     await expect.poll(() => chunks, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
     expect(targetCalls).toBe(0);
     disconnect = false;
@@ -208,6 +227,11 @@ it('continues a sealed native predecessor through agent plugins and the same pee
       .toBe('succeeded');
     expect(targetCalls).toBe(1);
     const checkpoint = await a.runtime.runs!.store.getCheckpoint(result.checkpointId);
+    expect(readRemoteRunContinuation(checkpoint!.state).capabilities).toEqual([]);
+    expect(JSON.stringify((await a.runtime.runs!.store.getRun(sourceRunId))!.binding)).toBe(
+      sourceBinding
+    );
+    expect(await a.runtime.runs!.store.getWorkingSnapshot(sourceRunId)).toEqual(sourceWorking);
     const child = (
       await b.runtime.runtime.context.sqliteDatabase.query('SELECT id,input FROM agent_runs')
     ).rows[0]!;

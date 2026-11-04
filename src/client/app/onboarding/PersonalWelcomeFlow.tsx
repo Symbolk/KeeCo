@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Alert, Button, Input, Modal, PrimaryActionButton, theme } from '@keeco/components/basic';
-import type { ConnectionCode } from '@keeco/contracts';
+import { serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
 import {
   UserRound,
   Building2,
@@ -9,9 +9,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ScanLine,
-  Check,
-  Database,
-  ShieldCheck
+  Check
 } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { SystemScanDialog } from '../../shared/scan/SystemScanDialog';
@@ -80,17 +78,6 @@ export function PersonalWelcomeFlow({
           : step === 'enterprise'
             ? '连接企业资源'
             : '连接已有设备';
-  const subtitle = ready
-    ? '模型已验证，并绑定为你的默认模型'
-    : step === 'choice'
-      ? '选择适合你的使用方式'
-      : step === 'personal'
-        ? '选择一种方式，让 KeeCo 准备就绪'
-        : step === 'model'
-          ? '填写连接信息，其余交给 KeeCo'
-          : step === 'enterprise'
-            ? '由组织统一提供模型与设备'
-            : '连接另一台已运行 KeeCo 的设备';
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -203,7 +190,6 @@ export function PersonalWelcomeFlow({
         <h1 ref={heading} tabIndex={-1}>
           {interfaceCopy(title)}
         </h1>
-        <p>{interfaceCopy(subtitle)}</p>
       </header>
       {ready ? (
         <div className="personal-welcome-ready">
@@ -223,12 +209,9 @@ export function PersonalWelcomeFlow({
           <PrimaryActionButton size="large" block onClick={onStart}>
             {interfaceCopy('进入 KeeCo')}
           </PrimaryActionButton>
-          <Button type="link" onClick={onStart}>
-            {interfaceCopy('稍后连接设备')}
-          </Button>
         </div>
       ) : !signedIn ? (
-        <Button type="text" onClick={onSignIn}>
+        <Button type="primary" onClick={onSignIn}>
           {interfaceCopy('登录并继续')}
         </Button>
       ) : modelState === 'loading' ? (
@@ -329,7 +312,12 @@ export function PersonalWelcomeFlow({
                     return;
                   }
                   try {
-                    setConnection(resolveScanContent(connectionValue).connection);
+                    const value = connectionValue.trim();
+                    const code =
+                      step === 'enterprise' && /^https:\/\/[^/?#]+\/?$/iu.test(value)
+                        ? serviceConnectionCard(value)
+                        : value;
+                    setConnection(resolveScanContent(code).connection);
                   } catch {
                     setConnectionError('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。');
                   }
@@ -398,16 +386,6 @@ export function PersonalWelcomeFlow({
               )}
               {step === 'enterprise' ? (
                 <>
-                  <div className="personal-welcome-resource-facts">
-                    <p>
-                      <Database size={22} aria-hidden />
-                      {interfaceCopy('获取你有权限使用的资源')}
-                    </p>
-                    <p>
-                      <ShieldCheck size={22} aria-hidden />
-                      {interfaceCopy('验证默认模型后即可开始')}
-                    </p>
-                  </div>
                   <p className="personal-welcome-connection-note">
                     {interfaceCopy('没有可用模型时，可联系管理员。')}
                   </p>
@@ -420,9 +398,6 @@ export function PersonalWelcomeFlow({
             </div>
           )}
         </>
-      )}
-      {!ready && step === 'choice' && (
-        <footer className="personal-welcome-footer">{interfaceCopy('之后可在设置中调整')}</footer>
       )}
     </div>
   );

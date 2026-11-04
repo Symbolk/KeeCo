@@ -1,7 +1,70 @@
 import XCTest
+import UIKit
 @testable import App
 
 final class KeePrivateFileStoreTests: XCTestCase {
+  /// Explicit acceptance only: prepare supplies the unmodified real-model
+  /// Office exports under Generated/public. CI without them does not claim it.
+  func testActualOfficeExportsAndShareSheets() throws {
+    let extensions = ["docx", "xlsx", "pptx"]
+    let sources = try extensions.map { ext -> (String, Data) in
+      guard let url = Bundle.main.url(forResource: "office-acceptance", withExtension: ext, subdirectory: "public") else {
+        throw XCTSkip("Real-model Office acceptance exports were not supplied")
+      }
+      let bytes = try Data(contentsOf: url)
+      XCTAssertEqual(Array(bytes.prefix(2)), [0x50, 0x4b])
+      return (ext, bytes)
+    }
+    guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+      XCTFail("A real foreground simulator scene is required"); return
+    }
+    let previous = scene.windows.first(where: { $0.isKeyWindow })
+    let window = UIWindow(windowScene: scene)
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.makeKeyAndVisible()
+    let facility = KeeDeviceFacilities()
+    defer {
+      _ = facility.call("close", "{}")
+      window.isHidden = true
+      previous?.makeKeyAndVisible()
+    }
+    func invoke(_ op: String, _ input: [String: Any]) throws -> Any {
+      let data = try JSONSerialization.data(withJSONObject: input)
+      let response = facility.call(op, String(data: data, encoding: .utf8)!)
+      let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any])
+      XCTAssertNil(envelope["error"], response)
+      return try XCTUnwrap(envelope["value"])
+    }
+    for (ext, bytes) in sources {
+      for action in ["file.share", "file.export"] {
+        let id = try XCTUnwrap(try invoke("start", ["action": action, "input": [:]]) as? Int)
+        for offset in stride(from: 0, to: bytes.count, by: 65536) {
+          _ = try invoke("append", ["id": id, "offset": offset, "data": bytes.subdata(in: offset..<min(offset + 65536, bytes.count)).base64EncodedString()])
+        }
+        _ = try invoke("present", ["id": id, "mediaType": "application/octet-stream", "name": "KeeCo手机Office一期.\(ext)"])
+        let presented = expectation(for: NSPredicate { _, _ in
+          if action == "file.share" { return controller.presentedViewController is UIActivityViewController }
+          return controller.presentedViewController is UIDocumentPickerViewController
+        }, evaluatedWith: controller)
+        wait(for: [presented], timeout: 20)
+        let result = try XCTUnwrap(try invoke("poll", ["id": id]) as? [String: Any])
+        XCTAssertEqual(result["status"] as? String, "pending", "Opening a panel must not claim a file was sent or saved")
+        let rendered = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+          window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let screenshot = XCTAttachment(image: rendered)
+        screenshot.name = "\(action)-\(ext)"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        // No recipient is chosen and no external send is authorized.
+        _ = try invoke("release", ["id": id])
+        let dismissed = expectation(for: NSPredicate { _, _ in controller.presentedViewController == nil }, evaluatedWith: controller)
+        wait(for: [dismissed], timeout: 10)
+      }
+    }
+  }
+
   private var store: KeePrivateFileStore!
   private var root: URL!
 

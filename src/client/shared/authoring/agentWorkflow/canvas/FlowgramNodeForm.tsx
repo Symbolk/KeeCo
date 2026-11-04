@@ -259,9 +259,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
               </span>
             ) : null}
           </div>
-          {isAuthorizationGroup ? (
-            <small>{interfaceCopy('UCP/DAP 安全授权 · 最小 Grant 记忆访问')}</small>
-          ) : profile.summary !== nodeTitle ? (
+          {!isAuthorizationGroup && profile.summary !== nodeTitle ? (
             <small>{profile.summary}</small>
           ) : null}
         </div>

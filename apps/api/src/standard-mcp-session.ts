@@ -7,15 +7,19 @@ import {
 import type { SessionPluginSelection } from '@keeco/contracts';
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import {
+  describeMcpPluginCapability,
   digest,
   standardMcpPluginKey,
-  describeMcpPluginCapability,
   type InstalledMcpOwner,
   type InstalledMcpStore
 } from '@keeco/protocol-mcp';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
-import { standardMarketRelease } from './standard-market-catalog-projection.js';
-import { standardMarketActor } from './plugin-market-standard.js';
+import { standardPluginDisplay } from './standard-plugin-display.js';
+const standardActor = (actor: { tenantId: string; userId: string }) => ({
+  tenantId: actor.tenantId,
+  subjectId: actor.userId,
+  subjectKind: 'user' as const
+});
 
 const hash = (value: unknown) => `sha256:${digest(value)}`;
 /** One session projection for both storage adapters. No package bytes are executed here. */
@@ -30,14 +34,14 @@ export class StandardMcpSession {
 
   async handles(actor: { tenantId: string; userId: string }, selection: SessionPluginSelection) {
     if (!('installationId' in selection)) return false;
-    return (await this.service.listInstallations(standardMarketActor(actor))).some(
+    return (await this.service.listInstallations(standardActor(actor))).some(
       (row) =>
         row.installation.id === selection.installationId &&
         row.revision.components.some((c) => c.kind === 'mcp-server')
     );
   }
   async catalog(actor: { tenantId: string; userId: string }): Promise<CordisPluginDocument[]> {
-    const rows = await this.service.listInstallations(standardMarketActor(actor));
+    const rows = await this.service.listInstallations(standardActor(actor));
     const ready = await this.owner.availableComponents({
       tenantId: actor.tenantId,
       workspaceId: this.workspaceId,
@@ -68,7 +72,7 @@ export class StandardMcpSession {
           row.installation.observedState === 'active' &&
           row.control.phase === 'idle' &&
           operations.length > 0;
-        const display = standardMarketRelease(row.revision)
+        const display = standardPluginDisplay(row.revision)
           .display as unknown as CordisPluginDocument;
         return {
           ...display,
@@ -115,9 +119,16 @@ export class StandardMcpSession {
       subjectKind: 'user' as const
     };
     const snapshot = await this.service.inspect(actor, selection.installationId);
-    if (selection.versionPolicy === 'pinned' && selection.controlVersion !== snapshot.installation.controlVersion)
+    if (
+      selection.versionPolicy === 'pinned' &&
+      selection.controlVersion !== snapshot.installation.controlVersion
+    )
       throw new Error('MCP installation selection changed');
-    selection = { ...selection, controlVersion: snapshot.installation.controlVersion, versionPolicy: 'pinned' };
+    selection = {
+      ...selection,
+      controlVersion: snapshot.installation.controlVersion,
+      versionPolicy: 'pinned'
+    };
     if (
       !selection.operations.length ||
       new Set(selection.operations).size !== selection.operations.length

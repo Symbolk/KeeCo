@@ -12,6 +12,13 @@ export const sessionImportOriginSchema = z.strictObject({
         role: z.enum(['input', 'agent', 'summary', 'notice']),
         text: z.string().max(1000000),
         inputId: z.null(),
+        summarySource: z
+          .strictObject({
+            sessionId: z.string().min(1).max(2048),
+            itemId: z.string().min(1).max(2048),
+            fingerprint: z.string().min(1).max(2048)
+          })
+          .optional(),
         attachmentVersionIds: z.array(z.uuidv7()).max(64).optional()
       })
     )

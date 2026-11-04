@@ -1,5 +1,6 @@
 import type { AcceptSubmissionInput, SessionActorRef } from './admission.js';
 import type { SessionGoalRecord } from './goal-continuation.js';
+import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
 
 export interface GoalAdmissionFence {
   goalId: string;
@@ -80,6 +81,7 @@ export function goalAdmissionMatches(
   const ceiling = input.actor.authorityCeiling as {
     onBehalfOf?: { userId?: string; source?: string };
     historyFromInputSeq?: number;
+    localOwnerAuthentication?: unknown;
   } | null;
   const content = record(input.content) ? input.content : null;
   if (
@@ -103,6 +105,10 @@ export function goalAdmissionMatches(
     ceiling?.onBehalfOf?.source !== 'automation' ||
     ceiling.onBehalfOf.userId !== goal.authorization.principalId ||
     ceiling.historyFromInputSeq !== goal.authorization.historyFromInputSeq ||
+    !jsonDomainDeepEqual(
+      ceiling.localOwnerAuthentication,
+      goal.authorization.localOwnerAuthentication
+    ) ||
     !goal.nextWake ||
     !Number.isFinite(goal.nextWake.getTime()) ||
     goal.nextWake > input.now ||

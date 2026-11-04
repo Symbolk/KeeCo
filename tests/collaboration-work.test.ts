@@ -12,6 +12,7 @@ import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   CollaborationWorkService,
   InMemoryCollaborationStore,
@@ -32,8 +33,10 @@ for (const backend of ['memory', 'postgres'] as const) {
       if (backend === 'postgres') {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('PostgreSQL required');
-        pool = createPool({ ...config.database, schema }, () => {});
-        await migrate(pool, resolve('migrations'), schema);
+        pool = createPool(boundedTestDatabase(config.database, schema), () => {});
+        // Historical WorkItem writers ended at 0203; current retirement is
+        // verified by collaboration-retirement.pg, not this legacy lifecycle.
+        await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
       }
     });
     beforeEach(async () => {
@@ -42,8 +45,11 @@ for (const backend of ['memory', 'postgres'] as const) {
     });
     afterAll(async () => {
       if (pool) {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-        await pool.end();
+        try {
+          await dropTestSchema(pool, schema);
+        } finally {
+          await pool.end();
+        }
       }
     });
     const command = (who: string, workId: string, version: number, action: string, extra = {}) =>

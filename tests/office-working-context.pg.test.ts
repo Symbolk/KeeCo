@@ -1,3 +1,4 @@
+import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,7 +33,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await migrate(pool, resolve('migrations'), schema);
       const sessions = new PgSessionStore(pool),
         runs = new PgRunStore(pool),
-        documents = new PgDocumentStore(pool);
+        documents = new PgDocumentStore(pool, testDocumentContent(pool));
       const actor = { tenantId: 'tenant', userId: 'owner' };
       const principal = {
         tenantId: 'tenant',
@@ -215,7 +216,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         await createPgOfficeWorkingResourceContributor(
           pool,
           new PgRunStore(pool),
-          new PgDocumentStore(pool)
+          new PgDocumentStore(pool, testDocumentContent(pool))
         ).validate!(request, content);
         await pool.query(
           `UPDATE agent_runs SET binding=jsonb_set(binding,'{tools}','[]') WHERE id=$1`,
@@ -263,14 +264,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         await commit('document-0', kind === 'legacy' ? 2 : 3);
         await contributor.validate!(request, content);
         await pool.query(
-          `UPDATE document_revisions SET content_digest=$1 WHERE tenant_id='tenant' AND owner_user_id='owner' AND document_id='document-9' AND version=2`,
+          `UPDATE document_revisions SET content_digest=$1, content_ref=jsonb_set(content_ref,'{digest}',to_jsonb($1::text)) WHERE tenant_id='tenant' AND owner_user_id='owner' AND document_id='document-9' AND version=2`,
           ['b'.repeat(64)]
         );
         await expect(contributor.validate!(request, content)).rejects.toThrow(
           'changed_before_adoption'
         );
         await pool.query(
-          `UPDATE document_revisions SET content_digest=$1 WHERE tenant_id='tenant' AND owner_user_id='owner' AND document_id='document-9' AND version=2`,
+          `UPDATE document_revisions SET content_digest=$1, content_ref=jsonb_set(content_ref,'{digest}',to_jsonb($1::text)) WHERE tenant_id='tenant' AND owner_user_id='owner' AND document_id='document-9' AND version=2`,
           [headDigest]
         );
         // A new Run has no local Office receipts: restore only the sealed,

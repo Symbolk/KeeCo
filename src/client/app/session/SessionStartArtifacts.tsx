@@ -126,7 +126,7 @@ function ArtifactCard({
   opening: boolean;
   onOpen: (description: SessionResourceDescription) => void;
 }) {
- const { describeSessionResource } = useSessionApi();
+  const { describeSessionResource } = useSessionApi();
 
   useInterfaceLanguage();
   const [description, setDescription] = useState<SessionResourceDescription>();

@@ -3,10 +3,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
-import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { EnterpriseCodeService, PgIdentityStore } from '@keeco/identity';
+import { accountWorld, accountCookie } from './helpers/account-world.js';
+import { EnterpriseCodeService } from '@keeco/identity';
 import { registerEnterpriseCodeRoutes } from '../apps/api/src/enterprise-codes.js';
 
 /**
@@ -24,13 +22,9 @@ afterEach(async () => {
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
-async function makeWorld(): Promise<{ pool: Pool; codes: EnterpriseCodeService }> {
-  const fileConfig = await loadConfig(databaseConfig);
-  if (!fileConfig.database) throw new Error('Integration database is not configured');
-  const pool = createPool(fileConfig.database, () => {});
-  cleanup.push(() => pool.end());
-  await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-  return { pool, codes: new EnterpriseCodeService({ pool }) };
+async function makeWorld() {
+  const { app, pool } = await accountWorld(cleanup, 'enterprise_codes');
+  return { app, pool, codes: new EnterpriseCodeService({ pool }) };
 }
 
 async function makeApp(
@@ -102,7 +96,7 @@ describePg('enterprise codes (PostgreSQL)', () => {
   });
 
   it('redeems atomically: invited member row + binding + audit; personal space kept', async () => {
-    const { pool, codes } = await makeWorld();
+    const { pool, codes, app: userApp } = await makeWorld();
     const runId = randomBytes(4).toString('hex');
     const org = `tnt_it_d_org2_${runId}`;
     await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ($1, $2)`, [
@@ -114,20 +108,19 @@ describePg('enterprise codes (PostgreSQL)', () => {
     const code = issued.json().code as string;
 
     // The joining user starts as a personal-space account (D8 journey two).
-    const store = new PgIdentityStore(pool);
-    const personal = await store.createPersonalAccount({
-      tenantId: `tnt_it_d_p_${runId}`,
-      tenantName: 'Personal',
-      userId: `usr_it_d_${runId}`,
-      email: `join-${runId}@d8.example`,
-      displayName: 'Joiner',
-      passwordHash: 'test-hash'
+    const registered = await userApp.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email: `join-${runId}@d8.example`, password: 'isolated-join-password-123' }
     });
-    const userApp = await makeApp(codes, { tenantId: personal.tenantId, userId: personal.id });
+    expect(registered.statusCode, registered.body).toBe(201);
+    const headers = { cookie: accountCookie(registered) };
+    const personal = (await userApp.inject({ url: '/api/v1/me', headers })).json();
 
     const redeemed = await userApp.inject({
       method: 'POST',
       url: '/api/v1/enterprise-codes/redeem',
+      headers,
       payload: { code }
     });
     expect(redeemed.statusCode).toBe(201);
@@ -169,6 +162,7 @@ describePg('enterprise codes (PostgreSQL)', () => {
     const again = await userApp.inject({
       method: 'POST',
       url: '/api/v1/enterprise-codes/redeem',
+      headers,
       payload: { code }
     });
     expect(again.statusCode).toBe(409);

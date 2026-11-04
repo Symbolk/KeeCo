@@ -36,8 +36,137 @@ const LAYOUT_BULLETS: Record<string, string[]> = {
   section: ['02'],
   quote: ['项目组全体'],
   table: ['季度 | 销售额 | 增长率', 'Q1 | 120万 | 12%'],
+  picture: ['配图说明'],
+  data: ['收入 | 120 万'],
   end: ['期待反馈']
 };
+
+test.each([
+  {
+    layout: 'agenda',
+    bullets: [
+      '01  什么是 AgentOS —— 定义、定位与传统 OS 对比',
+      '02  核心概念 —— 关键术语与 Agent 生命周期',
+      '03  系统架构 —— 分层架构与核心组件',
+      '04  工具与能力 —— 工具编排、接入与权限',
+      '05  记忆与上下文 —— 记忆层级与窗口管理',
+      '06  多 Agent 协作 —— 协作模式与通信',
+      '07  安全与治理 —— 权限、审计与人类监督',
+      '08  趋势与展望 —— 标准化协议与生态发展'
+    ]
+  },
+  { layout: 'bullets', bullets: Array.from({ length: 8 }, (_, i) => `短要点 ${i + 1}`) },
+  { layout: 'columns', bullets: Array.from({ length: 8 }, (_, i) => `分栏要点 ${i + 1}`) },
+  { layout: 'end', bullets: ['谢谢观看', '欢迎讨论'] },
+  { layout: 'section', bullets: ['智能体运行环境与资源治理'] },
+  { layout: 'metrics', bullets: ['预算 | 120 | 万元', '成本'] },
+  { layout: 'dashboard', bullets: ['预算 | 120 | 万元', '成本'] },
+  {
+    layout: 'bullets',
+    bullets: [
+      'An English paragraph that exceeds the old ninety-character threshold but fits within the actual full-width text box.'
+    ]
+  }
+] as const)('$layout retains all supplied content using actual geometry', ({ layout, bullets }) => {
+  const opened = openDocument(createPresentation('原文'), testHost);
+  const candidate = applyCommands(
+    opened,
+    [
+      {
+        type: 'insertSlide',
+        clientRef: 'page',
+        title: '内容',
+        layout,
+        theme: 'tech',
+        bullets: [...bullets]
+      }
+    ],
+    testHost,
+    { singleSlide: true }
+  );
+  const next = openDocument(candidate.output, testHost);
+  expect(next.model.slides).toHaveLength(2);
+  const slide = next.model.slides[1]!;
+  const text = slide.elements.map((element) => element.text).join('\n');
+  for (const bullet of bullets)
+    for (const fragment of bullet.split('|').map((value) => value.trim()))
+      expect(text).toContain(fragment);
+  const list = displayList(next.model, slide.slideId, next.parts);
+  expect(list.items.filter((item) => item.overflow)).toEqual([]);
+});
+
+test('measured card overflow remains atomic in single-page mode and does not truncate', () => {
+  const opened = openDocument(createPresentation('原文'), testHost);
+  expect(() =>
+    applyCommands(
+      opened,
+      [
+        {
+          type: 'insertSlide',
+          clientRef: 'page',
+          layout: 'matrix',
+          bullets: Array.from({ length: 300 }, (_, i) => `完整内容${i}`)
+        }
+      ],
+      testHost,
+      { singleSlide: true }
+    )
+  ).toThrow(/matrix.*300.*正文区域/);
+  expect(opened.model.slides).toHaveLength(1);
+});
+
+test('a table rejects a cell that would overflow even below the former character limit', () => {
+  const opened = openDocument(createPresentation('原文'), testHost);
+  expect(() =>
+    applyCommands(
+      opened,
+      [
+        {
+          type: 'insertSlide',
+          clientRef: 'table',
+          layout: 'table',
+          bullets: [
+            '列一 | 列二 | 列三 | 列四',
+            `${'完整内容'.repeat(12)} | 乙 | 丙 | 丁`,
+            '甲 | 乙 | 丙 | 丁',
+            '甲 | 乙 | 丙 | 丁',
+            '甲 | 乙 | 丙 | 丁'
+          ]
+        }
+      ],
+      testHost,
+      { singleSlide: true }
+    )
+  ).toThrow(/table.*第 2 行、第 1 列.*文档未保存/);
+  expect(opened.model.slides).toHaveLength(1);
+});
+
+test('an oversized agenda is paginated only by bulk insertion and preserves reading order', () => {
+  const opened = openDocument(createPresentation('原文'), testHost);
+  const bullets = Array.from({ length: 24 }, (_, i) =>
+    i < 12 ? `目录项 ${i + 1}` : `目录项 ${i + 1}：${'保留完整的章节说明'.repeat(5)}`
+  );
+  const command = {
+    type: 'insertSlide' as const,
+    clientRef: 'agenda',
+    title: '目录',
+    layout: 'agenda' as const,
+    bullets
+  };
+  expect(() => applyCommands(opened, [command], testHost, { singleSlide: true })).toThrow(
+    /agenda.*24.*放不下/
+  );
+  const candidate = applyCommands(opened, [command], testHost);
+  expect(candidate.model.slides.length).toBeGreaterThan(2);
+  const text = candidate.model.slides
+    .slice(1)
+    .flatMap((slide) =>
+      slide.elements
+        .filter((element) => element.name.startsWith('Body'))
+        .map((element) => element.text)
+    );
+  expect(text).toEqual(bullets);
+});
 
 test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
   '%s: native layouts retain text, notes and editable styles',
@@ -125,12 +254,12 @@ test('overfull layouts retain all items on consecutive slides; invalid themes fa
     ],
     testHost
   );
-  expect(continued.model.slides).toHaveLength(3);
+  expect(continued.model.slides).toHaveLength(2);
   const addedText = continued.model.slides
     .slice(1)
     .map((slide) => slide.elements.map((element) => element.text).join('\n'));
   expect(addedText[0]).toContain('4');
-  expect(addedText[1]).toContain('5');
+  expect(addedText[0]).toContain('5');
   expect(() =>
     composeDeck({
       title: 'x',

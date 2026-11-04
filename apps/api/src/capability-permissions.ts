@@ -1,11 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { newEntityId } from '@keeco/ids';
-import {
-  CapabilityPermissions,
-  permissionScopeSchema,
-  permissionDigest
-} from '@keeco/execution-plane';
+import { CapabilityPermissions, permissionScopeSchema } from '@keeco/execution-plane';
 
 /** User-owned management, independent of the selected enterprise page. */
 export function registerCapabilityPermissionRoutes(
@@ -16,11 +11,11 @@ export function registerCapabilityPermissionRoutes(
   const source = (request: FastifyRequest) => {
     const principal = request.sessionPrincipal;
     const value =
+      request.localActor?.userId ??
       request.accountPrincipal?.authentication ??
       principal?.accountAuthentication ??
       principal?.authenticatedUserId ??
-      principal?.user.id ??
-      request.localActor?.userId;
+      principal?.user.id;
     if (!value) throw Object.assign(new Error('authentication_required'), { statusCode: 401 });
     return value;
   };
@@ -29,7 +24,23 @@ export function registerCapabilityPermissionRoutes(
     const query = z
       .object({ executorKey: z.string().min(1).max(500).default('builtin:assistant') })
       .parse(request.query);
-    return permissions.snapshot(actor, query.executorKey);
+    const snapshot = await permissions.snapshot(actor, query.executorKey);
+    // Application settings are managed by their authoritative application detail.
+    // Historical execution/grant records remain available in this directory.
+    return {
+      ...snapshot,
+      capabilities: snapshot.capabilities.filter(
+        (item) => !permissions.applicationPolicyKey(item.id)
+      )
+    };
+  });
+  app.post('/api/v1/account/office-task-authorizations/:id/revoke', async (request, reply) => {
+    try {
+      await permissions.revokeOfficeTask(source(request), (request.params as { id: string }).id);
+      return { ok: true };
+    } catch {
+      return reply.code(409).send({ error: { code: 'task_authorization_conflict' } });
+    }
   });
   app.post('/api/v1/account/capability-settings/mode', async (request, reply) => {
     const input = z
@@ -204,53 +215,17 @@ export function registerCapabilityPermissionRoutes(
     const p = input.data;
     if (p.tenantId !== user.tenantId)
       return reply.code(409).send({ error: { code: 'policy_target_changed' } });
-    const client = await permissions.pool.connect();
     try {
-      await client.query('BEGIN');
-      const result = await client.query(
-        `INSERT INTO capability_enterprise_policies(tenant_id,capability,allow_use,allow_delegation,allow_persistent,updated_by,require_confirmation)
-        SELECT $1,$2,$3,$4,$5,$6,COALESCE($8,false) WHERE $7=0
-        ON CONFLICT(tenant_id,capability) DO NOTHING RETURNING revision`,
-        [
-          user.tenantId,
-          p.capability,
-          p.allowUse,
-          p.allowDelegation,
-          p.allowPersistent,
-          user.id,
-          p.revision, p.requireConfirmation ?? null
-        ]
-      );
-      const updated = result.rowCount
-        ? result
-        : await client.query(
-            `UPDATE capability_enterprise_policies SET allow_use=$3,allow_delegation=$4,allow_persistent=$5,updated_by=$6,require_confirmation=COALESCE($8,require_confirmation),revision=revision+1,updated_at=now()
-        WHERE tenant_id=$1 AND capability=$2 AND revision=$7 RETURNING revision`,
-            [
-              user.tenantId,
-              p.capability,
-              p.allowUse,
-              p.allowDelegation,
-              p.allowPersistent,
-              user.id,
-              p.revision, p.requireConfirmation ?? null
-            ]
-          );
-      if (!updated.rowCount) {
-        await client.query('ROLLBACK');
-        return reply.code(409).send({ error: { code: 'policy_conflict' } });
-      }
-      await client.query(
-        'INSERT INTO capability_enterprise_policy_events(id,tenant_id,capability,policy,revision,updated_by) VALUES($1,$2,$3,$4,$5,$6)',
-        [newEntityId(), user.tenantId, p.capability, p, updated.rows[0].revision, user.id]
-      );
-      await client.query('COMMIT');
-      return updated.rows[0];
+      const result = await permissions.setEnterprisePolicy(source(request), p);
+      return { revision: result.revision };
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (
+        error instanceof Error &&
+        'statusCode' in error &&
+        [400, 403, 409].includes(Number(error.statusCode))
+      )
+        return reply.code(Number(error.statusCode)).send({ error: { code: error.message } });
       throw error;
-    } finally {
-      client.release();
     }
   });
 }

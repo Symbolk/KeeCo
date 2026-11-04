@@ -11,7 +11,9 @@ import {
 import { createSessionAutoCompaction } from '../packages/execution-plane/src/session-auto-compaction.js';
 import { createRequestedSessionCompaction } from '../apps/api/src/session-context-compaction.js';
 
-async function fixture() {
+async function fixture(
+  overrides: Partial<Parameters<typeof createRequestedSessionCompaction>[0]> = {}
+) {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -60,7 +62,8 @@ async function fixture() {
     admission,
     context,
     workspaceId,
-    compact: createSessionAutoCompaction(call, async () => null)
+    compact: createSessionAutoCompaction(call, async () => null),
+    ...overrides
   });
   const input = {
     tenantId,
@@ -75,6 +78,71 @@ async function fixture() {
 }
 
 describe('requested model compaction', () => {
+  it('checks send again after the final source snapshot await before dispatch', async () => {
+    let denied = false;
+    const f = await fixture({
+      application: {
+        async withPermissions(_principal, required, task) {
+          if (denied && required.includes('sessions.send')) throw new Error('application denied');
+          return task();
+        }
+      }
+    });
+    const read = f.context.buildSnapshot.bind(f.context);
+    let reads = 0;
+    const snapshot = vi.spyOn(f.context, 'buildSnapshot').mockImplementation(async (...args) => {
+      const value = await read(...args);
+      if (++reads === 2) denied = true;
+      return value;
+    });
+    try {
+      await expect(f.request(f.input)).rejects.toThrow('application denied');
+      expect(f.call).not.toHaveBeenCalled();
+    } finally {
+      snapshot.mockRestore();
+    }
+  });
+
+  // These cases test application authorization and persistence only; the
+  // deterministic call above is not evidence of a real model invocation.
+  it.each(['sessions.read', 'sessions.send'] as const)(
+    'refuses compaction when %s is denied and permits the same request after restore',
+    async (permission) => {
+      let denied = true;
+      const f = await fixture({
+        application: {
+          async withPermissions(_principal, required, task) {
+            if (denied && required.includes(permission)) throw new Error('application denied');
+            return task();
+          }
+        }
+      });
+      await expect(f.request(f.input)).rejects.toThrow('application denied');
+      expect(f.call).not.toHaveBeenCalled();
+      expect((await f.events()).some((event) => event.type === 'context.compacted')).toBe(false);
+      denied = false;
+      expect(await f.request(f.input)).toMatchObject({ status: 'compacted' });
+    }
+  );
+
+  it('does not persist the compaction when send is revoked during the awaited operation', async () => {
+    let denied = false;
+    const f = await fixture({
+      application: {
+        async withPermissions(_principal, required, task) {
+          if (denied && required.includes('sessions.send')) throw new Error('application denied');
+          return task();
+        }
+      }
+    });
+    f.call.mockImplementationOnce(async () => {
+      denied = true;
+      return { content: '不得保存的摘要', modelFingerprint: 'current' };
+    });
+    await expect(f.request(f.input)).rejects.toThrow('application denied');
+    expect((await f.events()).some((event) => event.type === 'context.compacted')).toBe(false);
+  });
+
   it('uses the selected model, persists its summary and substitutes context without deleting source events', async () => {
     const f = await fixture();
     const original = await f.events();

@@ -1,54 +1,179 @@
+.sess-dock[data-kind] {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--tlaic-color-bg-container);
+  box-shadow: none;
+}
+.sess-dock[data-kind][data-presentation='inline'] {
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.sess-dock[data-kind='question'] {
+  overflow: hidden;
+}
+.sess-dock-page[data-kind='question'] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sess-dock-question-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--keeco-space-1);
+}
+.sess-question-text {
+  color: var(--tlaic-color-text-body);
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-content);
+  overflow-wrap: anywhere;
+}
+.sess-question-text p {
+  margin: 0 0 var(--keeco-space-2);
+  white-space: pre-wrap;
+}
+.sess-question-text p:last-child {
+  margin-bottom: 0;
+}
+.sess-question-text strong,
+.sess-dock-title .sess-question-text strong {
+  font-size: inherit;
+  font-weight: var(--keeco-weight-medium);
+  color: inherit;
+}
+.sess-question-text :is(ul, ol) {
+  margin-block: var(--keeco-space-2);
+  padding-inline-start: var(--keeco-space-6);
+}
 .sess-dock-page[data-kind='question'] .sess-dock-options {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: var(--keeco-space-1);
 }
 .sess-dock-page[data-kind='question'] .sess-dock-option {
   height: auto;
   white-space: normal;
 }
-.sess-dock-reply > label {
-  flex-basis: 100%;
-  color: var(--sess-muted);
-  font-size: 13px;
+.sess-dock-option-preview {
+  display: block;
+  width: 100%;
+  max-height: calc(var(--keeco-space-8) * 8);
+  margin-bottom: var(--keeco-space-2);
+  object-fit: contain;
+  border-radius: var(--keeco-radius-md);
+  background: var(--tlaic-color-fill-secondary);
+}
+.sess-dock-option-missing {
+  display: block;
+  margin-bottom: var(--keeco-space-2);
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }
 .sess-dock-question-footer {
   display: flex;
+  flex-shrink: 0;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  margin: 12px 0 0;
+  gap: var(--keeco-space-2);
+  margin: var(--keeco-space-3) 0 0;
+  padding-top: var(--keeco-space-3);
+  border-top: 1px solid var(--tlaic-color-split);
+  background: var(--tlaic-color-bg-container);
+}
+.sess-dock-question-footer > .sess-dock-error {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .sess-dock-hint {
   margin-right: auto;
-  color: var(--sess-muted);
-  font-size: 12px;
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }
-.sess-dock-reply > .ant-input,
-.sess-dock-reply > .ant-input-textarea {
-  flex: 1 1 100%;
+.sess-dock-reply > .sess-dock-answer-input {
+  flex: 1;
   min-width: 0;
 }
-.sess-question-receipt {
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--sess-subtle);
-  margin: 12px 0;
+.sess-dock-page[data-kind='question'] > .sess-dock-reply {
+  flex-shrink: 0;
 }
-.sess-question-receipt strong {
-  display: block;
-  font-weight: 500;
+.sess-dock-reply[data-choice] {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  padding-inline: var(--keeco-space-2);
 }
-.sess-question-receipt p {
-  margin: 8px 0 0;
+.sess-interaction-result,
+.sess-question-results {
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--tlaic-color-bg-container);
+  margin: var(--keeco-space-3) 0;
+}
+.sess-interaction-result-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--keeco-space-3);
+}
+.sess-interaction-result-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sess-interaction-kind {
+  flex: none;
+  padding-inline: var(--keeco-space-2);
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: var(--keeco-radius-sm);
+  color: var(--tlaic-color-text-secondary);
+  background: var(--tlaic-color-bg-layout);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-label);
+  font-weight: var(--keeco-weight-regular);
+  white-space: nowrap;
+}
+.sess-interaction-result-title,
+.sess-question-receipt-title.sess-question-text,
+.sess-interaction-result-title .sess-question-text {
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-interaction-result-answer {
+  margin: var(--keeco-space-2) 0 0;
+  color: var(--tlaic-color-text-body);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.sess-question-receipt small {
-  display: block;
-  color: var(--sess-muted);
-  margin-bottom: 6px;
+.sess-question-results {
+  padding: var(--keeco-space-3);
+}
+.sess-question-receipt-answer {
+  margin-top: var(--keeco-space-1);
+}
+.sess-question-results .sess-question-receipt {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.sess-question-results > * + * {
+  margin-top: var(--keeco-space-3);
+  padding-top: var(--keeco-space-3);
+  border-top: 1px solid var(--tlaic-color-split);
 }
 .sess-surface-field-hint {
   color: var(--sess-muted);
@@ -71,6 +196,17 @@
 .sess-surface-actions .keeco-button.ant-btn,
 .sess-dock-actions .keeco-button.ant-btn {
   white-space: nowrap;
+}
+.sess-dock-scope {
+  margin: var(--keeco-space-3) 0 0;
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-label);
+  overflow-wrap: anywhere;
+}
+.sess-dock-manage {
+  margin-right: auto;
+  font-size: var(--keeco-font-caption);
 }
 @media (max-width: 480px) {
   .sess-dock-page[data-kind='question'] .sess-dock-options,

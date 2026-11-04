@@ -1,3 +1,4 @@
+import { sessionContextDisplaySections } from '@keeco/agent-runtime';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 /**
  * Prompt/context/Skills contributions through the native SystemPrompt
@@ -14,7 +15,8 @@ import type { Context } from '@keeco/cordis';
 import type { AssembleContext, SystemPrompt } from '@keeco/harness/runtime/context';
 import type { AgentContextContributor, AgentReferenceRequest } from '@keeco/agent-context';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
-const isDeepStrictEqual = (left: unknown, right: unknown) => requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
+const isDeepStrictEqual = (left: unknown, right: unknown) =>
+  requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import {
   projectReferenceAssembly,
   readReferenceProjection,
@@ -249,7 +251,7 @@ export function nativeSessionHistoryContext(
           throw new Error('native_history_adoption_unavailable');
         const text = projected.historyAdoption
           ? renderHistoryTranscript(projected.transcript)
-          : JSON.stringify(snapshot.sections);
+          : JSON.stringify(sessionContextDisplaySections(snapshot.sections));
         const adoption = projected.historyAdoption
           ? { ...projected.historyAdoption, containerDigest: historyContentDigest(text) }
           : undefined;

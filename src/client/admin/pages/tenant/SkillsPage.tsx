@@ -76,7 +76,11 @@ export default function SkillsPage() {
       className="tenant-agent-extension-page"
       extra={
         <>
-          <Button icon={<Download size={15} />} onClick={() => setImportOpen(true)}>
+          <Button
+            variant="outlined"
+            icon={<Download size={15} />}
+            onClick={() => setImportOpen(true)}
+          >
             导入开源技能
           </Button>
           <Button
@@ -91,18 +95,8 @@ export default function SkillsPage() {
       }
     >
       <AdminMetricGrid>
-        <AdminMetricCard
-          icon={Sparkles}
-          label="技能总数"
-          value={metrics.total}
-          tone="blue"
-        />
-        <AdminMetricCard
-          icon={BadgeCheck}
-          label="可用技能"
-          value={metrics.ready}
-          tone="green"
-        />
+        <AdminMetricCard icon={Sparkles} label="技能总数" value={metrics.total} tone="blue" />
+        <AdminMetricCard icon={BadgeCheck} label="可用技能" value={metrics.ready} tone="green" />
         <AdminMetricCard
           icon={GitBranch}
           label="不可用技能"

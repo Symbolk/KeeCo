@@ -29,6 +29,7 @@ export default function ExchangeRatesPage() {
         title="美元汇率"
         extra={
           <Button
+            type="primary"
             icon={<RefreshCcw size={15} />}
             loading={syncExchangeRate.isPending}
             onClick={() => void syncExchangeRate.mutateAsync(undefined)}

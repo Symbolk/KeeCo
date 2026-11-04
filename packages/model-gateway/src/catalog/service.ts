@@ -1,3 +1,5 @@
+import { applyProviderPatch, applyModelPatch, applyRoutePatch } from './record-patches.js';
+import type { ModelSourceChange } from './source-types.js';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { resolveDefaultModelIdentifier } from '../default-model.js';
 // Deep import into the PURE protocol registry (not the adapter barrel): the
@@ -192,6 +194,17 @@ export class ModelCatalogService {
     private readonly onProvidersChanged?: () => void
   ) {}
 
+  private async authored(
+    actor: CatalogActor,
+    changes: readonly ModelSourceChange[]
+  ): Promise<boolean> {
+    if (!actor.sourceAuthor) return false;
+    if (!this.store.commitAuthoredDescriptorChange)
+      throw new CatalogError('modelhub_unavailable', 503, 'Model source authority unavailable');
+    await this.store.commitAuthoredDescriptorChange(actor.sourceAuthor, changes);
+    return true;
+  }
+
   // ---- providers ----
 
   async createProvider(actor: CatalogActor, input: ProviderInput): Promise<ProviderView> {
@@ -202,7 +215,9 @@ export class ModelCatalogService {
         'providerKey and baseUrl are required'
       );
     const ownerUserId = scopeOwner(actor, requiredScope(actor));
-    const created = await this.store.createProvider({
+    const record: ProviderRecord = {
+      createdAt: new Date(),
+      updatedAt: new Date(),
       id: newEntityId(),
       tenantId: actor.tenantId,
       providerKey: input.providerKey,
@@ -214,7 +229,12 @@ export class ModelCatalogService {
       spendLimitMicros: input.spendLimitMicros ?? null,
       status: input.status ?? 'active',
       ownerUserId
-    });
+    };
+    const created = (await this.authored(actor, [
+      { kind: 'provider', before: null, after: record }
+    ]))
+      ? { outcome: 'created' as const, provider: record }
+      : await this.store.createProvider(record);
     if (created.outcome === 'conflict')
       throw new CatalogError(
         'modelhub_conflict',
@@ -262,12 +282,17 @@ export class ModelCatalogService {
         ? { credentialRef: this.credentials.seal(input.apiKey) }
         : {})
     };
-    const updated = await this.store.updateProvider(
-      actor.tenantId,
-      id,
-      patch,
-      scopeOwner(actor, requiredScope(actor))
-    );
+    const prior = actor.sourceAuthor ? await this.mustSeeProvider(actor, id) : null;
+    const next = prior ? { ...applyProviderPatch(prior, patch), updatedAt: new Date() } : null;
+    const updated =
+      next && (await this.authored(actor, [{ kind: 'provider', before: prior, after: next }]))
+        ? next
+        : await this.store.updateProvider(
+            actor.tenantId,
+            id,
+            patch,
+            scopeOwner(actor, requiredScope(actor))
+          );
     if (!updated) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
     // An update can rotate the sealed credential or move the base URL; governed
     // routes must be told before the caller sees the new view, otherwise a
@@ -277,11 +302,15 @@ export class ModelCatalogService {
   }
 
   async deleteProvider(actor: CatalogActor, id: string): Promise<void> {
-    const outcome = await this.store.deleteProvider(
-      actor.tenantId,
-      id,
-      scopeOwner(actor, requiredScope(actor))
-    );
+    const prior = actor.sourceAuthor ? await this.mustSeeProvider(actor, id) : null;
+    const outcome =
+      prior && (await this.authored(actor, [{ kind: 'provider', before: prior, after: null }]))
+        ? 'deleted'
+        : await this.store.deleteProvider(
+            actor.tenantId,
+            id,
+            scopeOwner(actor, requiredScope(actor))
+          );
     if (outcome === 'missing')
       throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
     this.onProvidersChanged?.();
@@ -332,7 +361,9 @@ export class ModelCatalogService {
         404,
         `provider ${input.providerId} not found in this scope`
       );
-    const created = await this.store.createModel({
+    const record: ModelRecord = {
+      createdAt: new Date(),
+      updatedAt: new Date(),
       id: newEntityId(),
       tenantId: actor.tenantId,
       providerId: input.providerId,
@@ -353,25 +384,49 @@ export class ModelCatalogService {
       modelSource: input.modelSource ?? null,
       pricing: input.pricing ?? null,
       status: input.status ?? 'enabled'
-    });
+    };
+    const defaultRoute: RouteRecord = {
+      id: newEntityId(),
+      tenantId: actor.tenantId,
+      modelCatalogId: record.id,
+      providerId: record.providerId,
+      upstreamModelId: record.upstreamModelId,
+      priority: 100,
+      weight: 100,
+      complianceTags: [],
+      protocolCapabilities: null,
+      protocol: input.protocol ?? 'openai.chat',
+      status: 'enabled',
+      routeKind: 'catalog_default',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    const authored = await this.authored(actor, [
+      { kind: 'model', before: null, after: record },
+      { kind: 'route', before: null, after: defaultRoute }
+    ]);
+    const created = authored
+      ? { outcome: 'created' as const, model: record }
+      : await this.store.createModel(record);
     if (created.outcome === 'conflict')
       throw new CatalogError(
         'modelhub_conflict',
         409,
         `model ${input.modelId} already exists in this scope`
       );
-    await this.store.syncDefaultRoute({
-      tenantId: actor.tenantId,
-      modelCatalogId: created.model.id,
-      providerId: input.providerId,
-      upstreamModelId: input.upstreamModelId,
-      priority: 100,
-      weight: 100,
-      complianceTags: [],
-      protocolCapabilities: null,
-      protocol: input.protocol ?? 'openai.chat',
-      status: 'enabled'
-    });
+    if (!authored)
+      await this.store.syncDefaultRoute({
+        tenantId: actor.tenantId,
+        modelCatalogId: created.model.id,
+        providerId: input.providerId,
+        upstreamModelId: input.upstreamModelId,
+        priority: 100,
+        weight: 100,
+        complianceTags: [],
+        protocolCapabilities: null,
+        protocol: input.protocol ?? 'openai.chat',
+        status: 'enabled'
+      });
     return this.modelView(created.model);
   }
 
@@ -562,9 +617,42 @@ export class ModelCatalogService {
   }
 
   async updateModel(actor: CatalogActor, id: string, input: ModelUpdateInput): Promise<ModelView> {
-    await this.mustSeeModel(actor, id);
+    const prior = await this.mustSeeModel(actor, id);
     if (input.providerId !== undefined) await this.mustSeeProvider(actor, input.providerId);
     const { protocol, ...patch } = input;
+    if (actor.sourceAuthor) {
+      const next = { ...applyModelPatch(prior, patch), updatedAt: new Date() };
+      const changes: ModelSourceChange[] = [{ kind: 'model', before: prior, after: next }];
+      if (
+        patch.providerId !== undefined ||
+        patch.upstreamModelId !== undefined ||
+        protocol !== undefined
+      ) {
+        const before =
+          (await this.store.listRoutes(actor.tenantId, id)).find(
+            (r) => r.routeKind === 'catalog_default'
+          ) ?? null;
+        const after: RouteRecord = {
+          id: before?.id ?? newEntityId(),
+          tenantId: actor.tenantId,
+          modelCatalogId: id,
+          providerId: next.providerId,
+          upstreamModelId: next.upstreamModelId,
+          priority: before?.priority ?? 100,
+          weight: before?.weight ?? 100,
+          complianceTags: before?.complianceTags ?? [],
+          protocolCapabilities: before?.protocolCapabilities ?? null,
+          protocol: protocol ?? before?.protocol ?? 'openai.chat',
+          status: before?.status ?? 'enabled',
+          routeKind: 'catalog_default',
+          createdAt: before?.createdAt ?? new Date(),
+          updatedAt: new Date()
+        };
+        changes.push({ kind: 'route', before, after });
+      }
+      await this.authored(actor, changes);
+      return this.modelView(next);
+    }
     const updated = await this.store.updateModel(
       actor.tenantId,
       id,
@@ -599,11 +687,11 @@ export class ModelCatalogService {
   }
 
   async deleteModel(actor: CatalogActor, id: string): Promise<void> {
-    const outcome = await this.store.deleteModel(
-      actor.tenantId,
-      id,
-      scopeOwner(actor, requiredScope(actor))
-    );
+    const prior = actor.sourceAuthor ? await this.mustSeeModel(actor, id) : null;
+    const outcome =
+      prior && (await this.authored(actor, [{ kind: 'model', before: prior, after: null }]))
+        ? 'deleted'
+        : await this.store.deleteModel(actor.tenantId, id, scopeOwner(actor, requiredScope(actor)));
     if (outcome === 'missing')
       throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
   }
@@ -631,7 +719,11 @@ export class ModelCatalogService {
   ): Promise<RouteView> {
     const model = await this.mustSeeModel(actor, input.modelCatalogId);
     await this.mustSeeProvider(actor, input.providerId);
-    const created = await this.store.createManualRoute({
+    const record: RouteRecord = {
+      id: newEntityId(),
+      routeKind: 'manual',
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: actor.tenantId,
       modelCatalogId: model.id,
       providerId: input.providerId,
@@ -642,7 +734,10 @@ export class ModelCatalogService {
       protocolCapabilities: null,
       protocol: input.protocol ?? 'openai.chat',
       status: input.status ?? 'enabled'
-    });
+    };
+    const created = (await this.authored(actor, [{ kind: 'route', before: null, after: record }]))
+      ? { outcome: 'created' as const, route: record }
+      : await this.store.createManualRoute(record);
     if (created.outcome === 'not-found')
       throw new CatalogError(
         'modelhub_not_found',
@@ -655,14 +750,23 @@ export class ModelCatalogService {
   async updateRoute(actor: CatalogActor, routeId: string, patch: RoutePatch): Promise<RouteView> {
     await this.mustManageRoute(actor, routeId);
     if (patch.providerId !== undefined) await this.mustSeeProvider(actor, patch.providerId);
-    const updated = await this.store.updateRoute(actor.tenantId, routeId, patch);
+    const prior = actor.sourceAuthor ? await this.store.getRoute(actor.tenantId, routeId) : null;
+    const next = prior ? { ...applyRoutePatch(prior, patch), updatedAt: new Date() } : null;
+    const updated =
+      next && (await this.authored(actor, [{ kind: 'route', before: prior, after: next }]))
+        ? next
+        : await this.store.updateRoute(actor.tenantId, routeId, patch);
     if (!updated) throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
     return routeView(updated);
   }
 
   async deleteRoute(actor: CatalogActor, routeId: string): Promise<void> {
     await this.mustManageRoute(actor, routeId);
-    const outcome = await this.store.deleteRoute(actor.tenantId, routeId);
+    const prior = actor.sourceAuthor ? await this.store.getRoute(actor.tenantId, routeId) : null;
+    const outcome =
+      prior && (await this.authored(actor, [{ kind: 'route', before: prior, after: null }]))
+        ? 'deleted'
+        : await this.store.deleteRoute(actor.tenantId, routeId);
     if (outcome === 'missing')
       throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
   }

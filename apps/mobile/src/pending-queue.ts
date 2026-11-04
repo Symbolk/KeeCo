@@ -268,7 +268,15 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
     }
     let sent = 0;
     for (const entry of entries) {
-      if (entry.state === 'quarantined') return { state: 'quarantined', sent, remaining: countPending(entries) - sent, quarantined: countQuarantined(entries), code: entry.quarantine!.reason, id: entry.id };
+      if (entry.state === 'quarantined')
+        return {
+          state: 'quarantined',
+          sent,
+          remaining: countPending(entries) - sent,
+          quarantined: countQuarantined(entries),
+          code: entry.quarantine!.reason,
+          id: entry.id
+        };
       try {
         await writer.send(entry);
       } catch (error) {
@@ -289,7 +297,10 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
         const quarantined = {
           ...attempted,
           state: 'quarantined' as const,
-          quarantine: { reason: failure.kind === 'transient' ? 'mobile_queue_retry_exhausted' : failure.code, at: now() }
+          quarantine: {
+            reason: failure.kind === 'transient' ? 'mobile_queue_retry_exhausted' : failure.code,
+            at: now()
+          }
         };
         await store.update(quarantined);
         const remaining = await store.list();
@@ -327,7 +338,9 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
   return {
     enqueue(input) {
       if (store.coordinate) return store.coordinate(() => enqueue(input));
-      const next = (enqueueLocks.get(store) ?? Promise.resolve()).catch(() => {}).then(() => enqueue(input));
+      const next = (enqueueLocks.get(store) ?? Promise.resolve())
+        .catch(() => {})
+        .then(() => enqueue(input));
       enqueueLocks.set(store, next);
       return next;
     },

@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { AccountParticipationService, PgIdentityStore, hashPassword } from '@keeco/identity';
+import { managementCookie } from './helpers/account-world.js';
 import { buildApp } from '../apps/api/src/app.js';
 import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 
@@ -31,10 +33,12 @@ describePg('account participation with real authentication and PostgreSQL', () =
     let app: FastifyInstance | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
+      const enterpriseId = newEntityId();
+      const adminId = newEntityId();
       const identities = new PgIdentityStore(pool);
       await identities.createUser({
-        id: 'enterprise-admin',
-        tenantId: 'enterprise',
+        id: adminId,
+        tenantId: enterpriseId,
         email: 'admin@example.test',
         displayName: 'Admin',
         roles: ['tenant_admin'],
@@ -42,7 +46,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       });
       const config = configSchema.parse({
         database,
-        runtime: { tenantId: 'enterprise' },
+        runtime: { tenantId: enterpriseId },
         logging: { level: 'silent' },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
       });
@@ -60,7 +64,10 @@ describePg('account participation with real authentication and PostgreSQL', () =
         payload: { email: 'admin@example.test', password: 'admin-password-123' }
       });
       expect(login.statusCode).toBe(200);
-      const admin = { cookie: cookieOf(login) };
+      const admin = {
+        cookie: await managementCookie(app, cookieOf(login), 'admin-password-123', enterpriseId),
+        'x-keeco-credential-audience': 'management'
+      };
       const initial = await app.inject({ url: '/api/v1/account/contexts', headers: person });
       expect(initial.statusCode).toBe(200);
       expect(initial.json().contexts).toHaveLength(1);
@@ -96,13 +103,21 @@ describePg('account participation with real authentication and PostgreSQL', () =
       });
       expect(provider.statusCode).toBe(201);
       expect(provider.json().data.ownerUserId).toBe(personalId);
+      const withoutManagement = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enterprise-codes',
+        headers: { cookie: cookieOf(login) },
+        payload: { label: 'Join' }
+      });
+      expect(withoutManagement.statusCode).toBe(403);
+      expect(withoutManagement.json().error.code).toBe('management_session_required');
       const issued = await app.inject({
         method: 'POST',
         url: '/api/v1/enterprise-codes',
         headers: admin,
         payload: { label: 'Join' }
       });
-      expect(issued.statusCode).toBe(201);
+      expect(issued.statusCode, issued.body).toBe(201);
       const redeemed = await Promise.all(
         [0, 1].map(() =>
           app!.inject({
@@ -119,7 +134,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       ).json();
       expect(contexts.accountId).toBe(initial.json().accountId);
       const joined = contexts.contexts.find(
-        (item: { tenantId: string }) => item.tenantId === 'enterprise'
+        (item: { tenantId: string }) => item.tenantId === enterpriseId
       );
       expect(joined).toMatchObject({ state: 'invited', kind: 'organization' });
       const enterprise = person; // Membership adds resources to the same account.
@@ -135,7 +150,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
 
       const sharedProvider = await app.inject({
         method: 'POST',
-        url: '/api/v1/model-providers',
+        url: `/api/v1/model-providers?resourceTenantId=${enterpriseId}`,
         headers: admin,
         payload: {
           providerKey: 'company',
@@ -143,19 +158,26 @@ describePg('account participation with real authentication and PostgreSQL', () =
           baseUrl: 'https://example.invalid/v1'
         }
       });
-      expect(sharedProvider.statusCode).toBe(201);
+      expect(sharedProvider.statusCode, sharedProvider.body).toBe(201);
       const sharedModel = await app.inject({
         method: 'POST',
-        url: '/api/v1/models',
+        url: `/api/v1/models?resourceTenantId=${enterpriseId}`,
         headers: admin,
         payload: {
           providerId: sharedProvider.json().data.id,
           modelId: 'enterprise-model',
           upstreamModelId: 'upstream',
-          name: { zh: 'Enterprise' }
+          name: 'Enterprise'
         }
       });
-      expect(sharedModel.statusCode).toBe(201);
+      expect(sharedModel.statusCode, sharedModel.body).toBe(201);
+      const grant = await app.inject({
+        method: 'POST',
+        url: `/api/v1/model-grants?resourceTenantId=${enterpriseId}`,
+        headers: admin,
+        payload: { modelCatalogId: sharedModel.json().data.id, scope: 'user', subjectId: joined.id }
+      });
+      expect(grant.statusCode, grant.body).toBe(201);
       const [personalRead, enterpriseRead] = await Promise.all([
         app.inject({ url: '/api/v1/model-providers?scope=own', headers: person }),
         app.inject({ url: '/api/v1/models/available', headers: enterprise })
@@ -168,7 +190,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       expect(
         (
           await app.inject({
-            url: '/api/v1/model-providers?resourceTenantId=enterprise',
+            url: `/api/v1/model-providers?resourceTenantId=${enterpriseId}`,
             headers: enterprise
           })
         ).statusCode
@@ -177,7 +199,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
         (
           await app.inject({
             url: '/api/v1/models/available',
-            headers: { ...person, 'x-keeco-context': 'enterprise-admin' }
+            headers: { ...person, 'x-keeco-context': adminId }
           })
         ).statusCode
       ).toBe(403);
@@ -208,14 +230,16 @@ describePg('account participation with real authentication and PostgreSQL', () =
           ).statusCode
         ).toBe(403);
       }
-      await pool.query("UPDATE identity_tenants SET status='suspended' WHERE id='enterprise'");
+      await pool.query("UPDATE identity_tenants SET status='suspended' WHERE id=$1", [
+        enterpriseId
+      ]);
       expect(
         (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().data
       ).toEqual([]);
       expect(
         (await app.inject({ url: '/api/v1/models/available', headers: person })).statusCode
       ).toBe(200);
-      await pool.query("UPDATE identity_tenants SET status='active' WHERE id='enterprise'");
+      await pool.query("UPDATE identity_tenants SET status='active' WHERE id=$1", [enterpriseId]);
       await pool.query("UPDATE identity_accounts SET status='disabled' WHERE id=$1", [
         initial.json().accountId
       ]);
@@ -227,14 +251,16 @@ describePg('account participation with real authentication and PostgreSQL', () =
       await pool.query("UPDATE identity_accounts SET status='active' WHERE id=$1", [
         initial.json().accountId
       ]);
-      await pool.query("UPDATE identity_tenants SET sso_required=true WHERE id='enterprise'");
+      await pool.query('UPDATE identity_tenants SET sso_required=true WHERE id=$1', [enterpriseId]);
       expect(
         (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().data
       ).toEqual([]);
       expect(
         (await app.inject({ url: '/api/v1/model-providers?scope=own', headers: person })).statusCode
       ).toBe(200);
-      await pool.query("UPDATE identity_tenants SET sso_required=false WHERE id='enterprise'");
+      await pool.query('UPDATE identity_tenants SET sso_required=false WHERE id=$1', [
+        enterpriseId
+      ]);
       // The legacy Collaboration WebSocket was retired. Assert its absence;
       // membership revocation is checked against the current HTTP/worker authority below.
       expect(
@@ -291,19 +317,22 @@ describePg('account participation with real authentication and PostgreSQL', () =
         ).statusCode
       ).toBe(409);
 
-      // Matching an existing email never establishes a participation link.
+      // A historical email collision never establishes a participation link.
       await identities.createUser({
         id: 'same-email',
         tenantId: 'separate-company',
-        email: 'person@example.test',
+        email: 'separate-person@example.test',
         displayName: 'Someone',
         roles: ['member'],
         passwordHash: await hashPassword('another-password-123')
       });
+      await pool.query(
+        "UPDATE identity_users SET email='person@example.test' WHERE id='same-email'"
+      );
       const service = new AccountParticipationService(pool);
       await identities.createUser({
         id: 'disabled-admin',
-        tenantId: 'enterprise',
+        tenantId: enterpriseId,
         email: 'disabled@example.test',
         displayName: 'Disabled administrator',
         roles: ['tenant_admin'],
@@ -312,7 +341,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       await pool.query(
         "UPDATE identity_accounts SET status='disabled' WHERE id=(SELECT account_id FROM identity_account_memberships WHERE user_id='disabled-admin')"
       );
-      await expect(service.leave('enterprise-admin', 'enterprise-admin')).rejects.toMatchObject({
+      await expect(service.leave(adminId, adminId)).rejects.toMatchObject({
         code: 'last_administrator'
       });
       await expect(service.resolve(personalId, 'same-email')).rejects.toMatchObject({
@@ -385,18 +414,15 @@ describePg('account participation with real authentication and PostgreSQL', () =
         code: 'context_unavailable'
       });
       expect(await migrate(pool, resolve('migrations'), schema)).toEqual([]);
-      // A deleted subject ID may be reused by an import. It must not recover
-      // the old account or fail because that account's metadata still exists.
-      await pool.query("DELETE FROM identity_users WHERE id='old-two'");
-      await new PgIdentityStore(pool).createUser({
-        id: 'old-two',
-        tenantId: 'two',
-        email: 'replacement@example.test',
-        displayName: 'Replacement',
-        roles: ['member'],
-        passwordHash: 'opaque-new-hash'
+      // Historical billing binds this subject to its original account. An import
+      // cannot delete and reuse its ID while that attribution exists.
+      await expect(
+        pool.query("DELETE FROM identity_users WHERE id='old-two'")
+      ).rejects.toMatchObject({
+        code: '23503',
+        constraint: 'billing_account_subjects_user_id_fkey'
       });
-      expect((await service.list('old-two')).accountId).not.toBe(second.accountId);
+      expect((await service.list('old-two')).accountId).toBe(second.accountId);
     } finally {
       try {
         await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

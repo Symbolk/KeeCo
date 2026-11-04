@@ -9,7 +9,7 @@ import {
   type XmlElement
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
-import { validateImage } from './images.js';
+import { validateImage } from './image-platform.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -45,7 +45,7 @@ export const WORD_IMAGE_SCHEMAS = Object.fromEntries(
         blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
         ...(type === 'insertImage'
           ? {
-              segmentIndex: { type: 'integer', minimum: 0, maximum: 200 },
+              segmentIndex: { type: 'integer', minimum: 0 },
               start: { type: 'integer', minimum: 0, maximum: 65536 }
             }
           : {
@@ -98,9 +98,8 @@ export function parseWordImageCommand(raw: Record<string, unknown>): WordImageCo
     Object.keys(raw).some((key) => !fields.includes(key)) ||
     !/^p[1-9]\d{0,9}$/.test(String(raw['blockId'])) ||
     (insert
-      ? !Number.isInteger(raw['segmentIndex']) ||
+      ? !Number.isSafeInteger(raw['segmentIndex']) ||
         Number(raw['segmentIndex']) < 0 ||
-        Number(raw['segmentIndex']) > 200 ||
         !Number.isInteger(raw['start']) ||
         Number(raw['start']) < 0 ||
         Number(raw['start']) > 65536

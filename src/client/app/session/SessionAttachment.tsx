@@ -61,10 +61,12 @@ function attachmentEntry(attachment: AgentAttachmentView): FileEntry {
 }
 export function SessionAttachmentPreview({
   attachment,
-  onClose
+  onClose,
+  purpose = 'file'
 }: {
   attachment: AgentAttachmentView;
   onClose: () => void;
+  purpose?: 'input' | 'file';
 }) {
   const remote = useRemoteSession();
   const transport = useMemo(
@@ -72,7 +74,9 @@ export function SessionAttachmentPreview({
     [remote]
   );
   const localOpen = useFileOpen();
-  const openFile = remote ? null : localOpen;
+  // Inspecting a pending input must return to its composer, without opening
+  // a workspace tab or exposing delivery actions for the user's own upload.
+  const openFile = remote || purpose === 'input' ? null : localOpen;
   const source = useMemo(
     () =>
       transport
@@ -95,6 +99,7 @@ export function SessionAttachmentPreview({
   if (openFile) return null;
   return (
     <FilePreviewDialog
+      purpose={purpose}
       entry={attachmentEntry(attachment)}
       source={source}
       onClose={async () => {

@@ -1,3 +1,5 @@
+import { initializeDataChunkSchema } from './owner-schema.js';
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { DataInvocation } from './contracts.js';
@@ -57,11 +59,9 @@ export function dataCosine(left: number[], right: number[]) {
 export class DataSemanticIndex {
   private constructor(private readonly db: SqliteDatabase) {}
   static async open(db: SqliteDatabase) {
-    await db.migrate('data-chunk-index', 1, [
-      {
-        sql: 'CREATE TABLE data_chunk_vectors(account_id TEXT NOT NULL,generation_id TEXT NOT NULL REFERENCES data_generations(id) ON DELETE CASCADE,profile TEXT NOT NULL,chunk_offset INTEGER NOT NULL,digest TEXT NOT NULL,vector TEXT NOT NULL,PRIMARY KEY(account_id,generation_id,profile,chunk_offset))'
-      },
-      { sql: 'CREATE INDEX data_chunk_reuse ON data_chunk_vectors(account_id,profile,digest)' }
+    await initializeDataChunkSchema(db);
+    await migrateLocalOwnerTables(db, 'data_vectors', [
+      { table: 'data_chunk_vectors', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
     ]);
     return new DataSemanticIndex(db);
   }
@@ -84,16 +84,16 @@ export class DataSemanticIndex {
         const remove = dataSemanticSchemas[tool].parse(raw);
         await this.db.transaction([
           {
-            sql: 'DELETE FROM data_chunk_vectors WHERE account_id=? AND generation_id=? AND profile=?',
-            params: [inv.accountId, remove.generationId, remove.profile]
+            sql: 'DELETE FROM data_chunk_vectors WHERE owner_id=? AND generation_id=? AND profile=?',
+            params: [inv.subjectId, remove.generationId, remove.profile]
           }
         ]);
         return { removed: true, originalResourcesDeleted: false };
       }
       const profiles = (
         await this.db.query(
-          'SELECT profile,COUNT(*) AS indexed,SUM(length(CAST(vector AS BLOB))) AS bytes FROM data_chunk_vectors WHERE account_id=? AND generation_id=? GROUP BY profile',
-          [inv.accountId, args.generationId]
+          'SELECT profile,COUNT(*) AS indexed,SUM(length(CAST(vector AS BLOB))) AS bytes FROM data_chunk_vectors WHERE owner_id=? AND generation_id=? GROUP BY profile',
+          [inv.subjectId, args.generationId]
         )
       ).rows;
       return {
@@ -122,8 +122,8 @@ export class DataSemanticIndex {
           Number(
             (
               await this.db.query(
-                'SELECT COALESCE(SUM(length(CAST(vector AS BLOB))),0) AS bytes FROM data_chunk_vectors WHERE account_id=?',
-                [inv.accountId]
+                'SELECT COALESCE(SUM(length(CAST(vector AS BLOB))),0) AS bytes FROM data_chunk_vectors WHERE owner_id=?',
+                [inv.subjectId]
               )
             ).rows[0]?.bytes ?? 0
           ) >=
@@ -132,8 +132,8 @@ export class DataSemanticIndex {
           throw new Error('data_index_byte_budget');
         const cached = (
           await this.db.query(
-            'SELECT vector FROM data_chunk_vectors WHERE account_id=? AND profile=? AND digest=? LIMIT 1',
-            [inv.accountId, profile, digest]
+            'SELECT vector FROM data_chunk_vectors WHERE owner_id=? AND profile=? AND digest=? LIMIT 1',
+            [inv.subjectId, profile, digest]
           )
         ).rows[0];
         const vector = cached
@@ -148,12 +148,12 @@ export class DataSemanticIndex {
         inv.signal.throwIfAborted();
         await this.db.transaction([
           {
-            sql: 'SELECT 1 WHERE COALESCE((SELECT SUM(length(CAST(vector AS BLOB))) FROM data_chunk_vectors WHERE account_id=?),0)+?<=? OR EXISTS(SELECT 1 FROM data_chunk_vectors WHERE account_id=? AND generation_id=? AND profile=? AND chunk_offset=?)',
+            sql: 'SELECT 1 WHERE COALESCE((SELECT SUM(length(CAST(vector AS BLOB))) FROM data_chunk_vectors WHERE owner_id=?),0)+?<=? OR EXISTS(SELECT 1 FROM data_chunk_vectors WHERE owner_id=? AND generation_id=? AND profile=? AND chunk_offset=?)',
             params: [
-              inv.accountId,
+              inv.subjectId,
               Buffer.byteLength(JSON.stringify(vector)),
               512 * 1024 * 1024,
-              inv.accountId,
+              inv.subjectId,
               source!.id,
               profile,
               chunk.offset
@@ -161,9 +161,9 @@ export class DataSemanticIndex {
             expectRows: 1
           },
           {
-            sql: 'INSERT INTO data_chunk_vectors VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,generation_id,profile,chunk_offset) DO NOTHING',
+            sql: 'INSERT INTO data_chunk_vectors VALUES(?,?,?,?,?,?) ON CONFLICT(owner_id,generation_id,profile,chunk_offset) DO NOTHING',
             params: [
-              inv.accountId,
+              inv.subjectId,
               source!.id,
               profile,
               chunk.offset,
@@ -190,8 +190,8 @@ export class DataSemanticIndex {
     const indexBytes = Number(
       (
         await this.db.query(
-          'SELECT COALESCE(SUM(length(CAST(vector AS BLOB))),0) AS bytes FROM data_chunk_vectors WHERE account_id=? AND profile=? AND generation_id IN (SELECT value FROM json_each(?))',
-          [inv.accountId, profile, JSON.stringify(args.generationIds)]
+          'SELECT COALESCE(SUM(length(CAST(vector AS BLOB))),0) AS bytes FROM data_chunk_vectors WHERE owner_id=? AND profile=? AND generation_id IN (SELECT value FROM json_each(?))',
+          [inv.subjectId, profile, JSON.stringify(args.generationIds)]
         )
       ).rows[0]?.bytes ?? 0
     );
@@ -205,8 +205,8 @@ export class DataSemanticIndex {
       const chunks = dataTextChunks(source.text);
       const rows = (
         await this.db.query(
-          'SELECT chunk_offset,digest,vector FROM data_chunk_vectors WHERE account_id=? AND generation_id=? AND profile=?',
-          [inv.accountId, source.id, profile]
+          'SELECT chunk_offset,digest,vector FROM data_chunk_vectors WHERE owner_id=? AND generation_id=? AND profile=?',
+          [inv.subjectId, source.id, profile]
         )
       ).rows;
       const byOffset = new Map(rows.map((row) => [Number(row.chunk_offset), row]));

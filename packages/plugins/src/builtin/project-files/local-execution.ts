@@ -102,7 +102,14 @@ export class LocalCodeExecution {
     signal?: AbortSignal;
     validate: () => Promise<void>;
   }) {
-    const job = this.execute(input);
+    const validate = async () => {
+      await input.validate();
+      // A prepared snapshot still consumes project content. Re-prove its read
+      // permission at dispatch and during execution, as well as command rights.
+      await this.files.validateAccess(input.actor, input.projectId, 'projects.files.read');
+      await this.files.validateAccess(input.actor, input.projectId, 'projects.execute');
+    };
+    const job = this.execute({ ...input, validate });
     this.jobs.add(job);
     void job.finally(() => this.jobs.delete(job)).catch(() => {});
     return job;
@@ -230,12 +237,20 @@ export class LocalCodeExecution {
           (await this.files.snapshot(input.actor, input.projectId)).digest === record.sourceDigest;
       } catch (error) {
         record.status = effective.aborted ? 'interrupted' : 'failed';
+        const applicationMessage =
+          error instanceof Error &&
+          'applicationPublicMessage' in error &&
+          typeof error.applicationPublicMessage === 'string' &&
+          error.applicationPublicMessage
+            ? error.applicationPublicMessage
+            : undefined;
         record.error =
-          error instanceof ProjectError
+          applicationMessage ??
+          (error instanceof ProjectError
             ? error.message
             : effective.aborted
               ? '命令已取消或项目授权失效。'
-              : '隔离执行失败，请检查本机 Docker 和项目运行时镜像。';
+              : '隔离执行失败，请检查本机 Docker 和项目运行时镜像。');
       } finally {
         clearInterval(timer);
         record.completedAt = new Date().toISOString();

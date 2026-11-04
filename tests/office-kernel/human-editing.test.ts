@@ -254,6 +254,8 @@ test('setThemeFonts applies role-exact deck fonts and keeps explicit run fonts',
   const themeXml = new TextDecoder().decode(reloaded.parts.get('ppt/theme/theme1.xml')!);
   expect(themeXml.includes('Georgia')).toBe(true); // theme part carries the new major latin font
   expect(themeXml.includes('楷体')).toBe(true); // theme part carries the new minor EA font
+  expect(themeXml.includes('script="Hans" typeface="黑体"')).toBe(true);
+  expect(themeXml.includes('script="Hans" typeface="楷体"')).toBe(true);
   expect(inspectDocument(reloaded).theme.fonts.majorLatin).toBe('Georgia');
   expect(inspectDocument(reloaded).theme.fonts.minorEa).toBe('楷体');
 });

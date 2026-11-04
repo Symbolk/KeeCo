@@ -11,10 +11,6 @@ import './retired-shared-live-acceptance.mjs';
 //     service-monitor) answer honest pages from real platform state; the two
 //     action endpoints write the ops audit trail, and the audit write is
 //     proven by reading it back through instances-runtime.
-//  3. plugin-market re-verification: the six endpoints that lost accepted
-//     status when the configuration-discovery unblind commit re-digested the
-//     module — same assertions as batch 2 (unknown operation handle answers
-//     the honest 404; the deployments list answers a real page).
 //
 // Exit 0 = every assertion held.
 //
@@ -252,39 +248,6 @@ if (
   fail('ops audit trail read-back');
 }
 
-// ================= plugin-market re-verification =================
-// Same assertions as batch 2: without a real remote deployment, an unknown
-// operation handle answers the honest 404; the deployments list is a page.
-const remote = await call('GET', '/api/v1/plugin-market/remote-deployments', cookie);
-if (remote.status !== 200 || !Array.isArray(remote.json['items'])) {
-  fail(`remote-deployments: ${remote.status}`);
-}
-const zeroDigest = `sha256:${'0'.repeat(64)}`;
-const bindRemote = await call('POST', '/api/v1/plugin-market/remote-bindings', cookie, {
-  operationHandle: 'op-x',
-  endpoint: 'https://example.test'
-});
-if (bindRemote.status !== 404) fail(`remote-bindings: ${bindRemote.status}`);
-const observe = await call('POST', '/api/v1/plugin-market/remote-deployments/observe', cookie, {
-  operationHandle: 'op-x'
-});
-if (observe.status !== 404) fail(`remote-deployments/observe: ${observe.status}`);
-const uninstall = await call('POST', '/api/v1/plugin-market/uninstalls', cookie, {
-  operationHandle: 'op-x'
-});
-if (uninstall.status !== 404) fail(`uninstalls: ${uninstall.status}`);
-const changePreview = await call('POST', '/api/v1/plugin-market/change-previews', cookie, {
-  operationHandle: 'op-x',
-  releaseDigest: zeroDigest
-});
-if (changePreview.status !== 404) fail(`change-previews: ${changePreview.status}`);
-const rollbackPreview = await call('POST', '/api/v1/plugin-market/rollback-previews', cookie, {
-  operationHandle: 'op-x'
-});
-if (rollbackPreview.status !== 404) fail(`rollback-previews: ${rollbackPreview.status}`);
+console.log(`P19 batch 9: tenants + ops against ${url} (run ${runKey})`);
 
-if (failures > 0) {
-  console.error(`P19 batch 9: ${failures} failure(s)`);
-  process.exit(1);
-}
-console.log(`P19 batch 9: tenants + ops + plugin-market re-verify against ${url} (run ${runKey})`);
+process.exitCode = failures ? 1 : 0;

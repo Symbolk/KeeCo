@@ -185,15 +185,19 @@ export function graphPlanDigests(plan: GraphPlan): GraphCompileDigests {
       a.id < b.id ? -1 : a.id > b.id ? 1 : 0
     ),
     pluginBindings: [...definition.pluginBindings]
-      .map(({ id, pluginDependencyId, operations }) => ({
+      .map(({ id, pluginDependencyId, operations, packageSource }) => ({
         id,
         pluginDependencyId,
+        ...(packageSource ? { packageSource } : {}),
         operations: [...operations].sort()
       }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-    ...('workflowId' in definition && definition.workflowId ? { workflowId: definition.workflowId } : {}),
+    ...('workflowId' in definition && definition.workflowId
+      ? { workflowId: definition.workflowId }
+      : {}),
     ...('connectorBindings' in definition && definition.connectorBindings?.length
-      ? { connectorBindings: definition.connectorBindings } : {}),
+      ? { connectorBindings: definition.connectorBindings }
+      : {}),
     stateSlots: [...definition.stateContract.slots]
       .map(({ id, schemaRef, persistence }) => ({ id, schemaRef, persistence }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),

@@ -1,4 +1,4 @@
-import type { OfficeFormat } from './formats.js';
+import type { OfficeFormat } from './formats-core.js';
 import { attachmentTextFromInspection } from './attachment-text.js';
 
 export interface AttachmentUnderstanding {

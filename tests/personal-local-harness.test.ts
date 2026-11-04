@@ -518,171 +518,175 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     expect(second).toEqual({ state: 'refused', reason: 'budget_exhausted' });
   });
 
-  it('run inputs walk the three P05 states with CAS and fence guards (L13)', async () => {
-    const run = await seed({
-      runId: 'run_in',
-      taskId: 'task_in',
-      idempotencyKey: 'op-in',
-      idempotencyDigest: 'd-in'
-    });
-    const { ownership } = await claimRun(run.id, 'rs-in');
-    await database.query(
-      "INSERT INTO runtime_sessions (id, header, inherited, materialized) VALUES ('rs-in', '{}', 0, 0)"
-    );
-    const recorded = await ledger.recordRunInput({
-      runId: run.id,
-      inputId: 'in-1',
-      content: 'first ask'
-    });
-    expect(recorded.created).toBe(true);
-    expect(recorded.inputSeq).toBe(1);
-    const replayed = await ledger.recordRunInput({
-      runId: run.id,
-      inputId: 'in-1',
-      content: 'first ask'
-    });
-    expect(replayed.created).toBe(false);
-    expect(replayed.inputSeq).toBe(1);
-    await expect(
-      ledger.recordRunInput({ runId: run.id, inputId: 'in-1', content: 'different' })
-    ).rejects.toThrow(RunInputConflictError);
-    const envelope: SessionEvent = {
-      type: 'user/message',
-      time: T0.getTime(),
-      surfaceOp: 'append',
-      seq: SessionSeq(0),
-      data: createUserMessage({
-        source: { kind: 'user', inputId: 'in-1' },
-        content: [{ type: 'text', text: 'first ask' }]
-      })
-    };
-    // Stale expected count refuses with the fresh count.
-    await expect(
-      ledger.acceptRunInput({
+  it.each(['completed', 'blocked'] as const)(
+    'run inputs retain CAS and fence guards after a %s turn (L13)',
+    async (ending) => {
+      const run = await seed({
+        runId: 'run_in',
+        taskId: 'task_in',
+        idempotencyKey: 'op-in',
+        idempotencyDigest: 'd-in'
+      });
+      const { ownership } = await claimRun(run.id, 'rs-in');
+      await database.query(
+        "INSERT INTO runtime_sessions (id, header, inherited, materialized) VALUES ('rs-in', '{}', 0, 0)"
+      );
+      const recorded = await ledger.recordRunInput({
+        runId: run.id,
+        inputId: 'in-1',
+        content: 'first ask'
+      });
+      expect(recorded.created).toBe(true);
+      expect(recorded.inputSeq).toBe(1);
+      const replayed = await ledger.recordRunInput({
+        runId: run.id,
+        inputId: 'in-1',
+        content: 'first ask'
+      });
+      expect(replayed.created).toBe(false);
+      expect(replayed.inputSeq).toBe(1);
+      await expect(
+        ledger.recordRunInput({ runId: run.id, inputId: 'in-1', content: 'different' })
+      ).rejects.toThrow(RunInputConflictError);
+      const envelope: SessionEvent = {
+        type: 'user/message',
+        time: T0.getTime(),
+        surfaceOp: 'append',
+        seq: SessionSeq(0),
+        data: createUserMessage({
+          source: { kind: 'user', inputId: 'in-1' },
+          content: [{ type: 'text', text: 'first ask' }]
+        })
+      };
+      // Stale expected count refuses with the fresh count.
+      await expect(
+        ledger.acceptRunInput({
+          runId: run.id,
+          runtimeSessionId: 'rs-in',
+          tenantId: 'tenant-a',
+          inputId: 'in-1',
+          writerFence: ownership.writerFence,
+          expectedSessionEventCount: 5,
+          event: { ...envelope, seq: SessionSeq(5) }
+        })
+      ).rejects.toThrow(/session-seq-stale/);
+      const accepted = await ledger.acceptRunInput({
         runId: run.id,
         runtimeSessionId: 'rs-in',
         tenantId: 'tenant-a',
         inputId: 'in-1',
         writerFence: ownership.writerFence,
-        expectedSessionEventCount: 5,
-        event: { ...envelope, seq: SessionSeq(5) }
-      })
-    ).rejects.toThrow(/session-seq-stale/);
-    const accepted = await ledger.acceptRunInput({
-      runId: run.id,
-      runtimeSessionId: 'rs-in',
-      tenantId: 'tenant-a',
-      inputId: 'in-1',
-      writerFence: ownership.writerFence,
-      expectedSessionEventCount: 0,
-      event: envelope
-    });
-    expect(accepted).toEqual({
-      inputSeq: 1,
-      sessionEventSeq: 0,
-      replay: false,
-      nextSessionEventCount: 1
-    });
-    // Committed-accept replay: the stored receipt IS the verdict, whatever
-    // expected count a crashed caller recomputed.
-    expect(
-      await ledger.acceptRunInput({
-        runId: run.id,
-        runtimeSessionId: 'rs-in',
-        tenantId: 'tenant-a',
+        expectedSessionEventCount: 0,
+        event: envelope
+      });
+      expect(accepted).toEqual({
+        inputSeq: 1,
+        sessionEventSeq: 0,
+        replay: false,
+        nextSessionEventCount: 1
+      });
+      // Committed-accept replay: the stored receipt IS the verdict, whatever
+      // expected count a crashed caller recomputed.
+      expect(
+        await ledger.acceptRunInput({
+          runId: run.id,
+          runtimeSessionId: 'rs-in',
+          tenantId: 'tenant-a',
+          inputId: 'in-1',
+          writerFence: ownership.writerFence,
+          expectedSessionEventCount: 1,
+          event: { ...envelope, seq: SessionSeq(1) }
+        })
+      ).toEqual({ inputSeq: 1, sessionEventSeq: 0, replay: true, nextSessionEventCount: 1 });
+      // A fenced-out writer cannot accept further inputs.
+      await database.query(
+        'UPDATE agent_session_mappings SET writer_fence = ? WHERE runtime_session_id = ?',
+        ['f-other', 'rs-in']
+      );
+      await expect(
+        ledger.acceptRunInput({
+          runId: run.id,
+          runtimeSessionId: 'rs-in',
+          tenantId: 'tenant-a',
+          inputId: 'in-1',
+          writerFence: ownership.writerFence,
+          expectedSessionEventCount: 1,
+          event: { ...envelope, seq: SessionSeq(1) }
+        })
+      ).rejects.toThrow(LateWriteError);
+      await database.query(
+        'UPDATE agent_session_mappings SET writer_fence = ? WHERE runtime_session_id = ?',
+        [ownership.writerFence, 'rs-in']
+      );
+      // Durable turn completion proves processing (foldInputProcessing shape).
+      await database.transaction([
+        {
+          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 1, ?)",
+          params: [JSON.stringify({ type: 'turn/start', seq: 1, data: { turn: 1 } })]
+        },
+        {
+          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 2, ?)",
+          params: [
+            JSON.stringify({
+              type: 'agent/inbox/spliced',
+              seq: 2,
+              data: {
+                target: 'next-turn',
+                start: 0,
+                removedCount: 0,
+                inserted: [{ source: { kind: 'user', inputId: 'in-1' } }]
+              }
+            })
+          ]
+        },
+        {
+          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 3, ?)",
+          params: [
+            JSON.stringify({
+              type: 'agent/inbox/spliced',
+              seq: 3,
+              data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }
+            })
+          ]
+        },
+        {
+          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 4, ?)",
+          params: [
+            JSON.stringify({
+              type: 'turn/end',
+              seq: 4,
+              data: { turn: 1, reason: { kind: ending } }
+            })
+          ]
+        }
+      ]);
+      expect(
+        await ledger.acknowledgeInputProcessed({
+          runId: run.id,
+          runtimeSessionId: 'rs-in',
+          inputId: 'in-1',
+          writerFence: ownership.writerFence
+        })
+      ).toBe(ending === 'completed');
+      expect(
+        await ledger.acknowledgeInputProcessed({
+          runId: run.id,
+          runtimeSessionId: 'rs-in',
+          inputId: 'in-1',
+          writerFence: ownership.writerFence
+        })
+      ).toBe(false);
+      const inputs = await ledger.loadRunInputs(run.id);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]).toMatchObject({
         inputId: 'in-1',
-        writerFence: ownership.writerFence,
-        expectedSessionEventCount: 1,
-        event: { ...envelope, seq: SessionSeq(1) }
-      })
-    ).toEqual({ inputSeq: 1, sessionEventSeq: 0, replay: true, nextSessionEventCount: 1 });
-    // A fenced-out writer cannot accept further inputs.
-    await database.query(
-      'UPDATE agent_session_mappings SET writer_fence = ? WHERE runtime_session_id = ?',
-      ['f-other', 'rs-in']
-    );
-    await expect(
-      ledger.acceptRunInput({
-        runId: run.id,
-        runtimeSessionId: 'rs-in',
-        tenantId: 'tenant-a',
-        inputId: 'in-1',
-        writerFence: ownership.writerFence,
-        expectedSessionEventCount: 1,
-        event: { ...envelope, seq: SessionSeq(1) }
-      })
-    ).rejects.toThrow(LateWriteError);
-    await database.query(
-      'UPDATE agent_session_mappings SET writer_fence = ? WHERE runtime_session_id = ?',
-      [ownership.writerFence, 'rs-in']
-    );
-    // Durable turn completion proves processing (foldInputProcessing shape).
-    await database.transaction([
-      {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 1, ?)",
-        params: [JSON.stringify({ type: 'turn/start', seq: 1, data: { turn: 1 } })]
-      },
-      {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 2, ?)",
-        params: [
-          JSON.stringify({
-            type: 'agent/inbox/spliced',
-            seq: 2,
-            data: {
-              target: 'next-turn',
-              start: 0,
-              removedCount: 0,
-              inserted: [{ source: { kind: 'user', inputId: 'in-1' } }]
-            }
-          })
-        ]
-      },
-      {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 3, ?)",
-        params: [
-          JSON.stringify({
-            type: 'agent/inbox/spliced',
-            seq: 3,
-            data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }
-          })
-        ]
-      },
-      {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 4, ?)",
-        params: [
-          JSON.stringify({
-            type: 'turn/end',
-            seq: 4,
-            data: { turn: 1, reason: { kind: 'completed' } }
-          })
-        ]
-      }
-    ]);
-    expect(
-      await ledger.acknowledgeInputProcessed({
-        runId: run.id,
-        runtimeSessionId: 'rs-in',
-        inputId: 'in-1',
-        writerFence: ownership.writerFence
-      })
-    ).toBe(true);
-    expect(
-      await ledger.acknowledgeInputProcessed({
-        runId: run.id,
-        runtimeSessionId: 'rs-in',
-        inputId: 'in-1',
-        writerFence: ownership.writerFence
-      })
-    ).toBe(false);
-    const inputs = await ledger.loadRunInputs(run.id);
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toMatchObject({
-      inputId: 'in-1',
-      inputSeq: 1,
-      sessionEventSeq: 0,
-      processedAt: expect.any(String) as string
-    });
-  });
+        inputSeq: 1,
+        sessionEventSeq: 0,
+        ...(ending === 'completed' ? { processedAt: expect.any(String) as string } : {})
+      });
+      if (ending === 'blocked') expect(inputs[0]!.processedAt).toBeUndefined();
+    }
+  );
 
   it('settlement refuses a live writer fence belonging to another run', async () => {
     const run = await seed();
@@ -1085,6 +1089,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     const controller = new AbortController();
     const waited = await approvals.awaitApproval(run.id, 'call_ap2', controller.signal);
     expect(waited).toBe('expired');
+    expect(await approvals.awaitApproval(run.id, 'call_ap2', controller.signal)).toBe('expired');
     expect(
       (
         await approvals.decideApproval({

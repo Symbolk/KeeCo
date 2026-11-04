@@ -32,6 +32,7 @@ type IsolatedInteraction = {
       context: BrowserToolContext;
       defaultUrl?: string;
       workflowStore?: BusinessWorkflowStore;
+      workflowOwnerId?: string;
       sourceFiles?: Record<string, string>;
     }
   | {
@@ -188,7 +189,8 @@ export function createAuthoringInteractionExecution(options: {
             if (lane.family === 'browser' && tool.startsWith('business_web_')) {
               if (!lane.defaultUrl) throw new Error('authoring_browser_fixture_required');
               if (tool === 'business_web_workflow' || tool === 'business_web_execute') {
-                if (!lane.workflowStore) throw new Error('authoring_workflow_store_required');
+                if (!lane.workflowStore || !lane.workflowOwnerId)
+                  throw new Error('authoring_workflow_store_required');
                 const request =
                   tool === 'business_web_execute'
                     ? businessExecuteRequest.parse(values)
@@ -207,7 +209,7 @@ export function createAuthoringInteractionExecution(options: {
                     authorize: async () => {
                       await validate(input.actor, input.policy);
                       return {
-                        accountId: lane.context.run.accountId,
+                        ownerId: lane.workflowOwnerId!,
                         sessionId: input.actor.sessionId
                       };
                     },

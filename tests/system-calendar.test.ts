@@ -17,12 +17,16 @@ const event = (change: Partial<SystemCalendarEvent> = {}): SystemCalendarEvent =
 });
 it('pages one immutable native snapshot within the control-channel bound and binds cursors', async () => {
   let time = 0;
-  const read = vi.fn<SystemCalendarPort>(async () => ({
-    permission: 'granted',
-    events: Array.from({ length: 30 }, (_, index) =>
-      event({ externalId: `external-${index}`, text: '中'.repeat(4000) })
-    )
-  }));
+  const read = vi.fn<SystemCalendarPort>(async (request) =>
+    request.action === 'status'
+      ? { permission: 'granted' }
+      : {
+          permission: 'granted',
+          events: Array.from({ length: 30 }, (_, index) =>
+            event({ externalId: `external-${index}`, text: '中'.repeat(4000) })
+          )
+        }
+  );
   const port = createCalendarPager(read, () => time);
   const request = {
     action: 'read' as const,
@@ -45,10 +49,51 @@ it('pages one immutable native snapshot within the control-channel bound and bin
   }
   expect(ids).toHaveLength(30);
   expect(new Set(ids).size).toBe(30);
-  expect(read).toHaveBeenCalledOnce();
+  expect(read.mock.calls.filter(([request]) => request.action === 'read')).toHaveLength(1);
   const expired = await port(request);
   time = 60_001;
   await expect(port({ ...request, cursor: expired.cursor! })).rejects.toThrow('过期');
+});
+
+it('refuses cached native pages after OS permission revocation and invalidates their cursors', async () => {
+  let allowed = true;
+  const port = createCalendarPager(async (request) => {
+    if (request.action === 'status') return { permission: allowed ? 'granted' : 'denied' };
+    return {
+      permission: 'granted',
+      events: Array.from({ length: 30 }, (_, index) =>
+        event({ externalId: `external-${index}`, text: '中'.repeat(4000) })
+      )
+    };
+  });
+  const request = {
+    action: 'read' as const,
+    calendarId: 'os-calendar',
+    from: clock,
+    to: '2026-11-22T04:00:00.000Z'
+  };
+  const first = await port(request);
+  expect(first.cursor).toBeTruthy();
+  allowed = false;
+  expect(await port({ ...request, cursor: first.cursor! })).toEqual({ permission: 'denied' });
+  allowed = true;
+  await expect(port({ ...request, cursor: first.cursor! })).rejects.toThrow('过期');
+});
+
+it('does not return a snapshot if OS permission changes while the helper reads it', async () => {
+  const port = createCalendarPager(async (request) =>
+    request.action === 'status'
+      ? { permission: 'denied' }
+      : { permission: 'granted', events: [event()] }
+  );
+  expect(
+    await port({
+      action: 'read',
+      calendarId: 'os-calendar',
+      from: clock,
+      to: '2026-11-22T04:00:00.000Z'
+    })
+  ).toEqual({ permission: 'denied' });
 });
 
 it('negotiates old hosts and sends typed requests on an independent permission channel', async () => {

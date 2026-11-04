@@ -277,7 +277,10 @@ export class EnterpriseCodeService {
             );
       const actor = actorRow.rows[0];
       if (!actor) throw new EnterpriseCodeError('code_not_found', 'Unknown actor');
-      if (typeof input.actorUserId === 'string' && (actor as QueryResultRow)['account_owner'] !== true)
+      if (
+        typeof input.actorUserId === 'string' &&
+        (actor as QueryResultRow)['account_owner'] !== true
+      )
         throw new EnterpriseCodeError(
           'account_authentication_required',
           'Authenticate with personal credentials before joining another organization'

@@ -89,6 +89,52 @@ async function fixture() {
 }
 
 describe('memory input source guard', () => {
+  it('reauthorizes a historical result before the next model request instead of searching the current run', async () => {
+    const f = await fixture();
+    const parameters = { callId: 'receipt', part: 'result', maxCharacters: 20 };
+    const copy = await f.reader.readCallResult(f.run, parameters);
+    expect(copy).toMatchObject({ sourceRunId: 'previous', historical: true });
+    let receipt: RunToolEvidence = {
+      callId: 'copy',
+      tool: 'agent.result',
+      arguments: { content: JSON.stringify(parameters), encoding: 'stored-json' },
+      result: { content: JSON.stringify(copy), encoding: 'stored-json' }
+    };
+    f.runs.readToolEvidence.mockImplementation(async (_run, id) =>
+      id === 'copy' ? receipt : null
+    );
+    f.request.transcript = [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'copy', name: 'agent.result', arguments: receipt.arguments!.content }]
+      },
+      {
+        role: 'tool',
+        toolName: 'agent.result',
+        toolCallId: 'copy',
+        content: receipt.result.content
+      }
+    ];
+    const guard = coreMemoryInputGuard(
+      f.runs,
+      () => f.memory,
+      () => f.reader
+    );
+    await guard.validate(f.request);
+    const original = receipt.result.content;
+    receipt = {
+      ...receipt,
+      result: { ...receipt.result, content: JSON.stringify({ ...copy, sourceRunId: 'unrelated' }) }
+    };
+    f.request.transcript[1]!.content = receipt.result.content;
+    await expect(guard.validate(f.request)).rejects.toThrow('core_memory_input_copy_mismatch');
+    receipt = { ...receipt, result: { ...receipt.result, content: original } };
+    f.request.transcript[1]!.content = original;
+    f.authorizeSource.mockResolvedValue(false);
+    await expect(guard.validate(f.request)).rejects.toThrow('session_evidence_source_denied');
+  });
+
   it('accepts canonical metadata indexes but rejects content hidden in an index', async () => {
     const f = await fixture();
     const value = { part: 'index', rangeUnit: 'entries', offset: 0, calls: [], nextOffset: null };

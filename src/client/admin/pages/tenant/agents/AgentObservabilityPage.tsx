@@ -284,20 +284,29 @@ export default function AgentObservabilityPage() {
       total: items.length,
       active: 0,
       waiting: 0,
+      waitingKnown: true,
       failed: 0
     };
     for (const item of items) {
       if (item.status === 'queued' || item.status === 'running' || item.status === 'cancelling') {
         counts.active += 1;
       }
-      if (item.status === 'waiting' || item.status === 'suspended') counts.waiting += 1;
+      if ((item.attention?.actionable ?? 0) > 0) counts.waiting += 1;
+      if (['running', 'waiting', 'suspended'].includes(item.status) && !item.attention)
+        counts.waitingKnown = false;
       if (item.status === 'failed' || item.status === 'dead_letter') counts.failed += 1;
     }
     return counts;
   }, [items]);
 
-  const recentFailures = useMemo(
-    () => items.filter((item) => item.status === 'failed' || item.status === 'dead_letter'),
+  const attentionItems = useMemo(
+    () =>
+      items.filter(
+        (item) =>
+          item.status === 'failed' ||
+          item.status === 'dead_letter' ||
+          (item.attention?.approvals ?? 0) + (item.attention?.questions ?? 0) > 0
+      ),
     [items]
   );
 
@@ -349,8 +358,8 @@ export default function AgentObservabilityPage() {
         <Col xs={24} sm={12} lg={6}>
           <Card>
             <Statistic
-              title="等待处理"
-              value={summary.waiting}
+              title="等待我处理"
+              value={summary.waitingKnown ? summary.waiting : '待确认'}
               suffix="次"
               loading={executionsQuery.isLoading}
             />
@@ -359,7 +368,7 @@ export default function AgentObservabilityPage() {
         <Col xs={24} sm={12} lg={6}>
           <Card>
             <Statistic
-              title="需要关注"
+              title="失败执行"
               value={summary.failed}
               suffix="次"
               loading={executionsQuery.isLoading}
@@ -375,7 +384,7 @@ export default function AgentObservabilityPage() {
           loading={executionsQuery.isLoading}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 'max-content' }}
-          dataSource={recentFailures}
+          dataSource={attentionItems}
           locale={{ emptyText: '最近没有失败或需要人工处理的执行' }}
           columns={[
             {
@@ -389,7 +398,7 @@ export default function AgentObservabilityPage() {
               dataIndex: 'status',
               width: 130,
               render: (_value, row) => {
-                const presentation = workflowExecutionStatusPresentation(row.status);
+                const presentation = workflowExecutionStatusPresentation(row.status, row.attention);
                 return <Tag color={presentation.color}>{presentation.label}</Tag>;
               }
             },
@@ -398,6 +407,8 @@ export default function AgentObservabilityPage() {
               dataIndex: 'failureCode',
               minWidth: 220,
               render: (_value, row) => {
+                if ((row.attention?.questions ?? 0) > 0) return <Text>等待回答</Text>;
+                if ((row.attention?.approvals ?? 0) > 0) return <Text>等待审批</Text>;
                 if (!row.failureCode) return <Text type="secondary">等待进一步诊断</Text>;
                 const failure = workflowFailurePresentation(row.failureCode);
                 return (
@@ -431,6 +442,16 @@ export default function AgentObservabilityPage() {
                   <Button size="small" danger onClick={() => setResolutionExecutionId(row.id)}>
                     裁决外部效果
                   </Button>
+                ) : row.attention?.actionable &&
+                  row.runtimeAuthority === 'debug' &&
+                  row.workflowId ? (
+                  <Link
+                    to={`/market/workflow?id=${encodeURIComponent(row.workflowId)}&execution=${encodeURIComponent(row.id)}`}
+                  >
+                    继续调试
+                  </Link>
+                ) : row.sessionId ? (
+                  <Link to={`/session/${encodeURIComponent(row.sessionId)}`}>查看会话</Link>
                 ) : (
                   <Text type="secondary">—</Text>
                 )
@@ -463,16 +484,7 @@ export default function AgentObservabilityPage() {
         onSettled={() => executionsQuery.refetch()}
       />
 
-      <Card style={{ marginTop: 16 }} title="继续排查">
-        <Space wrap>
-          <Link to="../observability">
-            <Button type="text">查看平台告警</Button>
-          </Link>
-          <Text type="secondary">
-            节点级执行路径在工作流调试面板内查看；平台告警用于查看服务容量与运行环境。
-          </Text>
-        </Space>
-      </Card>
+      <Link to="../observability">查看平台告警</Link>
     </ProPageContainer>
   );
 }

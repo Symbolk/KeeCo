@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   SqliteHandoffStore,
@@ -79,6 +80,7 @@ let db: SqliteDatabase;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-service-'));
   db = await SqliteDatabase.open(join(dir, 'service.db'));
+  await applyIdentitySqliteMigrations(db);
 });
 
 afterAll(async () => {

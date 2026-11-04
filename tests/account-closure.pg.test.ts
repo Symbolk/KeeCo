@@ -1,66 +1,81 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { hashPassword, PgIdentityStore } from '@keeco/identity';
+import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { managementCookie } from './helpers/account-world.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { hashPassword, hashSessionToken, newSessionToken, PgIdentityStore } from '@keeco/identity';
 import { InMemoryBlobStore } from '@keeco/artifacts';
 import { createWorkingCheckpoint, PgWorkingCheckpointStore } from '@keeco/agent-runtime';
 import { workingCheckpointFixture } from './fixtures/working-checkpoint.js';
 import { PersonalSpaceCleanup } from '../apps/api/src/personal-space-cleanup.js';
 import { buildApp } from '../apps/api/src/app.js';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-function cookieOf(response: { headers: Record<string, unknown> }): string {
-  const value = response.headers['set-cookie'];
-  // One authoritative session cookie, not both legacy and account cookies.
-  if (Array.isArray(value)) expect(value).toHaveLength(1);
-  const cookie = (Array.isArray(value) ? value[0] : value) as string | undefined;
-  if (!cookie) throw new Error('Expected authenticated session');
-  return cookie.split(';')[0]!;
+interface WorldOptions {
+  attachmentsAvailable?: boolean;
+  lockTimeoutMs?: number;
 }
-async function world(beforeClosureMigration = false) {
+async function fixture() {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `account_closure_${randomBytes(8).toString('hex')}`;
-  const database = { ...config.database, schema };
+  const database = boundedTestDatabase(config.database, schema);
   const pool = createPool(database, () => {});
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-closure-'));
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
-    }
-  });
-  if (beforeClosureMigration) {
-    const directory = await mkdtemp(join(tmpdir(), 'keeco-closure-upgrade-'));
-    try {
-      for (const name of await readdir('migrations'))
-        if (/^\d{4}_.*\.sql$/.test(name) && name.slice(0, 4) <= '0086')
-          await cp(resolve('migrations', name), join(directory, name));
-      await migrate(pool, directory, schema);
-    } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  } else {
-    await migrate(pool, resolve('migrations'), schema);
-  }
-  const { app } = await buildApp(
-    configSchema.parse({
-      database,
-      logging: { level: 'silent' },
-      secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
-    })
-  );
-  cleanup.push(() => app.close());
+  });
+  const cookieName = `keeco_${schema}`;
+  const start = async ({ attachmentsAvailable = true, lockTimeoutMs }: WorldOptions = {}) => {
+    const connection = new URL(database.connectionString);
+    if (lockTimeoutMs)
+      connection.searchParams.set(
+        'options',
+        connection.searchParams.get('options') + ' -c lock_timeout=' + lockTimeoutMs
+      );
+    const { app } = await buildApp(
+      configSchema.parse({
+        database: { ...database, connectionString: connection.toString() },
+        artifacts: attachmentsAvailable ? { directory } : null,
+        identity: { cookieName },
+        logging: { level: 'silent' },
+        secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
+      })
+    );
+    cleanup.push(() => app.close());
+    return app;
+  };
+  return { pool, directory, schema, cookieName, start };
+}
+
+async function world(options: WorldOptions = {}) {
+  const { pool, schema, cookieName, start } = await fixture();
+  await migrate(pool, resolve('migrations'), schema);
+  const app = await start(options);
+  const cookieOf = (response: { headers: Record<string, unknown> }) => {
+    const header = response.headers['set-cookie'];
+    const cookies = (Array.isArray(header) ? header : [header]).filter(
+      (value): value is string => typeof value === 'string' && value.startsWith(cookieName + '=')
+    );
+    expect(cookies).toHaveLength(1);
+    return cookies[0]!.split(';')[0]!;
+  };
   const login = (password = 'personal-password-123') =>
     app.inject({
       method: 'POST',
@@ -76,7 +91,16 @@ async function world(beforeClosureMigration = false) {
     expect(response.statusCode, response.body).toBe(201);
     return cookieOf(response);
   };
-  return { pool, app, register, login, schema, store: new PgIdentityStore(pool) };
+  return {
+    pool,
+    app,
+    register,
+    login,
+    cookieOf,
+    cookieName,
+    schema,
+    store: new PgIdentityStore(pool)
+  };
 }
 
 const confirmation = { currentPassword: 'personal-password-123', confirmation: 'close-account' };
@@ -124,12 +148,52 @@ async function teamWithTwoOwners(app: World['app'], alice: string, bob: string) 
   return { ...team, bobContext: accepted.json().contextId };
 }
 
-describePg('whole account closure', () => {
+describePg('whole account closure', { timeout: 60_000 }, () => {
   it('upgrades existing credentials unchanged and only backfills deletion ownership with unambiguous identity evidence', async () => {
-    const { app, pool, register, schema } = await world(true);
-    const aliceCookie = await register();
-    const alice = await profile(app, aliceCookie);
-    const bob = await profile(app, await register('bob@example.test'));
+    const { pool, directory, schema, start, cookieName } = await fixture();
+    const history = join(directory, 'migrations');
+    await mkdir(history);
+    for (const name of await readdir('migrations'))
+      if (/^\d{4}_.*\.sql$/.test(name) && name.slice(0, 4) <= '0086')
+        await cp(resolve('migrations', name), join(history, name));
+    await migrate(pool, history, schema);
+    const seedAccount = async (email: string) => {
+      const accountId = newEntityId(),
+        tenantId = newEntityId(),
+        userId = newEntityId();
+      const passwordHash = await hashPassword('personal-password-123');
+      const token = `acs_${newSessionToken()}`;
+      await pgTransaction(pool, async (client) => {
+        await client.query("INSERT INTO identity_tenants(id,kind) VALUES ($1,'personal')", [
+          tenantId
+        ]);
+        await client.query(
+          "INSERT INTO identity_accounts(id,authentication_mode) VALUES ($1,'account')",
+          [accountId]
+        );
+        await client.query(
+          'INSERT INTO identity_account_memberships(account_id,user_id,tenant_id) VALUES ($1,$2,$3)',
+          [accountId, userId, tenantId]
+        );
+        await client.query(
+          `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+          VALUES($1,$2,$3,'Person','active','["tenant_admin"]',$4,now(),now())`,
+          [userId, tenantId, email, passwordHash]
+        );
+        await client.query(
+          "INSERT INTO identity_account_credentials(account_id,email,display_name,password_hash) VALUES ($1,$2,'Person',$3)",
+          [accountId, email, passwordHash]
+        );
+        await client.query(
+          "INSERT INTO identity_account_sessions(id,account_id,credential_version,token_hash,expires_at) VALUES ($1,$2,1,$3,now()+interval '1 day')",
+          [newEntityId(), accountId, hashSessionToken(token)]
+        );
+      });
+      return { accountId, token };
+    };
+    const alice = await seedAccount('person@example.test');
+    const bob = await seedAccount('bob@example.test');
+    const aliceCookie = `${cookieName}=${alice.token}`;
     const credentials = (
       await pool.query('SELECT * FROM identity_account_credentials ORDER BY account_id')
     ).rows;
@@ -146,10 +210,9 @@ describePg('whole account closure', () => {
       ('','reused-user','personal_space.purged','tenant','deleted-ambiguous','{}',now())`,
       [alice.accountId, bob.accountId]
     );
-    await migrate(pool, resolve('migrations'), schema, {
-      allowUuidV7DataRewrite: true,
-      allowRuntimeIdentityRename: true
-    });
+    const migration = '0087_account_closure.sql';
+    await cp(resolve('migrations', migration), join(history, migration));
+    await migrate(pool, history, schema);
     expect(
       (await pool.query('SELECT * FROM identity_account_credentials ORDER BY account_id')).rows
     ).toEqual(credentials);
@@ -164,13 +227,18 @@ describePg('whole account closure', () => {
       { id: 'proven', target_account_id: alice.accountId },
       { id: 'unknown', target_account_id: null }
     ]);
+    await migrate(pool, resolve('migrations'), schema, {
+      allowUuidV7DataRewrite: true,
+      allowRuntimeIdentityRename: true
+    });
+    const app = await start();
     expect(
       (await app.inject({ url: '/api/v1/account/profile', headers: { cookie: aliceCookie } }))
         .statusCode
     ).toBe(200);
   });
   it('requires fresh account proof and preserves shared resources and historical authors after handover', async () => {
-    const { app, pool, register, login } = await world();
+    const { app, pool, register, login, cookieOf } = await world();
     const alice = await register();
     const before = await profile(app, alice);
     const personalTenant = before.contexts[0].tenantId;
@@ -219,8 +287,11 @@ describePg('whole account closure', () => {
     const team = await teamWithTwoOwners(app, alice, bob);
     const created = await app.inject({
       method: 'POST',
-      url: '/api/v1/model-providers?scope=platform',
-      headers: { cookie: alice, 'x-keeco-context': team.contextId },
+      url: `/api/v1/model-providers?scope=platform&resourceTenantId=${team.id}`,
+      headers: {
+        cookie: await managementCookie(app, alice, confirmation.currentPassword, team.id),
+        'x-keeco-credential-audience': 'management'
+      },
       payload: { providerKey: 'shared', name: 'Shared', baseUrl: 'https://example.invalid/v1' }
     });
     expect(created.statusCode).toBe(201);
@@ -286,8 +357,11 @@ describePg('whole account closure', () => {
         .created_by
     ).toBe(team.contextId);
     const models = await app.inject({
-      url: '/api/v1/model-providers?scope=platform',
-      headers: { cookie: bob, 'x-keeco-context': team.bobContext }
+      url: `/api/v1/model-providers?scope=platform&resourceTenantId=${team.id}`,
+      headers: {
+        cookie: await managementCookie(app, bob, confirmation.currentPassword, team.id),
+        'x-keeco-credential-audience': 'management'
+      }
     });
     expect(models.json().data).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: created.json().data.id })])
@@ -312,7 +386,9 @@ describePg('whole account closure', () => {
     const bob = await register('bob@example.test');
     const team = await teamWithTwoOwners(app, alice, bob);
     const results = await Promise.all([close(app, alice), close(app, bob)]);
-    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(results.map((r) => r.statusCode).sort(), results.map((r) => r.body).join('\n')).toEqual([
+      200, 409
+    ]);
     const blocked = results.find((r) => r.statusCode === 409)!;
     expect(blocked.json().blockers).toContainEqual(
       expect.objectContaining({ code: 'last_administrator', tenantId: team.id })
@@ -330,41 +406,99 @@ describePg('whole account closure', () => {
     expect((await pool.query('SELECT 1 FROM identity_account_closures')).rowCount).toBe(1);
   });
 
-  it('rolls back personal deletion, membership changes and credentials when the final write fails', async () => {
-    const { app, pool, register } = await world();
+  it('rechecks the surviving administrator after a tenant lock times out and is retried', async () => {
+    const { app, pool, register } = await world({ lockTimeoutMs: 1000 });
     const alice = await register();
-    const before = await profile(app, alice);
     const bob = await register('bob@example.test');
     const team = await teamWithTwoOwners(app, alice, bob);
-    await pool.query(
-      "CREATE FUNCTION reject_closure_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture closure failure'; END $$"
-    );
-    await pool.query(
-      'CREATE TRIGGER reject_closure_fixture BEFORE INSERT ON identity_account_closures FOR EACH ROW EXECUTE FUNCTION reject_closure_fixture()'
-    );
-    const failed = await close(app, alice);
-    expect(failed.statusCode).toBe(500);
-    const after = await profile(app, alice);
-    expect(after.contexts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: before.contexts[0].id }),
-        expect.objectContaining({ id: team.contextId, state: 'active' })
-      ])
-    );
-    expect((await pool.query('SELECT 1 FROM personal_space_deletions')).rowCount).toBe(0);
-    expect(
-      (
-        await pool.query('SELECT 1 FROM identity_account_credentials WHERE account_id=$1', [
-          before.accountId
-        ])
-      ).rowCount
-    ).toBe(1);
-    await pool.query('DROP TRIGGER reject_closure_fixture ON identity_account_closures');
-    expect((await close(app, alice)).statusCode).toBe(200);
+    const governance = await pool.connect();
+    let closing: ReturnType<typeof close> | undefined;
+    try {
+      await governance.query('BEGIN');
+      const pid = (await governance.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      await governance.query('SELECT id FROM identity_tenants WHERE id=$1 FOR UPDATE', [team.id]);
+      closing = close(app, alice);
+      // Both transactions must actually wait on the same lease. A fresh xid
+      // proves the first attempt rolled back, including its account proof lock.
+      const waitingXid = async () =>
+        (
+          await pool.query(
+            'SELECT backend_xid::text AS xid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid)) AND backend_xid IS NOT NULL',
+            [pid]
+          )
+        ).rows[0]?.xid as string | undefined;
+      let first: string | undefined;
+      await expect.poll(async () => (first = await waitingXid()), { interval: 20 }).toBeTruthy();
+      await expect
+        .poll(
+          async () => {
+            const xid = await waitingXid();
+            return Boolean(xid && xid !== first);
+          },
+          { interval: 20, timeout: 3500 }
+        )
+        .toBe(true);
+      await governance.query("UPDATE identity_users SET status='suspended' WHERE id=$1", [
+        team.bobContext
+      ]);
+      await governance.query('COMMIT');
+      const response = await closing;
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json().blockers).toContainEqual(
+        expect.objectContaining({ code: 'last_administrator', tenantId: team.id })
+      );
+      expect((await pool.query('SELECT 1 FROM identity_account_closures')).rowCount).toBe(0);
+    } finally {
+      await governance.query('ROLLBACK');
+      governance.release();
+      await closing;
+    }
   });
 
+  it.each(['57014', '55P03'])(
+    'rolls back without retrying a final write that fails with %s',
+    async (failureCode) => {
+      const { app, pool, register } = await world();
+      const alice = await register();
+      const before = await profile(app, alice);
+      const bob = await register('bob@example.test');
+      const team = await teamWithTwoOwners(app, alice, bob);
+      await pool.query('CREATE SEQUENCE closure_write_attempt');
+      await pool.query(
+        `CREATE FUNCTION reject_closure_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN PERFORM nextval('closure_write_attempt');
+       RAISE EXCEPTION 'fixture final write failure' USING ERRCODE='${failureCode}'; END $$`
+      );
+      await pool.query(
+        'CREATE TRIGGER reject_closure_fixture BEFORE INSERT ON identity_account_closures FOR EACH ROW EXECUTE FUNCTION reject_closure_fixture()'
+      );
+      const failed = await close(app, alice);
+      expect(failed.statusCode).toBe(500);
+      expect(
+        (await pool.query('SELECT last_value::int FROM closure_write_attempt')).rows[0].last_value
+      ).toBe(1);
+      const after = await profile(app, alice);
+      expect(after.contexts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: before.contexts[0].id }),
+          expect.objectContaining({ id: team.contextId, state: 'active' })
+        ])
+      );
+      expect((await pool.query('SELECT 1 FROM personal_space_deletions')).rowCount).toBe(0);
+      expect(
+        (
+          await pool.query('SELECT 1 FROM identity_account_credentials WHERE account_id=$1', [
+            before.accountId
+          ])
+        ).rowCount
+      ).toBe(1);
+      await pool.query('DROP TRIGGER reject_closure_fixture ON identity_account_closures');
+      expect((await close(app, alice)).statusCode).toBe(200);
+    }
+  );
+
   it('tracks earlier personal-space bytes after recreation and completes only after the cleanup owner succeeds', async () => {
-    const { app, pool, register } = await world();
+    const { app, pool, register } = await world({ attachmentsAvailable: false });
     const cookie = await register();
     const before = await profile(app, cookie);
     await pool.query(
@@ -388,13 +522,11 @@ describePg('whole account closure', () => {
         ])
       ).rows[0].target_account_id
     ).toBe(before.accountId);
-    const recreated = await app.inject({
-      method: 'POST',
-      url: '/api/v1/account/personal-space',
-      headers: { cookie },
-      payload: {}
-    });
-    expect(recreated.statusCode).toBe(201);
+    // The next authenticated workspace visit provisions the owner's storage lazily.
+    const recreated = await app.inject({ url: '/api/v1/me', headers: { cookie } });
+    expect(recreated.statusCode, recreated.body).toBe(200);
+    expect(recreated.json().tenantId).not.toBe(before.contexts[0].tenantId);
+    expect((await profile(app, cookie)).accountId).toBe(before.accountId);
     const closed = await close(app, cookie);
     expect(closed.statusCode, closed.body).toBe(202);
     const receipt = closed.json().closure;
@@ -446,30 +578,44 @@ describePg('whole account closure', () => {
   });
 
   it('requires enterprise administrator handover without allowing managed credentials to close the account', async () => {
-    const { app, pool, register, store } = await world();
+    const { app, pool, register, store, cookieName } = await world();
     const cookie = await register();
     const owner = await profile(app, cookie);
     const enterpriseId = configSchema.parse({}).runtime.tenantId;
-    const user = await store.createUser({
-      id: 'enterprise-owner',
-      tenantId: enterpriseId,
-      email: 'managed@example.test',
-      displayName: 'Managed',
-      roles: ['tenant_admin'],
-      passwordHash: await hashPassword('managed-password-123')
+    const user = { id: newEntityId(), tenantId: enterpriseId, email: 'managed@example.test' };
+    // A proven enterprise directory membership has no separate account credential.
+    // Recreate its historical managed session to exercise rejection and cleanup.
+    const legacyToken = newSessionToken();
+    await pgTransaction(pool, async (client) => {
+      await client.query(
+        "INSERT INTO identity_tenants(id,name,status) VALUES ($1,'Organization','active') ON CONFLICT(id) DO NOTHING",
+        [enterpriseId]
+      );
+      await client.query(
+        `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+          VALUES($1,$2,$3,'Managed','active','["tenant_admin"]',$4,now(),now())`,
+        [user.id, enterpriseId, user.email, await hashPassword('managed-password-123')]
+      );
+      await client.query(
+        "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='tenant_admin' AND NOT deleted",
+        [user.id]
+      );
+      await client.query(
+        'INSERT INTO identity_account_memberships(account_id,user_id,tenant_id) VALUES ($1,$2,$3)',
+        [owner.accountId, user.id, enterpriseId]
+      );
+      await client.query(
+        "INSERT INTO identity_sessions(id,user_id,tenant_id,token_hash,created_at,expires_at) VALUES ($1,$2,$3,$4,now(),now()+interval '1 day')",
+        [newEntityId(), user.id, enterpriseId, hashSessionToken(legacyToken)]
+      );
     });
-    // Fixture represents an already-proven enterprise invitation association.
-    await pool.query('UPDATE identity_account_memberships SET account_id=$1 WHERE user_id=$2', [
-      owner.accountId,
-      user.id
-    ]);
     const managedLogin = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
       payload: { email: user.email, password: 'managed-password-123' }
     });
-    expect(managedLogin.statusCode, managedLogin.body).toBe(200);
-    const managedCookie = cookieOf(managedLogin);
+    expect(managedLogin.statusCode).toBe(401);
+    const managedCookie = `${cookieName}=${legacyToken}`;
     expect((await close(app, managedCookie)).statusCode).toBe(401);
     const refused = await close(app, cookie);
     expect(refused.statusCode).toBe(409);
@@ -522,6 +668,9 @@ describePg('whole account closure', () => {
     expect((await close(app, cookie)).statusCode).toBe(200);
     expect((await store.getUser(user.id))?.status).toBe('archived');
     expect((await store.getUser('successor'))?.status).toBe('active');
+    expect(
+      (await pool.query('SELECT 1 FROM identity_sessions WHERE user_id=$1', [user.id])).rowCount
+    ).toBe(0);
     expect(
       (await app.inject({ url: '/api/v1/me', headers: { cookie: managedCookie } })).statusCode
     ).toBe(401);

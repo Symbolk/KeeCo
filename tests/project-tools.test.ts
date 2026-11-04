@@ -79,7 +79,9 @@ const actor = { tenantId: 'tenant', userId: 'owner' };
 
 describe('project material tool access', () => {
   it('fails closed for unavailable tables, missing links and removed materials', async () => {
-    const documents = documentStub(new Map([[2, { digest: digestOf(content), format: 'markdown', content }]]));
+    const documents = documentStub(
+      new Map([[2, { digest: digestOf(content), format: 'markdown', content }]])
+    );
     const unavailable = createProjectToolsAccess(
       poolOf([projectsTable, [materialsTable[0], () => [{ ready: false }]]]),
       documents
@@ -93,7 +95,10 @@ describe('project material tool access', () => {
       unlinked.readMaterial({ actor, sessionId: 'session', materialId: 'material-1', offset: 0 })
     ).rejects.toThrow('material_not_in_project');
 
-    const removed = createProjectToolsAccess(readPool(materialRow({ removed_at: new Date() })), documents);
+    const removed = createProjectToolsAccess(
+      readPool(materialRow({ removed_at: new Date() })),
+      documents
+    );
     await expect(
       removed.readMaterial({ actor, sessionId: 'session', materialId: 'material-1', offset: 0 })
     ).rejects.toThrow('material_removed');
@@ -225,7 +230,10 @@ describe('project material tool access', () => {
         projectsTable,
         accountRow,
         [/FROM project_sessions WHERE session_id/, () => [{ project_id: 'project-1' }]],
-        [/FROM projects WHERE tenant_id=\$1 AND id=\$2/, () => [{ id: 'project-1', name: '资料项目' }]],
+        [
+          /FROM projects WHERE tenant_id=\$1 AND id=\$2/,
+          () => [{ id: 'project-1', name: '资料项目' }]
+        ],
         [
           /FROM project_sessions ps\s+JOIN sessions/,
           () => [
@@ -261,15 +269,29 @@ describe('project material tool access', () => {
     ]);
 
     const unlinked = createProjectToolsAccess(
-      poolOf([
-        projectsTable,
-        accountRow,
-        [/FROM project_sessions WHERE session_id/, () => []]
-      ]),
+      poolOf([projectsTable, accountRow, [/FROM project_sessions WHERE session_id/, () => []]]),
       documents
     );
     await expect(
       unlinked.searchSessions({ actor, sessionId: 'session-1', query: '任意', limit: 10 })
     ).rejects.toThrow('project_session_required');
   });
+});
+
+it('does not expose pinned project content when documents policy refuses it', async () => {
+  const documents = documentStub(
+    new Map([[2, { digest: digestOf(content), format: 'markdown', content }]])
+  );
+  const access = createProjectToolsAccess(
+    readPool(),
+    documents,
+    async (_actor, _operation, validate) => {
+      await validate();
+      throw new Error('documents_read_denied');
+    }
+  );
+  await expect(
+    access.readMaterial({ actor, sessionId: 'session', materialId: 'material-1', offset: 0 })
+  ).rejects.toThrow('documents_read_denied');
+  expect(documents.readDocument).not.toHaveBeenCalled();
 });

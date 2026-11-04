@@ -658,7 +658,7 @@ export function UsageInsightBoard({
                   <strong>{deferredTitle}</strong>
                   <Text type="secondary">{deferredDescription}</Text>
                   {onLoad ? (
-                    <Button type="primary" size="small" onClick={onLoad}>
+                    <Button color="primary" size="small" onClick={onLoad}>
                       {interfaceCopy('查看趋势')}
                     </Button>
                   ) : null}

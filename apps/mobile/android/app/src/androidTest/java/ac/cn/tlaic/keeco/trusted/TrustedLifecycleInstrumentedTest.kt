@@ -50,21 +50,21 @@ class TrustedLifecycleInstrumentedTest {
 
     /**
      * The live default account id through the REAL engine (null payload:
-     * account.current refuses any payload). Assumes READY; the id must be
+     * owner.current refuses any payload). Assumes READY; the id must be
      * a real non-null UUIDv7 — readiness can never be built on a null
      * account.
      */
     private fun currentAccountId(): String {
         val handle = TrustedHostHolder.getOrCreate(context())
-        val settlement = handle.host.invoke("account.current", "null")
+        val settlement = handle.host.invoke("owner.current", "null")
             .get(60, TimeUnit.SECONDS)
         assertTrue(
-            "account.current failed: ${settlement.failureCode} ${settlement.failureDetail}",
+            "owner.current failed: ${settlement.failureCode} ${settlement.failureDetail}",
             settlement.ok
         )
         val id = (settlement.result as? Map<*, *>)?.get("accountId") as? String
         val accountId = checkNotNull(id) {
-            "account.current returned no account id"
+            "owner.current returned no account id"
         }
         assertTrue("account id is not a UUIDv7: $accountId", UUID_V7.matches(accountId))
         return accountId

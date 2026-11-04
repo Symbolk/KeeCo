@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { packagePath as posix } from './package-path.js';
 import {
   applyBytePatches,
   attr,

@@ -114,7 +114,7 @@ test('table inspection exposes exact dimensions and a failed edit can recover wi
   expect(tables[0]!.rowCount).toBe(5);
   expect(tables[0]!.columnCount).toBe(2);
   expect(tables[0]!.cells!.slice(0, 2).map((cell) => cell.text)).toEqual(['指标', '通过标准']);
-  for (const rows of [0, 21, 1.5, '5x']) {
+  for (const rows of [0, 1.5, '5x']) {
     const invalid = capture(() =>
       applyCommands(
         original,

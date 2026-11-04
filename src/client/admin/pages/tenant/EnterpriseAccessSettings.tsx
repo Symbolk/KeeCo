@@ -94,12 +94,10 @@ export default function EnterpriseAccessSettings({
           </span>
           <div className="enterprise-integration-title-copy">
             <h2>成员与权限</h2>
-            <p>分配企业模型的使用权限，Web 和已连接设备共用。</p>
           </div>
         </div>
         <Button
-          type="text"
-          className="enterprise-integration-primary"
+          type="primary"
           icon={<Plus size={16} />}
           disabled={queries.some((q) => q.isPending || q.isError)}
           onClick={() => {
@@ -117,7 +115,7 @@ export default function EnterpriseAccessSettings({
         <Alert
           type="error"
           title="权限信息读取失败"
-          description="请重新读取后操作，已有权限不会被修改。"
+          description="请重新读取后重试。"
           action={
             <Button type="text" onClick={() => void refresh()}>
               重新读取
@@ -183,11 +181,7 @@ export default function EnterpriseAccessSettings({
             <div className="enterprise-permissions-empty">
               <ShieldCheck size={30} aria-hidden />
               <h3>{search ? '没有匹配的授权' : '还未分配模型权限'}</h3>
-              <p>
-                {search
-                  ? '试试其他成员、团队或模型名称。'
-                  : '分配后，成员连接企业即可使用，无需再次申请。'}
-              </p>
+              {search && <p>试试其他成员、团队或模型名称。</p>}
             </div>
           )}
           <p className="enterprise-integration-footnote">
@@ -208,8 +202,7 @@ export default function EnterpriseAccessSettings({
               取消
             </Button>
             <Button
-              type="text"
-              className="enterprise-integration-primary"
+              type="primary"
               loading={create.isPending}
               disabled={!modelId || !selectedSubject || duplicate}
               onClick={() => void submit()}
@@ -305,7 +298,7 @@ export default function EnterpriseAccessSettings({
             <Button type="text" disabled={busy} onClick={() => setRevoking(null)}>
               取消
             </Button>
-            <Button type="text" danger loading={remove.isPending} onClick={() => void revoke()}>
+            <Button type="primary" danger loading={remove.isPending} onClick={() => void revoke()}>
               确认撤销
             </Button>
           </div>

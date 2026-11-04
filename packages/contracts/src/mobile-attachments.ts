@@ -11,8 +11,12 @@ export const mobileAttachmentPayloads = {
     sizeBytes: z.number().int().min(1).max(MOBILE_ATTACHMENT_MAX_BYTES)
   }),
   'attachment.append': z.strictObject({
-    uploadId: id, offset,
-    data: z.string().min(1).max(Math.ceil(MOBILE_ATTACHMENT_CHUNK_BYTES / 3) * 4)
+    uploadId: id,
+    offset,
+    data: z
+      .string()
+      .min(1)
+      .max(Math.ceil(MOBILE_ATTACHMENT_CHUNK_BYTES / 3) * 4)
   }),
   'attachment.commit': z.strictObject({ uploadId: id }),
   'attachment.cancel': z.strictObject({ uploadId: id }),

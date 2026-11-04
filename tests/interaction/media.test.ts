@@ -23,7 +23,7 @@ describe('WP04 media admission', () => {
   function memoryAttachments(): OwnedAttachmentPort & { writes: number } {
     const rows = new Map<
       string,
-      { ownerAccountId: string; mimeType: string; digest: string; bytes: Uint8Array }
+      { ownerSubjectId: string; mimeType: string; digest: string; bytes: Uint8Array }
     >();
     let writes = 0;
     return {
@@ -34,7 +34,7 @@ describe('WP04 media admission', () => {
         writes += 1;
         const attachmentId = newEntityId();
         rows.set(attachmentId, {
-          ownerAccountId: input.ownerAccountId,
+          ownerSubjectId: input.ownerSubjectId,
           mimeType: input.mimeType,
           digest: input.digest,
           bytes: input.bytes
@@ -44,7 +44,7 @@ describe('WP04 media admission', () => {
       async open(input) {
         const row = rows.get(input.attachmentId);
         if (!row) return { refused: 'not-found' };
-        if (row.ownerAccountId !== input.asAccountId) return { refused: 'not-owner' };
+        if (row.ownerSubjectId !== input.asSubjectId) return { refused: 'not-owner' };
         return { bytes: row.bytes, mimeType: row.mimeType, digest: row.digest };
       }
     };
@@ -106,7 +106,7 @@ describe('WP04 media admission', () => {
     const attachments = memoryAttachments();
     const payload = pngBytes(320, 200);
     const result = await admitMedia({
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       runId: RUN_ID,
       mimeType: 'image/png',
       base64: payload.toString('base64'),
@@ -134,7 +134,7 @@ describe('WP04 media admission', () => {
     // The owner reads their own bytes back byte-identical.
     const opened = await attachments.open({
       attachmentId: result.attachmentId,
-      asAccountId: OWNER_A
+      asSubjectId: OWNER_A
     });
     if ('refused' in opened) throw new Error(opened.refused);
     expect(Buffer.from(opened.bytes).equals(payload)).toBe(true);
@@ -146,7 +146,7 @@ describe('WP04 media admission', () => {
     // ~1.5 MiB decoded: legal base64 characters, far past every budget.
     const inflated = 'A'.repeat(Math.ceil((limits.maxBytes * 3) / 2) * 4);
     const result = await admitMedia({
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       runId: RUN_ID,
       mimeType: 'image/png',
       base64: inflated,
@@ -162,7 +162,7 @@ describe('WP04 media admission', () => {
   it('refuses when the declared MIME does not match the actual container', async () => {
     const attachments = memoryAttachments();
     const result = await admitMedia({
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       runId: RUN_ID,
       mimeType: 'image/jpeg',
       base64: pngBytes(100, 100).toString('base64'),
@@ -171,7 +171,7 @@ describe('WP04 media admission', () => {
     expect(result).toMatchObject({ outcome: 'refused' });
     if (result.outcome === 'refused') expect(result.error.message).toContain('image/png');
     const outside = await admitMedia({
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       runId: RUN_ID,
       mimeType: 'image/bmp',
       base64: 'AAAA',
@@ -186,7 +186,7 @@ describe('WP04 media admission', () => {
     // 20000x20000 = 400M pixels in a 33-byte file — header-only parsing must
     // catch it without ever decoding the (here absent) scanlines.
     const bomb = await admitMedia({
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       runId: RUN_ID,
       mimeType: 'image/png',
       base64: pngBytes(20_000, 20_000).toString('base64'),
@@ -199,7 +199,7 @@ describe('WP04 media admission', () => {
     expect(attachments.writes).toBe(0);
     // Inside the pixel budget but past a tighter decompression bound.
     const tight = await admitMedia({
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       runId: RUN_ID,
       mimeType: 'image/png',
       base64: pngBytes(4000, 4000).toString('base64'),
@@ -218,7 +218,7 @@ describe('WP04 media admission', () => {
       ['image/webp', webpBytes(640, 480)]
     ] as const) {
       const result = await admitMedia({
-        ownerAccountId: OWNER_A,
+        ownerSubjectId: OWNER_A,
         runId: RUN_ID,
         mimeType,
         base64: payload.toString('base64'),
@@ -234,7 +234,7 @@ describe('WP04 media admission', () => {
   it('cross-account access to the owned attachment is refused (A11)', async () => {
     const attachments = memoryAttachments();
     const admitted = await admitMedia({
-      ownerAccountId: OWNER_A,
+      ownerSubjectId: OWNER_A,
       runId: RUN_ID,
       mimeType: 'image/png',
       base64: pngBytes(64, 64).toString('base64'),
@@ -243,17 +243,17 @@ describe('WP04 media admission', () => {
     if (admitted.outcome !== 'admitted') throw new Error(admitted.error.message);
     const asB = await attachments.open({
       attachmentId: admitted.attachmentId,
-      asAccountId: OWNER_B
+      asSubjectId: OWNER_B
     });
     expect(asB).toEqual({ refused: 'not-owner' });
     const asA = await attachments.open({
       attachmentId: admitted.attachmentId,
-      asAccountId: OWNER_A
+      asSubjectId: OWNER_A
     });
     expect('refused' in asA).toBe(false);
     const unknown = await attachments.open({
       attachmentId: newEntityId(),
-      asAccountId: OWNER_A
+      asSubjectId: OWNER_A
     });
     expect(unknown).toEqual({ refused: 'not-found' });
   });

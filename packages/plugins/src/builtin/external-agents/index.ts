@@ -62,7 +62,7 @@ export interface ExternalAgentAuthority {
   memory?(
     run: RunRecord,
     provider: 'codex' | 'claude-code',
-    accountId: string,
+    ownerId: string,
     authorize: () => Promise<void>
   ): ExternalAgentMemoryFactory;
   present?(run: RunRecord, activity: import('./store.js').StoredExternalActivity): Promise<void>;
@@ -84,7 +84,7 @@ export interface ExternalAgentAuthority {
     request: ExternalFileApproval,
     signal: AbortSignal
   ): Promise<boolean>;
-  /** Resolve authoritative accountId, verify current Run, binding and capability. */
+  /** Resolve authoritative ownerId, verify current Run, binding and capability. */
   authorize(
     run: RunRecord,
     capability: string,
@@ -137,7 +137,7 @@ interface SharedPluginInput {
 export function createCodexCordisPlugin(
   input: SharedPluginInput & {
     config: CodexConnectionConfig;
-    resolveConfig?: (accountId: string) => Promise<CodexConnectionConfig>;
+    resolveConfig?: (ownerId: string) => Promise<CodexConnectionConfig>;
     factory?: CodexRpcFactory;
   }
 ): Plugin.Object {
@@ -146,9 +146,9 @@ export function createCodexCordisPlugin(
     provider: 'Codex',
     ...(input.resolveConfig
       ? {
-          refresh: async (accountId: string) =>
+          refresh: async (ownerId: string) =>
             new CodexConnection(
-              await input.resolveConfig!(accountId),
+              await input.resolveConfig!(ownerId),
               input.store,
               input.factory,
               input.environment
@@ -179,7 +179,7 @@ export function createCodexCordisPlugin(
 export function createClaudeCordisPlugin(
   input: SharedPluginInput & {
     config: ClaudeConnectionConfig;
-    resolveConfig?: (accountId: string) => Promise<ClaudeConnectionConfig>;
+    resolveConfig?: (ownerId: string) => Promise<ClaudeConnectionConfig>;
     runner?: ClaudeProcessRunner;
   }
 ): Plugin.Object {
@@ -188,9 +188,9 @@ export function createClaudeCordisPlugin(
     provider: 'Claude Code',
     ...(input.resolveConfig
       ? {
-          refresh: async (accountId: string) =>
+          refresh: async (ownerId: string) =>
             new ClaudeConnection(
-              await input.resolveConfig!(accountId),
+              await input.resolveConfig!(ownerId),
               input.store,
               input.runner,
               input.environment
@@ -215,7 +215,7 @@ export function createClaudeCordisPlugin(
 export function createOpenCodeCordisPlugin(
   input: SharedPluginInput & {
     config: OpenCodeConnectionConfig;
-    resolveConfig?: (accountId: string) => Promise<OpenCodeConnectionConfig>;
+    resolveConfig?: (ownerId: string) => Promise<OpenCodeConnectionConfig>;
     factory?: OpenCodeHostFactory;
   }
 ): Plugin.Object {
@@ -224,12 +224,8 @@ export function createOpenCodeCordisPlugin(
     provider: 'OpenCode',
     ...(input.resolveConfig
       ? {
-          refresh: async (accountId: string) =>
-            new OpenCodeConnection(
-              await input.resolveConfig!(accountId),
-              input.store,
-              input.factory
-            )
+          refresh: async (ownerId: string) =>
+            new OpenCodeConnection(await input.resolveConfig!(ownerId), input.store, input.factory)
         }
       : {}),
     service: 'openCodeConnection',
@@ -250,7 +246,7 @@ export function createOpenCodeCordisPlugin(
 export function createDesktopAgentCordisPlugin(
   input: SharedPluginInput & {
     config: DesktopAgentConnectionConfig;
-    resolveConfig?: (accountId: string) => Promise<DesktopAgentConnectionConfig>;
+    resolveConfig?: (ownerId: string) => Promise<DesktopAgentConnectionConfig>;
   }
 ): Plugin.Object {
   const provider = input.config.provider;
@@ -280,8 +276,8 @@ export function createDesktopAgentCordisPlugin(
     create: () => new DesktopAgentConnection(input.config, input.store),
     ...(input.resolveConfig
       ? {
-          refresh: async (accountId: string) =>
-            new DesktopAgentConnection(await input.resolveConfig!(accountId), input.store)
+          refresh: async (ownerId: string) =>
+            new DesktopAgentConnection(await input.resolveConfig!(ownerId), input.store)
         }
       : {}),
     runDescription: `通过桌面 ${isNativeAcpProvider(provider) ? nativeAcpDefinitions[provider].name : provider === 'zcode' ? 'ZCode Protocol' : 'WorkBuddy ACP/A2A'} 委托任务，可在本会话任务目录读写文件、修改代码。文件修改经 KeeCo 审批，命令执行和越界权限拒绝；本机模式由原应用读取自己的登录与模型；明确关联的原生会话使用原运行时上下文，不自动共享 KeeCo 的其他记忆。`,
@@ -308,7 +304,7 @@ function createConnectionPlugin(
     capabilities: { run: string; status: string; reconcile: string };
     create(): CodexConnection | ClaudeConnection | OpenCodeConnection | DesktopAgentConnection;
     refresh?: (
-      accountId: string
+      ownerId: string
     ) => Promise<CodexConnection | ClaudeConnection | OpenCodeConnection | DesktopAgentConnection>;
     runDescription: string;
     reconcileDescription: string;
@@ -326,11 +322,11 @@ function createConnectionPlugin(
         await Promise.all([connection.close(), ...[...active].map((item) => item.close())]);
       });
       const use = async <T>(
-        accountId: string,
+        ownerId: string,
         work: (current: typeof connection) => Promise<T>
       ): Promise<T> => {
         if (closed) throw new Error('external_agent_plugin_closed');
-        const current = input.refresh ? await input.refresh(accountId) : connection;
+        const current = input.refresh ? await input.refresh(ownerId) : connection;
         if (closed) {
           await current.close();
           throw new Error('external_agent_plugin_closed');
@@ -380,15 +376,15 @@ function createConnectionPlugin(
           display: { provider: input.provider, operation: '核对任务状态' },
           async run(args, run, signal, dispatch) {
             const context = sessionToolContext(run, dispatch);
-            const accountId = await authorize(
+            const ownerId = await authorize(
               run,
               input.capabilities.reconcile,
               args,
               context.callId
             );
-            return use(accountId, (connection) =>
+            return use(ownerId, (connection) =>
               connection.reconcile({
-                accountId,
+                ownerId,
                 sessionId: context.sessionId,
                 runId: run.id,
                 executionScope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
@@ -397,7 +393,7 @@ function createConnectionPlugin(
                 async authorize() {
                   if (
                     (await authorize(run, input.capabilities.reconcile, args, context.callId)) !==
-                    accountId
+                    ownerId
                   )
                     throw new Error('external_agent_account_changed');
                 }
@@ -413,8 +409,8 @@ function createConnectionPlugin(
           display: { provider: input.provider, operation: '检查连接' },
           async run(args, run, _signal, dispatch) {
             const context = sessionToolContext(run, dispatch);
-            const accountId = await authorize(run, input.capabilities.status, args, context.callId);
-            const result = await use(accountId, (connection) => connection.status(accountId));
+            const ownerId = await authorize(run, input.capabilities.status, args, context.callId);
+            const result = await use(ownerId, (connection) => connection.status(ownerId));
             return { modelContentPolicy: EXTERNAL_AGENT_MODEL_CONTENT_POLICY, ...result };
           }
         },
@@ -427,8 +423,8 @@ function createConnectionPlugin(
           display: { provider: input.provider, operation: '委托任务' },
           async run(args, run, signal, dispatch) {
             const context = sessionToolContext(run, dispatch);
-            const accountId = await authorize(run, input.capabilities.run, args, context.callId);
-            const result = await use(accountId, async (connection) => {
+            const ownerId = await authorize(run, input.capabilities.run, args, context.callId);
+            const result = await use(ownerId, async (connection) => {
               const selectedProvider = run.input.sessionContext?.externalAgent;
               const project =
                 (connection instanceof DesktopAgentConnection ||
@@ -448,7 +444,7 @@ function createConnectionPlugin(
               );
               const reauthorize = async () => {
                 if (
-                  (await authorize(run, input.capabilities.run, args, context.callId)) !== accountId
+                  (await authorize(run, input.capabilities.run, args, context.callId)) !== ownerId
                 )
                   throw new Error('external_agent_account_changed');
               };
@@ -460,7 +456,7 @@ function createConnectionPlugin(
                       memory: input.authority.memory(
                         run,
                         connection instanceof CodexConnection ? 'codex' : 'claude-code',
-                        accountId,
+                        ownerId,
                         reauthorize
                       )
                     }
@@ -479,7 +475,7 @@ function createConnectionPlugin(
                   : {}),
                 ...(nativeSessionRef ? { nativeSessionRef } : {}),
                 ...(project ? { project } : {}),
-                accountId,
+                ownerId,
                 sessionId: context.sessionId,
                 runId: run.id,
                 executionScope: { tenantId: run.tenantId, workspaceId: run.workspaceId },

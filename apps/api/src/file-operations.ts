@@ -1,3 +1,4 @@
+import type { DocumentContentStore } from '@keeco/document';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { z } from 'zod';
@@ -13,9 +14,10 @@ export { fileOperation };
 export async function runFileOperation(
   db: PoolClient,
   actor: { tenantId: string; userId: string },
-  input: z.infer<typeof fileOperation>
+  input: z.infer<typeof fileOperation>,
+  contentStore?: DocumentContentStore
 ) {
-  const catalog = new PgFileCatalog(db),
+  const catalog = new PgFileCatalog(db, contentStore),
     who = [actor.tenantId, actor.userId];
   const store: FileOperationStore = {
     async info(item) {
@@ -48,12 +50,13 @@ export async function runFileOperation(
     async createDocument(parentId, name) {
       const id = newEntityId(),
         content = Buffer.from('\n');
+      if (!contentStore) throw new FileError(503, '文件存储未配置');
       await db.query(
-        'INSERT INTO document_revisions(tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name) VALUES($1,$2,$3,1,$4,$5,$6,$7)',
+        'INSERT INTO document_revisions(tenant_id,owner_user_id,document_id,version,content_ref,content_digest,format,source_name) VALUES($1,$2,$3,1,$4,$5,$6,$7)',
         [
           ...who,
           id,
-          content,
+          JSON.stringify(await contentStore.put(actor, id, content)),
           createHash('sha256').update(content).digest('hex'),
           name.toLowerCase().endsWith('.md') ? 'markdown' : 'text',
           name
@@ -64,12 +67,24 @@ export async function runFileOperation(
     },
     async copyFile(item, parentId, name) {
       const id = newEntityId();
-      if (item.kind === 'document')
+      if (item.kind === 'document') {
+        if (!contentStore) throw new FileError(503, '文件存储未配置');
+        const original = (
+          await db.query(
+            'SELECT content,content_ref,content_digest,format FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1',
+            [...who, item.id]
+          )
+        ).rows[0];
+        if (!original) throw new FileError(404, '文件不存在或不可访问');
+        const bytes = original.content_ref
+          ? await contentStore.get(actor, item.id, original.content_ref)
+          : (original.content as Buffer);
+        const ref = await contentStore.put(actor, id, bytes);
         await db.query(
-          'INSERT INTO document_revisions(tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name) SELECT tenant_id,owner_user_id,$4,1,content,content_digest,format,$5 FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1',
-          [...who, item.id, id, name]
+          'INSERT INTO document_revisions(tenant_id,owner_user_id,document_id,version,content_ref,content_digest,format,source_name) VALUES($1,$2,$3,1,$4,$5,$6,$7)',
+          [...who, id, JSON.stringify(ref), original.content_digest, original.format, name]
         );
-      else
+      } else
         await db.query(
           "INSERT INTO artifacts(id,tenant_id,created_by,name,media_type,size_bytes,digest,status,blob_key,idempotency_key) SELECT $4,tenant_id,created_by,$5,media_type,size_bytes,digest,status,blob_key,$6 FROM artifacts WHERE tenant_id=$1 AND created_by=$2 AND idempotency_key=$3 AND status='available'",
           [

@@ -30,7 +30,7 @@ export interface ClaudeConnectionConfig {
 export interface ClaudeInvocation {
   memory?: ExternalAgentMemoryFactory;
   present?(activity: import('./store.js').StoredExternalActivity): Promise<void>;
-  accountId: string;
+  ownerId: string;
   sessionId: string;
   runId: string;
   callId: string;
@@ -154,11 +154,11 @@ export class ClaudeConnection {
    * Never use --resume as a status probe or inspect private transcript files. */
   reconcile(input: Omit<ClaudeInvocation, 'prompt'>): Promise<Record<string, unknown>> {
     return this.track(
-      this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+      this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
         if (this.closed) throw new Error('external_agent_plugin_closed');
         input.signal.throwIfAborted();
         await input.authorize();
-        const pending = await this.store.uncertain(input.accountId, input.sessionId);
+        const pending = await this.store.uncertain(input.ownerId, input.sessionId);
         await input.authorize();
         return {
           provider: 'claude-code',
@@ -174,7 +174,7 @@ export class ClaudeConnection {
   private async perform(input: ClaudeInvocation): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('external_agent_plugin_closed');
     if (process.platform === 'win32') throw new Error('external_agent_process_cleanup_unavailable');
-    if (![input.accountId, input.sessionId, input.runId].every(entityId) || !input.callId)
+    if (![input.ownerId, input.sessionId, input.runId].every(entityId) || !input.callId)
       throw new Error('external_agent_identity_required');
     if (!input.prompt.trim() || Buffer.byteLength(input.prompt) > 128 * 1024)
       throw new Error('external_agent_prompt_limit');
@@ -185,7 +185,7 @@ export class ClaudeConnection {
     ]);
     signal.throwIfAborted();
     await input.authorize();
-    return this.store.coordinate(`${input.accountId}:${input.sessionId}`, async () => {
+    return this.store.coordinate(`${input.ownerId}:${input.sessionId}`, async () => {
       signal.throwIfAborted();
       await input.authorize();
       await mkdir(this.config.home, { recursive: true, mode: 0o700 });
@@ -217,7 +217,7 @@ export class ClaudeConnection {
       const prior = await this.store.find(input.runId, input.callId);
       if (prior) {
         if (
-          prior.accountId !== input.accountId ||
+          prior.ownerId !== input.ownerId ||
           prior.sessionId !== input.sessionId ||
           prior.digest !== digest
         )
@@ -227,9 +227,9 @@ export class ClaudeConnection {
         signal.throwIfAborted();
         return this.result(prior, true);
       }
-      if ((await this.store.uncertain(input.accountId, input.sessionId)).length)
+      if ((await this.store.uncertain(input.ownerId, input.sessionId)).length)
         throw unknownOutcome();
-      const cwd = join(root, input.accountId, input.sessionId);
+      const cwd = join(root, input.ownerId, input.sessionId);
       await mkdir(cwd, { recursive: true, mode: 0o700 });
       if ((await realpath(cwd)) !== cwd)
         throw new Error('external_agent_workspace_symlink_refused');
@@ -246,7 +246,7 @@ export class ClaudeConnection {
       };
       const call: ExternalCall = {
         id: newEntityId(),
-        accountId: input.accountId,
+        ownerId: input.ownerId,
         sessionId: input.sessionId,
         runId: input.runId,
         callId: input.callId,
@@ -302,7 +302,7 @@ export class ClaudeConnection {
           throw new Error('external_agent_profile_mismatch');
         if (auth.code !== 0 || account.loggedIn !== true)
           throw new Error('external_agent_login_required');
-        const thread = await this.store.thread(input.accountId, input.sessionId, binding);
+        const thread = await this.store.thread(input.ownerId, input.sessionId, binding);
         if (thread && !protocolId(thread)) throw new Error('external_agent_session_invalid');
         const tools = [
           'Read',
@@ -394,7 +394,7 @@ export class ClaudeConnection {
               call.threadId = message.session_id;
               presentation = new AgentPresentation(call.threadId, `invocation:${call.id}`);
               await this.store.update(call.id, { threadId: call.threadId });
-              await this.store.bindThread(input.accountId, input.sessionId, binding, call.threadId);
+              await this.store.bindThread(input.ownerId, input.sessionId, binding, call.threadId);
             } else if (message.type === 'result') {
               if (
                 !initialized ||
@@ -475,7 +475,7 @@ export class ClaudeConnection {
       state: call.state,
       output: call.output ?? '',
       duplicate,
-      workspaceDirectory: join(this.config.workspaceRoot, call.accountId, call.sessionId),
+      workspaceDirectory: join(this.config.workspaceRoot, call.ownerId, call.sessionId),
       provenance: 'external-agent-reported',
       memoryWrite: 'not-inferred-from-agent-output'
     };

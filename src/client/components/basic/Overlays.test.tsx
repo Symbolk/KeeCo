@@ -6,15 +6,56 @@ import { Button } from './Controls';
 import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackIntent';
 
 describe('shared overlay behavior', () => {
+  it('closes only the focused drawer and honors keyboard and content guards', async () => {
+    const parent = vi.fn();
+    const child = vi.fn();
+    const renderDrawers = (keyboard = true, prevent = false) => (
+      <Drawer open title="外层" onClose={parent}>
+        <Drawer
+          open
+          title="内层"
+          keyboard={keyboard}
+          onClose={child}
+          onKeyDown={(event) => {
+            if (prevent) event.preventDefault();
+          }}
+        >
+          <button>抽屉操作</button>
+        </Drawer>
+      </Drawer>
+    );
+    const { rerender } = render(renderDrawers());
+    fireEvent.keyDown(await screen.findByRole('button', { name: '抽屉操作' }), { key: 'Escape' });
+    expect(child).toHaveBeenCalledOnce();
+    expect(parent).not.toHaveBeenCalled();
+    rerender(renderDrawers(false));
+    fireEvent.keyDown(screen.getByRole('button', { name: '抽屉操作' }), { key: 'Escape' });
+    rerender(renderDrawers(true, true));
+    fireEvent.keyDown(screen.getByRole('button', { name: '抽屉操作' }), { key: 'Escape' });
+    expect(child).toHaveBeenCalledOnce();
+    expect(parent).not.toHaveBeenCalled();
+  });
   it('closes on Escape from its content and preserves explicit busy and keyboard guards', async () => {
     const cancel = vi.fn();
     const content = <button>内容操作</button>;
-    const { rerender } = render(<Modal open title="会话授权" onCancel={cancel}>{content}</Modal>);
+    const { rerender } = render(
+      <Modal open title="会话授权" onCancel={cancel}>
+        {content}
+      </Modal>
+    );
     fireEvent.keyDown(await screen.findByRole('button', { name: '内容操作' }), { key: 'Escape' });
     expect(cancel).toHaveBeenCalledOnce();
-    rerender(<Modal open title="会话授权" onCancel={cancel} keyboard={false}>{content}</Modal>);
+    rerender(
+      <Modal open title="会话授权" onCancel={cancel} keyboard={false}>
+        {content}
+      </Modal>
+    );
     fireEvent.keyDown(screen.getByRole('button', { name: '内容操作' }), { key: 'Escape' });
-    rerender(<Modal open title="会话授权" onCancel={cancel} confirmLoading>{content}</Modal>);
+    rerender(
+      <Modal open title="会话授权" onCancel={cancel} confirmLoading>
+        {content}
+      </Modal>
+    );
     fireEvent.keyDown(screen.getByRole('button', { name: '内容操作' }), { key: 'Escape' });
     expect(cancel).toHaveBeenCalledOnce();
   });
@@ -39,12 +80,24 @@ describe('shared overlay behavior', () => {
     fireEvent.click(action);
     expect(confirm).toHaveBeenCalledOnce();
   });
-  it('preserves legacy danger semantics without a filled confirmation button', async () => {
+  it('fills the confirmation as the dialog primary action and keeps cancellation as text', async () => {
+    render(<Modal open title="保存确认" okText="保存" cancelText="取消" />);
+    const dialog = await screen.findByRole('dialog', { name: '保存确认' });
+    const confirm = within(dialog).getByRole('button', { name: '保存' });
+    expect(confirm.classList.contains('ant-btn-color-primary')).toBe(true);
+    expect(confirm.classList.contains('ant-btn-variant-solid')).toBe(true);
+    expect(
+      within(dialog)
+        .getByRole('button', { name: '取消' })
+        .classList.contains('ant-btn-variant-text')
+    ).toBe(true);
+  });
+  it('fills a dangerous confirmation with the danger color', async () => {
     render(<Modal open title="注销确认" okType="danger" okText="确认注销" />);
     const dialog = await screen.findByRole('dialog', { name: '注销确认' });
     const confirm = within(dialog).getByRole('button', { name: '确认注销' });
     expect(confirm.classList.contains('ant-btn-color-dangerous')).toBe(true);
-    expect(confirm.classList.contains('ant-btn-variant-text')).toBe(true);
+    expect(confirm.classList.contains('ant-btn-variant-solid')).toBe(true);
   });
   it('keeps content, cancellation and semantic sizing in the shared modal', async () => {
     const cancel = vi.fn();

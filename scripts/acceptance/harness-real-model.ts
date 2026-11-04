@@ -142,7 +142,12 @@ try {
           idempotencyDigest: s.runId,
           prompt: 'Real Harness recovery',
           tools: [],
-          budget: { maxCalls: fault === 'budget-limit' ? 1 : fault === 'approval-policy-unavailable' ? 3 : 20, maxAttemptsPerCall: 3, runDeadlineMs: 180000 },
+          budget: {
+            maxCalls:
+              fault === 'budget-limit' ? 1 : fault === 'approval-policy-unavailable' ? 3 : 20,
+            maxAttemptsPerCall: 3,
+            runDeadlineMs: 180000
+          },
           binding: null,
           principal: null,
           history: null,
@@ -237,13 +242,19 @@ try {
     if (fault === 'approval-policy-unavailable') {
       assert.equal(result.kind, 'done', JSON.stringify(result));
       assert(['failed', 'succeeded'].includes((await store.getRun(s.runId))!.status));
-      assert(inputs.every(i => i.processedAt), 'denied input must converge');
+      assert(
+        inputs.every((i) => i.processedAt),
+        'denied input must converge'
+      );
       assert.equal(toolCount, 0, 'a missing approval policy must never execute the tool');
       assert(modelCount > 0 && modelCount <= 3, 'real inference remains bounded');
     } else if (['budget-limit', 'deadline-limit', 'settlement-retry'].includes(fault)) {
       assert.equal(result.kind, 'done', JSON.stringify(result));
       assert.equal((await store.getRun(s.runId))?.status, 'failed');
-      assert(inputs.every(i => i.processedAt), 'blocked inputs must converge');
+      assert(
+        inputs.every((i) => i.processedAt),
+        'blocked inputs must converge'
+      );
       assert.equal(toolCount, fault === 'settlement-retry' ? 1 : 0);
       assert.equal(modelCount, fault === 'settlement-retry' ? 2 : 1);
       if (fault === 'settlement-retry') assert.equal(result.settlementAttempts, 5);
@@ -258,13 +269,22 @@ try {
       assert.equal((await store.getRun(s.runId))?.status, 'failed');
       if (fault === 'tool-intent-exhausted') {
         assert.equal(result.kind, 'refused', JSON.stringify(result));
-        assert(result.error?.startsWith('input_reconciliation_required:'), 'unproven input completion is refused explicitly');
-        assert(inputs.every(i => !i.processedAt), 'failure must not forge processing receipts');
+        assert(
+          result.error?.startsWith('input_reconciliation_required:'),
+          'unproven input completion is refused explicitly'
+        );
+        assert(
+          inputs.every((i) => !i.processedAt),
+          'failure must not forge processing receipts'
+        );
       } else {
         assert.equal(result.kind, 'done', JSON.stringify(result));
-        assert(inputs.every(i => i.processedAt));
+        assert(inputs.every((i) => i.processedAt));
       }
-      assert(calls.some(call => call.dispatchState === 'external-unknown'), 'unknown external effects remain explicit');
+      assert(
+        calls.some((call) => call.dispatchState === 'external-unknown'),
+        'unknown external effects remain explicit'
+      );
       assert.equal(modelCount, fault === 'model-entry-exhausted' ? 0 : 1);
       assert.equal(toolCount, 0);
     } else {

@@ -1,15 +1,16 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteCoreMemory } from '@keeco/memory';
-import { newEntityId } from '@keeco/ids';
 
 it('keeps current Markdown, versions and receipts durable; enforces CAS, authorization and erasure', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-core-memory-sqlite-'));
   let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-  const scope = { kind: 'personal' as const, id: newEntityId() };
+  const localOwner = await ensureTestLocalOwner(db);
+  const scope = { kind: 'personal' as const, id: localOwner.ownerId };
   let allowed = true;
   const open = () =>
     SqliteCoreMemory.open(db, async (actor: string) =>

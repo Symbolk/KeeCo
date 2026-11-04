@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
@@ -10,10 +11,13 @@ import {
   createClientCorrelationToken,
   runtimeExecutionsApi,
   workflowApi,
+  workflowInstallationApi,
+  type WorkflowInstallation,
   type PlatformJsonValue,
   type TriggerWorkflowExecutionRequest,
   type WorkflowProductionRelease
 } from '@keeco/shared/api';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { useRuntimeExecution } from '@keeco/shared/hooks';
 import { useCurrentUser } from '@keeco/shared/auth';
 import type { ValueSchema, WorkflowSpec } from '@keeco/shared/agent-lifecycle';
@@ -21,6 +25,7 @@ import type { ValueSchema, WorkflowSpec } from '@keeco/shared/agent-lifecycle';
 interface RunIntent {
   request: TriggerWorkflowExecutionRequest;
   executionId?: string;
+  runtimeRevisionId?: string;
 }
 
 const terminal = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);
@@ -29,52 +34,87 @@ const fieldLabel = (name: string) =>
 
 /** Start an immutable published version, then hand off to its real Session.
  * A lost response reuses the same persisted delivery key and exact payload. */
-export function WorkflowReleaseRun({
-  release,
-  onSessionOpened
-}: {
-  release: WorkflowProductionRelease;
-  onSessionOpened?: () => void;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+type RunProps = (
+  | { release: WorkflowProductionRelease; installation?: never }
+  | {
+      installation: WorkflowInstallation;
+      release?: never;
+    }
+) & { onSessionOpened?: (() => void) | undefined };
+
+export function WorkflowReleaseRun(props: RunProps) {
   const viewer = useCurrentUser();
-  return viewer ? (
-    <WorkflowReleaseRunForViewer
-      key={`${viewer.id}:${release.id}`}
-      release={release}
-      viewerId={viewer.id}
-      onSessionOpened={onSessionOpened}
-    />
-  ) : (
-    <Spin />
+  if (!viewer) return <Spin />;
+  const subjectId = authSubjectId(viewer);
+  if (!subjectId)
+    return <Alert type="error" title={interfaceCopy('无法读取当前身份，请刷新后重试。')} />;
+  const key = props.installation ? `installed:${props.installation.id}` : props.release.id;
+  return (
+    <WorkflowReleaseRunForViewer key={`${subjectId}:${key}`} {...props} viewerId={subjectId} />
   );
 }
 
 function WorkflowReleaseRunForViewer({
   release,
+  installation,
   viewerId,
   onSessionOpened
-}: {
-  release: WorkflowProductionRelease;
-  viewerId: string;
-  onSessionOpened?: (() => void) | undefined;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+}: RunProps & { viewerId: string }) {
+  useInterfaceLanguage();
   const { i18n } = useTranslation();
   const navigate = useNavigate();
-  const storageKey = `workflow-release-run:${viewerId}:${release.workflowId}:${release.id}`;
+  const runtimeRevisionId = installation?.runtimeRevisionId ?? release?.runtimeRevisionId;
+  const storageKey = installation
+    ? `workflow-installed-run:${viewerId}:${installation.id}`
+    : `workflow-release-run:${viewerId}:${release!.workflowId}:${release!.id}`;
+  const draftKey = `${storageKey}:draft:${runtimeRevisionId}:${installation?.version ?? ''}`;
+  const [draft, setDraft] = useState<{
+    values: Record<string, string | number | boolean | undefined>;
+    triggerId?: string;
+  }>(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
+      if (
+        saved?.values &&
+        typeof saved.values === 'object' &&
+        !Array.isArray(saved.values) &&
+        Object.values(saved.values).every((value) =>
+          ['string', 'number', 'boolean'].includes(typeof value)
+        )
+      )
+        return {
+          values: saved.values,
+          ...(typeof saved.triggerId === 'string' ? { triggerId: saved.triggerId } : {})
+        };
+      return { values: {} };
+    } catch {
+      return { values: {} };
+    }
+  });
+  const values = draft.values;
+  const triggerId = draft.triggerId;
+  function saveDraft(next: typeof draft) {
+    setDraft(next);
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(next));
+    } catch {
+      setError('输入暂未保存，关闭页面前请保留本次请求。');
+    }
+  }
   const [spec, setSpec] = useState<WorkflowSpec>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [values, setValues] = useState<Record<string, string | number | boolean | undefined>>({});
-  const [triggerId, setTriggerId] = useState<string>();
   const [intent, setIntent] = useState<RunIntent | undefined>(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as RunIntent | null;
-      if (saved && saved.request.runtimeRevisionId === release.runtimeRevisionId) return saved;
+      if (
+        saved &&
+        (installation
+          ? saved.request.installationId === installation.id && !!saved.runtimeRevisionId
+          : saved.request.runtimeRevisionId === runtimeRevisionId)
+      )
+        return saved;
     } catch {
       /* An unavailable local draft is not an execution fact. */
     }
@@ -83,20 +123,33 @@ function WorkflowReleaseRunForViewer({
   const sending = useRef(false);
   const active = useRef(true);
   const openedSession = useRef<string | undefined>(undefined);
+  const hasIntent = !!intent;
   useEffect(() => {
     active.current = true;
     let current = true;
-    void workflowApi
-      .getProductionRevision(release.workflowId, release.revisionId)
-      .then((revision) => {
-        if (!current) return;
-        if (
-          revision.id !== release.revisionId ||
-          revision.workflowId !== release.workflowId ||
-          revision.digest !== release.revisionDigest
-        )
-          throw new Error('发布内容不一致');
-        setSpec(revision.canonicalSpec);
+    // Recovery reads the accepted task, even if the installation was removed.
+    if (hasIntent) {
+      setLoading(false);
+      return () => {
+        active.current = false;
+      };
+    }
+    const read = installation
+      ? workflowInstallationApi.runContract(installation).then((contract) => contract.spec)
+      : workflowApi
+          .getProductionRevision(release!.workflowId, release!.revisionId)
+          .then((revision) => {
+            if (
+              revision.id !== release!.revisionId ||
+              revision.workflowId !== release!.workflowId ||
+              revision.digest !== release!.revisionDigest
+            )
+              throw new Error('发布内容不一致');
+            return revision.canonicalSpec;
+          });
+    void read
+      .then((definition) => {
+        if (current) setSpec(definition);
       })
       .catch(() => {
         if (current) setError('无法读取此版本，请关闭后重试。');
@@ -108,18 +161,22 @@ function WorkflowReleaseRunForViewer({
       current = false;
       active.current = false;
     };
-  }, [release.workflowId, release.revisionId, release.revisionDigest]);
+  }, [installation, release, hasIntent]);
 
   const execution = useRuntimeExecution(intent?.executionId, {
     refetchInterval: (query) =>
       query.state.data?.sessionId || terminal.has(query.state.data?.status ?? '') ? false : 1000
   });
   const sessionId = execution.data?.sessionId;
+  const submittedDraftKey = intent
+    ? `${storageKey}:draft:${intent.runtimeRevisionId ?? intent.request.runtimeRevisionId}:${intent.request.installationVersion ?? ''}`
+    : draftKey;
   useEffect(() => {
     if (!sessionId || openedSession.current === sessionId) return;
     openedSession.current = sessionId;
     try {
       sessionStorage.removeItem(storageKey);
+      sessionStorage.removeItem(submittedDraftKey);
     } catch {
       /* Keep the accepted execution for recovery. */
     }
@@ -127,13 +184,13 @@ function WorkflowReleaseRunForViewer({
     // its retained dialog can reactivate the workflow over the new Session.
     onSessionOpened?.();
     navigate(`/session/${encodeURIComponent(sessionId)}`);
-  }, [navigate, sessionId, storageKey, onSessionOpened]);
+  }, [navigate, sessionId, storageKey, submittedDraftKey, onSessionOpened]);
 
   const triggers = spec?.triggerContract.triggers.filter((entry) => entry.kind === 'manual') ?? [];
   const trigger = intent
     ? triggers.find((entry) => entry.id === intent.request.triggerId)
     : (triggers.find((entry) => entry.id === triggerId) ?? triggers[0]);
-  const schemaName = trigger?.inputSchemaRef?.match(/^#\/schemas\/([^/]+)$/)?.[1];
+  const schemaName = spec?.interface.inputSchemaRef?.match(/^#\/schemas\/([^/]+)$/)?.[1];
   const schema = spec?.graph.schemas.find((entry) => entry.name === schemaName)?.schema;
   const fields =
     schema?.type === 'object'
@@ -145,18 +202,6 @@ function WorkflowReleaseRunForViewer({
         ? [{ name: 'input', schema, required: true }]
         : [];
 
-  function displayedValue(name: string) {
-    if (!intent) return values[name];
-    const payload = intent.request.payload;
-    const value =
-      schema?.type === 'object' && payload && typeof payload === 'object' && !Array.isArray(payload)
-        ? payload[name]
-        : payload;
-    return value !== null && typeof value === 'object'
-      ? JSON.stringify(value)
-      : (value ?? undefined);
-  }
-
   function persist(next: RunIntent) {
     // Refuse to send if we cannot retain the key needed for a safe retry.
     sessionStorage.setItem(storageKey, JSON.stringify(next));
@@ -164,7 +209,10 @@ function WorkflowReleaseRunForViewer({
   }
 
   async function start() {
-    if (sending.current || !release.runtimeRevisionId || !trigger || !schema || release.revoked)
+    if (
+      sending.current ||
+      (!intent && (!runtimeRevisionId || !trigger || !schema || release?.revoked))
+    )
       return;
     sending.current = true;
     setBusy(true);
@@ -172,7 +220,17 @@ function WorkflowReleaseRunForViewer({
     let persisted = intent;
     try {
       let next = intent;
-      if (!next) {
+      if (next) {
+        const recovered = await runtimeExecutionsApi.findDelivery(
+          next.runtimeRevisionId ?? next.request.runtimeRevisionId!,
+          next.request.deliveryKey
+        );
+        if (recovered.execution) {
+          persist({ ...next, executionId: recovered.execution.id });
+          return;
+        }
+      }
+      if (!next && schema && trigger && runtimeRevisionId) {
         const parsed: Record<string, PlatformJsonValue> = {};
         for (const field of fields) {
           const value = values[field.name];
@@ -190,8 +248,11 @@ function WorkflowReleaseRunForViewer({
               : value;
         }
         next = {
+          runtimeRevisionId,
           request: {
-            runtimeRevisionId: release.runtimeRevisionId,
+            ...(installation
+              ? { installationId: installation.id, installationVersion: installation.version }
+              : { runtimeRevisionId }),
             triggerId: trigger.id,
             kind: 'manual',
             deliveryKey: `workflow-release:${createClientCorrelationToken()}`,
@@ -201,11 +262,51 @@ function WorkflowReleaseRunForViewer({
         persist(next);
         persisted = next;
       }
+      if (!next) return;
       const result = await runtimeExecutionsApi.trigger(next.request);
       const accepted = { ...next, executionId: result.id };
       sessionStorage.setItem(storageKey, JSON.stringify(accepted));
       if (active.current) setIntent(accepted);
     } catch (cause) {
+      // Only the first, explicitly rejected admission can unlock editing.
+      // A retry may follow an accepted request whose response was lost.
+      const code = cause instanceof ApiError ? apiProblemCode(cause) : undefined;
+      if (
+        !intent &&
+        persisted &&
+        code &&
+        [
+          'invalid_request',
+          'workflow_input_invalid',
+          'workflow_installation_conflict',
+          'workflow_installation_removed',
+          'workflow_installation_not_found',
+          'workflow_installation_not_authorized',
+          'agent_release_revoked',
+          'workflow_release_not_found',
+          'workflow_runtime_revision_not_found',
+          'agent_binding_drift',
+          'workflow_not_found',
+          'resource_denied',
+          'forbidden',
+          'model_dependency_unavailable',
+          'agent_graph_unsupported',
+          'workflow_node_kind_unsupported'
+        ].includes(code)
+      ) {
+        try {
+          sessionStorage.removeItem(storageKey);
+          setIntent(undefined);
+          setError(
+            code === 'workflow_input_invalid'
+              ? '输入不符合此版本要求，请修改后重试。'
+              : '本次启动未获准，请刷新安装状态并检查版本或权限后重试。'
+          );
+          return;
+        } catch {
+          /* Retain the intent if storage cannot confirm its removal. */
+        }
+      }
       if (active.current)
         setError(
           persisted
@@ -222,24 +323,23 @@ function WorkflowReleaseRunForViewer({
     }
   }
 
-  if (loading) return <Spin />;
+  if (loading && !intent) return <Spin />;
   return (
     <section aria-label={interfaceCopy('运行已发布工作流')}>
       {error ? <Alert type="error" showIcon title={error} /> : null}
-      {!trigger ? (
+      {!intent && !trigger ? (
         <p>{interfaceCopy('此版本未配置手动启动入口。')}</p>
-      ) : !schema ? (
+      ) : !intent && !schema ? (
         <p>{interfaceCopy('无法读取此版本的输入要求。')}</p>
       ) : (
         <Space orientation="vertical" style={{ width: '100%' }}>
           {triggers.length > 1 ? (
             <Select
               aria-label={interfaceCopy('启动入口')}
-              value={trigger.id}
+              value={trigger?.id}
               disabled={!!intent}
               onChange={(id) => {
-                setTriggerId(id);
-                setValues({});
+                saveDraft({ triggerId: id, values: {} });
               }}
               options={triggers.map((entry, index) => ({
                 value: entry.id,
@@ -247,7 +347,14 @@ function WorkflowReleaseRunForViewer({
               }))}
             />
           ) : null}
-          {fields.map((field) => (
+          {intent ? (
+            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {typeof intent.request.payload === 'string'
+                ? intent.request.payload
+                : JSON.stringify(intent.request.payload, null, 2)}
+            </pre>
+          ) : null}
+          {(intent ? [] : fields).map((field) => (
             <label key={field.name} style={{ display: 'block' }}>
               {localizedAssetField(field.schema.presentation, 'label', i18n.language) ||
                 fieldLabel(field.name)}
@@ -261,9 +368,11 @@ function WorkflowReleaseRunForViewer({
                   localizedAssetField(field.schema.presentation, 'label', i18n.language) ||
                   fieldLabel(field.name)
                 }
-                value={displayedValue(field.name)}
+                value={values[field.name]}
                 disabled={!!intent || busy}
-                onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
+                onChange={(value) =>
+                  saveDraft({ ...draft, values: { ...values, [field.name]: value } })
+                }
               />
             </label>
           ))}
@@ -274,8 +383,34 @@ function WorkflowReleaseRunForViewer({
                   ? execution.data?.status === 'succeeded'
                     ? interfaceCopy('运行已结束，尚未读取到对应会话。')
                     : interfaceCopy('这次运行未能完成，请检查输入与工作流配置。')
-                  : interfaceCopy('正在打开会话…')}
+                  : execution.isError
+                    ? interfaceCopy('运行状态读取失败，请重试。')
+                    : interfaceCopy('正在打开会话…')}
               </p>
+              {execution.data && !terminal.has(execution.data.status) && (
+                <Button
+                  disabled={busy || execution.data.status === 'cancelling'}
+                  onClick={async () => {
+                    if (sending.current) return;
+                    sending.current = true;
+                    setBusy(true);
+                    try {
+                      await runtimeExecutionsApi.cancel(
+                        intent.executionId!,
+                        execution.data!.version
+                      );
+                      await execution.refetch();
+                    } catch {
+                      setError('取消结果未确认，请重新读取运行状态。');
+                    } finally {
+                      sending.current = false;
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {interfaceCopy(execution.data.status === 'cancelling' ? '正在取消' : '取消任务')}
+                </Button>
+              )}
               {execution.isError || terminal.has(execution.data?.status ?? '') ? (
                 <Button onClick={() => void execution.refetch()}>
                   {interfaceCopy('重新读取运行状态')}

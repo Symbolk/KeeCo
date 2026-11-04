@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { sessionGoalExecutionSchema, sessionGoalSourceSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { SessionAuthorityCeilingProvider } from './sessions.js';
 import {
   SessionError,
   type SessionGoalContinuation,
@@ -13,6 +14,7 @@ export function registerSessionGoalRoutes(
     goals: SessionGoalContinuation;
     admission: SessionAdmissionStore;
     resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+    authorityCeiling?: SessionAuthorityCeilingProvider;
     workspaceId: string;
     budgetReservations?: import('@keeco/quota').BudgetReservationStore;
     kick: () => void;
@@ -43,12 +45,18 @@ export function registerSessionGoalRoutes(
   });
   const actorOf = (request: FastifyRequest) => {
     const principal = options.resolveActor(request);
+    if (!principal) return null;
+    const authority = options.authorityCeiling?.factsOf(request);
+    if (authority && !authority.ok)
+      throw Object.assign(new Error(authority.message), { statusCode: 403, code: authority.code });
     return principal
       ? {
           actor: {
             type: 'human' as const,
             id: principal.userId,
-            authorityCeiling: { tenantId: principal.tenantId, workspaceId: options.workspaceId }
+            authorityCeiling: authority?.ok
+              ? authority.facts
+              : { tenantId: principal.tenantId, workspaceId: options.workspaceId }
           },
           scope: { tenantId: principal.tenantId }
         }

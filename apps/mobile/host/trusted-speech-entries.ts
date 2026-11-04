@@ -12,7 +12,7 @@ import {
 } from '@keeco/asr/portable';
 import type { LocalConnectedSpeechModels } from '@keeco/execution-plane/portable';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import {
   MobileSecretsOutboundSealer,
   type TrustedAadSecretsFacility
@@ -24,7 +24,7 @@ type SpeechEvent =
   | { type: 'error'; message: string }
   | { type: 'ended' };
 type ActiveSpeech = {
-  accountId: string;
+  ownerId: string;
   client: AsrStreamClient;
   events: SpeechEvent[];
   ended: boolean;
@@ -37,7 +37,7 @@ type ActiveSpeech = {
 
 export async function openTrustedSpeech(options: {
   driver: MobileSqliteDriver;
-  resolveCurrent(): Promise<TrustedAccountView | null>;
+  resolveCurrent(): Promise<TrustedLocalOwnerView | null>;
   secrets: TrustedAadSecretsFacility;
   nativeDial: SpeechSocketDialer;
   connectedModels?: Pick<LocalConnectedSpeechModels, 'speechModels' | 'openSpeech'>;
@@ -49,11 +49,11 @@ export async function openTrustedSpeech(options: {
   const actor = async () => {
     if (disposed) throw new AsrError('asr_unavailable', '语音服务已关闭。');
     const account = await options.resolveCurrent();
-    if (!account?.ownerUser) throw new AsrError('asr_unavailable', '请重新打开 KeeCo。');
+    if (!account?.scope) throw new AsrError('asr_unavailable', '请重新打开 KeeCo。');
     return {
-      accountId: account.accountId,
-      tenantId: account.ownerUser.tenantId,
-      userId: account.ownerUser.userId
+      ownerId: account.ownerId,
+      tenantId: account.scope.tenantId,
+      userId: account.scope.userId
     };
   };
   const store = await SqliteAsrStore.open(
@@ -93,7 +93,7 @@ export async function openTrustedSpeech(options: {
   const owned = async (id: string) => {
     const current = await actor();
     const stream = streams.get(id);
-    if (!stream || stream.accountId !== current.accountId)
+    if (!stream || stream.ownerId !== current.ownerId)
       throw new AsrError('asr_unavailable', '语音连接不可用，请重新开始录音。');
     return stream;
   };
@@ -111,7 +111,7 @@ export async function openTrustedSpeech(options: {
           return { models: (await options.connectedModels?.speechModels(current)) ?? [] };
         if (operation === 'speech.preference.get')
           return {
-            ...(await service.getPreferenceView(current.tenantId, current.accountId)),
+            ...(await service.getPreferenceView(current.tenantId, current.userId)),
             mode: 'stream',
             availableProviders: ['openai_compatible'],
             availableModes: ['stream']
@@ -135,13 +135,13 @@ export async function openTrustedSpeech(options: {
             if (url.protocol !== 'wss:' || url.username || url.password)
               throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
           }
-          await service.updatePreference(current.tenantId, current.accountId, {
+          await service.updatePreference(current.tenantId, current.userId, {
             mode: input.mode,
             ...(input.provider !== undefined ? { provider: input.provider } : {}),
             ...(input.providerConfig !== undefined ? { providerConfig: input.providerConfig } : {})
           });
           return {
-            ...(await service.getPreferenceView(current.tenantId, current.accountId)),
+            ...(await service.getPreferenceView(current.tenantId, current.userId)),
             availableProviders: ['openai_compatible'],
             availableModes: ['stream']
           };
@@ -153,7 +153,7 @@ export async function openTrustedSpeech(options: {
           const validate = async () => {
             const next = await actor();
             if (
-              next.accountId !== current.accountId ||
+              next.ownerId !== current.ownerId ||
               next.tenantId !== current.tenantId ||
               next.userId !== current.userId
             )
@@ -168,14 +168,14 @@ export async function openTrustedSpeech(options: {
                   throw new AsrError('asr_not_configured', '此转写模型暂不可用。');
                 return options.connectedModels.openSpeech(current, modelId);
               }
-              return (await service.openStream(current.tenantId, current.accountId)).client;
+              return (await service.openStream(current.tenantId, current.userId)).client;
             }, validate);
           } finally {
             opening -= 1;
           }
           const streamId = newEntityId();
           const stream: ActiveSpeech = {
-            accountId: current.accountId,
+            ownerId: current.ownerId,
             client,
             events: [],
             ended: false,

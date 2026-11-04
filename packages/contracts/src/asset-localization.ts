@@ -9,12 +9,26 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+// Canonicalizing a language code is pure and independent of asset/permission state.
+// Bound both key length and count; never cache mutable metadata or translated fields.
+const canonicalLocales = new Map<string, string>();
+const canonicalLocaleLimit = 128;
 export function assetLocale(language: string): string {
+  const cacheable = language.length <= 64;
+  const cached = cacheable ? canonicalLocales.get(language) : undefined;
+  if (cached !== undefined) return cached;
+  let locale = language;
   try {
-    return Intl.getCanonicalLocales(language.replaceAll('_', '-'))[0] ?? language;
+    locale = Intl.getCanonicalLocales(language.replaceAll('_', '-'))[0] ?? language;
   } catch {
-    return language;
+    // Invalid historical language codes retain their original fallback semantics.
   }
+  if (cacheable) {
+    if (canonicalLocales.size >= canonicalLocaleLimit)
+      canonicalLocales.delete(canonicalLocales.keys().next().value!);
+    canonicalLocales.set(language, locale);
+  }
+  return locale;
 }
 const localeSchema = z
   .string()

@@ -1,13 +1,14 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams, Link } from 'react-router-dom';
 import { Button, Modal } from '@keeco/components/basic';
 import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
+import { runtimePluginsApi, type RuntimePluginView } from '@keeco/shared/api/runtimePlugins';
 import { useAuth } from '@keeco/shared/auth';
 import { ManagementCredentialBoundary } from '@keeco/shared/auth/ManagementCredentialBoundary';
-import { runtimePluginsApi, type RuntimePluginView } from '@keeco/shared/api/runtimePlugins';
-import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import './RuntimePluginManagement.css';
 
 export function RuntimePluginManagement() {
@@ -62,7 +63,7 @@ function ManagementContent({
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<RuntimePluginView>();
   const query = useQuery({
-    queryKey: ['runtime-plugin-management', user?.accountId, authorized],
+    queryKey: ['runtime-plugin-management', authSubjectId(user), authorized],
     queryFn: ({ signal }) => runtimePluginsApi.list(signal),
     retry: false,
     refetchInterval: 2000
@@ -93,7 +94,7 @@ function ManagementContent({
       await Promise.all([
         client.invalidateQueries({ queryKey: ['runtime-plugin-management'] }),
         client.invalidateQueries({ queryKey: ['ui-plugin-state'] }),
-        client.invalidateQueries({ queryKey: ['plugin-market'] })
+        client.invalidateQueries({ queryKey: ['app-store'] })
       ]);
     } catch {
       setError('操作未确认，请刷新状态后重试。');

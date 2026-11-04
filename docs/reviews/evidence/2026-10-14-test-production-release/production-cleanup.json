@@ -1,1 +1,6 @@
-{"infrastructureRemoved":true,"privateCopyRemoved":true,"temporaryCredentialsRemoved":true,"productionBackupPreserved":true}
+{
+  "infrastructureRemoved": true,
+  "privateCopyRemoved": true,
+  "temporaryCredentialsRemoved": true,
+  "productionBackupPreserved": true
+}

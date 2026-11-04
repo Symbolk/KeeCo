@@ -275,6 +275,7 @@ export interface PluginBinding {
   id: string;
   pluginDependencyId: string;
   operations: string[];
+  packageSource?: { installationHandle: string; componentKey: string };
 }
 
 export interface StateContract {

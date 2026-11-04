@@ -32,7 +32,8 @@ it('opens only the official consent URL, cancels the pending flow and allows ano
   fireEvent.click(screen.getByRole('button', { name: '取消授权' }));
   await screen.findByRole('button', { name: '连接 Gitee' });
   expect(state.command).toHaveBeenCalledWith('/api/v1/connectors/gitee/authorization', {
-    action: 'cancel', attemptId: undefined
+    action: 'cancel',
+    attemptId: undefined
   });
 });
 it('refuses a provider URL on another origin', async () => {
@@ -61,7 +62,8 @@ it('cancels abandoned browser consent when the entry unmounts', async () => {
   view.unmount();
   await waitFor(() =>
     expect(state.command).toHaveBeenCalledWith('/api/v1/connectors/github/authorization', {
-      action: 'cancel', attemptId: undefined
+      action: 'cancel',
+      attemptId: undefined
     })
   );
 });

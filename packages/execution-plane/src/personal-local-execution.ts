@@ -8,6 +8,7 @@ import {
 import type { SessionPreviewFrame } from '@keeco/contracts';
 import {
   createDispatchModelClient,
+  withModelInputValidation,
   ProviderCredentialResolver,
   resolveDefaultModelIdentifier,
   PersonalLocalModelAccessPolicy,
@@ -109,6 +110,8 @@ export interface PersonalLocalModelTargetOptions {
   /** Optional dispatch-client passthroughs, same meanings as on the API side. */
   readonly contextBudget?: ContextBudgetPolicy;
   readonly readMedia?: ModelMediaReader;
+  readonly requireInvocation?: boolean;
+  readonly validateInput?: DispatchModelClientDeps['validateInput'];
   readonly writeOutput?: ModelOutputWriter;
   readonly onQuota?: DispatchModelClientDeps['onQuota'];
   readonly wrap?: DispatchModelClientDeps['wrap'];
@@ -139,9 +142,13 @@ export function createPersonalLocalModelClient(
     policy,
     credentials: options.credentials,
     fallbackPrincipal: options.principal,
+    ...(options.requireInvocation ? { requireInvocation: true } : {}),
     resolveDefaultIdentifier,
     ...(options.contextBudget ? { contextBudget: options.contextBudget } : {}),
     ...(options.readMedia ? { readMedia: options.readMedia } : {}),
+    // The local bound client can validate extracted text without rereading its
+    // bytes. The outer guard below also protects composed remote clients.
+    ...(options.validateInput ? { validateInput: options.validateInput } : {}),
     ...(options.writeOutput ? { writeOutput: options.writeOutput } : {}),
     ...(options.onQuota ? { onQuota: options.onQuota } : {}),
     ...(options.wrap ? { wrap: options.wrap } : {})
@@ -155,14 +162,21 @@ export function createPersonalLocalModelClient(
         return options.governedClient({ ...deps, ...options.governance });
       })()
     : createDispatchModelClient(deps);
-  return options.composeClient ? options.composeClient(client, options.governance) : client;
+  const composed = options.composeClient
+    ? options.composeClient(client, options.governance)
+    : client;
+  return withModelInputValidation(composed, {
+    fallbackPrincipal: options.principal,
+    ...(options.requireInvocation ? { requireInvocation: true } : {}),
+    ...(options.validateInput ? { validateInput: options.validateInput } : {})
+  });
 }
 
 export function createPersonalLocalModelTarget(
   options: PersonalLocalModelTargetOptions
 ): ExecutionTarget {
   return new LocalTrustedTarget(
-    createPersonalLocalModelClient(options),
+    createPersonalLocalModelClient({ ...options, requireInvocation: true }),
     [...(options.capabilities ?? [])],
     options.id ?? 'personal-local-model'
   );
@@ -208,6 +222,10 @@ export interface PersonalLocalExecutionPump {
   kick(): void;
   /** Start interval ticks; idempotent. */
   start(): void;
+  /** Suspend ticks and kicks, draining the current pass; resume is explicit. */
+  pause(): Promise<void>;
+  /** Reopen kicks after pause; start() independently rearms interval ticks. */
+  resume(): void;
   /** Stop ticks and wait out any in-flight pass. */
   stop(): Promise<void>;
 }
@@ -220,6 +238,7 @@ export function createPersonalLocalExecutionPump(
   let ticking = false;
   let again = false;
   let closed = false;
+  let paused = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let settled: Promise<void> = Promise.resolve();
   const report = (error: unknown, phase: 'schedule' | 'recover' | 'dispatch'): void => {
@@ -253,7 +272,7 @@ export function createPersonalLocalExecutionPump(
     }
   };
   const kick = (): void => {
-    if (closed) return;
+    if (closed || paused) return;
     if (ticking) {
       again = true;
       return;
@@ -264,7 +283,7 @@ export function createPersonalLocalExecutionPump(
         do {
           again = false;
           await runPass();
-        } while (again && !closed);
+        } while (again && !closed && !paused);
       } finally {
         ticking = false;
       }
@@ -273,9 +292,20 @@ export function createPersonalLocalExecutionPump(
   return {
     kick,
     start() {
-      if (closed || timer) return;
+      if (closed || paused || timer) return;
       timer = setInterval(kick, intervalMs);
       if (options.unref !== false) timer.unref();
+    },
+    async pause() {
+      paused = true;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      await settled;
+    },
+    resume() {
+      if (!closed) paused = false;
     },
     async stop() {
       closed = true;

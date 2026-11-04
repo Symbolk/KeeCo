@@ -39,7 +39,7 @@ const CONTEXT = {
   upstreamModel: 'qwen3.7-plus-up',
   providerId: 'prov_1',
   providerName: 'sophnet',
-  protocol: 'openai_chat'
+  protocol: 'openai.chat'
 };
 
 const REQUEST: ModelGenerateRequest = {
@@ -298,7 +298,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
     expect(row.rows[0]!.count).toBe(0);
   });
 
-  it('invocation surfaces the platform caller with the run as agent id', async () => {
+  it('keeps the bound agent, run and session distinct in the settled trace', async () => {
     const sink = createGatewayTraceSink(pool);
     const client = createTracedModelClient(
       successClient(),
@@ -307,6 +307,8 @@ describePg('gateway trace writer (PostgreSQL)', () => {
     );
     const invocation = {
       runId: 'run_123',
+      agentId: 'agent_bound',
+      sessionId: 'session_123',
       callId: 'call_1',
       attemptId: 'att_1',
       generation: 1,
@@ -320,10 +322,14 @@ describePg('gateway trace writer (PostgreSQL)', () => {
     await client.generate({ ...REQUEST, invocation });
 
     const row = await pool.query(
-      `SELECT caller_type, agent_id FROM request_traces WHERE request_id = $1`,
+      `SELECT caller_type, agent_id, request_snapshot FROM request_traces WHERE request_id = $1`,
       ['api:req-writer-7']
     );
-    expect(row.rows[0]).toMatchObject({ caller_type: 'platform', agent_id: 'run_123' });
+    expect(row.rows[0]).toMatchObject({
+      caller_type: 'platform',
+      agent_id: 'agent_bound',
+      request_snapshot: { runId: 'run_123', sessionId: 'session_123' }
+    });
   });
 
   it('writer-produced row rolls into cold storage and detail falls back to it', async () => {
@@ -377,7 +383,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
       platformModel: 'm',
       upstreamModel: 'm-up',
       providerName: 'p',
-      protocol: 'openai_chat',
+      protocol: 'openai.chat',
       streaming: true,
       callerType: 'platform',
       agentId: 'run_9',

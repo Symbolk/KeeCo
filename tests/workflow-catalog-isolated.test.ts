@@ -144,6 +144,12 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         (await app.inject({ url: '/api/self/v1/workflows?pageSize=1' })).json().data[0]
           .releaseStatus
       ).toBe('stable');
+      expect(
+        (await app.inject({ url: '/api/self/v1/workflows?pageSize=1' })).json().data[0]
+      ).toMatchObject({
+        installable: true,
+        latestRelease: { id: publication.release.id, channel: 'stable' }
+      });
       await lifecycle.revokeRelease({
         tenantId: actor.tenantId,
         workflowId,
@@ -155,6 +161,9 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         (await app.inject({ url: '/api/self/v1/workflows?pageSize=1' })).json().data[0]
           .releaseStatus
       ).toBe('revoked');
+      expect(
+        (await app.inject({ url: '/api/self/v1/workflows?pageSize=1' })).json().data[0]
+      ).toMatchObject({ installable: false, latestRelease: null });
       expect((await app.inject({ url: '/api/self/v1/workflows?cursor=invalid' })).statusCode).toBe(
         400
       );

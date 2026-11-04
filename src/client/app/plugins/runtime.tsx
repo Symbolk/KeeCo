@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Context, type Fiber, type Plugin } from '@keeco/cordis';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -20,6 +21,8 @@ import {
   MeetingUIRegistry,
   bundledMeetingUIPlugin
 } from '@keeco/plugins/builtin/meeting/client';
+import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from './office';
+import { createConnectionsUIPlugin } from './connections';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
@@ -40,19 +43,30 @@ export function createApplicationUI(initial?: UIPluginSnapshot) {
   const root = new Context(),
     registry = new UISurfaceRegistry(root),
     meetings = new MeetingUIRegistry(root);
-  const factories = new Map<string, () => Plugin.Object>([
-    ['keeco.memory', () => createMemoryUIPlugin({ Frame: ResourceExplorer, QueryMessage })],
-    ['keeco.model-routing', createModelRoutingUIPlugin],
-    ['keeco.meeting', bundledMeetingUIPlugin],
+  const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
+    ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
+    [
+      'keeco.memory',
+      {
+        versions: ['0.1.0'],
+        create: () => createMemoryUIPlugin({ Frame: ResourceExplorer, QueryMessage })
+      }
+    ],
+    ['keeco.model-routing', { versions: ['0.1.0'], create: createModelRoutingUIPlugin }],
+    ['keeco.meeting', { versions: ['0.1.0'], create: bundledMeetingUIPlugin }],
     [
       'keeco.automation',
-      () =>
-        createAutomationUIPlugin({
-          Frame: ResourceExplorer,
-          QueryMessage,
-          MessageText: SessionMessageText
-        })
-    ]
+      {
+        versions: ['0.1.0'],
+        create: () =>
+          createAutomationUIPlugin({
+            Frame: ResourceExplorer,
+            QueryMessage,
+            MessageText: SessionMessageText
+          })
+      }
+    ],
+    ['keeco.office', { versions: OFFICE_UI_VERSIONS, create: createOfficeUIPlugin }]
   ]);
   const fibers = new Map<string, { fiber: Fiber; generation: string }>();
   let closed = false;
@@ -64,9 +78,12 @@ export function createApplicationUI(initial?: UIPluginSnapshot) {
         if (closed) return;
         const active = new Map(
           snapshot.bindings
-            .filter(
-              (b) => b.active && b.version === '0.1.0' && b.generation && factories.has(b.pluginKey)
-            )
+            .filter((b) => {
+              const module = factories.get(b.pluginKey);
+              return Boolean(
+                b.active && b.generation && module && module.versions.includes(b.version)
+              );
+            })
             .map((b) => [b.pluginKey, b])
         );
         for (const [key, binding] of fibers)
@@ -76,7 +93,7 @@ export function createApplicationUI(initial?: UIPluginSnapshot) {
           }
         for (const [key, binding] of active)
           if (!fibers.has(key)) {
-            const fiber = root.plugin(factories.get(key)!());
+            const fiber = root.plugin(factories.get(key)!.create());
             try {
               await fiber;
               fibers.set(key, { fiber, generation: binding.generation! });
@@ -110,7 +127,7 @@ function current() {
 function SynchronizedUI({ children }: { children: ReactNode }) {
   const instance = current();
   const { user, status } = useAuth();
-  const key = user?.accountId;
+  const key = authSubjectId(user);
   const [applied, setApplied] = useState<{
     snapshot: UIPluginSnapshot;
     account: string | undefined;

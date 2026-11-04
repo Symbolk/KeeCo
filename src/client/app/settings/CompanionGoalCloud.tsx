@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Select } from '@keeco/components/basic';
@@ -27,7 +28,7 @@ export function CompanionGoalCloud({
   const connection = useAccountConnection();
   const local = connection.data?.mode === 'local';
   const receipts = useQuery({
-    queryKey: ['companion-cloud-goals', user?.accountId],
+    queryKey: ['companion-cloud-goals', authSubjectId(user)],
     queryFn: () => apiRequest<{ data: Receipt[] }>(endpoint),
     enabled: local,
     retry: false,
@@ -37,10 +38,7 @@ export function CompanionGoalCloud({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const receipt = receipts.data?.data.find((item) => item.goalId === goal.id);
-  const choices =
-    connection.data?.connections.filter(
-      (item) => item.state === 'connected' && item.accountId === user?.accountId
-    ) ?? [];
+  const choices = connection.data?.connections.filter((item) => item.state === 'connected') ?? [];
   const selected = selection ?? (choices.length === 1 ? choices[0]?.id : undefined);
   const target = connection.data?.connections.find(
     (item) => item.id === (receipt?.connectionId ?? selected)
@@ -112,7 +110,7 @@ export function CompanionGoalCloud({
             </>
           )}
           <Button
-            type="text"
+            type="primary"
             disabled={busy || !target || receipts.isLoading || receipts.isError}
             onClick={() => void move()}
           >

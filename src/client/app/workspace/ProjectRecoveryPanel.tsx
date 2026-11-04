@@ -371,6 +371,8 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                       />
                     )}
                     <Button
+                      type="primary"
+                      danger={confirm === 'keep-project'}
                       htmlType="submit"
                       disabled={
                         busy ||

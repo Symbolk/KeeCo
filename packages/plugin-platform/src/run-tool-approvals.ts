@@ -46,8 +46,11 @@ function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
     callId: row.call_id,
     toolName: row.tool_name,
     argumentsDigest: row.arguments_digest,
-    ...(['delegation-required', 'operation-confirmation', 'mandatory-confirmation'].includes(row.reason ?? '')
-      ? { approvalReason: row.reason as NonNullable<BridgedToolApprovalRecord['approvalReason']> } : {}),
+    ...(['delegation-required', 'operation-confirmation', 'mandatory-confirmation'].includes(
+      row.reason ?? ''
+    )
+      ? { approvalReason: row.reason as NonNullable<BridgedToolApprovalRecord['approvalReason']> }
+      : {}),
     // The column is jsonb: pg hands back the PARSED value, but the contract
     // surface carries the canonical JSON TEXT the approvals surface renders
     // (string | null) — re-serialize whatever shape the driver returns.
@@ -89,11 +92,18 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     try {
       await client.query('BEGIN');
       // Serialize recording with permission changes, including check→record races.
-      const policy = (await client.query<{ mode: string; actor: string | null; status: string }>(
-        `SELECT COALESCE(approval_policy->>'mode', input->>'approvalMode', 'on_demand') AS mode,
-          approval_policy->>'updatedBy' AS actor, status FROM agent_runs WHERE id=$1 FOR UPDATE`, [input.runId]
-      )).rows[0];
-      const automatic = input.policyRevision !== undefined && policy?.status === 'running' && (policy.mode === 'full_access' || (policy.mode === 'on_demand' && input.policySideEffect === 'none'));
+      const policy = (
+        await client.query<{ mode: string; actor: string | null; status: string }>(
+          `SELECT COALESCE(approval_policy->>'mode', input->>'approvalMode', 'on_demand') AS mode,
+          approval_policy->>'updatedBy' AS actor, status FROM agent_runs WHERE id=$1 FOR UPDATE`,
+          [input.runId]
+        )
+      ).rows[0];
+      const automatic =
+        input.policyRevision !== undefined &&
+        policy?.status === 'running' &&
+        (policy.mode === 'full_access' ||
+          (policy.mode === 'on_demand' && input.policySideEffect === 'none'));
       // Lazy expiry first: a row whose deadline passed while nobody looked
       // is cancelled before any verdict is derived from it (the database
       // clock is the authority — the same clock the fence checks use).
@@ -159,7 +169,7 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       if (!row) return 'cancelled';
       if (row.status === 'approved') return 'approved';
       if (row.status === 'rejected') return 'rejected';
-      if (row.status === 'cancelled') return 'cancelled';
+      if (row.status === 'cancelled') return row.decidedBy === 'expired' ? 'expired' : 'cancelled';
       // pending: the durable upper bound decides expiry, not the waiter.
       if (Date.parse(row.expiresAt) <= Date.now()) {
         await this.expireRow(this.pool, runId, callId).catch(() => {});

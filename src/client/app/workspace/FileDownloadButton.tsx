@@ -1,47 +1,70 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { Download, ImageDown } from 'lucide-react';
+import { Download, Share2 } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { invokeOffice } from '../../shared/api/office';
+import { createClientCorrelationToken } from '../../shared/api/idempotency';
 import { downloadAgentAttachment } from '../../shared/api/agentAttachments';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import type { FileEntry } from './FileEntries';
 import { mobileDeviceCapabilities, performMobileDeviceAction } from '../../shared/api/mobileDevice';
+import type { MobileDeviceAction } from '@keeco/contracts/mobile-device';
 
-export async function downloadFileEntry(entry: FileEntry, signal?: AbortSignal) {
-  if (entry.kind === 'document') {
-    const result = await invokeOffice('export', { documentId: entry.id });
-    if (!result.attachmentId) throw new Error(interfaceCopy('文件导出失败'));
-    if (hasMobileNativeCarrier())
-      await performMobileDeviceAction('file.export', { attachmentId: result.attachmentId }, signal);
-    else await downloadAgentAttachment(result.attachmentId, entry.name);
-  } else if (hasMobileNativeCarrier())
-    await performMobileDeviceAction('file.export', { attachmentId: entry.id }, signal);
-  else await downloadAgentAttachment(entry.id, entry.name);
+async function exportAttachment(entry: FileEntry, signal?: AbortSignal, requestKey?: string) {
+  signal?.throwIfAborted();
+  if (entry.kind === 'folder') throw new Error(interfaceCopy('请选择文件'));
+  if (entry.kind !== 'document') return entry.id;
+  const result = await invokeOffice(
+    'export',
+    {
+      documentId: entry.id,
+      ...(entry.version !== null ? { targetVersion: entry.version } : {})
+    },
+    requestKey ?? createClientCorrelationToken(),
+    signal
+  );
+  if (!result.attachmentId) throw new Error(interfaceCopy('文件导出失败'));
+  return result.attachmentId;
 }
+
+export async function downloadFileEntry(
+  entry: FileEntry,
+  signal?: AbortSignal,
+  requestKey?: string
+) {
+  const attachmentId = await exportAttachment(entry, signal, requestKey);
+  if (hasMobileNativeCarrier())
+    await performMobileDeviceAction('file.export', { attachmentId }, signal);
+  else await downloadAgentAttachment(attachmentId, entry.name);
+}
+
 export function FileDownloadButton({
   entry,
-  download
+  download,
+  share = false
 }: {
   entry: FileEntry;
   download?: (signal?: AbortSignal) => Promise<void>;
+  /** The caller's delivery flow requests sharing; device support alone does not. */
+  share?: boolean;
 }) {
   useInterfaceLanguage();
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const [canSave, setCanSave] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [actions, setActions] = useState<MobileDeviceAction[]>([]);
   const operation = useRef<AbortController | null>(null);
+  // Retry the same export for this version without publishing another attachment.
+  const exportKey = useRef('');
   useEffect(() => {
     const controller = new AbortController();
-    setCanSave(false);
+    exportKey.current = createClientCorrelationToken();
+    setActions([]);
     setBusy(false);
     setError('');
-    setNotice('');
-    if (!download && entry.kind === 'attachment' && entry.mediaType?.startsWith('image/')) {
+    if (share && !download && hasMobileNativeCarrier()) {
       void mobileDeviceCapabilities(controller.signal)
-        .then((actions) => {
-          if (!controller.signal.aborted) setCanSave(actions.includes('photo.save'));
+        .then((available) => {
+          if (!controller.signal.aborted) setActions(available);
         })
         .catch(() => undefined);
     }
@@ -50,7 +73,34 @@ export function FileDownloadButton({
       operation.current?.abort();
       operation.current = null;
     };
-  }, [entry.id, entry.kind, entry.mediaType, download]);
+  }, [entry.id, entry.kind, entry.mediaType, entry.version, download, share]);
+  const run = (action: 'download' | 'file.share') => {
+    if (operation.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    setBusy(true);
+    setError('');
+    void (async () => {
+      if (action === 'download') {
+        await (download
+          ? download(controller.signal)
+          : downloadFileEntry(entry, controller.signal, exportKey.current));
+      } else {
+        const attachmentId = await exportAttachment(entry, controller.signal, exportKey.current);
+        await performMobileDeviceAction(action, { attachmentId }, controller.signal);
+      }
+    })()
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted)
+          setError(
+            failure instanceof Error ? failure.message : interfaceCopy('操作失败，请重试。')
+          );
+      })
+      .finally(() => {
+        if (operation.current === controller) operation.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      });
+  };
   return (
     <>
       <Button
@@ -60,70 +110,22 @@ export function FileDownloadButton({
         }
         title={interfaceCopy('下载文件')}
         disabled={busy}
-        onClick={() => {
-          if (operation.current) return;
-          const controller = new AbortController();
-          operation.current = controller;
-          setBusy(true);
-          setError('');
-          setNotice('');
-          void (
-            download ? download(controller.signal) : downloadFileEntry(entry, controller.signal)
-          )
-            .catch((failure) => {
-              if (!controller.signal.aborted)
-                setError(
-                  failure instanceof Error
-                    ? failure.message
-                    : interfaceCopy('文件下载失败，请重试。')
-                );
-            })
-            .finally(() => {
-              if (operation.current === controller) operation.current = null;
-              if (!controller.signal.aborted) setBusy(false);
-            });
-        }}
+        onClick={() => run('download')}
       >
         <Download size={16} />
       </Button>
-      {canSave ? (
+      {share && actions.includes('file.share') ? (
         <Button
           type="text"
           disabled={busy}
-          aria-label={interfaceCopy('保存到相册')}
-          onClick={() => {
-            if (operation.current) return;
-            const controller = new AbortController();
-            operation.current = controller;
-            setBusy(true);
-            setError('');
-            setNotice('');
-            void performMobileDeviceAction(
-              'photo.save',
-              { attachmentId: entry.id },
-              controller.signal
-            )
-              .then((result) => {
-                if (!controller.signal.aborted && result.status === 'completed')
-                  setNotice(interfaceCopy('已保存到相册'));
-              })
-              .catch((failure) => {
-                if (!controller.signal.aborted)
-                  setError(
-                    failure instanceof Error ? failure.message : interfaceCopy('保存失败，请重试。')
-                  );
-              })
-              .finally(() => {
-                if (operation.current === controller) operation.current = null;
-                if (!controller.signal.aborted) setBusy(false);
-              });
-          }}
+          aria-label={interfaceCopy('转发文件')}
+          onClick={() => run('file.share')}
         >
-          <ImageDown size={16} />
-          {interfaceCopy('保存到相册')}
+          <Share2 size={16} />
+          {interfaceCopy('转发')}
         </Button>
       ) : null}
-      {notice ? <span role="status">{notice}</span> : null}
+      {busy ? <span role="status">{interfaceCopy('处理中…')}</span> : null}
       {error ? <span role="alert">{error}</span> : null}
     </>
   );

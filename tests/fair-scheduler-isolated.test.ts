@@ -133,7 +133,9 @@ for (const kind of ['pg', 'sqlite'] as const)
             { sql: 'DROP INDEX resource_dispatch_queue_order' },
             { sql: 'ALTER TABLE resource_dispatch_queue DROP COLUMN position' },
             { sql: "UPDATE keeco_schema_versions SET version=1 WHERE domain='resource-dispatch'" },
-            { sql: "DELETE FROM keeco_domain_migrations WHERE domain='resource-dispatch' AND version=2" }
+            {
+              sql: "DELETE FROM keeco_domain_migrations WHERE domain='resource-dispatch' AND version=2"
+            }
           ]);
           const upgraded = new SqliteFairScheduler(legacy);
           await upgraded.initialize();

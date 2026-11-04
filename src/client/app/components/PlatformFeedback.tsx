@@ -192,7 +192,6 @@ export default function PlatformFeedback({
     <>
       <section className={`app-feedback-card app-platform-feedback-card ${className ?? ''}`}>
         <strong>{interfaceCopy('平台功能反馈')}</strong>
-        <span>{interfaceCopy('扫码体验平台并反馈产品建议。')}</span>
         <Button
           className="app-soft-button app-feedback-button"
           icon={<QrCode size={15} />}

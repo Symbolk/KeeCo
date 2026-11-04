@@ -1,5 +1,5 @@
 import { expect, it, vi, afterEach } from 'vitest';
-import { loadHomeTodos, homeTodos, type HomeProcessingSnapshot } from './homeDashboardData';
+import { loadHomeTodos, homeTodos } from './homeDashboardData';
 import type { SessionDetail, SessionItemView } from '../session/types';
 const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), items: vi.fn(), get: vi.fn() }));
 vi.mock('../session/sessionApi', () => ({
@@ -12,41 +12,45 @@ vi.mock('@keeco/shared/api', async (original) => ({
   apiGet: api.get
 }));
 afterEach(() => vi.resetAllMocks());
-it('records each actual read and failed read without fabricating progress, and reads older item pages', async () => {
-  api.list.mockResolvedValue({
-    sessions: Array.from({ length: 12 }, (_, i) => ({
-      id: 'session-' + i,
-      title: '会话 ' + i,
-      lifecycle: 'open'
-    }))
+it('reads the filtered page once without downloading session details or history', async () => {
+  api.get.mockResolvedValue({
+    sessions: [
+      {
+        detail: {
+          session: { id: 'old-session', title: 'Old', lifecycle: 'open', stopEpoch: 0 },
+          role: 'owner',
+          inputs: []
+        },
+        items: [
+          {
+            itemId: 'question',
+            sessionId: 'old-session',
+            kind: 'question',
+            payload: { status: 'open', question: '需要确认' }
+          }
+        ]
+      }
+    ],
+    failed: 1,
+    nextCursor: 'older'
   });
-  api.detail.mockImplementation(async (id) => ({
-    session: { id, title: id, lifecycle: 'open' },
-    role: 'owner'
-  }));
-  api.items.mockImplementation(async (id, options) => {
-    if (id === 'session-2') throw new Error('连接超时');
-    if (id === 'session-0' && options.before === undefined)
-      return { items: [], hasMore: true, before: 25 };
-    return { items: [], hasMore: false };
-  });
-  const receipts: HomeProcessingSnapshot[] = [];
-  const result = await loadHomeTodos(undefined, new AbortController().signal, (snapshot) =>
-    receipts.push(snapshot)
-  );
-  expect(receipts[0]?.records.every((item) => item.status === 'waiting')).toBe(true);
-  expect(
-    receipts.some((snapshot) => snapshot.records.some((item) => item.status === 'reading'))
-  ).toBe(true);
-  expect(result.processing.records.filter((item) => item.status === 'completed')).toHaveLength(11);
-  expect(result.processing.records.find((item) => item.sessionId === 'session-2')).toMatchObject({
-    status: 'failed',
-    summary: '连接超时',
-    completedAt: expect.any(String)
-  });
+  const signal = new AbortController().signal;
+  const result = await loadHomeTodos('cursor', signal, ['old-session']);
+  expect(result.todos.map((todo) => todo.itemId)).toEqual(['question']);
   expect(result.failed).toBe(1);
-  expect(api.items).toHaveBeenCalledWith('session-0', expect.objectContaining({ before: 25 }));
-  expect(result.processing.completedAt).toBeTruthy();
+  expect(result.nextCursor).toBe('older');
+  expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/v1/session-attention', {
+    signal,
+    query: { cursor: 'cursor', sessionIds: 'old-session' }
+  });
+  expect(api.list).not.toHaveBeenCalled();
+  expect(api.detail).not.toHaveBeenCalled();
+  expect(api.items).not.toHaveBeenCalled();
+});
+
+it('does not turn a failed or canceled attention read into an empty result', async () => {
+  api.get.mockRejectedValue(new Error('读取失败'));
+  await expect(loadHomeTodos(undefined, new AbortController().signal)).rejects.toThrow('读取失败');
 });
 it('keeps schedule confirmation tied to the real pending call rather than detecting plans in prose', () => {
   const detail = {
@@ -88,7 +92,7 @@ it('keeps schedule confirmation tied to the real pending call rather than detect
   };
   expect(homeTodos(detail, items)).toEqual([]);
 });
-it('keeps a question group and its authoritative input together without including closed questions', () => {
+it('keeps the pending question group without adding source prompt text or closed questions', () => {
   const detail = {
     session: { id: 's', title: '来源', lifecycle: 'open' },
     role: 'owner',
@@ -110,45 +114,105 @@ it('keeps a question group and its authoritative input together without includin
   const todos = homeTodos(detail, items);
   expect(todos).toHaveLength(2);
   expect(todos[0]?.questions?.map((item) => item.itemId)).toEqual(['first', 'second']);
-  expect(todos[0]?.sourceQuote).toBe('整理完成后，发给相关同事。');
+  expect(todos[0]?.sourceQuote).toBeUndefined();
 });
 
 it('reconciles projected approvals with owner receipts and rejects changed request digests', async () => {
-  api.list.mockResolvedValue({ sessions: [{ id: 's', title: '会话', lifecycle: 'open' }] });
-  api.detail.mockResolvedValue({
-    session: { id: 's', title: '会话', lifecycle: 'open' },
-    role: 'owner'
-  });
-  api.items.mockResolvedValue({
-    hasMore: false,
-    items: ['decided', 'changed', 'active'].map((id) => ({
-      itemId: id,
-      sessionId: 's',
-      kind: 'call',
-      throughCursor: '1',
-      payload: {
-        tool: 'fs.read',
-        status: 'intended',
-        runId: 'run',
-        callId: id,
-        approval: { status: 'pending', requestDigest: 'digest' }
+  const page = {
+    sessions: [
+      {
+        detail: {
+          session: { id: 's', title: '会话', lifecycle: 'open', stopEpoch: 0 },
+          role: 'owner',
+          inputs: []
+        },
+        items: ['decided', 'changed', 'active'].map((id) => ({
+          itemId: id,
+          sessionId: 's',
+          kind: 'call',
+          throughCursor: '1',
+          payload: {
+            tool: 'fs.read',
+            status: 'intended',
+            runId: 'run',
+            callId: id,
+            approval: { status: 'pending', requestDigest: 'digest' }
+          }
+        }))
       }
-    }))
-  });
-  api.get.mockResolvedValue({
-    approvals: [
-      { callId: 'decided', requestDigest: 'digest', actionable: false },
-      { callId: 'changed', requestDigest: 'new-digest', actionable: true },
-      { callId: 'active', requestDigest: 'digest', actionable: true }
-    ]
-  });
+    ],
+    failed: 0,
+    nextCursor: null
+  };
+  api.get.mockImplementation(async (path) =>
+    path === '/api/v1/session-attention'
+      ? page
+      : {
+          approvals: [
+            { callId: 'decided', requestDigest: 'digest', actionable: false },
+            { callId: 'changed', requestDigest: 'new-digest', actionable: true },
+            { callId: 'active', requestDigest: 'digest', actionable: true }
+          ]
+        }
+  );
   const result = await loadHomeTodos(undefined, new AbortController().signal);
   expect(result.todos.map((todo) => todo.itemId)).toEqual(['active']);
-  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(api.get).toHaveBeenCalledTimes(2);
   expect(api.get).toHaveBeenCalledWith('/api/v1/runs/run/approvals', expect.any(Object));
-  api.get.mockRejectedValueOnce(new Error('审批状态读取失败'));
+  api.get.mockImplementation(async (path) => {
+    if (path === '/api/v1/session-attention') return page;
+    throw new Error('审批状态读取失败');
+  });
   const failed = await loadHomeTodos(undefined, new AbortController().signal);
   expect(failed.todos).toEqual([]);
   expect(failed.failed).toBe(1);
-  expect(failed.processing.records[0]?.summary).toBe('审批状态读取失败');
+});
+
+it('loads pending connection requests from the authorized page without reading session history', async () => {
+  const request = {
+    id: 'request',
+    runId: 'run',
+    callId: 'call',
+    revision: 1,
+    requestDigest: 'digest',
+    status: 'pending',
+    ready: false,
+    expiresAt: '2030-01-01T00:00:00Z',
+    selection: null,
+    requirement: { operationTitle: '读取仓库', providerTitle: 'GitHub', candidates: [] }
+  };
+  api.get.mockResolvedValue({
+    sessions: [
+      {
+        detail: { session: { id: 'session', title: 'Source', lifecycle: 'open' }, role: 'owner' },
+        items: [],
+        connections: [request]
+      }
+    ],
+    failed: 0,
+    nextCursor: null
+  });
+  const result = await loadHomeTodos(undefined, new AbortController().signal);
+  expect(result.todos).toEqual([
+    expect.objectContaining({ kind: 'connection', sessionId: 'session', connection: request })
+  ]);
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(api.items).not.toHaveBeenCalled();
+  for (const variant of [
+    { ...request, status: 'dismissed' },
+    { ...request, expiresAt: '2000-01-01T00:00:00Z' }
+  ]) {
+    api.get.mockResolvedValue({
+      sessions: [
+        {
+          detail: { session: { id: 'session', title: 'Source', lifecycle: 'open' }, role: 'owner' },
+          items: [],
+          connections: [variant]
+        }
+      ],
+      failed: 0,
+      nextCursor: null
+    });
+    expect((await loadHomeTodos(undefined, new AbortController().signal)).todos).toEqual([]);
+  }
 });

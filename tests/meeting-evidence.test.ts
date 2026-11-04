@@ -32,7 +32,7 @@ function world() {
   let allowed = true;
   const options = {
     store: {
-      read: async () => ({ accountId: actor.accountId, meeting })
+      read: async () => ({ subjectId: actor.accountId, meeting })
     } as unknown as MeetingStore,
     sessions: {
       getSession: async (_scope: unknown, id: string) =>
@@ -69,7 +69,7 @@ it('reads every immutable source with a fixed boundary even when recording appen
   expect([...first.items, ...second.items, ...third.items]).toEqual(w.meeting.sources.slice(0, 85));
   await expect(read(w.actor, w.sessionId, { after: 87 })).rejects.toThrow('范围');
   await expect(read({ ...w.actor, accountId: newEntityId() }, w.sessionId, {})).rejects.toThrow(
-    '另一账号'
+    '无权访问'
   );
   w.revoke();
   await expect(read(w.actor, w.sessionId, first.next!)).rejects.toThrow('不允许');

@@ -17,7 +17,14 @@
  */
 
 import { newEntityId } from '@keeco/ids';
-import { Context, FiberState, type Fiber, type Plugin } from '@keeco/cordis';
+import {
+  Context,
+  FiberState,
+  createConsoleExporter,
+  type Exporter,
+  type Fiber,
+  type Plugin
+} from '@keeco/cordis';
 import { cloneLoaderConfig, Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
 import { LlmRuntime } from './runtime/models.js';
 import { SystemPrompt } from './runtime/context.js';
@@ -87,7 +94,8 @@ export interface GenerationSpec {
   /** Composed native entries; expressions only from approved layers. */
   readonly entries: readonly EntryOptions[];
   /** Resolver over the digest-locked closure for this publication. */
-  readonly moduleResolver: Pick<ModuleResolver, 'import' | 'list'> & Partial<Pick<ModuleResolver, 'retain'>>;
+  readonly moduleResolver: Pick<ModuleResolver, 'import' | 'list'> &
+    Partial<Pick<ModuleResolver, 'retain'>>;
   /** Core service configs; omitted entries use the local services' defaults. */
   readonly toolsConfig?: { mode?: 'native' | 'ptc' | 'both' };
   readonly systemPromptConfig?: { personaPrefix?: string };
@@ -123,6 +131,8 @@ export interface GenerationSnapshot {
   readonly isDefault: boolean;
   readonly inFlight: number;
   readonly admissionClosed: boolean;
+  /** Live required-capability failures. A healthy snapshot does not reopen a drained generation. */
+  readonly healthIssues: readonly string[];
   readonly entries: readonly GenerationEntryStatus[];
   /** Actual core Cordis Fibers, distinct from service lookup and package entries. */
   readonly corePlugins?: readonly GenerationEntryStatus[];
@@ -160,6 +170,8 @@ export class HarnessGeneration {
   private readonly rootCtx: Context;
   private readonly loaderScopeCtx: Context;
   private loaderFiber: Fiber | undefined;
+  /** Keep the owner reachable after its context is inactive, for cleanup retries. */
+  private loader: Loader | undefined;
   private readonly entryFibers = new Map<string, Fiber>();
   private readonly serviceFibers: { name: string; fiber: Fiber }[] = [];
   /** P07: in-place config updates by entry id — the live overlay over the mount-time roster. */
@@ -169,9 +181,13 @@ export class HarnessGeneration {
   private releasePackages: (() => Promise<void>) | undefined;
   preparationError: string | undefined;
 
-  constructor(readonly spec: GenerationSpec) {
+  constructor(
+    readonly spec: GenerationSpec,
+    exporter: Exporter = createConsoleExporter()
+  ) {
     this.publicationId = spec.publicationId;
     this.rootCtx = new Context();
+    this.rootCtx.logger.exporter(exporter);
     this.loaderScopeCtx = this.rootCtx.isolate('loader');
     this.drainController = new DrainController(this.admission);
     this.generationScope = mintScope(
@@ -180,6 +196,43 @@ export class HarnessGeneration {
       { kind: 'generation', id: this.id },
       this.scopeIdentities
     );
+    this.rootCtx.on('internal/status', () => {
+      if (this.state !== 'ready' && this.state !== 'active') return;
+      const issues = this.healthIssues();
+      const signature = issues.join('\n');
+      if (signature === this.healthSignature) return;
+      this.healthSignature = signature;
+      if (issues.length)
+        this.rootCtx.logger.error('generation %s unavailable: %s', this.id, signature);
+      else this.rootCtx.logger.info('generation %s required capabilities recovered', this.id);
+    });
+  }
+
+  private healthSignature = '';
+
+  /** Checked synchronously at admission, including changes before observers run. */
+  healthIssues(): string[] {
+    const issues: string[] = [];
+    const inspect = (name: string, fiber: Fiber | undefined) => {
+      if (fiber?.state === FIBER_ACTIVE) return;
+      const missing = fiber
+        ? Object.keys(fiber.inject).filter((service) => safeGet(fiber.ctx, service) === undefined)
+        : [];
+      issues.push(
+        `${name}: ${fiber ? fiberStateName(fiber.state) : 'not-mounted'}${
+          missing.length ? ` (missing ${missing.join(', ')})` : ''
+        }`
+      );
+    };
+    for (const { name, fiber } of this.serviceFibers) inspect(`core ${name}`, fiber);
+    inspect('loader', this.loaderFiber);
+    for (const entry of this.spec.entries) {
+      if (!entry.disabled) inspect(`entry ${entry.id}`, this.entryFibers.get(entry.id));
+    }
+    for (const name of this.spec.requiredServices ?? defaultRequiredServices) {
+      if (!this.hasService(name)) issues.push(`required service ${name}: unavailable`);
+    }
+    return issues;
   }
 
   /** Host-internal context access for bridges built inside the process. */
@@ -318,6 +371,7 @@ export class HarnessGeneration {
       this.loaderFiber = this.loaderScopeCtx.plugin(ControlledLoader);
       await this.loaderFiber;
       const loader = this.loaderFiber.ctx.loader as Loader;
+      this.loader = loader;
       // 4. Mount entries; Cordis resolves declared service dependencies.
       const created: string[] = [];
       for (const entry of this.spec.entries) {
@@ -384,25 +438,22 @@ export class HarnessGeneration {
         errors: ['external-unknown: accepted execution leases remain; release deferred']
       };
     if (this.state !== 'release-failed') this.state = 'releasing';
-    this.releasePromise ??= this.releaseOwned().then((report) => {
-      this.state = report.errors.length ? 'release-failed' : 'released';
-      return report;
-    }).finally(() => {
-      if (this.state !== 'released') this.releasePromise = undefined;
-    });
+    this.releasePromise ??= this.releaseOwned()
+      .then((report) => {
+        this.state = report.errors.length ? 'release-failed' : 'released';
+        return report;
+      })
+      .finally(() => {
+        if (this.state !== 'released') this.releasePromise = undefined;
+      });
     return this.releasePromise;
   }
 
   private async releaseOwned(): Promise<GenerationReleaseReport> {
     const errors: string[] = [];
-    // The Cordis kernel swallows disposer failures into ctx.logger.error
-    // (fiber _unload never rejects), so a resource that refuses to exit does
-    // not reject fiber.dispose(). Observe this generation's own logger ring
-    // across the release window and fold those swallowed errors into the
-    // report — `released` must never claim all-clear over a stuck resource
-    // (V69/I-09).
-    const logger = this.rootCtx.logger;
-    const bufferStart = logger.buffer.length;
+    // Fiber.dispose() propagates unconfirmed cleanup, including timeouts.
+    // Only these lifecycle results confirm release; diagnostic logs may be
+    // evicted, filtered, or describe unrelated observer failures.
     const run = async (label: string, action: () => Promise<unknown> | unknown): Promise<void> => {
       try {
         await action();
@@ -412,14 +463,16 @@ export class HarnessGeneration {
     };
     // Loader entries first, reverse creation order.
     if (this.loaderFiber) {
-      const loader = this.loaderFiber.ctx.loader as Loader | undefined;
+      const loader = this.loader;
       if (loader) {
         const ids = [...this.entryFibers.keys()].reverse();
         for (const id of ids) {
           await run(`entry ${id}`, async () => {
-            const resolved = loader.resolve(id);
-            await resolved?.fiber?.dispose();
-            loader.remove(id);
+            await this.entryFibers.get(id)?.dispose();
+            // The parent Loader may already have removed its row during a
+            // previous incomplete drain. The retained Fiber is still ours.
+            if (loader.store[id]) loader.remove(id);
+            this.entryFibers.delete(id);
           });
         }
       }
@@ -433,15 +486,6 @@ export class HarnessGeneration {
     await run('generation scope', () => this.generationScope.dispose());
     // Root context teardown catches anything registered outside the above.
     await run('root context', () => this.rootCtx.fiber.dispose());
-    for (const message of logger.buffer.slice(bufferStart)) {
-      if (message.type !== 'error') continue;
-      const error = message.args.find((arg): arg is Error => arg instanceof Error);
-      errors.push(
-        `kernel ${message.name}: ${
-          error ? sanitizeReason(error) : message.args.map((arg) => String(arg)).join(' ')
-        }`
-      );
-    }
     if (!errors.length && this.releasePackages) {
       await run('package usage', this.releasePackages);
       if (!errors.length) this.releasePackages = undefined;
@@ -480,7 +524,8 @@ export class HarnessGeneration {
       state: this.state,
       isDefault,
       inFlight: this.admission.inFlightCount,
-      admissionClosed: this.admission.isClosed,
+      admissionClosed: this.admission.isClosed || this.healthIssues().length > 0,
+      healthIssues: this.healthIssues(),
       entries,
       corePlugins: [
         ...this.serviceFibers.map(({ name, fiber }) => ({
@@ -561,6 +606,8 @@ export class HarnessHost {
   private closed = false;
   private closePromise: Promise<GenerationReleaseReport[]> | undefined;
 
+  constructor(private readonly exporter: Exporter = createConsoleExporter()) {}
+
   get activeGenerationId(): string | undefined {
     return this.activeId;
   }
@@ -571,7 +618,7 @@ export class HarnessHost {
    */
   async prepare(spec: GenerationSpec): Promise<HarnessGeneration> {
     this.assertOpen();
-    const generation = new HarnessGeneration(spec);
+    const generation = new HarnessGeneration(spec, this.exporter);
     this.generations.set(generation.id, generation);
     try {
       await generation.prepare();
@@ -593,13 +640,14 @@ export class HarnessHost {
     expect: { publicationId: string }
   ): Promise<{ readonly previousId: string | undefined }> {
     this.assertOpen();
-    if (candidate.state !== 'ready')
+    const healthIssues = candidate.healthIssues();
+    if (candidate.state !== 'ready' || healthIssues.length)
       throw new HarnessOperationError({
         code: HarnessErrorCode.instanceNotActive,
         phase: 'commit',
         generationId: candidate.id,
         publicationId: candidate.publicationId,
-        reason: `candidate is ${candidate.state}, not ready`,
+        reason: `candidate is ${candidate.state}${healthIssues.length ? `: ${healthIssues.join('; ')}` : ', not ready'}`,
         retryable: false
       });
     if (candidate.publicationId !== expect.publicationId)
@@ -639,13 +687,16 @@ export class HarnessHost {
         reason: 'no generation is available for this call',
         retryable: false
       });
-    if (generation.state !== 'active' || generation.admission.isClosed)
+    const healthIssues = generation.healthIssues();
+    if (generation.state !== 'active' || generation.admission.isClosed || healthIssues.length)
       throw new HarnessOperationError({
         code: HarnessErrorCode.instanceDraining,
         phase: 'dispatch',
         generationId: generation.id,
         publicationId: request.publicationId,
-        reason: `generation ${generation.id} is ${generation.state} and closed to new calls`,
+        reason: `generation ${generation.id} is ${generation.state} and closed to new calls${
+          healthIssues.length ? `: ${healthIssues.join('; ')}` : ''
+        }`,
         retryable: false
       });
     if (generation.publicationId !== request.publicationId)
@@ -728,7 +779,9 @@ export class HarnessHost {
       }
       if (this.activeId && !this.generations.has(this.activeId)) this.activeId = undefined;
       return reports;
-    })().finally(() => { this.closePromise = undefined; });
+    })().finally(() => {
+      this.closePromise = undefined;
+    });
     return this.closePromise;
   }
 

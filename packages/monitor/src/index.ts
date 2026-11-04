@@ -1,5 +1,6 @@
 import { newEntityId } from '@keeco/ids';
-import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { Service, type Context } from '@keeco/cordis';
+import type { PluginObject } from '@keeco/plugin-metadata';
 import { z } from 'zod';
 import type { MonitorSnapshot, RuntimeEvent } from '@keeco/contracts';
 
@@ -14,7 +15,8 @@ declare module '@keeco/cordis' {
 export const monitorConfigSchema = z.strictObject({
   capacity: z.number().int().min(1).max(10000).default(300).meta({
     title: '事件保留数量',
-    description: '最多保留的内存诊断事件数，范围 1–10000，默认 300。超出后淘汰最早事件；不会改变持久审计或任务账本。'
+    description:
+      '最多保留的内存诊断事件数，范围 1–10000，默认 300。超出后淘汰最早事件；不会改变持久审计或任务账本。'
   })
 });
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
@@ -102,7 +104,7 @@ export class MonitorService extends Service {
   }
 }
 
-export const monitorPlugin: Plugin.Object<MonitorConfig> = {
+export const monitorPlugin: PluginObject<MonitorConfig> = {
   name: 'keeco-monitor',
   provide: 'monitor',
   Config: monitorConfigSchema,

@@ -13,9 +13,6 @@
   gap: 12px;
   flex-wrap: wrap;
 }
-.companion-settings-save {
-  color: var(--ant-color-primary);
-}
 @media (max-width: 600px) {
   .companion-settings {
     padding: 16px;

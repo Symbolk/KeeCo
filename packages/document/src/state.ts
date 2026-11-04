@@ -1,4 +1,11 @@
-import { documentHandoffState, type DocumentHandoffSnapshot } from './handoff.js';
+import { encodeBase64Text } from '@keeco/contracts/base64';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import type { DocumentContentStore, DocumentContentReference } from './content-core.js';
+import {
+  documentHandoffState,
+  MAX_DOCUMENT_HANDOFF_BYTES,
+  type DocumentHandoffSnapshot
+} from './handoff.js';
 import {
   DocumentError,
   validActor,
@@ -36,7 +43,7 @@ import { newEntityId } from '@keeco/ids';
  * - read-only (key === '') transactions reject every mutation, not just
  *   commit;
  * - every value handed out is a deep copy, so callers cannot rewrite stored
- *   history through a returned Buffer;
+ *   history through a returned Uint8Array;
  * - per-scope lock entries are released when their chain settles, so the lock
  *   table cannot grow without bound.
  */
@@ -44,7 +51,7 @@ import { newEntityId } from '@keeco/ids';
 interface StoredProposal {
   baseVersion: number;
   digest: string;
-  content: Buffer;
+  content: Uint8Array;
   metadata: unknown;
   status: ProposalStatus;
 }
@@ -65,13 +72,13 @@ function scopeKey(actor: DocumentActor, documentId: string): string {
 }
 
 function cloneRevision(revision: DocumentRevision): DocumentRevision {
-  return { ...revision, content: Buffer.from(revision.content) };
+  return { ...revision, content: new Uint8Array(revision.content) };
 }
 
 function cloneProposal(proposal: DocumentProposal): DocumentProposal {
   return {
     ...proposal,
-    content: Buffer.from(proposal.content),
+    content: new Uint8Array(proposal.content),
     metadata: structuredClone(proposal.metadata)
   };
 }
@@ -255,6 +262,49 @@ class MemoryObserveTransaction implements DocumentTransaction {
 }
 
 export class DocumentState implements DocumentStore {
+  constructor(private readonly contentStore?: DocumentContentStore) {}
+  private readonly references = new WeakMap<Uint8Array, DocumentContentReference>();
+  private async bytes(actor: DocumentActor, id: string, content: Uint8Array): Promise<Uint8Array> {
+    const ref = this.references.get(content);
+    if (!ref) return content;
+    if (!this.contentStore)
+      throw new DocumentError('document_invalid', 'document: content storage unavailable');
+    return this.contentStore.get(actor, id, ref);
+  }
+  /** Persist only immutable file references; unchanged history is never downloaded. */
+  async exportIndex(): Promise<string> {
+    if (!this.contentStore)
+      throw new DocumentError('document_invalid', 'document: content storage unavailable');
+    const external = async (scope: string, content: Uint8Array) => {
+      const prior = this.references.get(content);
+      if (prior) return prior;
+      const [tenantId, userId, id] = JSON.parse(scope) as [string, string, string];
+      const ref = await this.contentStore!.put({ tenantId, userId }, id, content);
+      this.references.set(content, ref);
+      return ref;
+    };
+    const revisions = [];
+    for (const [scope, entries] of this.revisions) {
+      const values = [];
+      for (const [version, revision] of entries)
+        values.push([version, { ...revision, content: await external(scope, revision.content) }]);
+      revisions.push([scope, values]);
+    }
+    const proposals = [];
+    for (const [scope, entries] of this.proposals) {
+      const values = [];
+      for (const [id, proposal] of entries)
+        values.push([id, { ...proposal, content: await external(scope, proposal.content) }]);
+      proposals.push([scope, values]);
+    }
+    return JSON.stringify({
+      storage: 'document-index-v1',
+      revisions,
+      revisionTimes: [...this.revisionTimes].map(([k, v]) => [k, [...v]]),
+      proposals,
+      receipts: [...this.receipts].map(([k, v]) => [k, [...v]])
+    });
+  }
   private readonly identities = new Map<string, string>();
   private readonly revisions = new Map<string, Map<number, DocumentRevision>>();
   private readonly revisionTimes = new Map<string, Map<number, Date>>();
@@ -262,32 +312,61 @@ export class DocumentState implements DocumentStore {
   private readonly receipts = new Map<string, Map<string, DocumentReceipt>>();
   /** Internal persistence boundary; receipts and revisions commit together. */
   exportState(): string {
-    return JSON.stringify({
-      revisions: [...this.revisions].map(([k, v]) => [k, [...v]]),
-      revisionTimes: [...this.revisionTimes].map(([k, v]) => [k, [...v]]),
-      proposals: [...this.proposals].map(([k, v]) => [k, [...v]]),
-      receipts: [...this.receipts].map(([k, v]) => [k, [...v]])
-    });
+    return JSON.stringify(
+      {
+        revisions: [...this.revisions].map(([k, v]) => [k, [...v]]),
+        revisionTimes: [...this.revisionTimes].map(([k, v]) => [k, [...v]]),
+        proposals: [...this.proposals].map(([k, v]) => [k, [...v]]),
+        receipts: [...this.receipts].map(([k, v]) => [k, [...v]])
+      },
+      (_key, value: unknown) =>
+        value instanceof Uint8Array ? { type: 'Buffer', data: [...value] } : value
+    );
   }
-  exportHandoff(actor: DocumentActor, documentId: string): string {
+  async exportHandoff(actor: DocumentActor, documentId: string): Promise<string> {
     const key = scopeKey(actor, documentId);
     const revisions = [...(this.revisions.get(key) ?? [])].sort(([a], [b]) => a - b);
+    // Admit the transfer before fetching history. Lazy file references must not
+    // turn a small index into unbounded parallel file downloads.
+    const proposals = [...(this.proposals.get(key) ?? [])];
+    let transferBytes =
+      utf8ByteLength(
+        JSON.stringify({
+          revisions: revisions.map(([version, r]) => [version, { ...r, content: '' }]),
+          proposals: proposals.map(([id, p]) => [id, { ...p, content: '' }]),
+          receipts: [...(this.receipts.get(key)?.values() ?? [])]
+        })
+      ) + 1024;
+    for (const content of [
+      ...revisions.map(([, r]) => r.content),
+      ...proposals.map(([, p]) => p.content)
+    ])
+      transferBytes += 4 * Math.ceil((this.references.get(content)?.bytes ?? content.length) / 3);
+    if (!Number.isSafeInteger(transferBytes) || transferBytes > MAX_DOCUMENT_HANDOFF_BYTES)
+      throw new DocumentError(
+        'document_invalid',
+        'document: handoff snapshot exceeds material limit'
+      );
     const snapshot: DocumentHandoffSnapshot = {
       version: 1,
       documentId,
-      revisions: revisions.map(([version, revision]) => ({
-        version,
-        content: revision.content.toString('base64'),
-        digest: revision.digest,
-        format: revision.format,
-        sourceName: revision.sourceName,
-        recordedAt: this.revisionTimes.get(key)?.get(version)?.toISOString() ?? ''
-      })),
-      proposals: [...(this.proposals.get(key) ?? [])].map(([id, p]) => ({
-        ...p,
-        id,
-        content: p.content.toString('base64')
-      })),
+      revisions: await Promise.all(
+        revisions.map(async ([version, revision]) => ({
+          version,
+          content: encodeBase64Text(await this.bytes(actor, documentId, revision.content)),
+          digest: revision.digest,
+          format: revision.format,
+          sourceName: revision.sourceName,
+          recordedAt: this.revisionTimes.get(key)?.get(version)?.toISOString() ?? ''
+        }))
+      ),
+      proposals: await Promise.all(
+        [...(this.proposals.get(key) ?? [])].map(async ([id, p]) => ({
+          ...p,
+          id,
+          content: encodeBase64Text(await this.bytes(actor, documentId, p.content))
+        }))
+      ),
       receipts: [...(this.receipts.get(key)?.values() ?? [])]
     };
     const serialized = JSON.stringify(snapshot);
@@ -301,7 +380,15 @@ export class DocumentState implements DocumentStore {
       proposals: [string, [string, StoredProposal][]][];
       receipts: [string, [string, DocumentReceipt][]][];
     };
-    const bytes = (value: Buffer) => Buffer.from((value as unknown as { data: number[] }).data);
+    const bytes = (value: Uint8Array) => {
+      const ref = value as unknown as DocumentContentReference;
+      if (ref.storage === 'document-object-v1') {
+        const placeholder = new Uint8Array();
+        this.references.set(placeholder, ref);
+        return placeholder;
+      }
+      return new Uint8Array((value as unknown as { data: number[] }).data);
+    };
     for (const [k, v] of state.revisions)
       this.revisions.set(k, new Map(v.map(([n, r]) => [n, { ...r, content: bytes(r.content) }])));
     for (const [k, v] of state.revisionTimes)
@@ -355,7 +442,7 @@ export class DocumentState implements DocumentStore {
   }
 
   /** Latest (version 0) or exact revision; legacy read validates on load. */
-  readRevision(
+  async readRevision(
     actor: DocumentActor,
     documentId: string,
     version: number
@@ -371,6 +458,7 @@ export class DocumentState implements DocumentStore {
     }
     if (!found)
       return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
+    found = { ...found, content: await this.bytes(actor, documentId, found.content) };
     if (!validDocumentRevision(found))
       return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
     return Promise.resolve(cloneRevision(found));
@@ -409,7 +497,16 @@ export class DocumentState implements DocumentStore {
     if (!validDocumentDigest(revision.digest))
       return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
     return Promise.resolve(
-      cloneMetadata({ actor, documentId, version, digest: revision.digest, recordedAt })
+      cloneMetadata({
+        actor,
+        documentId,
+        version,
+        digest: revision.digest,
+        recordedAt,
+        contentLength: this.references.get(revision.content)?.bytes ?? revision.content.length,
+        format: revision.format,
+        sourceName: revision.sourceName
+      })
     );
   }
 
@@ -468,7 +565,7 @@ export class DocumentState implements DocumentStore {
       proposals.set(proposal.id, {
         baseVersion: proposal.baseVersion,
         digest: proposal.digest,
-        content: Buffer.from(proposal.content),
+        content: new Uint8Array(proposal.content),
         metadata: structuredClone(proposal.metadata),
         status: proposal.status
       });
@@ -538,7 +635,7 @@ export class DocumentState implements DocumentStore {
     proposals.set(id, {
       baseVersion: proposal.baseVersion,
       digest: proposal.digest,
-      content: Buffer.from(proposal.content),
+      content: new Uint8Array(proposal.content),
       metadata: structuredClone(proposal.metadata),
       status: proposal.status
     });
@@ -557,7 +654,8 @@ export class DocumentState implements DocumentStore {
     documentId: string,
     key: string,
     digest: string,
-    fn: (tx: DocumentTransaction) => Promise<unknown>
+    fn: (tx: DocumentTransaction) => Promise<unknown>,
+    signal?: AbortSignal
   ): Promise<unknown> {
     if (!validActor(actor) || documentId === '')
       throw new DocumentError('document_invalid', 'document: invalid request');
@@ -574,13 +672,15 @@ export class DocumentState implements DocumentStore {
         current ?? {
           id: documentId,
           version: 0,
-          content: Buffer.alloc(0),
+          content: new Uint8Array(),
           digest: '',
           format: '',
           sourceName: ''
         }
       );
+      signal?.throwIfAborted();
       const reply = await fn(tx);
+      signal?.throwIfAborted();
       assertJsonSerializable(reply);
       return reply;
     }
@@ -606,13 +706,15 @@ export class DocumentState implements DocumentStore {
         current ?? {
           id: documentId,
           version: 0,
-          content: Buffer.alloc(0),
+          content: new Uint8Array(),
           digest: '',
           format: '',
           sourceName: ''
         }
       );
+      signal?.throwIfAborted();
       const reply = await fn(tx);
+      signal?.throwIfAborted();
       // Normalize to the PostgreSQL JSON response semantics BEFORE anything is
       // published: every fallible clone/conversion happens while nothing has
       // been written, so a failure here leaves the store untouched.
@@ -640,7 +742,7 @@ export class DocumentState implements DocumentStore {
     return this.readRevision(actor, documentId, version);
   }
 
-  readProposal(
+  async readProposal(
     actor: DocumentActor,
     documentId: string,
     proposalId: string
@@ -650,16 +752,20 @@ export class DocumentState implements DocumentStore {
     const stored = this.proposals.get(scopeKey(actor, documentId))?.get(proposalId);
     if (!stored)
       return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
-    return Promise.resolve(cloneProposal({ id: proposalId, ...stored }));
+    return cloneProposal({
+      id: proposalId,
+      ...stored,
+      content: await this.bytes(actor, documentId, stored.content)
+    });
   }
 
-  listProposals(actor: DocumentActor, documentId: string): Promise<DocumentProposal[]> {
+  async listProposals(actor: DocumentActor, documentId: string): Promise<DocumentProposal[]> {
     if (!validActor(actor) || !validId(documentId))
       return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
     const stored = this.proposals.get(scopeKey(actor, documentId));
     const listed: DocumentProposal[] = [];
     for (const [id, proposal] of stored ?? []) {
-      listed.push(cloneProposal({ id, ...proposal }));
+      listed.push({ id, ...proposal });
     }
     listed.sort((left, right) => {
       const pendingLeft = left.status === 'pending' ? 0 : 1;
@@ -668,7 +774,13 @@ export class DocumentState implements DocumentStore {
       if (left.baseVersion !== right.baseVersion) return right.baseVersion - left.baseVersion;
       return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
     });
-    return Promise.resolve(listed.slice(0, 50));
+    return Promise.all(
+      listed
+        .slice(0, 50)
+        .map(async (p) =>
+          cloneProposal({ ...p, content: await this.bytes(actor, documentId, p.content) })
+        )
+    );
   }
 
   readReceipt(actor: DocumentActor, documentId: string, key: string): Promise<DocumentReceipt> {
@@ -736,7 +848,7 @@ export class DocumentState implements DocumentStore {
             existing.status !== 'pending' ||
             existing.baseVersion !== proposal.baseVersion ||
             existing.digest !== proposal.digest ||
-            !existing.content.equals(proposal.content) ||
+            !sameBytes(await this.bytes(actor, documentId, existing.content), proposal.content) ||
             JSON.stringify(existing.metadata) !== JSON.stringify(proposal.metadata)
           )
             throw new DocumentError('document_version_conflict', 'document: version conflict');
@@ -758,4 +870,8 @@ export class DocumentState implements DocumentStore {
       return { receipt: cloneReceipt(request.receipt), replayed: false };
     });
   }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }

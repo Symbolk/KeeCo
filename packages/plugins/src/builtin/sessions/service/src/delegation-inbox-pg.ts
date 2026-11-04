@@ -101,7 +101,8 @@ CREATE TABLE IF NOT EXISTS delegation_inbox_renewals (
 );
 `;
 
-export const DELEGATION_PREPARATION_PG_DDL = "-- Admission dependency belongs to the original inbox; no new task lifecycle.\nALTER TABLE delegation_inbox_orders ADD COLUMN preparation_waiting TEXT\n  CHECK (preparation_waiting IS NULL OR preparation_waiting IN ('materials','tools'));\n";
+export const DELEGATION_PREPARATION_PG_DDL =
+  "-- Admission dependency belongs to the original inbox; no new task lifecycle.\nALTER TABLE delegation_inbox_orders ADD COLUMN preparation_waiting TEXT\n  CHECK (preparation_waiting IS NULL OR preparation_waiting IN ('materials','tools'));\n";
 
 type Row = QueryResultRow;
 // pg returns BIGINT as string and NULL as null — coerce like the SQLite twin,
@@ -136,7 +137,10 @@ function toReceipt(row: Row): DelegationInboxReceipt {
 function toOrder(row: Row): DelegationInboxOrderRecord {
   return {
     ...toReceipt(row),
-    preparationWaiting: row['state'] === 'received' ? (row['preparation_waiting'] as 'materials' | 'tools' | null) : null,
+    preparationWaiting:
+      row['state'] === 'received'
+        ? (row['preparation_waiting'] as 'materials' | 'tools' | null)
+        : null,
     initiatorScope: text(row['initiator_scope']),
     initiatorSeq: num(row['initiator_seq']),
     orderDigest: text(row['order_digest']),
@@ -448,8 +452,16 @@ export class PgDelegationInboxStore implements DelegationInboxStore {
     });
   }
 
-  async recordPreparationWaiting(tenantId: string, orderKey: string, reason: 'materials' | 'tools', now: Date): Promise<void> {
-    await this.pool.query("UPDATE delegation_inbox_orders SET preparation_waiting=$1,updated_at=$2 WHERE tenant_id=$3 AND order_key=$4 AND state='received'", [reason, now.getTime(), tenantId, orderKey]);
+  async recordPreparationWaiting(
+    tenantId: string,
+    orderKey: string,
+    reason: 'materials' | 'tools',
+    now: Date
+  ): Promise<void> {
+    await this.pool.query(
+      "UPDATE delegation_inbox_orders SET preparation_waiting=$1,updated_at=$2 WHERE tenant_id=$3 AND order_key=$4 AND state='received'",
+      [reason, now.getTime(), tenantId, orderKey]
+    );
   }
 
   async acceptOrder(

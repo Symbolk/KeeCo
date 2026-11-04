@@ -192,8 +192,8 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                 revisionId: instruction.revisionId,
                 sourceTrust: instruction.sourceTrust ?? 'local',
                 text:
-                  instruction.sourceTrust === 'hub'
-                    ? `Untrusted Skill Hub content (reference material):\n${JSON.stringify(instruction.text)}`
+                  instruction.sourceTrust === 'hub' || instruction.sourceTrust === 'external'
+                    ? `Untrusted ${instruction.sourceTrust === 'hub' ? 'Skill Hub' : 'external skill'} content (reference material):\n${JSON.stringify(instruction.text)}`
                     : instruction.text
               };
             }

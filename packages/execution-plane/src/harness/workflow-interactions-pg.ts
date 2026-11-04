@@ -222,6 +222,24 @@ export class PgWorkflowInteractionStore implements WorkflowInteractionStore {
       client.release();
     }
   }
+  async pendingHumanWaits(tenantId: string, userId: string, executionIds: string[], now: Date) {
+    if (!executionIds.length) return [];
+    if (executionIds.length > 100) throw new Error('Workflow attention batch exceeds page size');
+
+    const result = await this.pool.query(
+      `SELECT w.*,e.id AS execution_id,r.status AS run_status FROM workflow_runtime_waits w
+       JOIN workflow_executions e ON e.agent_run_id=w.run_id AND e.tenant_id=w.tenant_id
+       JOIN agent_runs r ON r.id=w.run_id AND r.tenant_id=w.tenant_id
+       WHERE e.tenant_id=$1 AND e.created_by=$2 AND e.id=ANY($3::text[])
+       AND e.status='running' AND e.cancel_requested_at IS NULL AND r.status='running'
+       AND w.status='pending' AND w.node_kind IN ('Question','HumanApproval') AND w.deadline>$4
+       AND COALESCE((w.configuration->>'runGeneration')::bigint,r.lease_generation)=r.lease_generation
+       AND (r.driver_state->>'generation')::bigint=r.lease_generation
+       AND EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(r.driver_state->'pending','[]'::jsonb)) p WHERE p->>'key'=w.request_key)`,
+      [tenantId, userId, executionIds, now]
+    );
+    return result.rows.map((row) => workflowWaitRecord(row));
+  }
   async observe(tenantId: string, runId: string, now: Date) {
     await this.pool.query(
       `UPDATE workflow_runtime_waits w SET status='cancelled',version=version+1,updated_at=$3 FROM agent_runs r WHERE w.run_id=r.id AND w.tenant_id=r.tenant_id AND w.run_id=$1 AND w.tenant_id=$2 AND w.status='pending' AND (r.status<>'running' OR COALESCE((w.configuration->>'runGeneration')::bigint,r.lease_generation)<>r.lease_generation)`,

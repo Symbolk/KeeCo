@@ -8,6 +8,7 @@ import {
 } from '@keeco/contracts';
 import { companionNotificationAllowed, companionNotificationsQuiet } from './settings.js';
 import type { CompanionActor } from '@keeco/session';
+import { companionPolicyReader, type CompanionPolicyReader } from './execution.js';
 
 type Row = Record<string, unknown>;
 type Query = (sql: string, values: (string | number)[]) => Promise<Row[]>;
@@ -23,13 +24,15 @@ export class CompanionNotifications {
   constructor(
     private readonly options: {
       query: Query;
-      notifications: NotificationService;
+      ownership?: 'local-owner' | 'account';
+      resolveLegacyPolicy?: CompanionPolicyReader['resolveLegacyPolicy'];
+      notifications: Pick<NotificationService, 'create'>;
       readable(actor: CompanionActor, sessionId: string): Promise<unknown>;
       onError(error: unknown): void;
       now?: () => Date;
       push?: { pump(): Promise<void> };
       system?: CompanionNotificationHost & {
-        actor(): Promise<{ accountId: string; tenantId: string; userId: string } | null>;
+        actor(): Promise<{ ownerId: string; tenantId: string; userId: string } | null>;
       };
     }
   ) {}
@@ -39,7 +42,16 @@ export class CompanionNotifications {
   ) {
     return new CompanionNotifications({
       ...options,
-      query: async (sql, params) => (await db.query(sql, params)).rows
+      ownership: 'local-owner',
+      resolveLegacyPolicy: companionPolicyReader(
+        async (sql, params) => (await db.query(sql, params)).rows,
+        'local-owner'
+      ).resolveLegacyPolicy!,
+      query: async (sql, params) =>
+        (await db.query(sql.replace(/\bsubject_id\b/g, 'owner_id'), params)).rows.map((row) => {
+          const { owner_id, ...rest } = row;
+          return owner_id === undefined ? row : { ...rest, subject_id: owner_id };
+        })
     });
   }
   static postgres(
@@ -52,10 +64,13 @@ export class CompanionNotifications {
         let n = 0;
         return (
           await pool.query(
-            sql.replace(/\?/g, () => `$${++n}`),
+            sql.replace(/\bsubject_id\b/g, 'account_id').replace(/\?/g, () => `$${++n}`),
             params
           )
-        ).rows;
+        ).rows.map((row: Row) => {
+          const { account_id, ...rest } = row;
+          return account_id === undefined ? row : { ...rest, subject_id: account_id };
+        });
       }
     });
   }
@@ -70,12 +85,12 @@ export class CompanionNotifications {
           ? "'companion:goal:' || g.id || ':' || CAST(g.revision AS text)"
           : "'companion:question:' || g.question_id";
         const rows = await this.options.query(
-          `SELECT g.*,s.owner_id AS user_id,a.source_id AS account_id,c.settings,
+          `SELECT g.*,s.owner_id AS user_id,a.source_id AS subject_id,c.settings,
           ${source} AS notification_source,${id} AS candidate_id
           FROM ${goal ? 'session_goals' : 'session_questions'} g
           JOIN sessions s ON s.id=g.session_id AND s.tenant_id=g.tenant_id
           JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id AND a.source_kind='personal-companion'
-          JOIN companion_settings c ON c.account_id=a.source_id
+          JOIN companion_settings c ON c.subject_id=a.source_id
           WHERE ${id}>? AND ${goal ? "(g.status IN ('complete','budget_exhausted') OR (g.status='paused' AND g.attention IS NOT NULL))" : "g.status='asked' AND g.asked_by_run IS NOT NULL"}
           AND s.lifecycle='open' AND NOT EXISTS(SELECT 1 FROM app_notifications n WHERE n.tenant_id=g.tenant_id
             AND n.user_id=s.owner_id AND n.source_key=${source})
@@ -101,7 +116,7 @@ export class CompanionNotifications {
     // Compare-and-swap preserves concurrent edits and the execution policy epoch.
     for (let attempt = 0; attempt < 3; attempt++) {
       const [row] = await this.options.query(
-        'SELECT revision,settings FROM companion_settings WHERE account_id=?',
+        'SELECT revision,settings FROM companion_settings WHERE subject_id=?',
         [accountId]
       );
       const settings = row
@@ -119,11 +134,11 @@ export class CompanionNotifications {
       const now = (this.options.now?.() ?? new Date()).toISOString();
       const saved = row
         ? await this.options.query(
-            'UPDATE companion_settings SET settings=?,revision=revision+1,updated_at=? WHERE account_id=? AND revision=? RETURNING revision',
+            'UPDATE companion_settings SET settings=?,revision=revision+1,updated_at=? WHERE subject_id=? AND revision=? RETURNING revision',
             [JSON.stringify(settings), now, accountId, revision]
           )
         : await this.options.query(
-            'INSERT INTO companion_settings(account_id,revision,settings,updated_at) VALUES(?,1,?,?) ON CONFLICT(account_id) DO NOTHING RETURNING revision',
+            'INSERT INTO companion_settings(subject_id,revision,settings,updated_at) VALUES(?,1,?,?) ON CONFLICT(subject_id) DO NOTHING RETURNING revision',
             [accountId, JSON.stringify(settings), now]
           );
       if (saved.length) return;
@@ -132,7 +147,7 @@ export class CompanionNotifications {
   }
   private async syncSystem(batch: import('@keeco/contracts').CompanionNotificationBatch) {
     const receipt = await this.options.system!.sync(batch);
-    if (batch.accountId && receipt.legacyQuiet) await this.migrateLegacyPause(batch.accountId);
+    if (batch.ownerId && receipt.legacyQuiet) await this.migrateLegacyPause(batch.ownerId);
     return receipt;
   }
   private async deliverSystem() {
@@ -141,8 +156,8 @@ export class CompanionNotifications {
     const actor = await host.actor();
     const now = this.options.now?.() ?? new Date();
     const [record] = actor
-      ? await this.options.query('SELECT settings FROM companion_settings WHERE account_id=?', [
-          actor.accountId
+      ? await this.options.query('SELECT settings FROM companion_settings WHERE subject_id=?', [
+          actor.ownerId
         ])
       : [];
     const settings = record ? companionSettingsSchema.parse(json(record.settings)) : null;
@@ -151,7 +166,7 @@ export class CompanionNotifications {
       paused: settings?.notifications.paused === true
     };
     if (!actor || !settings || !companionNotificationAllowed(settings, 'system', now)) {
-      await this.syncSystem({ accountId: actor?.accountId ?? null, policy, notifications: [] });
+      await this.syncSystem({ ownerId: actor?.ownerId ?? null, policy, notifications: [] });
       return;
     }
     const rows = await this.options.query(
@@ -162,7 +177,7 @@ export class CompanionNotifications {
       [actor.tenantId, actor.userId]
     );
     const batch: import('@keeco/contracts').CompanionNotificationBatch = {
-      accountId: actor.accountId,
+      ownerId: actor.ownerId,
       policy,
       notifications: []
     };
@@ -205,6 +220,19 @@ export class CompanionNotifications {
         );
       }
   }
+  private async policyMatches(stamp: unknown, row: Row): Promise<boolean> {
+    const resolved = this.options.resolveLegacyPolicy
+      ? await this.options.resolveLegacyPolicy(String(row.session_id), stamp)
+      : stamp;
+    if (!resolved || typeof resolved !== 'object') return false;
+    if (this.options.ownership === 'local-owner')
+      return (
+        'ownerId' in resolved && !('accountId' in resolved) && resolved.ownerId === row.subject_id
+      );
+    return (
+      'accountId' in resolved && !('ownerId' in resolved) && resolved.accountId === row.subject_id
+    );
+  }
   private async deliver(kind: 'goal' | 'question', row: Row) {
     const settings = companionSettingsSchema.parse(json(row.settings));
     if (
@@ -225,11 +253,11 @@ export class CompanionNotifications {
     if (kind === 'goal') {
       const authorization = json<{
         principalId?: string;
-        companionPolicy?: { accountId?: string };
+        companionPolicy?: { accountId?: string; ownerId?: string };
       } | null>(row.authorization);
       if (
         authorization?.principalId !== actor.userId ||
-        authorization?.companionPolicy?.accountId !== row.account_id
+        !(await this.policyMatches(authorization?.companionPolicy, row))
       )
         return;
       // The final wake can exhaust the quota before its execution settles.
@@ -257,12 +285,12 @@ export class CompanionNotifications {
         return;
       title =
         row.status === 'complete'
-          ? '考拉已报告完成'
+          ? 'KeeCo已报告完成'
           : row.status === 'budget_exhausted'
             ? '持续目标已达到预算限制'
             : attention?.kind === 'execution_failed'
-              ? '考拉执行失败'
-              : '考拉需要你处理';
+              ? 'KeeCo执行失败'
+              : 'KeeCo需要你处理';
       level =
         row.status === 'complete'
           ? 'success'
@@ -286,12 +314,15 @@ export class CompanionNotifications {
         [actor.tenantId, sessionId, context.answeringInputSeq]
       );
       const ceiling = json<
-        | { goalContinuation?: { goalId?: string }; companionPolicy?: { accountId?: string } }
+        | {
+            goalContinuation?: { goalId?: string };
+            companionPolicy?: { accountId?: string; ownerId?: string };
+          }
         | undefined
       >(input?.authority_ceiling);
       if (
         !ceiling?.goalContinuation?.goalId ||
-        ceiling.companionPolicy?.accountId !== row.account_id
+        !(await this.policyMatches(ceiling.companionPolicy, row))
       )
         return;
       const [goal] = await this.options.query(
@@ -299,16 +330,17 @@ export class CompanionNotifications {
         [actor.tenantId, sessionId, ceiling.goalContinuation.goalId]
       );
       const authorization = json<
-        { principalId?: string; companionPolicy?: { accountId?: string } } | undefined
+        | { principalId?: string; companionPolicy?: { accountId?: string; ownerId?: string } }
+        | undefined
       >(goal?.authorization);
       if (
         !goal ||
         ['stopped', 'complete'].includes(String(goal.status)) ||
         authorization?.principalId !== actor.userId ||
-        authorization.companionPolicy?.accountId !== row.account_id
+        !(await this.policyMatches(authorization.companionPolicy, row))
       )
         return;
-      title = '考拉正在等待你的答复';
+      title = 'KeeCo正在等待你的答复';
       level = 'info';
       body = snippet(String(row.question));
       route += `?highlightItem=${encodeURIComponent('question:' + String(row.question_id))}`;

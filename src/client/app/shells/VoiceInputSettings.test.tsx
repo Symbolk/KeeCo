@@ -1,6 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchAsrPreference, updateAsrPreference } from '@keeco/shared/api';
+import { AuthContext, type AuthContextValue } from '../../shared/auth/AuthContext';
+import { fetchSpeechModels } from '@keeco/shared/api/asrStream';
+vi.mock('@keeco/shared/api/asrStream', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api/asrStream')>()),
+  fetchSpeechModels: vi.fn()
+}));
 import { VoiceInputSettings } from './VoiceInputSettings';
 
 vi.mock('@keeco/shared/api', async (importOriginal) => ({
@@ -160,4 +166,35 @@ describe('VoiceInputSettings', () => {
       })
     );
   });
+});
+
+it('saves a mobile owner’s explicit dictation model and restores it when settings reopen', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  vi.mocked(fetchSpeechModels).mockResolvedValue([
+    { modelId: 'authorized-asr', name: '会议转写', source: '测试连接' }
+  ]);
+  const key = 'keeco.meeting.speech-default.owner-for-voice-test';
+  const view = (
+    <AuthContext.Provider
+      value={{ user: { kind: 'local-owner', ownerId: 'owner-for-voice-test' } } as AuthContextValue}
+    >
+      <VoiceInputSettings />
+    </AuthContext.Provider>
+  );
+  try {
+    const mounted = render(view);
+    const select = await screen.findByRole('combobox', { name: '转写模型' });
+    await waitFor(() => expect(select.hasAttribute('disabled')).toBe(false));
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByText('会议转写 · 测试连接'));
+    expect(localStorage.getItem(key)).toBe('authorized-asr');
+    expect(screen.queryByRole('form', { name: '个人语音服务' })).toBeNull();
+    mounted.unmount();
+    render(view);
+    await screen.findByText('会议转写 · 测试连接');
+    expect(screen.queryByRole('form', { name: '个人语音服务' })).toBeNull();
+    expect(updateAsrPreference).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem(key);
+  }
 });

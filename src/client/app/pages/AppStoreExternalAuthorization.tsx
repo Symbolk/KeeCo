@@ -1,0 +1,65 @@
+import { Modal } from '@keeco/components/basic';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { GenericConnectionDialog } from '../../shared/connections/GenericConnectionDialog';
+import type { ConnectionIndexView } from '@keeco/contracts';
+
+// Installation binds an identity; business scopes require their own explicit grant.
+const userScopes: string[] = [];
+const applicationScopes = ['tenant:tenant:readonly'];
+const scopeNames: Record<string, string> = {
+  offline_access: '保持飞书授权',
+  'calendar:calendar:read': '读取日历列表',
+  'calendar:calendar.event:read': '读取日程',
+  'calendar:calendar.event:update': '修改日程',
+  'calendar:calendar.event:delete': '删除日程',
+  'calendar:calendar:readonly': '查看日历与日程',
+  'calendar:calendar': '管理日历与日程',
+  'tenant:tenant:readonly': '读取企业基本信息'
+};
+
+export function AppStoreExternalAuthorization({
+  onClose,
+  onAuthorized,
+  authMethod = 'oauth-pkce',
+  requestedScopes,
+  appId,
+  connectionId
+}: {
+  onClose(): void;
+  onAuthorized(connection: ConnectionIndexView): void;
+  authMethod?: 'oauth-pkce' | 'device-code' | 'client-credentials';
+  requestedScopes?: string[];
+  appId?: string;
+  connectionId?: string;
+}) {
+  return (
+    <Modal
+      open
+      title={interfaceCopy('飞书授权')}
+      overlaySize="compact"
+      footer={null}
+      onCancel={onClose}
+    >
+      <GenericConnectionDialog
+        open
+        contentOnly
+        providerId="feishu"
+        providerTitle="飞书"
+        authMethod={authMethod}
+        appId={appId}
+        connectionId={connectionId}
+        requestedScopes={
+          requestedScopes ?? (authMethod === 'client-credentials' ? applicationScopes : userScopes)
+        }
+        scopeTitles={Object.fromEntries(
+          Object.entries(scopeNames).map(([scope, name]) => [scope, interfaceCopy(name)])
+        )}
+        allowAppSetup={false}
+        autoOpenAuthorization
+        returnToKind="plugin-detail"
+        onClose={onClose}
+        onConnected={onAuthorized}
+      />
+    </Modal>
+  );
+}

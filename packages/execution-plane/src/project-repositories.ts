@@ -1,3 +1,4 @@
+import { personalDataOwnerRef } from '@keeco/identity';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
@@ -83,7 +84,7 @@ export class ProjectRepositories implements RepositoryPushHost {
   }
   private access(input: ProjectAccess): RepositoryPushAccess {
     return {
-      accountId: input.authority.accountId,
+      ...personalDataOwnerRef(input.authority),
       connectionId: input.authority.connectionId,
       validate: async () => {
         this.lifetime.signal.throwIfAborted();
@@ -177,7 +178,7 @@ export class ProjectRepositories implements RepositoryPushHost {
             input.request.projectId,
             input.repository,
             {
-              accountId: input.authority.accountId,
+              ...personalDataOwnerRef(input.authority),
               connectionId: input.authority.connectionId,
               validate
             },
@@ -256,12 +257,18 @@ export class ProjectRepositories implements RepositoryPushHost {
   }
   async integrate(input: Method<'integrate'>) {
     const result = await this.withSource(input, (source, validate) =>
-      new RepositoryIntegration(input.repository, source, validate, input.markEffectStarted).integrate(input.request)
+      new RepositoryIntegration(
+        input.repository,
+        source,
+        validate,
+        input.markEffectStarted
+      ).integrate(input.request)
     );
     return incomplete(result.sync)
       ? {
           state: 'unknown' as const,
-          notice: 'Git 操作已执行，但部分文件尚未同步到项目，请在“同步冲突”中核对结果，不要重复合入。'
+          notice:
+            'Git 操作已执行，但部分文件尚未同步到项目，请在“同步冲突”中核对结果，不要重复合入。'
         }
       : result.value;
   }

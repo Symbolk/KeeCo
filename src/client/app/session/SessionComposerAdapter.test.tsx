@@ -94,12 +94,26 @@ const get = vi.hoisted(() => vi.fn());
 const command = vi.hoisted(() => vi.fn());
 /** Mutable skills catalog behind the useSelfSkills mock. */
 const skills = vi.hoisted(() => ({ current: [] as unknown[] }));
+const skillPin = vi.hoisted(() => vi.fn());
+vi.mock('../../shared/api/appStore', () => ({ appStoreApi: { sessionSelection: skillPin } }));
+vi.mock('./useSessionSkills', () => ({
+  useSessionSkills: () => ({
+    data: skills.current,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  })
+}));
 /** Mutable runtime-mode catalog behind the useRuntimeModes mock. */
 const runtimeModes = vi.hoisted(() => ({ current: undefined as unknown }));
 const modelCatalog = vi.hoisted(() => ({ current: [] as unknown[] }));
 /** Attachment endpoint handles for restore tests. */
 const attachmentsApi = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
-vi.mock('@keeco/shared/api/client', async (original) => ({ ...(await original<typeof import('@keeco/shared/api/client')>()), apiGet: get, apiCommand: command }));
+vi.mock('@keeco/shared/api/client', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api/client')>()),
+  apiGet: get,
+  apiCommand: command
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'user' }, status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
@@ -190,7 +204,9 @@ vi.mock('@keeco/components/advanced', () => ({
     taskMode?: import('../../components/advanced/TaskModeControl').TaskModeSelection;
     permissionPending?: boolean;
     inputDisabled?: boolean;
-    features?: Partial<import('../../components/advanced/AgentInputComposer').AgentInputComposerFeatures>;
+    features?: Partial<
+      import('../../components/advanced/AgentInputComposer').AgentInputComposerFeatures
+    >;
     onAttachmentRemove?: (id: string) => void;
     onPermissionChange?: (mode: 'full_access') => void;
     execution?: { busy: boolean; stop?: { disabled?: boolean; onAction: () => void } };
@@ -228,7 +244,15 @@ vi.mock('@keeco/components/advanced', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
-      {voiceActions?.map((action) => <button key={action.id} disabled={Boolean(action.disabledReason)} onClick={action.onExecute}>{action.label}</button>)}
+      {voiceActions?.map((action) => (
+        <button
+          key={action.id}
+          disabled={Boolean(action.disabledReason)}
+          onClick={action.onExecute}
+        >
+          {action.label}
+        </button>
+      ))}
       {compact ? (
         <button
           disabled={Boolean(compact.disabledReason || compact.pending)}
@@ -352,12 +376,30 @@ vi.mock('@keeco/components/advanced', () => ({
         </>
       ) : null}
       {(attachments ?? []).map((item) => (
-        <span key={item.localId}>{`${item.name}:${item.state}`}<button onClick={() => onAttachmentRemove?.(item.localId)}>移除附件 {item.name}</button></span>
+        <span key={item.localId}>
+          {`${item.name}:${item.state}`}
+          <button onClick={() => onAttachmentRemove?.(item.localId)}>移除附件 {item.name}</button>
+        </span>
       ))}
     </>
   )
 }));
 beforeEach(() => {
+  skillPin.mockReset().mockImplementation(async (installationId) => {
+    const choice = (
+      skills.current as { id: string; latestRevisionId: string; storeInstallationId: string }[]
+    ).find((entry) => entry.storeInstallationId === installationId);
+    if (!choice) throw new Error('技能安装不可用');
+    return {
+      skills: [
+        {
+          skillId: choice.id,
+          revisionId: choice.latestRevisionId,
+          storeInstallationId: installationId
+        }
+      ]
+    };
+  });
   projectFolder.path = undefined;
   projectFolder.revision = 0;
   externalCatalog.agents = [];
@@ -387,6 +429,354 @@ it('consumes a navigation prefill once across remounts while preserving the unse
   await waitFor(() =>
     expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('创建定时任务')
   );
+});
+
+it.each([undefined, '019f0000-0000-7000-8000-000000000004'])(
+  'keeps a store launch pin through prefill, remount, and submission (%s)',
+  async (storeInstallationRevisionId) => {
+    const skill = {
+      skillId: '019f0000-0000-7000-8000-000000000001',
+      revisionId: '019f0000-0000-7000-8000-000000000002',
+      storeInstallationId: '019f0000-0000-7000-8000-000000000003',
+      ...(storeInstallationRevisionId ? { storeInstallationRevisionId } : {})
+    };
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), {
+      prefill: {
+        key: 'store-launch',
+        text: '处理材料',
+        skillReference: { ...skill, name: '材料摘要' }
+      }
+    });
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
+        skill
+      ])
+    );
+    expect(submit).not.toHaveBeenCalled();
+    view.unmount();
+    renderWithProps(hookWith(submit), {});
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({ skills: [skill], text: '处理材料' })
+      )
+    );
+  }
+);
+
+const compositionPins = Array.from({ length: 9 }, (_, index) => ({
+  skillId: `019f0000-0000-7000-8000-${String(index + 1).padStart(12, '0')}`,
+  revisionId: '019f0000-0000-7000-8000-000000000100',
+  storeInstallationId: '019f0000-0000-7000-8000-000000000200'
+}));
+
+it('keeps every composition pin through navigation, draft restore and submission', async () => {
+  const selected = compositionPins.slice(0, 2);
+  const submit = okSubmit();
+  const prefill = {
+    key: 'composition-navigation',
+    text: '整理材料',
+    oncePerNavigation: true,
+    skillReferences: selected.map((pin) => ({ ...pin, name: '材料处理' }))
+  };
+  const view = renderWithProps(hookWith(submit), { prefill });
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual(
+      selected
+    )
+  );
+  expect(screen.getAllByRole('button', { name: '移除技能 材料处理' })).toHaveLength(1);
+  expect(submit).not.toHaveBeenCalled();
+  view.unmount();
+  renderWithProps(hookWith(submit), { prefill });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ skills: selected, text: '整理材料' })
+    )
+  );
+});
+
+it('preserves a full selection and the draft when a new store launch exceeds capacity', async () => {
+  const selected = compositionPins.slice(0, 8).map((pin, index) => ({
+    ...pin,
+    storeInstallationId: `019f0000-0000-7000-8000-${String(300 + index).padStart(12, '0')}`
+  }));
+  localStorage.setItem('keeco.session.skills.user.new', JSON.stringify(selected));
+  localStorage.setItem('keeco.session.draft.user.new', '原有草稿');
+  const submit = okSubmit();
+  const prefill = {
+    key: 'full-composition',
+    text: '新任务',
+    oncePerNavigation: true,
+    skillReference: { ...compositionPins[8]!, name: '新技能' }
+  };
+  const view = renderWithProps(hookWith(submit), { prefill });
+  expect(await screen.findByText('最多选择 8 项技能；请先移除部分选择，再重试添加。')).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(selected);
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(submit).not.toHaveBeenCalled();
+  view.unmount();
+  renderWithProps(hookWith(submit), { prefill });
+  expect(await screen.findByRole('button', { name: '重试添加技能' })).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: '移除技能 已选择技能' })[0]!);
+  fireEvent.click(screen.getByRole('button', { name: '重试添加技能' }));
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual([
+      ...selected.slice(1),
+      compositionPins[8]
+    ])
+  );
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('原有草稿\n新任务');
+});
+
+it('cancels a capacity conflict without reapplying the navigation after remount', async () => {
+  const selected = compositionPins.slice(0, 8);
+  localStorage.setItem('keeco.session.skills.user.new', JSON.stringify(selected));
+  const prefill = {
+    key: 'dismiss-full',
+    text: '不应追加',
+    oncePerNavigation: true,
+    skillReferences: [{ ...compositionPins[8]!, name: '新技能' }]
+  };
+  const view = renderWithProps(hookWith(okSubmit()), { prefill });
+  fireEvent.click(await screen.findByRole('button', { name: '不添加' }));
+  view.unmount();
+  renderWithProps(hookWith(okSubmit()), { prefill });
+  expect(screen.queryByRole('button', { name: '重试添加技能' })).toBeNull();
+  expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(selected);
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('');
+});
+
+it('replaces duplicate skill pins as one complete composition without losing unrelated selections', async () => {
+  const prior = compositionPins.slice(0, 7);
+  localStorage.setItem('keeco.session.skills.user.new', JSON.stringify(prior));
+  const changed = { ...compositionPins[0]!, revisionId: '019f0000-0000-7000-8000-000000000101' };
+  renderWithProps(hookWith(okSubmit()), {
+    prefill: {
+      key: 'replace-group',
+      text: '',
+      skillReferences: [changed, compositionPins[7]!].map((pin) => ({ ...pin, name: '整组技能' }))
+    }
+  });
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual([
+      ...prior.slice(1),
+      changed,
+      compositionPins[7]
+    ])
+  );
+  expect(screen.queryByRole('button', { name: '重试添加技能' })).toBeNull();
+});
+
+it('rejects a whole overflowing group without changing an overlapping saved revision', async () => {
+  const selected = compositionPins.slice(0, 8);
+  localStorage.setItem('keeco.session.skills.user.new', JSON.stringify(selected));
+  const replacement = { ...selected[0]!, revisionId: '019f0000-0000-7000-8000-000000000101' };
+  renderWithProps(hookWith(okSubmit()), {
+    prefill: {
+      key: 'whole-conflict',
+      text: '',
+      skillReferences: [replacement, compositionPins[8]!].map((pin) => ({
+        ...pin,
+        name: '整组技能'
+      }))
+    }
+  });
+  expect(await screen.findByRole('button', { name: '重试添加技能' })).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(selected);
+});
+
+it('refuses an invalid group without retaining its valid first member', async () => {
+  const selected = [compositionPins[0]!];
+  localStorage.setItem('keeco.session.skills.user.new', JSON.stringify(selected));
+  renderWithProps(hookWith(okSubmit()), {
+    prefill: {
+      key: 'invalid-group',
+      text: '不应追加',
+      skillReferences: [
+        { ...compositionPins[1]!, name: '有效项' },
+        { ...compositionPins[2]!, revisionId: '', name: '失效项' }
+      ]
+    }
+  });
+  expect(await screen.findByText('技能安装绑定已变化，请从应用商店重新选择。')).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(selected);
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('');
+});
+
+it('selects and removes a complete picker composition as one choice', async () => {
+  const selections = compositionPins.slice(0, 2);
+  skills.current = [
+    {
+      ...sealableSkill,
+      id: selections[0]!.skillId,
+      storeInstallationId: selections[0]!.storeInstallationId,
+      latestRevisionId: selections[0]!.revisionId,
+      name: '整组处理',
+      selections
+    }
+  ];
+  skillPin.mockResolvedValue({ skills: selections });
+  const submit = okSubmit();
+  renderComposer(hookWith(submit));
+  fireEvent.click(screen.getByRole('button', { name: 'browse-capabilities' }));
+  fireEvent.click(await screen.findByRole('option', { name: '整组处理' }));
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual(
+      selections
+    )
+  );
+  expect(screen.queryByText('所选技能暂不可用，请检查安装状态或移除后发送')).toBeNull();
+  expect(screen.getAllByRole('button', { name: '移除技能 整组处理' })).toHaveLength(1);
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '整组处理材料' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ skills: selections }))
+  );
+  fireEvent.click(screen.getByRole('button', { name: '移除技能 整组处理' }));
+  await waitFor(() => expect(localStorage.getItem('keeco.session.skills.user.new')).toBeNull());
+});
+
+it('keeps the full draft when a picker composition exceeds the remaining capacity', async () => {
+  const selected = compositionPins.slice(0, 7).map((pin, index) => ({
+    ...pin,
+    storeInstallationId: `019f0000-0000-7000-8000-${String(300 + index).padStart(12, '0')}`
+  }));
+  const selections = compositionPins.slice(7, 9);
+  localStorage.setItem('keeco.session.skills.user.new', JSON.stringify(selected));
+  skills.current = [
+    {
+      ...sealableSkill,
+      id: selections[0]!.skillId,
+      storeInstallationId: selections[0]!.storeInstallationId,
+      latestRevisionId: selections[0]!.revisionId,
+      name: '超额组合',
+      selections
+    }
+  ];
+  skillPin.mockResolvedValue({ skills: selections });
+  renderComposer(hookWith(okSubmit()));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留原文' } });
+  fireEvent.click(await screen.findByRole('option', { name: '超额组合' }));
+  expect(
+    await screen.findByText('最多选择 8 项技能；请先移除部分选择，再重新选择该应用。')
+  ).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(selected);
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留原文');
+});
+
+it('ignores a late response from the earlier installation of the same skill', async () => {
+  const second = {
+    ...sealableSkill,
+    name: '第二个安装',
+    storeInstallationId: '019f0000-0000-7000-8000-000000000099'
+  };
+  skills.current = [sealableSkill, second];
+  let finish!: (result: unknown) => void;
+  skillPin.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  renderComposer(hookWith(okSubmit()));
+  fireEvent.click(await screen.findByRole('option', { name: sealableSkill.name }));
+  fireEvent.click(screen.getByRole('option', { name: second.name }));
+  const newest = {
+    skillId: second.id,
+    revisionId: second.latestRevisionId,
+    storeInstallationId: second.storeInstallationId
+  };
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
+      newest
+    ])
+  );
+  await act(async () =>
+    finish({ skills: [{ ...newest, storeInstallationId: sealableSkill.storeInstallationId }] })
+  );
+  expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual([newest]);
+});
+
+it('refuses a group that changes while the selection request is pending', async () => {
+  const selections = compositionPins.slice(0, 2);
+  const choice = {
+    ...sealableSkill,
+    id: selections[0]!.skillId,
+    storeInstallationId: selections[0]!.storeInstallationId,
+    latestRevisionId: selections[0]!.revisionId,
+    name: '变化的组合',
+    selections
+  };
+  skills.current = [choice];
+  let finish!: (result: unknown) => void;
+  skillPin.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  const view = renderWithProps(hookWith(okSubmit()), {});
+  fireEvent.click(await screen.findByRole('option', { name: choice.name }));
+  skills.current = [{ ...choice, selections: [selections[0]!, compositionPins[2]!] }];
+  view.rerenderWith({});
+  await act(async () => finish({ skills: selections }));
+  expect(await screen.findByText('技能安装已变化，请刷新后重试。')).toBeTruthy();
+  expect(localStorage.getItem('keeco.session.skills.user.new')).toBeNull();
+});
+
+it('updates a changed composition in place without removing the application or losing the draft', async () => {
+  const old = compositionPins.slice(0, 2);
+  localStorage.setItem('keeco.session.skills.user.new', JSON.stringify(old));
+  skills.current = [
+    {
+      ...sealableSkill,
+      id: old[0]!.skillId,
+      storeInstallationId: old[0]!.storeInstallationId,
+      latestRevisionId: old[0]!.revisionId,
+      name: '扩充的组合',
+      selections: compositionPins.slice(0, 3)
+    }
+  ];
+  const submit = okSubmit();
+  renderComposer(hookWith(submit));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '原来的任务正文' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(submit).not.toHaveBeenCalled();
+  expect(await screen.findByText('技能组成已变化，请更新此应用的选择。')).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(old);
+  skillPin.mockResolvedValueOnce({ skills: compositionPins.slice(0, 3) });
+  fireEvent.click(screen.getByRole('button', { name: '更新选择 · 扩充的组合' }));
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(
+      compositionPins.slice(0, 3)
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: '原来的任务正文',
+        skills: compositionPins.slice(0, 3)
+      })
+    )
+  );
+});
+
+it('preserves an old unpinned skill draft but refuses to submit it without the installation', async () => {
+  localStorage.setItem(
+    'keeco.session.skills.user.new',
+    JSON.stringify([{ skillId: 'old-skill', revisionId: 'old-revision' }])
+  );
+  const submit = okSubmit();
+  renderWithProps(hookWith(submit), {});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留我的内容' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(submit).not.toHaveBeenCalled();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的内容');
+  expect(localStorage.getItem('keeco.session.skills.user.new')).toContain('old-skill');
 });
 
 const hookWith = (
@@ -427,6 +817,33 @@ it.each(['accepted', 'attached', 'queued'])(
     expect(screen.queryByText(/已加入队列/)).toBeNull();
   }
 );
+
+it('retains an installed Agent instance when a failed draft is retried', async () => {
+  const submit = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, error: '暂不可用' })
+    .mockResolvedValueOnce({ ok: true });
+  renderWithProps(hookWith(submit), {
+    agentId: '019f0000-0000-7000-8000-000000000001',
+    agentName: '报告智能体',
+    agentInstallationId: '019f0000-0000-7000-8000-000000000002',
+    agentInstallationRevisionId: '019f0000-0000-7000-8000-000000000003'
+  });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留本次安装与正文' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toContain(
+    '保留本次安装与正文'
+  );
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  for (const call of submit.mock.calls)
+    expect(call[0]).toMatchObject({
+      agentId: '019f0000-0000-7000-8000-000000000001',
+      agentInstallationId: '019f0000-0000-7000-8000-000000000002',
+      agentInstallationRevisionId: '019f0000-0000-7000-8000-000000000003'
+    });
+});
 
 it('submits the catalog-selected agent and removes its binding after deselection', async () => {
   const submit = vi.fn().mockResolvedValue({ ok: true });
@@ -536,14 +953,11 @@ function renderWithProps(
     showStart?: boolean;
     scope?: SessionDraftScope;
     agentId?: string;
+    agentName?: string;
+    agentInstallationId?: string;
+    agentInstallationRevisionId?: string;
     commands?: import('@keeco/contracts').SessionCreatorCommand[];
-    prefill?: {
-      text: string;
-      key: string | number;
-      resourceReference?: { resourceId: string; versionRef: string };
-      skillReference?: { skillId: string; revisionId: string; name: string };
-      files?: File[];
-    };
+    prefill?: import('react').ComponentProps<typeof SessionComposerAdapter>['prefill'];
   }
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -563,6 +977,9 @@ function renderWithProps(
             session={session}
             onSubmitted={props.onSubmitted}
             projectContext={props.projectContext}
+            agentName={props.agentName}
+            agentInstallationId={props.agentInstallationId}
+            agentInstallationRevisionId={props.agentInstallationRevisionId}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
             {...(props.prefill ? { prefill: props.prefill } : {})}
@@ -589,6 +1006,9 @@ function renderWithProps(
                 session={session}
                 onSubmitted={next.onSubmitted}
                 projectContext={next.projectContext}
+                agentName={next.agentName}
+                agentInstallationId={next.agentInstallationId}
+                agentInstallationRevisionId={next.agentInstallationRevisionId}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
                 {...(next.prefill ? { prefill: next.prefill } : {})}
@@ -666,6 +1086,36 @@ it('keeps the original draft usable when recommendations fail to load', async ()
   expect(submit.mock.calls[0]?.[0]).toMatchObject({ text: '我的要求' });
 });
 
+it('retains unsent text and attachment drafts while content access is revoked and restored', async () => {
+  const draft = await import('./sessionDraft');
+  const scope = 'session:existing-session' as const;
+  draft.saveSessionAttachmentRefs('user', scope, [
+    { fileId: 'file-scene', name: '会议记录.txt', mimeType: 'text/plain', sizeBytes: 20 }
+  ]);
+  attachmentsApi.get.mockResolvedValue({
+    id: 'file-scene',
+    name: '会议记录.txt',
+    mediaType: 'text/plain',
+    sizeBytes: 20,
+    status: 'ready'
+  });
+  const submit = okSubmit();
+  const session = hookWith(submit);
+  const view = renderWithProps(session, { scope });
+  await screen.findByText('会议记录.txt:ready');
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留我的草稿' } });
+  session.state = { ...initialSessionViewState, status: 'error', connection: 'revoked' };
+  view.rerenderWith({ scope, locked: true });
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
+  expect(draft.loadSessionDraft('user', scope)).toBe('保留我的草稿');
+  expect(localStorage.getItem('keeco.session.attachments.user.' + scope)).toContain('file-scene');
+  session.state = { ...initialSessionViewState, status: 'ready', connection: 'live' };
+  view.rerenderWith({ scope, locked: false });
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
+  expect(screen.getByText('会议记录.txt:ready')).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+});
+
 it('preserves attached materials and selected skills after a failed send', async () => {
   skills.current = [sealableSkill];
   attachmentsApi.get.mockResolvedValue({
@@ -689,7 +1139,13 @@ it('preserves attached materials and selected skills after a failed send', async
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
   expect(submit.mock.calls[0]?.[0]).toMatchObject({
     attachments: [{ fileId: 'file-scene' }],
-    skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+    skills: [
+      {
+        skillId: '019f0000-0000-7000-8000-000000000001',
+        revisionId: '019f0000-0000-7000-8000-000000000002',
+        storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+      }
+    ]
   });
   expect(screen.getByRole('button', { name: '移除技能 Word processor' })).toBeTruthy();
   expect(localStorage.getItem('keeco.session.attachments.user.new')).toContain('file-scene');
@@ -697,11 +1153,12 @@ it('preserves attached materials and selected skills after a failed send', async
 
 /** One active ready skill plus two unsealable ones (never offered). */
 const sealableSkill = {
-  id: 'skl_hub01',
+  storeInstallationId: '019f0000-0000-7000-8000-000000000003',
+  id: '019f0000-0000-7000-8000-000000000001',
   name: 'Word processor',
   key: 'linkee.community.0196e5f0',
   status: 'active',
-  latestRevisionId: 'srev_a',
+  latestRevisionId: '019f0000-0000-7000-8000-000000000002',
   latestRevisionStatus: 'ready',
   latestRevisionRevoked: false
 };
@@ -951,6 +1408,7 @@ describe('unified session composer', () => {
     const submit = okSubmit();
     renderComposer(hookWith(submit));
     await selectFirstSkill();
+    expect(skillPin).toHaveBeenCalledWith(sealableSkill.storeInstallationId, { maxSkills: 8 });
     // Only the active, ready, non-revoked skill is offered.
     expect(screen.queryByText('Archived skill')).toBeNull();
     expect(screen.queryByText('Unresolved skill')).toBeNull();
@@ -962,8 +1420,61 @@ describe('unified session composer', () => {
     expect(submit.mock.calls[0]![0]).toMatchObject({
       text: '用技能处理文档',
       kind: 'advance',
-      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+      skills: [
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
+      ]
     });
+  });
+
+  it('keeps text and refuses an unavailable picker selection without using a catalog revision', async () => {
+    skills.current = [sealableSkill];
+    skillPin.mockRejectedValue(new Error('安装已停用'));
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留内容' } });
+    fireEvent.click(screen.getByRole('button', { name: 'browse-capabilities' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Word processor' }));
+    expect(await screen.findByText('安装已停用')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '移除技能 Word processor' })).toBeNull();
+    expect(localStorage.getItem('keeco.session.skills.user.new')).toBeNull();
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留内容');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('selects the requested installation when two installations publish the same skill', async () => {
+    const second = {
+      ...sealableSkill,
+      name: 'Enterprise processor',
+      storeInstallationId: '019f0000-0000-7000-8000-000000000099',
+      enterpriseProvided: true
+    };
+    skills.current = [sealableSkill, second];
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.click(screen.getByRole('button', { name: 'browse-capabilities' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Enterprise processor' }));
+    await waitFor(() =>
+      expect(skillPin).toHaveBeenCalledWith(second.storeInstallationId, { maxSkills: 8 })
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用所选安装' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skills: [
+            {
+              skillId: second.id,
+              revisionId: second.latestRevisionId,
+              storeInstallationId: second.storeInstallationId
+            }
+          ]
+        })
+      )
+    );
   });
 
   it('offers a newer skill version without treating the saved pin as invalid', async () => {
@@ -973,16 +1484,22 @@ describe('unified session composer', () => {
     renderComposer(hookWith(submit));
     await selectFirstSkill();
     // The revision moves underneath the saved selection.
-    skills.current = [{ ...sealableSkill, latestRevisionId: 'srev_b' }];
+    skills.current = [
+      { ...sealableSkill, latestRevisionId: '019f0000-0000-7000-8000-000000000004' }
+    ];
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '触发重渲染' } });
-    expect(
-      await screen.findByText('技能有新版本；本轮保留已选版本，发送时检查是否可用。')
-    ).toBeTruthy();
-    expect(screen.queryByText('所选技能已变更，请重新选择')).toBeNull();
+    expect(await screen.findByText('技能已更新，新任务使用当前安装版本。')).toBeTruthy();
+    expect(screen.queryByText('所选技能暂不可用，请检查安装状态或移除后发送')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({
-      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+      skills: [
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
+      ]
     });
   });
 
@@ -997,25 +1514,34 @@ describe('unified session composer', () => {
     await selectFirstSkill();
     skills.current = [{ ...sealableSkill, ...change }];
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留输入' } });
-    expect(await screen.findByText('所选技能已变更，请重新选择')).toBeTruthy();
-    expect(screen.queryByText('技能有新版本；本轮保留已选版本，发送时检查是否可用。')).toBeNull();
+    expect(await screen.findByText('所选技能暂不可用，请检查安装状态或移除后发送')).toBeTruthy();
+    expect(screen.queryByText('技能已更新，新任务使用当前安装版本。')).toBeNull();
     expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留输入');
   });
 
-  it('a Skill Hub 使用 prefill selects the pinned revision without opening the modal', async () => {
+  it('an App Store 使用 prefill selects the pinned revision without opening the modal', async () => {
     get.mockResolvedValue({ items: [] });
     const submit = okSubmit();
     const view = renderWithProps(hookWith(submit), {
       prefill: {
         key: 1,
         text: '使用该技能整理这份文档',
-        skillReference: { skillId: 'skl_hub01', revisionId: 'srev_a', name: 'Word processor' }
+        skillReference: {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003',
+          name: 'Word processor'
+        }
       }
     });
     // The selection landed without any catalog interaction…
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
-        { skillId: 'skl_hub01', revisionId: 'srev_a' }
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
       ])
     );
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -1026,7 +1552,13 @@ describe('unified session composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({
-      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+      skills: [
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
+      ]
     });
     // …and re-launching the same skill switches to the newer revision: one
     // entry per skill, pinned to the revision the hub page selected.
@@ -1034,19 +1566,34 @@ describe('unified session composer', () => {
       prefill: {
         key: 2,
         text: '',
-        skillReference: { skillId: 'skl_hub01', revisionId: 'srev_b', name: 'Word processor' }
+        skillReference: {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000004',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003',
+          name: 'Word processor'
+        }
       }
     });
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
-        { skillId: 'skl_hub01', revisionId: 'srev_b' }
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000004',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
       ])
     );
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '换新版再跑一次' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
     expect(submit.mock.calls[1]![0]).toMatchObject({
-      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_b' }]
+      skills: [
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000004',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
+      ]
     });
     fireEvent.click(screen.getByRole('button', { name: '移除技能 Word processor' }));
     expect(screen.queryByRole('button', { name: '移除技能 Word processor' })).toBeNull();
@@ -1065,7 +1612,11 @@ describe('unified session composer', () => {
     await selectFirstSkill();
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
-        { skillId: 'skl_hub01', revisionId: 'srev_a' }
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
       ])
     );
     // A different scope never sees it.
@@ -1085,7 +1636,13 @@ describe('unified session composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(restoredSubmit).toHaveBeenCalledOnce());
     expect(restoredSubmit.mock.calls[0]![0]).toMatchObject({
-      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+      skills: [
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
+      ]
     });
   });
 
@@ -1144,7 +1701,13 @@ describe('unified session composer', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({
       kind: 'advance',
-      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+      skills: [
+        {
+          skillId: '019f0000-0000-7000-8000-000000000001',
+          revisionId: '019f0000-0000-7000-8000-000000000002',
+          storeInstallationId: '019f0000-0000-7000-8000-000000000003'
+        }
+      ]
     });
   });
 
@@ -1756,9 +2319,12 @@ it('keeps browsing independent from sending and scopes only an explicit document
   fireEvent.click(screen.getByText('引用第一段'));
   await screen.findByLabelText('引用的文档范围');
   fireEvent.click(screen.getByLabelText(`引用设置 ${documentSelection.label}`));
-  fireEvent.change(await screen.findByLabelText(`处理方式 ${documentSelection.label}`), {
-    target: { value: 'edit' }
-  });
+  fireEvent.mouseDown(
+    await screen.findByRole('combobox', { name: `处理方式 ${documentSelection.label}` })
+  );
+  fireEvent.click(
+    await screen.findByText('直接修改并保存', { selector: '.ant-select-item-option-content' })
+  );
   // Adding another idea for the same source must preserve the user's chosen intent.
   fireEvent.click(screen.getByText('引用第一段'));
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '再精简一些' } });
@@ -2610,13 +3176,13 @@ it('requires external directory consent for the current saved project binding be
   }
 });
 
-describe('phone placeholder (R22)', () => {
-  it('shortens only the default placeholder on a compact viewport', () => {
+describe('composer placeholder', () => {
+  it('uses the concise default placeholder on a compact viewport', () => {
     viewport.compact = true;
     renderComposer(hookWith(okSubmit()));
     expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('输入消息或任务…');
   });
-  it('keeps the desktop instruction placeholder on wide viewports', () => {
+  it('keeps the established desktop shortcut placeholder on wide viewports', () => {
     renderComposer(hookWith(okSubmit()));
     expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
       '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
@@ -2646,74 +3212,143 @@ describe('phone placeholder (R22)', () => {
   });
 });
 
-
-it.each([false, true])('protects a fresh draft through asynchronous attachment restore (compact=%s)', async compact => {
-  viewport.compact = compact;
-  const attachment = { id: 'att_restore', name: 'previous.pdf', mediaType: 'application/pdf', sizeBytes: 12, status: 'ready' };
-  let finishRestore!: (value: typeof attachment) => void;
-  attachmentsApi.get.mockImplementation(() => new Promise(resolve => { finishRestore = resolve; }));
-  localStorage.setItem('keeco.session.attachments.user.new', JSON.stringify([
-    { fileId: attachment.id, name: attachment.name, mimeType: attachment.mediaType, sizeBytes: 12 }
-  ]));
-  const submit = okSubmit();
-  const view = renderWithProps(hookWith(submit), { freshStartKey: 'new-navigation' });
-  await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('att_restore'));
-  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
-  expect(input.disabled).toBe(true);
-  expect(JSON.parse(screen.getByTestId('composer-features').textContent!)).toMatchObject({ model: false, agents: false, files: false, permission: false });
-  expect(screen.queryByRole('listbox', { name: '技能' })).toBeNull();
-  fireEvent.click(screen.getByText('send'));
-  expect(submit).not.toHaveBeenCalled();
-  await act(async () => finishRestore(attachment));
-  await waitFor(() => expect(input.disabled).toBe(false));
-  fireEvent.change(input, { target: { value: '请帮我整理今天的工作安排' } });
-  view.rerenderWith({ freshStartKey: 'new-navigation' });
-  expect(input.value).toBe('请帮我整理今天的工作安排');
-  fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '请帮我整理今天的工作安排', attachments: [] })));
-});
-
-
-it.each(['remove-pending', 'remove-failed', 'cancel-navigation'])('keeps fresh preparation recoverable: %s', async action => {
-  const attachment = { id: 'att_restore', name: 'previous.pdf', mediaType: 'application/pdf', sizeBytes: 12, status: 'ready' };
-  let finish!: (value: typeof attachment) => void;
-  let fail!: (error: Error) => void;
-  attachmentsApi.get.mockImplementation(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
-  localStorage.setItem('keeco.session.attachments.user.new', JSON.stringify([
-    { fileId: attachment.id, name: attachment.name, mimeType: attachment.mediaType, sizeBytes: 12 }
-  ]));
-  const view = renderWithProps(hookWith(okSubmit()), { freshStartKey: 'new-navigation' });
-  await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('att_restore'));
-  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
-  expect(input.disabled).toBe(true);
-  if (action === 'cancel-navigation') view.rerenderWith({});
-  else {
-    if (action === 'remove-failed') {
-      await act(async () => fail(new Error('restore_failed')));
-      await screen.findByText('previous.pdf:error');
-    }
-    const remove = screen.getByRole('button', { name: '移除附件 previous.pdf' }) as HTMLButtonElement;
-    expect(remove.disabled).toBe(false);
-    fireEvent.click(remove);
+it.each([false, true])(
+  'protects a fresh draft through asynchronous attachment restore (compact=%s)',
+  async (compact) => {
+    viewport.compact = compact;
+    const attachment = {
+      id: 'att_restore',
+      name: 'previous.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 12,
+      status: 'ready'
+    };
+    let finishRestore!: (value: typeof attachment) => void;
+    attachmentsApi.get.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishRestore = resolve;
+        })
+    );
+    localStorage.setItem(
+      'keeco.session.attachments.user.new',
+      JSON.stringify([
+        {
+          fileId: attachment.id,
+          name: attachment.name,
+          mimeType: attachment.mediaType,
+          sizeBytes: 12
+        }
+      ])
+    );
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), { freshStartKey: 'new-navigation' });
+    await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('att_restore'));
+    const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+    expect(input.disabled).toBe(true);
+    expect(JSON.parse(screen.getByTestId('composer-features').textContent!)).toMatchObject({
+      model: false,
+      agents: false,
+      files: false,
+      permission: false
+    });
+    expect(screen.queryByRole('listbox', { name: '技能' })).toBeNull();
+    fireEvent.click(screen.getByText('send'));
+    expect(submit).not.toHaveBeenCalled();
+    await act(async () => finishRestore(attachment));
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { value: '请帮我整理今天的工作安排' } });
+    view.rerenderWith({ freshStartKey: 'new-navigation' });
+    expect(input.value).toBe('请帮我整理今天的工作安排');
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({ text: '请帮我整理今天的工作安排', attachments: [] })
+      )
+    );
   }
-  await waitFor(() => expect(input.disabled).toBe(false));
-  fireEvent.change(input, { target: { value: '继续我自己的输入' } });
-  if (action !== 'remove-failed') await act(async () => finish(attachment));
-  expect(input.value).toBe('继续我自己的输入');
-  if (action !== 'cancel-navigation') expect(screen.queryByText('previous.pdf:ready')).toBeNull();
-});
+);
 
+it.each(['remove-pending', 'remove-failed', 'cancel-navigation'])(
+  'keeps fresh preparation recoverable: %s',
+  async (action) => {
+    const attachment = {
+      id: 'att_restore',
+      name: 'previous.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 12,
+      status: 'ready'
+    };
+    let finish!: (value: typeof attachment) => void;
+    let fail!: (error: Error) => void;
+    attachmentsApi.get.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        })
+    );
+    localStorage.setItem(
+      'keeco.session.attachments.user.new',
+      JSON.stringify([
+        {
+          fileId: attachment.id,
+          name: attachment.name,
+          mimeType: attachment.mediaType,
+          sizeBytes: 12
+        }
+      ])
+    );
+    const view = renderWithProps(hookWith(okSubmit()), { freshStartKey: 'new-navigation' });
+    await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('att_restore'));
+    const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+    expect(input.disabled).toBe(true);
+    if (action === 'cancel-navigation') view.rerenderWith({});
+    else {
+      if (action === 'remove-failed') {
+        await act(async () => fail(new Error('restore_failed')));
+        await screen.findByText('previous.pdf:error');
+      }
+      const remove = screen.getByRole('button', {
+        name: '移除附件 previous.pdf'
+      }) as HTMLButtonElement;
+      expect(remove.disabled).toBe(false);
+      fireEvent.click(remove);
+    }
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { value: '继续我自己的输入' } });
+    if (action !== 'remove-failed') await act(async () => finish(attachment));
+    expect(input.value).toBe('继续我自己的输入');
+    if (action !== 'cancel-navigation') expect(screen.queryByText('previous.pdf:ready')).toBeNull();
+  }
+);
 
 it('handles each new-conversation intent once and keeps ordinary restoration editable', async () => {
   let finish!: (value: unknown) => void;
-  attachmentsApi.get.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  localStorage.setItem('keeco.session.attachments.user.new', JSON.stringify([{ fileId: 'pending', name: 'old.txt', mimeType: 'text/plain', sizeBytes: 3 }]));
+  attachmentsApi.get.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  localStorage.setItem(
+    'keeco.session.attachments.user.new',
+    JSON.stringify([{ fileId: 'pending', name: 'old.txt', mimeType: 'text/plain', sizeBytes: 3 }])
+  );
   const view = renderWithProps(hookWith(okSubmit()), {});
   await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('pending'));
   const input = screen.getByLabelText('message') as HTMLTextAreaElement;
   expect(input.disabled).toBe(false);
   fireEvent.change(input, { target: { value: '原草稿保留' } });
-  await act(async () => finish({ id: 'pending', name: 'old.txt', mediaType: 'text/plain', sizeBytes: 3, status: 'ready' }));
+  await act(async () =>
+    finish({
+      id: 'pending',
+      name: 'old.txt',
+      mediaType: 'text/plain',
+      sizeBytes: 3,
+      status: 'ready'
+    })
+  );
   expect(input.value).toBe('原草稿保留');
   view.rerenderWith({ freshStartKey: 'first-navigation' });
   await waitFor(() => expect(input.disabled).toBe(false));
@@ -2731,47 +3366,90 @@ it('handles each new-conversation intent once and keeps ordinary restoration edi
 
 it('composer contribution carries the latest complete draft and goal without submitting a message', async () => {
   const goal = { quota: { maxTokens: 250000, maxWakes: 10 } };
-  localStorage.setItem('keeco.session.capabilities.user.new', JSON.stringify({
-    modelId: 'auto', goal, knowledgeBaseIds: [], plugins: [], executionOptions: {}
-  }));
+  localStorage.setItem(
+    'keeco.session.capabilities.user.new',
+    JSON.stringify({
+      modelId: 'auto',
+      goal,
+      knowledgeBaseIds: [],
+      plugins: [],
+      executionOptions: {}
+    })
+  );
   let finish!: (value: { sessionId: string }) => void;
-  const receipt = new Promise<{ sessionId: string }>((resolve) => { finish = resolve; });
-  command.mockImplementation((path: string) => path === '/api/v1/sessions' ? receipt : Promise.resolve({}));
+  const receipt = new Promise<{ sessionId: string }>((resolve) => {
+    finish = resolve;
+  });
+  command.mockImplementation((path: string) =>
+    path === '/api/v1/sessions' ? receipt : Promise.resolve({})
+  );
   const submit = vi.fn();
-  const contributions = [{ key: 'notes', voiceAction: {
-    label: '打开笔记', newSession: { title: '笔记', query: { notes: '1' } }
-  } }];
+  const contributions = [
+    {
+      key: 'notes',
+      voiceAction: {
+        label: '打开笔记',
+        newSession: { title: '笔记', query: { notes: '1' } }
+      }
+    }
+  ];
   renderWithProps(hookWith(submit), { contributions });
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '开始时的草稿' } });
   fireEvent.click(screen.getByRole('button', { name: '打开笔记' }));
   expect(command.mock.calls.filter(([path]) => path === '/api/v1/sessions')).toHaveLength(1);
-  expect((screen.getByRole('button', { name: '打开笔记' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: '打开笔记' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '等待时继续编辑' } });
   fireEvent.click(screen.getByRole('button', { name: 'full-access' }));
   const sessionId = '0199a8ee-1111-7000-8000-000000000011';
-  await act(async () => { finish({ sessionId }); await receipt; });
-  await waitFor(() => expect(loadSessionCapabilities('user', `session:${sessionId}`).goal).toEqual(goal));
-  expect(loadSessionCapabilities('user', `session:${sessionId}`).executionOptions.approvalMode).toBe('full_access');
-  const target = JSON.parse(localStorage.getItem(`keeco.session.bundle.user.session:${sessionId}`)!);
+  await act(async () => {
+    finish({ sessionId });
+    await receipt;
+  });
+  await waitFor(() =>
+    expect(loadSessionCapabilities('user', `session:${sessionId}`).goal).toEqual(goal)
+  );
+  expect(
+    loadSessionCapabilities('user', `session:${sessionId}`).executionOptions.approvalMode
+  ).toBe('full_access');
+  const target = JSON.parse(
+    localStorage.getItem(`keeco.session.bundle.user.session:${sessionId}`)!
+  );
   expect(target.values['keeco.session.draft']).toBe('等待时继续编辑');
   expect(submit).not.toHaveBeenCalled();
 });
 
 it('composer contribution ignores a late creation after leaving and returning to the same draft scope', async () => {
   let finish!: (value: { sessionId: string }) => void;
-  const receipt = new Promise<{ sessionId: string }>((resolve) => { finish = resolve; });
-  command.mockImplementation((path: string) => path === '/api/v1/sessions' ? receipt : Promise.resolve({}));
-  const contributions = [{ key: 'notes', voiceAction: {
-    label: '打开笔记', newSession: { title: '笔记', query: { notes: '1' } }
-  } }];
+  const receipt = new Promise<{ sessionId: string }>((resolve) => {
+    finish = resolve;
+  });
+  command.mockImplementation((path: string) =>
+    path === '/api/v1/sessions' ? receipt : Promise.resolve({})
+  );
+  const contributions = [
+    {
+      key: 'notes',
+      voiceAction: {
+        label: '打开笔记',
+        newSession: { title: '笔记', query: { notes: '1' } }
+      }
+    }
+  ];
   const view = renderWithProps(hookWith(vi.fn()), { contributions });
   fireEvent.click(screen.getByRole('button', { name: '打开笔记' }));
   view.rerenderWith({ scope: 'project:another', contributions });
   view.rerenderWith({ scope: 'new', contributions });
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '返回后的草稿' } });
   const sessionId = '0199a8ee-1111-7000-8000-000000000012';
-  await act(async () => { finish({ sessionId }); await receipt; });
+  await act(async () => {
+    finish({ sessionId });
+    await receipt;
+  });
   expect(localStorage.getItem(`keeco.session.bundle.user.session:${sessionId}`)).toBeNull();
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('返回后的草稿');
-  expect((screen.getByRole('button', { name: '打开笔记' }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: '打开笔记' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
 });

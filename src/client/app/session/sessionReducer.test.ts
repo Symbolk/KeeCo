@@ -16,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 import {
   artifactItems,
   initialSessionViewState,
+  inputQueuePresentation,
+  hasPendingSessionInput,
   openQuestions,
   orderedItems,
   pendingSteers,
@@ -739,23 +741,97 @@ it('follows a live rename without a detail reload and ignores an older one', () 
   changedPolicy.session.policyRevision += 1;
   changedPolicy.session.title = '新授权下的标题';
   const narrowed = sessionViewReducer(state, {
-    type: 'detailLoaded', detail: changedPolicy, items: []
+    type: 'detailLoaded',
+    detail: changedPolicy,
+    items: []
   });
   expect(narrowed.session?.title).toBe('新授权下的标题');
   const otherSession = detail([]);
   otherSession.session.id = 's2';
   otherSession.session.title = '另一会话';
-  expect(sessionViewReducer(state, {
-    type: 'detailLoaded', detail: otherSession, items: []
-  }).session?.title).toBe('另一会话');
+  expect(
+    sessionViewReducer(state, {
+      type: 'detailLoaded',
+      detail: otherSession,
+      items: []
+    }).session?.title
+  ).toBe('另一会话');
 });
 
 // Host-generated greeting triggers stay in the ledger, never as fabricated user messages.
 it('hides a companion trigger while preserving the real assistant reply', () => {
-  const state = reduce([{ type: 'detailLoaded', detail: detail([]), items: [
-    item('input:trigger', 'user_message', { origin: 'companion-greeting', inputId: 'trigger' }),
-    item('reply', 'agent_message', { text: '最近有什么想聊的吗？' })
-  ] }]);
+  const state = reduce([
+    {
+      type: 'detailLoaded',
+      detail: detail([]),
+      items: [
+        item('input:trigger', 'user_message', { origin: 'companion-greeting', inputId: 'trigger' }),
+        item('reply', 'agent_message', { text: '最近有什么想聊的吗？' })
+      ]
+    }
+  ]);
   expect(orderedItems(state).map((entry) => entry.itemId)).toEqual(['reply']);
   expect(state.items['input:trigger']).toBeTruthy();
+});
+
+describe('answer continuation queue presentation', () => {
+  it.each(['continue', 'respond'] as const)(
+    'keeps %s scheduling facts but hides the duplicate queue row',
+    (responseMode) => {
+      for (const status of ['accepted', 'attached', 'queued'] as const) {
+        const answer = {
+          id: 'answer',
+          inputSeq: 2,
+          kind: 'advance' as const,
+          status,
+          text: '问题？\n回应：选择 A',
+          targetRunId: null,
+          claim: null,
+          blockedReason: null,
+          createdAt: '',
+          questionContinuation: { questionId: 'q', runId: 'original', responseMode }
+        };
+        const loaded = reduce([{ type: 'detailLoaded', detail: detail([answer]), items: [] }]);
+        expect(queuedInputs(loaded)).toEqual([answer]);
+        expect(hasPendingSessionInput(loaded)).toBe(true);
+        expect(inputQueuePresentation(loaded)).toEqual({ queued: [], continuationPending: true });
+        const manual = { ...answer, id: 'manual', inputSeq: 3, questionContinuation: null };
+        const refreshed = sessionViewReducer(loaded, {
+          type: 'detailLoaded',
+          detail: detail([answer, manual]),
+          items: []
+        });
+        expect(inputQueuePresentation(refreshed)).toEqual({
+          queued: [manual],
+          continuationPending: true
+        });
+        const claimed = { ...answer, status: 'claimed' as const, claim: { claimedByRun: 'next' } };
+        expect(inputQueuePresentation({ ...refreshed, inputs: [claimed, manual] })).toEqual({
+          queued: [manual],
+          continuationPending: false
+        });
+      }
+    }
+  );
+  it('uses historical server receipts by input ID, never matching question or answer text', () => {
+    const answer = {
+      id: 'legacy-answer',
+      inputSeq: 2,
+      kind: 'advance' as const,
+      status: 'queued' as const,
+      text: '相同题干和回答',
+      targetRunId: null,
+      claim: null,
+      blockedReason: null,
+      createdAt: ''
+    };
+    const manual = { ...answer, id: 'manual', inputSeq: 3 };
+    const loaded = reduce([{ type: 'detailLoaded', detail: detail([answer, manual]), items: [] }]);
+    expect(inputQueuePresentation(loaded).queued).toEqual([answer, manual]);
+    const marked = sessionViewReducer(loaded, {
+      type: 'itemsLoaded',
+      items: [item('receipt', 'user_message', { origin: 'question-answer', inputId: answer.id })]
+    });
+    expect(inputQueuePresentation(marked)).toEqual({ queued: [manual], continuationPending: true });
+  });
 });

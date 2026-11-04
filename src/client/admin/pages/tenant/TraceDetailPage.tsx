@@ -1,5 +1,5 @@
 import { Typography } from '@keeco/components/basic';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useGatewayRequestTrace } from '@keeco/shared/hooks';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { DataProDetail } from '@keeco/components/advanced/DataProDetail';
@@ -13,14 +13,30 @@ export default function TraceDetailPage() {
   const navigate = useNavigate();
   const { tid: tenantId, request: requestId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const back = new URLSearchParams(
+    typeof location.state?.traceListSearch === 'string' ? location.state.traceListSearch : ''
+  );
+  back.set('tid', tenantId);
   const selectedSpanId = searchParams.get('spanId')?.trim() || undefined;
 
   const requestTraceQuery = useGatewayRequestTrace(requestId, {
     enabled: Boolean(requestId)
   });
 
+  const snapshot = requestTraceQuery.data?.requestSnapshot;
+  const sessionId =
+    snapshot &&
+    typeof snapshot === 'object' &&
+    !Array.isArray(snapshot) &&
+    typeof snapshot.sessionId === 'string'
+      ? snapshot.sessionId
+      : undefined;
   const handleSelectSpan = (spanId: string) => {
-    setSearchParams(spanId ? { spanId } : {}, { replace: true });
+    const next = new URLSearchParams(searchParams);
+    if (spanId) next.set('spanId', spanId);
+    else next.delete('spanId');
+    setSearchParams(next, { replace: true, state: location.state });
   };
 
   return (
@@ -30,7 +46,19 @@ export default function TraceDetailPage() {
       className="gateway-trace-detail-page"
     >
       <Text type="secondary" className="gateway-trace-detail-back">
-        <Link to={gatewayRequestTracesPath(tenantId)}>返回链路列表</Link>
+        <Link
+          to={
+            location.state?.sessionMonitor
+              ? '/tenant/session-monitor?' +
+                new URLSearchParams({
+                  tid: tenantId,
+                  session: String(location.state.sessionMonitor)
+                })
+              : gatewayRequestTracesPath(tenantId).split('?')[0] + '?' + back
+          }
+        >
+          {location.state?.sessionMonitor ? '返回会话执行过程' : '返回链路列表'}
+        </Link>
       </Text>
 
       <DataProDetail
@@ -46,15 +74,27 @@ export default function TraceDetailPage() {
         errorMessage="请求详情加载失败"
       >
         {(trace) => (
-          <TraceDetail
-            tenantId={tenantId}
-            trace={trace}
-            selectedSpanId={selectedSpanId}
-            onSelectSpan={handleSelectSpan}
-            onOpenSpan={(spanId) => {
-              navigate(spanDetailPath(tenantId, requestId, spanId));
-            }}
-          />
+          <>
+            {sessionId && (
+              <Link
+                to={
+                  '/tenant/session-monitor?' +
+                  new URLSearchParams({ tid: tenantId, session: sessionId })
+                }
+              >
+                查看会话执行过程
+              </Link>
+            )}
+            <TraceDetail
+              tenantId={tenantId}
+              trace={trace}
+              selectedSpanId={selectedSpanId}
+              onSelectSpan={handleSelectSpan}
+              onOpenSpan={(spanId) => {
+                navigate(spanDetailPath(tenantId, requestId, spanId));
+              }}
+            />
+          </>
         )}
       </DataProDetail>
     </ProPageContainer>

@@ -1,3 +1,4 @@
+import type { LocalOwnerExecutionProof } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 
@@ -29,10 +30,12 @@ import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
  */
 export type AuthoritySubjectRef =
   | { kind: 'account'; accountId: string }
+  | { kind: 'local-owner'; ownerId: string }
   | { kind: 'device'; deviceId: string }
   | { kind: 'service_account'; serviceAccountId: string };
 
 export interface AuthorityCeilingFacts {
+  localOwnerAuthentication?: LocalOwnerExecutionProof;
   tenantId: string;
   workspaceId: string | null;
   onBehalfOf: { userId: string } | null;
@@ -45,6 +48,7 @@ export interface AuthorityCeilingFacts {
   authorityExpiresAt: string | null;
   subject:
     | { kind: 'user'; userId: string; accountId: string }
+    | { kind: 'local-owner'; userId: string; ownerId: string }
     | { kind: 'device'; deviceId: string; accountId: string }
     | { kind: 'service_account'; serviceAccountId: string; ownerUserId: string };
 }
@@ -137,7 +141,8 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
         return refusal;
       }
     }
-    const delegated = input.subject.kind !== 'account' || onBehalfOf !== null;
+    const delegated =
+      !['account', 'local-owner'].includes(input.subject.kind) || onBehalfOf !== null;
     if (delegated) {
       await this.audit('authority.ceiling.resolved', input.subject, { workspaceId });
     }
@@ -148,6 +153,9 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
         workspaceId,
         onBehalfOf,
         authorityExpiresAt: resolved.authorityExpiresAt,
+        ...(resolved.localOwnerAuthentication
+          ? { localOwnerAuthentication: resolved.localOwnerAuthentication }
+          : {}),
         subject: resolved.subject
       }
     };
@@ -159,6 +167,38 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
     | ({ ok: true } & AuthorityCeilingFacts & { scope?: string[] })
     | ({ ok: false } & Pick<Extract<AuthorityCeilingOutcome, { ok: false }>, 'code' | 'message'>)
   > {
+    if (subject.kind === 'local-owner') {
+      const owner = await this.first(
+        `SELECT h.owner_id,h.owner_user_id,h.tenant_id,h.device_id,
+            u.status AS user_status,t.status AS tenant_status FROM host_owners h
+            JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
+            JOIN identity_tenants t ON t.id=h.tenant_id WHERE h.owner_id=?`,
+        [subject.ownerId]
+      );
+      if (!owner) return this.refusal('authority_subject_unknown', 'local owner not found');
+      if (owner.user_status !== 'active')
+        return this.refusal('authority_subject_inactive', 'local owner is inactive');
+      if (owner.tenant_status !== 'active')
+        return this.refusal('authority_tenant_inactive', 'local scope is inactive');
+      return {
+        ok: true,
+        tenantId: String(owner.tenant_id),
+        workspaceId: null,
+        onBehalfOf: null,
+        authorityExpiresAt: null,
+        localOwnerAuthentication: {
+          kind: 'local-owner',
+          ownerId: subject.ownerId,
+          deviceId: String(owner.device_id),
+          proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: this.now().toISOString() }
+        },
+        subject: {
+          kind: 'local-owner',
+          userId: String(owner.owner_user_id),
+          ownerId: subject.ownerId
+        }
+      };
+    }
     if (subject.kind === 'account') {
       const account = await this.first('SELECT id, status FROM identity_accounts WHERE id=?', [
         subject.accountId
@@ -319,11 +359,13 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
     payload: Record<string, unknown>
   ): Promise<void> {
     const subjectId =
-      subject.kind === 'account'
-        ? subject.accountId
-        : subject.kind === 'device'
-          ? subject.deviceId
-          : subject.serviceAccountId;
+      subject.kind === 'local-owner'
+        ? subject.ownerId
+        : subject.kind === 'account'
+          ? subject.accountId
+          : subject.kind === 'device'
+            ? subject.deviceId
+            : subject.serviceAccountId;
     await this.db.transaction([
       {
         sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES ('',NULL,?,?,?,'authority',?,?,?)",

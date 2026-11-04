@@ -24,16 +24,14 @@ const processOf = (items: SessionItemView[]): ProcessEntry => ({
 });
 const renderEntry = (entry: TimelineEntry) =>
   entry.kind === 'item' ? <p key={entry.item.itemId}>{entry.item.itemId}</p> : null;
-it('folds ordinary steps while active and resets the fold on settlement', () => {
+it('opens live steps and preserves their nodes and fold choice through settlement', () => {
   const items = [item('普通步骤', 'succeeded')];
   const process = processOf(items);
   const view = render(
     <ProcessDisclosure process={process} items={items} renderEntry={renderEntry} />
   );
-  expect(screen.queryByText('普通步骤')).toBeNull();
   expect(screen.getByRole('button').textContent).toContain('运行命令 1 次');
-  fireEvent.click(screen.getByRole('button'));
-  expect(screen.getByText('普通步骤')).toBeTruthy();
+  const original = screen.getByText('普通步骤');
   view.rerender(
     <ProcessDisclosure
       process={{ ...process, settled: true, running: false }}
@@ -41,11 +39,22 @@ it('folds ordinary steps while active and resets the fold on settlement', () => 
       renderEntry={renderEntry}
     />
   );
+  expect(screen.getByText('普通步骤')).toBe(original);
+  expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByRole('button'));
+  view.rerender(
+    <ProcessDisclosure
+      process={{ ...process, settled: true, running: false }}
+      items={items}
+      renderEntry={renderEntry}
+    />
+  );
+  expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByText('普通步骤')).toBeNull();
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getByText('普通步骤')).toBeTruthy();
 });
-it('retains a failed step outside the fold even if the turn succeeds', () => {
+it('keeps a failed step visible at its original position even if the turn succeeds', () => {
   const items = [item('已完成步骤', 'succeeded'), item('失败步骤', 'failed')];
   render(
     <ProcessDisclosure
@@ -60,12 +69,17 @@ it('retains a failed step outside the fold even if the turn succeeds', () => {
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getAllByText('失败步骤')).toHaveLength(1);
   expect(screen.getByText('已完成步骤')).toBeTruthy();
+  expect(
+    screen.getByText('已完成步骤').compareDocumentPosition(screen.getByText('失败步骤')) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
 });
 it('reveals new approvals without forcing open the ordinary history', () => {
   const before = [item('普通步骤', 'succeeded'), item('需要批准', 'running')];
   const view = render(
     <ProcessDisclosure process={processOf(before)} items={before} renderEntry={renderEntry} />
   );
+  fireEvent.click(screen.getByRole('button'));
   const after = [before[0]!, item('需要批准', 'running', { approval: { status: 'pending' } })];
   view.rerender(
     <ProcessDisclosure
@@ -90,6 +104,7 @@ it('keeps historical failures folded on a background continuation but reveals de
   render(
     <ProcessDisclosure
       process={{ ...processOf(items), currentRunId: 'current' }}
+      background
       items={items}
       renderEntry={renderEntry}
     />

@@ -1,3 +1,4 @@
+import { personalDataOwnerRef, type PersonalDataOwner } from '@keeco/identity/portable';
 /**
  * US06 goal continuation: a goal produces CONTROLLED follow-on inputs only —
  * never a hidden loop, never a side channel around admission (contract §5.2,
@@ -11,7 +12,15 @@
 
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import { isEntityId } from '@keeco/ids';
-import { sessionGoalExecutionSchema, sessionGoalSourceSchema, type SessionGoalExecution, type SessionGoalSource, type SessionGoalAttention, type SessionGoalCompletion } from '@keeco/contracts';
+import {
+  sessionGoalExecutionSchema,
+  sessionGoalSourceSchema,
+  type SessionGoalExecution,
+  type SessionGoalSource,
+  type SessionGoalAttention,
+  type SessionGoalCompletion,
+  type LocalOwnerExecutionProof
+} from '@keeco/contracts';
 import type {
   AppendEventInput,
   SessionEventRow,
@@ -35,8 +44,10 @@ export interface SessionGoalQuota {
 }
 
 export interface SessionGoalAuthorization {
+  /** Non-secret trusted-host proof retained with the original human delegation. */
+  localOwnerAuthentication?: LocalOwnerExecutionProof;
   /** Captured by the trusted companion owner, never accepted from a goal request. */
-  companionPolicy?: { accountId: string; revision: number; continuous?: true };
+  companionPolicy?: PersonalDataOwner & { revision: number; continuous?: true };
   /** Retained user selections; reauthorized at each wake, never copied as a binding. */
   execution?: SessionGoalExecution;
   executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
@@ -88,7 +99,12 @@ export interface UpdateGoalPatch {
   authorization?: SessionGoalAuthorization;
   completion?: SessionGoalCompletion | null;
   /** Fence automated completion against new inputs and concurrent session controls. */
-  sessionFence?: { policyRevision: number; controlRevision: number; stopEpoch: number; nextInputSeq: number };
+  sessionFence?: {
+    policyRevision: number;
+    controlRevision: number;
+    stopEpoch: number;
+    nextInputSeq: number;
+  };
   attention?: SessionGoalAttention | null;
   /** Persisted atomically with the goal CAS. */
   event?: AppendEventInput;
@@ -166,8 +182,11 @@ export class SessionGoalContinuation {
   private readonly now: () => Date;
   private readonly canWake: (goal: SessionGoalRecord) => boolean;
   private readonly capturePolicy:
-    | ((scope: SessionTenantScope, actor: SessionActorRef, sessionId: string) =>
-        Promise<SessionGoalAuthorization['companionPolicy']>)
+    | ((
+        scope: SessionTenantScope,
+        actor: SessionActorRef,
+        sessionId: string
+      ) => Promise<SessionGoalAuthorization['companionPolicy']>)
     | undefined;
 
   constructor(deps: {
@@ -212,7 +231,10 @@ export class SessionGoalContinuation {
   async createGoal(
     scope: SessionTenantScope,
     sessionId: string,
-    input: CreateGoalInput & { actor: SessionActorRef; expectedCompanionPolicy?: { accountId: string; revision: number } }
+    input: CreateGoalInput & {
+      actor: SessionActorRef;
+      expectedCompanionPolicy?: PersonalDataOwner & { revision: number };
+    }
   ): Promise<SessionGoalRecord> {
     const session = await this.store.getSession(scope, sessionId);
     if (!session) throw new Error('goal creation requires a live session');
@@ -248,7 +270,8 @@ export class SessionGoalContinuation {
       !Number.isSafeInteger(maxWakes) ||
       maxWakes < 1 ||
       maxWakes > 1000 ||
-      (maxTokens !== undefined && (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000_000)) ||
+      (maxTokens !== undefined &&
+        (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000_000)) ||
       (maxElapsedMs !== undefined &&
         (!Number.isSafeInteger(maxElapsedMs) ||
           maxElapsedMs < 60_000 ||
@@ -262,7 +285,11 @@ export class SessionGoalContinuation {
         'goal_authorization_required',
         '目标必须有明确且有限的续行配额和间隔。'
       );
-    const quota = { maxWakes, ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }), ...(maxTokens === undefined ? {} : { maxTokens }) };
+    const quota = {
+      maxWakes,
+      ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }),
+      ...(maxTokens === undefined ? {} : { maxTokens })
+    };
     const creationDigest = requireDefaultSessionsHash().sha256Hex(
       JSON.stringify({
         objective: input.objective,
@@ -283,20 +310,37 @@ export class SessionGoalContinuation {
     }
     const executionOptions = existing
       ? undefined
-      : execution !== undefined ? execution.executionOptions : await this.sessions.recordedExecutionOptions(scope, sessionId);
+      : execution !== undefined
+        ? execution.executionOptions
+        : await this.sessions.recordedExecutionOptions(scope, sessionId);
     const companionPolicy = existing
       ? existing.authorization?.companionPolicy
       : await this.capturePolicy?.(scope, input.actor, sessionId);
-    if (input.expectedCompanionPolicy &&
-        (companionPolicy?.accountId !== input.expectedCompanionPolicy.accountId ||
-         companionPolicy?.revision !== input.expectedCompanionPolicy.revision))
-      throw new SessionError('goal_authorization_required', '分身授权在目标准备期间发生变化，请重试。');
+    if (
+      input.expectedCompanionPolicy &&
+      (!companionPolicy ||
+        JSON.stringify(personalDataOwnerRef(companionPolicy)) !==
+          JSON.stringify(personalDataOwnerRef(input.expectedCompanionPolicy)) ||
+        companionPolicy?.revision !== input.expectedCompanionPolicy.revision)
+    )
+      throw new SessionError(
+        'goal_authorization_required',
+        '分身授权在目标准备期间发生变化，请重试。'
+      );
+    const localOwnerAuthentication = (
+      input.actor.authorityCeiling as {
+        localOwnerAuthentication?: LocalOwnerExecutionProof;
+      } | null
+    )?.localOwnerAuthentication;
     const goal =
       existing ??
       (await this.goals.createGoal(scope, sessionId, {
         ...input,
         quota,
         authorization: {
+          ...(localOwnerAuthentication
+            ? { localOwnerAuthentication: structuredClone(localOwnerAuthentication) }
+            : {}),
           ...(companionPolicy ? { companionPolicy } : {}),
           principalId: input.actor.id,
           historyFromInputSeq: position.historyFromInputSeq,
@@ -413,11 +457,12 @@ export class SessionGoalContinuation {
       return (await this.goals.getGoal(scope, sessionId, goalId))!;
     }
     const now = this.now();
-    const completion: SessionGoalCompletion | null = input.status === 'complete'
-      ? { kind: 'user_confirmed', confirmedBy: actor.id, reportedAt: now.toISOString() } : null;
-    const companionPolicy = input.status === 'active'
-      ? await this.capturePolicy?.(scope, actor, sessionId)
-      : undefined;
+    const completion: SessionGoalCompletion | null =
+      input.status === 'complete'
+        ? { kind: 'user_confirmed', confirmedBy: actor.id, reportedAt: now.toISOString() }
+        : null;
+    const companionPolicy =
+      input.status === 'active' ? await this.capturePolicy?.(scope, actor, sessionId) : undefined;
     const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
       ...(companionPolicy && goal.authorization
         ? { authorization: { ...goal.authorization, companionPolicy } }
@@ -431,10 +476,20 @@ export class SessionGoalContinuation {
       event: {
         eventId: `goal:${goalId}:updated:${goal.revision + 1}`,
         type: 'goal.updated',
-        source: { kind: 'session', id: sessionId, eventId: `goal:${goalId}:updated:${goal.revision + 1}` },
+        source: {
+          kind: 'session',
+          id: sessionId,
+          eventId: `goal:${goalId}:updated:${goal.revision + 1}`
+        },
         actor: { type: actor.type, id: actor.id },
         itemId: `goal:${goalId}`,
-        payload: { goalId, status: input.status, attention: null, completion, sourceInputSeq: goal.authorization?.sourceInputSeq },
+        payload: {
+          goalId,
+          status: input.status,
+          attention: null,
+          completion,
+          sourceInputSeq: goal.authorization?.sourceInputSeq
+        },
         occurredAt: now
       }
     });
@@ -553,6 +608,9 @@ export class SessionGoalContinuation {
           tenantId: scope.tenantId,
           historyFromInputSeq: grant.historyFromInputSeq,
           onBehalfOf: { userId: grant.principalId, source: 'automation' },
+          ...(grant.localOwnerAuthentication
+            ? { localOwnerAuthentication: structuredClone(grant.localOwnerAuthentication) }
+            : {}),
           goalContinuation: {
             goalId: goal.id,
             revision: goal.revision,
@@ -574,8 +632,7 @@ export class SessionGoalContinuation {
       }
     );
     if (!submitted.ok) {
-      if (submitted.code === 'goal_state_changed')
-        return { goalId: goal.id, outcome: 'conflict' };
+      if (submitted.code === 'goal_state_changed') return { goalId: goal.id, outcome: 'conflict' };
       if (submitted.code === 'session_busy') {
         // Busy is a durable wait, including for one-shot goals. No input or
         // wake fact was accepted, so the same wake token and quota survive.
@@ -590,15 +647,33 @@ export class SessionGoalContinuation {
       // SAME unconsumed wake/token and budget, but remove it from scheduling.
       // Never persist raw provider/error text in the user-visible record.
       const attention: SessionGoalAttention = {
-        kind: 'admission_refused', reason: goalRefusalReason(submitted.message), occurredAt: now.toISOString()
+        kind: 'admission_refused',
+        reason: goalRefusalReason(submitted.message),
+        occurredAt: now.toISOString()
       };
       await this.goals.updateGoal(scope, sessionId, goal.id, {
-        expectedRevision: goal.revision, status: 'paused', nextWake: null, attention, now,
+        expectedRevision: goal.revision,
+        status: 'paused',
+        nextWake: null,
+        attention,
+        now,
         event: {
-          eventId: `goal:${goal.id}:updated:${goal.revision + 1}`, type: 'goal.updated',
-          source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:updated:${goal.revision + 1}` },
-          actor: GOAL_ACTOR, itemId: `goal:${goal.id}`,
-          payload: { goalId: goal.id, status: 'paused', attention, sourceInputSeq: grant.sourceInputSeq }, occurredAt: now
+          eventId: `goal:${goal.id}:updated:${goal.revision + 1}`,
+          type: 'goal.updated',
+          source: {
+            kind: 'session',
+            id: sessionId,
+            eventId: `goal:${goal.id}:updated:${goal.revision + 1}`
+          },
+          actor: GOAL_ACTOR,
+          itemId: `goal:${goal.id}`,
+          payload: {
+            goalId: goal.id,
+            status: 'paused',
+            attention,
+            sourceInputSeq: grant.sourceInputSeq
+          },
+          occurredAt: now
         }
       });
       return { goalId: goal.id, outcome: 'submit_refused', message: submitted.message };
@@ -753,7 +828,12 @@ function goalRefusalReason(reason: string): SessionGoalAttention['reason'] {
   if (/^(model_|default_model_|connected_model_)/.test(reason)) return 'model_unavailable';
   if (/^(project_|local_project_)/.test(reason)) return 'project_unavailable';
   if (/^(resource_|attachment_|document_|knowledge_)/.test(reason)) return 'resources_unavailable';
-  if (/^(plugin_|skill_|connector_|agent_|installation_|release_)/.test(reason)) return 'capability_unavailable';
-  if (/^(account_|credential_|principal_|permission_|goal_execution_)/.test(reason) || /(_not_authorized|_authorization_changed)$/.test(reason)) return 'authorization_required';
+  if (/^(plugin_|skill_|connector_|agent_|installation_|release_)/.test(reason))
+    return 'capability_unavailable';
+  if (
+    /^(account_|credential_|principal_|permission_|goal_execution_)/.test(reason) ||
+    /(_not_authorized|_authorization_changed)$/.test(reason)
+  )
+    return 'authorization_required';
   return 'execution_unavailable';
 }

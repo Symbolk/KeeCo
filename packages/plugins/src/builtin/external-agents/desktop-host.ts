@@ -39,7 +39,7 @@ export interface DesktopHostInput {
   cwd: string;
   model: string;
   apiCredentials?: { baseUrl: string; apiKey: string };
-  scope: { tenantId: string; workspaceId: string; accountId: string; connectionId: string };
+  scope: { tenantId: string; workspaceId: string; ownerId: string; connectionId: string };
   timeoutMs: number;
   signal: AbortSignal;
   writable?: boolean;
@@ -212,12 +212,18 @@ export async function createDesktopAgentHost(
       modelRelay: {
         ...input.apiCredentials,
         model: input.model,
-        allowedTools: ['Read', 'Glob', 'Grep', 'TodoWrite', ...(input.writable ? ['Write', 'Edit'] : [])]
+        allowedTools: [
+          'Read',
+          'Glob',
+          'Grep',
+          'TodoWrite',
+          ...(input.writable ? ['Write', 'Edit'] : [])
+        ]
       },
       principal: {
         tenantId: input.scope.tenantId,
         workspaceId: input.scope.workspaceId,
-        subject: `user:${input.scope.accountId}`,
+        subject: `user:${input.scope.ownerId}`,
         connectionId: input.scope.connectionId
       },
       workspace: {

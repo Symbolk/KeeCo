@@ -8,7 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 let runtime: PersonalLocalRuntime, root: string;
-let headers: Record<string, string>, actor: { tenantId: string; userId: string; accountId: string };
+let headers: Record<string, string>, actor: { tenantId: string; userId: string; ownerId: string };
 let projectId: string, sessionId: string, itemId: string, highlightId: string;
 const key = randomBytes(32);
 const get = (url: string) => runtime.app.inject({ url, headers });
@@ -38,18 +38,19 @@ async function boot() {
       }
     }
   );
-  const auth = await runtime.accounts.localDefault({
+  const auth = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-highlights'
   });
   headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
-    cookie: `isolated_highlights=${auth.login.token}`
+    cookie: `isolated_highlights=${auth.token}`
   };
   const me = (await get('/api/v1/me')).json();
-  expect(me, 'authenticated local actor').toHaveProperty('tenantId');
-  actor = { tenantId: me.tenantId, userId: me.id, accountId: me.accountId };
+  expect(me, 'authenticated local actor').toMatchObject({ kind: 'local-owner' });
+  expect(me).not.toHaveProperty('accountId');
+  actor = { tenantId: me.scope.tenantId, userId: me.scope.userId, ownerId: me.ownerId };
 }
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-highlights-'));

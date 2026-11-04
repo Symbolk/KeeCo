@@ -60,6 +60,14 @@
 .office-snapshot-word td p {
   margin: 0;
 }
+@media (max-width: 767px) {
+  .office-snapshot-word {
+    padding: var(--keeco-space-2);
+  }
+  .office-snapshot-word article {
+    padding: var(--keeco-space-6) var(--keeco-space-4);
+  }
+}
 .office-snapshot-slides {
   display: flex;
   flex-direction: column;

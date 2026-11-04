@@ -407,7 +407,8 @@ export function installRealmStandardFacilities(
       throw new TypeError('AbortSignal.any expects an array of signals');
     }
     for (const source of sources) {
-      if (!(source instanceof RealmAbortSignal)) throw new TypeError('AbortSignal.any expects AbortSignal members');
+      if (!(source instanceof RealmAbortSignal))
+        throw new TypeError('AbortSignal.any expects AbortSignal members');
     }
     const composite = new RealmAbortSignal();
     const detach: (() => void)[] = [];

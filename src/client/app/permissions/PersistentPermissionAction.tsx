@@ -1,11 +1,11 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { Button } from '@keeco/components/basic/Controls';
 import { apiGet } from '@keeco/shared/api';
-import '@keeco/shared/capabilities/capabilities.css';
 interface Offer {
   title: string;
+  taskScope?: { title: string; expiresAt: string };
   scopeLabel: string;
   canRemember: boolean;
   canAllowTask?: boolean;
@@ -19,10 +19,17 @@ export interface PermissionOptions {
   requestKey: string;
   ready: boolean;
   delegationOnly: boolean;
+  /** The task-scoped grant is offered and becomes the primary action. */
+  taskPrimary: boolean;
 }
 export function approvalOptionsKey(runId: string, callId: string, digest: string) {
   return `${runId}:${callId}:${digest}`;
 }
+/**
+ * Renders the approval footer: the per-call decisions passed as `children`
+ * share one action row with the task / remembered permission offered by the
+ * server, so a request has a single set of choices and one primary action.
+ */
 export function PersistentPermissionAction({
   runId,
   callId,
@@ -30,7 +37,8 @@ export function PersistentPermissionAction({
   busy,
   onAllow,
   onAllowTask,
-  onOptions
+  onOptions,
+  children
 }: {
   runId: string;
   callId: string;
@@ -39,11 +47,13 @@ export function PersistentPermissionAction({
   onAllow: (offerDigest: string) => void;
   onAllowTask?: (offerDigest: string) => void;
   onOptions?: (value: PermissionOptions | null) => void;
+  children?: ReactNode;
 }) {
   const inRouter = useInRouterContext();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const requestKey = approvalOptionsKey(runId, callId, digest);
+  const canAllowTask = !!onAllowTask;
   const [result, setResult] = useState<{
     requestKey: string;
     offer: Offer | null;
@@ -66,81 +76,123 @@ export function PersistentPermissionAction({
           onOptions?.({
             requestKey,
             ready: true,
-            delegationOnly: !!r.offer && !r.offer.accountAuthorized && !r.offer.confirmationRequired
+            delegationOnly:
+              !!r.offer && !r.offer.accountAuthorized && !r.offer.confirmationRequired,
+            taskPrimary: !!r.offer?.taskScope && !!r.offer.canAllowTask && canAllowTask
           });
         }
       })
       .catch(() => {
         if (current) {
           setResult({ requestKey, offer: null, offerDigest: '', error: true });
-          onOptions?.({ requestKey, ready: false, delegationOnly: false });
+          onOptions?.({ requestKey, ready: false, delegationOnly: false, taskPrimary: false });
         }
       });
     return () => {
       current = false;
       controller.abort();
     };
-  }, [runId, callId, digest, requestKey, retry, onOptions]);
+  }, [runId, callId, digest, requestKey, retry, onOptions, canAllowTask]);
+  const footer = (extra?: ReactNode, manage?: ReactNode) => (
+    <footer className="sess-dock-actions">
+      {manage}
+      {children}
+      {extra}
+    </footer>
+  );
   if (!result || result.requestKey !== requestKey)
-    return <p role="status">{interfaceCopy('正在读取授权选项…')}</p>;
+    return (
+      <>
+        <p className="sess-dock-scope" role="status">
+          {interfaceCopy('正在读取授权选项…')}
+        </p>
+        {footer()}
+      </>
+    );
   if (result.error)
     return (
-      <div role="alert">
-        {interfaceCopy('授权选项暂时无法读取。')}
-        <Button type="text" disabled={busy} onClick={() => setRetry((value) => value + 1)}>
-          {interfaceCopy('重试')}
-        </Button>
-      </div>
+      <>
+        <p className="sess-dock-scope" role="alert">
+          {interfaceCopy('授权选项暂时无法读取。')}
+          <Button type="text" disabled={busy} onClick={() => setRetry((value) => value + 1)}>
+            {interfaceCopy('重试')}
+          </Button>
+        </p>
+        {footer()}
+      </>
     );
   const { offer, offerDigest } = result;
-  if (!offer || offer.accountAuthorized || (!offer.canRemember && !offer.canAllowTask)) return null;
+  if (
+    !offer ||
+    (offer.accountAuthorized && !offer.taskScope) ||
+    (!offer.canRemember && !offer.canAllowTask)
+  )
+    return footer();
+  const executor = offer.executorName ?? interfaceCopy('当前智能体');
   const href = `/authorizations?executorKey=${encodeURIComponent(offer.executorKey)}&capability=${encodeURIComponent(offer.capability)}`;
+  const manage = inRouter ? (
+    <Link className="sess-dock-manage" to={href}>
+      {interfaceCopy('管理授权')}
+    </Link>
+  ) : (
+    <a className="sess-dock-manage" href={href}>
+      {interfaceCopy('管理授权')}
+    </a>
+  );
   return (
-    <div className="sess-dock-persistent cap-remember">
-      <div>
-        <strong>
-          {interfaceCopy('尚未授权给 {{executor}}', {
-            executor: offer.executorName ?? '当前智能体'
-          })}{' '}
-          · {offer.title}
-        </strong>
-        <p>{offer.scopeLabel}</p>
-      </div>
-      <div className="cap-remember-actions">
-        {offer.canAllowTask && onAllowTask && (
-          <Button
-            type="text"
-            htmlType="button"
-            disabled={busy}
-            onClick={() => onAllowTask(offerDigest)}
-          >
-            {interfaceCopy('本任务允许')}
-          </Button>
-        )}
-        {offer.canRemember && (
-          <Button
-            type="text"
-            htmlType="button"
-            disabled={busy}
-            onClick={() => onAllow(offerDigest)}
-          >
-            {interfaceCopy('以后都允许')}
-          </Button>
-        )}
-        {inRouter ? (
-          <Link to={href}>{interfaceCopy('管理授权')}</Link>
-        ) : (
-          <a href={href}>{interfaceCopy('管理授权')}</a>
-        )}
-      </div>
-      <p>
-        {interfaceCopy(
-          offer.confirmationRequired
-            ? '同时批准本次操作；后续操作仍按执行权限确认。'
-            : '能力授权不免除后续操作确认。'
-        )}
-      </p>
-      {!offer.canRemember && <p>{interfaceCopy('当前策略不允许保存长期授权。')}</p>}
-    </div>
+    <>
+      {offer.taskScope ? (
+        <p className="sess-dock-scope">
+          {interfaceCopy('允许本任务后，{{executor}}可处理{{scope}}', {
+            executor,
+            scope: offer.scopeLabel
+          })}
+          {interfaceCopy('任务结束时失效，最晚 {{time}}。', {
+            time: new Date(offer.taskScope.expiresAt).toLocaleString(undefined, {
+              month: 'numeric',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit'
+            })
+          })}
+        </p>
+      ) : (
+        <p className="sess-dock-scope">
+          {interfaceCopy('尚未授权给 {{executor}}', { executor })} · {offer.title}：
+          {offer.scopeLabel}
+          {interfaceCopy(
+            offer.confirmationRequired
+              ? '同时批准本次操作；后续操作仍按执行权限确认。'
+              : '能力授权不免除后续操作确认。'
+          )}
+          {!offer.canRemember && interfaceCopy('当前策略不允许保存长期授权。')}
+        </p>
+      )}
+      {footer(
+        <>
+          {offer.canRemember && (
+            <Button
+              type="text"
+              htmlType="button"
+              disabled={busy}
+              onClick={() => onAllow(offerDigest)}
+            >
+              {interfaceCopy('以后都允许')}
+            </Button>
+          )}
+          {offer.canAllowTask && onAllowTask && (
+            <Button
+              type={offer.taskScope ? 'primary' : 'text'}
+              htmlType="button"
+              disabled={busy}
+              onClick={() => onAllowTask(offerDigest)}
+            >
+              {interfaceCopy(offer.taskScope ? '允许本任务' : '本任务允许')}
+            </Button>
+          )}
+        </>,
+        manage
+      )}
+    </>
   );
 }

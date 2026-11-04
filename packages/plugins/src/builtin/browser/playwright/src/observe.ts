@@ -273,7 +273,7 @@ async function captureImagePart(
     mimeType = 'image/jpeg';
   }
   const admitted = await admitMedia({
-    ownerAccountId: input.envelope.accountId,
+    ownerSubjectId: input.envelope.subjectId,
     runId: input.envelope.runId,
     mimeType,
     base64: bytes.toString('base64'),

@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,9 +25,7 @@ it('moves full document authority atomically between independent owners and perm
       await handoffs.initialize();
       const nodeId = newEntityId();
       const owner = {
-        tenantId: newEntityId(),
-        userId: newEntityId(),
-        accountId: newEntityId(),
+        ...(await ensureTestLocalOwner(db)),
         pairingId,
         grantId
       };
@@ -99,16 +98,22 @@ it('moves full document authority atomically between independent owners and perm
     expect((await b.db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
       0
     );
-    await b.db.query("CREATE TEMP TRIGGER isolated_activation_failure BEFORE INSERT ON local_document_states BEGIN SELECT RAISE(ABORT,'isolated activation failure'); END");
-    await expect(b.service.activate(b.owner,sealed.record,sealed.proof)).rejects.toThrow('isolated activation failure');
+    await b.db.query(
+      "CREATE TEMP TRIGGER isolated_activation_failure BEFORE INSERT ON local_document_states BEGIN SELECT RAISE(ABORT,'isolated activation failure'); END"
+    );
+    await expect(b.service.activate(b.owner, sealed.record, sealed.proof)).rejects.toThrow(
+      'isolated activation failure'
+    );
     expect((await b.handoffs.read(sealed.record.transferId))?.phase).toBe('source-sealed');
-    expect((await b.db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(0);
+    expect((await b.db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
+      0
+    );
     await b.db.query('DROP TRIGGER isolated_activation_failure');
     await b.service.activate(b.owner, sealed.record, sealed.proof);
     await a.service.complete(sealed.record.transferId, sealed.proof);
     await b.service.complete(sealed.record.transferId, sealed.proof);
-    expect((await b.documents.readDocument(b.owner, id, 0)).content).toEqual(second);
-    expect((await b.documents.readDocument(b.owner, id, 1)).content).toEqual(content);
+    expect(Buffer.from((await b.documents.readDocument(b.owner, id, 0)).content)).toEqual(second);
+    expect(Buffer.from((await b.documents.readDocument(b.owner, id, 1)).content)).toEqual(content);
     expect((await b.documents.readProposal(b.owner, id, proposalId)).status).toBe('pending');
     expect(await b.documents.readReceipt(b.owner, id, 'original-edit')).toMatchObject({
       response: { version: 2 }
@@ -130,7 +135,7 @@ it('moves full document authority atomically between independent owners and perm
     expect(replay.replayed).toBe(true);
     expect(replay.receipt.response).toEqual({ version: 2 });
     await expect(forbidden()).rejects.toThrow('frozen or sealed');
-    expect(a.owner.accountId).not.toBe(b.owner.accountId);
+    expect(a.owner.ownerId).not.toBe(b.owner.ownerId);
     await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('not found');
     const restoredDocuments = new SqliteDocumentStore(a.db);
     await restoredDocuments.initialize();
@@ -153,17 +158,40 @@ it('moves full document authority atomically between independent owners and perm
     expect(
       (await b.db.query('SELECT transfer_id FROM local_document_handoff_staging')).rows
     ).toHaveLength(0);
-    await expect(a.service.prepare({...a.owner,grantId:newEntityId(),pairingId:newEntityId()},id,newEntityId())).rejects.toThrow('already sealed out');
-    const invalid=JSON.parse(prepared.snapshot);
-    invalid.revisions[0].content=Buffer.from('tampered history').toString('base64');
-    expect(()=>documentHandoffState(b.owner,id,JSON.stringify(invalid))).toThrow('invalid handoff');
-    const collisionId=newEntityId();
-    for(const host of [a,b]) await host.documents.commitBatch(host.owner,collisionId,{expectedVersion:0,revision:{...revision(1,content),id:collisionId},proposals:[],receipt:{key:'collision-create',digest:documentDigest(content),response:{}}});
-    const collision=await a.service.prepare(a.owner,collisionId,b.nodeId);
-    await expect(b.service.stage(b.owner,collision.record,collision.snapshot)).rejects.toThrow('already owns this identity');
-    expect((await b.documents.readDocument(b.owner,collisionId,0)).content).toEqual(content);
+    await expect(
+      a.service.prepare(
+        { ...a.owner, grantId: newEntityId(), pairingId: newEntityId() },
+        id,
+        newEntityId()
+      )
+    ).rejects.toThrow('already sealed out');
+    const invalid = JSON.parse(prepared.snapshot);
+    invalid.revisions[0].content = Buffer.from('tampered history').toString('base64');
+    expect(() => documentHandoffState(b.owner, id, JSON.stringify(invalid))).toThrow(
+      'invalid handoff'
+    );
+    const collisionId = newEntityId();
+    for (const host of [a, b])
+      await host.documents.commitBatch(host.owner, collisionId, {
+        expectedVersion: 0,
+        revision: { ...revision(1, content), id: collisionId },
+        proposals: [],
+        receipt: { key: 'collision-create', digest: documentDigest(content), response: {} }
+      });
+    const collision = await a.service.prepare(a.owner, collisionId, b.nodeId);
+    await expect(b.service.stage(b.owner, collision.record, collision.snapshot)).rejects.toThrow(
+      'already owns this identity'
+    );
+    expect(Buffer.from((await b.documents.readDocument(b.owner, collisionId, 0)).content)).toEqual(
+      content
+    );
     await a.service.abort(collision.record.transferId);
-    await a.documents.commitBatch(a.owner,collisionId,{expectedVersion:1,revision:{...revision(2,second),id:collisionId},proposals:[],receipt:{key:'after-abort',digest:documentDigest(second),response:{}}});
+    await a.documents.commitBatch(a.owner, collisionId, {
+      expectedVersion: 1,
+      revision: { ...revision(2, second), id: collisionId },
+      proposals: [],
+      receipt: { key: 'after-abort', digest: documentDigest(second), response: {} }
+    });
   } finally {
     for (const db of databases) await db.close();
     await rm(root, { recursive: true, force: true });

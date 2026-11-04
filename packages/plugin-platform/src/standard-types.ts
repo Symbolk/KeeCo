@@ -115,6 +115,8 @@ export interface StandardResourceContext {
   assets: StandardAssetRecord[];
 }
 export interface StandardResourceOwner {
+  /** Safe, bounded failure category. Never return remote messages, credentials or process output. */
+  failureReason?(cause: unknown): StandardResourceFailureReason | null;
   /** Must be idempotent by acquisitionKey, enforce the supplied fence, and never run untrusted code in the API. */
   acquire(
     context: StandardResourceContext
@@ -194,6 +196,19 @@ export interface StandardPluginStore {
     run: () => Promise<T>
   ): Promise<T>;
 }
+export type StandardResourceFailureReason =
+  | 'connection_approval_required'
+  | 'connection_approval_changed'
+  | 'connection_failed'
+  | 'protocol_incompatible'
+  | 'credentials_unavailable'
+  | 'host_unavailable'
+  | 'permission_denied'
+  | 'package_changed'
+  | 'cleanup_unconfirmed'
+  | 'operation_canceled'
+  | 'component_failed';
+
 export class StandardPluginError extends Error {
   constructor(
     readonly code:
@@ -207,7 +222,8 @@ export class StandardPluginError extends Error {
       | 'activation_failed'
       | 'release_failed'
       | 'operation_pending',
-    message: string
+    message: string,
+    readonly reason: StandardResourceFailureReason | undefined = undefined
   ) {
     super(message);
     this.name = 'StandardPluginError';

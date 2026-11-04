@@ -27,17 +27,14 @@ import {
 } from './channel-delivery.js';
 
 /**
- * WeChat official-account channel adapter (P19 batch 38) — a fidelity port
- * of the legacy Go `plugins/builtin/channel/wechat` (crypto.go + main.go
- * handleDecode / handleVerify / handleSend). The WeChat callback contract:
+ * WeChat official-account callback verification, decoding and message delivery.
+ * The callback contract:
  *
  *  - authenticity: sha1_hex over SORTED([token, timestamp, nonce, encrypt])
  *    joined without separators, constant-time compared against the
- *    `signature` QUERY parameter — the same shape as WeCom, but the receive
- *    id trailer must equal the AppID (not a CorpID);
- *  - PLAINTEXT MODE: when the envelope carries no <Encrypt> element the
- *    legacy plugin decodes it WITHOUT any signature check (the golden
- *    vector proves it) — this port keeps that behavior verbatim;
+ *    `msg_signature` QUERY parameter for ciphertext. Plaintext callbacks and
+ *    initial URL verification use `signature` over token/timestamp/nonce;
+ *    the encrypted receive id trailer must equal the configured AppID;
  *  - decrypted plaintext is the same flat XML schema as the envelope
  *    (ToUserName/FromUserName/CreateTime/MsgType/Event/Content/MsgId);
  *  - subscribe events answer ignored; non-text ignored; a binding code
@@ -53,8 +50,8 @@ import {
  *
  * Credentials come from the database plane: app_id = AppID,
  * app_secret = AppSecret, verification_token = Token,
- * encrypt_key = EncodingAESKey. A row with only app_id is valid (plaintext
- * mode); encrypted callbacks require token + encrypt key, fail closed
+ * encrypt_key = EncodingAESKey. Plaintext callbacks require app_id + token;
+ * encrypted callbacks additionally require the encoding key, fail closed
  * otherwise. apiBase is injectable for tests; production defaults to
  * https://api.weixin.qq.com exactly as legacy.
  */
@@ -126,12 +123,30 @@ export function wechatVerify(
   encrypted: string,
   signature: string
 ): boolean {
-  const want = signature.trim().toLowerCase();
-  const got = wechatSignature(token, timestamp, nonce, encrypted);
+  const want = Buffer.from(signature.trim().toLowerCase(), 'utf8');
+  const got = Buffer.from(wechatSignature(token, timestamp, nonce, encrypted), 'utf8');
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+function callbackAuthenticated(
+  credentials: WechatCredentials,
+  query: Query,
+  encrypted?: string
+): boolean {
+  const timestamp = queryString(query, 'timestamp');
+  const nonce = queryString(query, 'nonce');
   return (
-    want !== '' &&
-    want.length === got.length &&
-    timingSafeEqual(Buffer.from(want, 'utf8'), Buffer.from(got, 'utf8'))
+    credentials.appId.trim() !== '' &&
+    credentials.token.trim() !== '' &&
+    timestamp.trim() !== '' &&
+    nonce.trim() !== '' &&
+    wechatVerify(
+      credentials.token,
+      timestamp,
+      nonce,
+      encrypted ?? '',
+      queryString(query, encrypted === undefined ? 'signature' : 'msg_signature')
+    )
   );
 }
 
@@ -144,15 +159,17 @@ export function wechatDecrypt(encodingAesKey: string, ciphertext: string): [stri
   } catch {
     throw new ChannelError('channel_invalid', 'WeChat ciphertext is not valid base64.');
   }
-  if (raw.length < 32 || raw.length % 16 !== 0)
+  if (raw.length < 32 || raw.length % 32 !== 0)
     throw new ChannelError('channel_invalid', 'WeChat ciphertext has invalid length.');
   const decipher = createDecipheriv('aes-256-cbc', key, key.subarray(0, 16));
+  decipher.setAutoPadding(false);
   let plain: Buffer;
   try {
     plain = Buffer.concat([decipher.update(raw), decipher.final()]);
   } catch {
     throw new ChannelError('channel_invalid', 'WeChat ciphertext failed to decrypt.');
   }
+  // The platform uses one 32-byte PKCS#7 layer, not Node's 16-byte AES padding.
   const amount = plain[plain.length - 1]!;
   if (amount < 1 || amount > 32 || amount > plain.length)
     throw new ChannelError('channel_invalid', 'WeChat ciphertext has invalid padding.');
@@ -186,9 +203,10 @@ export function wechatEncrypt(encodingAesKey: string, message: string, receiveId
     messageBytes,
     Buffer.from(receiveId, 'utf8')
   ]);
-  const padding = 16 - (framing.length % 16);
+  const padding = 32 - (framing.length % 32);
   const padded = Buffer.concat([framing, Buffer.alloc(padding, padding)]);
   const cipher = createCipheriv('aes-256-cbc', key, key.subarray(0, 16));
+  cipher.setAutoPadding(false);
   return Buffer.concat([cipher.update(padded), cipher.final()]).toString('base64');
 }
 
@@ -234,21 +252,23 @@ export function decodeWechatEvent(
   // with no XML markup at all is not XML (legacy unmarshal error → invalid).
   if (!body.toString('utf8').includes('<'))
     throw new ChannelError('channel_invalid', 'WeChat event body is not parseable XML.');
+  if (!credentials.appId.trim() || !credentials.token.trim())
+    throw new ChannelError(
+      'channel_event_credentials',
+      'WeChat callback credentials are incomplete.'
+    );
+  const encrypted = envelope.encrypt.trim() !== '';
+  if (
+    (!encrypted &&
+      (queryString(query, 'encrypt_type') === 'aes' || query['msg_signature'] !== undefined)) ||
+    !callbackAuthenticated(credentials, query, encrypted ? envelope.encrypt : undefined)
+  )
+    throw new ChannelError(
+      'channel_event_unauthorized',
+      'WeChat event signature verification failed.'
+    );
   let plain = envelope;
-  if (envelope.encrypt.trim() !== '') {
-    if (
-      !wechatVerify(
-        credentials.token,
-        queryString(query, 'timestamp'),
-        queryString(query, 'nonce'),
-        envelope.encrypt,
-        queryString(query, 'signature')
-      )
-    )
-      throw new ChannelError(
-        'channel_event_unauthorized',
-        'WeChat event signature verification failed.'
-      );
+  if (encrypted) {
     const [message, receiveId] = wechatDecrypt(credentials.encodingAesKey, envelope.encrypt);
     if (receiveId !== credentials.appId)
       throw new ChannelError('channel_event_unauthorized', 'WeChat event receive id mismatch.');
@@ -283,23 +303,18 @@ export function decodeWechatEvent(
   };
 }
 
-/** Legacy handleVerify: echostr signature + decrypt + AppID match, echo plain. */
+/** Verify the plaintext URL challenge, or an explicitly encrypted challenge. */
 export function verifyWechatEvent(
   credentials: WechatCredentials,
   query: Query
 ): { echo: string; ok: boolean } {
-  const echo = queryString(query, 'echostr').trim();
-  if (echo === '') return { echo: '', ok: false };
-  if (
-    !wechatVerify(
-      credentials.token,
-      queryString(query, 'timestamp'),
-      queryString(query, 'nonce'),
-      echo,
-      queryString(query, 'signature')
-    )
-  )
+  const echo = queryString(query, 'echostr');
+  if (echo.trim() === '') return { echo: '', ok: false };
+  const encrypted =
+    queryString(query, 'encrypt_type') === 'aes' || query['msg_signature'] !== undefined;
+  if (!callbackAuthenticated(credentials, query, encrypted ? echo : undefined))
     return { echo: '', ok: false };
+  if (!encrypted) return { echo, ok: true };
   try {
     const [plain, receiveId] = wechatDecrypt(credentials.encodingAesKey, echo);
     if (receiveId !== credentials.appId) return { echo: '', ok: false };
@@ -351,9 +366,6 @@ export function createWechatChannelAdapter(options: WechatChannelAdapterOptions)
         'channel_event_credentials',
         'WeChat channel credentials are not configured.'
       );
-    // Plaintext mode needs only the AppID; encrypted callbacks require the
-    // token + encoding key and fail closed at verification time (legacy
-    // would deny). An empty AppID makes account attribution impossible.
     if (view.appId.trim() === '')
       throw new ChannelError(
         'channel_event_credentials',
@@ -366,6 +378,15 @@ export function createWechatChannelAdapter(options: WechatChannelAdapterOptions)
       encodingAesKey: view.encryptKey
     };
   };
+  const callbackCredentials = async (): Promise<WechatCredentials> => {
+    const view = await resolve();
+    if (view.token.trim() === '')
+      throw new ChannelError(
+        'channel_event_credentials',
+        'WeChat channel callback credentials are incomplete.'
+      );
+    return view;
+  };
   const decoder: ChannelEventVerifier & {
     decode(
       hostname: string,
@@ -374,10 +395,10 @@ export function createWechatChannelAdapter(options: WechatChannelAdapterOptions)
     ): Promise<ChannelDecodeOutcome>;
   } = {
     async decode(_hostname: string, headers: ChannelEventHeaders, body: Buffer) {
-      return decodeWechatEvent(await resolve(), headers.query, body);
+      return decodeWechatEvent(await callbackCredentials(), headers.query, body);
     },
     async verify(_hostname: string, query: Query) {
-      return verifyWechatEvent(await resolve(), query);
+      return verifyWechatEvent(await callbackCredentials(), query);
     }
   };
   return {

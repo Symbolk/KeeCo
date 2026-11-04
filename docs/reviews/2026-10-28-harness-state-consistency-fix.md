@@ -31,13 +31,13 @@
 
 分批验证共 **16 个文件、244 项测试通过**（按最终版本去重计数），其中本次新增 14 项回归。没有将中间失败或按名称筛选时跳过的用例计为通过。
 
-| 范围 | 通过数 | 日志 |
-| --- | ---: | --- |
-| 既有取消、SQLite 账本、工具回执重放、模型恢复、结算顺序、输入交付、writer fence、准备期租约/清理，8 个文件 | 77 | `fix-regressions.log`（同批还运行了当时 9 项新增用例） |
-| 新增 Harness 状态回归，最终完整运行 | 12 | `fix-state-final.log` |
-| 新增 PostgreSQL 账本屏障 | 2 | `fix-pg-ledger.log` |
-| 输入续跑、流结果重放、真实 PG 进程终止与恢复，3 个文件 | 94 | `fix-recovery.log` |
-| 工具审批、人工决策及统一决策，3 个文件 | 59 | `fix-extra.log`（同批新增文件的中间失败已修复并另行完整重跑） |
+| 范围                                                                                                       | 通过数 | 日志                                                          |
+| ---------------------------------------------------------------------------------------------------------- | -----: | ------------------------------------------------------------- |
+| 既有取消、SQLite 账本、工具回执重放、模型恢复、结算顺序、输入交付、writer fence、准备期租约/清理，8 个文件 |     77 | `fix-regressions.log`（同批还运行了当时 9 项新增用例）        |
+| 新增 Harness 状态回归，最终完整运行                                                                        |     12 | `fix-state-final.log`                                         |
+| 新增 PostgreSQL 账本屏障                                                                                   |      2 | `fix-pg-ledger.log`                                           |
+| 输入续跑、流结果重放、真实 PG 进程终止与恢复，3 个文件                                                     |     94 | `fix-recovery.log`                                            |
+| 工具审批、人工决策及统一决策，3 个文件                                                                     |     59 | `fix-extra.log`（同批新增文件的中间失败已修复并另行完整重跑） |
 
 静态检查：`npm run build:server`、本次变更的 ESLint、相关测试与夹具的独立 TypeScript 检查、`git diff --check` 均通过。全仓 `tsconfig.tools.json` 检查仍有 8 条错误，位于未纳入本次修改的 `desktop-companion-window.test.ts`、`meeting-task.test.ts`、`native-tool-visibility.test.ts`、`session-default-plugins.test.ts`；不将全仓类型检查描述为通过。
 

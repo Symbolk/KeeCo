@@ -22,7 +22,7 @@ export function useResourceDescription(
   resourceId: string | undefined,
   versionRef: string | undefined
 ): { description?: SessionResourceDescription; failed: boolean } {
- const { describeSessionResource } = useSessionApi();
+  const { describeSessionResource } = useSessionApi();
 
   const [state, setState] = useState<{
     key: string;
@@ -54,7 +54,7 @@ function useResourceText(
   resourceId: string,
   versionRef: string
 ): { text?: string; error?: string } {
- const { readSessionResourceText } = useSessionApi();
+  const { readSessionResourceText } = useSessionApi();
 
   const [state, setState] = useState<{ text?: string; error?: string }>({});
   useEffect(() => {
@@ -79,7 +79,7 @@ export function useResourceObjectUrl(
   versionRef: string | undefined,
   mediaType: string | undefined
 ): { url?: string; error?: string } {
- const { readSessionResourceBlob } = useSessionApi();
+  const { readSessionResourceBlob } = useSessionApi();
 
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
@@ -202,7 +202,7 @@ function PdfPreview({
   name: string;
   sizeBytes: number;
 }) {
- const { readSessionResourceBlob } = useSessionApi();
+  const { readSessionResourceBlob } = useSessionApi();
 
   const [error, setError] = useState('');
   const loadBlob = useCallback(
@@ -234,7 +234,7 @@ function MediaResourcePreview({
   versionRef: string;
   description: SessionResourceDescription;
 }) {
- const { readSessionResourceBlob } = useSessionApi();
+  const { readSessionResourceBlob } = useSessionApi();
 
   const [error, setError] = useState('');
   const loadBlob = useCallback(

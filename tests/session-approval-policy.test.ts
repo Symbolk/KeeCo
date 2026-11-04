@@ -1,9 +1,8 @@
 /**
  * Session approval policy: approval follows what the user can lose.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase.
  * What is asserted: session bookkeeping, new documents and reads are waived;
- * edits are waived only for documents created in this session; proposal
+ * edits need explicit selection or separate task scope; proposal
  * confirmation, unknown tools and malformed Office input still ask.
  */
 
@@ -102,16 +101,22 @@ describe('session approval policy', () => {
     expect(lookups).toEqual([]);
   });
 
-  it('waives edits only for documents this session created', async () => {
+  it('does not treat same-session creation or latest-write provenance as task consent', async () => {
     const { policy: subject, lookups } = policy(['ai-doc']);
     const edit = (documentId: string) =>
       ask('session.office', { operation: 'transact', arguments: { documentId, commands: [] } });
-    expect(await subject.waiver(edit('ai-doc'))).toBe('session-owned');
+    expect(await subject.waiver(edit('ai-doc'))).toBeNull();
     expect(await subject.waiver(edit('uploaded-doc'))).toBeNull();
-    expect(await subject.waiver({ ...edit('ai-doc'), capabilityId: 'plugin.keeco-office' })).toBe(
-      'session-owned'
-    );
-    expect(lookups).toEqual(['ai-doc', 'uploaded-doc', 'ai-doc']);
+    expect(
+      await subject.waiver({ ...edit('ai-doc'), capabilityId: 'plugin.keeco-office' })
+    ).toBeNull();
+    expect(lookups).toEqual([]);
+    expect(
+      await subject.waiver({
+        ...ask('session.office', { operation: 'create' }),
+        mode: 'always_ask'
+      })
+    ).toBeNull();
   });
 
   it('keeps proposal confirmation, malformed input and other tools with the user', async () => {
@@ -119,6 +124,22 @@ describe('session approval policy', () => {
     expect(
       await subject.waiver(
         ask('session.office', { operation: 'confirm', arguments: { documentId: 'ai-doc' } })
+      )
+    ).toBe('confirmation-required');
+    expect(
+      await subject.waiver(
+        ask('session.office', {
+          operation: 'confirmtemplate',
+          arguments: { revisionId: 'rev-1', purposes: [{ order: 1, purpose: '封面' }] }
+        })
+      )
+    ).toBe('confirmation-required');
+    expect(
+      await subject.waiver(
+        ask('session.office', {
+          operation: 'revoketemplate',
+          arguments: { revisionId: 'rev-1' }
+        })
       )
     ).toBe('confirmation-required');
     expect(

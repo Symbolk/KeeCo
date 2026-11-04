@@ -134,7 +134,7 @@ describe.skipIf(!chromiumReady)('WP09 attach invalidation (real host browser)', 
 
   const runContext = (): RunContext => ({
     runId: newEntityId(),
-    accountId: FAKE_AUTHORITY_ACCOUNT,
+    subjectId: FAKE_AUTHORITY_ACCOUNT,
     policyRevision: 'policy-wp09i',
     grantRef: 'grant-wp09i'
   });

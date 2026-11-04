@@ -76,15 +76,12 @@ describe.skipIf(!existsSync(configPath))('P05 input confirmation (PostgreSQL)', 
 
   beforeEach(async () => {
     await pool.query(
-      // Every table with an FK INTO this set must be truncated together, or
-      // PostgreSQL refuses the statement — agent_calls/agent_attempts/
-      // agent_checkpoints reference agent_runs (0002) and agent_executions
-      // carries native_run_id (0091). Same comprehensive list as
-      // dsh-f01-startup-recovery.
+      // This pool uses only this suite's freshly migrated temporary schema.
+      // Include dependent rows added by later migrations when resetting it.
       `TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks,
        agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox,
        agent_session_mappings, agent_call_correlations, agent_run_inputs, agent_import_records,
-       agent_session_logs, agent_session_events, agent_working_checkpoints`
+       agent_session_logs, agent_session_events, agent_working_checkpoints CASCADE`
     );
   });
 
@@ -163,6 +160,60 @@ describe.skipIf(!existsSync(configPath))('P05 input confirmation (PostgreSQL)', 
     );
     expect(row.rows[0]!.session_event_seq).toBe(0);
   });
+
+  it.each(['completed', 'blocked'] as const)(
+    'acknowledges only proven input processing after a %s turn',
+    async (ending) => {
+      const runId = 'run-processing';
+      const runtimeSessionId = 'session-processing';
+      const { fence } = await claimedSession(runId, runtimeSessionId);
+      await ledger.recordRunInput({ runId, inputId: 'input', content: 'resume original work' });
+      const message = userEvent(0, 'input', 'resume original work');
+      await ledger.acceptRunInput({
+        runId,
+        runtimeSessionId,
+        inputId: 'input',
+        tenantId: OWNERSHIP.tenantId,
+        writerFence: fence,
+        expectedSessionEventCount: 0,
+        event: message
+      });
+      const history = [
+        {
+          type: 'agent/inbox/spliced',
+          data: { target: 'next-turn', start: 0, inserted: [message.data] }
+        },
+        { type: 'turn/start', data: { turn: 1 } },
+        {
+          type: 'agent/inbox/spliced',
+          data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }
+        },
+        { type: 'turn/end', data: { turn: 1, reason: { kind: ending } } }
+      ];
+      for (const [index, event] of history.entries())
+        await pool.query(
+          'INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ($1, $2, $3)',
+          [runtimeSessionId, index + 1, { ...event, seq: index + 1, time: Date.now() }]
+        );
+      await pool.query(
+        'UPDATE agent_session_logs SET event_count = 5 WHERE runtime_session_id = $1',
+        [runtimeSessionId]
+      );
+      const acknowledge = () =>
+        ledger.acknowledgeInputProcessed({
+          runId,
+          runtimeSessionId,
+          inputId: 'input',
+          writerFence: fence
+        });
+      expect(await acknowledge()).toBe(ending === 'completed');
+      expect(await acknowledge()).toBe(false);
+      const [input] = await ledger.loadRunInputs(runId);
+      expect(input!.sessionEventSeq).toBe(0);
+      if (ending === 'completed') expect(input!.processedAt).toEqual(expect.any(String));
+      else expect(input!.processedAt).toBeUndefined();
+    }
+  );
 
   it.each(['completed', 'blocked', 'forced'] as const)(
     'settles a durable %s finalization without another model reply',

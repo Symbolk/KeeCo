@@ -8,19 +8,40 @@ export function companionBindingAllowed(
     | null
     | undefined,
   facts:
-    | { authority_ceiling?: unknown; settings?: unknown; revision?: unknown; account_id?: unknown }
+    | {
+        authority_ceiling?: unknown;
+        settings?: unknown;
+        revision?: unknown;
+        account_id?: unknown;
+        owner_id?: unknown;
+        legacy_owner_id?: unknown;
+      }
     | undefined
 ): boolean {
   if (!binding || binding.agent || binding.graph) return false;
   try {
     const raw = facts?.authority_ceiling;
     const ceiling = (typeof raw === 'string' ? JSON.parse(raw) : raw) as
-      { companionPolicy?: { accountId: string; revision: number; continuous?: true } } | undefined;
+      | {
+          companionPolicy?: {
+            accountId?: string;
+            ownerId?: string;
+            revision: number;
+            continuous?: true;
+          };
+        }
+      | undefined;
     const stamp = ceiling?.companionPolicy;
     if (!stamp) return binding.tools.every((tool) => h2hAllows(tool.capability));
+    if (Boolean(stamp.accountId) === Boolean(stamp.ownerId)) return false;
+    const sameOwner =
+      typeof facts?.owner_id === 'string'
+        ? stamp.ownerId === facts.owner_id ||
+          (typeof stamp.accountId === 'string' && facts.legacy_owner_id === facts.owner_id)
+        : typeof facts?.account_id === 'string' && stamp.accountId === facts.account_id;
     const settings = companionSettingsSchema.parse(JSON.parse(String(facts?.settings)));
     return (
-      stamp.accountId === facts?.account_id &&
+      sameOwner &&
       stamp.revision === Number(facts?.revision) &&
       settings.enabled &&
       (stamp.continuous !== true || settings.continuous) &&

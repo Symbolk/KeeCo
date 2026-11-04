@@ -1,3 +1,4 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ export type MaterialTransferState =
   'prepared' | 'transferring' | 'paused' | 'verified' | 'committing' | 'committed' | 'aborted';
 export interface ResumableMaterialRecord {
   id: string;
-  accountId: string;
+  ownerId: string;
   pairingId: string;
   grantId: string;
   sourceId: string | null;
@@ -81,6 +82,14 @@ export class ResumableMaterialTransfer {
     `
       }
     ]);
+    await migrateLocalOwnerTables(this.db, 'material_transfers', [
+      { table: 'material_transfers', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+    ]);
+    await this.db.migrate('material-transfer-owner-record', 1, [
+      {
+        sql: "UPDATE material_transfers SET record=json_remove(json_set(record,'$.ownerId',owner_id),'$.accountId')"
+      }
+    ]);
     // Interrupted I/O has no live owner after a process restart. Confirmed blocks remain authoritative.
     await this.db.query("UPDATE material_transfers SET state='paused' WHERE state='transferring'");
     await this.sweep();
@@ -129,14 +138,14 @@ export class ResumableMaterialTransfer {
     )
       fail('material_invalid', '材料清单无效', 400);
   }
-  async find(accountId: string, pairingId: string, direction: string, requestKey: string) {
+  async find(ownerId: string, pairingId: string, direction: string, requestKey: string) {
     const row = (
       await this.db.query(
-        'SELECT id FROM material_transfers WHERE account_id=? AND pairing_id=? AND direction=? AND request_key=?',
-        [accountId, pairingId, direction, requestKey]
+        'SELECT id FROM material_transfers WHERE owner_id=? AND pairing_id=? AND direction=? AND request_key=?',
+        [ownerId, pairingId, direction, requestKey]
       )
     ).rows[0];
-    return row ? this.status(accountId, String(row.id)) : null;
+    return row ? this.status(ownerId, String(row.id)) : null;
   }
   async prepare(
     input: Omit<ResumableMaterialRecord, 'id' | 'state' | 'confirmed' | 'receipt' | 'error'>
@@ -150,7 +159,7 @@ export class ResumableMaterialTransfer {
       fail('material_invalid', '材料描述与清单不一致', 400);
     await this.sweep();
     if (
-      !isEntityId(input.accountId) ||
+      !isEntityId(input.ownerId) ||
       !isEntityId(input.pairingId) ||
       !isEntityId(input.grantId) ||
       !input.requestKey ||
@@ -162,7 +171,7 @@ export class ResumableMaterialTransfer {
       fail('material_invalid', '传输参数无效', 400);
     return this.db.coordinate('material-reservations', async () => {
       const prior = await this.find(
-        input.accountId,
+        input.ownerId,
         input.pairingId,
         input.direction,
         input.requestKey
@@ -203,10 +212,10 @@ export class ResumableMaterialTransfer {
       await mkdir(join(this.directory, record.id), { mode: 0o700 });
       try {
         await this.db.query(
-          'INSERT INTO material_transfers(id,account_id,pairing_id,direction,request_key,state,record,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO material_transfers(id,owner_id,pairing_id,direction,request_key,state,record,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
           [
             record.id,
-            record.accountId,
+            record.ownerId,
             record.pairingId,
             record.direction,
             record.requestKey,
@@ -223,13 +232,13 @@ export class ResumableMaterialTransfer {
       return record;
     });
   }
-  async status(accountId: string, id: string): Promise<ResumableMaterialRecord> {
+  async status(ownerId: string, id: string): Promise<ResumableMaterialRecord> {
     if (!isEntityId(id)) fail('material_invalid', '传输标识无效', 400);
     const row = (
-      await this.db.query(
-        'SELECT record,state FROM material_transfers WHERE id=? AND account_id=?',
-        [id, accountId]
-      )
+      await this.db.query('SELECT record,state FROM material_transfers WHERE id=? AND owner_id=?', [
+        id,
+        ownerId
+      ])
     ).rows[0];
     if (!row) fail('material_not_permitted', '传输不可访问', 403);
     const record = JSON.parse(String(row!.record)) as ResumableMaterialRecord;
@@ -242,14 +251,14 @@ export class ResumableMaterialTransfer {
     ).rows.map((r) => Number(r.position));
     return record;
   }
-  async list(accountId: string) {
+  async list(ownerId: string) {
     const rows = (
       await this.db.query(
-        "SELECT id FROM material_transfers WHERE account_id=? AND direction='incoming' ORDER BY created_at DESC LIMIT 100",
-        [accountId]
+        "SELECT id FROM material_transfers WHERE owner_id=? AND direction='incoming' ORDER BY created_at DESC LIMIT 100",
+        [ownerId]
       )
     ).rows;
-    return Promise.all(rows.map((r) => this.status(accountId, String(r.id))));
+    return Promise.all(rows.map((r) => this.status(ownerId, String(r.id))));
   }
   private active(r: ResumableMaterialRecord) {
     if (r.state === 'aborted' || r.expiresAt <= this.now())
@@ -262,9 +271,9 @@ export class ResumableMaterialTransfer {
       record.id
     ]);
   }
-  async putChunk(accountId: string, id: string, index: number, bytes: Uint8Array) {
+  async putChunk(ownerId: string, id: string, index: number, bytes: Uint8Array) {
     return this.db.coordinate(`material-transfer:${id}`, async () => {
-      const record = await this.status(accountId, id);
+      const record = await this.status(ownerId, id);
       this.active(record);
       if (!['prepared', 'transferring', 'paused', 'verified'].includes(record.state))
         fail('material_conflict', '传输状态不允许写入');
@@ -297,11 +306,11 @@ export class ResumableMaterialTransfer {
         'INSERT INTO material_transfer_chunks(transfer_id,position,digest,size_bytes) VALUES(?,?,?,?)',
         [id, index, chunk.digest, chunk.sizeBytes]
       );
-      return this.status(accountId, id);
+      return this.status(ownerId, id);
     });
   }
-  async readChunk(accountId: string, id: string, index: number) {
-    const r = await this.status(accountId, id);
+  async readChunk(ownerId: string, id: string, index: number) {
+    const r = await this.status(ownerId, id);
     this.active(r);
     const chunk = r.manifest.chunks[index];
     if (!chunk || !r.confirmed.includes(index)) fail('material_invalid', '分块尚未就绪', 409);
@@ -313,13 +322,13 @@ export class ResumableMaterialTransfer {
   private async *content(record: ResumableMaterialRecord, guard: () => Promise<void>) {
     for (const chunk of record.manifest.chunks) {
       await guard();
-      yield await this.readChunk(record.accountId, record.id, chunk.index);
+      yield await this.readChunk(record.ownerId, record.id, chunk.index);
     }
     await guard();
   }
-  async verify(accountId: string, id: string) {
+  async verify(ownerId: string, id: string) {
     return this.db.coordinate(`material-transfer:${id}`, async () => {
-      const r = await this.status(accountId, id);
+      const r = await this.status(ownerId, id);
       this.active(r);
       if (r.state === 'committed') return r;
       if (r.state === 'committing') fail('material_conflict', '材料正在提交');
@@ -337,9 +346,9 @@ export class ResumableMaterialTransfer {
       return r;
     });
   }
-  async commit(accountId: string, id: string, guard: () => Promise<void>) {
+  async commit(ownerId: string, id: string, guard: () => Promise<void>) {
     return this.db.coordinate(`material-transfer:${id}`, async () => {
-      const r = await this.status(accountId, id);
+      const r = await this.status(ownerId, id);
       await guard();
       if (r.state === 'committed') return r;
       this.active(r);
@@ -363,13 +372,13 @@ export class ResumableMaterialTransfer {
     });
   }
   async setState(
-    accountId: string,
+    ownerId: string,
     id: string,
     state: 'transferring' | 'paused',
     error: string | null = null
   ) {
     return this.db.coordinate(`material-transfer:${id}`, async () => {
-      const r = await this.status(accountId, id);
+      const r = await this.status(ownerId, id);
       this.active(r);
       if (['committed', 'aborted', 'committing'].includes(r.state)) return r;
       r.state = state;
@@ -378,9 +387,9 @@ export class ResumableMaterialTransfer {
       return r;
     });
   }
-  async abort(accountId: string, id: string) {
+  async abort(ownerId: string, id: string) {
     return this.db.coordinate(`material-transfer:${id}`, async () => {
-      const r = await this.status(accountId, id);
+      const r = await this.status(ownerId, id);
       if (r.state === 'committed' || r.state === 'committing')
         fail('material_conflict', '已提交或正在提交的材料不可取消');
       r.state = 'aborted';
@@ -393,13 +402,13 @@ export class ResumableMaterialTransfer {
   async sweep() {
     const rows = (
       await this.db.query(
-        "SELECT id,account_id FROM material_transfers WHERE expires_at<=? AND state NOT IN ('committed','aborted')",
+        "SELECT id,owner_id FROM material_transfers WHERE expires_at<=? AND state NOT IN ('committed','aborted')",
         [this.now()]
       )
     ).rows;
     for (const row of rows)
       await this.db.coordinate(`material-transfer:${row.id}`, async () => {
-        const r = await this.status(String(row.account_id), String(row.id));
+        const r = await this.status(String(row.owner_id), String(row.id));
         if (r.state === 'committed') return;
         if (r.state === 'committing') {
           const receipt = await this.materials.retireIncomplete(r.descriptor.tenantId, r.id);

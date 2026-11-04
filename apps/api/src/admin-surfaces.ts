@@ -1,5 +1,6 @@
 import { listLoginEvents, LoginEventQueryError } from './login-events.js';
 import { newEntityId } from '@keeco/ids';
+import { pgTransaction } from '@keeco/storage';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import type { IdentityService } from '@keeco/identity';
@@ -266,35 +267,73 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     return reply.send({ id: String(body['id'] ?? ''), status: 'deleted' });
   });
 
-  app.post('/api/v1/teams/members', async (request, reply) => {
+  const manageTeamMembership = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    action: 'add' | 'delete'
+  ) => {
     const actor = await requireOrgActor(request, 'team.manage', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { teamId?: string; userId?: string; role?: string };
-    await pool.query(
-      `INSERT INTO team_members (team_id, user_id, role, added_by) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
-      [
-        String(body['teamId'] ?? ''),
-        String(body['userId'] ?? ''),
-        String(body['role'] ?? 'member'),
-        actor.userId
-      ]
-    );
-    return reply
-      .code(201)
-      .send({ teamId: body['teamId'], userId: body['userId'], role: body['role'] ?? 'member' });
-  });
-
-  app.post('/api/v1/teams/members/delete', async (request, reply) => {
-    const actor = await requireOrgActor(request, 'team.manage', reply);
-    if (!actor) return reply;
-    const body = (request.body ?? {}) as { teamId?: string; userId?: string };
-    await pool.query(`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`, [
-      String(body['teamId'] ?? ''),
-      String(body['userId'] ?? '')
-    ]);
-    return reply.send({ teamId: body['teamId'], userId: body['userId'], status: 'removed' });
-  });
+    const teamId = String(body.teamId ?? ''),
+      userId = String(body.userId ?? '');
+    const role = String(body.role ?? 'member');
+    const unavailable = new Error('team_member_target_unavailable');
+    try {
+      await pgTransaction(pool, async (client) => {
+        // Serialize explicit membership changes with this tenant's directory sync.
+        // A manual decision releases prior source ownership of this local relation.
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+          `org-sync:${actor.tenantId}`
+        ]);
+        const verifyTargets = async () => {
+          const team = await client.query(
+            'SELECT 1 FROM teams WHERE id=$1 AND tenant_id=$2 AND deleted=false FOR UPDATE',
+            [teamId, actor.tenantId]
+          );
+          const member = await client.query(
+            "SELECT 1 FROM identity_users WHERE id=$1 AND tenant_id=$2 AND ($3 OR status='active') FOR UPDATE",
+            [userId, actor.tenantId, action === 'delete']
+          );
+          if (!team.rowCount || !member.rowCount) throw unavailable;
+        };
+        await verifyTargets();
+        if (action === 'add')
+          await client.query(
+            `INSERT INTO team_members (team_id,user_id,role,added_by) VALUES ($1,$2,$3,$4)
+             ON CONFLICT (team_id,user_id) DO UPDATE SET role=EXCLUDED.role,added_by=EXCLUDED.added_by`,
+            [teamId, userId, role, actor.userId]
+          );
+        else
+          await client.query('DELETE FROM team_members WHERE team_id=$1 AND user_id=$2', [
+            teamId,
+            userId
+          ]);
+        await client.query(
+          'DELETE FROM org_sync_memberships WHERE tenant_id=$1 AND team_id=$2 AND user_id=$3',
+          [actor.tenantId, teamId, userId]
+        );
+        await verifyTargets();
+      });
+    } catch (error) {
+      if (error !== unavailable) throw error;
+      return reply.code(404).send({
+        error: {
+          code: 'not_found',
+          message: 'Team or member is unavailable in this organization.'
+        }
+      });
+    }
+    return action === 'add'
+      ? reply.code(201).send({ teamId, userId, role })
+      : reply.send({ teamId, userId, status: 'removed' });
+  };
+  app.post('/api/v1/teams/members', (request, reply) =>
+    manageTeamMembership(request, reply, 'add')
+  );
+  app.post('/api/v1/teams/members/delete', (request, reply) =>
+    manageTeamMembership(request, reply, 'delete')
+  );
 
   registerMonthlyQuotaAdmin(app, options);
 

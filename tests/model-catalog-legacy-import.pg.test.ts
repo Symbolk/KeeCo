@@ -76,7 +76,7 @@ CREATE TABLE models (
   id text PRIMARY KEY, tenant_id text NOT NULL, provider_id text NOT NULL,
   owner_user_id text, model_id text NOT NULL, legacy_model_ids text[] NOT NULL DEFAULT '{}',
   upstream_model_id text NOT NULL, upstream_model_name text, base_model_name text,
-  display_name text NOT NULL, model_vendor text,
+  name jsonb NOT NULL CHECK (jsonb_typeof(name)='string'), model_vendor text,
   model_types text[] NOT NULL DEFAULT '{}', model_features text[] NOT NULL DEFAULT '{}',
   protocol_capabilities jsonb, web_search_enabled boolean NOT NULL DEFAULT false,
   context_length bigint, max_output_tokens integer, model_source text, pricing jsonb,

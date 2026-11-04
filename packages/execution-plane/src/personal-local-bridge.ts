@@ -224,9 +224,12 @@ export function createPersonalLocalBridgedRunRouter(
     });
     if (!verdict.settled) {
       if (verdict.blocked === 'run-not-running') return;
-      throw Object.assign(new Error(
-        `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-      ), { code: verdict.blocked });
+      throw Object.assign(
+        new Error(
+          `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
+        ),
+        { code: verdict.blocked }
+      );
     }
   };
 
@@ -295,7 +298,7 @@ export function createPersonalLocalBridgedRunRouter(
         | readonly {
             readonly revisionId: string;
             readonly text: string;
-            readonly sourceTrust?: 'hub';
+            readonly sourceTrust?: 'hub' | 'external';
           }[]
         | null = null;
       if (pinnedSkills.length > 0 || run.binding?.agent) {
@@ -317,6 +320,7 @@ export function createPersonalLocalBridgedRunRouter(
       try {
         const input: AgentRunStartInput = {
           agentOptions,
+          executionGeneration: run.leaseGeneration,
           ...(run.binding ? { executionBinding: run.binding } : {}),
           ...(run.input.sessionContext
             ? {
@@ -466,7 +470,7 @@ export function createPersonalLocalBridgedRunRouter(
         try {
           const run = await options.runs.getRun(runId);
           if (!run || run.executionKind !== 'harness') continue;
-          if (await this.route(runId) === 'bridge') routed += 1;
+          if ((await this.route(runId)) === 'bridge') routed += 1;
         } catch (error) {
           note(runId, 'unrouted', error instanceof Error ? error.message : String(error));
         }

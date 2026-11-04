@@ -1,4 +1,34 @@
 import { assetLocalization, migrateAssetDocument } from '@keeco/contracts';
+import { candidateWithValidatedSource, validateCandidateSourceCommit } from './candidate-source.js';
+import { agentDerivationSourceSchema, type AgentDerivationSource } from './source-evidence.js';
+import { PgAuthorizationAuditStore } from '@keeco/identity';
+import { readServiceLicenseChain } from './service-license-delegation.js';
+import {
+  assertServiceLicenseAudit,
+  assertServiceLicenseBinding,
+  assertServiceLicenseReplacement,
+  validateServiceLicense,
+  validateServiceLicenseRevocation,
+  type AgentServiceLicense,
+  type AgentServiceLicenseRevocation
+} from './service-license.js';
+import {
+  draftWithValidatedSource,
+  initialDraftSourceEvidence,
+  preserveDraftSource,
+  type DraftConstructionSource
+} from './source-evidence.js';
+import {
+  validateAgentCreationCommit,
+  readAgentCreationEvidence,
+  type AgentCreationEvidence
+} from './creation-evidence.js';
+import {
+  assertWorkflowInstallationChange,
+  workflowInstallationLimit,
+  type WorkflowInstallationRecord,
+  type WorkflowInstallationListOptions
+} from './workflow-installation.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -134,6 +164,7 @@ interface DraftRow extends QueryResultRow {
   updated_by: string;
   created_at: Date;
   updated_at: Date;
+  source_evidence?: unknown;
 }
 
 interface EditorRow extends QueryResultRow {
@@ -180,18 +211,22 @@ const toAgent = (row: AgentRow): AgentRecord => ({
   updatedAt: row.updated_at
 });
 
-const toDraft = (row: DraftRow): AgentDraftRecord => ({
-  id: row.id,
-  tenantId: row.tenant_id,
-  agentId: row.agent_id,
-  spec: row.spec,
-  digest: row.digest,
-  version: Number(row.version),
-  createdBy: row.created_by,
-  updatedBy: row.updated_by,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at
-});
+const toDraft = (row: DraftRow): AgentDraftRecord =>
+  draftWithValidatedSource({
+    id: row.id,
+    tenantId: row.tenant_id,
+    agentId: row.agent_id,
+    spec: row.spec,
+    digest: row.digest,
+    version: Number(row.version),
+    createdBy: row.created_by,
+    updatedBy: row.updated_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.source_evidence == null
+      ? {}
+      : { sourceEvidence: row.source_evidence as NonNullable<AgentDraftRecord['sourceEvidence']> })
+  });
 
 const toEditor = (row: EditorRow): DraftEditorDocumentRecord => ({
   id: row.id,
@@ -231,6 +266,7 @@ interface CandidateRow extends QueryResultRow {
   required_suites: string[];
   created_by: string;
   created_at: Date;
+  source_evidence?: unknown;
 }
 
 interface DecisionRow extends QueryResultRow {
@@ -291,18 +327,24 @@ interface InstallationRow extends QueryResultRow {
   uninstalled_at: Date | null;
 }
 
-const toCandidate = (row: CandidateRow): AgentCandidateRecord => ({
-  id: row.id,
-  tenantId: row.tenant_id,
-  agentId: row.agent_id,
-  canonicalSpec: row.canonical_spec,
-  behaviorDigest: row.behavior_digest,
-  candidateDigest: row.candidate_digest,
-  compilerVersion: row.compiler_version,
-  requiredSuites: row.required_suites,
-  createdBy: row.created_by,
-  createdAt: row.created_at
-});
+const toCandidate = (row: CandidateRow): AgentCandidateRecord =>
+  candidateWithValidatedSource({
+    id: row.id,
+    tenantId: row.tenant_id,
+    agentId: row.agent_id,
+    canonicalSpec: row.canonical_spec,
+    behaviorDigest: row.behavior_digest,
+    candidateDigest: row.candidate_digest,
+    compilerVersion: row.compiler_version,
+    requiredSuites: row.required_suites,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    ...(row.source_evidence == null
+      ? {}
+      : {
+          sourceEvidence: row.source_evidence as NonNullable<AgentCandidateRecord['sourceEvidence']>
+        })
+  });
 
 const toDecision = (row: DecisionRow): AdmissionDecisionRecord => ({
   id: row.id,
@@ -363,17 +405,489 @@ const toInstallation = (row: InstallationRow): AgentInstallationRecord => ({
 });
 
 /** PostgreSQL adapter: create trio in one transaction, CAS via WHERE version. */
+const workflowInstallationColumns = `id, account_id AS "accountId", tenant_id AS "tenantId", workflow_id AS "workflowId", release_id AS "releaseId", runtime_revision_id AS "runtimeRevisionId", runtime_revision_digest AS "runtimeRevisionDigest", status, version, created_at AS "createdAt", updated_at AS "updatedAt"`;
+
 export class PgAgentPlatformStore implements AgentPlatformStore {
+  async getWorkflowInstallation(
+    accountId: string,
+    id: string
+  ): Promise<WorkflowInstallationRecord | null> {
+    return (
+      (
+        await this.pool.query<WorkflowInstallationRecord & QueryResultRow>(
+          `SELECT ${workflowInstallationColumns} FROM workflow_account_installations WHERE account_id=$1 AND id=$2`,
+          [accountId, id]
+        )
+      ).rows[0] ?? null
+    );
+  }
+  async listWorkflowInstallations(
+    accountId: string,
+    options: WorkflowInstallationListOptions = {}
+  ): Promise<WorkflowInstallationRecord[]> {
+    const limit = workflowInstallationLimit(options);
+    return (
+      await this.pool.query<WorkflowInstallationRecord & QueryResultRow>(
+        `SELECT ${workflowInstallationColumns} FROM workflow_account_installations WHERE account_id=$1 AND ($2::text IS NULL OR id<$2) AND ($3::boolean OR status='installed') ORDER BY id DESC LIMIT $4`,
+        [accountId, options.beforeId ?? null, options.includeRemoved ?? false, limit]
+      )
+    ).rows;
+  }
+  async putWorkflowInstallation(
+    row: WorkflowInstallationRecord,
+    expectedVersion: number | null
+  ): Promise<void> {
+    if (!row.accountId) throw new AgentPlatformError('agent_invalid', 'Cloud account required');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const previous =
+        (
+          await client.query<WorkflowInstallationRecord & QueryResultRow>(
+            `SELECT ${workflowInstallationColumns} FROM workflow_account_installations WHERE account_id=$1 AND workflow_id=$2 FOR UPDATE`,
+            [row.accountId, row.workflowId]
+          )
+        ).rows[0] ?? null;
+      assertWorkflowInstallationChange(previous, row, expectedVersion);
+      if (expectedVersion === null) {
+        await client.query(
+          `INSERT INTO workflow_account_installations(id,account_id,tenant_id,workflow_id,release_id,runtime_revision_id,runtime_revision_digest,status,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [
+            row.id,
+            row.accountId,
+            row.tenantId,
+            row.workflowId,
+            row.releaseId,
+            row.runtimeRevisionId,
+            row.runtimeRevisionDigest,
+            row.status,
+            row.version,
+            row.createdAt,
+            row.updatedAt
+          ]
+        );
+      } else {
+        const changed = await client.query(
+          `UPDATE workflow_account_installations SET release_id=$1,runtime_revision_id=$2,runtime_revision_digest=$3,status=$4,version=$5,updated_at=$6 WHERE id=$7 AND account_id=$8 AND version=$9`,
+          [
+            row.releaseId,
+            row.runtimeRevisionId,
+            row.runtimeRevisionDigest,
+            row.status,
+            row.version,
+            row.updatedAt,
+            row.id,
+            row.accountId,
+            expectedVersion
+          ]
+        );
+        if (changed.rowCount !== 1)
+          throw new AgentPlatformError(
+            'workflow_installation_conflict',
+            'Workflow installation changed'
+          );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if ((error as { code?: string }).code === '23505')
+        throw new AgentPlatformError(
+          'workflow_installation_conflict',
+          'Workflow installation already exists'
+        );
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
   constructor(private readonly pool: Pool) {}
+  private async lockServiceLicenseParents(client: PoolClient, record: AgentServiceLicense) {
+    if (!record.parent) return;
+    await readServiceLicenseChain(
+      {
+        getServiceLicense: async (tenantId, id) => {
+          // Revocation and replacement hold FOR UPDATE on these same immutable rows.
+          const row = (
+            await client.query(
+              'SELECT * FROM agent_service_licenses WHERE tenant_id=$1 AND id=$2 FOR SHARE',
+              [tenantId, id]
+            )
+          ).rows[0];
+          if (!row) return null;
+          const license = validateServiceLicense(row.payload);
+          if (
+            license.id !== id ||
+            license.scope.tenantId !== tenantId ||
+            license.scope.userId !== row.user_id ||
+            license.agentId !== row.agent_id ||
+            license.idempotencyKey !== row.idempotency_key
+          )
+            throw new AgentPlatformError('agent_service_license_invalid', 'License index mismatch');
+          return license;
+        },
+        getServiceLicenseRevocation: async (tenantId, licenseId) => {
+          const row = (
+            await client.query(
+              'SELECT payload FROM agent_service_license_revocations WHERE tenant_id=$1 AND license_id=$2',
+              [tenantId, licenseId]
+            )
+          ).rows[0];
+          if (!row) return null;
+          const receipt = validateServiceLicenseRevocation(row.payload);
+          if (receipt.scope.tenantId !== tenantId || receipt.licenseId !== licenseId)
+            throw new AgentPlatformError(
+              'agent_service_license_invalid',
+              'Revocation index mismatch'
+            );
+          return receipt;
+        }
+      },
+      record,
+      new Date(),
+      { checkLeafTime: false, checkLeafReplacement: false, allowLeafRevoked: true }
+    );
+  }
+  async replaceServiceLicense(
+    raw: AgentServiceLicense,
+    rawRevocation: AgentServiceLicenseRevocation
+  ): Promise<AgentServiceLicense> {
+    const record = validateServiceLicense(raw);
+    const revocation = validateServiceLicenseRevocation(rawRevocation);
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // The same predecessor lock is held by ordinary revocation. A losing update
+      // cannot insert a new license after another command has consumed it.
+      const row = (
+        await client.query(
+          'SELECT * FROM agent_service_licenses WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+          [record.scope.tenantId, revocation.licenseId]
+        )
+      ).rows[0];
+      const old = row ? validateServiceLicense(row.payload) : null;
+      if (
+        old &&
+        (old.id !== row.id ||
+          old.scope.tenantId !== row.tenant_id ||
+          old.scope.userId !== row.user_id ||
+          old.agentId !== row.agent_id ||
+          old.idempotencyKey !== row.idempotency_key)
+      )
+        throw new AgentPlatformError('agent_service_license_invalid', 'License index mismatch');
+      assertServiceLicenseReplacement(old, record, revocation);
+      const audit = await new PgAuthorizationAuditStore(client).readDecision(
+        record.scope,
+        record.decisionId
+      );
+      assertServiceLicenseAudit(record, audit);
+      assertServiceLicenseAudit(revocation, audit);
+      await this.lockServiceLicenseParents(client, record);
+      const prior = (
+        await client.query(
+          'SELECT payload FROM agent_service_license_revocations WHERE tenant_id=$1 AND license_id=$2',
+          [record.scope.tenantId, revocation.licenseId]
+        )
+      ).rows[0];
+      const existingRow = (
+        await client.query(
+          'SELECT payload FROM agent_service_licenses WHERE tenant_id=$1 AND idempotency_key=$2',
+          [record.scope.tenantId, record.idempotencyKey]
+        )
+      ).rows[0];
+      if (existingRow) {
+        const existing = validateServiceLicense(existingRow.payload);
+        if (
+          existing.scope.tenantId !== record.scope.tenantId ||
+          existing.idempotencyKey !== record.idempotencyKey ||
+          existing.commandDigest !== record.commandDigest
+        )
+          throw new AgentPlatformError(
+            'agent_service_license_conflict',
+            'License idempotency conflict'
+          );
+        assertServiceLicenseReplacement(
+          old,
+          existing,
+          prior ? validateServiceLicenseRevocation(prior.payload) : null
+        );
+        await client.query('COMMIT');
+        return existing;
+      }
+      if (prior)
+        throw new AgentPlatformError(
+          'agent_service_license_conflict',
+          'License was already revoked or replaced'
+        );
+      const source = (
+        await client.query<CandidateRow>(
+          'SELECT * FROM agent_candidates WHERE tenant_id=$1 AND id=$2 FOR SHARE',
+          [record.scope.tenantId, record.candidateId]
+        )
+      ).rows[0];
+      const root = (
+        await client.query(
+          'SELECT payload FROM agent_creation_evidence WHERE tenant_id=$1 AND agent_id=$2 FOR SHARE',
+          [record.scope.tenantId, record.agentId]
+        )
+      ).rows[0];
+      assertServiceLicenseBinding(
+        record,
+        source ? toCandidate(source) : null,
+        root ? readAgentCreationEvidence(root.payload, record.scope.tenantId, record.agentId) : null
+      );
+      const inserted = await client.query(
+        'INSERT INTO agent_service_licenses(id,tenant_id,user_id,agent_id,idempotency_key,payload) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(tenant_id,idempotency_key) DO NOTHING RETURNING id',
+        [
+          record.id,
+          record.scope.tenantId,
+          record.scope.userId,
+          record.agentId,
+          record.idempotencyKey,
+          JSON.stringify(record)
+        ]
+      );
+      if (!inserted.rowCount)
+        throw new AgentPlatformError(
+          'agent_service_license_conflict',
+          'License idempotency conflict'
+        );
+      await client.query(
+        'INSERT INTO agent_service_license_revocations(id,tenant_id,user_id,license_id,payload) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [
+          revocation.id,
+          revocation.scope.tenantId,
+          revocation.scope.userId,
+          revocation.licenseId,
+          JSON.stringify(revocation)
+        ]
+      );
+      await client.query('COMMIT');
+      return record;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  async insertServiceLicense(raw: AgentServiceLicense): Promise<AgentServiceLicense> {
+    const record = validateServiceLicense(raw);
+    if (record.supersedes)
+      throw new AgentPlatformError(
+        'agent_service_license_invalid',
+        'Replacement requires an atomic receipt'
+      );
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await this.lockServiceLicenseParents(client, record);
+      const source = (
+        await client.query<CandidateRow>(
+          'SELECT * FROM agent_candidates WHERE tenant_id=$1 AND id=$2 FOR SHARE',
+          [record.scope.tenantId, record.candidateId]
+        )
+      ).rows[0];
+      const root = (
+        await client.query(
+          'SELECT payload FROM agent_creation_evidence WHERE tenant_id=$1 AND agent_id=$2 FOR SHARE',
+          [record.scope.tenantId, record.agentId]
+        )
+      ).rows[0];
+      assertServiceLicenseBinding(
+        record,
+        source ? toCandidate(source) : null,
+        root ? readAgentCreationEvidence(root.payload, record.scope.tenantId, record.agentId) : null
+      );
+      assertServiceLicenseAudit(
+        record,
+        await new PgAuthorizationAuditStore(client).readDecision(record.scope, record.decisionId)
+      );
+      const result = await client.query(
+        'INSERT INTO agent_service_licenses(id,tenant_id,user_id,agent_id,idempotency_key,payload) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(tenant_id,idempotency_key) DO NOTHING RETURNING id',
+        [
+          record.id,
+          record.scope.tenantId,
+          record.scope.userId,
+          record.agentId,
+          record.idempotencyKey,
+          JSON.stringify(record)
+        ]
+      );
+      if (!result.rowCount) {
+        const row = (
+          await client.query(
+            'SELECT payload FROM agent_service_licenses WHERE tenant_id=$1 AND idempotency_key=$2',
+            [record.scope.tenantId, record.idempotencyKey]
+          )
+        ).rows[0];
+        const existing = validateServiceLicense(row?.payload);
+        if (existing.commandDigest !== record.commandDigest)
+          throw new AgentPlatformError(
+            'agent_service_license_conflict',
+            'License idempotency conflict'
+          );
+        await client.query('COMMIT');
+        return existing;
+      }
+      await client.query('COMMIT');
+      return record;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  async getServiceLicense(tenantId: string, id: string): Promise<AgentServiceLicense | null> {
+    const row = (
+      await this.pool.query('SELECT * FROM agent_service_licenses WHERE tenant_id=$1 AND id=$2', [
+        tenantId,
+        id
+      ])
+    ).rows[0];
+    if (!row) return null;
+    const result = validateServiceLicense(row.payload);
+    if (
+      result.id !== id ||
+      result.scope.tenantId !== tenantId ||
+      result.scope.userId !== row.user_id ||
+      result.agentId !== row.agent_id ||
+      result.idempotencyKey !== row.idempotency_key
+    )
+      throw new AgentPlatformError('agent_service_license_invalid', 'License index mismatch');
+    return result;
+  }
+  async findServiceLicenseByKey(
+    tenantId: string,
+    key: string
+  ): Promise<AgentServiceLicense | null> {
+    const row = (
+      await this.pool.query(
+        'SELECT id FROM agent_service_licenses WHERE tenant_id=$1 AND idempotency_key=$2',
+        [tenantId, key]
+      )
+    ).rows[0];
+    const result = row ? await this.getServiceLicense(tenantId, row.id) : null;
+    if (result && result.idempotencyKey !== key)
+      throw new AgentPlatformError('agent_service_license_invalid', 'License key mismatch');
+    return result;
+  }
+  async insertServiceLicenseRevocation(
+    raw: AgentServiceLicenseRevocation
+  ): Promise<AgentServiceLicenseRevocation> {
+    const record = validateServiceLicenseRevocation(raw);
+    if (record.replacement)
+      throw new AgentPlatformError(
+        'agent_service_license_invalid',
+        'Replacement requires an atomic receipt'
+      );
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const row = (
+        await client.query(
+          'SELECT payload FROM agent_service_licenses WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+          [record.scope.tenantId, record.licenseId]
+        )
+      ).rows[0];
+      const license = row ? validateServiceLicense(row.payload) : null;
+      if (
+        !license ||
+        license.contentDigest !== record.licenseDigest ||
+        license.scope.userId !== record.scope.userId
+      )
+        throw new AgentPlatformError(
+          'agent_service_license_invalid',
+          'Revocation does not bind the license'
+        );
+      assertServiceLicenseAudit(
+        record,
+        await new PgAuthorizationAuditStore(client).readDecision(record.scope, record.decisionId)
+      );
+      const inserted = await client.query(
+        'INSERT INTO agent_service_license_revocations(id,tenant_id,user_id,license_id,payload) VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(tenant_id,license_id) DO NOTHING RETURNING id',
+        [
+          record.id,
+          record.scope.tenantId,
+          record.scope.userId,
+          record.licenseId,
+          JSON.stringify(record)
+        ]
+      );
+      const existing = !inserted.rowCount
+        ? validateServiceLicenseRevocation(
+            (
+              await client.query(
+                'SELECT payload FROM agent_service_license_revocations WHERE tenant_id=$1 AND license_id=$2',
+                [record.scope.tenantId, record.licenseId]
+              )
+            ).rows[0]?.payload
+          )
+        : record;
+      await client.query('COMMIT');
+      return existing;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  async getServiceLicenseRevocation(
+    tenantId: string,
+    licenseId: string
+  ): Promise<AgentServiceLicenseRevocation | null> {
+    const row = (
+      await this.pool.query(
+        'SELECT * FROM agent_service_license_revocations WHERE tenant_id=$1 AND license_id=$2',
+        [tenantId, licenseId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    const record = validateServiceLicenseRevocation(row.payload);
+    if (
+      record.scope.tenantId !== tenantId ||
+      record.licenseId !== licenseId ||
+      record.id !== row.id ||
+      record.scope.userId !== row.user_id
+    )
+      throw new AgentPlatformError(
+        'agent_service_license_invalid',
+        'License revocation index mismatch'
+      );
+    return record;
+  }
 
   async createAgent(
     agent: AgentRecord,
     draft: AgentDraftRecord,
-    editor: DraftEditorDocumentRecord
+    editor: DraftEditorDocumentRecord,
+    creation?: AgentCreationEvidence,
+    upstream?: AgentDerivationSource
   ): Promise<void> {
+    agent = structuredClone(agent);
+    draft = structuredClone(draft);
+    editor = structuredClone(editor);
+    const evidence = creation ? validateAgentCreationCommit(agent, draft, editor, creation) : null;
+    const reference = upstream ? agentDerivationSourceSchema.parse(upstream) : undefined;
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const source = reference
+        ? (
+            await client.query<CandidateRow>(
+              'SELECT * FROM agent_candidates WHERE tenant_id=$1 AND id=$2 FOR SHARE',
+              [agent.tenantId, reference.id]
+            )
+          ).rows[0]
+        : undefined;
+      const candidate = source ? toCandidate(source) : undefined;
+      if (reference && (!candidate || candidate.candidateDigest !== reference.digest))
+        throw new AgentPlatformError(
+          'agent_source_evidence_invalid',
+          'Upstream candidate changed or is missing'
+        );
+      const sourceEvidence = initialDraftSourceEvidence(draft, evidence, candidate);
       await client.query(
         `INSERT INTO agents (id, tenant_id, name, bound_workflow_id, avatar_ref, a2a_disabled, version,
            idempotency_key, create_fingerprint, created_by, updated_by, created_at, updated_at, i18n)
@@ -397,8 +911,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
       );
       await client.query(
         `INSERT INTO agent_drafts (id, tenant_id, agent_id, spec, digest, version,
-           created_by, updated_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+           created_by, updated_by, created_at, updated_at, source_evidence)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
         [
           draft.id,
           draft.tenantId,
@@ -409,7 +923,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
           draft.createdBy,
           draft.updatedBy,
           draft.createdAt,
-          draft.updatedAt
+          draft.updatedAt,
+          JSON.stringify(sourceEvidence)
         ]
       );
       await client.query(
@@ -430,9 +945,26 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
           editor.updatedAt
         ]
       );
+      if (evidence)
+        await client.query(
+          'INSERT INTO agent_creation_evidence (id,tenant_id,agent_id,user_id,payload) VALUES ($1,$2,$3,$4,$5::jsonb)',
+          [
+            evidence.id,
+            evidence.scope.tenantId,
+            evidence.agentId,
+            evidence.scope.userId,
+            JSON.stringify(evidence)
+          ]
+        );
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
+      const conflict = error as { code?: string; constraint?: string };
+      if (
+        conflict.code === '23505' &&
+        conflict.constraint === 'agents_tenant_id_idempotency_key_key'
+      )
+        throw new AgentPlatformError('agent_idempotency_conflict', 'Creation key already exists');
       throw error;
     } finally {
       client.release();
@@ -446,6 +978,18 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     );
     const row = result.rows[0];
     return row ? toAgent(row) : null;
+  }
+
+  async getCreationEvidence(
+    tenantId: string,
+    agentId: string
+  ): Promise<AgentCreationEvidence | null> {
+    const result = await this.pool.query<{ payload: unknown }>(
+      'SELECT payload FROM agent_creation_evidence WHERE tenant_id=$1 AND agent_id=$2',
+      [tenantId, agentId]
+    );
+    const value = result.rows[0];
+    return value ? readAgentCreationEvidence(value.payload, tenantId, agentId) : null;
   }
 
   async findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null> {
@@ -493,10 +1037,24 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
             'INSERT INTO asset_authoring_i18n_backup(kind, id, original) VALUES ($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',
             [kind, row.id, JSON.stringify(row)]
           );
-          await client.query(
-            'UPDATE ' + table + ' SET spec=$1::jsonb,digest=$2,version=version+1 WHERE id=$3',
-            [JSON.stringify(spec), digest, row.id]
-          );
+          if (kind === 'agent') {
+            const current = toDraft(row as DraftRow);
+            await this.writeDraft(
+              client,
+              {
+                ...current,
+                spec: spec as AgentSpec,
+                digest,
+                version: current.version + 1
+              },
+              current.version
+            );
+          } else {
+            await client.query(
+              'UPDATE ' + table + ' SET spec=$1::jsonb,digest=$2,version=version+1 WHERE id=$3',
+              [JSON.stringify(spec), digest, row.id]
+            );
+          }
         }
       }
       await client.query('COMMIT');
@@ -522,10 +1080,69 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return row ? toDraft(row) : null;
   }
 
-  async saveDraft(draft: AgentDraftRecord, expectedVersion: number): Promise<void> {
-    const result = await this.pool.query(
+  async saveDraft(
+    draft: AgentDraftRecord,
+    expectedVersion: number,
+    source?: DraftConstructionSource
+  ): Promise<void> {
+    draft = structuredClone(draft);
+    source = source ? structuredClone(source) : undefined;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await this.writeDraft(client, draft, expectedVersion, source);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async writeDraft(
+    client: PoolClient,
+    draft: AgentDraftRecord,
+    expectedVersion: number,
+    source?: DraftConstructionSource
+  ): Promise<void> {
+    const rows = await client.query<DraftRow>(
+      'SELECT * FROM agent_drafts WHERE tenant_id=$1 AND agent_id=$2 FOR UPDATE',
+      [draft.tenantId, draft.agentId]
+    );
+    const row = rows.rows[0];
+    if (!row) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    const current = toDraft(row);
+    if (current.version !== expectedVersion)
+      throw new AgentPlatformError(
+        'agent_version_conflict',
+        `expected draft version ${expectedVersion}, current is ${current.version}`
+      );
+    let construction: Parameters<typeof preserveDraftSource>[2];
+    if (source) {
+      const runs = await client.query<ConstructionRunRow>(
+        'SELECT * FROM agent_construction_runs WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+        [draft.tenantId, source.runId]
+      );
+      const inputs = await client.query<ConstructionInputRow>(
+        'SELECT * FROM agent_construction_inputs WHERE tenant_id=$1 AND run_id=$2 FOR SHARE',
+        [draft.tenantId, source.runId]
+      );
+      if (!runs.rows[0] || !inputs.rows[0])
+        throw new AgentPlatformError(
+          'agent_source_evidence_invalid',
+          'Construction source is missing'
+        );
+      construction = {
+        reference: source,
+        run: toConstructionRun(runs.rows[0]),
+        input: toConstructionInput(inputs.rows[0])
+      };
+    }
+    const stored = preserveDraftSource(current, draft, construction);
+    await client.query(
       `UPDATE agent_drafts SET spec = $1, digest = $2, version = $3,
-         updated_by = $4, updated_at = $5
+         updated_by = $4, updated_at = $5, source_evidence = $9::jsonb
        WHERE tenant_id = $6 AND agent_id = $7 AND version = $8`,
       [
         JSON.stringify(draft.spec),
@@ -535,17 +1152,10 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         draft.updatedAt,
         draft.tenantId,
         draft.agentId,
-        expectedVersion
+        expectedVersion,
+        stored.sourceEvidence ? JSON.stringify(stored.sourceEvidence) : null
       ]
     );
-    if (result.rowCount === 0) {
-      const current = await this.getDraft(draft.tenantId, draft.agentId);
-      if (!current) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
-      throw new AgentPlatformError(
-        'agent_version_conflict',
-        `expected draft version ${expectedVersion}, current is ${current.version}`
-      );
-    }
   }
 
   async saveDraftWithAgent(
@@ -554,35 +1164,12 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     agent: AgentRecord,
     expectedAgentVersion: number
   ): Promise<void> {
+    draft = structuredClone(draft);
+    agent = structuredClone(agent);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const draftResult = await client.query(
-        `UPDATE agent_drafts SET spec = $1, digest = $2, version = $3,
-           updated_by = $4, updated_at = $5
-         WHERE tenant_id = $6 AND agent_id = $7 AND version = $8`,
-        [
-          JSON.stringify(draft.spec),
-          draft.digest,
-          draft.version,
-          draft.updatedBy,
-          draft.updatedAt,
-          draft.tenantId,
-          draft.agentId,
-          expectedDraftVersion
-        ]
-      );
-      if (draftResult.rowCount === 0) {
-        // Distinguish not-found from conflict before rolling back so the
-        // caller gets the same error code the plain saveDraft path reports.
-        const current = await this.getDraft(draft.tenantId, draft.agentId);
-        throw current
-          ? new AgentPlatformError(
-              'agent_version_conflict',
-              `expected draft version ${expectedDraftVersion}, current is ${current.version}`
-            )
-          : new AgentPlatformError('agent_draft_not_found', 'draft not found');
-      }
+      await this.writeDraft(client, draft, expectedDraftVersion);
       const agentResult = await client.query(
         `UPDATE agents SET bound_workflow_id = $1, avatar_ref = $2, a2a_disabled = $3, version = $4,
            updated_by = $5, updated_at = $6
@@ -845,18 +1432,49 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     }
   }
 
-  async insertCandidate(candidate: AgentCandidateRecord): Promise<void> {
-    await this.writeCandidate(this.pool, candidate);
+  async insertCandidate(
+    candidate: AgentCandidateRecord,
+    expectedDraftVersion?: number
+  ): Promise<void> {
+    candidate = structuredClone(candidate);
+    if (expectedDraftVersion === undefined) {
+      if (candidate.sourceEvidence !== undefined)
+        throw new AgentPlatformError(
+          'agent_source_evidence_invalid',
+          'Candidate source requires a draft commit'
+        );
+      return this.writeCandidate(this.pool, candidate);
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const rows = await client.query<DraftRow>(
+        'SELECT * FROM agent_drafts WHERE tenant_id=$1 AND agent_id=$2 FOR UPDATE',
+        [candidate.tenantId, candidate.agentId]
+      );
+      const row = rows.rows[0];
+      if (!row || Number(row.version) !== expectedDraftVersion)
+        throw new AgentPlatformError('agent_version_conflict', 'Candidate source draft changed');
+      validateCandidateSourceCommit(candidate, toDraft(row));
+      await this.writeCandidate(client, candidate);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   private async writeCandidate(
     connection: Pool | PoolClient,
     candidate: AgentCandidateRecord
   ): Promise<void> {
+    candidateWithValidatedSource(candidate);
     await connection.query(
       `INSERT INTO agent_candidates (id, tenant_id, agent_id, canonical_spec, behavior_digest,
-         candidate_digest, compiler_version, required_suites, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+         candidate_digest, compiler_version, required_suites, created_by, created_at${candidate.sourceEvidence ? ', source_evidence' : ''})
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${candidate.sourceEvidence ? ',$11::jsonb' : ''})`,
       [
         candidate.id,
         candidate.tenantId,
@@ -867,7 +1485,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         candidate.compilerVersion,
         JSON.stringify(candidate.requiredSuites),
         candidate.createdBy,
-        candidate.createdAt
+        candidate.createdAt,
+        ...(candidate.sourceEvidence ? [JSON.stringify(candidate.sourceEvidence)] : [])
       ]
     );
   }
@@ -1293,7 +1912,10 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return row ? toWorkflow(row) : null;
   }
 
-  async listWorkflows(tenantId: string, options: WorkflowListOptions = {}): Promise<WorkflowRecord[]> {
+  async listWorkflows(
+    tenantId: string,
+    options: WorkflowListOptions = {}
+  ): Promise<WorkflowRecord[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const result = await this.pool.query<WorkflowRow>(
       `SELECT * FROM workflows WHERE tenant_id = $1
@@ -2220,17 +2842,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     );
     const row = result.rows[0];
     if (!row) return null;
-    return {
-      id: row.id,
-      tenantId: row.tenant_id,
-      runId: row.run_id,
-      agentId: row.agent_id,
-      baseDraftVersion: Number(row.base_draft_version),
-      source: unmarshalConstructionSource(JSON.stringify(row.source_payload)),
-      sourceDigest: row.source_digest,
-      createdBy: row.created_by,
-      createdAt: row.created_at
-    };
+    return toConstructionInput(row);
   }
 
   async persistConstructionConversion(
@@ -3543,6 +4155,18 @@ const toConstructionRun = (row: ConstructionRunRow): ConstructionRun => ({
   updatedBy: row.updated_by,
   createdAt: row.created_at,
   updatedAt: row.updated_at
+});
+
+const toConstructionInput = (row: ConstructionInputRow): ConstructionInput => ({
+  id: row.id,
+  tenantId: row.tenant_id,
+  runId: row.run_id,
+  agentId: row.agent_id,
+  baseDraftVersion: Number(row.base_draft_version),
+  source: unmarshalConstructionSource(JSON.stringify(row.source_payload)),
+  sourceDigest: row.source_digest,
+  createdBy: row.created_by,
+  createdAt: row.created_at
 });
 
 interface ConstructionInputRow extends QueryResultRow {

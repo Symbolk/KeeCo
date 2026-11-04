@@ -132,6 +132,8 @@ export function createSessionGuard(options: {
           if (
             request.accountPrincipal &&
             (accountOperation ||
+              path === '/api/v1/app-store' ||
+              path.startsWith('/api/v1/app-store/') ||
               path.startsWith('/api/v1/team-spaces') ||
               path.startsWith('/api/v1/memory/') ||
               path === '/api/v1/enterprise-codes/redeem')

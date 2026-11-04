@@ -28,7 +28,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *  - `host.events`: honestly unavailable until a real event source is wired
  *    — never a fake stream. Payload null or {topic: 1..128}; afterCursor,
  *    when present, must match the shared cursor grammar;
- *  - `account.bootstrap` / `account.current` (v1.1, phase 5a): forwarded to
+ *  - `owner.bootstrap` / `owner.current` (v1.1, phase 5a): forwarded to
  *    the LIVE trusted engine entries of the same names through the process
  *    host holder. The bridge owns NO account logic: it validates the payload
  *    exactly (bootstrap: null or {userAgent ≤ 256}; current: null), refuses
@@ -103,7 +103,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 17L
+    private const val PROTOCOL_MINOR = 18L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -130,9 +130,9 @@ object KeecoNativeBridge {
         "peer.command",
         "host.describe",
         "host.events",
-        "account.bootstrap",
-        "account.current",
-        "project.list", "project.get", "project.create", "project.sessions", "session.search",
+        "owner.bootstrap",
+        "owner.current",
+        "project.list", "project.get", "project.create", "project.sessions", "project.sessionPages", "session.search",
         "session.list",
         "session.create",
         "session.history",
@@ -147,7 +147,9 @@ object KeecoNativeBridge {
         "capability.mode.set",
         "capability.settings.batch",
         "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set", "decision.list", "decision.answer", "decision.preferences.get", "decision.preferences.set", "decision.account.preferences.get", "decision.account.preferences.set",
-        "device.describe", "device.start", "device.poll", "device.cancel",
+        "device.execution.status", "device.execution.permission.request", "device.execution.disconnect", "device.execution.query",
+        "device.execution.describe", "device.execution.open", "device.execution.observe", "device.execution.act", "device.execution.close",
+        "office.read", "device.describe", "device.start", "device.poll", "device.cancel",
         "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close",
         "speech.models", "speech.open", "speech.send", "speech.poll", "speech.finish", "speech.close", "speech.preference.get", "speech.preference.save",
         "meeting.get", "meeting.command",
@@ -183,12 +185,13 @@ object KeecoNativeBridge {
     )
     private val TRUSTED_ENTRIES = mapOf(
         "peer.command" to "peer.command",
-        "account.bootstrap" to "account.bootstrap",
-        "account.current" to "account.current",
+        "owner.bootstrap" to "owner.bootstrap",
+        "owner.current" to "owner.current",
         "project.list" to "project.list",
         "project.get" to "project.get",
         "project.create" to "project.create",
         "project.sessions" to "project.sessions",
+        "project.sessionPages" to "project.sessionPages",
         "session.search" to "session.search",
         "session.list" to "session.list",
         "session.create" to "session.create",
@@ -213,6 +216,16 @@ object KeecoNativeBridge {
         "decision.preferences.set" to "decision.preferences.set",
         "decision.account.preferences.get" to "decision.account.preferences.get",
         "decision.account.preferences.set" to "decision.account.preferences.set",
+        "office.read" to "office.read",
+        "device.execution.status" to "device.execution.status",
+        "device.execution.permission.request" to "device.execution.permission.request",
+        "device.execution.disconnect" to "device.execution.disconnect",
+        "device.execution.query" to "device.execution.query",
+        "device.execution.describe" to "device.execution.describe",
+        "device.execution.open" to "device.execution.open",
+        "device.execution.observe" to "device.execution.observe",
+        "device.execution.act" to "device.execution.act",
+        "device.execution.close" to "device.execution.close",
         "device.describe" to "device.describe",
         "device.start" to "device.start",
         "device.poll" to "device.poll",
@@ -482,7 +495,7 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
-            "project.list", "account.current", "model.settings.get", "model.default.get", "agent.catalog",
+            "project.list", "owner.current", "model.settings.get", "model.default.get", "agent.catalog",
             "session.draft.create", "runtime.modes", "runtime.ui.snapshot",
             "account.connection.list", "account.connection.authorization.status",
             "account.connection.authorization.cancel" -> {
@@ -492,7 +505,7 @@ object KeecoNativeBridge {
                 }
                 "null"
             }
-            "project.get", "project.create", "project.sessions", "session.search" -> {
+            "project.get", "project.create", "project.sessions", "project.sessionPages", "session.search" -> {
                 if (payload == null || !validNavigationPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
@@ -531,7 +544,9 @@ object KeecoNativeBridge {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
             }
-            "device.describe", "device.start", "device.poll", "device.cancel",
+            "device.execution.status", "device.execution.permission.request", "device.execution.disconnect", "device.execution.query",
+        "device.execution.describe", "device.execution.open", "device.execution.observe", "device.execution.act", "device.execution.close",
+        "office.read", "device.describe", "device.start", "device.poll", "device.cancel",
             "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close" -> {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
@@ -564,7 +579,7 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
-            "account.bootstrap" -> {
+            "owner.bootstrap" -> {
                 if (!validBootstrapPayload(payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
@@ -835,6 +850,30 @@ object KeecoNativeBridge {
 
     private fun validNavigationPayload(operation: String, payload: Map<*, *>): Boolean {
         val keys = stringKeys(payload) ?: return false
+        if (operation == "project.sessionPages") {
+            if (keys.toSet() != setOf("queries")) return false
+            val queries = payload["queries"] as? List<*> ?: return false
+            if (queries.size !in 1..32) return false
+            val entityId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+            var projectCount = 0
+            for (value in queries) {
+                val query = value as? Map<*, *> ?: return false
+                if (query.keys.any { it !in setOf("projectIds", "before") }) return false
+                val ids = query["projectIds"] as? List<*> ?: return false
+                if (ids.size !in 1..200 || ids.toSet().size != ids.size ||
+                    ids.any { it !is String || !entityId.matches(it) }) return false
+                projectCount += ids.size
+                if (projectCount > 200) return false
+                if (query.containsKey("before")) {
+                    val cursor = query["before"] as? Map<*, *> ?: return false
+                    if (cursor.keys != setOf("id", "updatedAt") ||
+                        (cursor["id"] as? String)?.let { entityId.matches(it) } != true ||
+                        !bounded(cursor["updatedAt"], 1, 64)) return false
+                }
+            }
+            // The shared schema additionally validates the ISO timestamp before execution.
+            return true
+        }
         if (operation == "project.get" || operation == "project.sessions") {
             return keys.toSet() == setOf("projectId") && payload["projectId"] is String &&
                 Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}").matches(payload["projectId"] as String)
@@ -966,7 +1005,7 @@ object KeecoNativeBridge {
     }
 
     /**
-     * account.bootstrap accepts null, {}, or { userAgent: 0..256 chars } only
+     * owner.bootstrap accepts null, {}, or { userAgent: 0..256 chars } only
      * (the shared validator in @keeco/contracts/mobile-native-bridge treats
      * null and {} identically — no audit metadata — and refuses every other
      * key).

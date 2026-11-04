@@ -41,7 +41,7 @@ export function QueryState<T>({
   children: (data: T) => ReactNode;
 }) {
   useInterfaceLanguage();
-  if (isLoading) {
+  if (isLoading && (data === undefined || isEmpty(data))) {
     return (
       <>
         {skeleton ??
@@ -64,11 +64,11 @@ export function QueryState<T>({
         domain="load"
         value="failed"
         layout={layout}
-        title={errorMessage}
+        title={errorMessage ?? presentation.message}
         description={detail ?? presentation.description}
         actions={
           onRetry && (
-            <Button type="text" onClick={onRetry}>
+            <Button variant="outlined" onClick={onRetry}>
               {interfaceCopy('重试')}
             </Button>
           )
@@ -107,7 +107,7 @@ export function queryErrorPresentation(error: ApiError): {
   if (error.status === 503) {
     return {
       message: interfaceCopy('依赖服务暂不可用'),
-      description: interfaceCopy('服务暂不可用，请稍后重试。')
+      description: interfaceCopy('请稍后重试。')
     };
   }
   if (error.status >= 500) {

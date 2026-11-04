@@ -1,0 +1,17 @@
+{
+  "isolated": true,
+  "hostProfile": "mobile",
+  "physicalPhoneTested": false,
+  "browserExecuted": false,
+  "modelCalls": 0,
+  "pid": 46678,
+  "checks": [
+    "fresh_mobile_mode_direct_files_and_real_session_import_both_aliases",
+    "trusted_mobile_host_refuses_original_and_command_mutations_and_parse_retry"
+  ],
+  "itemId": "01a193e0-d3c2-725e-b0ec-f2e88d8c923c",
+  "version": "2026.11.01.2",
+  "attachmentId": "01a193e0-f102-712c-a605-79a2e12ed2f7",
+  "passed": false,
+  "error": "/api/v1/artifacts/undefined/content: {\"error\":{\"code\":\"artifact_not_found\",\"message\":\"artifact not found\",\"requestId\":\"01a193e0-f575-753b-a7fc-01bc3ec2e097\"}}\n\n404 !== 200\n"
+}

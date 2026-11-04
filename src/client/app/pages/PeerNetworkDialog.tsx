@@ -17,9 +17,13 @@ export function PeerNetworkDialog({
   onClose(): void;
   onChanged(): void;
 }) {
-  const [serviceId, setServiceId] = useState(pair.networkServiceId ?? pair.relayRoutes?.[0]?.connectionId ?? '');
+  const [serviceId, setServiceId] = useState(
+    pair.networkServiceId ?? pair.relayRoutes?.[0]?.connectionId ?? ''
+  );
   const [ttl, setTtl] = useState(3600);
-  const [mode, setMode] = useState<'direct-preferred' | 'relay-only'>(pair.connectionMode === 'direct-preferred' ? 'direct-preferred' : 'relay-only');
+  const [mode, setMode] = useState<'direct-preferred' | 'relay-only'>(
+    pair.connectionMode === 'direct-preferred' ? 'direct-preferred' : 'relay-only'
+  );
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const [error, setError] = useState('');
@@ -106,8 +110,16 @@ export function PeerNetworkDialog({
           </Button>
           <label>
             {interfaceCopy('连接方式')}
-            <Select aria-label={interfaceCopy('连接方式')} disabled={busy} value={mode} onChange={setMode}
-              options={[{ value: 'direct-preferred', label: interfaceCopy('自动直连') }, { value: 'relay-only', label: interfaceCopy('通过连接服务') }]} />
+            <Select
+              aria-label={interfaceCopy('连接方式')}
+              disabled={busy}
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'direct-preferred', label: interfaceCopy('自动直连') },
+                { value: 'relay-only', label: interfaceCopy('通过连接服务') }
+              ]}
+            />
           </label>
           <label>
             {interfaceCopy('允许连接多久')}
@@ -123,9 +135,25 @@ export function PeerNetworkDialog({
               ]}
             />
           </label>
-          <p>{interfaceCopy(mode === 'direct-preferred' ? '双方都需允许。对方和连接服务可看到你的网络地址；无法直连时通过服务连接，内容始终加密。' : '双方都需允许。服务可看到设备的连接时间，传输内容保持加密。')}</p>
-          {pair.networkExpiresAt && <p>{interfaceCopy('当前许可到期：')}{new Date(pair.networkExpiresAt).toLocaleString()}</p>}
-          <Button type="text" loading={busy} disabled={!selected} onClick={() => void save(true)}>
+          <p>
+            {interfaceCopy(
+              mode === 'direct-preferred'
+                ? '双方都需允许。对方和连接服务可看到你的网络地址；无法直连时通过服务连接，内容始终加密。'
+                : '双方都需允许。服务可看到设备的连接时间，传输内容保持加密。'
+            )}
+          </p>
+          {pair.networkExpiresAt && (
+            <p>
+              {interfaceCopy('当前许可到期：')}
+              {new Date(pair.networkExpiresAt).toLocaleString()}
+            </p>
+          )}
+          <Button
+            type="primary"
+            loading={busy}
+            disabled={!selected}
+            onClick={() => void save(true)}
+          >
             {interfaceCopy('允许跨网络连接')}
           </Button>
           <Button type="text" disabled={busy} onClick={() => void save(false)}>

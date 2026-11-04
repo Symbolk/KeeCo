@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, open, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,7 @@ afterEach(async () => {
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-material-resume-'));
   let db = await SqliteDatabase.open(join(dir, 'data.sqlite'));
+  const localOwner = await ensureTestLocalOwner(db);
   let now = Date.now();
   let free = 1024 ** 3;
   const build = async () => {
@@ -42,7 +44,7 @@ async function fixture() {
     return { artifacts, materials, transfers, meta };
   };
   let owner = await build();
-  const accountId = newEntityId(),
+  const ownerId = localOwner.ownerId,
     pairingId = newEntityId(),
     grantId = newEntityId();
   const bytes = Buffer.alloc(3 * 262144 + 91, 42);
@@ -58,7 +60,7 @@ async function fixture() {
     bytes
   );
   const input = {
-    accountId,
+    ownerId,
     pairingId,
     grantId,
     sourceId: newEntityId(),
@@ -72,7 +74,7 @@ async function fixture() {
       mediaType: manifest.mediaType,
       digest: manifest.digest,
       purpose: 'reference' as const,
-      recipients: [accountId],
+      recipients: [ownerId],
       retentionUntil: new Date(now + 86400000).toISOString()
     },
     expiresAt: new Date(now + 3600000).toISOString()
@@ -100,12 +102,12 @@ async function fixture() {
     async fill(id: string) {
       for (const c of manifest.chunks)
         await owner.transfers.putChunk(
-          accountId,
+          ownerId,
           id,
           c.index,
           bytes.subarray(c.index * 262144, c.index * 262144 + c.sizeBytes)
         );
-      await owner.transfers.verify(accountId, id);
+      await owner.transfers.verify(ownerId, id);
     }
   };
   cleanups.push(async () => {
@@ -118,21 +120,21 @@ it('persists acknowledged blocks, rejects corrupt/replayed-different blocks and 
   const f = await fixture(),
     r = await f.prepare(),
     t = f.owner.transfers;
-  await t.putChunk(r.accountId, r.id, 0, f.bytes.subarray(0, 262144));
-  await t.putChunk(r.accountId, r.id, 0, f.bytes.subarray(0, 262144));
-  await expect(t.putChunk(r.accountId, r.id, 0, Buffer.alloc(262144))).rejects.toMatchObject({
+  await t.putChunk(r.ownerId, r.id, 0, f.bytes.subarray(0, 262144));
+  await t.putChunk(r.ownerId, r.id, 0, f.bytes.subarray(0, 262144));
+  await expect(t.putChunk(r.ownerId, r.id, 0, Buffer.alloc(262144))).rejects.toMatchObject({
     code: 'material_digest_mismatch'
   });
-  await expect(t.verify(r.accountId, r.id)).rejects.toThrow();
+  await expect(t.verify(r.ownerId, r.id)).rejects.toThrow();
   await expect(t.status(newEntityId(), r.id)).rejects.toMatchObject({
     code: 'material_not_permitted'
   });
-  await t.setState(r.accountId, r.id, 'transferring');
+  await t.setState(r.ownerId, r.id, 'transferring');
   await f.restart();
-  expect((await f.owner.transfers.status(r.accountId, r.id)).confirmed).toEqual([0]);
-  expect((await f.owner.transfers.status(r.accountId, r.id)).state).toBe('paused');
+  expect((await f.owner.transfers.status(r.ownerId, r.id)).confirmed).toEqual([0]);
+  expect((await f.owner.transfers.status(r.ownerId, r.id)).state).toBe('paused');
   await f.fill(r.id);
-  const done = await f.owner.transfers.commit(r.accountId, r.id, async () => {});
+  const done = await f.owner.transfers.commit(r.ownerId, r.id, async () => {});
   expect(done.state).toBe('committed');
   expect((await f.owner.materials.receipt(r.descriptor.tenantId, r.id))?.artifactId).toBe(
     done.receipt?.artifactId
@@ -150,10 +152,10 @@ it('reserves bounded space, preserves idempotency and keeps staged bytes unavail
   ).rejects.toMatchObject({ code: 'material_conflict' });
   expect(await f.owner.materials.receipt(r.descriptor.tenantId, r.id)).toBeNull();
   await expect(f.owner.artifacts.open(r.descriptor.tenantId, r.id)).rejects.toThrow();
-  await f.owner.transfers.abort(r.accountId, r.id);
+  await f.owner.transfers.abort(r.ownerId, r.id);
   await expect(readFile(join(f.dir, 'staging', r.id, '0'))).rejects.toThrow();
   await expect(
-    f.owner.transfers.putChunk(r.accountId, r.id, 0, f.bytes.subarray(0, 262144))
+    f.owner.transfers.putChunk(r.ownerId, r.id, 0, f.bytes.subarray(0, 262144))
   ).rejects.toThrow();
 });
 it('detects disk corruption before verification and cleans expired staging', async () => {
@@ -161,12 +163,12 @@ it('detects disk corruption before verification and cleans expired staging', asy
     r = await f.prepare();
   await f.fill(r.id);
   await writeFile(join(f.dir, 'staging', r.id, '1'), 'corrupt');
-  await expect(f.owner.transfers.verify(r.accountId, r.id)).rejects.toMatchObject({
+  await expect(f.owner.transfers.verify(r.ownerId, r.id)).rejects.toMatchObject({
     code: 'material_digest_mismatch'
   });
   f.advance(3600001);
   await f.owner.transfers.sweep();
-  expect((await f.owner.transfers.status(r.accountId, r.id)).state).toBe('aborted');
+  expect((await f.owner.transfers.status(r.ownerId, r.id)).state).toBe('aborted');
 });
 it('recovers an interrupted publication through the original artifact owner with the same artifact ID', async () => {
   const f = await fixture(),
@@ -174,17 +176,17 @@ it('recovers an interrupted publication through the original artifact owner with
   await f.fill(r.id);
   let count = 0;
   await expect(
-    f.owner.transfers.commit(r.accountId, r.id, async () => {
+    f.owner.transfers.commit(r.ownerId, r.id, async () => {
       if (++count === 3) throw new Error('local authorization interrupted');
     })
   ).rejects.toThrow();
   const prior = await f.owner.materials.receipt(r.descriptor.tenantId, r.id);
   expect(prior?.status).toBe('failed');
   await f.restart();
-  const done = await f.owner.transfers.commit(r.accountId, r.id, async () => {});
+  const done = await f.owner.transfers.commit(r.ownerId, r.id, async () => {});
   expect(done.receipt?.artifactId).toBe(prior?.artifactId);
   expect(done.state).toBe('committed');
-  const replay = await f.owner.transfers.commit(r.accountId, r.id, async () => {});
+  const replay = await f.owner.transfers.commit(r.ownerId, r.id, async () => {});
   expect(replay.receipt?.artifactId).toBe(done.receipt?.artifactId);
 });
 it('recovers a lost transfer receipt after successful material publication without creating a second artifact', async () => {
@@ -204,12 +206,12 @@ it('recovers a lost transfer receipt after successful material publication witho
     }
     return query(...args);
   };
-  await expect(f.owner.transfers.commit(r.accountId, r.id, async () => {})).rejects.toThrow(
+  await expect(f.owner.transfers.commit(r.ownerId, r.id, async () => {})).rejects.toThrow(
     'lost state write'
   );
   const published = await f.owner.materials.receipt(r.descriptor.tenantId, r.id);
   expect(published?.status).toBe('available');
-  const done = await f.owner.transfers.commit(r.accountId, r.id, async () => {});
+  const done = await f.owner.transfers.commit(r.ownerId, r.id, async () => {});
   expect(done.receipt?.artifactId).toBe(published?.artifactId);
 });
 it('deadline cleanup retires interrupted writes and preserves an already available publication', async () => {
@@ -218,13 +220,13 @@ it('deadline cleanup retires interrupted writes and preserves an already availab
   await f.fill(r.id);
   let checks = 0;
   await expect(
-    f.owner.transfers.commit(r.accountId, r.id, async () => {
+    f.owner.transfers.commit(r.ownerId, r.id, async () => {
       if (++checks === 3) throw new Error('interrupted');
     })
   ).rejects.toThrow();
   f.advance(3600001);
   await f.owner.transfers.sweep();
-  expect((await f.owner.transfers.status(r.accountId, r.id)).state).toBe('aborted');
+  expect((await f.owner.transfers.status(r.ownerId, r.id)).state).toBe('aborted');
   expect((await f.owner.materials.receipt(r.descriptor.tenantId, r.id))?.status).toBe('deleted');
 });
 
@@ -245,17 +247,17 @@ it('never confirms a partial ENOSPC write and replaces it on the original resuma
   });
   try {
     await expect(
-      f.owner.transfers.putChunk(r.accountId, r.id, 0, f.bytes.subarray(0, 262144))
+      f.owner.transfers.putChunk(r.ownerId, r.id, 0, f.bytes.subarray(0, 262144))
     ).rejects.toMatchObject({ code: 'ENOSPC' });
   } finally {
     write.mockRestore();
   }
   expect(await readFile(join(f.dir, 'staging', r.id, '0.part'))).toHaveLength(17);
-  expect((await f.owner.transfers.status(r.accountId, r.id)).confirmed).toEqual([]);
+  expect((await f.owner.transfers.status(r.ownerId, r.id)).confirmed).toEqual([]);
   expect(await f.owner.materials.receipt(r.descriptor.tenantId, r.id)).toBeNull();
   await f.restart();
   await f.fill(r.id);
-  const done = await f.owner.transfers.commit(r.accountId, r.id, async () => {});
+  const done = await f.owner.transfers.commit(r.ownerId, r.id, async () => {});
   expect(done.id).toBe(r.id);
   expect(done.state).toBe('committed');
   const { stream } = await f.owner.artifacts.open(r.descriptor.tenantId, done.receipt!.artifactId);

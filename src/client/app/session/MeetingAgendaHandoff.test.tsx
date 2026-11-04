@@ -34,7 +34,7 @@ it('starts the shared recorder only after native launch acknowledgement', async 
   captured.mockImplementation(() => expect(mocks.command).toHaveBeenCalledOnce());
   render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={owner}
       assertActive={() => {}}
@@ -55,7 +55,7 @@ it('does not start recording when native launch fails or the plugin has been unl
   mocks.command.mockRejectedValue(new Error('宿主不可用'));
   const view = render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={owner}
       assertActive={() => {}}
@@ -66,7 +66,7 @@ it('does not start recording when native launch fails or the plugin has been unl
   expect(captured).not.toHaveBeenCalled();
   view.rerender(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={owner}
       assertActive={() => {
@@ -84,7 +84,7 @@ it('renders no handoff for an ordinary session and exposes real read failures wi
   mocks.get.mockRejectedValueOnce(new Error('无权查看此日程'));
   const view = render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={meeting()}
       assertActive={() => {}}
@@ -107,7 +107,7 @@ it('ignores a previous session lookup after switching sessions', async () => {
   );
   const view = render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="old"
       meeting={meeting()}
       assertActive={() => {}}
@@ -116,7 +116,7 @@ it('ignores a previous session lookup after switching sessions', async () => {
   mocks.get.mockResolvedValueOnce({ event: null, nativeLaunch: false });
   view.rerender(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="new"
       meeting={meeting()}
       assertActive={() => {}}
@@ -144,7 +144,7 @@ it('consumes an explicit recording request once and never restarts on remount', 
   });
   const view = render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={owner}
       assertActive={() => {}}
@@ -160,7 +160,7 @@ it('consumes an explicit recording request once and never restarts on remount', 
   view.unmount();
   render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={owner}
       assertActive={() => {}}
@@ -181,7 +181,7 @@ it('revalidates web meetings before recording without launching the invitation t
   const owner = meeting();
   render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={owner}
       assertActive={() => {}}
@@ -207,7 +207,7 @@ it('disposes preauthorized audio when the authoritative event binding changed', 
   const owner = meeting();
   render(
     <AgendaHandoff
-      accountId="account"
+      subjectId="account"
       sessionId="session"
       meeting={owner}
       assertActive={() => {}}

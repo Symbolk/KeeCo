@@ -183,7 +183,9 @@ export async function openConnectedCodingModel(
         row?.version !== version ||
         history?.checksum !== createHash('sha256').update(JSON.stringify(statements)).digest('hex')
       )
-        throw new Error('acceptance_identity_schema_mismatch');
+        throw new Error(
+          `acceptance_identity_schema_mismatch:${domain}:stored=${String(row?.version)}:required=${version}:checksum=${history?.checksum === createHash('sha256').update(JSON.stringify(statements)).digest('hex') ? 'matches' : 'differs'}`
+        );
     }
   };
   const diagnostics = connectedCredentialDiagnostics(
@@ -193,14 +195,43 @@ export async function openConnectedCodingModel(
     const credentials = await SqliteDeviceTrustStore.open(database, {
       outboundSealer: diagnostics.sealer
     });
-    const links = new SqliteAccountConnections(database);
-    const owners = db
+    // Read-only compatibility for an installation whose recoverable owner migration
+    // has not yet moved its connection rows. No account or owner is created here.
+    const ownerColumn = db
       .prepare(
-        "SELECT DISTINCT local_account_id FROM identity_account_connections WHERE state='connected'"
+        "SELECT name FROM pragma_table_info('identity_account_connections') WHERE name='owner_id'"
       )
-      .all();
+      .get();
+    const connectionStore = ownerColumn ? new SqliteAccountConnections(database) : null;
+    const ownerQuery = ownerColumn
+      ? "SELECT DISTINCT owner_id AS reader_key FROM identity_account_connections WHERE state='connected'"
+      : "SELECT DISTINCT c.local_account_id AS reader_key FROM identity_account_connections c JOIN identity_local_defaults d ON d.account_id=c.local_account_id JOIN identity_accounts a ON a.id=d.account_id AND a.status='active' WHERE c.state='connected'";
+    const owners = db.prepare(ownerQuery).all();
+    if (owners.length === 0) throw new Error('acceptance_connected_account_missing');
     if (owners.length !== 1) throw new Error('acceptance_connected_account_ambiguous');
-    const connections = (await links.list(String(owners[0]!.local_account_id))).filter(
+    const links = {
+      async list(readerKey: string) {
+        if (connectionStore)
+          return (await connectionStore.list(readerKey)).map((link) => ({ ...link, readerKey }));
+        // Current connection state is read on every model request and stream check.
+        return db
+          .prepare(
+            "SELECT c.* FROM identity_account_connections c JOIN identity_local_defaults d ON d.account_id=c.local_account_id JOIN identity_accounts a ON a.id=d.account_id AND a.status='active' WHERE c.local_account_id=?"
+          )
+          .all(readerKey)
+          .map((row) => ({
+            id: String(row.id),
+            readerKey,
+            accountId: String(row.remote_account_id),
+            deviceId: row.device_id === null ? null : String(row.device_id),
+            baseUrl: String(row.base_url),
+            targetScope: String(row.target_scope),
+            state: String(row.state),
+            ...(typeof row.instance_id === 'string' ? { instanceId: row.instance_id } : {})
+          }));
+      }
+    };
+    const connections = (await links.list(String(owners[0]!.reader_key))).filter(
       (link) => link.state === 'connected'
     );
     const candidates = [];
@@ -218,7 +249,7 @@ export async function openConnectedCodingModel(
         signal?: AbortSignal,
         onDelta?: (delta: ModelStreamDelta) => void
       ) => {
-        const current = (await links.list(connection.localAccountId)).find(
+        const current = (await links.list(connection.readerKey)).find(
           (link) =>
             link.id === connection.id &&
             link.deviceId === connection.deviceId &&
@@ -259,7 +290,7 @@ export async function openConnectedCodingModel(
           ...(onDelta ? { onDelta } : {}),
           assertCurrent: async () => {
             if (
-              !(await links.list(current.localAccountId)).some(
+              !(await links.list(current.readerKey)).some(
                 (link) =>
                   link.id === current.id &&
                   link.deviceId === current.deviceId &&
@@ -280,7 +311,7 @@ export async function openConnectedCodingModel(
         const currentSpeech = async () => {
           let phase = 'connection';
           try {
-            const current = (await links.list(connection.localAccountId)).find(
+            const current = (await links.list(connection.readerKey)).find(
               (link) =>
                 link.id === connection.id &&
                 link.deviceId === connection.deviceId &&

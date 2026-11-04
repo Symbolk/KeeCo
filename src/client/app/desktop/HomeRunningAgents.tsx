@@ -170,14 +170,23 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
 }
 export function HomeRunningAgents({
   agents,
-  inline = false
+  inline = false,
+  maxSessions
 }: {
   agents: RunningAgentGroup[];
   inline?: boolean;
+  maxSessions?: number;
 }) {
+  let remaining = maxSessions ?? Infinity;
+  const visibleAgents = agents.flatMap((agent) => {
+    if (remaining <= 0) return [];
+    const sessions = agent.sessions.slice(0, remaining);
+    remaining -= sessions.length;
+    return sessions.length ? [{ ...agent, sessions }] : [];
+  });
   return (
     <div className={inline ? 'home-agent-records' : 'home-agent-grid'}>
-      {agents.map((agent) => (
+      {(maxSessions === undefined ? agents : visibleAgents).map((agent) => (
         <RunningAgent key={agent.key} agent={agent} inline={inline} />
       ))}
     </div>

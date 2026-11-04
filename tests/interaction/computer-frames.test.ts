@@ -26,7 +26,7 @@ function setup() {
   const store = {
     getResource: async () => ({
       id: resourceId,
-      ownerAccountId: owner,
+      ownerSubjectId: owner,
       status: 'ready',
       fence: 1,
       nodeId: newEntityId(),
@@ -81,7 +81,7 @@ describe('native live frame lifetime', () => {
     expect(fixture.remove).toHaveBeenCalledTimes(1);
     expect(fixture.remove).toHaveBeenCalledWith({
       attachmentId: fixture.attachmentId,
-      ownerAccountId: fixture.owner
+      ownerSubjectId: fixture.owner
     });
   });
   it('withholds pixels when authorization changes during capture', async () => {

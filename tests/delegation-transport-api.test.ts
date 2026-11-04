@@ -1,3 +1,4 @@
+import { openTestLocalOwner } from './helpers/local-owner.js';
 import type { InjectOptions } from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -40,28 +41,9 @@ import type { FastifyInstance } from 'fastify';
 const HOST = '127.0.0.1';
 const ORIGIN = `http://${HOST}`;
 const COOKIE = 'keeco_session';
-const TOKEN = 'tok-deleg-0123456789abcdef';
-const TENANT = 'tenant-local';
-const USER = 'user-1';
+let TOKEN = 'tok-deleg-0123456789abcdef';
+let TENANT = 'tenant-local';
 const AUTH = { host: HOST, origin: ORIGIN, cookie: `${COOKIE}=${TOKEN}` };
-
-const principalOf = (accountId: string) => ({
-  authentication: {
-    kind: 'account-session' as const,
-    accountId,
-    sessionId: `ses-${accountId}`
-  },
-  email: 'local@example.test',
-  displayName: 'Local',
-  session: {
-    id: `ses-${accountId}`,
-    createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    rememberMe: false,
-    ip: null,
-    userAgent: null
-  }
-});
 
 /** The scripted host seam: only submit/cancel/inspect/loadResult are fake. */
 function scriptedExecution() {
@@ -172,13 +154,11 @@ describe('delegation transport routes (target side)', () => {
       retentionMs: 1_000,
       now: () => new Date(currentTime)
     });
-    const accounts = {
-      localDefault: async () => ({
-        login: { token: TOKEN, principal: principalOf('acc-1') },
-        tenantId: TENANT
-      }),
-      resolve: async (token: string) => (token === TOKEN ? principalOf('acc-1') : null)
-    };
+    const owners = await openTestLocalOwner(database);
+    const bootstrap = await owners.bootstrap({ ip: HOST, userAgent: 'isolated-transport' });
+    TOKEN = bootstrap.token;
+    TENANT = bootstrap.owner.tenantId;
+    AUTH.cookie = `${COOKIE}=${TOKEN}`;
     app = createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
@@ -189,8 +169,8 @@ describe('delegation transport routes (target side)', () => {
         stage: 'data',
         capabilities: [{ domain: 'sessions', state: 'available' }]
       }),
-      accounts,
-      resolveActor: async () => ({ tenantId: TENANT, userId: USER })
+      owners,
+      resolveActor: async () => bootstrap.owner
     });
     registerDelegationTransportRoutes(app, {
       service,
@@ -517,13 +497,11 @@ describe('delegation transport bounded pause (R13, A04 round 16)', () => {
       retentionMs: 60_000,
       now: () => new Date(frozen)
     });
-    const accounts = {
-      localDefault: async () => ({
-        login: { token: TOKEN, principal: principalOf('acc-1') },
-        tenantId: TENANT
-      }),
-      resolve: async (token: string) => (token === TOKEN ? principalOf('acc-1') : null)
-    };
+    const owners = await openTestLocalOwner(database);
+    const bootstrap = await owners.bootstrap({ ip: HOST, userAgent: 'isolated-transport' });
+    TOKEN = bootstrap.token;
+    TENANT = bootstrap.owner.tenantId;
+    AUTH.cookie = `${COOKIE}=${TOKEN}`;
     app = createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
@@ -534,8 +512,8 @@ describe('delegation transport bounded pause (R13, A04 round 16)', () => {
         stage: 'data',
         capabilities: [{ domain: 'sessions', state: 'available' }]
       }),
-      accounts,
-      resolveActor: async () => ({ tenantId: TENANT, userId: USER })
+      owners,
+      resolveActor: async () => bootstrap.owner
     });
     registerDelegationTransportRoutes(app, {
       service,
@@ -627,13 +605,11 @@ describe('delegation transport device-credential path (03b, §9.6 amendment)', (
       retentionMs: 60_000
     });
     judgeCalls = [];
-    const accounts = {
-      localDefault: async () => ({
-        login: { token: TOKEN, principal: principalOf('acc-1') },
-        tenantId: TENANT
-      }),
-      resolve: async (token: string) => (token === TOKEN ? principalOf('acc-1') : null)
-    };
+    const owners = await openTestLocalOwner(database);
+    const bootstrap = await owners.bootstrap({ ip: HOST, userAgent: 'isolated-transport' });
+    TOKEN = bootstrap.token;
+    TENANT = bootstrap.owner.tenantId;
+    AUTH.cookie = `${COOKIE}=${TOKEN}`;
     app = createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
@@ -644,8 +620,8 @@ describe('delegation transport device-credential path (03b, §9.6 amendment)', (
         stage: 'data',
         capabilities: [{ domain: 'sessions', state: 'available' }]
       }),
-      accounts,
-      resolveActor: async () => ({ tenantId: TENANT, userId: USER })
+      owners,
+      resolveActor: async () => bootstrap.owner
     });
     registerDelegationTransportRoutes(app, {
       service,

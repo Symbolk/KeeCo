@@ -1,20 +1,19 @@
+import type { ExecutionTarget } from '@keeco/agent-runtime';
+import { configSchema, loadConfig } from '@keeco/config';
+import type { ExecutionCommand } from '@keeco/contracts';
 import { Context } from '@keeco/cordis';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { composeExecutionWorker } from '@keeco/execution-plane';
+import { newEntityId } from '@keeco/ids';
+import { standardMcpPluginKey } from '@keeco/protocol-mcp';
+import { createPool, migrate } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import type { ExecutionTarget } from '@keeco/agent-runtime';
-import type { ExecutionCommand } from '@keeco/contracts';
-import { configSchema, loadConfig } from '@keeco/config';
-import { composeExecutionWorker } from '@keeco/execution-plane';
-import { standardMcpPluginKey } from '@keeco/protocol-mcp';
-import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
-import { chromium } from 'playwright';
 import { buildApp } from '../apps/api/src/app.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
@@ -84,7 +83,7 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
         headers
       });
       expect(capabilities.statusCode, capabilities.body).toBe(200);
-      expect(capabilities.json()).toEqual({ import: true, catalog: true });
+      expect(capabilities.json()).toEqual({ import: true, catalog: false });
       const packageKey = 'worker-mcp-probe';
       const imported = await app.app.inject({
         method: 'POST',
@@ -113,62 +112,6 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       });
       expect(imported.statusCode, imported.body).toBe(200);
       const revision = imported.json().revision as { packageId: string; digest: string };
-      const catalog = await app.app.inject({
-        url: `/api/v1/plugin-market/catalog/entry?sourceNamespace=agent-plugins&packageKey=${packageKey}`,
-        headers
-      });
-      expect(catalog.statusCode, catalog.body).toBe(200);
-      expect(catalog.json().document.product.packageKey).toBe(packageKey);
-      expect(catalog.json().document.actions).toMatchObject([
-        { code: 'install', executable: true, blockers: [] }
-      ]);
-      const origin = await app.app.listen({ port: 0, host: '127.0.0.1' });
-      const browser = await chromium.launch({ headless: true });
-      try {
-        const context = await browser.newContext({ viewport: { width: 1487, height: 1058 } });
-        await context.addCookies([
-          { name: cookie.split('=')[0]!, value: cookie.slice(cookie.indexOf('=') + 1), url: origin }
-        ]);
-        const page = await context.newPage();
-        page.setDefaultTimeout(15_000);
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.goto(`${origin}/market/plugins`, { waitUntil: 'domcontentloaded' });
-        await page.getByRole('button', { name: '先看看工作台' }).click();
-        await page.getByText(packageKey, { exact: true }).first().waitFor();
-        await page.getByRole('button', { name: '创建', exact: true }).click();
-        await page.getByRole('menuitem', { name: '导入插件', exact: true }).click();
-        const folder = resolve(artifactDir, 'import-folder');
-        mkdirSync(folder);
-        writeFileSync(
-          resolve(folder, 'plugin.json'),
-          JSON.stringify({ $schema: pluginSchema, name: packageKey, version: '1.0.0' })
-        );
-        writeFileSync(
-          resolve(folder, 'mcp.json'),
-          JSON.stringify({
-            $schema: mcpSchema,
-            mcpServers: { remote: { type: 'streamable-http', url: peer.url } }
-          })
-        );
-        await page.getByLabel('插件目录', { exact: true }).setInputFiles(folder);
-        await page.getByRole('button', { name: '导入插件目录', exact: true }).click();
-        await page.waitForURL(
-          (url) =>
-            url.pathname === '/market/plugin' &&
-            url.searchParams.get('packageId') === revision.packageId
-        );
-        await page.getByRole('heading', { name: packageKey, exact: true }).waitFor();
-        await page.getByRole('button', { name: '安装', exact: true }).waitFor();
-        mkdirSync(resolve('.local/harness-system-audit'), { recursive: true });
-        await page.screenshot({
-          path: resolve('.local/harness-system-audit/personal-plugin-import.png'),
-          fullPage: true
-        });
-        expect(errors).toEqual([]);
-      } finally {
-        await browser.close();
-      }
       const wrongOwner = await app.app.inject({
         method: 'POST',
         url: '/api/v1/standard-plugins/installations',
@@ -190,23 +133,11 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       expect(installed.statusCode, installed.body).toBe(200);
       const installation = installed.json() as { id: string; controlVersion: number };
       const detail = await app.app.inject({
-        url: `/api/v1/plugin-market/packages/detail?installationHandle=${installation.id}`,
+        url: `/api/v1/standard-plugins/installations/${installation.id}`,
         headers
       });
       expect(detail.statusCode, detail.body).toBe(200);
-      expect(detail.json().installationHandle).toBe(installation.id);
-      const packages = await app.app.inject({
-        url: '/api/v1/plugin-market/packages?limit=100',
-        headers
-      });
-      expect(packages.statusCode, packages.body).toBe(200);
-      expect(
-        packages
-          .json()
-          .data.some(
-            (item: { installationHandle: string }) => item.installationHandle === installation.id
-          )
-      ).toBe(true);
+      expect(detail.json().installation.id).toBe(installation.id);
       const other = await app.app.inject({
         method: 'POST',
         url: '/api/v1/auth/register',
@@ -330,9 +261,21 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       const userId = me.json().id;
       const liveCatalog = await app.app.inject({ url: '/api/v1/session-plugins', headers });
       expect(liveCatalog.statusCode, liveCatalog.body).toBe(200);
-      const choice = liveCatalog.json().items.find((item: { installationHandle?: string }) => item.installationHandle === installation.id);
-      expect(choice?.selection).toMatchObject({ installationId: installation.id, operations: expect.arrayContaining(['mcp:remote#echo']) });
-      const composition = await app.app.inject({ method: 'POST', url: '/api/v1/session-plugins/compose', headers, payload: { plugins: [choice.selection] } });
+      const choice = liveCatalog
+        .json()
+        .items.find(
+          (item: { installationHandle?: string }) => item.installationHandle === installation.id
+        );
+      expect(choice?.selection).toMatchObject({
+        installationId: installation.id,
+        operations: expect.arrayContaining(['mcp:remote#echo'])
+      });
+      const composition = await app.app.inject({
+        method: 'POST',
+        url: '/api/v1/session-plugins/compose',
+        headers,
+        payload: { plugins: [choice.selection] }
+      });
       expect(composition.statusCode, composition.body).toBe(200);
       const target = targets.find((target) => target.canExecute(capability))!;
       const callId = newEntityId(),

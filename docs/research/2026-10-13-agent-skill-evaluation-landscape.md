@@ -16,54 +16,54 @@ Skill 评价也已超越概念阶段。SkillsBench 已有外部厂商采用；SW
 
 证据分为四类，以下分级是本报告的分析工具，不是行业已有认证：
 
-| 证据层级 | 可观察事实 | 不能据此声称 |
-| --- | --- | --- |
-| 跨组织产业采用 | 不同组织在正式发布或工程评估中使用，且有持续更新 | 已成为法定标准；数字已经独立复现 |
-| 专项外部采用 | 至少有可核实的外部使用者，或专业评估机构实际采用 | 全行业普及 |
-| 研究与基础设施贡献 | 公开协议、论文、任务、执行器或后续研究扩展 | 已经影响客户采购 |
-| 标准化与治理倡议 | 多方机构提出评价原则、成熟度和治理框架 | 该框架已经完成大规模产品认证 |
+| 证据层级           | 可观察事实                                       | 不能据此声称                     |
+| ------------------ | ------------------------------------------------ | -------------------------------- |
+| 跨组织产业采用     | 不同组织在正式发布或工程评估中使用，且有持续更新 | 已成为法定标准；数字已经独立复现 |
+| 专项外部采用       | 至少有可核实的外部使用者，或专业评估机构实际采用 | 全行业普及                       |
+| 研究与基础设施贡献 | 公开协议、论文、任务、执行器或后续研究扩展       | 已经影响客户采购                 |
+| 标准化与治理倡议   | 多方机构提出评价原则、成熟度和治理框架           | 该框架已经完成大规模产品认证     |
 
 不把作者自己测试了多少模型、仓库 stars、媒体转述或论文标题里的“首个”当作独立产业采用证据。厂商发布页可以证明其采用了某评测，不能证明它报告的性能优势已获第三方复现。本轮未做系统文献计量、采购合同调查或逐项复跑；“未核实规模采用”仅表示本轮证据不足。
 
 **2. Agent 评价：哪些已经进入行业共同语言**
 
-| 体系 | 实际评价对象 | 可核实的采用及维护证据 | 本轮判断与边界 |
-| --- | --- | --- | --- |
-| SWE-bench / Verified / Pro | 仓库任务及代码修改后的测试结果 | [GitHub 2026-06-25 工程评估](https://github.blog/ai-and-ml/github-copilot/evaluating-performance-and-efficiency-of-the-github-copilot-agentic-harness-across-models-and-tasks/)使用 Verified、Pro；[Anthropic Sonnet 4.5 发布](https://www.anthropic.com/news/claude-sonnet-4-5)采用 Verified | 产业影响明确；不同版本不能混算，且可信度存在重大争议 |
-| Terminal-Bench | 在终端环境中完成实际任务的 Agent 整体 | GitHub 上述评估采用 TerminalBench；[Anthropic 2026-09-28 发布](https://www.anthropic.com/claude-sonnet-5-5)采用 4.0；[官方站](https://www.tbench.ai/)提供版本化任务与置信区间展示 | 产业影响明确；评价结果属于模型、宿主与预算的组合 |
-| τ-bench / τ² / τ³ | 交互用户、工具、业务政策与任务结果 | [OpenAI GPT-5.1 发布](https://openai.com/index/gpt-5-1-for-developers/)采用 τ²；[Meta 模型卡](https://huggingface.co/meta-models/Muse-Glimmer-30B)采用 τ3-Banking；[官方仓库](https://github.com/sierra-research/tau2-bench)维护版本与重评分规则 | 产业影响明确；用户模拟器和政策范围影响结论，不等于真实客户满意度 |
-| OSWorld | 真实桌面和跨应用操作的结果 | [Anthropic Sonnet 4.6](https://www.anthropic.com/news/claude-sonnet-4-6)采用 OSWorld-Verified，Meta 上述模型卡亦采用；[项目页](https://os-world.github.io/)提供独立运行与验证提交办法 | 产业影响明确；需区分原版、Verified、2.x 和任务子集 |
-| GAIA | 需要检索、推理、多模态及工具的一般助理问题 | [OpenAI deep research 发布](https://openai.com/index/introducing-deep-research/)报告 GAIA；[HAL](https://hal.cs.princeton.edu/)将其纳入统一评估 | 已有外部产品采用；短答案正确不能直接代表完整研究报告质量 |
-| BFCL | 工具选择、参数、拒绝无关调用及多轮工具使用 | [官方 V4 榜](https://gorilla.cs.berkeley.edu/leaderboard)持续展示细分指标；[Qwen3 技术报告](https://arxiv.org/html/2505.09388v1)列入 BFCL | 有外部模型评价采用；V4 已扩展 agentic 项，不宜仍称“只测 JSON”，也不等于端到端产品验收 |
-| GDPval / GDPval-AA | 专业任务交付物与人类参考或其他模型产物的比较 | [GDPval 原项目](https://openai.com/index/gdpval/)提供职业任务与专家评价；[Artificial Analysis GDPval-AA](https://artificialanalysis.ai/evaluations/gdpval-aa)构建独立评测，Anthropic 2026-09-28 发布采用 GDPval-AA v2.1 | 已形成经济任务评价的产业参照；原版与 AA 的执行、评分及分值不可互换 |
-| AgentDojo | 正常任务效用与提示注入下的安全表现 | [NIST 技术报告](https://www.nist.gov/news-events/news/2025/01/technical-blog-strengthening-ai-agent-hijacking-evaluations)记录实际使用、扩展并开源改进 | 专业评估采用证据强；攻击条件不同不能直接排名 |
+| 体系                       | 实际评价对象                                 | 可核实的采用及维护证据                                                                                                                                                                                                                                                                        | 本轮判断与边界                                                                        |
+| -------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| SWE-bench / Verified / Pro | 仓库任务及代码修改后的测试结果               | [GitHub 2026-06-25 工程评估](https://github.blog/ai-and-ml/github-copilot/evaluating-performance-and-efficiency-of-the-github-copilot-agentic-harness-across-models-and-tasks/)使用 Verified、Pro；[Anthropic Sonnet 4.5 发布](https://www.anthropic.com/news/claude-sonnet-4-5)采用 Verified | 产业影响明确；不同版本不能混算，且可信度存在重大争议                                  |
+| Terminal-Bench             | 在终端环境中完成实际任务的 Agent 整体        | GitHub 上述评估采用 TerminalBench；[Anthropic 2026-09-28 发布](https://www.anthropic.com/claude-sonnet-5-5)采用 4.0；[官方站](https://www.tbench.ai/)提供版本化任务与置信区间展示                                                                                                             | 产业影响明确；评价结果属于模型、宿主与预算的组合                                      |
+| τ-bench / τ² / τ³          | 交互用户、工具、业务政策与任务结果           | [OpenAI GPT-5.1 发布](https://openai.com/index/gpt-5-1-for-developers/)采用 τ²；[Meta 模型卡](https://huggingface.co/meta-models/Muse-Glimmer-30B)采用 τ3-Banking；[官方仓库](https://github.com/sierra-research/tau2-bench)维护版本与重评分规则                                              | 产业影响明确；用户模拟器和政策范围影响结论，不等于真实客户满意度                      |
+| OSWorld                    | 真实桌面和跨应用操作的结果                   | [Anthropic Sonnet 4.6](https://www.anthropic.com/news/claude-sonnet-4-6)采用 OSWorld-Verified，Meta 上述模型卡亦采用；[项目页](https://os-world.github.io/)提供独立运行与验证提交办法                                                                                                         | 产业影响明确；需区分原版、Verified、2.x 和任务子集                                    |
+| GAIA                       | 需要检索、推理、多模态及工具的一般助理问题   | [OpenAI deep research 发布](https://openai.com/index/introducing-deep-research/)报告 GAIA；[HAL](https://hal.cs.princeton.edu/)将其纳入统一评估                                                                                                                                               | 已有外部产品采用；短答案正确不能直接代表完整研究报告质量                              |
+| BFCL                       | 工具选择、参数、拒绝无关调用及多轮工具使用   | [官方 V4 榜](https://gorilla.cs.berkeley.edu/leaderboard)持续展示细分指标；[Qwen3 技术报告](https://arxiv.org/html/2505.09388v1)列入 BFCL                                                                                                                                                     | 有外部模型评价采用；V4 已扩展 agentic 项，不宜仍称“只测 JSON”，也不等于端到端产品验收 |
+| GDPval / GDPval-AA         | 专业任务交付物与人类参考或其他模型产物的比较 | [GDPval 原项目](https://openai.com/index/gdpval/)提供职业任务与专家评价；[Artificial Analysis GDPval-AA](https://artificialanalysis.ai/evaluations/gdpval-aa)构建独立评测，Anthropic 2026-09-28 发布采用 GDPval-AA v2.1                                                                       | 已形成经济任务评价的产业参照；原版与 AA 的执行、评分及分值不可互换                    |
+| AgentDojo                  | 正常任务效用与提示注入下的安全表现           | [NIST 技术报告](https://www.nist.gov/news-events/news/2025/01/technical-blog-strengthening-ai-agent-hijacking-evaluations)记录实际使用、扩展并开源改进                                                                                                                                        | 专业评估采用证据强；攻击条件不同不能直接排名                                          |
 
 这张表反映“谁在使用”，不是当前模型排名。版本截至本轮访问：Terminal-Bench 官方首页为 4.0；OSWorld 老项目页已指向 2.0，2026-09-28 的厂商报告出现 2.1 partial；τ 仓库仍名为 tau2-bench，但 README 已发布 τ³。不能根据仓库名或旧论文固定假定最新版本，也不能比较不同子集的分数。
 
 **3. 哪些体系更适合作为基础设施与治理参考**
 
-| 项目 | 可借鉴内容 | 影响力证据应如何理解 |
-| --- | --- | --- |
-| [AgentBench](https://github.com/THUDM/AgentBench) | 将多类交互环境组织成统一评估入口 | 是早期综合 Agent 研究的重要参照；本轮未获得足够证据将它列为当前采购标准 |
-| [WebArena](https://webarena.dev/static/paper.pdf) | 自托管网站、任务初态和结果验证 | 为网页 Agent 提供可执行研究环境；真实网站上的权限和变化仍需另测 |
-| [HAL](https://arxiv.org/abs/2510.11977) | 同时分解模型、宿主与任务，记录成本并公开轨迹 | 是跨基准复核基础设施；作者运行规模不是外部客户采用规模 |
-| [Harbor 与 Harbor-Index](https://arxiv.org/abs/2609.04298) | 基准适配、环境隔离和适配前后结果一致性检查 | 2026-09 论文报告 80 多个基准适配；[Snowflake 任务集](https://hub.harborframework.com/datasets/snowflake-labs/data-eng-bench)提供外部任务接入实例，说明工具链本身也可形成影响 |
-| [MLCommons AILuminate Agentic](https://mlcommons.org/ailuminate/agentic/) | 按具体任务评估能力、边界、保密、控制、稳健和可靠性 | 有产业组织推动，但网页中的示例表明确是说明性数据，不是产品获证名单 |
-| [Agent Skills 开放格式](https://agentskills.io/home) | 可携带的指令、脚本与资源，以及发现—激活—执行过程 | 这是格式与加载约定；兼容格式不能直接证明任务收益或安全 |
+| 项目                                                                      | 可借鉴内容                                         | 影响力证据应如何理解                                                                                                                                                         |
+| ------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [AgentBench](https://github.com/THUDM/AgentBench)                         | 将多类交互环境组织成统一评估入口                   | 是早期综合 Agent 研究的重要参照；本轮未获得足够证据将它列为当前采购标准                                                                                                      |
+| [WebArena](https://webarena.dev/static/paper.pdf)                         | 自托管网站、任务初态和结果验证                     | 为网页 Agent 提供可执行研究环境；真实网站上的权限和变化仍需另测                                                                                                              |
+| [HAL](https://arxiv.org/abs/2510.11977)                                   | 同时分解模型、宿主与任务，记录成本并公开轨迹       | 是跨基准复核基础设施；作者运行规模不是外部客户采用规模                                                                                                                       |
+| [Harbor 与 Harbor-Index](https://arxiv.org/abs/2609.04298)                | 基准适配、环境隔离和适配前后结果一致性检查         | 2026-09 论文报告 80 多个基准适配；[Snowflake 任务集](https://hub.harborframework.com/datasets/snowflake-labs/data-eng-bench)提供外部任务接入实例，说明工具链本身也可形成影响 |
+| [MLCommons AILuminate Agentic](https://mlcommons.org/ailuminate/agentic/) | 按具体任务评估能力、边界、保密、控制、稳健和可靠性 | 有产业组织推动，但网页中的示例表明确是说明性数据，不是产品获证名单                                                                                                           |
+| [Agent Skills 开放格式](https://agentskills.io/home)                      | 可携带的指令、脚本与资源，以及发现—激活—执行过程   | 这是格式与加载约定；兼容格式不能直接证明任务收益或安全                                                                                                                       |
 
 评测工具链、任务基准、质量评分和部署认证是四种不同的东西。KeeCo 的方案必须声明自己提供哪一层，不能靠统一界面把不同证据升级成同一种“认证”。
 
 **4. Skill 评价已经发展到哪里**
 
-| 体系 | 研究内容 | 影响力与局限 |
-| --- | --- | --- |
+| 体系                                                                                             | 研究内容                                                         | 影响力与局限                                                                                          |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | [SkillsBench v4 论文](https://arxiv.org/abs/2602.12670v4)与[官方站](https://www.skillsbench.ai/) | 固定模型与宿主，比较有／无 Skill；当前论文为 87 个任务、8 类领域 | GitHub 已用于宿主评估，Meta 模型卡直接列出结果；具备可核实的产业采用。不是任意 Skill 都能获得同样增益 |
-| [SWE-Skills-Bench](https://arxiv.org/abs/2603.15401) | 在固定仓库和验收条件下比较 49 个公开 SWE Skill 的边际收益 | 原论文报告多数 Skill 没有通过率收益；目前据本轮核验归为研究证据，不宣称规模采用 |
-| [Skill-Usage](https://arxiv.org/html/2604.04323v1) | 从大规模真实技能集合中检索、选择和适配 | 将“技能已给对”推进到“技能是否找对”；本轮未核实其成为跨厂商标准 |
-| [SkillLearnBench](https://arxiv.org/abs/2604.20087) | 从经验和反馈生成技能，并评价技能、执行与结果 | 已覆盖持续学习与生成评价；因此“创建系统评测”不是无人研究的空白 |
-| [SkillNet v3 / SkillNet-Gym](https://arxiv.org/abs/2603.04448v3) | 技能组织、多维评价、检索、使用和组合 | 国内相关基础设施研究，不能将其库规模等同于每个技能均被验证；独立产业采纳程度本轮未充分核实 |
-| [SkillTester](https://arxiv.org/abs/2603.28815) | 配对效用评测和独立安全探针，向用户提供评价结果 | 与“Skill 质量服务”的方向直接相邻；已公开技术报告与服务，不宜声称这一产品形态尚不存在 |
-| [Skill-Inject](https://arxiv.org/abs/2602.20156v3) | 技能文件中的注入攻击与正常任务效用 | 是运行时攻击研究，不等于读取 SKILL.md 后给一个静态安全分 |
+| [SWE-Skills-Bench](https://arxiv.org/abs/2603.15401)                                             | 在固定仓库和验收条件下比较 49 个公开 SWE Skill 的边际收益        | 原论文报告多数 Skill 没有通过率收益；目前据本轮核验归为研究证据，不宣称规模采用                       |
+| [Skill-Usage](https://arxiv.org/html/2604.04323v1)                                               | 从大规模真实技能集合中检索、选择和适配                           | 将“技能已给对”推进到“技能是否找对”；本轮未核实其成为跨厂商标准                                        |
+| [SkillLearnBench](https://arxiv.org/abs/2604.20087)                                              | 从经验和反馈生成技能，并评价技能、执行与结果                     | 已覆盖持续学习与生成评价；因此“创建系统评测”不是无人研究的空白                                        |
+| [SkillNet v3 / SkillNet-Gym](https://arxiv.org/abs/2603.04448v3)                                 | 技能组织、多维评价、检索、使用和组合                             | 国内相关基础设施研究，不能将其库规模等同于每个技能均被验证；独立产业采纳程度本轮未充分核实            |
+| [SkillTester](https://arxiv.org/abs/2603.28815)                                                  | 配对效用评测和独立安全探针，向用户提供评价结果                   | 与“Skill 质量服务”的方向直接相邻；已公开技术报告与服务，不宜声称这一产品形态尚不存在                  |
+| [Skill-Inject](https://arxiv.org/abs/2602.20156v3)                                               | 技能文件中的注入攻击与正常任务效用                               | 是运行时攻击研究，不等于读取 SKILL.md 后给一个静态安全分                                              |
 
 SkillsBench 的外部采用已反查至[GitHub 原文](https://github.blog/ai-and-ml/github-copilot/evaluating-performance-and-efficiency-of-the-github-copilot-agentic-harness-across-models-and-tasks/)和[Meta 模型卡](https://huggingface.co/meta-models/Muse-Glimmer-30B)。其站点另外列出的部分引用，本轮未在目标页面正文找到相应指标，因此没有将这些站点自列引用全部计为核实成功。
 
@@ -105,12 +105,12 @@ KeeCo 的个人优先、Agent Development Runtime / Agent Execution Runtime 分�
 
 本轮源码与文档核实到的现有基础：
 
-| 当前依据 | 已有基础 | 与开放行业体系之间的差距 |
-| --- | --- | --- |
-| `packages/development-runtime/optimization-runtime/src/service.ts` | 开发集择优后一次 holdout；候选与套件摘要；按用例计算配对增益下界；重复不当作独立任务 | 不能自动提供外部任务代表性、第三方复核和跨宿主等价性 |
-| `packages/execution-plane/src/creator-candidate-tests.ts` | 校验部分真实工具回执，再由模型评价冻结样例与产出 | 创建检查与独立能力评价须区分，评分器仍需校准 |
-| [优化插件验收](../reviews/2026-10-10-conversational-optimizers.md) | 版本、预算、确认采用与恢复流程有验收记录 | 记录明确限制于首版执行范围，不应直接宣称支持任意脚本 Skill 或工具 Agent |
-| [DeepResearch 任务集](../evaluations/deepresearch-v1/README.md) | 有来源分组及开发／验证隔离意识 | 小样本、窄检查，不能承担开放研究 Agent 总体评价 |
+| 当前依据                                                           | 已有基础                                                                             | 与开放行业体系之间的差距                                                |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `packages/development-runtime/optimization-runtime/src/service.ts` | 开发集择优后一次 holdout；候选与套件摘要；按用例计算配对增益下界；重复不当作独立任务 | 不能自动提供外部任务代表性、第三方复核和跨宿主等价性                    |
+| `packages/execution-plane/src/creator-candidate-tests.ts`          | 校验部分真实工具回执，再由模型评价冻结样例与产出                                     | 创建检查与独立能力评价须区分，评分器仍需校准                            |
+| [优化插件验收](../reviews/2026-10-10-conversational-optimizers.md) | 版本、预算、确认采用与恢复流程有验收记录                                             | 记录明确限制于首版执行范围，不应直接宣称支持任意脚本 Skill 或工具 Agent |
+| [DeepResearch 任务集](../evaluations/deepresearch-v1/README.md)    | 有来源分组及开发／验证隔离意识                                                       | 小样本、窄检查，不能承担开放研究 Agent 总体评价                         |
 
 因此既不需要把已有评测全部推倒，也不能只将当前 `passed` 导出成外部证书。需要新增的是公共任务协议、外部适配器的一致性验证、版本化证据包、独立维护者和采纳机制。
 

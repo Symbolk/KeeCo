@@ -46,6 +46,13 @@ export interface CapabilityDefinition {
 
 /** The single host authorization entry, extended in place by CapabilityPermissions. */
 export interface CapabilityPermissionPort {
+  /** Present only when the host has attached the corresponding application authority. */
+  applicationPolicyKey?(capability: string): string | undefined;
+  withApplicationPolicy?<T>(
+    source: IdentityAuthentication,
+    capability: string,
+    task: () => Promise<T>
+  ): Promise<T>;
   assertCall(
     run: RunRecord,
     capability: string,

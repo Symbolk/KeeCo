@@ -72,7 +72,8 @@ export class DesktopExternalAgentLibrary {
     if (this.closed) throw new Error('native_catalog_plugin_closed');
     const protocol = this.protocols[provider];
     try {
-      if (provider === 'claude-code' && this.metadata.includes(provider)) return await this.claudeHistory(ref);
+      if (provider === 'claude-code' && this.metadata.includes(provider))
+        return await this.claudeHistory(ref);
       if (!protocol?.history) return { state: 'unsupported', messages: [], truncated: false };
       return await protocol.history(ref, omitTurns);
     } catch {
@@ -231,15 +232,21 @@ export class DesktopExternalAgentLibrary {
     if (!/^[a-zA-Z0-9-]{1,256}$/.test(ref)) throw new Error('invalid_native_reference');
     const root = join(this.home, '.claude/projects');
     await this.checked(root);
-    const directories = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory());
+    const directories = (await readdir(root, { withFileTypes: true })).filter((entry) =>
+      entry.isDirectory()
+    );
     if (directories.length > LIMIT) throw new Error('native_history_search_limit');
     const candidates: string[] = [];
     for (const directory of directories) {
       const parent = join(root, directory.name);
       await this.checked(parent);
       const path = join(parent, `${ref}.jsonl`);
-      try { await this.checked(path); candidates.push(path); }
-      catch (error) { if (!missing(error)) throw error; }
+      try {
+        await this.checked(path);
+        candidates.push(path);
+      } catch (error) {
+        if (!missing(error)) throw error;
+      }
     }
     if (candidates.length !== 1) throw new Error('native_history_not_found');
     const handle = await open(candidates[0]!, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -257,9 +264,19 @@ export class DesktopExternalAgentLibrary {
       const seen = new Set<string>();
       for (const line of lines) {
         let row: Row;
-        try { row = JSON.parse(line) as Row; } catch { continue; }
-        if (!row || row.sessionId !== ref || row.isSidechain || row.isMeta ||
-          !['user', 'assistant'].includes(String(row.type))) continue;
+        try {
+          row = JSON.parse(line) as Row;
+        } catch {
+          continue;
+        }
+        if (
+          !row ||
+          row.sessionId !== ref ||
+          row.isSidechain ||
+          row.isMeta ||
+          !['user', 'assistant'].includes(String(row.type))
+        )
+          continue;
         if (typeof row.uuid !== 'string' || seen.has(row.uuid)) continue;
         seen.add(row.uuid);
         const message = row.message as Row | undefined;
@@ -267,7 +284,9 @@ export class DesktopExternalAgentLibrary {
         history.add(row.type === 'user' ? 'input' : 'agent', nativeMessageText(message.content));
       }
       return history.result(offset > 0);
-    } finally { await handle.close(); }
+    } finally {
+      await handle.close();
+    }
   }
 
   private async claude(): Promise<MetadataRows> {

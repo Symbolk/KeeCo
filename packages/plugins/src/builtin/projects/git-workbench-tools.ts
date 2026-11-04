@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ProjectGitPreconditionError } from '@keeco/session/portable';
 import {
   projectFilePathSchema,
   projectGitIndexUpdateSchema,
@@ -98,7 +99,13 @@ export function projectGitWorkbenchTools(
         ...(signal ? { signal } : {})
       };
       // The table keeps each method paired with its exact validated schema.
-      const result = await (owner[method] as (input: typeof args) => Promise<object>)(args);
+      let result: object;
+      try {
+        result = await (owner[method] as (input: typeof args) => Promise<object>)(args);
+      } catch (error) {
+        if (!(error instanceof ProjectGitPreconditionError)) throw error;
+        return { state: 'not_applied', reason: error.message };
+      }
       if (name === 'review' && (input['view'] === 'index' || input['view'] === 'commit')) {
         return {
           ...result,

@@ -102,7 +102,12 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       const row = (listed.json().data as { id: string; status: string }[]).find(
         (u) => u.id === userId
       );
-      expect(row?.status).toBe(expected);
+      if (expected === 'deleted') {
+        expect(row).toBeUndefined();
+        expect(
+          (await pool.query('SELECT status FROM identity_users WHERE id=$1', [userId])).rows
+        ).toEqual([{ status: 'deleted' }]);
+      } else expect(row?.status).toBe(expected);
     };
     await statusThrough('suspend', 'suspended');
     await statusThrough('restore', 'active');
@@ -169,6 +174,11 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     });
     await migrate(pool, resolve('migrations'), schema);
     const app = await makeApp(pool);
+    const memberId = (
+      await pool.query<{ id: string }>(
+        "SELECT id FROM identity_users WHERE tenant_id='local' AND email='admin-fixture@example.test'"
+      )
+    ).rows[0]!.id;
     const runId = randomBytes(4).toString('hex');
 
     const created = await app.inject({
@@ -207,13 +217,13 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     const member = await app.inject({
       method: 'POST',
       url: '/api/v1/teams/members',
-      payload: { teamId, userId: 'usr-admin-settings-test', role: 'member' }
+      payload: { teamId, userId: memberId, role: 'member' }
     });
     expect(member.statusCode).toBe(201);
     const removed = await app.inject({
       method: 'POST',
       url: '/api/v1/teams/members/delete',
-      payload: { teamId, userId: 'usr-admin-settings-test' }
+      payload: { teamId, userId: memberId }
     });
     expect(removed.json()).toMatchObject({ status: 'removed', teamId });
 

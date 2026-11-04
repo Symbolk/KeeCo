@@ -197,12 +197,6 @@
       }
     ]
   },
-  "upperOverlap": [
-    512,
-    564
-  ],
-  "lowerOverlap": [
-    2014,
-    2076
-  ]
+  "upperOverlap": [512, 564],
+  "lowerOverlap": [2014, 2076]
 }

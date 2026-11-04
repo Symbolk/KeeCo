@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { selfModelsApi, selfMaasProvidersApi } from '@keeco/shared/api';
@@ -60,4 +60,30 @@ it('explains the unavailable connected selection and offers valid recovery desti
     '/profile/model-access'
   );
   expect(request).toHaveBeenCalled();
+});
+
+it('reuses welcome choices when no default or catalog exists', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      defaultModelId: 'auto',
+      effectiveModelId: null,
+      displayName: null,
+      available: false
+    })
+  );
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: '个人使用' }));
+  expect(screen.getByRole('button', { name: '配置模型' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '连接设备' })).toBeTruthy();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+});
+
+it('does not replace a failed default read with first-time welcome choices', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ error: { code: 'unavailable', message: 'unavailable' } }, { status: 400 })
+  );
+  mount();
+  await screen.findByText('默认模型读取失败，请重试。', {}, { timeout: 10000 });
+  expect(screen.queryByRole('button', { name: '个人使用' })).toBeNull();
+  expect(screen.getByRole('button', { name: '刷新模型' })).toBeTruthy();
 });

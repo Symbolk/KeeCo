@@ -9,6 +9,8 @@ import {
 import { PgWorkflowExecutionStore } from '@keeco/execution-plane';
 import { PgAgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import type { FastifyInstance } from 'fastify';
+import { createPgWorkflowInstallationHost } from './pg-workflow-installations.js';
+import { registerWorkflowInstallationRoutes } from './workflow-installations.js';
 
 export interface RuntimeExecRouteOptions extends AgentExecutionRoutesOptions {
   workflowRuntime?: NonNullable<WorkflowExecutionRouteOptions['workflowRuntime']> | null;
@@ -22,10 +24,18 @@ export function registerRuntimeExecRoutes(
   options: RuntimeExecRouteOptions
 ): void {
   registerAgentExecutionRoutes(app, options);
+  const platform = new PgAgentPlatformStore(options.pool);
+  const installations = createPgWorkflowInstallationHost({
+    pool: options.pool,
+    platform,
+    authorize: options.authorize
+  });
+  registerWorkflowInstallationRoutes(app, installations);
   registerWorkflowExecutionRoutes(app, {
     ...options,
     executions: new PgWorkflowExecutionStore(options.pool),
-    platform: new PgAgentPlatformStore(options.pool),
+    platform,
+    resolveInstallation: installations.resolveInstallation,
     async sessionId(actor, execution) {
       if (!execution.agentRunId) return null;
       const result = await options.pool.query<{ id: string }>(

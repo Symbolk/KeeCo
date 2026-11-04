@@ -1,0 +1,18 @@
+{
+  "origin": "http://127.0.0.1:49647",
+  "root": "/private/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-files-upgrade-76WWqA",
+  "pid": 43622,
+  "childPid": 45173,
+  "childPids": [43623, 44990, 45173],
+  "isolated": true,
+  "hostProfile": "desktop",
+  "serviceStarts": 3,
+  "restartKind": "new-child-process-same-store-and-key",
+  "running": false,
+  "cleaned": true,
+  "processesAbsent": true,
+  "tempRootAbsent": true,
+  "exitCode": 0,
+  "browserExecuted": false,
+  "modelCalls": 0
+}

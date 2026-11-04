@@ -286,6 +286,7 @@ describe('C3 binding seal: machine provenance consistency', () => {
       /frozen provenance vocabulary/
     );
     expect(PRINCIPAL_SOURCES).toEqual([
+      'peer-device',
       'http-device',
       'http-session',
       'ws-session',

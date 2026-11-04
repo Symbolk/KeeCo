@@ -34,8 +34,7 @@ export async function configureMobileMemoryRuntime(input: {
   driver: MobileSqliteDriver;
 }) {
   const { context, composer, provider, stores, messages, ledger } = input;
-  let evidence: SessionEvidenceReader;
-  evidence = new SessionEvidenceReader({
+  const evidence: SessionEvidenceReader = new SessionEvidenceReader({
     store: stores.sessions,
     messages,
     authorizeSources: withCoreMemoryEvidence(

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { pgExecutor } from '@keeco/storage';
+import { pgExecutor, pgTransaction } from '@keeco/storage';
 import type { Context, Plugin } from '@keeco/cordis';
 import { PgProjects, type SessionStore } from '@keeco/plugins/builtin/sessions';
 import {
@@ -8,6 +8,7 @@ import {
   createMeetingAgendaPlugin,
   createPgAgendaStore
 } from '@keeco/plugins/builtin/meeting-agenda';
+import { CapabilityPermissions } from '@keeco/execution-plane';
 import { mountMeetingAgenda } from './meeting-agenda.js';
 
 /** Online hosts compose the same agenda service with account-owned PostgreSQL data. */
@@ -20,6 +21,7 @@ export async function mountPgMeetingAgenda(options: {
   workspaceId: string;
 }) {
   const { app, pool, context, sessions, workspaceId } = options;
+  const permissions = new CapabilityPermissions(pool);
   const actor = async (accountId: string) => {
     const row = (
       await pgExecutor(pool).query<{ id: string; tenant_id: string }>(
@@ -32,12 +34,66 @@ export async function mountPgMeetingAgenda(options: {
   await options.mount({
     name: '@keeco/plugins/builtin/meeting-agenda',
     plugin: createMeetingAgendaPlugin({
+      admission: async (invocation, operation, args, action) => {
+        const principal = invocation.principal;
+        if (
+          invocation.kind !== 'human' ||
+          principal.kind !== 'account' ||
+          args[0] !== principal.accountId
+        )
+          throw Object.assign(new Error('日程不属于当前账号。'), { statusCode: 403 });
+        const read = [
+          'available',
+          'snapshot',
+          'due',
+          'sessionMeeting',
+          'parseInvitation',
+          'project',
+          'join'
+        ];
+        const write = ['createPersonalEvent', 'saveInvitation', 'dismiss', 'prepareMeeting'];
+        if (!read.includes(operation) && !write.includes(operation))
+          throw Object.assign(new Error('当前服务尚未配置此日程能力。'), { statusCode: 503 });
+        const required: { key: 'agenda' | 'projects' | 'sessions'; capability: string }[] = [
+          {
+            key: 'agenda',
+            capability: write.includes(operation) ? 'agenda.events.create' : 'agenda.events.read'
+          }
+        ];
+        if (operation === 'prepareMeeting' || (operation === 'project' && args[1] === true))
+          required.push({ key: 'projects', capability: 'projects.create' });
+        if (operation === 'prepareMeeting')
+          required.push({ key: 'sessions', capability: 'sessions.create' });
+        const auth = {
+          kind: 'account-session' as const,
+          accountId: principal.accountId,
+          sessionId: principal.proof.sessionId
+        };
+        const owner = { kind: 'account' as const, id: auth.accountId };
+        const rules = await Promise.all(
+          required.map(async ({ key, capability }) => ({
+            capability,
+            itemId: (await context.appStore.nativeSource.initializeKey(owner, key)).item.id
+          }))
+        );
+        return pgTransaction(pool, (client) =>
+          rules.reduceRight(
+            (next, rule) => () =>
+              permissions.withApplicationPolicyOn(auth, rule.capability, client, next, {
+                accountId: auth.accountId,
+                itemId: rule.itemId
+              }),
+            action
+          )()
+        );
+      },
       store: createPgAgendaStore(pool),
       validateAccount: async (accountId) => {
         if (!(await actor(accountId)))
           throw Object.assign(new Error('账号已失效。'), { statusCode: 403 });
       },
       meeting: createAgendaMeetingPort({
+        ownerKind: 'account',
         projects: new PgProjects(pool),
         sessions,
         actor,
@@ -48,6 +104,21 @@ export async function mountPgMeetingAgenda(options: {
   mountMeetingAgenda(
     app,
     () => context.meetingAgenda,
-    (request) => request.sessionPrincipal?.accountId
+    (request) => request.sessionPrincipal?.accountId,
+    (request) => {
+      const session = request.sessionPrincipal;
+      const auth = session?.accountAuthentication;
+      return session && auth
+        ? {
+            kind: 'human',
+            principal: {
+              kind: 'account',
+              accountId: auth.accountId,
+              scope: { tenantId: session.user.tenantId, userId: session.user.id },
+              proof: { kind: 'session', sessionId: auth.sessionId }
+            }
+          }
+        : null;
+    }
   );
 }

@@ -282,26 +282,26 @@ export function WorkspaceTabs({
                   : tab.kind === 'plugin'
                     ? AppWindow
                     : tab.kind === 'whiteboard'
-                    ? NotebookPen
-                    : tab.kind === 'interaction-resource'
-                      ? tab.resourceKind === 'browser'
-                        ? Globe
-                        : Monitor
-                      : tab.kind === 'repository-review' || tab.kind === 'repository-comparison'
-                        ? GitPullRequest
-                        : tab.kind === 'project-environment'
-                          ? Package
-                          : tab.kind === 'project-files'
-                            ? FolderTree
-                            : tab.kind === 'start'
-                              ? Plus
-                              : fileType === 'sheet'
-                                ? FileSpreadsheet
-                                : fileType === 'slides'
-                                  ? Presentation
-                                  : fileType === 'pdf'
-                                    ? FileType
-                                    : FileText;
+                      ? NotebookPen
+                      : tab.kind === 'interaction-resource'
+                        ? tab.resourceKind === 'browser'
+                          ? Globe
+                          : Monitor
+                        : tab.kind === 'repository-review' || tab.kind === 'repository-comparison'
+                          ? GitPullRequest
+                          : tab.kind === 'project-environment'
+                            ? Package
+                            : tab.kind === 'project-files'
+                              ? FolderTree
+                              : tab.kind === 'start'
+                                ? Plus
+                                : fileType === 'sheet'
+                                  ? FileSpreadsheet
+                                  : fileType === 'slides'
+                                    ? Presentation
+                                    : fileType === 'pdf'
+                                      ? FileType
+                                      : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}

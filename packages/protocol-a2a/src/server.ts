@@ -444,7 +444,11 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     const raw = (metadata as Record<string, unknown>)[A2A_DEPTH_METADATA_KEY];
     if (raw === undefined || raw === null) return;
     const depth =
-      typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+      typeof raw === 'number'
+        ? raw
+        : typeof raw === 'string' && raw.trim() !== ''
+          ? Number(raw)
+          : NaN;
     if (!Number.isInteger(depth) || depth < 0)
       throw new RequestMalformedError(`${A2A_DEPTH_METADATA_KEY} must be a non-negative integer`);
     if (depth > maxDepth)

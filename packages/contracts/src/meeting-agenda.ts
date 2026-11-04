@@ -43,6 +43,8 @@ export interface AgendaSource {
   syncErrorKind?: 'authorization' | 'network' | 'client' | 'provider';
 }
 export interface AgendaEvent {
+  /** Canonical initial command payload; preserves idempotency without accepting changed intent. */
+  commandPayloadDigest?: string;
   id: string;
   sourceId: string;
   externalId: string;
@@ -69,6 +71,8 @@ export interface AgendaEvent {
   nativeReminderKey?: string;
 }
 export interface AgendaCapabilities {
+  manualCreate?: boolean;
+  externalSourcesAvailable?: boolean;
   available: boolean;
   version: string;
   meetingSession: boolean;

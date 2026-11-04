@@ -19,7 +19,7 @@ import {
   SqliteAccountMergeStore,
   SqliteDeviceTrustStore
 } from '@keeco/identity';
-import { createLocalHttpApp } from '../apps/api/src/app-core.js';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { registerConnectionTransportRoutes } from '../apps/api/src/connection-transport.js';
 import { readSessionToken } from '../apps/api/src/session-auth.js';
 import type { FastifyInstance } from 'fastify';
@@ -43,7 +43,6 @@ import type { FastifyInstance } from 'fastify';
  */
 
 const HOST = '127.0.0.1';
-const ORIGIN = `http://${HOST}`;
 const COOKIE = 'keeco_session';
 /** Bootstrap device key: the local device starts at credential generation 1. */
 const LOCAL_DEVICE_KEY = 'kdk-local-0123456789abcdef';
@@ -62,6 +61,8 @@ describe('connection transport routes (real identity stores)', () => {
   let context: Context;
   const fibers: Fiber[] = [];
   let tenantId: string;
+  let userId: string;
+  const actors = new WeakMap<FastifyRequest, { tenantId: string; userId: string }>();
   let cookieAuth: Record<string, string>;
 
   const issue = async (
@@ -101,18 +102,16 @@ describe('connection transport routes (real identity stores)', () => {
     accountId = bootstrap.login.principal.authentication.accountId;
     cookieAuth = { host: HOST, cookie: `${COOKIE}=${token}` };
 
-    app = createLocalHttpApp({
-      loggingLevel: 'silent',
-      host: HOST,
-      origin: ORIGIN,
-      cookie: { name: COOKIE, secure: false },
-      status: () => ({
-        mode: 'personal-local',
-        stage: 'data',
-        capabilities: [{ domain: 'sessions', state: 'available' }]
-      }),
-      accounts,
-      resolveActor: async () => ({ tenantId: bootstrap.tenantId, userId: 'user-1' })
+    const owner = await accounts.ownerUser(accountId);
+    if (!owner) throw new Error('Expected account owner');
+    userId = owner.userId;
+    // Account protocol fixture: real account proofs, independent of the client host.
+    app = Fastify({ logger: false });
+    app.addHook('onRequest', async (request) => {
+      const proof = readToken(request);
+      const principal = proof ? await accounts.resolve(proof) : null;
+      const scope = principal ? await accounts.ownerUser(principal.authentication.accountId) : null;
+      if (scope) actors.set(request, scope);
     });
     const readToken = (request: import('fastify').FastifyRequest) => {
       const header = request.headers.authorization;
@@ -143,7 +142,7 @@ describe('connection transport routes (real identity stores)', () => {
     registerConnectorRoutes(app, {
       connections,
       readToken,
-      resolveActor: (request) => request.localActor
+      resolveActor: (request) => actors.get(request) ?? null
     });
     registerConnectionTransportRoutes(app, { connections, accountMerge, readToken });
     await app.ready();
@@ -159,7 +158,7 @@ describe('connection transport routes (real identity stores)', () => {
   it('discovers service and device providers and lists their instances through one registry and endpoint', async () => {
     const service = await connections.connect({
       tenantId,
-      userId: 'user-1',
+      userId: userId,
       connectorId: 'test-service',
       visibility: 'personal',
       account: { accountLabel: '研究服务' }
@@ -192,15 +191,15 @@ describe('connection transport routes (real identity stores)', () => {
     expect(response.body).not.toContain(LOCAL_DEVICE_KEY);
     expect(response.body).not.toContain(token);
     expect(response.body).not.toContain('test-token');
-    await expect(connections.list(tenantId, 'user-1')).rejects.toMatchObject({
+    await expect(connections.list(tenantId, userId)).rejects.toMatchObject({
       code: 'connector_unauthorized'
     });
     await expect(
-      connections.list(tenantId, 'user-1', { token: 'invalid-proof' })
+      connections.list(tenantId, userId, { token: 'invalid-proof' })
     ).rejects.toMatchObject({ code: 'connector_unauthorized' });
     // A device provider must not break automatic service selection, nor become a service tool.
     expect(
-      (await connections.select(tenantId, 'user-1', 'test-service', ['echo'])).connectionId
+      (await connections.select(tenantId, userId, 'test-service', ['echo'])).connectionId
     ).toBe(service.connectionId);
     expect(connections.adapterOf('devices')).toBeNull();
   });

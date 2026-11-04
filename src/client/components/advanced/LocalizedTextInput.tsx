@@ -1,5 +1,85 @@
 import { Form, Input, Select, Typography } from '@keeco/components/basic';
 import type { AssetI18n } from '@keeco/contracts';
+import { useId, type ChangeEvent, type ReactElement } from 'react';
+
+const languages = [
+  { label: '简体中文', value: 'zh-CN' },
+  { label: 'English', value: 'en' }
+];
+
+/** Register the complete owner so untouched forms never create partial i18n metadata. */
+export function AssetFallbackLocaleField({
+  translationPath = ['i18n'],
+  label = '回退语言',
+  disabled
+}: {
+  translationPath?: (string | number)[];
+  label?: string;
+  disabled?: boolean | undefined;
+}) {
+  const form = Form.useFormInstance();
+  return (
+    <Form.Item
+      name={translationPath}
+      label={label}
+      initialValue={
+        form.getFieldValue(translationPath) === undefined
+          ? { defaultLocale: 'zh-CN', translations: {} }
+          : undefined
+      }
+      getValueProps={(value?: AssetI18n) => ({ value: value?.defaultLocale ?? 'zh-CN' })}
+      getValueFromEvent={(defaultLocale: string) => {
+        const current = form.getFieldValue(translationPath) as AssetI18n | undefined;
+        return { ...current, defaultLocale, translations: current?.translations ?? {} };
+      }}
+    >
+      <Select options={languages} disabled={disabled} />
+    </Form.Item>
+  );
+}
+
+/** Translation edits publish a complete owner before the form's synchronous change callback. */
+export function AssetTranslationField({
+  translationPath = ['i18n'],
+  locale,
+  field,
+  label,
+  children
+}: {
+  translationPath?: (string | number)[];
+  locale: string;
+  field: string;
+  label?: string;
+  children: ReactElement;
+}) {
+  const form = Form.useFormInstance();
+  const inputId = useId();
+  return (
+    <Form.Item
+      name={translationPath}
+      label={label}
+      htmlFor={inputId}
+      noStyle={label === undefined}
+      getValueProps={(value?: AssetI18n) => ({
+        id: inputId,
+        value: value?.translations?.[locale]?.[field] ?? ''
+      })}
+      getValueFromEvent={(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const current = form.getFieldValue(translationPath) as AssetI18n | undefined;
+        return {
+          ...current,
+          defaultLocale: current?.defaultLocale ?? 'zh-CN',
+          translations: {
+            ...current?.translations,
+            [locale]: { ...current?.translations[locale], [field]: event.target.value }
+          }
+        };
+      }}
+    >
+      {children}
+    </Form.Item>
+  );
+}
 
 /** Standard text and its owner's translations are edited independently. */
 export function LocalizedTextInput({
@@ -26,10 +106,6 @@ export function LocalizedTextInput({
   disabled?: boolean;
 }) {
   const Component = multiline ? Input.TextArea : Input;
-  const languages = [
-    { label: '简体中文', value: 'zh-CN' },
-    { label: 'English', value: 'en' }
-  ];
   return (
     <div>
       <Component
@@ -50,13 +126,7 @@ export function LocalizedTextInput({
           }
         />
       ) : (
-        <Form.Item
-          name={[...translationPath, 'defaultLocale']}
-          label="回退语言"
-          initialValue="zh-CN"
-        >
-          <Select options={languages} disabled={disabled} />
-        </Form.Item>
+        <AssetFallbackLocaleField translationPath={translationPath} disabled={disabled} />
       )}
       {languages.map(({ label: language, value: locale }) => (
         <div key={locale}>
@@ -78,13 +148,13 @@ export function LocalizedTextInput({
               }
             />
           ) : (
-            <Form.Item name={[...translationPath, 'translations', locale, field]} noStyle>
+            <AssetTranslationField translationPath={translationPath} locale={locale} field={field}>
               <Component
                 aria-label={`${label} · ${language}`}
                 disabled={disabled}
                 maxLength={maxLength}
               />
-            </Form.Item>
+            </AssetTranslationField>
           )}
         </div>
       ))}

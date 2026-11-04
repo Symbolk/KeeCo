@@ -54,6 +54,7 @@ export async function prepareAttachmentInput(input: {
   )
     return native('file');
   let text: string;
+  let processing: 'plain-text-v1' | 'document-parse-v1' = 'plain-text-v1';
   if (mime.startsWith('text/') || mime === 'application/json')
     text = JSON.stringify({
       attachmentId: file.id,
@@ -65,6 +66,7 @@ export async function prepareAttachmentInput(input: {
     const result = await input.understand();
     if (result.contentDigest !== contentDigest) throw new Error('attachment_version_changed');
     if (result.coverage === 'no-extractable-text') return native('file');
+    processing = 'document-parse-v1';
     text = JSON.stringify({
       ...result,
       handling: 'document-structure',
@@ -76,6 +78,7 @@ export async function prepareAttachmentInput(input: {
         : {})
     });
   } else if (input.extractText) {
+    processing = 'document-parse-v1';
     const result = await input.extractText();
     if (result.contentDigest !== contentDigest) throw new Error('attachment_version_changed');
     text = JSON.stringify({
@@ -94,6 +97,7 @@ export async function prepareAttachmentInput(input: {
         text,
         source: {
           kind: 'attachment',
+          processing,
           attachmentId: file.id,
           mediaType: file.mediaType,
           byteSize: file.content.length,

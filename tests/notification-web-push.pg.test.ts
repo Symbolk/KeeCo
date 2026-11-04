@@ -7,7 +7,8 @@ import { newEntityId } from '@keeco/ids';
 import {
   NotificationService,
   NotificationWebPush,
-  PgNotificationStore
+  PgNotificationStore,
+  type WebPushTransport
 } from '@keeco/notifications';
 import { registerNotificationRoutes } from '../apps/api/src/notifications.js';
 import Fastify from 'fastify';
@@ -44,7 +45,7 @@ async function fixture() {
     )
   ).rows[0];
   await world.app.close();
-  const send = vi.fn(async () => {}),
+  const send = vi.fn<WebPushTransport['send']>(async () => {}),
     eligible = vi.fn(async () => true);
   const cipher = new SecretsBox({ masterKey: randomBytes(32).toString('base64') });
   const push = new NotificationWebPush({
@@ -222,6 +223,105 @@ run(
     expect((await f.push.status(f.actor)).subscriptions).toHaveLength(1);
     await f.push.unsubscribe(f.actor, saved.json().id);
     expect((await f.push.status(f.actor)).subscriptions).toHaveLength(0);
+  },
+  60000
+);
+run.each(['logout', 'read', 'unsubscribe', 'replace', 'lease'] as const)(
+  'does not send stale notification data after %s during awaited eligibility',
+  async (change) => {
+    const f = await fixture();
+    const original = subscription();
+    const saved = await f.push.subscribe(f.actor, original);
+    await f.notification();
+    f.eligible.mockImplementationOnce(async () => {
+      if (change === 'logout')
+        await f.pool.query('UPDATE identity_account_sessions SET revoked_at=now() WHERE id=$1', [
+          f.actor.sessionId
+        ]);
+      else if (change === 'read') await f.pool.query('UPDATE app_notifications SET read_at=now()');
+      else if (change === 'unsubscribe') await f.push.unsubscribe(f.actor, saved.id);
+      else if (change === 'replace')
+        await f.push.subscribe(f.actor, { ...subscription(), endpoint: original.endpoint });
+      else
+        await f.pool.query('UPDATE notification_push_deliveries SET lease_token=$1', [
+          newEntityId()
+        ]);
+      return true;
+    });
+    await f.push.pump();
+    expect(f.eligible).toHaveBeenCalledTimes(1);
+    expect(f.send).not.toHaveBeenCalled();
+    const deliveries = (
+      await f.pool.query('SELECT attempts,status FROM notification_push_deliveries')
+    ).rows;
+    expect(deliveries.every((row) => row.attempts === 0 && row.status !== 'accepted')).toBe(true);
+    if (change === 'replace') {
+      await f.pool.query('UPDATE notification_push_deliveries SET next_attempt_at=now()');
+      await f.push.pump();
+      expect(f.send).toHaveBeenCalledTimes(1);
+      expect(f.send.mock.calls[0]?.[0]).not.toEqual(original);
+      expect((await f.push.status(f.actor)).subscriptions).toEqual([
+        { id: saved.id, lastStatus: 'accepted' }
+      ]);
+    }
+  },
+  60000
+);
+run.each([404, 410])(
+  'preserves a renewed subscription when the previous send later returns %s',
+  async (statusCode) => {
+    const f = await fixture();
+    const original = subscription();
+    const saved = await f.push.subscribe(f.actor, original);
+    await f.notification();
+    const renewed = { ...subscription(), endpoint: original.endpoint };
+    f.send.mockImplementationOnce(async () => {
+      expect((await f.push.subscribe(f.actor, renewed)).id).toBe(saved.id);
+      throw Object.assign(new Error('old endpoint expired'), { statusCode });
+    });
+    await f.push.pump();
+    expect(f.send).toHaveBeenCalledTimes(1);
+    expect((await f.push.status(f.actor)).subscriptions).toHaveLength(1);
+    expect(
+      (await f.pool.query('SELECT attempts,status FROM notification_push_deliveries')).rows
+    ).toEqual([{ attempts: 1, status: 'pending' }]);
+    await f.pool.query('UPDATE notification_push_deliveries SET next_attempt_at=now()');
+    await f.push.pump();
+    expect(f.send).toHaveBeenCalledTimes(2);
+    expect(f.send.mock.calls[1]?.[0]).toEqual(renewed);
+    expect((await f.push.status(f.actor)).subscriptions).toEqual([
+      { id: saved.id, lastStatus: 'accepted' }
+    ]);
+  },
+  60000
+);
+run.each([404, 503])(
+  'preserves subscriptions and send accounting when eligibility fails with %s before transport',
+  async (statusCode) => {
+    const f = await fixture();
+    const saved = await f.push.subscribe(f.actor, subscription());
+    await f.notification();
+    f.eligible.mockRejectedValueOnce(
+      Object.assign(new Error('authority unavailable'), { statusCode })
+    );
+    await f.push.pump();
+    expect(f.send).not.toHaveBeenCalled();
+    expect((await f.push.status(f.actor)).subscriptions).toEqual([
+      { id: saved.id, lastStatus: 'pending' }
+    ]);
+    expect(
+      (await f.pool.query('SELECT attempts,status,lease_token FROM notification_push_deliveries'))
+        .rows
+    ).toEqual([{ attempts: 0, status: 'pending', lease_token: null }]);
+    await f.pool.query('UPDATE notification_push_deliveries SET next_attempt_at=now()');
+    await f.push.pump();
+    expect(f.send).toHaveBeenCalledTimes(1);
+    expect((await f.push.status(f.actor)).subscriptions).toEqual([
+      { id: saved.id, lastStatus: 'accepted' }
+    ]);
+    expect((await f.pool.query('SELECT attempts FROM notification_push_deliveries')).rows).toEqual([
+      { attempts: 1 }
+    ]);
   },
   60000
 );

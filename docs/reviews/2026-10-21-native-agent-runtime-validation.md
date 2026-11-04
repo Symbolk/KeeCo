@@ -4,11 +4,11 @@
 
 ## 接入与本机配置
 
-| 智能体 | 实测版本 | 执行入口 | 登录与模型 |
-| --- | --- | --- | --- |
-| DeepSeek Harness | `@deepseek-ai/dsh` 0.2.1-rc.2 | 原生 ACP `--profile acp` | 沿用已有 DSH 配置 |
-| OpenClaw | 2026.10.5，Node 24.18.0 | 官方 A2A，KeeCo 自有受限 Gateway | 原生 SecretRef 引用 Claude Code 已有连接；Sophnet `sophnet/claude-sonnet-4-6` |
-| Hermes Agent | `0dbaf33f67acf1f6d8e8e6c6efe8042ef8db98c4`，Python 3.14.3 | 原生 `hermes acp` | 原生提供方 `key_cmd` 引用 Claude Code 已有连接；同一 Sophnet 模型 |
+| 智能体           | 实测版本                                                  | 执行入口                         | 登录与模型                                                                    |
+| ---------------- | --------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
+| DeepSeek Harness | `@deepseek-ai/dsh` 0.2.1-rc.2                             | 原生 ACP `--profile acp`         | 沿用已有 DSH 配置                                                             |
+| OpenClaw         | 2026.10.5，Node 24.18.0                                   | 官方 A2A，KeeCo 自有受限 Gateway | 原生 SecretRef 引用 Claude Code 已有连接；Sophnet `sophnet/claude-sonnet-4-6` |
+| Hermes Agent     | `0dbaf33f67acf1f6d8e8e6c6efe8042ef8db98c4`，Python 3.14.3 | 原生 `hermes acp`                | 原生提供方 `key_cmd` 引用 Claude Code 已有连接；同一 Sophnet 模型             |
 
 按用户明确选择设置 Sophnet。原 OpenClaw 火山 Coding Plan 实际返回订阅无效／过期，原 Hermes 未选模型。修改前保留原配置备份；KeeCo 不保存上述服务的明文密钥，也没有把它们配置为 KeeCo 默认模型。Claude Code 凭据文件访问权限收紧为 0600，供原生 SecretRef 验证。
 
@@ -27,13 +27,13 @@
 
 ## 真实任务结果
 
-| 场景 | DSH | OpenClaw | Hermes |
-| --- | --- | --- | --- |
-| 不使用 KeeCo 默认模型的真实回复 | 通过 | 通过 | 通过 |
-| 批准创建文件，再批准修改代码 | 通过 | 通过 | 通过 |
-| 拒绝创建，磁盘无文件 | 通过 | 通过 | 通过 |
-| 待审批时取消，磁盘无文件 | 通过 | 通过 | 通过 |
-| 待审批时撤销目录授权，磁盘无文件 | 通过 | 通过 | 通过 |
+| 场景                             | DSH  | OpenClaw | Hermes |
+| -------------------------------- | ---- | -------- | ------ |
+| 不使用 KeeCo 默认模型的真实回复  | 通过 | 通过     | 通过   |
+| 批准创建文件，再批准修改代码     | 通过 | 通过     | 通过   |
+| 拒绝创建，磁盘无文件             | 通过 | 通过     | 通过   |
+| 待审批时取消，磁盘无文件         | 通过 | 通过     | 通过   |
+| 待审批时撤销目录授权，磁盘无文件 | 通过 | 通过     | 通过   |
 
 创建与修改任务最终核对 `export const answer = 2;`，批准前文件保持原状，错误审批摘要不能通过。拒绝后停止写入。取消／撤销场景检查待审批项已收敛、文件未生成；外部回执保留 `unknown`，不把取消通知当作原生停止证明。撤销导致的运行失败不触发重试。
 

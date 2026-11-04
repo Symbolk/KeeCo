@@ -1,5 +1,3 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z } from 'zod';
 import type { ArtifactService } from '@keeco/artifacts';
 import {
   assertLiteralCompositionConfig,
@@ -12,14 +10,16 @@ import {
   type CompositionEntry,
   type CompositionOwnerClaim
 } from '@keeco/plugins';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import { z } from 'zod';
 import {
   allowedQuery,
   assertTenantContext,
-  MarketError,
-  marketFail,
-  marketProblem
-} from './plugin-market-shared.js';
+  pluginFail,
+  PluginHttpError,
+  pluginProblem
+} from './plugin-http.js';
 
 export interface CompositionPublicationRoutesOptions {
   pool: Pool;
@@ -81,7 +81,7 @@ export function registerPluginCompositionPublicationRoutes(
 ): void {
   void app.register(async (scope) => {
     scope.setErrorHandler((error, request, reply) => {
-      if (error instanceof MarketError) return marketProblem(reply, request, error);
+      if (error instanceof PluginHttpError) return pluginProblem(reply, request, error);
       throw error;
     });
     const store = new PgCompositionPublicationStore(options.pool);
@@ -91,29 +91,29 @@ export function registerPluginCompositionPublicationRoutes(
     const requireManager = async (request: FastifyRequest) => {
       const actor = options.resolveActor(request);
       if (!actor)
-        throw new MarketError(
+        throw new PluginHttpError(
           401,
-          'plugin_market_permission_denied',
+          'plugin_management_permission_denied',
           'Authentication is required.'
         );
       assertTenantContext(request, actor.tenantId);
-      if (!(await options.authorize(actor, 'tenant.manage'))) throw marketFail.denied();
+      if (!(await options.authorize(actor, 'tenant.manage'))) throw pluginFail.denied();
       return actor;
     };
 
-    scope.get('/api/v1/plugin-market/compositions/publications/head', async (request) => {
+    scope.get('/api/v1/runtime-compositions/publications/head', async (request) => {
       const actor = await requireManager(request);
       const query = allowedQuery(request, ['tenantId', 'workspaceId']);
       const parsed = workspaceId.safeParse(query['workspaceId']);
-      if (!parsed.success) throw marketFail.invalid('A workspace ID is required.');
+      if (!parsed.success) throw pluginFail.invalid('A workspace ID is required.');
       return store.head(executionCompositionScope(actor.tenantId, parsed.data));
     });
 
-    scope.post('/api/v1/plugin-market/compositions/publications', async (request, reply) => {
+    scope.post('/api/v1/runtime-compositions/publications', async (request, reply) => {
       const actor = await requireManager(request);
-      if (!verifyArtifact) throw marketFail.notConfigured();
+      if (!verifyArtifact) throw pluginFail.notConfigured();
       const parsed = saveBody.safeParse(request.body);
-      if (!parsed.success) throw marketFail.invalid('Invalid composition publication.');
+      if (!parsed.success) throw pluginFail.invalid('Invalid composition publication.');
       let locked;
       try {
         const profile = resolveProfile(
@@ -132,18 +132,18 @@ export function registerPluginCompositionPublicationRoutes(
           parsed.data.artifacts.map((pin) => ({ ...pin, tenantId: actor.tenantId }))
         );
       } catch {
-        throw marketFail.invalid('The composition entries and artifact pins do not match.');
+        throw pluginFail.invalid('The composition entries and artifact pins do not match.');
       }
       try {
         for (const pin of locked.artifacts) await verifyArtifact(pin);
       } catch {
-        throw marketFail.conflict('Executable artifact bytes failed verification.');
+        throw pluginFail.conflict('Executable artifact bytes failed verification.');
       }
       try {
         await store.save(locked);
       } catch (cause) {
         if (cause instanceof Error && cause.message.includes('Executable artifact'))
-          throw marketFail.conflict('Executable artifact metadata changed.');
+          throw pluginFail.conflict('Executable artifact metadata changed.');
         throw cause;
       }
       return reply.code(201).send({
@@ -153,18 +153,18 @@ export function registerPluginCompositionPublicationRoutes(
       });
     });
 
-    scope.post('/api/v1/plugin-market/compositions/publications/publish', async (request) => {
+    scope.post('/api/v1/runtime-compositions/publications/publish', async (request) => {
       const actor = await requireManager(request);
-      if (!verifyArtifact) throw marketFail.notConfigured();
+      if (!verifyArtifact) throw pluginFail.notConfigured();
       const parsed = publishBody.safeParse(request.body);
-      if (!parsed.success) throw marketFail.invalid('Invalid composition publication command.');
+      if (!parsed.success) throw pluginFail.invalid('Invalid composition publication command.');
       const profile = await store.get(parsed.data.publicationId);
       if (
         !profile ||
         profile.artifacts.length === 0 ||
         profile.artifacts.some((pin) => pin.tenantId !== actor.tenantId)
       )
-        throw marketFail.notFound();
+        throw pluginFail.notFound();
       const executionScope = executionCompositionScope(actor.tenantId, parsed.data.workspaceId);
       const apiOwner = await options.admissionOwnerFor?.(executionScope, profile.publicationId);
       if (
@@ -174,7 +174,7 @@ export function registerPluginCompositionPublicationRoutes(
         apiOwner.publicationId !== profile.publicationId ||
         !(await store.isReady(apiOwner, new Date()))
       )
-        throw marketFail.conflict('The API admission owner has not prepared this release.');
+        throw pluginFail.conflict('The API admission owner has not prepared this release.');
       let head;
       try {
         head = await store.publish(
@@ -186,14 +186,14 @@ export function registerPluginCompositionPublicationRoutes(
         );
       } catch (cause) {
         if (cause instanceof Error && cause.message.includes('no ready execution owner'))
-          throw marketFail.conflict('The release has no ready execution owner.');
+          throw pluginFail.conflict('The release has no ready execution owner.');
         if (cause instanceof Error && cause.message.includes('no ready API admission owner'))
-          throw marketFail.conflict('The API admission owner has not prepared this release.');
+          throw pluginFail.conflict('The API admission owner has not prepared this release.');
         if (cause instanceof Error && cause.message.includes('Executable artifact'))
-          throw marketFail.conflict('Executable artifact bytes failed verification.');
+          throw pluginFail.conflict('Executable artifact bytes failed verification.');
         throw cause;
       }
-      if (!head) throw marketFail.conflict('The composition pointer changed.');
+      if (!head) throw pluginFail.conflict('The composition pointer changed.');
       return head;
     });
   });

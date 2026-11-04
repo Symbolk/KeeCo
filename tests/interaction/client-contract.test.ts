@@ -194,7 +194,7 @@ describe('WP06 client state projection: resync detection, no replay (A27)', () =
     return {
       resourceId: 'res-1',
       controlMode: 'human',
-      controller: { accountId: 'acct-1', since: new Date().toISOString() },
+      controller: { subjectId: 'acct-1', since: new Date().toISOString() },
       currentTarget: { targetRef: 'dom:input-search', label: '搜索' },
       waitingOn: 'nothing',
       lastFrameAt: new Date().toISOString(),
@@ -408,7 +408,7 @@ describe('WP06 InteractionClient over an injected transport (§3.2)', () => {
     return {
       resourceId: 'res-1',
       controlMode: 'human',
-      controller: { accountId: 'acct-1', since: new Date().toISOString() },
+      controller: { subjectId: 'acct-1', since: new Date().toISOString() },
       currentTarget: { targetRef: 'dom:input-search', label: '搜索' },
       waitingOn: 'nothing',
       lastFrameAt: new Date().toISOString(),

@@ -12,6 +12,7 @@ import {
 } from './device-authorization.js';
 import {
   DeviceTrustError,
+  assertOutboundRotationSnapshot,
   PAIRING_PURPOSES,
   type DeviceConnectionView,
   type DeviceCredentialRotated,
@@ -126,6 +127,9 @@ type PgCredentialState =
   | { state: 'expired' };
 
 interface OutboundRow extends QueryResultRow {
+  account_link_id: string | null;
+  account_id: string | null;
+  device_id: string | null;
   target_scope: string;
   device_key: string;
   key_key_id: string | null;
@@ -1243,6 +1247,13 @@ export class PgDeviceTrustStore
     const expiresAt = normalizeOutboundExpiry(input.expiresAt ?? null);
     const baseUrl = validateEndpointBaseUrl(input.baseUrl);
     if (!input.targetTenantId) throw new DeviceTrustError('OUTBOUND_RECORD_INVALID', 400);
+    if (
+      input.accountLink &&
+      ![input.accountLink.linkId, input.accountLink.accountId, input.accountLink.deviceId].every(
+        (value) => typeof value === 'string' && value.length > 0
+      )
+    )
+      throw new DeviceTrustError('OUTBOUND_RECORD_INVALID', 400);
     // Seal BEFORE any durable write: a keyring refusal leaves zero trace
     // behind, and the row never holds plaintext even momentarily.
     const sealed = await this.sealOutboundKey(targetScope, input.deviceKey);
@@ -1251,8 +1262,8 @@ export class PgDeviceTrustStore
       await this.bumpTrustFloor(client, effective);
       await client.query(
         `INSERT INTO identity_outbound_target_credentials
-           (target_scope,device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)
+           (target_scope,device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at,account_link_id,account_id,device_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11)
          ON CONFLICT (target_scope) DO UPDATE SET
            device_key=EXCLUDED.device_key,
            key_key_id=EXCLUDED.key_key_id,
@@ -1261,7 +1272,8 @@ export class PgDeviceTrustStore
            base_url=EXCLUDED.base_url,
            target_tenant_id=EXCLUDED.target_tenant_id,
            learned_at=EXCLUDED.learned_at,
-           updated_at=EXCLUDED.updated_at`,
+           updated_at=EXCLUDED.updated_at,
+           account_link_id=EXCLUDED.account_link_id,account_id=EXCLUDED.account_id,device_id=EXCLUDED.device_id`,
         [
           targetScope,
           sealed.ciphertext,
@@ -1270,7 +1282,10 @@ export class PgDeviceTrustStore
           expiresAt,
           baseUrl,
           input.targetTenantId,
-          effective
+          effective,
+          input.accountLink?.linkId ?? null,
+          input.accountLink?.accountId ?? null,
+          input.accountLink?.deviceId ?? null
         ]
       );
       await this.audit(client, {
@@ -1290,6 +1305,15 @@ export class PgDeviceTrustStore
       expiresAt,
       baseUrl,
       targetTenantId: input.targetTenantId,
+      ...(input.accountLink
+        ? {
+            accountLink: {
+              linkId: input.accountLink.linkId,
+              accountId: input.accountLink.accountId,
+              deviceId: input.accountLink.deviceId
+            }
+          }
+        : {}),
       learnedAt: Date.parse(effective),
       updatedAt: Date.parse(effective)
     };
@@ -1309,16 +1333,32 @@ export class PgDeviceTrustStore
       // the credential, never re-learns where the target lives or who it
       // tenants — and an unregistered target is fail-closed.
       const existing = (
-        await client.query<{
-          base_url: string;
-          target_tenant_id: string;
-          learned_at: Date | string;
-        }>(
-          'SELECT base_url,target_tenant_id,learned_at FROM identity_outbound_target_credentials WHERE target_scope=$1 FOR UPDATE',
+        await client.query<OutboundRow>(
+          'SELECT * FROM identity_outbound_target_credentials WHERE target_scope=$1 FOR UPDATE',
           [targetScope]
         )
       ).rows[0];
       if (!existing) throw new DeviceTrustError('OUTBOUND_NOT_REGISTERED', 404);
+      if (!existing.key_key_id) throw new DeviceTrustError('OUTBOUND_CREDENTIAL_UNSEALED', 409);
+      assertOutboundRotationSnapshot(input, {
+        targetScope,
+        deviceKey: await this.unsealOutboundKey(targetScope, String(existing.device_key)),
+        generation: Number(existing.generation),
+        expiresAt: isoOfNullable(existing.expires_at),
+        baseUrl: String(existing.base_url),
+        targetTenantId: String(existing.target_tenant_id),
+        learnedAt: Date.parse(isoOf(existing.learned_at)),
+        updatedAt: Date.parse(isoOf(existing.updated_at)),
+        ...(existing.account_link_id && existing.account_id && existing.device_id
+          ? {
+              accountLink: {
+                linkId: String(existing.account_link_id),
+                accountId: String(existing.account_id),
+                deviceId: String(existing.device_id)
+              }
+            }
+          : {})
+      });
       await this.bumpTrustFloor(client, effective);
       const updated = await client.query(
         'UPDATE identity_outbound_target_credentials SET device_key=$1,key_key_id=$2,generation=$3,expires_at=$4,updated_at=$5 WHERE target_scope=$6',
@@ -1341,6 +1381,15 @@ export class PgDeviceTrustStore
         expiresAt,
         baseUrl: String(existing.base_url),
         targetTenantId: String(existing.target_tenant_id),
+        ...(existing.account_link_id && existing.account_id && existing.device_id
+          ? {
+              accountLink: {
+                linkId: String(existing.account_link_id),
+                accountId: String(existing.account_id),
+                deviceId: String(existing.device_id)
+              }
+            }
+          : {}),
         learnedAt: Date.parse(isoOf(existing.learned_at)),
         updatedAt: Date.parse(effective)
       };
@@ -1379,7 +1428,7 @@ export class PgDeviceTrustStore
     const effective = await this.effectiveTrustNow(this.pool);
     const row = (
       await this.pool.query<OutboundRow>(
-        'SELECT device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at FROM identity_outbound_target_credentials WHERE target_scope=$1',
+        'SELECT device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at,account_link_id,account_id,device_id FROM identity_outbound_target_credentials WHERE target_scope=$1',
         [targetScope]
       )
     ).rows[0];
@@ -1407,6 +1456,15 @@ export class PgDeviceTrustStore
       expiresAt,
       baseUrl: String(row.base_url),
       targetTenantId: String(row.target_tenant_id),
+      ...(row.account_link_id && row.account_id && row.device_id
+        ? {
+            accountLink: {
+              linkId: String(row.account_link_id),
+              accountId: String(row.account_id),
+              deviceId: String(row.device_id)
+            }
+          }
+        : {}),
       learnedAt: Date.parse(isoOf(row.learned_at)),
       updatedAt: Date.parse(isoOf(row.updated_at))
     };

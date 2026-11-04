@@ -48,7 +48,7 @@ export function withCoreMemoryEvidence(
   memory: () => AgentMemorySource | null,
   lineage?: MemoryEvidenceLineagePorts
 ): SessionEvidenceOptions['authorizeSources'] {
-  return async (run, evidence, signal, ancestry) => {
+  return async (run, evidence, signal, ancestry, sourceScope) => {
     signal?.throwIfAborted();
     const results: (boolean | 'unsupported')[] = evidence.map(() => 'unsupported');
     const other = evidence.flatMap((entry, index) =>
@@ -61,7 +61,9 @@ export function withCoreMemoryEvidence(
       const decisions = await fallback(
         run,
         other.map(({ entry }) => entry),
-        signal
+        signal,
+        ancestry,
+        sourceScope
       );
       if (decisions.length !== other.length) throw new Error('memory_evidence_router_incomplete');
       other.forEach(({ index }, position) => {
@@ -125,7 +127,10 @@ export function coreMemoryInputGuard(
     'getRun' | 'readToolEvidence' | 'readNativeToolFailure' | 'revalidateSessionRun' | 'listCalls'
   >,
   memory: () => AgentMemorySource | null,
-  history: () => Pick<SessionEvidenceReader, 'readMany'> | undefined,
+  history: () =>
+    | (Pick<SessionEvidenceReader, 'readMany'> &
+        Partial<Pick<SessionEvidenceReader, 'readCallResult'>>)
+    | undefined,
   contexts?: AgentMemoryContexts
 ): AgentInputGuard {
   return {
@@ -221,6 +226,18 @@ export function coreMemoryInputGuard(
       )) {
         request.signal?.throwIfAborted();
         const parameters = parseEvidence(previous.arguments);
+        if (previous.tool === 'agent.result' && object(parameters)) {
+          const copy = memoryHistoryValue(previous.content);
+          if (copy.historical === true) {
+            const origin = await runs.getRun(previous.runId);
+            const checked =
+              origin &&
+              (await history()?.readCallResult?.(origin, parameters, request.signal, run));
+            if (!checked || !isDeepStrictEqual(checked, copy))
+              throw new Error('core_memory_input_historical_copy_unsupported');
+            continue;
+          }
+        }
         if (previous.tool === 'agent.result' && object(parameters) && parameters.part === 'index') {
           validateAgentResultIndex(parameters, memoryHistoryValue(previous.content));
           const checked = await history()?.readMany(
@@ -355,6 +372,14 @@ export function coreMemoryInputGuard(
           const copy = parseEvidence(evidence.result.content);
           if (!object(copy) || typeof copy.callId !== 'string')
             throw new Error('core_memory_input_copy_invalid');
+          if (copy.historical === true) {
+            const checked = await history()?.readCallResult?.(run, parameters, request.signal);
+            if (!checked || !isDeepStrictEqual(checked, copy))
+              throw new Error('core_memory_input_copy_mismatch');
+            if (!isDeepStrictEqual(await canonical(evidence.callId), evidence))
+              throw new Error('core_memory_input_evidence_changed');
+            continue;
+          }
           const part = parameters.part ?? 'result';
           const source =
             part === 'failure'

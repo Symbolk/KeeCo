@@ -27,7 +27,7 @@ describePg('local Skill Hub records without configured remote sources', () => {
       identity,
       accounts,
       pool: setup
-    } = await accountWorld(cleanup, 'skill_hub_local');
+    } = await accountWorld(cleanup, 'skill_hub_local', { skillHub: { sources: [] } });
     const admin = await identity.createUser({
       email: 'local-hub-test@example.com',
       displayName: 'Local Hub Test',

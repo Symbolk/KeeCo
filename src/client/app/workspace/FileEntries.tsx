@@ -7,21 +7,27 @@ export type FileEntry = {
   name: string;
   kind: 'folder' | 'document' | 'attachment';
   mediaType: string;
-  sizeBytes: number;
+  sizeBytes?: number;
   version: number | null;
-  updatedAt: string;
+  updatedAt?: string;
   preview?: string;
   parentId?: string | null;
 };
 export type FileList = {
   directoriesReady: boolean;
+  access?: { manage: boolean; commands?: boolean };
   ancestors: { id: string; name: string }[];
   hasMore: boolean;
   data: FileEntry[];
 };
-export function readFileDirectory(parentId: string, offset: number, signal: AbortSignal) {
+export function readFileDirectory(
+  parentId: string,
+  offset: number,
+  signal: AbortSignal,
+  type: 'all' | 'document' | 'attachment' = 'all'
+) {
   return apiQuery<FileList>('/api/v1/files', {
-    query: { parentId: parentId || undefined, offset },
+    query: { parentId: parentId || undefined, offset, type },
     signal
   });
 }

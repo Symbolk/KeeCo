@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -51,7 +52,7 @@ export function LocalPerformanceSettings() {
     refetchIntervalInBackground: false
   });
   const query = useQuery({
-    queryKey: ['local-performance', user?.accountId],
+    queryKey: ['local-performance', authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<Measurements>('/api/v1/system/local-performance', { signal }),
     retry: false,
     staleTime: 5000,

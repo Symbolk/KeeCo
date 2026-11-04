@@ -13,7 +13,7 @@ import {
   type ProjectGitCommitResult,
   type ProjectGitIndexUpdate
 } from '@keeco/contracts';
-import { ProjectError } from './projects-pg.js';
+import { ProjectError, ProjectGitPreconditionError } from './project-errors.js';
 import { allowedCodePath } from './project-code-path.js';
 
 export interface ProjectGitCommandResult {
@@ -39,8 +39,8 @@ export interface ProjectGitIndexPort {
 }
 const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
-const changed = () =>
-  new ProjectError('project_conflict', '文件或 Git 状态已变化，请刷新差异后重试。');
+const revisionConflictMessage = '文件或 Git 状态已变化，请刷新差异后重试。';
+const changed = () => new ProjectError('project_conflict', revisionConflictMessage);
 const unavailable = () => new ProjectError('project_unavailable', 'Git 索引不可用或超出读取限制。');
 const MAX_INDEX = 16 * 1024 * 1024;
 const MAX_FILE = 1024 * 1024;
@@ -322,19 +322,20 @@ export class ProjectGitIndex {
 
   async resolveConflict(input: ProjectGitConflictResolve) {
     const review = await this.conflict(input.path);
-    if (review.revision !== input.expectedRevision) throw changed();
+    if (review.revision !== input.expectedRevision)
+      throw new ProjectGitPreconditionError(revisionConflictMessage);
     if (!review.canResolve)
       throw new ProjectError(
         'project_unavailable',
         '当前文件不能安全暂存，请检查文件类型、权限和大小。'
       );
     if (review.hasMarkers && !input.acknowledgeMarkers)
-      throw new ProjectError(
-        'project_conflict',
+      throw new ProjectGitPreconditionError(
         '文件仍含冲突标记，请先编辑保存，或明确确认保留这些标记。'
       );
     const initial = await this.snapshot();
-    if (initial.review.revision !== input.expectedRevision) throw changed();
+    if (initial.review.revision !== input.expectedRevision)
+      throw new ProjectGitPreconditionError(revisionConflictMessage);
     await this.publishUpdate(
       initial,
       {
@@ -448,7 +449,8 @@ export class ProjectGitIndex {
   async commit(input: ProjectGitCommit): Promise<ProjectGitCommitResult> {
     const initial = await this.snapshot(true);
     const preview = await this.commitReviewFor(initial);
-    if (preview.revision !== input.expectedRevision) throw changed();
+    if (preview.revision !== input.expectedRevision)
+      throw new ProjectGitPreconditionError(revisionConflictMessage);
     if (preview.unavailableReason || !preview.branch)
       throw new ProjectError('project_conflict', preview.unavailableReason ?? '当前分支不可提交。');
     const temporary = join(this.port.gitDir, `keeco-index-${randomBytes(16).toString('hex')}`);
@@ -517,7 +519,8 @@ export class ProjectGitIndex {
 
   async update(input: ProjectGitIndexUpdate) {
     const initial = await this.snapshot();
-    if (initial.review.revision !== input.expectedRevision) throw changed();
+    if (initial.review.revision !== input.expectedRevision)
+      throw new ProjectGitPreconditionError(revisionConflictMessage);
     const allowed = new Set(
       input.action === 'stage' ? initial.review.stagePaths : initial.review.unstagePaths
     );

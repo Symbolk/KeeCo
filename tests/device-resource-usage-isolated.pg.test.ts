@@ -99,7 +99,7 @@ it.each([
           providerId: createdProvider.json().data.id,
           modelId: 'isolated-model',
           upstreamModelId: 'isolated-upstream',
-          name: { zh: 'Enterprise model' },
+          name: 'Enterprise model',
           protocol: 'openai.chat',
           ...(bounded ? { contextLength: 100000, maxOutputTokens: 64 } : {}),
           pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
@@ -336,11 +336,11 @@ it.each([
         const localActor = {
           tenantId: newEntityId(),
           userId: newEntityId(),
-          accountId: newEntityId()
+          ownerId: newEntityId()
         };
         const connection = {
           id: newEntityId(),
-          localAccountId: localActor.accountId,
+          ownerId: localActor.ownerId,
           accountId,
           deviceId: consumed.json().deviceId as string,
           baseUrl: 'https://isolated.example',

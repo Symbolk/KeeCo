@@ -6,12 +6,15 @@ export function documentResources(
   documents: DocumentStore,
   resolve: (inv: DataInvocation) => Promise<DocumentActor>
 ): DataResourceOwner {
-  return {
+  const resources: DataResourceOwner = {
     async authorizeRead(inv, source) {
-      if (source.resource.kind !== 'keeco' || source.resource.owner !== 'document')
-        throw new Error('data_source_unsupported');
-      await documents.readDocument(await resolve(inv), source.resource.entityId, 0);
-      inv.signal.throwIfAborted();
+      if (source.readMode === 'observed') throw new Error('data_source_unsupported');
+      // The publication owns the retained content; the original document owner
+      // still verifies access and the exact historical version and digest.
+      await resources.read(inv, { ...source, readMode: 'immutable' });
+    },
+    async validateRead(inv, source) {
+      await resources.read(inv, source);
     },
     async read(inv, source) {
       inv.signal.throwIfAborted();
@@ -38,6 +41,15 @@ export function documentResources(
         String(doc.version) !== source.revision
       )
         throw new Error('data_source_changed');
+      // A conditional version can change while its historical bytes are read.
+      if (source.readMode === 'conditional') {
+        const latest = await documents.readDocument(actor, source.resource.entityId, 0);
+        if (
+          String(latest.version) !== source.revision ||
+          `sha256:${latest.digest.replace(/^sha256:/, '')}` !== source.digest
+        )
+          throw new Error('data_source_changed');
+      }
       const current = await resolve(inv);
       if (current.tenantId !== actor.tenantId || current.userId !== actor.userId)
         throw new Error('data_authorization_changed');
@@ -45,4 +57,5 @@ export function documentResources(
       return new TextDecoder('utf-8', { fatal: true }).decode(doc.content);
     }
   };
+  return resources;
 }

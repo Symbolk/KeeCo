@@ -1,41 +1,56 @@
-import { MAX_DOCUMENT_BYTES } from '@keeco/document';
+import { officeBytes, equalOfficeBytes } from './platform.js';
+import { assertDocumentResources } from '@keeco/document/portable';
 import {
   OfficeError,
+  isTemplateStylePart,
   parseZip,
   readPartBytes,
   replaceZipParts,
+  templateStyleDigests,
   writeZip,
   type KernelHost
 } from '@keeco/office-kernel';
-import { createNodeHost } from '@keeco/office-kernel/node-host';
+import { officePlatform } from './platform.js';
 
 /** One bounded OPC package. Unchanged local records remain byte-for-byte intact. */
 export class OoxmlPackage {
   private readonly archive;
   private readonly host: KernelHost;
+  private readonly entries: Map<string, ReturnType<typeof parseZip>['entries'][number]>;
 
   constructor(
     private readonly content: Uint8Array,
-    host: KernelHost = createNodeHost()
+    host: KernelHost = officePlatform().host
   ) {
-    if (content.length === 0 || content.length > MAX_DOCUMENT_BYTES)
-      throw new OfficeError('packageRejected', 'Office package exceeds the document size limit.');
+    assertDocumentResources(content.length, 'Office 文件读取');
+    if (content.length === 0)
+      throw new OfficeError('packageRejected', 'Office 文件为空，无法读取 ZIP 文档包。');
     this.archive = parseZip(content);
+    this.entries = new Map(this.archive.entries.map((entry) => [entry.name, entry]));
     this.host = host;
   }
 
   has(name: string): boolean {
-    return this.archive.entries.some((entry) => entry.name === name);
+    return this.entries.has(name);
   }
 
   names(): string[] {
     return this.archive.entries.map((entry) => entry.name);
   }
 
+  styleDigests(): Record<string, string> {
+    return templateStyleDigests(
+      this.names()
+        .filter((name) => isTemplateStylePart(name))
+        .map((name) => [name, this.part(name)]),
+      (data) => this.host.sha256(data)
+    );
+  }
+
   part(name: string): Uint8Array {
-    const entry = this.archive.entries.find((item) => item.name === name);
+    const entry = this.entries.get(name);
     if (!entry) throw new OfficeError('packageInvalid', `Office package is missing ${name}.`);
-    return Buffer.from(readPartBytes(entry, this.host));
+    return officeBytes(readPartBytes(entry, this.host));
   }
 
   replace(name: string, replacement: Uint8Array): Uint8Array {
@@ -46,15 +61,13 @@ export class OoxmlPackage {
   replaceParts(replacements: Record<string, Uint8Array>): Uint8Array {
     const changed: Record<string, Uint8Array> = {};
     for (const [name, replacement] of Object.entries(replacements)) {
-      if (replacement.length > MAX_DOCUMENT_BYTES)
-        throw new OfficeError('packageRejected', 'Office part exceeds the document size limit.');
-      if (this.has(name) && Buffer.from(this.part(name)).equals(Buffer.from(replacement))) continue;
+      assertDocumentResources(replacement.length, 'Office 文件处理');
+      if (this.has(name) && equalOfficeBytes(this.part(name), replacement)) continue;
       changed[name] = replacement;
     }
     if (Object.keys(changed).length === 0) return this.content;
     const updated = writeZip(replaceZipParts(this.archive, changed).zip);
-    if (updated.length > MAX_DOCUMENT_BYTES)
-      throw new OfficeError('packageRejected', 'Office package exceeds the document size limit.');
+    assertDocumentResources(updated.length, 'Office 文件处理');
     return updated;
   }
 
@@ -67,8 +80,7 @@ export class OoxmlPackage {
       entries: this.archive.entries.filter((entry) => !removed.has(entry.name)),
       comment: this.archive.comment
     });
-    if (updated.length > MAX_DOCUMENT_BYTES)
-      throw new OfficeError('packageRejected', 'Office package exceeds the document size limit.');
+    assertDocumentResources(updated.length, 'Office 文件处理');
     return updated;
   }
 }

@@ -688,7 +688,9 @@ export class PluginExecutionTarget implements ExecutionTarget {
       installation: invocationContext.tool?.plugin ?? null
     };
     try {
-      const output = await withModelInvocationOrigin(invocationContext, () => declared.handler(context));
+      const output = await withModelInvocationOrigin(invocationContext, () =>
+        declared.handler(context)
+      );
       // R result discrimination (round-8): an explicit unknown-effect
       // declaration settles the attempt as external-unknown — call UNKNOWN,
       // run `unknown_side_effect`, no re-dispatch — never a succeeded receipt

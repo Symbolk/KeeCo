@@ -99,7 +99,8 @@ export function ExternalAgentAccessDialog({
     setPermission(undefined);
     setPermissionLoading(true);
     void apiGet<{ capabilities: ExecutionPermission[] }>(
-      '/api/v1/account/capability-authorizations', {query:{executorKey:`external:${provider}`}}
+      '/api/v1/account/capability-authorizations',
+      { query: { executorKey: `external:${provider}` } }
     )
       .then((result) => {
         if (!active) return;
@@ -306,8 +307,7 @@ export function ExternalAgentAccessDialog({
           )}
           {ready && (
             <Button
-              type="text"
-              color="primary"
+              type="primary"
               loading={busy}
               disabled={
                 checking ||

@@ -3,10 +3,7 @@ import {
   type ModelParameterValue,
   type RuntimeModeView
 } from '@keeco/shared/api';
-import {
-  normalizeUserTaskDefaults,
-  type UserTaskDefaults
-} from './userTaskDefaults';
+import { normalizeUserTaskDefaults, type UserTaskDefaults } from './userTaskDefaults';
 
 export interface ComposerLaunchOptions extends Omit<UserTaskDefaults, 'pluginIds'> {
   modelParameters: Record<string, ModelParameterValue>;

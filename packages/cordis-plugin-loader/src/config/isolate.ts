@@ -69,6 +69,7 @@ export class GlobalRealm extends Realm {
 
 /** Install loader hooks that apply `intercept` and `isolate` entry options. */
 export default function isolate(ctx: Context) {
+  const loader = ctx.loader;
   const realms: Dict<GlobalRealm> = Object.create(null);
   const delims: Dict<symbol> = Object.create(null);
 
@@ -89,11 +90,13 @@ export default function isolate(ctx: Context) {
   }
 
   ctx.on('loader/entry-init', (entry) => {
+    if (!loader.owns(entry)) return;
     entry.ctx[Context.intercept] = Object.create(entry.ctx[Context.intercept]);
     entry.ctx[Context.isolate] = Object.create(entry.ctx[Context.isolate]);
   });
 
   ctx.on('loader/patch-context', (entry, next) => {
+    if (!loader.owns(entry)) return next();
     // step 1: generate new isolate map
     const newMap: Dict<symbol> = Object.create(entry.parent.ctx[Context.isolate]);
     for (const name of Object.keys(entry.options.isolate ?? {})) {
@@ -159,6 +162,7 @@ export default function isolate(ctx: Context) {
   });
 
   ctx.on('loader/partial-dispose', (entry, legacy, active) => {
+    if (!loader.owns(entry)) return;
     for (const [name, label] of Object.entries(legacy.isolate ?? {})) {
       if (label === true) continue;
       if (active && entry.options.isolate?.[name] === label) continue;
@@ -166,7 +170,7 @@ export default function isolate(ctx: Context) {
       if (!realm) continue;
 
       // realm garbage collection
-      for (const entry of ctx.loader.entries()) {
+      for (const entry of loader.entries()) {
         // has reference to this realm
         if (entry.options.isolate?.[name] === realm.label) return;
       }

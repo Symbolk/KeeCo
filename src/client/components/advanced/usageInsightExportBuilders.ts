@@ -87,16 +87,16 @@ export function usageInsightExportPhaseLabel(
   return '';
 }
 
-/** 配置弹窗 / 进度态中说明「分步按需查询」耗时的固定文案。 */
+/** Export data source and actual loading state. */
 export function usageInsightExportOnDemandHint(needsFetch: boolean): string {
   if (needsFetch) {
-    return '所选范围与当前洞察不同，或数据仍在加载：导出将按时间范围重新按需查询趋势与分布，通常需要几秒到十几秒，请耐心等待。';
+    return '将查询所选时间范围的数据后生成文件。';
   }
-  return '将使用当前洞察已加载的数据生成文件。若你改选其他时间范围，会触发按需查询，可能需要几秒到十几秒。';
+  return '将使用当前已加载的数据生成文件。';
 }
 
 export function usageInsightExportFetchingDetail(): string {
-  return '用量洞察按时间范围分步按需查询，导出需等待接口返回完整趋势与分布后再生成文件，请勿刷新或离开本页。';
+  return '正在读取所选时间范围的趋势与分布…';
 }
 
 export function formatUsageInsightExportPeriodCaption(

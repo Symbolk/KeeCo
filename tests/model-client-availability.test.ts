@@ -8,6 +8,7 @@ it('refuses a request when neither a governed model nor a provider is configured
     { anthropic: AnthropicMessagesModelAdapter, openai: OpenAIChatModelAdapter }
   );
   await expect(client.generate({ transcript: [], tools: [] })).rejects.toMatchObject({
-    code: 'model_not_configured', retryable: false
+    code: 'model_not_configured',
+    retryable: false
   });
 });

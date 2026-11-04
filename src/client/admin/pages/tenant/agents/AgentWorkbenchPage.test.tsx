@@ -264,7 +264,8 @@ const membersGovernanceFixture = {
   generatedAt: ''
 };
 
-vi.mock('@keeco/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', async () => ({
+  useAgentMcpTools: (await import('@keeco/shared/hooks/agentLifecycle')).useAgentMcpTools,
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
   useWorkflowApprovers: () => ({
@@ -702,6 +703,8 @@ afterEach(() => {
   renameWorkflowMutation.isPending = false;
   vi.useRealTimers();
   vi.restoreAllMocks();
+  mutation.mutateAsync.mockReset();
+  renameWorkflowMutation.mutateAsync.mockReset();
   vi.clearAllMocks();
 });
 
@@ -773,7 +776,7 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByText('调试预览')).toBeNull();
     expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
-    expect(screen.getByLabelText('名称 · 简体中文')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: '名称' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '插件配置' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '运行配置' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /高级设置|添加能力|高级插件组合/ })).toBeNull();
@@ -826,11 +829,11 @@ describe('AgentWorkbenchPage', () => {
     });
 
     const { router } = renderWorkbench('/tenant/agent/studio?tid=tenant-1');
-    fireEvent.change(screen.getByLabelText('名称 · 简体中文'), {
+    fireEvent.change(screen.getByRole('textbox', { name: '名称' }), {
       target: { value: '新建可调试智能体' }
     });
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '默认模型' }));
-    fireEvent.click(await screen.findByTitle('DeepSeek-V4-Flash'));
+    fireEvent.click(await screen.findByText('DeepSeek-V4-Flash'));
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true)
@@ -966,6 +969,10 @@ describe('AgentWorkbenchPage', () => {
     expect(request.spec.pluginBindings).toContainEqual({
       id: 'plugin-memory',
       pluginDependencyId: 'memory',
+      packageSource: {
+        installationHandle: pluginProjectsFixture[0]!.installationHandle,
+        componentKey: pluginProjectsFixture[0]!.componentKey
+      },
       operations: memoryOperations
     });
     expect(request.spec.dependencyRequirements).toContainEqual({
@@ -1003,7 +1010,7 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
-    expect(screen.getByLabelText('名称 · 简体中文')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: '名称' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '高级编排' })).toBeNull();
     expect(screen.queryByRole('button', { name: '空白画布' })).toBeNull();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
@@ -1033,7 +1040,7 @@ describe('AgentWorkbenchPage', () => {
 
     const defaultModel = await screen.findByRole('combobox', { name: '默认模型' });
     fireEvent.mouseDown(defaultModel);
-    fireEvent.click(await screen.findByTitle('DeepSeek-V4-Flash'));
+    fireEvent.click(await screen.findByText('DeepSeek-V4-Flash'));
 
     await waitFor(() => {
       expect(renderSessionConversation.mock.lastCall?.[0]).toMatchObject({

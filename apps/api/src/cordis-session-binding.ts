@@ -13,7 +13,8 @@ import {
   type Composition,
   type PluginRegistration
 } from '@keeco/plugins';
-import { Inject, type Plugin } from '@keeco/cordis';
+import { Inject } from '@keeco/cordis';
+import type { Plugin } from '@keeco/plugin-metadata';
 import { sessionPluginSelectionKey } from '@keeco/contracts';
 import type { BoundSessionPlugin } from '@keeco/agent-runtime';
 import type { StandardMcpSession } from './standard-mcp-session.js';
@@ -32,7 +33,12 @@ async function nativeSessionModule(
   const plugin = module.session?.plugin ?? module;
   const config = module.session?.config ?? entry.config;
   assertLiteralCompositionConfig(config);
-  return { name: entry.name, plugin, ...(config !== undefined ? { config } : {}) };
+  return {
+    name: entry.name,
+    plugin,
+    sessionFacet: !!module.session,
+    ...(config !== undefined ? { config } : {})
+  };
 }
 
 export async function resolveSealedSessionModule(
@@ -92,6 +98,9 @@ export async function resolveSessionPluginComposition(
         throw new Error('Cordis installation unavailable');
       for (const entry of owned.generation.mountedEntries().filter((row) => !row.disabled)) {
         const registration = await nativeSessionModule(owned.generation, entry.id);
+        // An installation's tools and events already execute in its pinned generation.
+        // Only an explicit session export should mount another Fiber in the conversation.
+        if (!registration.sessionFacet) continue;
         composition.push({
           selection: structuredClone(selection),
           version: owned.generation.publicationId,

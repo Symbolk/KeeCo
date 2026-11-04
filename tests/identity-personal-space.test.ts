@@ -6,7 +6,11 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
 import {
+  AccountIdentityService,
+  AccountParticipationService,
+  LoginThrottle,
   IdentityAuthorizationService,
   InMemoryIdentityAuditLog,
   InMemoryIdentityStore,
@@ -16,6 +20,7 @@ import {
   type AuthorizationActor
 } from '@keeco/identity';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * D7 presentation cut (slice C): member/team/role administration concepts do
@@ -164,22 +169,42 @@ describePg('personal-space administration surfaces (PostgreSQL)', () => {
   async function makePool(): Promise<Pool> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `personal_governance_${randomBytes(6).toString('hex')}`;
+    const pool = createPool(boundedTestDatabase(fileConfig.database, schema), () => {});
+    cleanup.push(async () => {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     return pool;
   }
 
   it('answers 404 personal_space on users/teams and keeps quota reachable', async () => {
     const pool = await makePool();
-    const runId = randomBytes(4).toString('hex');
-    const personalTenant = `tnt_it_c_${runId}`;
-    await pool.query(`INSERT INTO identity_tenants (id, name, kind) VALUES ($1, $1, 'personal')`, [
-      personalTenant
-    ]);
+    const accounts = new AccountIdentityService(pool, {
+      sessionTtlMs: 600_000,
+      rememberMeTtlMs: 600_000,
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+    });
+    cleanup.push(async () => {
+      accounts.close();
+      await accounts.drain();
+    });
+    const { login } = await accounts.register({
+      email: 'personal-governance@example.test',
+      password: 'Isolated-Governance-2026!',
+      ip: null,
+      userAgent: null
+    });
+    const personal = (
+      await new AccountParticipationService(pool).list(login.principal.authentication)
+    ).contexts.find((context) => context.kind === 'personal')!;
     const app: FastifyInstance = await makeApp(pool, {
-      tenantId: personalTenant,
-      userId: 'usr-personal-owner'
+      tenantId: personal.tenantId,
+      userId: personal.id
     });
 
     for (const [method, url] of [
@@ -199,18 +224,27 @@ describePg('personal-space administration surfaces (PostgreSQL)', () => {
       expect(response.json().error.code, `${method} ${url}`).toBe('personal_space');
     }
 
-    // Self-view surfaces stay reachable (D7: rewritten as personal views,
-    // not cut). Quota reads materialize the default row.
+    // The personal self-view remains available, but a read cannot create
+    // an implicit funding policy. Provide an explicit isolated policy.
+    const unavailable = await app.inject({ url: '/api/v1/quota' });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.json().error.code).toBe('billing_policy_unavailable');
+    expect(
+      (await pool.query('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [personal.tenantId])).rows
+    ).toHaveLength(0);
+    await pool.query(
+      'INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit) VALUES($1,0,0,0,0)',
+      [personal.tenantId]
+    );
     const quota = await app.inject({ url: '/api/v1/quota' });
-    expect(quota.statusCode).toBe(200);
+    expect(quota.statusCode, quota.body).toBe(200);
   });
 
   it('organization tenants keep the full administration surface', async () => {
     const pool = await makePool();
-    const runId = randomBytes(4).toString('hex');
-    const orgTenant = `tnt_it_orgc_${runId}`;
+    const orgTenant = newEntityId();
     await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ($1, $1)`, [orgTenant]);
-    const app = await makeApp(pool, { tenantId: orgTenant, userId: 'usr-org-admin' });
+    const app = await makeApp(pool, { tenantId: orgTenant, userId: newEntityId() });
 
     const users = await app.inject({ url: '/api/v1/users' });
     expect(users.statusCode).toBe(200);

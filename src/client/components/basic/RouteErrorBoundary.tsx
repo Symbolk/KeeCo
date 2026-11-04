@@ -40,7 +40,7 @@ export function RouteErrorBoundary() {
         subTitle={subTitle}
         extra={
           <Button
-            type="primary"
+            color="primary"
             icon={<RefreshCw size={14} />}
             onClick={() => window.location.reload()}
           >

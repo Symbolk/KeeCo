@@ -52,7 +52,7 @@ describe('single provider dispatch with explicit caller retry', () => {
   it('discards incomplete tool fragments and resets partial previews on failure', async () => {
     const streamed: ModelStreamDelta[] = [];
     const broken = { id: 'broken', name: 'session.office', arguments: '{"plan":' };
-    const generate = vi.fn((r: ModelGenerateRequest) => {
+    const generate = vi.fn(async (r: ModelGenerateRequest) => {
       r.onDelta?.({ text: 'partial', toolCall: { index: 0, ...broken } });
       return settleTurn({ content: null, toolCalls: [broken], finishReason: 'length', usage });
     });

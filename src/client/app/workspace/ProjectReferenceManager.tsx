@@ -260,7 +260,9 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
               <span>{entry.name}</span>
               <small>
                 {entry.mediaType} · v{entry.version ?? '?'} ·{' '}
-                {new Date(entry.updatedAt).toLocaleDateString(interfaceLocale())}
+                {entry.updatedAt
+                  ? new Date(entry.updatedAt).toLocaleDateString(interfaceLocale())
+                  : '—'}
               </small>
             </TextButton>
           ))}

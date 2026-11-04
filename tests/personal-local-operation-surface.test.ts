@@ -1,3 +1,4 @@
+import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
-it('projects application capabilities from the real local entry without replacing the account', async () => {
+it('projects application capabilities from the real local entry without replacing the local owner', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-operation-surface-'));
   let runtime: PersonalLocalRuntime | undefined;
   try {
@@ -21,33 +22,34 @@ it('projects application capabilities from the real local entry without replacin
         '  cookieName: keeco_operation_surface_test',
         'personal:',
         `  dataRoot: ${join(directory, 'data')}`,
+        'artifacts:',
+        `  directory: ${join(directory, 'attachments')}`,
         ''
       ].join('\n')
     );
-    runtime = await startPersonalLocal(await loadConfig(path));
-    const bootstrap = await runtime.accounts.localDefault({
+    runtime = await startPersonalLocal(await loadConfig(path), { hostKey: isolatedHostKey() });
+    const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-operation-test'
     });
     const headers = {
       host: '127.0.0.1',
-      cookie: `keeco_operation_surface_test=${bootstrap.login.token}`
+      cookie: `keeco_operation_surface_test=${bootstrap.token}`
     };
     for (const url of ['/api/v1/me', '/api/center/v1/me']) {
       const response = await runtime.app.inject({ url, headers });
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({
         productSurface: 'application',
-        accountId: bootstrap.login.principal.authentication.accountId
+        kind: 'local-owner',
+        ownerId: bootstrap.owner.ownerId
       });
     }
-    const again = await runtime.accounts.localDefault({
+    const again = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-operation-test'
     });
-    expect(again.login.principal.authentication.accountId).toBe(
-      bootstrap.login.principal.authentication.accountId
-    );
+    expect(again.owner.ownerId).toBe(bootstrap.owner.ownerId);
   } finally {
     try {
       await runtime?.close();

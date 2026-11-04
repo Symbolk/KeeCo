@@ -9,11 +9,11 @@ services:
     memswap_limit: 512m
     pids_limit: 128
     ulimits:
-      nofile: {soft: 4096, hard: 4096}
+      nofile: { soft: 4096, hard: 4096 }
       core: 0
     logging:
       driver: json-file
-      options: {max-size: '10m', max-file: '3'}
+      options: { max-size: '10m', max-file: '3' }
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=64m
     environment:
@@ -82,11 +82,11 @@ services:
     memswap_limit: 2g
     pids_limit: 256
     ulimits:
-      nofile: {soft: 4096, hard: 4096}
+      nofile: { soft: 4096, hard: 4096 }
       core: 0
     logging:
       driver: json-file
-      options: {max-size: '10m', max-file: '3'}
+      options: { max-size: '10m', max-file: '3' }
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=256m
     cap_drop: [ALL]
@@ -124,7 +124,9 @@ services:
       - ${KEECO_SHARED}/desktop-downloads:/srv/downloads:ro
       - caddy-data:/data
       - caddy-config:/config
-    networks: [platform]
+    networks:
+      platform:
+        ipv4_address: ${KEECO_EDGE_IPV4:?Set the fixed Caddy address trusted by the API}
     depends_on:
       api:
         condition: service_healthy

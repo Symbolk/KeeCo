@@ -202,21 +202,22 @@ export function cordisSessionItems(
       configurationRevision: execution?.projectionDigest ?? document.release?.releaseDigest ?? '',
       selectable,
       removable: false,
-      statusDetail: selectable && document.sessionExecution?.defaultForSession
-        ? '已内置于普通会话，无需加入组合。'
-        : selectable
-        ? '可加入会话组合；新任务使用当前版本和配置，进行中的任务保留原组合。'
-        : document.lifecycle?.action === 'install'
-          ? '尚未安装；安装并启用后可加入当前会话。'
-          : document.lifecycle?.action === 'enable'
-            ? '插件已停用；启用后可继续使用原有会话组合。'
-            : required
-              ? '需要完成配置后才能使用。'
-              : document.context.admission === 'session_unavailable'
-                ? '会话执行能力尚未就绪。'
-                : ready
-                  ? '平台服务已加载，由运行组合管理，不提供可选的会话操作。'
-                  : '服务尚未加载。',
+      statusDetail:
+        selectable && document.sessionExecution?.defaultForSession
+          ? '已内置于普通会话，无需加入组合。'
+          : selectable
+            ? '可加入会话组合；新任务使用当前版本和配置，进行中的任务保留原组合。'
+            : document.lifecycle?.action === 'install'
+              ? '尚未安装；安装并启用后可加入当前会话。'
+              : document.lifecycle?.action === 'enable'
+                ? '插件已停用；启用后可继续使用原有会话组合。'
+                : required
+                  ? '需要完成配置后才能使用。'
+                  : document.context.admission === 'session_unavailable'
+                    ? '会话执行能力尚未就绪。'
+                    : ready
+                      ? '平台服务已加载，由运行组合管理，不提供可选的会话操作。'
+                      : '服务尚未加载。',
       abilities:
         selection?.operations.map((id) => ({
           id,

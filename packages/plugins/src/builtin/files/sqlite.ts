@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { documentDigest, type DocumentRevision, type SqliteDocumentStore } from '@keeco/document';
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import type {
+  SqliteDriverPort as SqliteDatabase,
+  SqliteDriverStatement as SqliteStatement
+} from '@keeco/storage/driver';
 import {
   fileOperation,
   FileError,
@@ -12,6 +15,11 @@ import {
 } from './operations.js';
 import type { z } from 'zod';
 type Actor = { tenantId: string; userId: string };
+type DocumentAccess = <T>(
+  actor: Actor,
+  operation: 'read' | 'create',
+  work: () => Promise<T>
+) => Promise<T>;
 type Entry = FileEntry & {
   mediaType: string;
   sizeBytes: number;
@@ -39,8 +47,34 @@ const key = (s: FileSource) => `${s.kind}:${s.id}`;
 export class SqliteFileCatalog {
   constructor(
     private readonly db: SqliteDatabase,
-    private readonly documents: SqliteDocumentStore
+    private readonly documents: SqliteDocumentStore,
+    private readonly documentAccess?: DocumentAccess
   ) {}
+  /** Per-invocation view of the same catalog; no new persisted authority or cache. */
+  withDocumentAccess(access: DocumentAccess) {
+    return new SqliteFileCatalog(this.db, this.documents, access);
+  }
+  private async documentOperation<T>(
+    actor: Actor,
+    operation: z.infer<typeof fileOperation>,
+    work: (documentsGuarded: boolean) => Promise<T>
+  ): Promise<T> {
+    if (!this.documentAccess) return work(false);
+    let creates = operation.action === 'create-file';
+    if (operation.action === 'copy') {
+      const { state, sources } = await this.snapshot(actor);
+      const entries = this.entries(state, sources);
+      const seen = new Set<string>();
+      const containsDocument = (source: FileSource): boolean => {
+        if (source.kind === 'document') return true;
+        if (source.kind !== 'folder' || seen.has(source.id)) return false;
+        seen.add(source.id);
+        return entries.some((entry) => entry.parentId === source.id && containsDocument(entry));
+      };
+      creates = containsDocument(operation.source);
+    }
+    return creates ? this.documentAccess(actor, 'create', () => work(true)) : work(false);
+  }
   static async open(db: SqliteDatabase, documents: SqliteDocumentStore) {
     await db.migrate('file-catalog', 1, [
       {
@@ -208,7 +242,14 @@ export class SqliteFileCatalog {
       found.kind === 'document' &&
       ['text/plain', 'text/markdown'].includes(found.mediaType) &&
       found.sizeBytes <= 1048576
-        ? (await this.documents.readDocument(actor, input.id, 0)).content.toString('utf8')
+        ? await (this.documentAccess ?? ((_actor, _operation, work) => work()))(
+            actor,
+            'read',
+            async () =>
+              new TextDecoder().decode(
+                (await this.documents.readDocument(actor, input.id, 0)).content
+              )
+          )
         : undefined;
     return { ...found, kind: input.kind, preview };
   }
@@ -240,8 +281,13 @@ export class SqliteFileCatalog {
     });
   }
   operate(actor: Actor, input: z.infer<typeof fileOperation>) {
-    return this.mutate(actor, (store) =>
-      runFileOperationWithStore(store, fileOperation.parse(input))
+    return this.documentOperation(actor, fileOperation.parse(input), (guarded) =>
+      this.mutate(
+        actor,
+        (store) => runFileOperationWithStore(store, fileOperation.parse(input)),
+        undefined,
+        guarded
+      )
     );
   }
   /** Opaque preview version covers catalog AND original document/attachment versions. */
@@ -257,6 +303,15 @@ export class SqliteFileCatalog {
     ).rows[0];
     return row ? (JSON.parse(String(row.result)) as { id?: string; [key: string]: unknown }) : null;
   }
+  async nativeOperate(actor: Actor, operation: z.infer<typeof fileOperation>, commandId: string) {
+    const prior = await this.lookupReceipt(actor, commandId);
+    if (prior) return this.documentOperation(actor, operation, async () => prior);
+    return this.command(actor, {
+      commandId,
+      operation,
+      expectedVersion: await this.version(actor)
+    });
+  }
   command(
     actor: Actor,
     input: { commandId: string; expectedVersion: string; operation: z.infer<typeof fileOperation> }
@@ -268,18 +323,26 @@ export class SqliteFileCatalog {
     )
       throw new FileError(400, '无效的文件命令');
     const operation = fileOperation.parse(input.operation);
-    return this.mutate(actor, (store) => runFileOperationWithStore(store, operation), {
-      commandId: input.commandId,
-      expectedVersion: input.expectedVersion,
-      fingerprint: createHash('sha256')
-        .update(JSON.stringify([input.expectedVersion, operation]))
-        .digest('hex')
-    });
+    return this.documentOperation(actor, operation, (guarded) =>
+      this.mutate(
+        actor,
+        (store) => runFileOperationWithStore(store, operation),
+        {
+          commandId: input.commandId,
+          expectedVersion: input.expectedVersion,
+          fingerprint: createHash('sha256')
+            .update(JSON.stringify([input.expectedVersion, operation]))
+            .digest('hex')
+        },
+        guarded
+      )
+    );
   }
   private async mutate<T>(
     actor: Actor,
     work: (store: FileOperationStore) => Promise<T>,
-    command?: { commandId: string; expectedVersion: string; fingerprint: string }
+    command?: { commandId: string; expectedVersion: string; fingerprint: string },
+    documentsGuarded = false
   ): Promise<T> {
     return this.db.coordinate(`file-catalog:${actor.tenantId}:${actor.userId}`, async () => {
       if (command) {
@@ -297,6 +360,7 @@ export class SqliteFileCatalog {
       }
       const { row, state, sources, guards, version } = await this.snapshot(actor),
         statements: SqliteStatement[] = [];
+      let createsDocument = false;
       if (command && command.expectedVersion !== version)
         throw new FileError(409, '文件版本已变化，请重新预览');
       const entries = () => this.entries(state, sources);
@@ -313,6 +377,9 @@ export class SqliteFileCatalog {
         };
       };
       const createDocument = async (parentId: string | null, name: string, sourceId?: string) => {
+        createsDocument = true;
+        // Recheck actual mutation effects even if a folder changed after the initial scan.
+        if (!documentsGuarded) await this.documentAccess?.(actor, 'create', async () => {});
         const id = newEntityId(),
           content = Buffer.from('\n');
         const original: DocumentRevision = sourceId
@@ -448,20 +515,29 @@ export class SqliteFileCatalog {
           ]
         });
       try {
-        await this.db.transaction([
-          ...guards,
-          ...statements,
-          row
-            ? {
-                sql: 'UPDATE file_catalog_state SET state=?,revision=revision+1 WHERE tenant_id=? AND owner_user_id=? AND revision=? RETURNING revision',
-                params: [JSON.stringify(state), actor.tenantId, actor.userId, Number(row.revision)],
-                expectRows: 1
-              }
-            : {
-                sql: 'INSERT INTO file_catalog_state VALUES(?,?,1,?)',
-                params: [actor.tenantId, actor.userId, JSON.stringify(state)]
-              }
-        ]);
+        const commit = () =>
+          this.db.transaction([
+            ...guards,
+            ...statements,
+            row
+              ? {
+                  sql: 'UPDATE file_catalog_state SET state=?,revision=revision+1 WHERE tenant_id=? AND owner_user_id=? AND revision=? RETURNING revision',
+                  params: [
+                    JSON.stringify(state),
+                    actor.tenantId,
+                    actor.userId,
+                    Number(row.revision)
+                  ],
+                  expectRows: 1
+                }
+              : {
+                  sql: 'INSERT INTO file_catalog_state VALUES(?,?,1,?)',
+                  params: [actor.tenantId, actor.userId, JSON.stringify(state)]
+                }
+          ]);
+        if (createsDocument && this.documentAccess && !documentsGuarded)
+          await this.documentAccess(actor, 'create', commit);
+        else await commit();
       } catch (error) {
         if (
           error instanceof Error &&

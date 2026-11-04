@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 // Deterministic failure-boundary tests. These are not real-model product acceptance.
 import { expect, it, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -22,7 +23,7 @@ let root: string,
   review: boolean,
   reads: Map<string, string>;
 const inv: DataInvocation = {
-  accountId: newEntityId(),
+  subjectId: newEntityId(),
   operationId: newEntityId(),
   installationId: newEntityId(),
   releaseDigest: 'sha256:' + 'a'.repeat(64),
@@ -31,6 +32,7 @@ const inv: DataInvocation = {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-data-natural-'));
   db = await SqliteDatabase.open(join(root, 'test.sqlite'));
+  await ensureTestLocalOwner(db);
   reads = new Map();
   review = true;
   plan = {
@@ -201,6 +203,93 @@ it('retains authorization checks after semantic review', async () => {
     if (revoked) throw Error('revoked');
   };
   await expect(analyzeData(data, inv, { question: '何时付款？' })).rejects.toThrow('revoked');
+});
+it('keeps final source verification inside the original read scope and model calls outside it', async () => {
+  await source('政策.md', '应在验收通过之后付款。');
+  plan.findings = [
+    {
+      statement: '付款需要先通过验收。',
+      citations: [{ source: 's1', quote: '应在验收通过之后付款。' }]
+    }
+  ];
+  let reading = false,
+    scopes = 0;
+  data.authority.withRead = async <T>(_invocation: DataInvocation, task: () => Promise<T>) => {
+    expect(reading).toBe(false);
+    reading = true;
+    scopes++;
+    try {
+      return await task();
+    } finally {
+      reading = false;
+    }
+  };
+  const read = data.resources.read;
+  data.resources.read = async (...args) => {
+    if (!reading) throw new Error('source_read_scope_missing');
+    return read(...args);
+  };
+  data.models.analyze = async () => {
+    expect(reading).toBe(false);
+    return plan;
+  };
+  data.models.verify = async () => {
+    expect(reading).toBe(false);
+    return { supported: true, issues: [] };
+  };
+  expect((await analyzeData(data, inv, { question: '何时付款？' })).status).toBe('supported');
+  expect(scopes).toBe(2);
+  expect(reading).toBe(false);
+});
+async function catalogPolicy(revokeAfterRead: boolean) {
+  await db.query('CREATE TABLE catalog_policy (enabled INTEGER)');
+  await db.query('INSERT INTO catalog_policy VALUES (1)');
+  await db.query('CREATE TABLE query_accounting (value INTEGER)');
+  const guards = [{ sql: 'SELECT 1 FROM catalog_policy WHERE enabled=1', expectRows: 1 }];
+  data.authority.authorize = async () => {
+    await db.withCommitGuard(guards, () => db.query('SELECT 1'));
+  };
+  data.authority.withRead = async <T>(_invocation: DataInvocation, task: () => Promise<T>) =>
+    db.withReadConsumerGuard(async () => {
+      const result = await db.withCommitGuard(guards, task);
+      if (revokeAfterRead) await db.query('UPDATE catalog_policy SET enabled=0');
+      return result;
+    });
+}
+it('refuses catalog consumption revoked after reading, before invoking the planner', async () => {
+  await source('政策.md', '应在验收通过之后付款。');
+  await catalogPolicy(true);
+  let planned = false;
+  data.models.analyze = async () => {
+    planned = true;
+    return plan;
+  };
+  await expect(analyzeData(data, inv, { question: '何时付款？' })).rejects.toThrow(
+    'sqlite_compare_and_swap_failed'
+  );
+  expect(planned).toBe(false);
+  // Failed source consumption must not retain a guard on unrelated accounting.
+  await db.query('INSERT INTO query_accounting VALUES (1)');
+  expect((await db.query('SELECT value FROM query_accounting')).rows).toHaveLength(1);
+});
+it('ends catalog consumption before model accounting while preserving publication revalidation', async () => {
+  await source('政策.md', '应在验收通过之后付款。');
+  plan.findings = [
+    {
+      statement: '付款需要先通过验收。',
+      citations: [{ source: 's1', quote: '应在验收通过之后付款。' }]
+    }
+  ];
+  await catalogPolicy(false);
+  data.models.analyze = async () => {
+    await db.query('UPDATE catalog_policy SET enabled=0');
+    await db.query('INSERT INTO query_accounting VALUES (1)');
+    return plan;
+  };
+  await expect(analyzeData(data, inv, { question: '何时付款？' })).rejects.toThrow(
+    'sqlite_compare_and_swap_failed'
+  );
+  expect((await db.query('SELECT value FROM query_accounting')).rows).toHaveLength(1);
 });
 it('maps whitespace-only quote differences back to exact original offsets, never paraphrases', () => {
   const text = '开始：Knowledge\n  and\t Actions；不得付款。';

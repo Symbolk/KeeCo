@@ -95,7 +95,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
         title={interfaceCopy('页面加载出错')}
         description={subtitle}
         actions={
-          <Button type="text" icon={<RefreshCw size={14} />} onClick={this.handleRetry}>
+          <Button variant="outlined" icon={<RefreshCw size={14} />} onClick={this.handleRetry}>
             {isPageModuleLoadError(error) ? interfaceCopy('重新加载页面') : interfaceCopy('重试')}
           </Button>
         }

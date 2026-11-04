@@ -6,6 +6,7 @@ import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
+import { ExecutionBindingAuthority } from '@keeco/agent-runtime';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 import type { DriverPatch } from '../packages/agent-runtime/src/store/port.js';
 import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
@@ -130,6 +131,123 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
     }
   });
 
+  it('persists trusted material provenance once without changing original replay identity', async () => {
+    const original = {
+      orderKey: 'delegation:del_e1',
+      envelopeDigest: 'sha256:original',
+      materials: []
+    };
+    const prepared = (materialProvenance?: typeof original) =>
+      createAgentRunDelegationExecution({
+        service,
+        store,
+        prepare: async (_order, input) => ({
+          ...input,
+          ...(materialProvenance ? { materialProvenance } : {})
+        })
+      });
+    const first = await prepared(original).submit(submitOrder(order()));
+    expect(first.outcome).toBe('submitted');
+    if (first.outcome !== 'submitted') throw new Error('not submitted');
+    expect((await store.getRun(first.runId))!.input.materialProvenance).toEqual(original);
+    expect(
+      await prepared({ ...original, envelopeDigest: 'changed' }).submit(submitOrder(order()))
+    ).toEqual(first);
+    expect((await store.getRun(first.runId))!.input.materialProvenance).toEqual(original);
+    const historical = await prepared().submit(submitOrder(order(), 'historical-order'));
+    expect(await prepared(original).submit(submitOrder(order(), 'historical-order'))).toEqual(
+      historical
+    );
+    if (historical.outcome !== 'submitted') throw new Error('not submitted');
+    expect((await store.getRun(historical.runId))!.input.materialProvenance).toBeUndefined();
+  });
+
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true]
+  ])(
+    'does not expand delegated tools (principal=%s, materials=%s)',
+    async (withPrincipal, withMaterials) => {
+      const principal = {
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-a',
+        subject: { kind: 'user' as const, id: 'isolated-owner' },
+        source: 'trusted-local' as const,
+        delegatedBy: null
+      };
+      let observed: Parameters<AgentRunService['submit']>[1];
+      const tools = withPrincipal ? ['agent.capabilities', 'agent.plan'] : [];
+      const materialParts = [{ type: 'text' as const, text: 'isolated material' }];
+      const bounded = createAgentRunDelegationExecution({
+        store,
+        service: {
+          submit: async (input, context) => {
+            observed = context;
+            return service.submit(input, context);
+          }
+        },
+        ...(withPrincipal ? { principalFor: async () => principal } : {}),
+        prepare: async (_order, input) => ({
+          ...input,
+          tools,
+          ...(withMaterials ? { materialParts } : {})
+        })
+      });
+      const result = await bounded.submit(submitOrder(order()));
+      expect(result.outcome).toBe('submitted');
+      expect(observed?.includeConnectionTools).toBe(false);
+      if (withPrincipal) expect(observed?.principal).toBe(principal);
+      else expect(observed?.principal).toBeNull();
+      if (withMaterials) expect(observed?.materialParts).toBe(materialParts);
+      if (result.outcome !== 'submitted') throw new Error('Missing original Run receipt');
+      const saved = await store.getRun(result.runId);
+      expect(saved?.input.tools).toEqual(tools);
+      if (!withPrincipal) {
+        const original = await service.submit({
+          idempotencyKey: 'original-default-context',
+          prompt: 'original',
+          tools: []
+        });
+        if (original.outcome !== 'created') throw new Error('Original host-scope admission failed');
+        expect(saved?.input.principal).toBe(original.run.input.principal);
+        expect(saved?.tenantId).toBe(original.run.tenantId);
+        expect(saved?.workspaceId).toBe(original.run.workspaceId);
+      }
+      expect(await bounded.submit(submitOrder(order()))).toEqual(result);
+    }
+  );
+
+  it('retains the original missing-principal refusal with a governed resolver', async () => {
+    const governed = new AgentRunService({
+      store,
+      targets: [],
+      authority: 'isolated',
+      scope: { tenantId: 'tenant-a', workspaceId: 'ws-a' },
+      defaultExecutionKind: () => 'harness',
+      resolver: new ExecutionBindingAuthority({
+        account: null,
+        services: null,
+        agents: null,
+        model: null,
+        skills: null,
+        plugins: null,
+        targets: [],
+        scope: { tenantId: 'tenant-a', workspaceId: 'ws-a' }
+      })
+    });
+    expect(
+      await governed.submit({ idempotencyKey: 'missing-principal', prompt: 'original', tools: [] })
+    ).toMatchObject({ outcome: 'refused', reason: 'principal_missing' });
+    const bounded = createAgentRunDelegationExecution({ store, service: governed });
+    expect(await bounded.submit(submitOrder(order()))).toEqual({
+      outcome: 'refused',
+      reason: 'authority_ceiling'
+    });
+    expect((await database.query('SELECT id FROM agent_runs')).rows).toEqual([]);
+  });
+
   it('maps the order key onto the ledger idempotency key (R01 at the boundary)', async () => {
     const first = await port.submit(submitOrder(order()));
     expect(first).toMatchObject({ outcome: 'submitted' });
@@ -207,6 +325,164 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
       kind: 'rejected',
       receipt: { state: 'rejected', rejectReason: 'execution_unavailable' }
     });
+  });
+
+  it.each([false, true])(
+    'keeps same-Run admission replay and independent later cancel (%s)',
+    async (cancelAfterRead) => {
+      const inbox = new SqliteDelegationInboxStore(database);
+      await inbox.initialize();
+      let arrivals = 0;
+      let release!: () => void;
+      const bothSubmitted = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const cancellations: string[] = [];
+      const execution = {
+        ...port,
+        submit: async (input: Parameters<typeof port.submit>[0]) => {
+          const result = await port.submit(input);
+          if (++arrivals === 2) release();
+          await bothSubmitted;
+          return result;
+        },
+        cancel: async (id: string) => {
+          cancellations.push(id);
+          return port.cancel(id);
+        }
+      };
+      const firstHost = new RemoteDelegationService({
+        inbox,
+        execution,
+        budget,
+        now: () => new Date(nowMs)
+      });
+      const recoveringHost = new RemoteDelegationService({
+        inbox,
+        execution,
+        budget,
+        now: () => new Date(nowMs)
+      });
+      const readReceipt = inbox.getReceipt.bind(inbox);
+      let cancelOnRead = cancelAfterRead;
+      inbox.getReceipt = async (...args) => {
+        const receipt = await readReceipt(...args);
+        if (cancelOnRead && receipt?.state === 'accepted') {
+          cancelOnRead = false;
+          await firstHost.receiveCancel('tenant-a', identity().orderKey);
+        }
+        return receipt;
+      };
+      const receipts = await Promise.all([
+        firstHost.receiveOrder('tenant-a', identity(), order()),
+        recoveringHost.receiveOrder('tenant-a', identity(), order())
+      ]);
+      expect(cancellations).toHaveLength(cancelAfterRead ? 1 : 0);
+      const saved = await inbox.getReceipt('tenant-a', identity().orderKey);
+      expect(saved?.state).toBe(cancelAfterRead ? 'canceling' : 'accepted');
+      expect(
+        receipts.every((result) => 'receipt' in result && result.receipt.runId === saved?.runId)
+      ).toBe(true);
+      expect((await store.getRun(saved!.runId!))?.status).toBe(
+        cancelAfterRead ? 'canceled' : 'pending'
+      );
+    }
+  );
+
+  it.each(['completed', 'result_expired'] as const)(
+    'keeps the exact terminal receipt while converging admission (%s)',
+    async (state) => {
+      const inbox = new SqliteDelegationInboxStore(database);
+      await inbox.initialize();
+      let cancellations = 0;
+      const facade = new RemoteDelegationService({
+        inbox,
+        budget,
+        now: () => new Date(nowMs),
+        execution: {
+          ...port,
+          submit: async (input) => {
+            const result = await port.submit(input);
+            if (result.outcome !== 'submitted') throw new Error('Original submit failed');
+            // Another original admission/worker completes this same idempotent Run.
+            expect(
+              await inbox.acceptOrder(
+                'tenant-a',
+                identity().orderKey,
+                result.runId,
+                new Date(nowMs)
+              )
+            ).not.toBeNull();
+            await drive(result.runId, { status: 'running' });
+            await drive(result.runId, { status: 'succeeded', output: 'done' });
+            const resultDigest = correlationDigest('done');
+            if (resultDigest === null) throw new Error('Completed result digest unavailable');
+            await inbox.settleOrder(
+              'tenant-a',
+              identity().orderKey,
+              {
+                status: 'completed',
+                resultDigest,
+                retainedUntil: nowMs + 1
+              },
+              new Date(nowMs)
+            );
+            if (state === 'result_expired') {
+              nowMs += 2;
+              await inbox.expireResult('tenant-a', identity().orderKey, new Date(nowMs));
+            }
+            return result;
+          },
+          cancel: async (runId) => {
+            cancellations++;
+            return port.cancel(runId);
+          }
+        }
+      });
+      const result = await facade.receiveOrder('tenant-a', identity(), order());
+      expect(result).toMatchObject({ kind: 'receipt', receipt: { state } });
+      expect(cancellations).toBe(state === 'completed' ? 0 : 1);
+      expect(await inbox.getReceipt('tenant-a', identity().orderKey)).toMatchObject({ state });
+    }
+  );
+
+  it('still cancels the submitted Run when a real cancel barrier wins admission', async () => {
+    const inbox = new SqliteDelegationInboxStore(database);
+    await inbox.initialize();
+    let submitted!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      submitted = resolve;
+    });
+    let release!: () => void;
+    const resume = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let runId = '';
+    const execution = {
+      ...port,
+      submit: async (input: Parameters<typeof port.submit>[0]) => {
+        const result = await port.submit(input);
+        if (result.outcome !== 'submitted') throw new Error('Original submit failed');
+        runId = result.runId;
+        submitted();
+        await resume;
+        return result;
+      }
+    };
+    const facade = new RemoteDelegationService({
+      inbox,
+      execution,
+      budget,
+      now: () => new Date(nowMs)
+    });
+    const pending = facade.receiveOrder('tenant-a', identity(), order());
+    await reached;
+    expect(await facade.receiveCancel('tenant-a', identity().orderKey)).toMatchObject({
+      outcome: 'barred'
+    });
+    release();
+    expect(await pending).toMatchObject({ kind: 'receipt', receipt: { state: 'cancel_barred' } });
+    expect((await store.getRun(runId))?.status).toBe('canceled');
   });
 
   it('runs the 06a vertical: inbox + facade + real ledger end to end', async () => {

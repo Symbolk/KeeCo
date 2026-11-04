@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +19,7 @@ describe('local plugin durable owners', () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'keeco-local-plugin-store-'));
     db = await SqliteDatabase.open(join(root, 'store.sqlite'));
+    await ensureTestLocalOwner(db);
   });
   afterEach(async () => {
     await db?.close();
@@ -56,8 +58,12 @@ describe('local plugin durable owners', () => {
     db = await SqliteDatabase.open(join(root, 'store.sqlite'));
     const reopened = new SqliteDocumentStore(db);
     await reopened.initialize();
-    expect((await reopened.readDocument(actor, id, 0)).content.toString()).toBe('资料第二版');
-    expect((await reopened.readDocument(actor, id, 1)).content.toString()).toBe('资料初版');
+    expect(Buffer.from((await reopened.readDocument(actor, id, 0)).content).toString()).toBe(
+      '资料第二版'
+    );
+    expect(Buffer.from((await reopened.readDocument(actor, id, 1)).content).toString()).toBe(
+      '资料初版'
+    );
     expect(await reopened.readReceipt(actor, id, 'create')).toEqual(receipt);
     expect(
       await reopened.resolveIdentity(actor, documentDigest(Buffer.from('alias')), newEntityId())
@@ -101,7 +107,7 @@ describe('local plugin durable owners', () => {
     const resources = new ResourceManager({ store, provider });
     const provision = await resources.provision({
       scope: testScope(),
-      ownerAccountId: newEntityId(),
+      ownerSubjectId: newEntityId(),
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -143,7 +149,7 @@ describe('local plugin durable owners', () => {
     await store.openResource({
       resourceId: spec.resourceId,
       scope: testScope(),
-      ownerAccountId: owner,
+      ownerSubjectId: owner,
       nodeId: spec.nodeId,
       kind: 'browser',
       exclusivityKey: null,
@@ -153,12 +159,12 @@ describe('local plugin durable owners', () => {
     await store.associateSessionResource({
       sessionId,
       resourceId: spec.resourceId,
-      ownerAccountId: owner,
+      ownerSubjectId: owner,
       now: new Date()
     });
     const next = await openSqliteInteractionStore(db);
-    expect(await next.listSessionResources({ sessionId, ownerAccountId: owner })).toHaveLength(1);
-    expect(await next.listSessionResources({ sessionId, ownerAccountId: newEntityId() })).toEqual(
+    expect(await next.listSessionResources({ sessionId, ownerSubjectId: owner })).toHaveLength(1);
+    expect(await next.listSessionResources({ sessionId, ownerSubjectId: newEntityId() })).toEqual(
       []
     );
   });

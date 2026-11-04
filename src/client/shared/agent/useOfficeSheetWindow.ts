@@ -34,31 +34,42 @@ export function useOfficeSheetWindow(
   useEffect(() => {
     if (!document || !sheet || covered) return;
     let active = true;
+    const controller = new AbortController();
     setLoaded({ key });
-    void invokeOffice('inspect', {
-      documentId: document.documentId,
-      target: {
-        sheetId: sheet.sheetId,
-        rowStart: row,
-        columnStart: column,
-        rowCount: Math.min(50, 1048577 - row),
-        columnCount: Math.min(20, 16385 - column)
-      }
-    })
+    void invokeOffice(
+      'inspect',
+      {
+        documentId: document.documentId,
+        target: {
+          sheetId: sheet.sheetId,
+          rowStart: row,
+          columnStart: column,
+          rowCount: Math.min(50, 1048577 - row),
+          columnCount: Math.min(20, 16385 - column)
+        }
+      },
+      undefined,
+      controller.signal
+    )
       .then(async (received) => {
         if (!active) return;
         const result =
           received.version < document.version
-            ? await invokeOffice('inspect', {
-                documentId: document.documentId,
-                target: {
-                  sheetId: sheet.sheetId,
-                  rowStart: row,
-                  columnStart: column,
-                  rowCount: Math.min(50, 1048577 - row),
-                  columnCount: Math.min(20, 16385 - column)
-                }
-              })
+            ? await invokeOffice(
+                'inspect',
+                {
+                  documentId: document.documentId,
+                  target: {
+                    sheetId: sheet.sheetId,
+                    rowStart: row,
+                    columnStart: column,
+                    rowCount: Math.min(50, 1048577 - row),
+                    columnCount: Math.min(20, 16385 - column)
+                  }
+                },
+                undefined,
+                controller.signal
+              )
             : received;
         if (!active) return;
         if (result.version < document.version) throw new Error('此区域暂未载入，请重试。');
@@ -84,6 +95,7 @@ export function useOfficeSheetWindow(
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [
     document?.documentId,

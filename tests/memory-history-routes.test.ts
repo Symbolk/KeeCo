@@ -1,3 +1,4 @@
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -12,10 +13,11 @@ import { registerCoreMemoryRoutes } from '../apps/api/src/core-memory.js';
 it('serves a bounded revision index and one authorized version without weakening erasure or authentication', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-memory-history-routes-'));
   const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-  const userId = newEntityId();
-  const tenantId = newEntityId();
+  const owner = await ensureTestLocalOwner(db);
+  const userId = owner.userId;
+  const tenantId = owner.tenantId;
   const otherId = newEntityId();
-  const scope = { kind: 'personal' as const, id: userId };
+  const scope = { kind: 'personal' as const, id: owner.ownerId };
   const actor = { user: { id: userId, tenantId } };
   const memory = await SqliteCoreMemory.open(db, async (source: ScopedMemoryActor) =>
     'user' in source && source.user.id === userId

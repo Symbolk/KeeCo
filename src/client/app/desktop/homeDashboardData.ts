@@ -1,11 +1,17 @@
-import type { AgendaEvent, AgendaSnapshot, HumanDecisionView } from '@keeco/contracts';
+import type {
+  ConnectionInteractionView,
+  AgendaEvent,
+  AgendaSnapshot,
+  HumanDecisionView,
+  SessionAttentionDetail,
+  SessionAttentionPage
+} from '@keeco/contracts';
 import { groupAgendaOccurrences } from '@keeco/plugins/builtin/meeting-agenda/occurrences';
 import { pendingApprovals, type ApprovalRequest } from '../genui/approvalPresentation';
-import { getSessionDetail, getSessionItems, listSessions } from '../session/sessionApi';
-import { initialSessionViewState, openQuestions } from '../session/sessionReducer';
+import { openQuestions } from '../session/sessionReducer';
 import { apiGet } from '@keeco/shared/api';
 import { record, decodeCallValue } from '../session/callPresentation';
-import type { SessionDetail, SessionItemView } from '../session/types';
+import type { SessionItemView } from '../session/types';
 
 export function upcomingHomeAgenda(snapshot: AgendaSnapshot, now: Date): AgendaEvent[] {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -32,7 +38,8 @@ export interface HomeTodo {
   itemId: string;
   sessionId: string;
   sessionTitle: string;
-  kind: 'question' | 'approval' | 'failure' | 'schedule';
+  kind: 'question' | 'approval' | 'failure' | 'schedule' | 'connection';
+  connection?: ConnectionInteractionView;
   title: string;
   description?: string;
   sourceQuote?: string;
@@ -45,10 +52,10 @@ export interface HomeTodo {
 }
 
 /** The same pending interaction selectors as the session; never infer tasks from prose. */
-export function homeTodos(detail: SessionDetail, items: SessionItemView[]): HomeTodo[] {
+export function homeTodos(detail: SessionAttentionDetail, items: SessionItemView[]): HomeTodo[] {
   if (detail.session.lifecycle !== 'open' || !['owner', 'editor'].includes(detail.role)) return [];
   const state = {
-    ...initialSessionViewState,
+    inputs: [],
     session: detail.session,
     items: Object.fromEntries(items.map((item) => [item.itemId, item])),
     itemOrder: items.map((item) => item.itemId)
@@ -77,9 +84,6 @@ export function homeTodos(detail: SessionDetail, items: SessionItemView[]): Home
             (other?.responseMode ?? 'continue') === (active.responseMode ?? 'continue'))
         );
       }),
-      sourceQuote: detail.inputs?.find(
-        (input) => input.inputSeq === record(item.payload)?.sourceInputSeq
-      )?.text,
       description:
         typeof record(item.payload)?.reason === 'string'
           ? String(record(item.payload)?.reason)
@@ -123,44 +127,17 @@ export function homeTodos(detail: SessionDetail, items: SessionItemView[]): Home
   ];
 }
 
-export interface HomeProcessingRecord {
-  sessionId: string;
-  title: string;
-  status: 'waiting' | 'reading' | 'completed' | 'failed';
-  summary?: string;
-  completedAt?: string;
-}
-export interface HomeProcessingSnapshot {
-  pageKey: string;
-  startedAt: string;
-  completedAt?: string;
-  records: HomeProcessingRecord[];
-}
-
-/** Every progress update is an actual read receipt. Paging keeps older sessions reachable. */
+/** Reads only pending interaction candidates; never downloads session history. */
 export async function loadHomeTodos(
   cursor: string | undefined,
   signal: AbortSignal,
-  onProgress?: (snapshot: HomeProcessingSnapshot) => void
+  sessionIds?: readonly string[]
 ) {
-  const startedAt = new Date().toISOString();
-  const page = await listSessions({ limit: 50, cursor });
-  const sessions = page.sessions.filter((session) => session.lifecycle === 'open');
-  const records: HomeProcessingRecord[] = sessions.map((session) => ({
-    sessionId: session.id,
-    title: session.title,
-    status: 'waiting'
-  }));
-  const snapshot = (completedAt?: string): HomeProcessingSnapshot => ({
-    pageKey: cursor ?? 'first',
-    startedAt,
-    completedAt,
-    records: records.map((record) => ({ ...record }))
+  const page = await apiGet<SessionAttentionPage>('/api/v1/session-attention', {
+    signal,
+    query: { cursor, ...(sessionIds ? { sessionIds: sessionIds.join(',') } : {}) }
   });
-  const notify = () => {
-    if (!signal.aborted) onProgress?.(snapshot());
-  };
-  notify();
+  const sessions = page.sessions;
   const todos: HomeTodo[] = [];
   // Session item projections can lag the approval receipt. Only the run owner
   // decides whether a projected request is still actionable.
@@ -182,32 +159,14 @@ export async function loadHomeTodos(
     }
     return read;
   };
-  let failed = 0;
+  let failed = page.failed;
   const truncated = false;
   for (let offset = 0; offset < sessions.length; offset += 3) {
     signal.throwIfAborted();
     await Promise.all(
-      sessions.slice(offset, offset + 3).map(async (session, index) => {
-        const progress = records[offset + index]!;
-        progress.status = 'reading';
-        notify();
+      sessions.slice(offset, offset + 3).map(async ({ detail, items: entries, connections }) => {
         try {
-          const [detail, result] = await Promise.all([
-            getSessionDetail(session.id, signal),
-            getSessionItems(session.id, { limit: 1000, signal })
-          ]);
-          let currentPage = result;
-          const entries = [...result.items];
-          const seenCursors = new Set<number>();
-          while (currentPage.hasMore) {
-            signal.throwIfAborted();
-            const before = currentPage.before;
-            if (before === undefined || seenCursors.has(before))
-              throw new Error('会话记录分页不完整，请重试');
-            seenCursors.add(before);
-            currentPage = await getSessionItems(session.id, { before, limit: 1000, signal });
-            entries.unshift(...currentPage.items);
-          }
+          const session = detail.session;
           let nextTodos = homeTodos(detail, entries);
           for (const runId of new Set(
             nextTodos.flatMap((todo) => (todo.approval ? [todo.approval.runId] : []))
@@ -256,36 +215,32 @@ export async function loadHomeTodos(
                 });
             }
           }
-          todos.push(...nextTodos);
-          progress.status = 'completed';
-          const readCalendar = entries.some((item) => {
-            const payload = record(item.payload);
-            return (
-              payload?.tool === 'agenda.events.read' &&
-              ['succeeded', 'completed'].includes(String(payload.status))
+          if (writable) {
+            nextTodos.push(
+              ...(connections ?? [])
+                .filter(
+                  (request) =>
+                    ['pending', 'selected'].includes(request.status) &&
+                    Date.parse(request.expiresAt) > Date.now()
+                )
+                .map((request): HomeTodo => ({
+                  kind: 'connection',
+                  itemId: request.id,
+                  sessionId: session.id,
+                  sessionTitle: session.title,
+                  title: `${request.requirement.operationTitle} · ${request.requirement.providerTitle}`,
+                  connection: request
+                }))
             );
-          });
-          progress.summary = currentPage.hasMore
-            ? '部分会话记录未读取完整'
-            : nextTodos.length
-              ? '已提取 ' + nextTodos.length + ' 项待处理'
-              : readCalendar
-                ? '已读取日程'
-                : '无待处理事项';
-        } catch (cause) {
+          }
+          todos.push(...nextTodos);
+        } catch {
           signal.throwIfAborted();
           failed++;
-          progress.status = 'failed';
-          progress.summary = cause instanceof Error ? cause.message : '读取失败';
-        } finally {
-          progress.completedAt = new Date().toISOString();
-          notify();
         }
       })
     );
   }
   signal.throwIfAborted();
-  const processing = snapshot(new Date().toISOString());
-  onProgress?.(processing);
-  return { todos, failed, truncated, nextCursor: page.nextCursor, processing };
+  return { todos, failed, truncated, nextCursor: page.nextCursor };
 }

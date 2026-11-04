@@ -1,7 +1,9 @@
-import { createHash } from 'node:crypto';
-import { MAX_DOCUMENT_BYTES } from '@keeco/document';
-import { OfficeError } from '@keeco/office-kernel';
-import type { OfficeFormat } from './formats.js';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { officeBytes, concatOfficeBytes } from './platform.js';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
+import { documentByteBudget, assertDocumentResources } from '@keeco/document/portable';
+import { OfficeError, assertOfficeControlBudget } from '@keeco/office-kernel';
+import type { OfficeFormat } from './formats-core.js';
 
 type SourceFormat = Extract<OfficeFormat, 'markdown' | 'text' | 'code'>;
 type SourceEncoding = 'utf-8' | 'utf-8-bom' | 'utf-16le' | 'utf-16be';
@@ -76,7 +78,8 @@ function decodeUtf16(content: Uint8Array, littleEndian: boolean): string {
 }
 
 export function decodeTextSource(content: Uint8Array): Source {
-  if (content.length === 0 || content.length > MAX_DOCUMENT_BYTES) invalid();
+  assertDocumentResources(content.length, 'Office 文件读取');
+  if (content.length === 0) invalid();
   if (content[0] === 0xef && content[1] === 0xbb && content[2] === 0xbf) {
     try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(content.subarray(3));
@@ -102,17 +105,18 @@ export function decodeTextSource(content: Uint8Array): Source {
 function encodeTextSource(source: Source, text: string): Uint8Array {
   if (!validText(text)) invalid();
   if (source.encoding === 'utf-8' || source.encoding === 'utf-8-bom') {
-    const bytes = Buffer.from(text, 'utf8');
+    const bytes = officeBytes(text);
     const output =
       source.encoding === 'utf-8-bom'
-        ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bytes])
+        ? concatOfficeBytes([officeBytes([0xef, 0xbb, 0xbf]), bytes])
         : bytes;
-    if (output.length === 0 || output.length > MAX_DOCUMENT_BYTES) invalid();
+    assertDocumentResources(output.length, '文本编码');
+    if (output.length === 0) invalid();
     return output;
   }
   const length = 2 + text.length * 2;
-  if (length > MAX_DOCUMENT_BYTES) invalid();
-  const output = Buffer.allocUnsafe(length);
+  assertDocumentResources(length, '文本编码');
+  const output = new Uint8Array(length);
   const littleEndian = source.encoding === 'utf-16le';
   output[0] = littleEndian ? 0xff : 0xfe;
   output[1] = littleEndian ? 0xfe : 0xff;
@@ -145,7 +149,7 @@ function sourceByteOffset(source: Source, codeUnitIndex: number): number {
   if (source.encoding === 'utf-8' || source.encoding === 'utf-8-bom')
     return (
       (source.encoding === 'utf-8-bom' ? 3 : 0) +
-      Buffer.byteLength(source.text.slice(0, codeUnitIndex), 'utf8')
+      utf8ByteLength(source.text.slice(0, codeUnitIndex))
     );
   return 2 + codeUnitIndex * 2;
 }
@@ -158,7 +162,7 @@ function splitsCrlf(text: string, start: number, end: number): boolean {
 }
 
 function digest(content: Uint8Array): string {
-  return createHash('sha256').update(content).digest('hex');
+  return sha256BytesHex(content);
 }
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
@@ -166,7 +170,8 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseCommands(value: unknown): Array<PatchCommand | ReplaceCommand> {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 100) invalid();
+  assertOfficeControlBudget(value);
+  if (!Array.isArray(value) || value.length < 1) invalid();
   const commands: Array<PatchCommand | ReplaceCommand> = [];
   for (const item of value) {
     if (!plainRecord(item) || typeof item['type'] !== 'string') invalid();
@@ -212,23 +217,28 @@ function exactPatches(
     find === replacement ||
     !validText(find) ||
     !validText(replacement) ||
-    Buffer.byteLength(find, 'utf8') > MAX_DOCUMENT_BYTES ||
+    utf8ByteLength(find) > documentByteBudget() ||
     scalarLength(replacement) > 65_536 ||
     !Number.isInteger(expected) ||
-    expected < 1 ||
-    expected > 100
+    expected < 1
   )
     invalid();
   const patches: PatchCommand[] = [];
+  const patchBudget = documentByteBudget();
+  let patchBytes = 0;
   let cursor = 0;
   let scalarCursor = 0;
   while (cursor < source.text.length) {
     const start = source.text.indexOf(find, cursor);
     if (start < 0) break;
-    if (patches.length >= 100) invalid('too many source matches');
     const end = start + find.length;
     if (splitsCrlf(source.text, start, end)) invalid('source match splits CRLF');
     const startCharacter = scalarCursor + scalarLength(source.text.slice(cursor, start));
+    patchBytes += 128 + utf8ByteLength(find) + utf8ByteLength(replacement);
+    if (patchBytes > patchBudget)
+      invalid(
+        `替换补丁需要 ${patchBytes} 字节，超过本次可用内存预算 ${patchBudget} 字节；原文件未修改。`
+      );
     patches.push({
       type: 'patchSourceRange',
       startCharacter,
@@ -257,7 +267,7 @@ export class TextFormatEngine {
 
   create(title: string, theme: string): TextEngineResult {
     if (theme !== '' || !validText(title)) invalid();
-    const document = Buffer.from('\n', 'utf8');
+    const document = officeBytes('\n');
     return {
       document,
       metadata: {
@@ -346,7 +356,7 @@ export class TextFormatEngine {
         matchCount: count,
         matches,
         matchesTruncated: count > matches.length,
-        replaceable: replaceable && count > 0 && count <= 100
+        replaceable: replaceable && count > 0
       }
     };
   }
@@ -380,6 +390,31 @@ export class TextFormatEngine {
         ordered[index]!.startCharacter === ordered[index - 1]!.startCharacter
       )
         stale('source patches overlap');
+    }
+    if (replacementShortcut) {
+      const fragments: string[] = [];
+      let cursor = 0;
+      // All offsets refer to the original revision; encode once instead of
+      // repeatedly copying/hashing the entire file for every occurrence.
+      let scalarCursor = 0;
+      for (const patch of [...ordered].reverse()) {
+        const start =
+          cursor + codeUnitOffset(source.text.slice(cursor), patch.startCharacter - scalarCursor);
+        const end = start + patch.expectedText.length;
+        fragments.push(source.text.slice(cursor, start), patch.replacement);
+        cursor = end;
+        scalarCursor = patch.endCharacter;
+      }
+      fragments.push(source.text.slice(cursor));
+      const output = encodeTextSource(source, fragments.join(''));
+      return {
+        document: output,
+        metadata: {
+          ...this.inspect(output).metadata,
+          matchCount: patches.length,
+          resolvedCommands: patches
+        }
+      };
     }
     let updated = content;
     const effects: Array<Record<string, unknown>> = [];

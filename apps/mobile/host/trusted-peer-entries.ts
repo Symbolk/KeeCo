@@ -3,7 +3,8 @@ import { PeerSessionBindingSchema } from '@keeco/contracts';
 import {
   ConnectedPeerSessions,
   PeerConnectionsCore,
-  PeerSessions, peerSessionOperation
+  PeerSessions,
+  peerSessionOperation
 } from '@keeco/connections/portable';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
 import {
@@ -19,7 +20,7 @@ import {
 import { buildTrustedChatEntries, type TrustedChatServices } from './trusted-chat-entries.js';
 import { mobilePeerPlatform } from './peer-platform.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
-import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedFacilities } from '../src/trusted-abi.js';
 import { forwardTrustedPeerApproval } from './trusted-peer-approval.js';
@@ -30,7 +31,7 @@ export async function openTrustedPeers(deps: {
   facilities: TrustedFacilities & { peer: NonNullable<TrustedFacilities['peer']> };
   secrets: TrustedAadSecretsFacility;
   chat: TrustedChatServices;
-  resolve(): Promise<TrustedAccountView | null>;
+  resolve(): Promise<TrustedLocalOwnerView | null>;
   token(): string | null;
   workspaceId: string;
   connections?: Pick<
@@ -53,13 +54,13 @@ export async function openTrustedPeers(deps: {
     const account = await deps.resolve();
     const local = await trust.configured();
     if (
-      !account?.ownerUser ||
-      account.ownerUser.status !== 'active' ||
-      local?.device.accountId !== account.accountId
+      !account?.scope ||
+      account.scope.status !== 'active' ||
+      local?.device.ownerId !== account.ownerId
     )
       throw new PeerTrustError('peer_local_auth_required', 401);
-    return account as TrustedAccountView & {
-      ownerUser: NonNullable<TrustedAccountView['ownerUser']>;
+    return account as TrustedLocalOwnerView & {
+      scope: NonNullable<TrustedLocalOwnerView['scope']>;
     };
   };
   const sessions = new PeerSessions(
@@ -70,10 +71,10 @@ export async function openTrustedPeers(deps: {
           throw new PeerTrustError('peer_operation_unavailable', 501);
         const account = await owner();
         for (const id of ids) {
-          const scope = { tenantId: account.ownerUser.tenantId };
+          const scope = { tenantId: account.scope.tenantId };
           const session = await deps.chat.stores.sessions.getSession(scope, id);
           const memberships = await deps.chat.stores.sessions.listMemberships(scope, id);
-          const role = effectiveRole(memberships, 'human', account.ownerUser.userId);
+          const role = effectiveRole(memberships, 'human', account.scope.userId);
           if (
             !session ||
             session.lifecycle === 'tombstoned' ||
@@ -87,7 +88,9 @@ export async function openTrustedPeers(deps: {
                     ? 'session.read'
                     : action === 'approval.respond'
                       ? 'interaction.respond'
-                      : action === 'attachment.submit' ? 'input.submit' : action
+                      : action === 'attachment.submit'
+                        ? 'input.submit'
+                        : action
                 )
             )
           )
@@ -96,16 +99,34 @@ export async function openTrustedPeers(deps: {
       },
       async request(request, binding) {
         const account = await owner();
-        if (request.method === 'POST') await deps.db.transaction([
-          SqliteSessionPeerAccess.commitGuard(binding, peerSessionOperation(request)),
-          { sql: `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+        if (request.method === 'POST')
+          await deps.db.transaction([
+            SqliteSessionPeerAccess.commitGuard(binding, peerSessionOperation(request)),
+            {
+              sql: `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
             VALUES(?,?,'host',?,'peer.session.request','session',?,?,?)`,
-            params: [account.ownerUser.tenantId,account.ownerUser.userId,binding.deviceId,binding.sessionId,JSON.stringify({ source: 'peer-device', binding, path: request.path, phase: 'authorized' }),new Date(deps.facilities.clock.now()).toISOString()] }
-        ]);
+              params: [
+                account.scope.tenantId,
+                account.scope.userId,
+                binding.deviceId,
+                binding.sessionId,
+                JSON.stringify({
+                  source: 'peer-device',
+                  binding,
+                  path: request.path,
+                  phase: 'authorized'
+                }),
+                new Date(deps.facilities.clock.now()).toISOString()
+              ]
+            }
+          ]);
         if (request.path.startsWith('/api/v1/genui/runs/')) {
-          return forwardTrustedPeerApproval(request, account.ownerUser,
-            id => deps.chat.stores.runs.getRun(id),
-            deps.chat.peerControlEntries(binding).get('run.approval.decide'));
+          return forwardTrustedPeerApproval(
+            request,
+            account.scope,
+            (id) => deps.chat.stores.runs.getRun(id),
+            deps.chat.peerControlEntries(binding).get('run.approval.decide')
+          );
         }
         const handlers = buildTrustedChatEntries(
           () => deps.chat,
@@ -113,7 +134,7 @@ export async function openTrustedPeers(deps: {
           deps.workspaceId,
           async () => {
             const result = await identity.ceiling({
-              subject: { kind: 'account', accountId: account.accountId },
+              subject: { kind: 'local-owner', ownerId: account.ownerId },
               workspaceId: deps.workspaceId
             });
             if (!result.ok) throw new PeerTrustError('peer_not_authorized');
@@ -126,12 +147,7 @@ export async function openTrustedPeers(deps: {
           : body?.submissionToken;
         if (
           token &&
-          !(await drafts.permitsDraft(
-            account.ownerUser.tenantId,
-            account.ownerUser.userId,
-            token,
-            binding
-          ))
+          !(await drafts.permitsDraft(account.scope.tenantId, account.scope.userId, token, binding))
         )
           throw new PeerTrustError('peer_resource_denied');
         let entry: string;
@@ -188,17 +204,32 @@ export async function openTrustedPeers(deps: {
             body: { error: { code: result.code, message: result.message } }
           };
         if (entry === 'session.detail' && Array.isArray(result.inputs)) {
-          const ownInputs = new Set((await deps.db.query(`SELECT id FROM session_inputs WHERE session_id=? AND tenant_id=?
+          const ownInputs = new Set(
+            (
+              await deps.db.query(
+                `SELECT id FROM session_inputs WHERE session_id=? AND tenant_id=?
             AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
             AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
             AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
-            [request.sessionId,account.ownerUser.tenantId,binding.deviceId,binding.pairingId,binding.grantId])).rows.map(row => String(row.id)));
-          result.inputs = result.inputs.map((item: { id: string }) => ({ ...item, remoteWithdrawAllowed: ownInputs.has(item.id) }));
+                [
+                  request.sessionId,
+                  account.scope.tenantId,
+                  binding.deviceId,
+                  binding.pairingId,
+                  binding.grantId
+                ]
+              )
+            ).rows.map((row) => String(row.id))
+          );
+          result.inputs = result.inputs.map((item: { id: string }) => ({
+            ...item,
+            remoteWithdrawAllowed: ownInputs.has(item.id)
+          }));
         }
         if (entry === 'session.draft.create')
           await drafts.bindDraft(
-            account.ownerUser.tenantId,
-            account.ownerUser.userId,
+            account.scope.tenantId,
+            account.scope.userId,
             String(result.submissionToken),
             binding
           );
@@ -273,10 +304,10 @@ export async function openTrustedPeers(deps: {
       if (parsed.data.action === 'interfaces') return { addresses: transport.network.addresses() };
       if (parsed.data.action === 'sync-resources') {
         const account = await deps.resolve();
-        if (!account?.ownerUser) throw new PeerTrustError('peer_local_auth_required', 401);
+        if (!account?.scope) throw new PeerTrustError('peer_local_auth_required', 401);
         const page = await deps.chat.stores.sessions.listSessions(
-          { tenantId: account.ownerUser.tenantId, workspaceId: deps.workspaceId },
-          account.ownerUser.userId,
+          { tenantId: account.scope.tenantId, workspaceId: deps.workspaceId },
+          account.scope.userId,
           { limit: 50, ...(parsed.data.input.cursor ? { cursor: parsed.data.input.cursor } : {}) }
         );
         return {

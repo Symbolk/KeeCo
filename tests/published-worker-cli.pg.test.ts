@@ -317,13 +317,20 @@ it.skipIf(!existsSync(configPath))(
           })
         ).outcome
       ).toBe('created');
-      await waitFor(async () =>
-        (await runs.listCalls(run.id)).some(
-          (call) => call.id === callId && call.status === 'succeeded'
-        )
-      );
-      expect((await runs.listCalls(run.id)).find((call) => call.id === callId)?.result).toEqual({
-        text: 'pinned'
+      // The split publication has no test.echo executor. Observe another
+      // worker heartbeat before checking that the unbound call stayed queued.
+      const workerLease = async () =>
+        (
+          await pool.query<{ lease: Date }>(
+            'SELECT lease_expires_at AS lease FROM plugin_composition_owners WHERE scope=$1 AND owner_id=$2 AND fence=$3',
+            [scope, owner.rows[0]!.owner_id, owner.rows[0]!.fence]
+          )
+        ).rows[0]!.lease.getTime();
+      const lease = await workerLease();
+      await waitFor(async () => (await workerLease()) > lease);
+      expect((await runs.listCalls(run.id)).find((call) => call.id === callId)).toMatchObject({
+        status: 'intended',
+        result: null
       });
       child.kill('SIGTERM');
       await waitFor(async () =>

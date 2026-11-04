@@ -145,18 +145,11 @@ export default function TenantNodePairingGuidePage() {
           <Button icon={<RefreshCcw size={14} />} loading={loading} onClick={() => void refresh()}>
             刷新
           </Button>
-          <Text type="secondary">
-            列表是本账号的节点台账（含已撤销事实）；配对与撤销都以当前会话的权威账号为属主。
-          </Text>
+          <Text type="secondary">配对的节点归当前账号所有。</Text>
         </Space>
 
         {error ? (
-          <Alert
-            type="error"
-            showIcon
-            message="无法加载节点台账"
-            description={`${error}——此时不展示任何节点状态。`}
-          />
+          <Alert type="error" showIcon message="无法加载节点台账" description={error} />
         ) : null}
         {notice ? <Alert type={notice.type} showIcon message={notice.text} /> : null}
 
@@ -167,7 +160,13 @@ export default function TenantNodePairingGuidePage() {
             message="配对码（仅此一次展示）"
             description={
               <Space direction="vertical" size={4}>
-                <Text copyable={{ text: issued.code }} style={{ fontSize: 'calc(20px * var(--tlaic-font-size-scale, 1))', letterSpacing: 2 }}>
+                <Text
+                  copyable={{ text: issued.code }}
+                  style={{
+                    fontSize: 'calc(20px * var(--tlaic-font-size-scale, 1))',
+                    letterSpacing: 2
+                  }}
+                >
                   {issued.code}
                 </Text>
                 <span>
@@ -216,9 +215,7 @@ export default function TenantNodePairingGuidePage() {
             </Button>
           </Form.Item>
         </Form>
-        <Text type="secondary">
-          kinds/providers 是配对确认的能力范围——节点拿到的授权恰好此范围，绝不会更宽。
-        </Text>
+        <Text type="secondary">节点将获得所选能力和驱动的使用权限。</Text>
 
         <Steps
           direction="vertical"
@@ -228,7 +225,7 @@ export default function TenantNodePairingGuidePage() {
             {
               title: '在节点机器上配置 interactionNode 段',
               description:
-                '节点的 config YAML 声明 apiOrigin（控制台地址）、credentialFile 与浏览器 launchRoot；节点进程不连数据库。'
+                '节点的 config YAML 声明 apiOrigin（控制台地址）、credentialFile 与浏览器 launchRoot。'
             },
             {
               title: '消费配对码',
@@ -312,7 +309,7 @@ export default function TenantNodePairingGuidePage() {
                     size="small"
                     loading={revokingId === row.nodeId}
                     confirmTitle={`撤销节点 ${shortId(row.nodeId)} 的凭据？`}
-                    confirmContent="撤销立即生效：该节点的命令通道失效。撤销的是凭据（节点的活认证），设备行与配对账号是另一层事实。"
+                    confirmContent="撤销后无法再向该节点发送命令，设备和配对记录保留。"
                     onConfirm={() => revoke(row)}
                   >
                     撤销凭据

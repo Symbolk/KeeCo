@@ -4,11 +4,11 @@
 
 ## 文件
 
-| 视图 | 高清图片 | 可编辑矢量 |
-| --- | --- | --- |
-| 多端应用与端云协同架构 | [PNG](01-application.png) | [SVG](01-application.svg) |
-| 智能应用能力与治理架构 | [PNG](02-business.png) | [SVG](02-business.svg) |
-| 灵玑 OS 开发与执行技术架构 | [PNG](03-technical.png) | [SVG](03-technical.svg) |
+| 视图                       | 高清图片                  | 可编辑矢量                |
+| -------------------------- | ------------------------- | ------------------------- |
+| 多端应用与端云协同架构     | [PNG](01-application.png) | [SVG](01-application.svg) |
+| 智能应用能力与治理架构     | [PNG](02-business.png)    | [SVG](02-business.svg)    |
+| 灵玑 OS 开发与执行技术架构 | [PNG](03-technical.png)   | [SVG](03-technical.svg)   |
 
 [三图浏览页](index.html)。SVG 画布 1920 × 1200；PNG 为 3840 × 2400。SVG 中的文字、形状和连线均为可编辑元素。中文字体优先使用 PingFang SC，其他环境可使用 Microsoft YaHei 或 Noto Sans CJK SC；固定展示请使用 PNG。
 

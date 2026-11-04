@@ -69,7 +69,7 @@ const incremental = z
   })
   .strict();
 
-type Actor = { tenantId: string; userId: string; accountId: string };
+type Actor = { tenantId: string; userId: string; ownerId: string };
 export class LocalPeerSync implements PeerSyncPort {
   constructor(
     private readonly deps: {
@@ -86,10 +86,7 @@ export class LocalPeerSync implements PeerSyncPort {
   ) {}
   private async actor(token?: string) {
     const actor = await this.deps.actor();
-    if (
-      !actor ||
-      (token && (await this.deps.peer.trust.session(token)).accountId !== actor.accountId)
-    )
+    if (!actor || (token && (await this.deps.peer.trust.session(token)).ownerId !== actor.ownerId))
       throw new PeerTrustError('peer_local_auth_required', 401);
     return actor;
   }
@@ -286,16 +283,16 @@ export class LocalPeerSync implements PeerSyncPort {
     }
   }
   async continuation(
-    accountId: string,
+    ownerId: string,
     pairingId: string,
     input: RemoteRunContinuationRef,
     assert: () => Promise<void>
   ) {
     const reference = readRemoteRunContinuationRef(input);
     const actor = await this.actor();
-    const pair = await this.deps.peer.trust.ownedByAccount(accountId, pairingId);
+    const pair = await this.deps.peer.trust.ownedByOwner(ownerId, pairingId);
     if (
-      actor.accountId !== accountId ||
+      actor.ownerId !== ownerId ||
       pair.state !== 'paired' ||
       pair.peerDeviceId !== reference.sourceDeviceId ||
       pair.localDeviceId !== reference.targetDeviceId
@@ -383,8 +380,9 @@ export class LocalPeerSync implements PeerSyncPort {
       credential.action !== 'resource.sync'
     )
       throw new PeerTrustError('peer_credential_invalid');
-    if(!this.useCredentials.has(credentialKey) && this.useCredentials.size>=200) this.useCredentials.delete(this.useCredentials.keys().next().value!);
-    this.useCredentials.set(credentialKey,credential);
+    if (!this.useCredentials.has(credentialKey) && this.useCredentials.size >= 200)
+      this.useCredentials.delete(this.useCredentials.keys().next().value!);
+    this.useCredentials.set(credentialKey, credential);
     return { grant, scope: grant.sync, token: credential.token };
   }
   private async attachmentMaterials(
@@ -398,15 +396,13 @@ export class LocalPeerSync implements PeerSyncPort {
     const missing: SessionContentReference[] = [];
     const used = new Map<string, { token: string; ids: Set<string> }>();
     if (refs.length) {
-      const grants = z
-        .array(PeerGrantViewSchema)
-        .parse(
-          await this.deps.peer.call(pair, '/v1/grants', {
-            version: 1,
-            pairingId: pair.id,
-            action: 'resource.sync'
-          })
-        );
+      const grants = z.array(PeerGrantViewSchema).parse(
+        await this.deps.peer.call(pair, '/v1/grants', {
+          version: 1,
+          pairingId: pair.id,
+          action: 'resource.sync'
+        })
+      );
       for (const ref of refs) {
         await assert();
         const grant = grants.find(
@@ -473,7 +469,7 @@ export class LocalPeerSync implements PeerSyncPort {
     };
   }
   async execute(
-    accountId: string,
+    ownerId: string,
     action: 'grants' | 'pull' | 'read' | 'content' | 'import',
     input: unknown,
     assert: () => Promise<void>
@@ -481,7 +477,7 @@ export class LocalPeerSync implements PeerSyncPort {
     await assert();
     if (action === 'grants') {
       const { pairingId } = local.omit({ grantId: true }).parse(input);
-      const pair = await this.deps.peer.trust.ownedByAccount(accountId, pairingId);
+      const pair = await this.deps.peer.trust.ownedByOwner(ownerId, pairingId);
       if (pair.state !== 'paired') throw new PeerTrustError('peer_not_authorized');
       return z.array(PeerGrantViewSchema).parse(
         await this.deps.peer.call(pair, '/v1/grants', {
@@ -495,10 +491,10 @@ export class LocalPeerSync implements PeerSyncPort {
       .extend({ resourceId: id.optional(), targetScope: memoryScopeRefSchema.optional() })
       .parse(input);
     const { pairingId, grantId } = parsed;
-    const pair = await this.deps.peer.trust.ownedByAccount(accountId, pairingId);
+    const pair = await this.deps.peer.trust.ownedByOwner(ownerId, pairingId);
     if (pair.state !== 'paired') throw new PeerTrustError('peer_not_authorized');
     return this.deps.replicas.database.coordinate(
-      `peer-sync:${accountId}:${pair.peerDeviceId}:${grantId}`,
+      `peer-sync:${ownerId}:${pair.peerDeviceId}:${grantId}`,
       async () => {
         const proof = await this.remoteGrant(pair, grantId);
         const now = await this.deps.peer.trust.time();
@@ -509,14 +505,14 @@ export class LocalPeerSync implements PeerSyncPort {
           )
         ).toISOString();
         let stream = await this.deps.replicas.ensure({
-          accountId,
+          ownerId,
           sourceDeviceId: pair.peerDeviceId,
           grantId,
           kind: proof.scope.resourceKind,
           expiresAt
         });
         const reload = async () =>
-          (await this.deps.replicas.get(accountId, pair.peerDeviceId, grantId))!;
+          (await this.deps.replicas.get(ownerId, pair.peerDeviceId, grantId))!;
         const call = (operation: string, extra: Record<string, unknown> = {}) =>
           this.deps.peer.call(
             pair,
@@ -544,7 +540,7 @@ export class LocalPeerSync implements PeerSyncPort {
           if (action === 'import' && !proof.scope.allowImport)
             throw new PeerTrustError('peer_import_not_authorized');
           const actor = await this.actor();
-          if (actor.accountId !== accountId) throw new PeerTrustError('peer_resource_denied');
+          if (actor.ownerId !== ownerId) throw new PeerTrustError('peer_resource_denied');
           const sourceDigest = String(projection.digest ?? '');
           let ref = {
             resourceId: parsed.resourceId,

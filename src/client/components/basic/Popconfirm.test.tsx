@@ -22,7 +22,7 @@ it('opens a real dialog through nested triggers and keeps cancellation side-effe
   const dialog = await screen.findByRole('dialog', { name: 'Delete record?' });
   expect(confirm).not.toHaveBeenCalled();
   expect(
-    within(dialog).getByRole('button', { name: '确认' }).classList.contains('ant-btn-variant-text')
+    within(dialog).getByRole('button', { name: '确认' }).classList.contains('ant-btn-variant-solid')
   ).toBe(true);
   expect(
     within(dialog)

@@ -11,6 +11,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import InteractionDock from './InteractionDock';
+import { SKIPPED_QUESTION_ANSWER } from './questionAnswer';
 import type { ApprovalRequest } from './approvalPresentation';
 import type { SessionItemView } from '../session/types';
 
@@ -52,6 +53,62 @@ const question = (payload: unknown): SessionItemView => ({
 });
 
 describe('InteractionDock', () => {
+  it('preserves a skipped question draft on failure and skips only the current question in a group', async () => {
+    const onAnswer = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('暂时无法提交'))
+      .mockResolvedValue(undefined);
+    const first = question({
+      question: '方向？',
+      options: ['架构', '产品'],
+      askedByRun: 'r',
+      sourceInputSeq: 1
+    });
+    const second = {
+      ...question({ question: '听众？', askedByRun: 'r', sourceInputSeq: 1 }),
+      itemId: 'q:2'
+    };
+    render(
+      <InteractionDock
+        questions={[first, second]}
+        approvals={[]}
+        onAnswer={onAnswer}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: '其他' }), {
+      target: { value: '尚在考虑' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '跳过' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('暂时无法提交');
+    expect((screen.getByRole('textbox', { name: '其他' }) as HTMLTextAreaElement).value).toBe(
+      '尚在考虑'
+    );
+    fireEvent.click(screen.getByRole('button', { name: '跳过' }));
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(2));
+    expect(onAnswer).toHaveBeenLastCalledWith([{ item: first, answer: SKIPPED_QUESTION_ANSWER }]);
+  });
+
+  it('renders legacy question formatting without executable HTML or embedded media', () => {
+    const { container } = render(
+      <InteractionDock
+        questions={[
+          question({
+            question:
+              '**方向**\n\n1. 架构\n2. 产品\n\n<script>alert(1)</script>\n![图](https://example.com/a.png)'
+          })
+        ]}
+        approvals={[]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    expect(container.querySelector('.sess-question-text strong')?.textContent).toBe('方向');
+    expect(container.querySelectorAll('.sess-question-text li')).toHaveLength(2);
+    expect(
+      container.querySelector('.sess-question-text script, .sess-question-text img')
+    ).toBeNull();
+  });
   it('allows full native write content to be reviewed without treating it as markup', async () => {
     const content = '<script>unsafe()</script>\nsecond line\n'.repeat(100);
     const { container } = render(
@@ -96,32 +153,33 @@ describe('InteractionDock', () => {
       screen.getByRole('button', { name: '修改后，查看全文' }).querySelector('script')
     ).toBeNull();
   });
-  it('uses the same answer handler and submission lock when a conversational prompt is skipped', async () => {
-    const onAnswer = vi.fn().mockResolvedValue(undefined);
-    const item = question({
-      question: '最近想推进什么？',
-      options: ['项目', '学习'],
-      responseMode: 'respond'
-    });
-    render(
-      <InteractionDock
-        questions={[item]}
-        approvals={[]}
-        onAnswer={onAnswer}
-        onDecideApproval={vi.fn()}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: '先跳过' }));
-    await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
-    expect(onAnswer).toHaveBeenCalledWith([
-      { item, answer: '这次先跳过，不用追问，也不要把跳过当成我的长期偏好。' }
-    ]);
-    await waitFor(() =>
-      expect((screen.getByRole('button', { name: '先跳过' }) as HTMLButtonElement).disabled).toBe(
-        true
-      )
-    );
-  });
+  it.each(['respond', 'continue'])(
+    'skips an optional %s question through the answer owner with a submission lock',
+    async (responseMode) => {
+      const onAnswer = vi.fn().mockResolvedValue(undefined);
+      const item = question({
+        question: '最近想推进什么？',
+        options: ['项目', '学习'],
+        responseMode
+      });
+      render(
+        <InteractionDock
+          questions={[item]}
+          approvals={[]}
+          onAnswer={onAnswer}
+          onDecideApproval={vi.fn()}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: '跳过' }));
+      await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+      expect(onAnswer).toHaveBeenCalledWith([{ item, answer: SKIPPED_QUESTION_ANSWER }]);
+      await waitFor(() =>
+        expect((screen.getByRole('button', { name: '跳过' }) as HTMLButtonElement).disabled).toBe(
+          true
+        )
+      );
+    }
+  );
   it('explains stale approval decisions in the user language', async () => {
     render(
       <InteractionDock
@@ -160,7 +218,6 @@ describe('InteractionDock', () => {
       />
     );
     const card = screen.getByRole('article', { name: '需要确认：编辑文档' });
-    expect(within(card).getByText('本次任务 · 帮我批准')).toBeTruthy();
     expect(within(card).getByText('· 季度报告.docx', { exact: false })).toBeTruthy();
     expect(within(card).getByText('替换文字：“旧标题” → “新标题”')).toBeTruthy();
     expect(within(card).getByText('另有 2 项')).toBeTruthy();
@@ -242,8 +299,8 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    const other = screen.getByRole('textbox', { name: '其他回答' });
-    expect(other.getAttribute('placeholder')).toBe('输入其他回答');
+    const other = screen.getByRole('textbox', { name: '其他' });
+    expect(other.getAttribute('placeholder')).toBe('其他');
     fireEvent.change(other, { target: { value: '两个都用' } });
     fireEvent.click(screen.getByRole('button', { name: '回答' }));
     expect(onAnswer).toHaveBeenCalledWith([
@@ -466,4 +523,123 @@ it('retains explicit one-time decisions for hosts without persistent permission 
   fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
   expect(api.get).not.toHaveBeenCalled();
   expect(decide).toHaveBeenCalledWith(request, 'approved');
+});
+
+it('keeps the currently reviewed approval when a new request appears before it', () => {
+  const decide = vi.fn();
+  const view = (approvals: ApprovalRequest[]) => (
+    <InteractionDock
+      allowPersistentPermission={false}
+      approvals={approvals}
+      questions={[]}
+      onAnswer={vi.fn()}
+      onDecideApproval={decide}
+    />
+  );
+  const { rerender } = render(view([request]));
+  rerender(view([{ ...request, itemId: 'other', callId: 'other', target: 'other.docx' }, request]));
+  fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
+  expect(decide).toHaveBeenCalledWith(request, 'approved');
+});
+
+it('uses single-call approval on the native mobile host even for a local session', () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  try {
+    const decide = vi.fn();
+    render(
+      <InteractionDock
+        allowPersistentPermission
+        questions={[]}
+        approvals={[request]}
+        onAnswer={vi.fn()}
+        onDecideApproval={decide}
+      />
+    );
+    expect(api.get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
+    expect(decide).toHaveBeenCalledWith(request, 'approved');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps connection choices while paging and submits the original child request only once', async () => {
+  const { createApplicationUI } = await import('../plugins/runtime');
+  const { UISurfaceProvider } = await import('@keeco/shared/pluginUI');
+  const runtime = createApplicationUI({
+    bindings: [
+      { pluginKey: 'keeco.connections', version: '0.1.0', active: true, generation: 'isolated' }
+    ]
+  });
+  await runtime.ready;
+  let finish!: () => void;
+  const answer = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+  );
+  const connection: import('@keeco/contracts').ConnectionInteractionView = {
+    id: 'connection-request',
+    runId: 'child',
+    callId: 'tool:issue',
+    requestDigest: 'sha256:' + 'b'.repeat(64),
+    revision: 1,
+    status: 'pending',
+    selection: null,
+    ready: false,
+    expiresAt: '2030-01-01T00:00:00Z',
+    requirement: {
+      providerId: 'github',
+      providerTitle: 'GitHub',
+      connectorId: 'github',
+      operationId: 'issue',
+      operationTitle: '创建议题',
+      operationVersion: '1.0.0',
+      requestedScopes: ['repo'],
+      reason: 'choose',
+      candidates: [
+        { kind: 'local', connectionId: 'chosen', label: '个人连接' },
+        { kind: 'local', connectionId: 'unused', label: '其他连接' }
+      ]
+    }
+  };
+  try {
+    render(
+      <UISurfaceProvider value={runtime.registry}>
+        <InteractionDock
+          questions={[]}
+          approvals={[request]}
+          connections={[connection]}
+          onAnswer={vi.fn()}
+          onDecideApproval={vi.fn()}
+          onDecideConnection={answer}
+        />
+      </UISurfaceProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '个人连接' }));
+    fireEvent.click(screen.getByRole('button', { name: '上一项' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    expect(
+      ((await screen.findByRole('radio', { name: '个人连接' })) as HTMLInputElement).checked
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '使用此连接' }));
+    fireEvent.click(screen.getByRole('button', { name: '使用此连接' }));
+    expect(answer).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledWith(connection, {
+      kind: 'selected',
+      selection: { kind: 'local', connectionId: 'chosen' }
+    });
+    await act(async () => {
+      finish();
+    });
+    await act(async () => {
+      await runtime.reconcile({ bindings: [] });
+    });
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('插件已停用或暂不可用');
+  } finally {
+    await runtime.dispose();
+  }
 });

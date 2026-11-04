@@ -120,7 +120,7 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       calls.push(path);
       const ok = (data) =>
         route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
-      if (path === '/api/v1/account/connection') return ok({mode:'local',connections:[]});
+      if (path === '/api/v1/account/connection') return ok({ mode: 'local', connections: [] });
       if (path.endsWith('/connection/preview'))
         return ok({
           accountId: '019f5aa0-1234-7000-8000-123456789abc',

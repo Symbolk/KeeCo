@@ -119,7 +119,7 @@ it('does not query or mount agenda contributions when the host has no agenda own
   const view = render(
     <MemoryRouter>
       <MeetingAgendaNavigation />
-      <MeetingAgendaHandoff accountId="account-one" sessionId="session-one" meeting={meeting} />
+      <MeetingAgendaHandoff subjectId="account-one" sessionId="session-one" meeting={meeting} />
       <MeetingAgendaProjectSurface />
       <MeetingAgendaSurface />
     </MemoryRouter>
@@ -136,7 +136,7 @@ it('preserves a real failure from an installed agenda owner', async () => {
   state.get.mockRejectedValue(new Error('日程来源访问被拒绝'));
   render(
     <MemoryRouter>
-      <MeetingAgendaHandoff accountId="account-one" sessionId="session-one" meeting={meeting} />
+      <MeetingAgendaHandoff subjectId="account-one" sessionId="session-one" meeting={meeting} />
     </MemoryRouter>
   );
   expect((await screen.findByRole('alert')).textContent).toContain('日程来源访问被拒绝');

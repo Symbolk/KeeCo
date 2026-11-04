@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile, symlink, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,12 +51,12 @@ async function host(label: string) {
     peerAdvertisement: { start: async () => ({ close: async () => {} }) }
   };
   runtime = await startPersonalLocal(config, options);
-  const boot = await runtime.accounts.localDefault({
+  const boot = await runtime.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-peer-files'
   });
-  const token = boot.login.token,
-    accountId = boot.login.principal.authentication.accountId;
+  const token = boot.token,
+    accountId = boot.owner.ownerId;
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
@@ -84,13 +84,13 @@ async function host(label: string) {
     commandKey: 'project'
   });
   expect(created.statusCode, created.body).toBe(200);
-  const owner = (await runtime.accounts.ownerUser(accountId))!;
+  const owner = boot.owner;
   const fixtureSessionId = newEntityId();
   // Transport/component fixture only. Native-run admission is covered separately below.
   const execute = async <T>(action: string, input: object = {}): Promise<T> =>
     runtime.runtime.context.peerFiles.service.execute(
       {
-        actor: { accountId, tenantId: boot.tenantId, userId: owner.userId },
+        actor: { ownerId: accountId, tenantId: boot.owner.tenantId, userId: owner.userId },
         sessionId: fixtureSessionId,
         requestKey: 'component-fixture',
         signal: new AbortController().signal,
@@ -101,6 +101,7 @@ async function host(label: string) {
     ) as Promise<T>;
   const h = {
     directory,
+    owner,
     accountId,
     headers,
     token,
@@ -187,14 +188,38 @@ it('pairs independent accounts and requires a scoped file grant, rejecting fabri
       b.execute('files-list', { pairingId, grantId: grant.id, prefix })
     ).rejects.toBeTruthy();
 });
-it('transfers verified material into the original artifact owner, keeps one receipt and supports authenticated fixed-version Range', async () => {
+it('transfers verified material into the original artifact owner, keeps one receipt and keeps the session copy outside the personal file route', async () => {
   const input = { pairingId, grantId: grant.id, path: 'shared/hello.txt', requestKey: 'first' };
   const received = await b.execute<PeerTransferView>('files-receive', input);
   const done = await terminal(received.id);
   const again = await b.execute<PeerTransferView>('files-receive', input);
   expect(again.id).toBe(done.id);
   expect(again.artifactId).toBe(done.artifactId);
-  const url = `/api/v1/artifacts/${done.artifactId}/content`;
+  const materialUrl = `/api/v1/artifacts/${done.artifactId}/content`;
+  expect((await b.runtime.app.inject({ url: materialUrl, headers: b.headers })).statusCode).toBe(
+    404
+  );
+  expect(await b.runtime.materials.receipt(b.owner.tenantId, done.id)).toMatchObject({
+    artifactId: done.artifactId,
+    digest: 'sha256:' + createHash('sha256').update('approved version\n').digest('hex'),
+    recipients: [b.owner.ownerId],
+    disposition: 'fixed-copy',
+    status: 'available'
+  });
+});
+it('serves authenticated fixed-version Range for an explicitly imported personal file', async () => {
+  const imported = await b.runtime.app.inject({
+    method: 'POST',
+    url: '/api/v1/artifacts',
+    headers: {
+      ...b.headers,
+      'content-type': 'application/octet-stream',
+      'x-artifact-name': 'hello.txt'
+    },
+    payload: Buffer.from('approved version\n')
+  });
+  expect(imported.statusCode, imported.body).toBe(201);
+  const url = `/api/v1/artifacts/${imported.json().artifactId}/content`;
   const full = await b.runtime.app.inject({ url, headers: b.headers });
   expect(full.statusCode, full.body).toBe(200);
   expect(full.body).toBe('approved version\n');
@@ -221,16 +246,6 @@ it('transfers verified material into the original artifact owner, keeps one rece
       })
     ).statusCode
   ).toBe(200);
-  const receipt = await b.runtime.materials.receipt(
-    (
-      await b.runtime.app.inject({
-        url: `/api/v1/artifacts/${done.artifactId}`,
-        headers: b.headers
-      })
-    ).json().tenantId,
-    done.id
-  );
-  expect(receipt?.artifactId).toBe(done.artifactId);
 });
 it('refuses symlink, hardlink, private sibling and parent-instruction traversal', async () => {
   await symlink('../private.txt', join(a.directory, 'project', 'shared', 'symbol.txt'));
@@ -285,11 +300,11 @@ it('resumes only missing durable blocks after both apps restart and never mixes 
   const done = await terminal(r.id);
   expect(resumed[0]).toBe(3);
   expect(resumed).toHaveLength(29);
-  const downloaded = await b.runtime.app.inject({
-    url: `/api/v1/artifacts/${done.artifactId}/content`,
-    headers: b.headers
+  expect(await b.runtime.materials.receipt(b.owner.tenantId, r.id)).toMatchObject({
+    artifactId: done.artifactId,
+    digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
+    sizeBytes: bytes.length
   });
-  expect(downloaded.rawPayload.equals(bytes)).toBe(true);
   expect((await a.status()).device).not.toBeNull();
   expect(a.accountId).not.toBe(b.accountId);
 }, 60000);
@@ -318,18 +333,15 @@ it('rejects subsequent chunks and resume after revocation while preserving alrea
   await b.execute('transfer-abort', { transferId: r.id });
   expect((await rows()).find((x) => x.id === r.id)?.state).toBe('aborted');
   const prior = (await rows()).find((x) => x.state === 'committed')!;
-  expect(
-    (
-      await b.runtime.app.inject({
-        url: `/api/v1/artifacts/${prior.artifactId}/content`,
-        headers: b.headers
-      })
-    ).statusCode
-  ).toBe(200);
+  expect(await b.runtime.materials.receipt(b.owner.tenantId, prior.id)).toMatchObject({
+    artifactId: prior.artifactId,
+    status: 'available',
+    recipients: [b.owner.ownerId]
+  });
 }, 30000);
 it('checks execution authority between blocks and does not publish a cancelled call', async () => {
   const active = await grantFiles();
-  const owner = (await b.runtime.accounts.ownerUser(b.accountId))!;
+  const owner = await b.runtime.owners.ensure();
   const controller = new AbortController();
   let authorized = true,
     chunks = 0;
@@ -340,7 +352,7 @@ it('checks execution authority between blocks and does not publish a cancelled c
     return result;
   };
   const execution = {
-    actor: { accountId: b.accountId, tenantId: owner.tenantId, userId: owner.userId },
+    actor: { ownerId: b.accountId, tenantId: owner.tenantId, userId: owner.userId },
     sessionId: newEntityId(),
     requestKey: 'cancelled',
     signal: controller.signal,
@@ -425,8 +437,13 @@ it('keeps control traffic responsive with two occupied data slots and preserves 
     expect(await b.service.call(pair, '/v1/hello', { version: 1 })).toMatchObject({
       capabilities: ['device.status.read']
     });
-    const negotiated = await b.service.call(pair, '/v1/hello', { version: 1, capabilities: ['resource.sync', 'resource.handoff', 'task.continuation', 'resource.sync'] });
-    expect(negotiated).toMatchObject({capabilities:['device.status.read','resource.sync','resource.handoff','task.continuation']});
+    const negotiated = await b.service.call(pair, '/v1/hello', {
+      version: 1,
+      capabilities: ['resource.sync', 'resource.handoff', 'task.continuation', 'resource.sync']
+    });
+    expect(negotiated).toMatchObject({
+      capabilities: ['device.status.read', 'resource.sync', 'resource.handoff', 'task.continuation']
+    });
     expect(await b.service.call(pair, '/v1/grants', { version: 1, pairingId })).toEqual([]);
   } finally {
     release();

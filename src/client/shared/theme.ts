@@ -16,7 +16,8 @@ export type ThemePackageId =
   | 'amber'
   | 'cyan'
   | 'pink'
-  | 'bluegray';
+  | 'bluegray'
+  | 'black';
 export type ThemeSelectionId = ThemePackageId | 'custom';
 
 export type ThemeSurfaceTokens = {
@@ -89,7 +90,8 @@ export const themePackageIds: ThemePackageId[] = [
   'amber',
   'cyan',
   'pink',
-  'bluegray'
+  'bluegray',
+  'black'
 ];
 
 /** Keep surfaces neutral while shared controls and resource avatars use the theme accent. */
@@ -230,6 +232,7 @@ function accentPackage(id: ThemePackageId, light: string, dark: string): ThemePa
 }
 
 export const adminThemePackages: Record<ThemePackageId, ThemePackage> = {
+  black: accentPackage('black', '#171717', '#ededed'),
   amber: accentPackage('amber', '#b45309', '#fbbf24'),
   cyan: accentPackage('cyan', '#0e7490', '#22d3ee'),
   pink: accentPackage('pink', '#be185d', '#f472b6'),
@@ -823,6 +826,8 @@ function buildCssVars(
   return {
     ...tlaic,
     ...adminMirror,
+    '--keeco-shadow-popup': surfaces.shadowPopup,
+    '--keeco-shadow-modal': surfaces.shadowModal,
     '--aurora-accent-primary': scales.primary.base,
     '--aurora-accent-info': scales.info.base,
     '--aurora-status-success': scales.success.base,

@@ -27,6 +27,11 @@ import {
   type SessionStore,
   type SessionTitles
 } from '@keeco/plugins/builtin/sessions';
+import {
+  sessionApplicationFailureOf,
+  type SessionApplicationGuard,
+  type SessionApplicationPermission
+} from './session-application-policy.js';
 
 /**
  * 统一 Session HTTP 入口（US03, contract §4 / UX §12）。
@@ -89,7 +94,9 @@ export interface SessionRouteOptions {
   scenarioSkills?: SkillService;
   context?: SessionContextService;
   commandPlugins?: import('./session-command-plugins.js').SessionCommandPlugins;
-  compactAutomatically?: ReturnType<typeof import('./session-context-compaction.js').createRequestedSessionCompaction>;
+  compactAutomatically?: ReturnType<
+    typeof import('./session-context-compaction.js').createRequestedSessionCompaction
+  >;
   /** Title writer that announces renames to other readers; absent = silent store rename. */
   titles?: SessionTitles;
   service: SessionService;
@@ -103,6 +110,14 @@ export interface SessionRouteOptions {
    * SQLite-twin source; it flips the same way once one exists).
    */
   authorityCeiling?: SessionAuthorityCeilingProvider;
+  /**
+   * Current Sessions application authorization (task-8 §4). The guard is
+   * populated only where the composition actually integrated the Sessions
+   * application policy; its principal always comes from resolveActor. Absent ⇒
+   * this host keeps the original Session authority only (staged composition;
+   * stop/withdraw stay possible either way).
+   */
+  application?: SessionApplicationGuard;
 }
 
 /**
@@ -117,6 +132,7 @@ interface RouteFailure {
   status: number;
   code: string;
   message: string;
+  controlRevision?: number;
 }
 
 export function registerSessionRoutes(app: FastifyInstance, options: SessionRouteOptions): void {
@@ -126,7 +142,12 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     if ('status' in actor) return;
     const principal = resolveActor(request)!;
     return {
-      commands: await options.commandPlugins?.list({ tenantId: principal.tenantId, subjectId: principal.userId, subjectKind: 'user' }) ?? [],
+      commands:
+        (await options.commandPlugins?.list({
+          tenantId: principal.tenantId,
+          subjectId: principal.userId,
+          subjectKind: 'user'
+        })) ?? [],
       reservedCommands: sessionCommandDefinitions.map((d) => d.command)
     };
   });
@@ -169,7 +190,14 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
 
   const sendError = (request: FastifyRequest, reply: FastifyReply, failure: RouteFailure) => {
     return reply.code(failure.status).send({
-      error: { code: failure.code, message: failure.message, requestId: request.id }
+      error: {
+        code: failure.code,
+        message: failure.message,
+        requestId: request.id,
+        ...(failure.code === 'control_revision_conflict' && failure.controlRevision !== undefined
+          ? { controlRevision: failure.controlRevision }
+          : {})
+      }
     });
   };
 
@@ -204,6 +232,44 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
 
   const tenantOf = (actor: SessionActorRef): string =>
     (actor.authorityCeiling as { tenantId?: string }).tenantId ?? '';
+
+  // ---- Current Sessions application authorization (task-8 §4) -----------------------
+  // applicationCheck is the upfront and the final complete-projection check
+  // (re-reads the live policy after the route's awaits); applicationWrap nests
+  // a mutation under the policy guards so a revoke during the awaited work
+  // still fences the commit. Both are no-ops when this composition has not
+  // integrated the Sessions application policy.
+  const applicationCheck = async (
+    request: FastifyRequest,
+    permissions: readonly SessionApplicationPermission[]
+  ): Promise<RouteFailure | undefined> => {
+    if (!options.application) return undefined;
+    const principal = resolveActor(request);
+    if (!principal)
+      return {
+        status: 403,
+        code: 'session_application_principal_required',
+        message: '会话权限主体缺失。'
+      };
+    try {
+      await options.application.withPermissions(principal, permissions, () => Promise.resolve());
+    } catch (error) {
+      const failure = sessionApplicationFailureOf(error);
+      if (failure) return failure;
+      throw error;
+    }
+    return undefined;
+  };
+  const applicationWrap = <T>(
+    request: FastifyRequest,
+    permissions: readonly SessionApplicationPermission[],
+    task: () => Promise<T>
+  ): Promise<T> => {
+    if (!options.application) return task();
+    const principal = resolveActor(request);
+    if (!principal) return Promise.reject(new Error('session_application_principal_required'));
+    return options.application.withPermissions(principal, permissions, task);
+  };
 
   /** Membership check for read access (contract §6: no membership, no read). */
   const readRole = async (
@@ -280,24 +346,67 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     if ('status' in actor) return;
     const principal = resolveActor(request)!;
     const { sessionId } = request.params as { sessionId: string };
-    const role = await requireRole({ tenantId: principal.tenantId }, actor, sessionId, 'member.manage');
+    const role = await requireRole(
+      { tenantId: principal.tenantId },
+      actor,
+      sessionId,
+      'member.manage'
+    );
     if (!('ok' in role)) return sendError(request, reply, role);
-    const parsed = z.strictObject({ modelId: z.string().trim().min(1).max(300) }).safeParse(request.body);
-    if (!parsed.success) return sendError(request, reply, { status: 400, code: 'invalid_request', message: '请选择用于压缩的模型。' });
-    if (!options.compactAutomatically) return sendError(request, reply, { status: 503, code: 'compaction_unavailable', message: '模型压缩服务暂不可用，原始记录已保留。' });
+    const denied = await applicationCheck(request, ['sessions.read', 'sessions.send']);
+    if (denied) return sendError(request, reply, denied);
+    const parsed = z
+      .strictObject({ modelId: z.string().trim().min(1).max(300) })
+      .safeParse(request.body);
+    if (!parsed.success)
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '请选择用于压缩的模型。'
+      });
+    if (!options.compactAutomatically)
+      return sendError(request, reply, {
+        status: 503,
+        code: 'compaction_unavailable',
+        message: '模型压缩服务暂不可用，原始记录已保留。'
+      });
     const controller = new AbortController();
-    const disconnect = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    const disconnect = () => {
+      if (!reply.raw.writableFinished) controller.abort();
+    };
     reply.raw.once('close', disconnect);
+    const compactPlugin = options.compactAutomatically;
     try {
-      if (!options.commandPlugins) throw new StandardPluginError('unauthorized', 'session_command_unavailable');
-      return await options.commandPlugins.execute('compact', { ...principal, sessionId, modelId: parsed.data.modelId, signal: controller.signal }, { compact: options.compactAutomatically });
+      if (!options.commandPlugins)
+        throw new StandardPluginError('unauthorized', 'session_command_unavailable');
+      // The compactor owns short source/dispatch/persistence guards. Keeping a
+      // route predicate active across inference would also fence settlement.
+      return await options.commandPlugins.execute(
+        'compact',
+        { ...principal, sessionId, modelId: parsed.data.modelId, signal: controller.signal },
+        { compact: compactPlugin }
+      );
     } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return sendError(request, reply, application);
       if (error instanceof StandardPluginError)
-        return sendError(request, reply, { status: 409, code: 'session_command_unavailable', message: '压缩指令已停用或不可用，请在插件管理中检查状态。' });
+        return sendError(request, reply, {
+          status: 409,
+          code: 'session_command_unavailable',
+          message: '压缩指令已停用或不可用，请在插件管理中检查状态。'
+        });
       if (error instanceof SessionError)
-        return sendError(request, reply, { status: error.code === 'permission_denied' ? 403 : 409, code: error.code, message: error.message });
+        return sendError(request, reply, {
+          status: error.code === 'permission_denied' ? 403 : 409,
+          code: error.code,
+          message: error.message
+        });
       request.log.warn({ err: error, sessionId }, 'session_context.compaction_failed');
-      return sendError(request, reply, { status: 502, code: 'compaction_failed', message: '模型未能完成压缩，原始记录已保留。请检查模型是否可用后重试。' });
+      return sendError(request, reply, {
+        status: 502,
+        code: 'compaction_failed',
+        message: '模型未能完成压缩，原始记录已保留。请检查模型是否可用后重试。'
+      });
     } finally {
       reply.raw.off('close', disconnect);
     }
@@ -312,6 +421,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       const { sessionId } = request.params as { sessionId: string };
       const role = await requireRole(scope, actor, sessionId, 'member.manage');
       if (!('ok' in role)) return sendError(request, reply, role);
+      const denied = await applicationCheck(request, ['sessions.read', 'sessions.send']);
+      if (denied) return sendError(request, reply, denied);
       const parsed = z
         .strictObject({
           throughSeq: z.number().int().nonnegative(),
@@ -332,13 +443,17 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         });
       try {
         return reply.send(
-          await options.context!.compact(scope, sessionId, {
-            ...parsed.data,
-            actor,
-            now: new Date()
-          })
+          await applicationWrap(request, ['sessions.read', 'sessions.send'], () =>
+            options.context!.compact(scope, sessionId, {
+              ...parsed.data,
+              actor,
+              now: new Date()
+            })
+          )
         );
       } catch (error) {
+        const application = sessionApplicationFailureOf(error);
+        if (application) return sendError(request, reply, application);
         if (error instanceof SessionError)
           return sendError(request, reply, {
             status: error.code === 'permission_denied' ? 403 : 409,
@@ -399,25 +514,57 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   app.post('/api/v1/sessions', async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
-    const parsed = z.strictObject({
-      commandKey: z.string().min(8).max(200),
-      title: z.string().trim().min(1).max(200),
-      projectId: z.string().uuid().optional()
-    }).safeParse(request.body);
+    const parsed = z
+      .strictObject({
+        commandKey: z.string().min(8).max(200),
+        title: z.string().trim().min(1).max(200),
+        projectId: z.string().uuid().optional()
+      })
+      .safeParse(request.body);
     if (!parsed.success)
-      return sendError(request, reply, { status: 400, code: 'invalid_request', message: '会话创建参数无效。' });
-    try {
-      const session = await store.createSession({
-        sessionId: newEntityId(), tenantId: tenantOf(actor), workspaceId,
-        ownerType: 'human', ownerId: actor.id, title: parsed.data.title, now: new Date(),
-        management: { commandKey: `http:${parsed.data.commandKey}`, ...(parsed.data.projectId ? { projectId: parsed.data.projectId } : {}) }
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '会话创建参数无效。'
       });
+    const denied = await applicationCheck(request, ['sessions.create']);
+    if (denied) return sendError(request, reply, denied);
+    try {
+      const session = await applicationWrap(request, ['sessions.create'], () =>
+        store.createSession({
+          sessionId: newEntityId(),
+          tenantId: tenantOf(actor),
+          workspaceId,
+          ownerType: 'human',
+          ownerId: actor.id,
+          title: parsed.data.title,
+          now: new Date(),
+          management: {
+            commandKey: `http:${parsed.data.commandKey}`,
+            ...(parsed.data.projectId ? { projectId: parsed.data.projectId } : {})
+          }
+        })
+      );
       return reply.code(201).send({ sessionId: session.id });
     } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return sendError(request, reply, application);
       const code = error instanceof Error ? error.message : '';
       if (code === 'session_creation_conflict')
-        return sendError(request, reply, { status: 409, code, message: '会话创建请求已变化，请重新打开。' });
-      if (['permission_denied', 'session_not_accessible', 'project_not_found', 'project_not_accessible', 'session_management_identity_denied'].includes(code))
+        return sendError(request, reply, {
+          status: 409,
+          code,
+          message: '会话创建请求已变化，请重新打开。'
+        });
+      if (
+        [
+          'permission_denied',
+          'session_not_accessible',
+          'project_not_found',
+          'project_not_accessible',
+          'session_management_identity_denied'
+        ].includes(code)
+      )
         return sendError(request, reply, { status: 403, code, message: '无权在该位置创建会话。' });
       throw error;
     }
@@ -452,6 +599,14 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       });
     }
     const body = parsed.data;
+    // A first input without sessionId creates the persistent Session, so it
+    // needs create in addition to send; inputs into an existing Session only
+    // need send (D2).
+    const denied = await applicationCheck(
+      request,
+      body.sessionId ? ['sessions.send'] : ['sessions.create', 'sessions.send']
+    );
+    if (denied) return sendError(request, reply, denied);
     if (body.sessionId && options.nativeSources) {
       const source = (
         await options.nativeSources.sources(
@@ -460,11 +615,18 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           [body.sessionId]
         )
       )[body.sessionId];
-      if (source && (!source.resumeSupported || source.provider !== body.externalAgent || !body.externalProjectGrantId))
+      if (
+        source &&
+        (!source.resumeSupported ||
+          source.provider !== body.externalAgent ||
+          !body.externalProjectGrantId)
+      )
         return sendError(request, reply, {
           status: 409,
           code: 'native_session_resume_unavailable',
-          message: source.resumeSupported ? '请使用原智能体，并先在 KeeCo 授权访问原项目目录。' : '此会话的原生续聊尚未接通 KeeCo 目录授权与审批，暂不能发送。'
+          message: source.resumeSupported
+            ? '请使用原智能体，并先在 KeeCo 授权访问原项目目录。'
+            : '此会话的原生续聊尚未接通 KeeCo 目录授权与审批，暂不能发送。'
         });
     }
     if (
@@ -512,20 +674,36 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         code: 'invalid_request',
         message: '输入内容不能为空。'
       });
-    const result = await service.submit({ tenantId: tenantOf(actor), workspaceId }, actor, {
-      ...body,
-      text,
-      content: {
-        text,
-        ...(contentObject?.annotations?.length ? { annotations: contentObject.annotations } : {})
-      },
-      attachmentVersionIds: [
-        ...new Set([
-          ...body.attachmentVersionIds,
-          ...blocks.filter((block) => block.type === 'attachment').map((block) => block.versionId)
-        ])
-      ]
-    });
+    let result: Awaited<ReturnType<typeof service.submit>>;
+    try {
+      result = await service.submit(
+        { tenantId: tenantOf(actor), workspaceId },
+        actor,
+        {
+          ...body,
+          text,
+          content: {
+            text,
+            ...(contentObject?.annotations?.length
+              ? { annotations: contentObject.annotations }
+              : {})
+          },
+          attachmentVersionIds: [
+            ...new Set([
+              ...body.attachmentVersionIds,
+              ...blocks
+                .filter((block) => block.type === 'attachment')
+                .map((block) => block.versionId)
+            ])
+          ]
+        },
+        options.application
+      );
+    } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return sendError(request, reply, application);
+      throw error;
+    }
     if (!result.ok) return sendError(request, reply, result);
     return reply.code(result.disposition === 'scheduled' ? 202 : 200).send({
       status: 'accepted',
@@ -556,15 +734,21 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         code: 'invalid_request',
         message: '检查点请求不合法。'
       });
+    const denied = await applicationCheck(request, ['sessions.read']);
+    if (denied) return sendError(request, reply, denied);
     try {
-      const result = await admission.recoverConversation({
-        ...parsed.data,
-        tenantId: tenantOf(actor),
-        actorId: actor.id,
-        sessionId: (request.params as { sessionId: string }).sessionId
-      });
+      const result = await applicationWrap(request, ['sessions.read'], () =>
+        admission.recoverConversation({
+          ...parsed.data,
+          tenantId: tenantOf(actor),
+          actorId: actor.id,
+          sessionId: (request.params as { sessionId: string }).sessionId
+        })
+      );
       return reply.send({ id: result.id, inputSeq: result.inputSeq, draft: result.draft });
     } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return sendError(request, reply, application);
       if (!(error instanceof SessionError)) throw error;
       return sendError(request, reply, {
         status:
@@ -580,8 +764,14 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   // Historical URLs translate identity only. They never create a Session or
   // widen access, and a caller cannot discover another member's alias.
   app.get('/api/v1/session-aliases/:sourceKind/:sourceId', async (request, reply) => {
+    // The legacy alias family sits under the same original authority-facts
+    // resolver as the rest of the Session routes (local-entry preHandler was
+    // extended to it 2026-11-01); the application check stays after actor
+    // derivation like every other route.
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
+    const denied = await applicationCheck(request, ['sessions.read']);
+    if (denied) return sendError(request, reply, denied);
     const { sourceKind, sourceId } = request.params as { sourceKind: string; sourceId: string };
     if (!['collaboration', 'assistant'].includes(sourceKind) || !sourceId || sourceId.length > 128)
       return sendError(request, reply, {
@@ -609,6 +799,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   app.get('/api/v1/sessions', async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
+    const denied = await applicationCheck(request, ['sessions.read']);
+    if (denied) return sendError(request, reply, denied);
     const query = request.query as Record<string, string | undefined>;
     const limit = Number(query['limit']);
     const subjects = request.resourceActors ?? [{ tenantId: tenantOf(actor), userId: actor.id }];
@@ -641,7 +833,21 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       'session',
       page.sessions.map((s) => s.id)
     );
-    const liveRuns = query['runningOnly'] === 'true' ? Object.fromEntries(await Promise.all(page.sessions.map(async session => [session.id, await admission.liveRootRun({ tenantId: session.tenantId }, session.id)]))) : {};
+    const liveRuns =
+      query['runningOnly'] === 'true'
+        ? Object.fromEntries(
+            await Promise.all(
+              page.sessions.map(async (session) => [
+                session.id,
+                await admission.liveRootRun({ tenantId: session.tenantId }, session.id)
+              ])
+            )
+          )
+        : {};
+    // Complete-projection recheck: every fact above was read across awaits, so
+    // a revoke during that window must still fence the disclosure (D14).
+    const deniedAfter = await applicationCheck(request, ['sessions.read']);
+    if (deniedAfter) return sendError(request, reply, deniedAfter);
     return reply.send({
       sessions: page.sessions.map((session) => ({
         ...(query['runningOnly'] === 'true' ? { liveRun: liveRuns[session.id] ?? null } : {}),
@@ -663,6 +869,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   app.get('/api/v1/sessions/:sessionId', async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
+    const denied = await applicationCheck(request, ['sessions.read']);
+    if (denied) return sendError(request, reply, denied);
     const { sessionId } = request.params as { sessionId: string };
     const scope = { tenantId: tenantOf(actor) };
     const probed = await readRole(scope, actor, sessionId);
@@ -713,16 +921,33 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           session.id
         )
       : undefined;
+    // Hydrate the remaining projection facts BEFORE the disclosure fence —
+    // awaits inside the reply object would run after the recheck and make it
+    // incomplete (root note 10 / D14).
+    const personalCompanionActive = !!(await options.personalCompanion?.read(
+      { tenantId: tenantOf(actor), userId: actor.id },
+      session.id
+    ));
+    const lastTaskMode = (
+      (
+        await admission.listInputs(scope, sessionId, {
+          afterSeq: session.nextInputSeq - 2,
+          limit: 1
+        })
+      )[0]?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null
+    )?.executionOptions?.taskMode;
+    // Complete-projection recheck after all awaits (D14): inputs, native
+    // history, fork origin, companion state and last-task facts were all
+    // hydrated across awaited reads before this fence.
+    const deniedAfter = await applicationCheck(request, ['sessions.read']);
+    if (deniedAfter) return sendError(request, reply, deniedAfter);
     return reply.send({
       session: {
         ...(nativeSource ? { externalAgent: nativeSource } : {}),
         ...(nativeHistory ? { nativeHistory } : {}),
-        personalCompanion: !!(await options.personalCompanion?.read(
-          { tenantId: tenantOf(actor), userId: actor.id },
-          session.id
-        )),
+        personalCompanion: personalCompanionActive,
         id: session.id,
-        lastTaskMode: ((await admission.listInputs(scope, sessionId, { afterSeq: session.nextInputSeq - 2, limit: 1 }))[0]?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null)?.executionOptions?.taskMode,
+        lastTaskMode,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
         lifecycle: session.lifecycle,
@@ -762,7 +987,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       hasMoreInputs:
         inputs.length === (Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1000) : 100),
       inputs: inputs.map((input) => ({
-        taskMode: (input.authorityCeiling as { executionOptions?: { taskMode?: string } } | null)?.executionOptions?.taskMode,
+        taskMode: (input.authorityCeiling as { executionOptions?: { taskMode?: string } } | null)
+          ?.executionOptions?.taskMode,
         id: input.id,
         inputSeq: input.inputSeq,
         kind: input.kind,
@@ -788,15 +1014,23 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   app.get('/api/v1/sessions/:sessionId/plan-review', async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return;
+    const denied = await applicationCheck(request, ['sessions.read']);
+    if (denied) return sendError(request, reply, denied);
     reply.header('Cache-Control', 'private, no-store');
     const { sessionId } = request.params as { sessionId: string };
-    return { plan: await service.planForReview({ tenantId: tenantOf(actor) }, actor, sessionId) };
+    return {
+      plan: await applicationWrap(request, ['sessions.read'], () =>
+        service.planForReview({ tenantId: tenantOf(actor) }, actor, sessionId)
+      )
+    };
   });
 
   // Immutable inherited messages use the same backwards page size as the timeline.
   app.get('/api/v1/sessions/:sessionId/fork-origin', async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
+    const denied = await applicationCheck(request, ['sessions.read']);
+    if (denied) return sendError(request, reply, denied);
     const { sessionId } = request.params as { sessionId: string };
     const scope = { tenantId: tenantOf(actor) };
     const probed = await readRole(scope, actor, sessionId);
@@ -832,6 +1066,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       });
     const end = Math.min(before, origin.messages.length);
     const start = Math.max(0, end - limit);
+    const deniedAfter = await applicationCheck(request, ['sessions.read']);
+    if (deniedAfter) return sendError(request, reply, deniedAfter);
     return reply.send({
       ...origin,
       messages: origin.messages
@@ -875,6 +1111,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       parsed.data.archive === undefined ? 'session.rename' : 'session.archive';
     const allowed = await requireRole(scope, actor, sessionId, action);
     if (!('ok' in allowed)) return sendError(request, reply, allowed);
+    const denied = await applicationCheck(request, ['sessions.manage']);
+    if (denied) return sendError(request, reply, denied);
     if (parsed.data.archive !== undefined) {
       const target = parsed.data.archive ? 'archived' : 'open';
       if (!canTransitionSessionLifecycle(session.lifecycle, target)) {
@@ -884,13 +1122,16 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           message: `会话状态不能从 ${session.lifecycle} 变为 ${target}。`
         });
       }
-      const result = await store.setLifecycle(
-        scope,
-        sessionId,
-        target,
-        parsed.data.expectedRevision,
-        new Date()
-      );
+      let result;
+      try {
+        result = await applicationWrap(request, ['sessions.manage'], () =>
+          store.setLifecycle(scope, sessionId, target, parsed.data.expectedRevision, new Date())
+        );
+      } catch (error) {
+        const application = sessionApplicationFailureOf(error);
+        if (application) return sendError(request, reply, application);
+        throw error;
+      }
       if (result.outcome === 'revision_conflict') {
         return sendError(request, reply, {
           status: 409,
@@ -900,20 +1141,29 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       }
       return reply.send({ lifecycle: result.session.lifecycle, revision: result.session.revision });
     }
-    const result = options.titles
-      ? await options.titles.rename(scope, actor, sessionId, {
-          title: parsed.data.title!,
-          source: 'manual',
-          expectedRevision: parsed.data.expectedRevision,
-          eventId: `manual:${sessionId}:${parsed.data.expectedRevision}`
-        })
-      : await store.renameSession(
-          scope,
-          sessionId,
-          parsed.data.title!,
-          parsed.data.expectedRevision,
-          new Date()
-        );
+    let result;
+    try {
+      result = await applicationWrap(request, ['sessions.manage'], () =>
+        options.titles
+          ? options.titles.rename(scope, actor, sessionId, {
+              title: parsed.data.title!,
+              source: 'manual',
+              expectedRevision: parsed.data.expectedRevision,
+              eventId: `manual:${sessionId}:${parsed.data.expectedRevision}`
+            })
+          : store.renameSession(
+              scope,
+              sessionId,
+              parsed.data.title!,
+              parsed.data.expectedRevision,
+              new Date()
+            )
+      );
+    } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return sendError(request, reply, application);
+      throw error;
+    }
     if (result.outcome === 'refused') {
       return sendError(request, reply, {
         status:
@@ -952,14 +1202,45 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         message: '控制请求不合法。'
       });
     }
-    const result = await service.control({ tenantId: tenantOf(actor) }, { ...actor, authorityCeiling: { ...actor.authorityCeiling as object, ...options.requestEvidence?.(request) } }, sessionId, {
-      controlToken: parsed.data.controlToken,
-      action: parsed.data.action,
-      expectedControlRevision: parsed.data.expectedControlRevision,
-      inputId: parsed.data.inputId,
-      ...(parsed.data.action === 'edit_queued' ? { text: parsed.data.text } : {}),
-      scope: parsed.data.scope
-    });
+    // D3: stop and cancel_queued keep their independent original authority —
+    // revoking the Sessions application permission must not trap a running
+    // conversation. Only continue and edit_queued are new visible work, so
+    // only they fall under sessions.send.
+    const controlOf = () =>
+      service.control(
+        { tenantId: tenantOf(actor) },
+        {
+          ...actor,
+          authorityCeiling: {
+            ...(actor.authorityCeiling as object),
+            ...options.requestEvidence?.(request)
+          }
+        },
+        sessionId,
+        {
+          controlToken: parsed.data.controlToken,
+          action: parsed.data.action,
+          expectedControlRevision: parsed.data.expectedControlRevision,
+          inputId: parsed.data.inputId,
+          ...(parsed.data.action === 'edit_queued' ? { text: parsed.data.text } : {}),
+          scope: parsed.data.scope
+        }
+      );
+    const continuing = parsed.data.action === 'continue' || parsed.data.action === 'edit_queued';
+    if (continuing) {
+      const denied = await applicationCheck(request, ['sessions.send']);
+      if (denied) return sendError(request, reply, denied);
+    }
+    let result;
+    try {
+      result = await (continuing
+        ? applicationWrap(request, ['sessions.send'], () => controlOf())
+        : controlOf());
+    } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return sendError(request, reply, application);
+      throw error;
+    }
     if (!result.ok) return sendError(request, reply, result);
     return reply.code(202).send(result);
   });

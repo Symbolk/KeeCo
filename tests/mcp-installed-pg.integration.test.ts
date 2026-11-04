@@ -80,6 +80,8 @@ describePg(
         'migrations/0012_plugin_platform.sql',
         'migrations/0122_plugin_transition_states.sql',
         'migrations/0014_artifacts.sql',
+        'migrations/0371_artifact_guarded_import_recovery.sql',
+        'migrations/0372_artifact_personal_provenance.sql',
         'migrations/0047_plugin_standard_install.sql',
         'migrations/0048_protocol_mcp_intents.sql',
         'migrations/0049_mcp_installed.sql'

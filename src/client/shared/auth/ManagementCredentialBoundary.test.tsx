@@ -38,12 +38,16 @@ function Content() {
     </div>
   );
 }
-function mount(value = auth, managementScope: 'tenant' | 'platform' = 'tenant') {
+function mount(
+  value = auth,
+  managementScope: 'tenant' | 'platform' = 'tenant',
+  requestedTenant?: string
+) {
   return render(
     <MemoryRouter>
       <AuthContext.Provider value={value}>
         <ManagementSurfaceBoundary>
-          <ManagementCredentialBoundary scope={managementScope}>
+          <ManagementCredentialBoundary scope={managementScope} requestedTenant={requestedTenant}>
             <Content />
           </ManagementCredentialBoundary>
         </ManagementSurfaceBoundary>
@@ -59,13 +63,18 @@ afterEach(() => {
 });
 
 describe('independent Web management credential boundary', () => {
+  it('does not mount or issue a credential for an enterprise outside the verified scopes', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: scope });
+    mount(auth, 'tenant', 'another-enterprise');
+    await screen.findByRole('heading', { name: '暂无企业管理权限' });
+    expect(screen.getAllByTestId('managed')).toHaveLength(1);
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
   it('explains platform denial without an enterprise selector and provides recovery', async () => {
     vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: null });
     mount(auth, 'platform');
     await screen.findByRole('heading', { name: '暂无平台管理权限' });
-    expect(screen.getByRole('link', { name: '返回首页' }).getAttribute('href')).toBe(
-      '/'
-    );
+    expect(screen.getByRole('link', { name: '返回首页' }).getAttribute('href')).toBe('/');
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByText('进入管理')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重新读取授权' }));

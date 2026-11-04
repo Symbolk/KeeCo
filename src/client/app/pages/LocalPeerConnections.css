@@ -111,9 +111,6 @@
 .local-peer-form {
   min-width: 0;
 }
-.local-peer-form > .ant-qrcode {
-  justify-self: center;
-}
 @media (max-width: 480px) {
   .local-peer-device-summary {
     flex-wrap: wrap;

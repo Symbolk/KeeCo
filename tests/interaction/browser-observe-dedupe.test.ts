@@ -17,7 +17,7 @@ import type { Observation } from '@keeco/interaction-contracts';
  * cases assert the tool layer's receipt contract, not provider behavior.
  */
 
-const RUN = { runId: newEntityId(), accountId: newEntityId(), policyRevision: 'p', grantRef: 'g' };
+const RUN = { runId: newEntityId(), subjectId: newEntityId(), policyRevision: 'p', grantRef: 'g' };
 
 const contextOf = (resourceId: string, run = RUN): BrowserToolContext => ({
   scope: { tenantId: 'tenant-dedupe', workspaceId: 'workspace-dedupe' },

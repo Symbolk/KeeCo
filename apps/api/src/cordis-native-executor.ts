@@ -1,4 +1,4 @@
-import { nativeInvocation } from './cordis-native-services.js';
+import { executeAdmittedNativeTool, nativeInvocation } from './cordis-native-services.js';
 import { Ajv } from 'ajv';
 import addFormats from 'ajv-formats';
 import { createHash } from 'node:crypto';
@@ -165,24 +165,32 @@ export function nativeExecutorResolver(
                   signal
                 },
                 () =>
-                  current.tools.execute({
-                    callId: ToolCallId(context.invocation.callId),
-                    name: op.name,
-                    arguments: args,
-                    signal,
-                    authority: {
+                  executeAdmittedNativeTool(
+                    current.tools,
+                    {
                       tenantId: context.invocation.principal.tenantId,
-                      workspaceId: context.invocation.principal.workspaceId,
-                      subjectId: context.invocation.principal.subjectId,
-                      runId: context.invocation.runId,
-                      callId: context.invocation.callId,
                       installationId,
-                      publicationId: owned.generation.publicationId,
-                      idempotencyKey: `${context.invocation.runId}:${context.invocation.callId}`,
-                      modelProvider: 'keeco',
-                      modelIdentifier: context.invocation.modelIdentifier ?? ''
+                      publicationId: owned.generation.publicationId
+                    },
+                    {
+                      callId: ToolCallId(context.invocation.callId),
+                      name: op.name,
+                      arguments: args,
+                      signal,
+                      authority: {
+                        tenantId: context.invocation.principal.tenantId,
+                        workspaceId: context.invocation.principal.workspaceId,
+                        subjectId: context.invocation.principal.subjectId,
+                        runId: context.invocation.runId,
+                        callId: context.invocation.callId,
+                        installationId,
+                        publicationId: owned.generation.publicationId,
+                        idempotencyKey: `${context.invocation.runId}:${context.invocation.callId}`,
+                        modelProvider: 'keeco',
+                        modelIdentifier: context.invocation.modelIdentifier ?? ''
+                      }
                     }
-                  })
+                  )
               );
               if (result.isError) {
                 if (op.sideEffect !== 'none')

@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 /**
  * 统一 Session — view hook: authoritative load, SSE envelope tail, one-shot
  * submit, control (US10).
@@ -58,11 +59,12 @@ export interface SessionSubmitInput {
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   externalProjectGrantId?: string;
   agentId?: string;
+  agentInstallationId?: string;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   knowledgeBaseIds?: string[];
   documentReferences?: SessionDocumentReference[];
   resourceReferences?: { resourceId: string; versionRef: string }[];
-  skills?: { skillId: string; revisionId: string }[];
+  skills?: import('./sessionDraft').SessionSkillSelection[];
   runtimeMode?: { id: string; revision: string };
   executionOptions?: SessionExecutionOptions;
   kind?: 'advance' | 'steer' | 'queue' | 'context';
@@ -140,7 +142,7 @@ export function useSessionView(
   const entryActor = useRef('');
   const [state, dispatch] = useReducer(sessionViewReducer, initialSessionViewState);
   const { user } = useAuth();
-  const currentEntryActor = `${user?.accountId}:${user?.tenantId}:${user?.id}`;
+  const currentEntryActor = `${authSubjectId(user)}:${user?.tenantId}:${user?.id}`;
   entryActor.current = currentEntryActor;
   useEffect(() => {
     entryActor.current = currentEntryActor;
@@ -186,6 +188,38 @@ export function useSessionView(
    * before the bump may predate the fold and has to read again. */
   const itemEvents = useRef(0);
   const sessionFactEvents = useRef(0);
+  const accessEpoch = useRef(0);
+  const accessRevoked = useRef(false);
+  const controlRef = useRef(state.control);
+  controlRef.current = state.control;
+
+  const revokeAccess = useCallback(() => {
+    accessEpoch.current += 1;
+    accessRevoked.current = true;
+    loadingRef.current?.controller.abort();
+    loadingRef.current = null;
+    itemsLoad.current?.abort();
+    itemsLoad.current = null;
+    olderLoad.current?.abort();
+    olderLoad.current = null;
+    window.clearTimeout(loadRetryTimer.current);
+    loadRetryTimer.current = undefined;
+    reloadRequested.current = false;
+    cursorRef.current = undefined;
+    watermark.current = undefined;
+    oldest.current = undefined;
+    loadedPolicy.current = undefined;
+    initialSnapshotReady.current = false;
+    initialEnvelopes.current = [];
+    nativeHasOlder.current = false;
+    originBefore.current = 0;
+    setInheritedMessages([]);
+    setShowForkOrigin(false);
+    setHasOlder(false);
+    setLoadingOlder(false);
+    setStreamScope(undefined);
+    dispatch({ type: 'connection', value: 'revoked' });
+  }, []);
 
   const applyTailEnvelope = useCallback((envelope: SessionStreamEnvelope) => {
     if (
@@ -240,9 +274,11 @@ export function useSessionView(
     loadingRef.current?.controller.abort();
     const controller = new AbortController();
     const load = { sessionId, controller };
+    const epoch = accessEpoch.current;
     loadingRef.current = load;
     const current = () =>
       !controller.signal.aborted &&
+      accessEpoch.current === epoch &&
       activeSession.current === sessionId &&
       activeIdentity.current === identity &&
       loadingRef.current === load;
@@ -337,7 +373,8 @@ export function useSessionView(
       // request another delta instead of replacing their newer evidence.
       if (replace && !initialEnvelopes.current.some((entry) => entry.kind === 'events'))
         cursorRef.current = snapshotCursor;
-      dispatch({ type: 'detailLoaded', detail, items: merged });
+      accessRevoked.current = false;
+      dispatch({ type: 'detailLoaded', detail, items: merged, accessRestored: true });
       // An event received while detail/items were being read invalidates
       // that in-flight snapshot even if its reported head is already equal.
       if (sessionFactEvents.current !== factsAtStart) reloadRequested.current = true;
@@ -349,8 +386,8 @@ export function useSessionView(
       if (!current()) return;
       const message = error instanceof ApiError ? error.message : '会话加载失败，请稍后重试';
       dispatch({ type: 'loadFailed', message });
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        dispatch({ type: 'connection', value: 'revoked' });
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        revokeAccess();
       }
       // Retry reads after a transient outage, without replaying submissions
       // or treating a permission/not-found response as a connection failure.
@@ -377,9 +414,12 @@ export function useSessionView(
         }
       }
     }
-  }, [sessionId, userId, identity, applyTailEnvelope]);
+  }, [sessionId, userId, identity, applyTailEnvelope, revokeAccess]);
 
   useEffect(() => {
+    accessEpoch.current += 1;
+    accessRevoked.current = false;
+    controlRef.current = null;
     window.clearTimeout(loadRetryTimer.current);
     loadRetryTimer.current = undefined;
     loadRetryAttempt.current = 0;
@@ -454,13 +494,16 @@ export function useSessionView(
       watermark.current = Math.max(watermark.current, after);
       dispatch({ type: 'itemsLoaded', items });
       again = itemEvents.current !== ticket;
-    } catch {
-      if (current()) void loadDetail();
+    } catch (error) {
+      if (current()) {
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
+        else void loadDetail();
+      }
     } finally {
       if (itemsLoad.current === controller) itemsLoad.current = null;
     }
     if (again) void loadItems();
-  }, [sessionId, identity, loadDetail]);
+  }, [sessionId, identity, loadDetail, revokeAccess]);
 
   // Resync watcher: resync notices and policy changes refetch the
   // authoritative view; items-behind reads the item delta — never guessed state.
@@ -527,15 +570,18 @@ export function useSessionView(
       setHasOlder(nativeHasOlder.current || originBefore.current > 0);
       setControlError(undefined);
       dispatch({ type: 'olderItemsLoaded', items: page.items });
-    } catch {
-      if (!controller.signal.aborted) setControlError('旧消息加载失败，请重试。');
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
+        else setControlError('旧消息加载失败，请重试。');
+      }
     } finally {
       if (olderLoad.current === controller) {
         olderLoad.current = null;
         setLoadingOlder(false);
       }
     }
-  }, [sessionId, identity, hasOlder, loadDetail]);
+  }, [sessionId, identity, hasOlder, loadDetail, revokeAccess]);
 
   // ---- SSE tail ------------------------------------------------------------------
 
@@ -617,6 +663,7 @@ export function useSessionView(
       return;
     const controller = new AbortController();
     let stopped = false;
+    const epoch = accessEpoch.current;
     let attempt = 0;
     const run = async (): Promise<void> => {
       while (!stopped && !controller.signal.aborted) {
@@ -633,6 +680,7 @@ export function useSessionView(
               onEnvelope: (envelope) => {
                 if (
                   stopped ||
+                  epoch !== accessEpoch.current ||
                   controller.signal.aborted ||
                   activeSession.current !== sessionId ||
                   activeIdentity.current !== identity
@@ -652,17 +700,14 @@ export function useSessionView(
               onServerError: (code) => {
                 if (
                   stopped ||
+                  epoch !== accessEpoch.current ||
                   activeSession.current !== sessionId ||
                   activeIdentity.current !== identity
                 )
                   return;
                 if (code === 'SESSION_REVOKED' || code === 'session_not_found') {
                   stopped = true;
-                  initialEnvelopes.current = [];
-                  loadingRef.current?.controller.abort();
-                  window.clearTimeout(loadRetryTimer.current);
-                  loadRetryTimer.current = undefined;
-                  dispatch({ type: 'connection', value: 'revoked' });
+                  revokeAccess();
                   controller.abort();
                   return;
                 }
@@ -696,6 +741,7 @@ export function useSessionView(
     revokedRef.current,
     streamRetry,
     loadDetail,
+    revokeAccess,
     applyTailEnvelope
   ]);
 
@@ -719,6 +765,7 @@ export function useSessionView(
 
   const submit = useCallback(
     async (input: SessionSubmitInput): Promise<SessionSubmitResult> => {
+      if (sessionId && accessRevoked.current) return { ok: false, error: '会话访问权限已失效' };
       const text = input.text.trim();
       // Ordinary send always advances/queues; steering is an explicit gesture.
       // An annotation-only steer is a real input (§12.3): marked targets carry
@@ -782,6 +829,9 @@ export function useSessionView(
             ? { externalProjectGrantId: input.externalProjectGrantId }
             : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
+          ...(input.agentId && input.agentInstallationId
+            ? { agentInstallationId: input.agentInstallationId }
+            : {}),
           ...(input.agentDebug ? { agentDebug: input.agentDebug } : {}),
           ...(input.knowledgeBaseIds?.length ? { knowledgeBaseIds: input.knowledgeBaseIds } : {}),
           ...(input.skills?.length ? { skills: input.skills } : {}),
@@ -863,29 +913,73 @@ export function useSessionView(
 
   // ---- Control ---------------------------------------------------------------------
 
-  const stop = useCallback(async (scope: 'run' | 'session' = 'run') => {
-    if (!sessionId || !state.session) return;
-    setControlError(undefined);
-    try {
-      const result = await sessionControl(sessionId, {
-        // Idempotency token for THIS gesture (not a business id): one token
-        // records one durable decision on the server.
-        controlToken: `stop-${scope}-${userId}-${sessionId}-${state.session.controlRevision}`,
-        action: 'stop',
-        scope,
-        expectedControlRevision: state.session.controlRevision
-      });
-      if (result.runId && ['stopping', 'stopped'].includes(result.outcome))
-        productMeasurements.taskCancelAccepted(result.runId);
-    } catch (error) {
-      setControlError(error instanceof Error ? error.message : '停止失败，请重试。');
-    }
-    void loadDetail();
-  }, [sessionId, userId, state.session, loadDetail]);
+  const rememberControlConflict = useCallback(
+    (error: unknown) => {
+      if (!(error instanceof ApiError) || error.status !== 409) return;
+      const problem = (
+        error.body as { error?: { code?: unknown; controlRevision?: unknown } } | null
+      )?.error;
+      const revision = problem?.controlRevision;
+      const control = controlRef.current;
+      if (
+        problem?.code !== 'control_revision_conflict' ||
+        typeof revision !== 'number' ||
+        !Number.isSafeInteger(revision) ||
+        revision < 0 ||
+        !control ||
+        control.sessionId !== sessionId ||
+        activeSession.current !== sessionId ||
+        activeIdentity.current !== identity
+      )
+        return;
+      const controlRevision = Math.max(control.controlRevision, revision);
+      controlRef.current = { ...control, controlRevision };
+      dispatch({ type: 'controlReceipt', sessionId: control.sessionId, controlRevision });
+    },
+    [sessionId, identity]
+  );
+
+  const stop = useCallback(
+    async (scope: 'run' | 'session' = 'run') => {
+      const control = controlRef.current;
+      if (
+        !sessionId ||
+        control?.sessionId !== sessionId ||
+        !control.canStop ||
+        activeSession.current !== sessionId ||
+        activeIdentity.current !== identity
+      )
+        return;
+      setControlError(undefined);
+      try {
+        const result = await sessionControl(sessionId, {
+          // Idempotency token for THIS gesture (not a business id): one token
+          // records one durable decision on the server.
+          controlToken: `stop-${scope}-${userId}-${sessionId}-${control.controlRevision}`,
+          action: 'stop',
+          scope,
+          expectedControlRevision: control.controlRevision
+        });
+        if (activeSession.current !== sessionId || activeIdentity.current !== identity) return;
+        if (result.controlRevision !== undefined) {
+          controlRef.current = { ...control, controlRevision: result.controlRevision };
+          dispatch({ type: 'controlReceipt', sessionId, controlRevision: result.controlRevision });
+        }
+        if (result.runId && ['stopping', 'stopped'].includes(result.outcome))
+          productMeasurements.taskCancelAccepted(result.runId);
+      } catch (error) {
+        if (activeSession.current !== sessionId || activeIdentity.current !== identity) return;
+        rememberControlConflict(error);
+        setControlError(error instanceof Error ? error.message : '停止失败，请重试。');
+      }
+      if (!accessRevoked.current) void loadDetail();
+    },
+    [sessionId, userId, identity, loadDetail, rememberControlConflict]
+  );
 
   const pause = useCallback(() => stop('session'), [stop]);
   const resume = useCallback(async () => {
-    if (!sessionId || !state.session) return;
+    if (!sessionId || !state.session || accessRevoked.current) return;
     setControlError(undefined);
     try {
       await sessionControl(sessionId, {
@@ -901,26 +995,39 @@ export function useSessionView(
 
   const withdraw = useCallback(
     async (inputId: string) => {
-      if (!sessionId || !state.session) return;
+      const control = controlRef.current;
+      if (
+        !sessionId ||
+        control?.sessionId !== sessionId ||
+        activeSession.current !== sessionId ||
+        activeIdentity.current !== identity
+      )
+        return;
       try {
-        await sessionControl(sessionId, {
-          controlToken: `withdraw-${userId}-${inputId}-${state.session.controlRevision}`,
+        const result = await sessionControl(sessionId, {
+          controlToken: `withdraw-${userId}-${inputId}-${control.controlRevision}`,
           action: 'cancel_queued',
-          expectedControlRevision: state.session.controlRevision,
+          expectedControlRevision: control.controlRevision,
           inputId
         });
+        if (activeSession.current !== sessionId || activeIdentity.current !== identity) return;
+        if (result.controlRevision !== undefined) {
+          controlRef.current = { ...control, controlRevision: result.controlRevision };
+          dispatch({ type: 'controlReceipt', sessionId, controlRevision: result.controlRevision });
+        }
       } catch (error) {
-        void loadDetail();
+        rememberControlConflict(error);
+        if (!accessRevoked.current) void loadDetail();
         throw error;
       }
-      void loadDetail();
+      if (!accessRevoked.current) void loadDetail();
     },
-    [sessionId, userId, state.session, loadDetail]
+    [sessionId, userId, identity, loadDetail, rememberControlConflict]
   );
 
   const editQueued = useCallback(
     async (inputId: string, text: string) => {
-      if (!sessionId || !state.session) throw new Error('会话尚未就绪。');
+      if (!sessionId || !state.session || accessRevoked.current) throw new Error('会话尚未就绪。');
       try {
         await sessionControl(sessionId, {
           controlToken: `edit-${userId}-${inputId}-${state.session.controlRevision}`,

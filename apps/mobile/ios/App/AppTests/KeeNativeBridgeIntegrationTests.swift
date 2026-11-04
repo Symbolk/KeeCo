@@ -756,7 +756,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       XCTAssertNotEqual(result["ok"] as? Bool, false)
       return result
     }
-    let accountView = try call("account.current")
+    let accountView = try call("owner.current")
     let account = try XCTUnwrap((accountView["ownerUser"] as? [String: Any])?["userId"] as? String)
     // Text extraction is honestly pending on this native host. This uses the
     // real artifact owner and normal polling, with no carrier/response mocks.
@@ -923,35 +923,204 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
 
   }
 
-  func testBundledPageRecordsAndDecodesAudio() throws {
-    let (container, root) = try makeContainer(label: "audio-codec")
-    let owned = adoptRuntime(container: container, root: root, keychain: makeKeychain(label: "audio-codec"))
+  private func openPhoneMicrophoneMenu(_ web: WKWebView) throws {
+    guard spinMainLoop(until: {
+      self.evaluateJSONObject(web, """
+        (() => {
+          const menu = [...document.querySelectorAll('[role=menuitem]')].find(el => el.getClientRects().length && el.textContent.trim() === '会议模式');
+          if (menu) return JSON.stringify({ready:true});
+          const welcome = [...document.querySelectorAll('[role=dialog]')].find(d => d.getClientRects().length && getComputedStyle(d).visibility === 'visible' && d.textContent.includes('欢迎使用 KeeCo'));
+          if (welcome) { welcome.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true})); return '{}'; }
+          const dismiss = document.querySelector('button[aria-label="收起导航"]');
+          if (dismiss?.getClientRects().length) { dismiss.click(); return '{}'; }
+          const btn = document.querySelector('button[aria-label="语音与会议"]');
+          const r = btn?.getBoundingClientRect();
+          if (r && btn.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) && btn.getAttribute('aria-expanded') !== 'true') btn.click();
+          return '{}';
+        })()
+        """)?["ready"] as? Bool == true
+    }, timeout: 25) else {
+      let state = evaluateJSONObject(web, """
+        JSON.stringify({path:location.pathname, text:document.body.innerText.slice(0,600), controls:[...document.querySelectorAll('button')].filter(el=>el.getClientRects().length).slice(-20).map(el=>el.getAttribute('aria-label')||el.textContent)})
+        """)
+      XCTFail("The foreground phone composer must open the voice and meeting menu: \(String(describing: state))")
+      throw PreparationError.loadTimedOut
+    }
+  }
+
+  func testPhoneMeetingOpensWithRecordingControls() throws {
+    let (container, root) = try makeContainer(label: "meeting-pane")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
     try startAndWait(owned)
     let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
     let web = try XCTUnwrap(box.webView)
+    try openPhoneMicrophoneMenu(web)
+    let item = #"[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent.trim() === '会议模式')"#
+    _ = evaluateJSONObject(web, "\(item).click(); '{}'")
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, """
+        (() => {
+          const welcome = [...document.querySelectorAll('[role=dialog]')].find(d => d.getClientRects().length && getComputedStyle(d).visibility === 'visible' && d.textContent.includes('欢迎使用 KeeCo'));
+          if (welcome) { welcome.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true})); return '{}'; }
+          const dismiss = document.querySelector('button[aria-label="收起导航"]');
+          if (dismiss?.getClientRects().length) { dismiss.click(); return '{}'; }
+          const pane = document.querySelector('.sess-meeting-pane');
+          const start = [...(pane?.querySelectorAll('button') ?? [])].find(b => b.textContent.includes('开始录音'));
+          const r = start?.getBoundingClientRect();
+          return JSON.stringify({ready: !!r && !start.disabled && start.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+            && pane.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('原始转写')});
+        })()
+        """)?["ready"] as? Bool == true
+    }, timeout: 20), "The opening meeting pane must offer a tappable record control")
+    #if targetEnvironment(simulator)
+    _ = spinMainLoop(until: { false }, timeout: 1.2)
+    var captured = false
+    web.takeSnapshot(with: nil) { image, error in
+      XCTAssertNil(error)
+      if let image {
+        let snapshot = XCTAttachment(image: image)
+        snapshot.name = "iPhone-new-meeting"
+        snapshot.lifetime = .keepAlways
+        self.add(snapshot)
+      }
+      captured = true
+    }
+    XCTAssertTrue(spinMainLoop(until: { captured }, timeout: 10))
+    #endif
+    let settings = #"document.querySelector('.sess-meeting-pane button[aria-label="会议设置"]')"#
+    _ = evaluateJSONObject(web, "\(settings).click(); '{}'")
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, "JSON.stringify({ready:document.querySelector('[role=dialog]')?.textContent.includes('会议设置')})")?["ready"] as? Bool == true
+    }, timeout: 10))
+  }
+
+  func testUnconfiguredDictationOpensOwnerSpeechSettings() throws {
+    let (container, root) = try makeContainer(label: "dictation-settings")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(owned)
+    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    func waitFor(_ expression: String) throws {
+      guard spinMainLoop(until: {
+        self.evaluateJSONObject(web, "JSON.stringify({ready: Boolean(\(expression))})")?["ready"] as? Bool == true
+      }, timeout: 15) else {
+        let state = self.evaluateJSONObject(web, """
+          (() => { const m = document.querySelector('button[aria-label="语音与会议"]'), r=m?.getBoundingClientRect();
+          return JSON.stringify({path:location.pathname, modal:[...document.querySelectorAll('[role=dialog]')].map(e=>e.innerText.slice(0,100)), rect:r?.toJSON(),
+            hit:r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0,160), toolbar:document.querySelector('button[aria-label="收起导航"]')?.outerHTML.slice(0,140)}); })()
+          """)
+        XCTFail("Missing dictation control: \(expression) · \(String(describing: state))")
+        throw PreparationError.loadTimedOut
+      }
+    }
+    try openPhoneMicrophoneMenu(web)
+    let dictation = #"[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent.trim() === '语音输入')"#
+    try waitFor(dictation)
+    _ = evaluateJSONObject(web, "\(dictation).click(); '{}'")
+    let modal = #"document.querySelector('.agent-home-voice-help-icon.is-error')?.closest('[role=dialog]')"#
+    try waitFor(modal)
+    let content = try XCTUnwrap(evaluateJSONObject(web, "JSON.stringify({text:\(modal).textContent})")?["text"] as? String)
+    XCTAssertTrue(content.contains("流式语音识别未配置"), content)
+    XCTAssertFalse(content.contains("重启应用"), content)
+    let settings = "[...\(modal).querySelectorAll('button')].find(e => e.textContent.trim() === '语音设置')"
+    try waitFor(settings)
+    try waitFor("""
+      (() => {
+        const button = \(settings);
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      })()
+      """)
+    #if targetEnvironment(simulator)
+    _ = spinMainLoop(until: { false }, timeout: 1.2) // Allow the popover and modal transitions to finish before capturing WebKit.
+    var captured = false
+    web.takeSnapshot(with: nil) { image, error in
+      XCTAssertNil(error)
+      if let image {
+        let snapshot = XCTAttachment(image: image)
+        snapshot.name = "iPhone-dictation-unconfigured"
+        snapshot.lifetime = .keepAlways
+        self.add(snapshot)
+      }
+      captured = true
+    }
+    XCTAssertTrue(spinMainLoop(until: { captured }, timeout: 10))
+    #endif
+    _ = evaluateJSONObject(web, "\(settings).click(); '{}'")
+    try waitFor(#"document.querySelector('[aria-label="转写模型"]')"#)
+  }
+
+  func testBundledMicrophoneProcessorLoadsInAppWebView() throws {
+    let box = try makeLoadedController(runtime: nil, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    let capabilities = try XCTUnwrap(evaluateJSONObject(web, """
+      JSON.stringify({secure: window.isSecureContext, mic: typeof navigator.mediaDevices?.getUserMedia,
+        worklet: typeof AudioWorkletNode, audio: typeof AudioContext, recorder: typeof MediaRecorder,
+        lock: typeof navigator.locks?.request})
+      """))
+    print("PHONE_CAPTURE_CAPABILITIES \(capabilities)")
+    XCTAssertEqual(capabilities["secure"] as? Bool, true)
+    for key in ["mic", "worklet", "audio", "recorder", "lock"] {
+      XCTAssertEqual(capabilities[key] as? String, "function", key)
+    }
+    let assets = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("public/assets")
+    let name = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: assets.path).first {
+      $0.hasPrefix("asrCapture.worklet-") && $0.hasSuffix(".js")
+    })
+    _ = evaluateJSONObject(web, """
+      (() => {
+        const context = new AudioContext();
+        context.audioWorklet.addModule('/assets/\(name)').then(() => {
+          const node = new AudioWorkletNode(context, 'asr-capture-processor');
+          node.disconnect();
+          window.pcmProbe = 'ready';
+        }).catch(e => window.pcmProbe = String(e)).finally(() => context.close());
+        return '{}';
+      })()
+      """)
+    var result: String?
+    XCTAssertTrue(spinMainLoop(until: {
+      result = self.evaluateJSONObject(web, "JSON.stringify({result:window.pcmProbe})")?["result"] as? String
+      return result != nil
+    }, timeout: 10))
+    XCTAssertEqual(result, "ready")
+  }
+
+  func testBundledPageRecordsAndDecodesAudio() throws {
+    let (container, root) = try makeContainer(label: "audio-codec")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(owned)
+    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, "JSON.stringify({visible:document.visibilityState === 'visible' && !!document.querySelector('textarea')})")?["visible"] as? Bool == true
+    }, timeout: 10), "the test recording must run in the visible app")
     let started = evaluateJSONObject(web, """
       window.__keecoAudioProof = null;
       (async () => {
-        let context, stream;
+        let context, stream, stage = 'audio context';
         try {
           context = new AudioContext();
-          await context.resume();
+          stage = 'resume'; await context.resume();
           const destination = context.createMediaStreamDestination();
           const oscillator = context.createOscillator(); oscillator.connect(destination); oscillator.start();
           stream = destination.stream;
-          const mime = ['audio/webm;codecs=opus', 'audio/webm'].find(type => MediaRecorder.isTypeSupported(type));
+          const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(type => MediaRecorder.isTypeSupported(type));
           if (!mime) throw new Error('recording_codec_unavailable');
-          const recorder = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 96000 });
+          stage = 'recorder'; const recorder = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 96000 });
           const chunks = []; recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
           const stopped = new Promise(resolve => recorder.onstop = resolve);
-          recorder.start(); await new Promise(resolve => setTimeout(resolve, 800)); recorder.stop(); await stopped;
+          stage = 'record'; recorder.start(); await new Promise(resolve => setTimeout(resolve, 800)); recorder.stop(); await stopped;
           oscillator.stop(); stream.getTracks().forEach(track => track.stop());
           const blob = new Blob(chunks, { type: recorder.mimeType });
           const audio = document.createElement('audio'); const url = URL.createObjectURL(blob);
           const loaded = new Promise(resolve => { audio.onloadeddata = () => resolve(true); audio.onerror = () => resolve(false); setTimeout(() => resolve(false), 5000); });
           audio.src = url; audio.load(); const playable = await loaded; URL.revokeObjectURL(url);
           window.__keecoAudioProof = { origin: location.origin, mime: recorder.mimeType, bytes: blob.size, playable, tracksEnded: stream.getTracks().every(track => track.readyState === 'ended') };
-        } catch (error) { window.__keecoAudioProof = { error: error.message }; }
+        } catch (error) { window.__keecoAudioProof = { error: error.message, stage, visible: document.visibilityState }; }
         finally { stream?.getTracks().forEach(track => track.stop()); await context?.close(); }
       })();
       JSON.stringify({ started: true });
@@ -1286,8 +1455,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     // different database. The durable identity binding is the SQLite owner
     // database; the fake keychain is only the test-isolated secret store.
     let (container, root) = try makeContainer(label: "session-stability")
-    let sharedKeychain = makeKeychain(label: "session-stability")
-    let owned = adoptRuntime(container: container, root: root, keychain: sharedKeychain)
+    let sharedKeychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: sharedKeychain,
+      nativeVault: KeeCredentialVault(keychainStore: sharedKeychain))
     try startAndWait(owned)
     let firstBox = try makeLoadedController(runtime: owned)
     let web = try XCTUnwrap(firstBox.webView)
@@ -1313,16 +1483,17 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let firstProjection = try projection(web)
     XCTAssertEqual(try projection(web), firstProjection)
 
-    // The authoritative account identity BEFORE the close.
-    let current = try bridgeRequest(web, envelope: envelope(operation: "account.current"))
+    // The authoritative local owner identity BEFORE the close.
+    let current = try bridgeRequest(web, envelope: envelope(operation: "owner.current"))
     guard case .result(let currentEnvelope) = current else {
-      XCTFail("account.current must succeed, got \(current)")
+      XCTFail("owner.current must succeed, got \(current)")
       return
     }
-    let accountBefore = try XCTUnwrap(
-      currentEnvelope["result"] as? [String: Any], "the sanitized account view")
-    let accountIdBefore = try XCTUnwrap(
-      accountBefore["accountId"] as? String, "the authoritative account id")
+    let ownerBefore = try XCTUnwrap(
+      currentEnvelope["result"] as? [String: Any], "the sanitized owner view")
+    XCTAssertNil(ownerBefore["accountId"])
+    let ownerIdBefore = try XCTUnwrap(
+      ownerBefore["ownerId"] as? String, "the authoritative owner id")
 
     // Create through the bridge: the shared owner mints every identifier.
     let created = try bridgeRequest(
@@ -1369,7 +1540,8 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     // the SAME owner database with a second runtime over the SAME
     // container and keychain.
     try shutdownAndWait(owned)
-    let reopened = adoptRuntime(container: container, root: root, keychain: sharedKeychain)
+    let reopened = adoptRuntime(container: container, root: root, keychain: sharedKeychain,
+      nativeVault: KeeCredentialVault(keychainStore: sharedKeychain))
     try startAndWait(reopened)
     let secondBox = try makeLoadedController(runtime: reopened)
     let webTwo = try XCTUnwrap(secondBox.webView)
@@ -1379,14 +1551,15 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       XCTAssertNotEqual(nextProjection[key], generation, "reopened owner receives a new generation")
     }
 
-    let currentAgain = try bridgeRequest(webTwo, envelope: envelope(operation: "account.current"))
+    let currentAgain = try bridgeRequest(webTwo, envelope: envelope(operation: "owner.current"))
     guard case .result(let againAccountEnvelope) = currentAgain else {
-      XCTFail("account.current after reopen must succeed, got \(currentAgain)")
+      XCTFail("owner.current after reopen must succeed, got \(currentAgain)")
       return
     }
-    let accountAfter = try XCTUnwrap(againAccountEnvelope["result"] as? [String: Any])
+    let ownerAfter = try XCTUnwrap(againAccountEnvelope["result"] as? [String: Any])
+    XCTAssertNil(ownerAfter["accountId"])
     XCTAssertEqual(
-      accountAfter["accountId"] as? String, accountIdBefore,
+      ownerAfter["ownerId"] as? String, ownerIdBefore,
       "the SAME authoritative owner identity must survive the reopen — no new business id")
 
     let listedAgain = try bridgeRequest(webTwo, envelope: envelope(operation: "session.list"))
@@ -1443,7 +1616,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       "host.describe takes no payload")
     // afterCursor on a non-stream operation.
     try assertFailureCode(
-      envelope(operation: "account.current", afterCursor: "cursor-1"),
+      envelope(operation: "owner.current", afterCursor: "cursor-1"),
       "mobile_bridge_malformed_envelope",
       "afterCursor is refused on non-stream operations")
     // Malformed correlation key.
@@ -1673,9 +1846,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let web = try XCTUnwrap(firstBox.webView)
     let secret = "sk-fixture-vault-durable-1"
 
-    let current = try bridgeRequest(web, envelope: envelope(operation: "account.current"))
+    let current = try bridgeRequest(web, envelope: envelope(operation: "owner.current"))
     guard case .result(let currentEnvelope) = current else {
-      XCTFail("account.current must succeed, got \(current)")
+      XCTFail("owner.current must succeed, got \(current)")
       return
     }
     let accountId = try XCTUnwrap(
@@ -1739,9 +1912,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let secondBox = try makeLoadedController(runtime: second)
     let webTwo = try XCTUnwrap(secondBox.webView)
 
-    let currentAgain = try bridgeRequest(webTwo, envelope: envelope(operation: "account.current"))
+    let currentAgain = try bridgeRequest(webTwo, envelope: envelope(operation: "owner.current"))
     guard case .result(let againAccountEnvelope) = currentAgain else {
-      XCTFail("account.current after reopen must succeed, got \(currentAgain)")
+      XCTFail("owner.current after reopen must succeed, got \(currentAgain)")
       return
     }
     XCTAssertEqual(
@@ -2395,9 +2568,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let web = try XCTUnwrap(box.webView)
 
     // Baseline: the live identity answers over the bridge before expiry.
-    let before = try bridgeRequest(web, envelope: envelope(operation: "account.current"))
+    let before = try bridgeRequest(web, envelope: envelope(operation: "owner.current"))
     guard case .result = before else {
-      XCTFail("account.current must succeed before expiry, got \(before)")
+      XCTFail("owner.current must succeed before expiry, got \(before)")
       return
     }
 
@@ -3268,11 +3441,18 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       try waitFor("document.querySelector('textarea')?.value === 'iPad 保留草稿'")
       // UIKit's safe-area resize and the WebView's viewport update settle separately.
       try waitFor("(() => { const r=document.querySelector('textarea').getBoundingClientRect(); return r.width>100 && r.top>=0 && r.bottom<=innerHeight })()")
+      // Wide navigation opens capability categories through a menu button.
+      // Exercise it and compare the real agent destination with compact navigation.
+      let hasCapabilityMenu = evaluate("return JSON.stringify({present: Boolean(document.querySelector('.workspace-rail-primary > button[aria-haspopup=\"menu\"]'))})")["present"] as? Bool == true
+      if hasCapabilityMenu {
+        _ = evaluate("document.querySelector('.workspace-rail-primary > button[aria-haspopup=\"menu\"]').click(); return JSON.stringify({ok:true})")
+        try waitFor("document.querySelector('.workspace-capability-menu a[href=\"/market/agents\"]') && document.querySelector('.workspace-rail-primary > button[aria-expanded=\"true\"]')")
+      }
       let facts = evaluate("""
         const t=document.querySelector('textarea'), r=t.getBoundingClientRect();
         const composer=document.querySelector('.workspace-home-composer')?.getBoundingClientRect();
         const main=document.querySelector('.sess-main')?.getBoundingClientRect();
-        const links=[...document.querySelectorAll('.workspace-rail-primary a,.mobile-menu-links a')].map(a=>a.getAttribute('href'));
+        const links=[...document.querySelectorAll('.workspace-rail-primary > a,.workspace-rail-primary > button[aria-haspopup="menu"],.mobile-menu-links a')].map(a=>a.getAttribute('href') ?? document.querySelector('.workspace-capability-menu a[href="/market/agents"]')?.getAttribute('href'));
         return JSON.stringify({width:innerWidth,height:innerHeight,overflow:document.documentElement.scrollWidth>innerWidth,
           inputVisible:r.width>100 && r.top>=0 && r.bottom<=innerHeight,
           wideLayout:matchMedia('(max-width: 767px), (max-height: 500px) and (pointer: coarse)').matches
@@ -3291,6 +3471,10 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(links.count, 1)
         wideDestinations = links
       }
+      if hasCapabilityMenu {
+        _ = evaluate("document.querySelector('.workspace-rail-primary > button[aria-haspopup=\"menu\"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); return JSON.stringify({ok:true})")
+        try waitFor("document.querySelector('.workspace-rail-primary > button[aria-expanded=\"false\"]')")
+      }
       let done = expectation(description: "iPad snapshot")
       web.takeSnapshot(with: nil) { image, error in
         XCTAssertNil(error)
@@ -3304,6 +3488,91 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       }
       wait(for: [done], timeout: 10)
     }
+  }
+
+  func testLocalOwnerStartsWithoutAccountAndSurvivesReopen() throws {
+    let (container, root) = try makeContainer(label: "local-owner-device")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let first = adoptRuntime(container: container, root: root, keychain: keychain,
+      nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(first)
+    let firstBox = try makeLoadedController(runtime: first, attachVisibleWindow: true)
+    let web = try XCTUnwrap(firstBox.webView)
+    // This case checks the compact menu on either iPhone or iPad.
+    let window = try XCTUnwrap(firstBox.ownedWindow)
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 740)
+    window.rootViewController?.view.frame = window.bounds
+    window.rootViewController?.view.setNeedsLayout()
+    window.rootViewController?.view.layoutIfNeeded()
+    func result(_ web: WKWebView, _ operation: String, _ payload: [String: Any]? = nil) throws -> [String: Any] {
+      let response = try bridgeRequest(web, envelope: envelope(operation: operation, payload: payload))
+      guard case .result(let envelope) = response else {
+        XCTFail("\(operation) failed: \(response)")
+        throw PreparationError.observationTimedOut
+      }
+      return try XCTUnwrap(envelope["result"] as? [String: Any])
+    }
+    func waitFor(_ predicate: String) throws {
+      guard spinMainLoop(until: {
+        self.evaluateJSONObject(web, "JSON.stringify({ok: Boolean(\(predicate))})")?["ok"] as? Bool == true
+      }, timeout: 30) else {
+        XCTFail("Page did not reach \(predicate)")
+        throw PreparationError.observationTimedOut
+      }
+    }
+    let owner = try result(web, "owner.current")
+    XCTAssertEqual(owner["kind"] as? String, "local-owner")
+    XCTAssertNil(owner["accountId"])
+    let ownerId = try XCTUnwrap(owner["ownerId"] as? String)
+    let deviceId = try XCTUnwrap(owner["deviceId"] as? String)
+    XCTAssertNotEqual(ownerId, deviceId)
+    let session = try result(web, "session.create", ["title": "本机所有者真机验收"])
+    let sessionId = try XCTUnwrap(session["sessionId"] as? String)
+    try waitFor("document.querySelector('.mobile-session-home textarea') && !document.querySelector('.mobile-session-home textarea').disabled")
+    _ = evaluateJSONObject(web, "(() => { document.querySelector('.personal-welcome .ant-modal-close')?.click(); return JSON.stringify({ok:true}) })()")
+    try waitFor("!document.querySelector('.personal-welcome')")
+    _ = evaluateJSONObject(web, "(() => { document.querySelector('.home-mobile-header-button[aria-label=\"展开导航\"]')?.click(); return JSON.stringify({ok:true}) })()")
+    try waitFor("document.querySelector('.workspace-mobile-sidebar[aria-hidden=\"false\"] .mobile-menu-footer')")
+    try waitFor("document.querySelector('.mobile-menu-footer a[href=\"/settings\"][aria-label=\"设置\"]')")
+    let menu = try XCTUnwrap(evaluateJSONObject(web, "JSON.stringify({text:document.querySelector('.mobile-menu-footer')?.innerText})")?["text"] as? String)
+    for retired in ["default", "退出登录", "账号 ID", "登录", "注册"] {
+      XCTAssertFalse(menu.contains(retired), "Local menu still contains \(retired)")
+    }
+    let settleUntil = Date().addingTimeInterval(0.8)
+    _ = spinMainLoop(until: { Date() >= settleUntil }, timeout: 2)
+    var snapshotDone = false
+    web.takeSnapshot(with: nil) { image, error in
+      XCTAssertNil(error)
+      if let image {
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "iphone-local-owner-menu"
+        attachment.lifetime = .keepAlways
+        self.add(attachment)
+      } else { XCTFail("Missing real WebKit screenshot") }
+      snapshotDone = true
+    }
+    XCTAssertTrue(spinMainLoop(until: { snapshotDone }, timeout: 10), "Missing local-owner menu snapshot")
+    firstBox.revokeAndStop(self)
+    try shutdownAndWait(first)
+    let database = try KeeSqliteDatabase(path: container.databaseURL.path)
+    root.addExtraDatabase(database)
+    defer { try? database.closeReportingFailure() }
+    XCTAssertEqual(try database.execute("SELECT id FROM identity_accounts", params: []).rows.count, 0)
+    XCTAssertEqual(try database.execute("SELECT owner_id FROM host_owners", params: []).rows.count, 1)
+    try database.closeReportingFailure()
+    let reopened = adoptRuntime(container: container, root: root, keychain: keychain,
+      nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(reopened)
+    let secondBox = try makeLoadedController(runtime: reopened)
+    let secondWeb = try XCTUnwrap(secondBox.webView)
+    let after = try result(secondWeb, "owner.current")
+    XCTAssertEqual(after["ownerId"] as? String, ownerId)
+    XCTAssertEqual(after["deviceId"] as? String, deviceId)
+    XCTAssertNil(after["accountId"])
+    let sessions = try XCTUnwrap(try result(secondWeb, "session.list")["sessions"] as? [[String: Any]])
+    XCTAssertTrue(sessions.contains { $0["sessionId"] as? String == sessionId })
+    secondBox.revokeAndStop(self)
+    try shutdownAndWait(reopened)
   }
 
   func testMobileNavigationAndKeyboardInIsolatedWindow() throws {
@@ -3323,6 +3592,18 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       guard spinMainLoop(until: {
         evaluate("return JSON.stringify({ok: Boolean(\(predicate))})")["ok"] as? Bool == true
       }, timeout: 25) else {
+        print("NATIVE_NAVIGATION_FAILURE", evaluate("return JSON.stringify({path:location.pathname+location.search,width:innerWidth,text:document.body.innerText.slice(0,4000),projects:Array.from(document.querySelectorAll('.sess-project-tree-name')).map(node=>({text:node.textContent,expanded:node.getAttribute('aria-expanded')}))})"))
+        var captured = false
+        web.takeSnapshot(with: nil) { image, _ in
+          if let image {
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "native-navigation-failure"
+            attachment.lifetime = .keepAlways
+            self.add(attachment)
+          }
+          captured = true
+        }
+        _ = spinMainLoop(until: { captured }, timeout: 5)
         XCTFail(predicate)
         throw PreparationError.observationTimedOut
       }
@@ -3363,10 +3644,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       }
     }
     try waitFor("document.querySelector('.mobile-session-home textarea') && !document.querySelector('.mobile-session-home textarea').disabled")
-    // A missing local model must not trap a phone that will use a computer.
-    try waitFor("document.querySelector('.personal-welcome')")
-    try waitFor("document.querySelector('.ant-modal-close')")
-    _ = evaluate("document.querySelector('.ant-modal-close').click(); return JSON.stringify({ok:true})")
+    // Startup keeps the shared composer and navigation available without a model.
     try waitFor("!document.querySelector('.personal-welcome')")
     let project = try bridgeRequest(web, envelope: envelope(operation: "project.create", payload: ["name":"移动端验收项目", "description":"", "commandKey":"navigation-fixture"]))
     guard case .result(let projectEnvelope) = project else { XCTFail("project.create failed: \(project)"); return }
@@ -3374,11 +3652,14 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let session = try bridgeRequest(web, envelope: envelope(operation: "session.create", payload: ["title":"导航验收会话"]))
     guard case .result = session else { XCTFail("session.create failed"); return }
     _ = evaluate("window.dispatchEvent(new Event('keeco-projects-changed')); return JSON.stringify({ok:true})")
-    try waitFor("document.querySelector('.mobile-home-list')?.textContent.includes('移动端验收项目')")
-    XCTAssertEqual(evaluate("return JSON.stringify({count:document.querySelectorAll('.mobile-home-composer .sess-project-context').length})")["count"] as? Int, 0)
-    _ = evaluate("document.querySelector('.mobile-home-list .sess-project-tree-name').click(); return JSON.stringify({ok:true})")
-    try waitFor("document.querySelector('.mobile-home-list .sess-project-tree-name')?.getAttribute('aria-expanded') === 'true' && document.querySelector('.mobile-home-list').textContent.includes('暂无会话')")
     capture("home")
+    _ = evaluate("document.querySelector('.home-mobile-header-button').click(); return JSON.stringify({ok:true})")
+    try waitFor("document.querySelector('.workspace-mobile-sidebar')?.textContent.includes('移动端验收项目')")
+    _ = evaluate("Array.from(document.querySelectorAll('.workspace-mobile-sidebar .sess-project-tree-name')).find(node => node.textContent.includes('移动端验收项目')).click(); return JSON.stringify({ok:true})")
+    try waitFor("Array.from(document.querySelectorAll('.workspace-mobile-sidebar .sess-project-tree-item')).some(node => node.textContent.includes('移动端验收项目') && node.querySelector('.sess-project-tree-name')?.getAttribute('aria-expanded') === 'true' && node.textContent.includes('暂无会话'))")
+    capture("project-sidebar")
+    _ = evaluate("document.querySelector('.mobile-menu-heading button').click(); return JSON.stringify({ok:true})")
+    try waitFor("document.querySelector('.sess-main').getBoundingClientRect().x === 0")
 
     _ = evaluate("document.querySelector('.mobile-home-search button[aria-label=\"搜索会话\"]').click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.mobile-inline-search input')")
@@ -3391,13 +3672,13 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     _ = evaluate("document.querySelector('.home-mobile-header-button[aria-label=\"展开导航\"]').click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.sess-root[data-history-open=\"true\"]')")
     try waitFor("document.querySelector('.sess-main').getBoundingClientRect().x > innerWidth * .7")
-    try waitFor("document.querySelector('.mobile-menu-links a[href=\"/memory/personal\"]')")
+    try waitFor("document.querySelector('.mobile-menu-links a[href=\"/files\"]')")
     XCTAssertEqual(evaluate("return JSON.stringify({count:document.querySelectorAll('.mobile-menu-links a[href=\"/session/companion\"]').length})")["count"] as? Int, 0)
     capture("sidebar")
     _ = evaluate("document.querySelector('.mobile-menu-footer [aria-label=\"设置\"]').click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.mobile-settings-index')")
     capture("settings")
-    try waitFor("document.querySelector('.mobile-settings-index').textContent.includes('设备连接')")
+    try waitFor("document.querySelector('.mobile-settings-index').textContent.includes('设备与连接')")
     try waitFor("document.querySelector('[aria-label=\"关闭设置\"]')")
     _ = evaluate("document.querySelector('[aria-label=\"关闭设置\"]').click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.mobile-home-composer textarea')?.getBoundingClientRect().height > 0 && document.querySelector('.sess-main').getBoundingClientRect().x === 0")
@@ -3530,10 +3811,25 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
    */
   func testPhoneSettingsAndMicrophoneAvailability() throws {
     let (container, root) = try makeContainer(label: "phone-feedback")
-    let owned = adoptRuntime(container: container, root: root, keychain: makeKeychain(label: "phone-feedback"))
+    let keychain = makeAcceptanceKeychain(root: root)
+    let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
     try startAndWait(owned)
     let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
     let web = try XCTUnwrap(box.webView)
+    // The account observer may click through a portal. A phone user must first
+    // dismiss the welcome dialog before opening the device navigation.
+    XCTAssertTrue(spinMainLoop(until: {
+      self.evaluateJSONObject(web, """
+        (() => {
+          const welcome = [...document.querySelectorAll('[role=dialog]')].find(d => d.textContent.includes('欢迎使用 KeeCo'));
+          const close = welcome?.querySelector('button[aria-label]');
+          const r = close?.getBoundingClientRect();
+          if (!r || !close.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return '{}';
+          close.click();
+          return JSON.stringify({dismissed:true});
+        })()
+        """)?["dismissed"] as? Bool == true
+    }, timeout: 15))
     let observation = observeAuthenticatedWorkspace(web)
     XCTAssertTrue(observation.authSettled)
     let audio = try XCTUnwrap(evaluateJSONObject(web, """
@@ -3548,31 +3844,21 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       XCTAssertEqual(audio[key] as? Bool, true, "Missing bundled WKWebView audio facility: \(key)")
     }
     _ = evaluateJSONObject(web, """
-      (function () {
-        var link = document.querySelector('a[href="/settings"]');
-        if (link) link.click();
-        return JSON.stringify({clicked: !!link});
-      })()
-      """)
-    XCTAssertTrue(spinMainLoop(until: {
-      self.evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('a[href=\"/profile/devices\"]')})")?["ready"] as? Bool == true
-    }, timeout: 15))
-    _ = evaluateJSONObject(web, """
-      (function () { document.querySelector('a[href="/profile/devices"]').click(); return '{}'; })()
+      (() => { const link = Array.from(document.querySelectorAll('a[href="/profile/devices"]')).find(e => e.getClientRects().length && e.textContent.includes('连接设备')); link?.click(); return '{}'; })()
       """)
     XCTAssertTrue(spinMainLoop(until: {
       self.evaluateJSONObject(web, """
-        JSON.stringify({ready:document.querySelector('.mobile-page-header h1')?.textContent === '设备'
-          && !!document.querySelector('.connection-sources')
+        JSON.stringify({ready:location.pathname === '/profile/devices' && !!document.querySelector('.connection-sources')
           && !document.body.textContent.includes('正在读取设备')})
         """)?["ready"] as? Bool == true
-    }, timeout: 45))
+    }, timeout: 15))
     let device = try XCTUnwrap(evaluateJSONObject(web, """
-      JSON.stringify({headings:Array.from(document.querySelectorAll('h1')).filter(e=>e.getClientRects().length).map(e=>e.textContent),
+      JSON.stringify({path:location.pathname, titles:Array.from(document.querySelectorAll('h1,h2,.settings-layout-heading')).filter(e=>e.getClientRects().length).map(e=>e.textContent),
         loginDevices:!!document.querySelector('.login-devices'),
         unsupported:document.body.textContent.includes('此功能暂不支持在手机上使用')})
       """))
-    XCTAssertEqual(device["headings"] as? [String], ["设备"])
+    XCTAssertEqual(device["path"] as? String, "/profile/devices")
+    XCTAssertTrue((device["titles"] as? [String])?.contains(where: { $0.contains("我的设备") }) == true, String(describing: device))
     XCTAssertEqual(device["loginDevices"] as? Bool, false)
     XCTAssertEqual(device["unsupported"] as? Bool, false)
     print("PHONE_AUDIO_FACILITIES \(audio)")
@@ -3580,15 +3866,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     _ = evaluateJSONObject(web, """
       (function () { document.querySelector('button[aria-label="关闭设置"]').click(); return '{}'; })()
       """)
-    XCTAssertTrue(spinMainLoop(until: {
-      self.evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('button[aria-label=\"语音与会议\"]')})")?["ready"] as? Bool == true
-    }, timeout: 15))
-    _ = evaluateJSONObject(web, """
-      (function () { document.querySelector('button[aria-label="语音与会议"]').click(); return '{}'; })()
-      """)
-    XCTAssertTrue(spinMainLoop(until: {
-      self.evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('[role=menuitem]')})")?["ready"] as? Bool == true
-    }, timeout: 10))
+    try openPhoneMicrophoneMenu(web)
     _ = evaluateJSONObject(web, """
       (function () {
         var item = Array.from(document.querySelectorAll('[role=menuitem]')).find(e=>e.textContent.trim()==='会议模式');

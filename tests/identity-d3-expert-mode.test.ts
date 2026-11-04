@@ -141,6 +141,38 @@ describe('D3 permission-domain presentation layering', () => {
 });
 
 describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
+  it('freezes custom role definition and assignment commands before asynchronous governance', async () => {
+    const stack = makeStack(true);
+    await stack.seedUser('admin', ['tenant_admin']);
+    await stack.seedUser('matt', ['member']);
+    await stack.seedUser('other', ['member']);
+    const definition = {
+      actor: actorOf('admin'),
+      id: 'frozen-role',
+      name: 'Model',
+      permissionTemplate: 'model_admin'
+    };
+    const defining = stack.service.defineTenantRole(definition);
+    definition.permissionTemplate = 'api_admin';
+    await defining;
+    const assignment = {
+      actor: actorOf('admin'),
+      userId: 'matt',
+      roleId: definition.id,
+      scope: 'tenant' as const
+    };
+    const assigning = stack.service.assignTenantRole(assignment);
+    assignment.userId = 'other';
+    await assigning;
+    expect((await stack.directory.effectiveAccess(TENANT, 'matt')).roles).toEqual([
+      'member',
+      'model_admin'
+    ]);
+    expect((await stack.directory.effectiveAccess(TENANT, 'other')).roles).toEqual(['member']);
+    expect(stack.audit.entries[0]?.payload).toMatchObject({ permissionTemplate: 'model_admin' });
+    expect(stack.audit.entries[1]?.payload).toMatchObject({ userId: 'matt' });
+  });
+
   it('config defaults customRoles.enabled to false and validates the flag', () => {
     expect(configSchema.parse({}).identity.customRoles.enabled).toBe(false);
     expect(

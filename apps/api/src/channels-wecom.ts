@@ -118,13 +118,9 @@ export function wecomVerify(
   encrypted: string,
   signature: string
 ): boolean {
-  const want = signature.trim().toLowerCase();
-  const got = wecomSignature(token, timestamp, nonce, encrypted);
-  return (
-    want !== '' &&
-    want.length === got.length &&
-    timingSafeEqual(Buffer.from(want, 'utf8'), Buffer.from(got, 'utf8'))
-  );
+  const want = Buffer.from(signature.trim().toLowerCase(), 'utf8');
+  const got = Buffer.from(wecomSignature(token, timestamp, nonce, encrypted), 'utf8');
+  return want.length === got.length && timingSafeEqual(want, got);
 }
 
 /** Legacy wecomDecrypt: returns [message, receiveID] or throws. */
@@ -136,16 +132,18 @@ export function wecomDecrypt(encodingAesKey: string, ciphertext: string): [strin
   } catch {
     throw new ChannelError('channel_invalid', 'WeCom ciphertext is not valid base64.');
   }
-  if (raw.length < 32 || raw.length % 16 !== 0)
+  if (raw.length < 32 || raw.length % 32 !== 0)
     throw new ChannelError('channel_invalid', 'WeCom ciphertext has invalid length.');
   const decipher = createDecipheriv('aes-256-cbc', key, key.subarray(0, 16));
+  decipher.setAutoPadding(false);
   let plain: Buffer;
   try {
     plain = Buffer.concat([decipher.update(raw), decipher.final()]);
   } catch {
     throw new ChannelError('channel_invalid', 'WeCom ciphertext failed to decrypt.');
   }
-  // Node's final() validates PKCS#7; keep the legacy pad-shape assertions.
+  // The callback protocol pads to 32 bytes; Node's AES block padding is 16.
+  // Validate and remove the protocol layer exactly once.
   const amount = plain[plain.length - 1]!;
   if (amount < 1 || amount > 32 || amount > plain.length)
     throw new ChannelError('channel_invalid', 'WeCom ciphertext has invalid padding.');
@@ -178,9 +176,10 @@ export function wecomEncrypt(encodingAesKey: string, message: string, receiveId:
     messageBytes,
     Buffer.from(receiveId, 'utf8')
   ]);
-  const padding = 16 - (framing.length % 16);
+  const padding = 32 - (framing.length % 32);
   const padded = Buffer.concat([framing, Buffer.alloc(padding, padding)]);
   const enc = createCipheriv('aes-256-cbc', key, key.subarray(0, 16));
+  enc.setAutoPadding(false);
   return Buffer.concat([enc.update(padded), enc.final()]).toString('base64');
 }
 

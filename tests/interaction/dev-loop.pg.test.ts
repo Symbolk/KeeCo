@@ -234,7 +234,7 @@ describePg('A22 development loop: bug page → project code fix → same-conditi
       });
       const context: RunContext = {
         runId: newEntityId(),
-        accountId: FAKE_AUTHORITY_ACCOUNT,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
         policyRevision: 'policy-wp05',
         grantRef: 'grant-wp05'
       };

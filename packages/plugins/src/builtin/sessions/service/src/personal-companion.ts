@@ -1,3 +1,4 @@
+import type { PersonalDataOwner } from '@keeco/identity/portable';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { PgSessionStore } from './pg.js';
@@ -14,9 +15,15 @@ export interface PersonalCompanionRepository {
   read(actor: CompanionActor, sessionId?: string): Promise<PersonalCompanion | null>;
   ensure(actor: CompanionActor): Promise<PersonalCompanion>;
   isSession(sessionId: string): Promise<boolean>;
-  accountOf(actor: CompanionActor): Promise<string | null>;
-  visit(actor: CompanionActor, timeZone: string, now?: Date, retry?: boolean, canStart?: () => Promise<boolean>): Promise<{sessionId: string; text: string; token: string; afterInputSeq: number} | null>;
-  handoffs(actor: CompanionActor): Promise<{id: string; title: string}[]>;
+  ownerOf(actor: CompanionActor): Promise<PersonalDataOwner | null>;
+  visit(
+    actor: CompanionActor,
+    timeZone: string,
+    now?: Date,
+    retry?: boolean,
+    canStart?: () => Promise<boolean>
+  ): Promise<{ sessionId: string; text: string; token: string; afterInputSeq: number } | null>;
+  handoffs(actor: CompanionActor): Promise<{ id: string; title: string }[]>;
   link(actor: CompanionActor, targetId: string): Promise<void>;
 }
 export class CompanionError extends Error {
@@ -68,18 +75,30 @@ export class PgPersonalCompanion {
     private readonly pool: Pool,
     private readonly workspaceId: string
   ) {}
-  accountOf(actor: CompanionActor) { return accountOf(this.pool, actor); }
+  async ownerOf(actor: CompanionActor) {
+    const accountId = await accountOf(this.pool, actor);
+    return accountId ? { accountId } : null;
+  }
   read(actor: CompanionActor, sessionId?: string) {
     return readPersonalCompanion(this.pool, actor, sessionId);
   }
-  async visit(actor: CompanionActor, timeZone: string, now = new Date(), retry = false, canStart?: () => Promise<boolean>) {
+  async visit(
+    actor: CompanionActor,
+    timeZone: string,
+    now = new Date(),
+    retry = false,
+    canStart?: () => Promise<boolean>
+  ) {
     // The catalog uses this pool too. Resolve outside the row transaction so
     // a one-connection pool cannot deadlock. Defer any refusal until needed:
     // an already accepted receipt must still replay if readiness is unavailable.
     const readiness = canStart
-      ? await Promise.resolve().then(canStart).then(
-          available => ({ available }), error => ({ error })
-        )
+      ? await Promise.resolve()
+          .then(canStart)
+          .then(
+            (available) => ({ available }),
+            (error) => ({ error })
+          )
       : { available: true };
     const ready = async () => {
       if ('error' in readiness) throw readiness.error;
@@ -110,13 +129,15 @@ export class PgPersonalCompanion {
         )
       ).rows[0];
       if (previous && companionDay(previous.occurred_at, timeZone) === day) {
-        const submitted = (await db.query<{ failed: boolean }>(
-          `SELECT (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled')) IS TRUE AS failed
+        const submitted = (
+          await db.query<{ failed: boolean }>(
+            `SELECT (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled')) IS TRUE AS failed
            FROM session_submissions sub JOIN session_inputs i ON i.id=sub.input_id
            LEFT JOIN agent_runs r ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
            WHERE sub.tenant_id=$1 AND sub.actor_id=$2 AND sub.submission_token=$3`,
-          [actor.tenantId, companion.sessionId, previous.payload.token]
-        )).rows[0];
+            [actor.tenantId, companion.sessionId, previous.payload.token]
+          )
+        ).rows[0];
         // A prepared greeting may never have reached admission (for example,
         // before a default model was configured). Do not replay it over newer
         // conversation input. Accepted receipts, including failures, still replay.
@@ -233,7 +254,7 @@ export class PgPersonalCompanion {
         const sessionId = newEntityId();
         await db.query(
           `INSERT INTO sessions(id,tenant_id,workspace_id,owner_type,owner_id,title,title_source)
-          VALUES($1,$2,$3,'human',$4,'考拉','manual')`,
+          VALUES($1,$2,$3,'human',$4,'KeeCo','manual')`,
           [sessionId, actor.tenantId, this.workspaceId, actor.userId]
         );
         await db.query(

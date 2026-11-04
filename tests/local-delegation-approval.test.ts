@@ -74,7 +74,7 @@ it('uses current capability authorization for direct local delegation, rechecks 
     settings: async () => settings,
     policies: async () => [],
     updateSettings: async (_account, updates, enabled, verify) => {
-      verify();
+      await verify();
       const changes = updates.map((update) => {
         const row = {
           capability: update.capability,
@@ -156,18 +156,31 @@ it('uses current capability authorization for direct local delegation, rechecks 
       });
       return { run: result.run, call: calls[0]! };
     };
+    const approve = async ({ run, call }: Awaited<ReturnType<typeof submit>>) => {
+      expect(call.approval).toMatchObject({ status: 'pending', decidedBy: null });
+      const decision = await store.decideApproval({
+        runId: run.id,
+        callId: call.id,
+        requestDigest: call.approval!.requestDigest,
+        decision: 'approved',
+        principal,
+        now: new Date()
+      });
+      expect(decision.outcome).toBe('decided');
+    };
     let revision = (await permissions.setEnabled(userId, capability, true, 0)).revision;
     for (const mode of ['on_demand', 'always_ask'] as const) {
       const { run, call } = await submit(mode);
-      expect(call.approval).toMatchObject({
-        status: 'approved',
-        decidedBy: 'policy:persistent-grant'
-      });
+      // Capability permission does not waive approval for external side effects.
+      await service.dispatchReady();
+      expect(invoke).toHaveBeenCalledTimes(mode === 'on_demand' ? 0 : 1);
+      await approve({ run, call });
       await service.dispatchReady();
       await expect.poll(async () => (await store.getRun(run.id))?.status).toBe('succeeded');
     }
     expect(invoke).toHaveBeenCalledTimes(2);
     const pending = await submit();
+    await approve(pending);
     revision = (await permissions.setEnabled(userId, capability, false, revision)).revision;
     await service.dispatchReady();
     expect(invoke).toHaveBeenCalledTimes(2);
@@ -186,22 +199,30 @@ it('uses current capability authorization for direct local delegation, rechecks 
       arguments: { prompt: '你好' }
     };
     await permissions.setEnabled(userId, capability, true, revision);
+    const unavailable = await submit();
+    await approve(unavailable);
+    vi.spyOn(storage, 'settings').mockRejectedValueOnce(
+      new Error('injected_authority_unavailable')
+    );
+    await service.dispatchReady();
+    await expect
+      .poll(async () => (await store.listCalls(unavailable.run.id))[0]?.error)
+      .toMatchObject({ code: 'capability_grant_revoked' });
+    expect(invoke).toHaveBeenCalledTimes(2);
     registered = false;
     expect(await policy.waiver(input)).toBe('authorization-denied');
     registered = true;
     expect(await policy.waiver({ ...input, tenantId: newEntityId() })).toBe(
       'authorization-required'
     );
-    expect(
-      await policy.waiver({ ...input, capabilityId: 'external.codex.file.write' })
-    ).toBeNull();
+    expect(await policy.waiver({ ...input, capabilityId: 'external.codex.file.write' })).toBeNull();
     expect(
       await policy.waiver({
         ...input,
         capabilityId: 'session.office',
         arguments: { operation: 'confirm' }
       })
-    ).toBeNull();
+    ).toBe('confirmation-required');
   } finally {
     await runtime?.close();
     await rm(directory, { recursive: true, force: true });

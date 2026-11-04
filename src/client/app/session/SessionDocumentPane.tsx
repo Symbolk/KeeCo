@@ -24,9 +24,10 @@ export function SessionDocumentPane({
       <DocumentNavigationGuard
         active={Boolean(office.officeFile) || Boolean(canLeaveWorkspace)}
         canLeave={async () =>
-          (await (canLeaveWorkspace?.() ?? true)) && (await (office.canLeaveOfficeDocument?.() ?? true))
+          (await (canLeaveWorkspace?.() ?? true)) &&
+          (await (office.canLeaveOfficeDocument?.() ?? true))
         }
-        flush={sync.saveNow}
+        flush={office.officeFile?.documentId || office.officeDocumentId ? sync.saveNow : undefined}
       />
       <OfficePreviewDock
         files={files}

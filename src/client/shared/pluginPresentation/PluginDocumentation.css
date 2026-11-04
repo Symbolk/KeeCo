@@ -1,0 +1,50 @@
+.plugin-documentation-content {
+  overflow-wrap: anywhere;
+}
+.plugin-documentation-content > pre {
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.plugin-documentation-link {
+  display: inline;
+  text-align: inherit;
+}
+.plugin-documentation-source {
+  margin-top: var(--keeco-space-6);
+  font-size: var(--keeco-font-caption);
+  color: var(--tlaic-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.plugin-documentation-related {
+  margin-block: var(--keeco-space-6);
+  font-size: var(--keeco-font-body);
+}
+.plugin-documentation-related summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: var(--tlaic-color-text-secondary);
+}
+.plugin-documentation-related ul {
+  list-style: none;
+  margin: var(--keeco-space-2) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+.plugin-documentation-path {
+  color: var(--tlaic-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  margin-left: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.plugin-documentation-related button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+}
+
+.plugin-documentation-content:focus {
+  outline: none;
+}

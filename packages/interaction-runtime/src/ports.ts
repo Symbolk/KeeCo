@@ -208,7 +208,7 @@ export interface ClientPort {
 export interface ClientState {
   resourceId: string;
   controlMode: import('@keeco/interaction-contracts').ControlMode;
-  controller: { accountId: string; since: string } | null;
+  controller: { subjectId: string; since: string } | null;
   currentTarget: { targetRef: string; label: string } | null;
   waitingOn: 'nothing' | 'login' | 'permission' | 'node_online' | 'agent_step' | 'human_input';
   lastFrameAt: string | null;

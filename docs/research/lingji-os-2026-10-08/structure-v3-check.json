@@ -157,12 +157,6 @@
       }
     ]
   },
-  "upperOverlap": [
-    570,
-    780
-  ],
-  "lowerOverlap": [
-    1950,
-    2130
-  ]
+  "upperOverlap": [570, 780],
+  "lowerOverlap": [1950, 2130]
 }

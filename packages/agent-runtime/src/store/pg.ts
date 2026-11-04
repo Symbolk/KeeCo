@@ -1,4 +1,34 @@
 import {
+  withConnectionRequestQuery,
+  preparedConnectionRequestSnapshot,
+  nativeConnectionChoiceSnapshot,
+  type ConnectionRequestRow,
+  type PreparedConnectionRequestObservation,
+  type NativeConnectionChoice,
+  admitConnectionResponse,
+  connectionResponseStatements,
+  type RespondConnectionRequestInput,
+  connectionPreparationQuery,
+  admitConnectionRequest,
+  toConnectionRequest,
+  type RecordConnectionRequestInput,
+  type RunConnectionRequestRecord,
+  type ConnectionPreparationRow
+} from '../connection-request.js';
+import {
+  nativeToolDispatchQuery,
+  nativeToolDispatchSnapshot,
+  type NativeToolDispatchRow
+} from '../native-tool-dispatch.js';
+import {
+  nativeRunConnectionAdmission,
+  nativeRunConnectionFence,
+  runConnectionAdmission,
+  runConnectionFence,
+  type BindRunConnectionInput,
+  type RunConnectionSelection
+} from '../run-connection-binding.js';
+import {
   modelInputTransition,
   claimModelInput,
   modelInputDeadlineMs,
@@ -24,6 +54,7 @@ import {
   checkCallBudget,
   planChildBudget,
   runDeadlineExceeded,
+  runDeadlineAt,
   isTerminalRun
 } from '../domain/state.js';
 import type {
@@ -531,17 +562,7 @@ export class PgRunStore implements RunStore {
       runId
     ]);
     const row = result.rows[0];
-    const admission = this.compositionAdmission;
-    const expectedScope = row && admission?.scopeFor?.(row.tenant_id, row.workspace_id);
-    if (
-      row &&
-      admission &&
-      (row.composition_generation === null ||
-        row.composition_publication_id !== admission.localPublicationId ||
-        row.composition_scope !== (expectedScope ?? admission.scope) ||
-        (admission.localPublicationId !== null && expectedScope !== admission.scope))
-    )
-      throw new RunCompositionAdmissionError();
+    this.assertCompositionRow(row);
     return row ?? null;
   }
 
@@ -730,6 +751,9 @@ export class PgRunStore implements RunStore {
               tools: input.tools,
               principal: input.principal,
               history: input.history,
+              ...(input.materialProvenance
+                ? { materialProvenance: structuredClone(input.materialProvenance) }
+                : {}),
               ...(input.materialParts?.length
                 ? { materialParts: structuredClone(input.materialParts) }
                 : {}),
@@ -742,7 +766,9 @@ export class PgRunStore implements RunStore {
             JSON.stringify(input.budget),
             JSON.stringify({ callsCreated: 0, attemptsCreated: 0 }),
             JSON.stringify({ active: false, reason: null, targetCheckpointId: null }),
-            JSON.stringify(input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null),
+            JSON.stringify(
+              input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null
+            ),
             input.binding === null ? null : JSON.stringify(input.binding),
             composition?.publicationId ?? null,
             composition?.generation ?? null,
@@ -765,6 +791,10 @@ export class PgRunStore implements RunStore {
           ]
         );
         if (inserted.rows[0]) {
+          await client.query(
+            "INSERT INTO agent_run_connection_protocols (run_id,version) VALUES ($1,'run-connection/v1')",
+            [input.runId]
+          );
           if (admission && admission.role !== 'child') {
             await client.query(
               `UPDATE sessions SET main_run_id=$3, updated_at=$4 WHERE id=$1 AND tenant_id=$2`,
@@ -819,6 +849,308 @@ export class PgRunStore implements RunStore {
       [runId]
     );
     return result.rows[0] ? runHistorySource(result.rows[0]) : null;
+  }
+
+  private assertCompositionRow(row: RunRow | null | undefined): void {
+    const admission = this.compositionAdmission;
+    const expectedScope = row && admission?.scopeFor?.(row.tenant_id, row.workspace_id);
+    if (
+      row &&
+      admission &&
+      (row.composition_generation === null ||
+        row.composition_publication_id !== admission.localPublicationId ||
+        row.composition_scope !== (expectedScope ?? admission.scope) ||
+        (admission.localPublicationId !== null && expectedScope !== admission.scope))
+    )
+      throw new RunCompositionAdmissionError();
+  }
+
+  async listSessionConnectionRequestRunIds(
+    scope: RunScope & { sessionId: string; userId: string }
+  ): Promise<string[]> {
+    const result = await this.pool.query<{ id: string }>(
+      `SELECT DISTINCT r.id FROM agent_runs r JOIN agent_run_connection_requests q ON q.run_id=r.id
+       WHERE r.tenant_id=$1 AND r.workspace_id=$2 AND r.session_id=$3 AND r.status='running'
+       AND r.input->'principal'->'subject'->>'kind'='user'
+       AND r.input->'principal'->'subject'->>'id'=$4
+       AND q.status IN ('pending','selected')
+       AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id AND c.call_id=q.call_id)
+       ORDER BY r.id`,
+      [scope.tenantId, scope.workspaceId, scope.sessionId, scope.userId]
+    );
+    return result.rows.map((row) => row.id);
+  }
+
+  async listConnectionRequests(runId: string): Promise<RunConnectionRequestRecord[]> {
+    const result = await this.pool.query(
+      'SELECT * FROM agent_run_connection_requests WHERE run_id=$1 ORDER BY created_at,id',
+      [runId]
+    );
+    return result.rows.map((row) => toConnectionRequest(row));
+  }
+
+  async recordConnectionRequest(
+    input: RecordConnectionRequestInput
+  ): Promise<RunConnectionRequestRecord | null> {
+    return this.writeConnectionRequest(input);
+  }
+  async respondConnectionRequest(
+    input: RespondConnectionRequestInput
+  ): Promise<RunConnectionRequestRecord | null> {
+    return this.writeConnectionRequest(input.preparation, input);
+  }
+  private async writeConnectionRequest(
+    input: RecordConnectionRequestInput,
+    answer?: RespondConnectionRequestInput
+  ): Promise<RunConnectionRequestRecord | null> {
+    const stale = new Error('connection preparation expired');
+    try {
+      return await this.transaction(async (client) => {
+        if (!(await this.loadRunForUpdate(client, input.reference.runId))) return null;
+        await client.query('SELECT run_id FROM agent_session_mappings WHERE run_id=$1 FOR UPDATE', [
+          input.reference.runId
+        ]);
+        const query = connectionPreparationQuery(input.reference, false);
+        const observed = await client.query<RunRow & ConnectionPreparationRow>(
+          query.sql,
+          query.params
+        );
+        const row = observed.rows[0];
+        if (!row) return null;
+        this.assertCompositionRow(row);
+        const admitted = admitConnectionRequest(input, toRun(row), row);
+        if (!admitted) return null;
+        const response = answer ? admitConnectionResponse(answer, admitted.details) : null;
+        if (answer && !response) return null;
+        if (answer && response) {
+          const statements = connectionResponseStatements(
+            answer,
+            response,
+            admitted.requestDigest,
+            false
+          );
+          await client.query(statements[0]!.sql, statements[0]!.params);
+          const result = await client.query(statements[1]!.sql, statements[1]!.params);
+          const live = await client.query(`${query.sql} AND $7::timestamptz>clock_timestamp()`, [
+            ...query.params,
+            admitted.runDeadline
+          ]);
+          if (!result.rows[0] || !live.rows.length) throw stale;
+          return toConnectionRequest(result.rows[0]);
+        }
+        await client.query(
+          `INSERT INTO agent_run_connection_requests (id,run_id,call_id,binding_digest,request_digest,details,expires_at)
+            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7) ON CONFLICT (run_id,call_id) DO NOTHING`,
+          [
+            newEntityId(),
+            input.reference.runId,
+            input.reference.callId,
+            input.reference.bindingDigest,
+            admitted.requestDigest,
+            JSON.stringify(admitted.details),
+            admitted.expiresAt
+          ]
+        );
+        await client.query(
+          `UPDATE agent_run_connection_requests SET status='expired',revision=revision+1
+            WHERE run_id=$1 AND call_id=$2 AND status='pending' AND expires_at<=clock_timestamp()`,
+          [input.reference.runId, input.reference.callId]
+        );
+        const result = await client.query(
+          'SELECT * FROM agent_run_connection_requests WHERE run_id=$1 AND call_id=$2 AND binding_digest=$3 AND request_digest=$4',
+          [
+            input.reference.runId,
+            input.reference.callId,
+            input.reference.bindingDigest,
+            admitted.requestDigest
+          ]
+        );
+        const live = await client.query(`${query.sql} AND $7::timestamptz>clock_timestamp()`, [
+          ...query.params,
+          admitted.runDeadline
+        ]);
+        if (!result.rows[0] || !live.rows.length) throw stale;
+        return toConnectionRequest(result.rows[0]);
+      });
+    } catch (error) {
+      if (error === stale) return null;
+      throw error;
+    }
+  }
+
+  async readPreparedConnectionRequest(
+    reference: import('@keeco/contracts').NativeToolPreparationReference
+  ): Promise<PreparedConnectionRequestObservation | null> {
+    const query = withConnectionRequestQuery(
+      connectionPreparationQuery(reference, false),
+      reference.callId,
+      false
+    );
+    const result = await this.pool.query(query.sql, query.params);
+    const row = result.rows[0] as unknown as
+      (RunRow & ConnectionRequestRow & ConnectionPreparationRow) | undefined;
+    if (!row) return null;
+    this.assertCompositionRow(row);
+    return preparedConnectionRequestSnapshot(reference, toRun(row), row);
+  }
+  async readNativeConnectionChoice(
+    reference: import('@keeco/contracts').NativeToolDispatchReference
+  ): Promise<NativeConnectionChoice | null> {
+    const query = withConnectionRequestQuery(
+      nativeToolDispatchQuery(reference, false),
+      reference.callId,
+      false
+    );
+    const result = await this.pool.query(query.sql, query.params);
+    const row = result.rows[0] as unknown as
+      (RunRow & ConnectionRequestRow & NativeToolDispatchRow) | undefined;
+    if (!row) return null;
+    this.assertCompositionRow(row);
+    const run = toRun(row);
+    return nativeConnectionChoiceSnapshot(
+      nativeToolDispatchSnapshot(reference, run, row),
+      run,
+      row
+    );
+  }
+
+  async readNativeToolDispatch(reference: import('@keeco/contracts').NativeToolDispatchReference) {
+    if (reference.kind !== 'native-tool') return null;
+    const query = nativeToolDispatchQuery(reference, false);
+    const result = await this.pool.query(query.sql, query.params);
+    if (result.rows.length !== 1) return null;
+    const row = result.rows[0] as RunRow & NativeToolDispatchRow;
+    this.assertCompositionRow(row);
+    return nativeToolDispatchSnapshot(reference, toRun(row), row);
+  }
+  async isDispatchCurrent(input: {
+    runId: string;
+    callId: string;
+    attemptId: string;
+    generation: number;
+    bindingDigest: string;
+  }): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM agent_runs r JOIN agent_calls c ON c.run_id=r.id
+       JOIN agent_attempts a ON a.run_id=r.id AND a.call_id=c.id
+       WHERE r.id=$1 AND c.id=$2 AND a.id=$3 AND r.status='running'
+         AND r.lease_generation=$4 AND c.generation=r.lease_generation AND a.generation=r.lease_generation
+         AND r.barrier->>'active'='false' AND r.binding->>'closureDigest'=$5
+         AND c.status='dispatched' AND a.status='in-flight'
+         AND a.lease_expires_at>clock_timestamp()
+         AND (c.deadline_at IS NULL OR c.deadline_at>clock_timestamp())`,
+      [input.runId, input.callId, input.attemptId, input.generation, input.bindingDigest]
+    );
+    return result.rows.length === 1;
+  }
+
+  async getRunConnection(
+    runId: string,
+    connectorId: string
+  ): Promise<RunConnectionSelection | null> {
+    const result = await this.pool.query<{ selection: RunConnectionSelection }>(
+      `SELECT p.selection FROM agent_run_connections p JOIN agent_runs r ON r.id=p.run_id
+       WHERE p.run_id=$1 AND p.connector_id=$2 AND p.binding_digest=r.binding->>'closureDigest'`,
+      [runId, connectorId]
+    );
+    return result.rows[0]?.selection ?? null;
+  }
+  async bindRunConnection(input: BindRunConnectionInput): Promise<RunConnectionSelection | null> {
+    const stale = new Error('run connection dispatch expired');
+    try {
+      return await this.transaction(async (client) => {
+        let run: RunRecord;
+        let fence: { sql: string; params: (string | number)[] };
+        if (input.native) {
+          // Native ledger order: run, writer mapping, correlation. Never acquire
+          // legacy attempt locks for a native invocation.
+          if (!(await this.loadRunForUpdate(client, input.runId))) return null;
+          await client.query(
+            'SELECT run_id FROM agent_session_mappings WHERE run_id=$1 FOR UPDATE',
+            [input.runId]
+          );
+          await client.query(
+            'SELECT run_id FROM agent_call_correlations WHERE run_id=$1 AND call_id=$2 FOR UPDATE',
+            [input.runId, input.callId]
+          );
+          const query = nativeToolDispatchQuery(input.native, false);
+          const observed = await client.query<RunRow & NativeToolDispatchRow>(
+            query.sql,
+            query.params
+          );
+          const row = observed.rows[0];
+          if (!row) return null;
+          this.assertCompositionRow(row);
+          run = toRun(row);
+          if (
+            !nativeRunConnectionAdmission(
+              input,
+              run,
+              nativeToolDispatchSnapshot(input.native, run, row)
+            )
+          )
+            return null;
+          fence = nativeRunConnectionFence(input, runDeadlineAt(run), false);
+        } else {
+          // Same order as receipt/recovery: attempt, call, run. Admission includes the host's composition scope.
+          const attempts = await client.query<AttemptRow>(
+            'SELECT * FROM agent_attempts WHERE id=$1 AND run_id=$2 FOR UPDATE',
+            [input.attemptId, input.runId]
+          );
+          if (attempts.rows[0]?.status !== 'in-flight') return null;
+          const calls = await client.query<CallRow>(
+            "SELECT * FROM agent_calls WHERE id=$1 AND run_id=$2 AND status='dispatched' FOR UPDATE",
+            [input.callId, input.runId]
+          );
+          if (!calls.rows[0]) return null;
+          const row = await this.loadRunForUpdate(client, input.runId);
+          const legacyRun = row ? toRun(row) : null;
+          if (
+            !runConnectionAdmission(
+              input,
+              legacyRun,
+              calls.rows[0] ? toCall(calls.rows[0]) : null,
+              attempts.rows[0] ? toAttempt(attempts.rows[0]) : null,
+              Date.now()
+            )
+          )
+            return null;
+          run = legacyRun!;
+          fence = runConnectionFence(input, runDeadlineAt(run), false);
+        }
+        // A pre-protocol in-flight attempt may already have sent a request. Never infer its account from today's preference.
+        const protocol = await client.query(
+          `SELECT 1 WHERE EXISTS (
+          SELECT 1 FROM agent_run_connection_protocols WHERE run_id=$1 AND version='run-connection/v1'
+        ) OR EXISTS (SELECT 1 FROM agent_run_connections WHERE run_id=$1 AND connector_id=$2 AND binding_digest=$3)`,
+          [input.runId, input.connectorId, input.bindingDigest]
+        );
+        if (!protocol.rows.length) return null;
+        if (!(await client.query(fence.sql, fence.params)).rows.length) return null;
+        await client.query(
+          `INSERT INTO agent_run_connections (run_id, connector_id, binding_digest, selection)
+          VALUES ($1,$2,$3,$4::jsonb) ON CONFLICT (run_id,connector_id) DO NOTHING`,
+          [input.runId, input.connectorId, input.bindingDigest, JSON.stringify(input.selection)]
+        );
+        const result = await client.query<{ selection: RunConnectionSelection }>(
+          'SELECT selection FROM agent_run_connections WHERE run_id=$1 AND connector_id=$2 AND binding_digest=$3',
+          [input.runId, input.connectorId, input.bindingDigest]
+        );
+        if (!(await client.query(fence.sql, fence.params)).rows.length || !result.rows[0])
+          throw stale;
+        return result.rows[0].selection;
+      });
+    } catch (error) {
+      if (error === stale) return null;
+      throw error;
+    }
+  }
+
+  async getAttempt(attemptId: string): Promise<AttemptRecord | null> {
+    const result = await this.pool.query<AttemptRow>('SELECT * FROM agent_attempts WHERE id = $1', [
+      attemptId
+    ]);
+    return result.rows[0] ? toAttempt(result.rows[0]) : null;
   }
 
   async getRun(runId: string): Promise<RunRecord | null> {
@@ -1495,7 +1827,10 @@ export class PgRunStore implements RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -1552,11 +1887,28 @@ export class PgRunStore implements RunStore {
         )
           continue;
         if (callRow.approval?.status === 'pending' && input.recheckApproval) {
-          const currentRun = toRun(runRow), currentCall = toCall(callRow);
-          if (reconcilePendingCallApproval(currentRun,currentCall,await input.recheckApproval(currentRun,currentCall),input.now)) {
+          const currentRun = toRun(runRow),
+            currentCall = toCall(callRow);
+          if (
+            reconcilePendingCallApproval(
+              currentRun,
+              currentCall,
+              await input.recheckApproval(currentRun, currentCall),
+              input.now
+            )
+          ) {
             callRow.approval = currentCall.approval;
-            await client.query('UPDATE agent_calls SET approval=$2::jsonb,updated_at=$3 WHERE id=$1',[currentCall.id,JSON.stringify(currentCall.approval),input.now]);
-            await this.emit(client,currentRun.id,'call.approval_decided',{callId: currentCall.id,...currentCall.approval},input.now);
+            await client.query(
+              'UPDATE agent_calls SET approval=$2::jsonb,updated_at=$3 WHERE id=$1',
+              [currentCall.id, JSON.stringify(currentCall.approval), input.now]
+            );
+            await this.emit(
+              client,
+              currentRun.id,
+              'call.approval_decided',
+              { callId: currentCall.id, ...currentCall.approval },
+              input.now
+            );
           }
         }
         if (
@@ -1756,8 +2108,8 @@ export class PgRunStore implements RunStore {
     return (result.rowCount ?? 0) === 1;
   }
 
-  revalidateSessionRun(runId: string) {
-    return revalidateSessionRun(this.pool, runId);
+  revalidateSessionRun(runId: string, expectedSessionId?: string) {
+    return revalidateSessionRun(this.pool, runId, expectedSessionId);
   }
 
   async releaseDispatchLease(input: {
@@ -2108,7 +2460,10 @@ export class PgRunStore implements RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (run: RunRecord,call: CallRecord) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    recheckApproval?: (
+      run: RunRecord,
+      call: CallRecord
+    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     await this.assertReadyCompositionOwner(this.pool, false, true);
     const candidates = await this.pool.query<{ id: string; run_id: string }>(

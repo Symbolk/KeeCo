@@ -180,7 +180,7 @@ it('uses shared search and text save controls, and confirms removal before chang
   fireEvent.change(search, { target: { value: '' } });
   expect(screen.getByRole('button', { name: '已加入 格式' })).toBeTruthy();
   const save = screen.getByRole('button', { name: '保存组合' });
-  expect(save.classList.contains('ant-btn-variant-text')).toBe(true);
+  expect(save.classList.contains('ant-btn-variant-solid')).toBe(true);
   expect(save.classList.contains('ant-btn-color-primary')).toBe(true);
   expect(save.closest('.ant-modal-footer')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '移除 格式' }));

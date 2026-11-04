@@ -1,9 +1,13 @@
+import { managementCookie } from './helpers/account-world.js';
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { enterpriseModelAccessAllowed } from '@keeco/identity';
+import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { SkillService, PgSkillStore, PgSkillPublicationStore } from '@keeco/skills';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -61,7 +65,16 @@ async function world() {
   const revisions = new PgModelPublicationRevisionStore(pool);
   const service = new ModelPublicationRevisionService(
     catalog,
-    new TenantScopeModelAccessPolicy(catalog),
+    new TenantScopeModelAccessPolicy(catalog, undefined, undefined, (principal, model) =>
+      model.ownerUserId !== null
+        ? Promise.resolve(true)
+        : enterpriseModelAccessAllowed(
+            pool,
+            { user: { id: principal.userId, tenantId: principal.tenantId } },
+            model.tenantId,
+            model.id
+          )
+    ),
     revisions
   );
   const platform = new PgAgentPlatformStore(pool);
@@ -164,11 +177,15 @@ describePg('personal model publication revisions', () => {
     });
     expect(accepted.statusCode).toBe(200);
     const memberId = accepted.json().contextId as string;
-    const headers = { cookie: owner.cookie, 'x-keeco-context': team.contextId as string };
-    const memberHeaders = { cookie: member.cookie, 'x-keeco-context': memberId };
+    const target = `resourceTenantId=${encodeURIComponent(team.id)}`;
+    const headers = {
+      cookie: await managementCookie(app, owner.cookie, 'publication-password-123', team.id),
+      'x-keeco-credential-audience': 'management'
+    };
+    const memberHeaders = { cookie: member.cookie };
     const provider = await app.inject({
       method: 'POST',
-      url: '/api/v1/model-providers?scope=own',
+      url: `/api/v1/model-providers?${target}`,
       headers,
       payload: {
         providerKey: 'private-team',
@@ -180,18 +197,25 @@ describePg('personal model publication revisions', () => {
     expect(provider.statusCode, provider.body).toBe(201);
     const model = await app.inject({
       method: 'POST',
-      url: '/api/v1/models?scope=own',
+      url: `/api/v1/models?${target}`,
       headers,
       payload: {
         providerId: provider.json().data.id,
         modelId: 'team-private',
         upstreamModelId: 'upstream',
-        name: { zh: 'Private model' }
+        name: 'Private model'
       }
     });
     expect(model.statusCode, model.body).toBe(201);
     const modelId = model.json().data.id as string;
-    const url = `/api/v1/models/${modelId}/publication-revisions`;
+    const ownerGrant = await app.inject({
+      method: 'POST',
+      url: `/api/v1/model-grants?${target}`,
+      headers,
+      payload: { modelCatalogId: modelId, scope: 'user', subjectId: team.contextId }
+    });
+    expect(ownerGrant.statusCode, ownerGrant.body).toBe(201);
+    const url = `/api/v1/models/${modelId}/publication-revisions?${target}`;
     const captured = await app.inject({ method: 'POST', url, headers, payload: {} });
     expect(captured.statusCode).toBe(201);
     const digest = captured.json().revisionDigest as string;
@@ -202,8 +226,9 @@ describePg('personal model publication revisions', () => {
     await expect(service.resolve(actor, digest)).rejects.toMatchObject({
       code: 'modelhub_not_found'
     });
+    const grantId = newEntityId();
     await catalog.createGrant({
-      id: 'test-grant',
+      id: grantId,
       tenantId: team.id,
       modelCatalogId: modelId,
       scope: 'user',
@@ -215,7 +240,7 @@ describePg('personal model publication revisions', () => {
     expect(granted.statusCode).toBe(201);
     expect(granted.json().revisionDigest).toBe(digest);
     expect(granted.body).not.toContain('private.example.invalid');
-    await catalog.deleteGrant(team.id, 'test-grant');
+    await catalog.deleteGrant(team.id, grantId);
     await expect(service.resolve(actor, digest)).rejects.toMatchObject({
       code: 'modelhub_not_found'
     });
@@ -269,11 +294,11 @@ describePg('personal model publication revisions', () => {
         await app.inject({
           method: 'POST',
           url: skillUrl,
-          headers: { cookie: member.cookie },
+          headers: { cookie: (await register('outsider')).cookie },
           payload: {}
         })
       ).statusCode
-    ).toBe(404);
+    ).toBe(403);
     const left = await app.inject({
       method: 'POST',
       url: '/api/v1/account/contexts/leave',
@@ -300,7 +325,7 @@ describePg('personal model publication revisions', () => {
       const shared = await loopbackProvider();
       const person = await register('author');
       const other = await register('other');
-      const headers = { cookie: person.cookie };
+      const headers = { cookie: person.cookie, origin: 'http://localhost' };
       const providerResponse = await app.inject({
         method: 'POST',
         url: '/api/v1/model-providers?scope=own',
@@ -322,16 +347,43 @@ describePg('personal model publication revisions', () => {
           providerId: provider.id,
           modelId: 'personal-model',
           upstreamModelId: 'upstream-v1',
-          name: { zh: 'Personal model' }
+          name: 'Personal model'
         }
       });
       expect(modelResponse.statusCode, modelResponse.body).toBe(201);
       const model = modelResponse.json().data;
       // A distinct, accessible shared catalog has exactly the same public name.
+      const teamResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/team-spaces',
+        headers: { cookie: other.cookie },
+        payload: { name: 'Shared model fixture' }
+      });
+      expect(teamResponse.statusCode, teamResponse.body).toBe(201);
+      const team = teamResponse.json();
+      const invite = await app.inject({
+        method: 'POST',
+        url: `/api/v1/team-spaces/${team.id}/invitations`,
+        headers: { cookie: other.cookie },
+        payload: {}
+      });
+      expect(invite.statusCode, invite.body).toBe(201);
+      const joined = await app.inject({
+        method: 'POST',
+        url: '/api/v1/team-spaces/invitations/accept',
+        headers,
+        payload: { token: invite.json().token }
+      });
+      expect(joined.statusCode, joined.body).toBe(200);
+      const sharedTarget = `resourceTenantId=${encodeURIComponent(team.id)}`;
+      const managementHeaders = {
+        cookie: await managementCookie(app, other.cookie, 'publication-password-123', team.id),
+        'x-keeco-credential-audience': 'management'
+      };
       const sharedProvider = await app.inject({
         method: 'POST',
-        url: '/api/v1/model-providers?scope=platform',
-        headers,
+        url: `/api/v1/model-providers?${sharedTarget}`,
+        headers: managementHeaders,
         payload: {
           providerKey: 'shared',
           name: 'Shared connection',
@@ -342,16 +394,27 @@ describePg('personal model publication revisions', () => {
       expect(sharedProvider.statusCode, sharedProvider.body).toBe(201);
       const sharedModel = await app.inject({
         method: 'POST',
-        url: '/api/v1/models?scope=platform',
-        headers,
+        url: `/api/v1/models?${sharedTarget}`,
+        headers: managementHeaders,
         payload: {
           providerId: sharedProvider.json().data.id,
           modelId: 'personal-model',
           upstreamModelId: 'shared-upstream',
-          name: { zh: 'Shared model' }
+          name: 'Shared model'
         }
       });
       expect(sharedModel.statusCode, sharedModel.body).toBe(201);
+      const sharedGrant = await app.inject({
+        method: 'POST',
+        url: `/api/v1/model-grants?${sharedTarget}`,
+        headers: managementHeaders,
+        payload: {
+          modelCatalogId: sharedModel.json().data.id,
+          scope: 'user',
+          subjectId: joined.json().contextId
+        }
+      });
+      expect(sharedGrant.statusCode, sharedGrant.body).toBe(201);
       await pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [person.actor.userId]);
       await pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [
         person.actor.userId
@@ -391,7 +454,7 @@ describePg('personal model publication revisions', () => {
             payload: {}
           })
         ).statusCode
-      ).toBe(404);
+      ).toBe(403);
       const skillCapture = await app.inject({
         method: 'POST',
         url: skillCaptureUrl,
@@ -408,16 +471,14 @@ describePg('personal model publication revisions', () => {
       expect((await app.inject({ method: 'POST', url: captureUrl, payload: {} })).statusCode).toBe(
         401
       );
-      expect(
-        (
-          await app.inject({
-            method: 'POST',
-            url: captureUrl,
-            headers: { cookie: other.cookie },
-            payload: {}
-          })
-        ).statusCode
-      ).toBe(404);
+      const deniedCapture = await app.inject({
+        method: 'POST',
+        url: captureUrl,
+        headers: { cookie: other.cookie },
+        payload: {}
+      });
+      expect(deniedCapture.statusCode, deniedCapture.body).toBe(403);
+      expect(deniedCapture.body).not.toMatch(/fixture-secret|baseUrl|revisionDigest/);
       const capture = () => app.inject({ method: 'POST', url: captureUrl, headers, payload: {} });
       const captured = await capture();
       expect(captured.statusCode, captured.body).toBe(201);
@@ -535,16 +596,21 @@ describePg('personal model publication revisions', () => {
         headers,
         payload: { revisionId: revision.id, channel: 'stable' }
       });
-      expect(published.statusCode, published.body).toBe(201);
-      const release = published.json() as { id: string };
-      const installed = await app.inject({
+      // The store cannot attest this model closure. Personal activation retains
+      // its original model and skill revisions for the owner's own worker.
+      expect(published.statusCode, published.body).toBe(kind === 'graph' ? 422 : 403);
+      expect(published.json().error.code).toBe(
+        kind === 'graph' ? 'native_execution_unsupported' : 'agent_admission_forbidden'
+      );
+      const activated = await app.inject({
         method: 'POST',
-        url: '/api/v1/agent-installations',
+        url: '/api/v1/agents/personal-use-activation',
         headers,
-        payload: { agentId: agent.id, releaseId: release.id }
+        payload: { agentId: agent.id, revisionId: revision.id }
       });
-      expect(installed.statusCode, installed.body).toBe(201);
-      const installation = installed.json() as { id: string };
+      expect(activated.statusCode, activated.body).toBe(201);
+      expect(activated.json().release.audience).toBe('personal');
+      const installation = activated.json().installation as { id: string };
       const sessionCatalog = await app.inject({ url: '/api/self/v1/agent-center/agents', headers });
       expect(sessionCatalog.statusCode, sessionCatalog.body).toBe(200);
       expect(sessionCatalog.json().data).toEqual(
@@ -596,7 +662,11 @@ describePg('personal model publication revisions', () => {
       await app.close();
       const createWorker = async () => {
         const runtimeContext = new Context();
-        const worker = await composeExecutionWorker({ context: runtimeContext, config });
+        const worker = await composeExecutionWorker({
+          mountOffice: cordisOfficeMount(),
+          context: runtimeContext,
+          config
+        });
         return {
           ...worker,
           service: kind === 'graph' ? runtimeContext.workflowRuns.runs : worker.service
@@ -761,6 +831,20 @@ describePg('personal model publication revisions', () => {
         expect(denied.body).not.toContain(baseUrl);
       }
       expect((await pool.query('SELECT 1 FROM model_publication_revisions')).rowCount).toBe(2);
+
+      const purgeCheck = await pool.connect();
+      try {
+        await purgeCheck.query('BEGIN');
+        await purgeCheck.query("SET LOCAL keeco.purge = 'on'");
+        await expect(
+          purgeCheck.query('DELETE FROM model_source_evidence WHERE tenant_id=$1', [
+            person.actor.tenantId
+          ])
+        ).rejects.toThrow('model_source_immutable');
+      } finally {
+        await purgeCheck.query('ROLLBACK');
+        purgeCheck.release();
+      }
 
       const closed = await app.inject({
         method: 'POST',

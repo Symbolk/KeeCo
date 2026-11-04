@@ -417,10 +417,7 @@
   {
     "title": "先认识你，再进入你的工作",
     "story": "交心提供长期交流的起点，理解用户的偏好、约束和协作方式。需要做具体任务时，系统给出合适的去向建议，由用户点击进入新对话或已有项目。交心不在背后偷偷创建或启动复杂任务。",
-    "refs": [
-      "docs/reviews/2026-10-13-h2h-intent-router.md",
-      "packages/memory/README.md"
-    ],
+    "refs": ["docs/reviews/2026-10-13-h2h-intent-router.md", "packages/memory/README.md"],
     "status": "",
     "parts": [
       {
@@ -1411,9 +1408,7 @@
   {
     "title": "同一件事，可以让合适的人与助手参与",
     "story": "个人工作可以延伸为协作。统一会话已有成员角色、历史可见性和智能体委派基础，参与者围绕同一件事推进。我们不把这种基础能力夸大成任意复杂工作都能自动组队完成。",
-    "refs": [
-      "packages/session/src/domain.ts；packages/session/src/service.ts"
-    ],
+    "refs": ["packages/session/src/domain.ts；packages/session/src/service.ts"],
     "status": "协作基础已具备",
     "parts": [
       {
@@ -1501,10 +1496,7 @@
   {
     "title": "人先是自己，然后才是员工",
     "story": "这一页说明KeeCo与用户的基本关系。账号和个人积累始终围绕本人，企业成员关系扩展可用资源和协作规则，不要求把整个人切换为某种工作身份。产品原则不等于每项治理行为都完成验收。",
-    "refs": [
-      "AGENTS.md",
-      "packages/plugins/documentation/team-spaces/README.md"
-    ],
+    "refs": ["AGENTS.md", "packages/plugins/documentation/team-spaces/README.md"],
     "status": "产品原则",
     "parts": [
       {

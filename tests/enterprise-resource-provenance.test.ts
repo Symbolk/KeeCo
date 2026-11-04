@@ -11,21 +11,40 @@ it('distinguishes enterprise capability sources from mere enterprise membership'
     { tenantId: 'personal', kind: 'personal' },
     { tenantId: 'company', kind: 'organization' }
   ];
-  expect(enterpriseCapabilityProvided({ domain: '知识' }, contexts)).toBe(false);
-  expect(enterpriseCapabilityProvided({ domain: '通讯录' }, contexts)).toBe(true);
-  expect(enterpriseCapabilityProvided({ domain: '通讯录' }, contexts.slice(0, 1))).toBe(false);
-  expect(enterpriseCapabilityProvided({ domain: '文件', tenantId: 'personal' }, contexts)).toBe(
+  expect(enterpriseCapabilityProvided({ id: 'knowledge.search', domain: '知识' }, contexts)).toBe(
     false
   );
-  expect(enterpriseCapabilityProvided({ domain: '文件', tenantId: 'company' }, contexts)).toBe(
-    true
-  );
   expect(
-    enterpriseCapabilityProvided({ domain: '文件', tenantId: 'another-company' }, contexts)
+    enterpriseCapabilityProvided({ id: 'organization.people.search', domain: '通讯录' }, contexts)
+  ).toBe(true);
+  expect(
+    enterpriseCapabilityProvided(
+      { id: 'organization.people.search', domain: '通讯录' },
+      contexts.slice(0, 1)
+    )
+  ).toBe(false);
+  expect(
+    enterpriseCapabilityProvided(
+      { id: 'files.read', domain: '文件', tenantId: 'personal' },
+      contexts
+    )
+  ).toBe(false);
+  expect(
+    enterpriseCapabilityProvided(
+      { id: 'files.read', domain: '文件', tenantId: 'company' },
+      contexts
+    )
+  ).toBe(true);
+  expect(
+    enterpriseCapabilityProvided(
+      { id: 'files.read', domain: '文件', tenantId: 'another-company' },
+      contexts
+    )
   ).toBe(false);
   expect(
     enterpriseCapabilityProvided(
       {
+        id: 'mcp.files',
         domain: 'MCP',
         instances: [{ scope: { tenantId: 'personal' } }, { scope: { tenantId: 'company' } }]
       },
@@ -34,7 +53,7 @@ it('distinguishes enterprise capability sources from mere enterprise membership'
   ).toBe(true);
   expect(
     enterpriseCapabilityProvided(
-      { domain: 'MCP', instances: [{ scope: { tenantId: 'personal' } }] },
+      { id: 'mcp.files', domain: 'MCP', instances: [{ scope: { tenantId: 'personal' } }] },
       contexts
     )
   ).toBe(false);

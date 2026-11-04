@@ -116,7 +116,9 @@ function validateBudgets(input: A2AInboundBudgets | undefined): A2AInboundBudget
   if (input === undefined) return undefined;
   const int = (name: string, value: number, min: number, max: number): number => {
     if (!Number.isInteger(value) || value < min || value > max)
-      throw new Error(`a2a protocol config: budgets.${name} must be an integer in [${min}, ${max}]`);
+      throw new Error(
+        `a2a protocol config: budgets.${name} must be an integer in [${min}, ${max}]`
+      );
     return value;
   };
   const budgets: A2AInboundBudgets = {

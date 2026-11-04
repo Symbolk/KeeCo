@@ -99,11 +99,16 @@ export const executionBindingPlugin: Plugin.Object<ExecutionBindingDeps> = {
 // ---------------------------------------------------------------------------
 
 export function httpExecutionPrincipal(
-  session: { user: Pick<UserRecord, 'tenantId' | 'id'>; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] },
+  session: {
+    user: Pick<UserRecord, 'tenantId' | 'id'>;
+    accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
+  },
   scope: { workspaceId: string }
 ): ExecutionPrincipal {
   return {
-    ...(session.accountAuthentication ? { accountAuthentication: session.accountAuthentication } : {}),
+    ...(session.accountAuthentication
+      ? { accountAuthentication: session.accountAuthentication }
+      : {}),
     tenantId: session.user.tenantId,
     workspaceId: scope.workspaceId,
     subject: { kind: 'user', id: session.user.id },
@@ -113,11 +118,16 @@ export function httpExecutionPrincipal(
 }
 
 export function wsExecutionPrincipal(
-  session: { user: Pick<UserRecord, 'tenantId' | 'id'>; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] },
+  session: {
+    user: Pick<UserRecord, 'tenantId' | 'id'>;
+    accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
+  },
   scope: { workspaceId: string }
 ): ExecutionPrincipal {
   return {
-    ...(session.accountAuthentication ? { accountAuthentication: session.accountAuthentication } : {}),
+    ...(session.accountAuthentication
+      ? { accountAuthentication: session.accountAuthentication }
+      : {}),
     tenantId: session.user.tenantId,
     workspaceId: scope.workspaceId,
     subject: { kind: 'user', id: session.user.id },

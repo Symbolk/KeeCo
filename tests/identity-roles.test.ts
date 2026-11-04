@@ -35,6 +35,7 @@ const ALL_CODES = [
   'agent.runtime.start',
   'agent.runtime.stop',
   'api.manage',
+  'app-store.manage',
   'audit.view',
   'capability.policy.manage',
   'license.manage',
@@ -370,6 +371,70 @@ describe('role classification and assignment rules (legacy domain)', () => {
 });
 
 describe('role replacement governance (legacy AssignRoles port)', () => {
+  it('freezes the exact role command before waiting for the original transaction', async () => {
+    const stack = makeStack();
+    await stack.seedUser('admin', ['tenant_admin']);
+    await stack.seedUser('alice', ['member']);
+    const command = {
+      actor: actorOf('admin'),
+      tenantId: TENANT,
+      userId: 'alice',
+      roles: ['model_admin']
+    };
+    const pending = stack.service.replaceUserRoles(command);
+    command.roles[0] = 'api_admin';
+    await pending;
+    expect((await stack.directory.effectiveAccess(TENANT, 'alice')).roles).toEqual(['model_admin']);
+    expect(stack.audit.entries[0]?.payload.roles).toEqual(['model_admin']);
+  });
+
+  it('refuses role grants when the independent account is no longer active', async () => {
+    const stack = makeStack();
+    await stack.seedUser('admin', ['tenant_admin']);
+    await stack.seedUser('alice', ['member']);
+    // This identity logic test has no model; the account authority reports revocation.
+    stack.users.isAccountSubjectActive = async () => false;
+    await expect(
+      stack.service.replaceUserRoles({
+        actor: actorOf('admin'),
+        tenantId: TENANT,
+        userId: 'alice',
+        roles: ['model_admin']
+      })
+    ).rejects.toMatchObject({ code: 'subject_inactive' });
+    expect((await stack.directory.effectiveAccess(TENANT, 'alice')).roles).toEqual(['member']);
+    expect(stack.audit.entries).toHaveLength(0);
+  });
+
+  it('rolls back the original grant and audit when account authority is lost during audit persistence', async () => {
+    const stack = makeStack();
+    await stack.seedUser('admin', ['tenant_admin']);
+    await stack.seedUser('alice', ['member']);
+    let active = true;
+    stack.users.isAccountSubjectActive = async () => active;
+    const service = new IdentityAuthorizationService({
+      users: stack.users,
+      directory: stack.directory,
+      transactor: stack.transactor,
+      audit: {
+        record: async (entry, tx) => {
+          await stack.audit.record(entry, tx);
+          active = false;
+        }
+      }
+    });
+    await expect(
+      service.replaceUserRoles({
+        actor: actorOf('admin'),
+        tenantId: TENANT,
+        userId: 'alice',
+        roles: ['model_admin']
+      })
+    ).rejects.toMatchObject({ code: 'subject_inactive' });
+    expect((await stack.directory.effectiveAccess(TENANT, 'alice')).roles).toEqual(['member']);
+    expect(stack.audit.entries).toHaveLength(0);
+  });
+
   it('replaces bindings and projection in one step with a persistent audit record', async () => {
     const stack = makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
@@ -397,7 +462,19 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
         action: 'identity.roles.replace',
         resourceType: 'user',
         resourceId: 'alice',
-        payload: { roles: ['api_admin', 'member'] },
+        payload: {
+          roles: ['api_admin', 'member'],
+          governance: {
+            schemaVersion: 1,
+            policyVersion: 'identity-role-governance-v1',
+            actorRoles: ['tenant_admin'],
+            requiredPermission: null
+          },
+          resolvedRoles: [
+            { id: 'api_admin', code: 'api_admin', scope: 'tenant' },
+            { id: 'member', code: 'member', scope: 'tenant' }
+          ]
+        },
         at: FIXED_NOW.toISOString()
       }
     ]);
@@ -628,7 +705,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     // D3 presentation layering (2026-09-22): the catalog VIEW for tenant
     // actors hides the 12 infrastructure codes (sandbox.* / agent.runtime.* /
     // platform.*); judgment is unchanged — the admin still HOLDS them.
-    expect(await stack.service.listPermissionCatalog(actorOf('admin'))).toHaveLength(32);
+    expect(await stack.service.listPermissionCatalog(actorOf('admin'))).toHaveLength(33);
     // Legacy RoleCatalogService.Effective requires role.read — a code that is
     // NOT part of the final DB matrix, so no role earns it: like the legacy
     // runtime, effectiveForUser denies even tenant_admin.

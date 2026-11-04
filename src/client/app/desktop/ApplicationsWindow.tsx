@@ -327,11 +327,7 @@ export default function ApplicationsWindow() {
                         htmlType="button"
                         className="applications-window-card"
                         onClick={() => openApplication(entry)}
-                        title={
-                          entry.scopeLabel
-                            ? `${entry.scopeLabel} · ${entry.application.description}`
-                            : entry.application.description
-                        }
+                        title={entry.scopeLabel}
                       >
                         <ApplicationGlyph application={entry.application} />
                         <span className="applications-window-card-text">
@@ -339,10 +335,7 @@ export default function ApplicationsWindow() {
                             <span>{entry.application.name}</span>
                             {entry.application.pending && <em>{interfaceCopy('待接通')}</em>}
                           </strong>
-                          <small>
-                            {entry.scopeLabel && `${entry.scopeLabel} · `}
-                            {entry.application.description}
-                          </small>
+                          {entry.scopeLabel && <small>{entry.scopeLabel}</small>}
                         </span>
                       </ControlButton>
                       {entry.registryId && (

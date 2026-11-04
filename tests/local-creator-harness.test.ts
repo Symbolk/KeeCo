@@ -9,9 +9,13 @@ import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import type { BusinessWorkflowView } from '@keeco/contracts';
 
-it.each(['skill-creator', 'business-system'] as const)(
-  'accepts /%s, saves a private Skill with retained code through SQLite Harness, and recovers the same task after restart',
-  async (command) => {
+it.each([
+  { command: 'skill-creator', direct: false },
+  { command: 'business-system', direct: false },
+  { command: 'skill-creator', direct: true }
+] as const)(
+  'saves and recovers /$command through SQLite Harness (direct=$direct)',
+  async ({ command, direct }) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-local-creator-harness-'));
     let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
     let requests = 0;
@@ -409,11 +413,11 @@ it.each(['skill-creator', 'business-system'] as const)(
     };
     try {
       host = await startPersonalLocal(config, options);
-      const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+      const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const headers = {
         host: '127.0.0.1',
         origin: 'http://127.0.0.1',
-        cookie: `${config.identity.cookieName}=${boot.login.token}`
+        cookie: `${config.identity.cookieName}=${boot.token}`
       };
       const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
         const r = await host!.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
@@ -465,13 +469,17 @@ it.each(['skill-creator', 'business-system'] as const)(
       expect(selected).toHaveLength(required.length);
       await call('POST', '/api/v1/account/capability-settings/batch', {
         enabled: true,
-        items: selected.map(
-          (capability: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: capability.id,
-            revision: capability.settingsRevision,
-            definitionDigest: capability.definitionDigest
-          })
-        )
+        // Session bookkeeping is governed by the existing Session authority and
+        // rejects account-setting writes; only resource operations need this grant.
+        items: selected
+          .filter((capability: { defaultAllowed: boolean }) => !capability.defaultAllowed)
+          .map(
+            (capability: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+              capability: capability.id,
+              revision: capability.settingsRevision,
+              definitionDigest: capability.definitionDigest
+            })
+          )
       });
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
       const turn = await call(
@@ -480,7 +488,7 @@ it.each(['skill-creator', 'business-system'] as const)(
         {
           submissionToken: draft.submissionToken,
           kind: 'advance',
-          text: `/${command} Save a private skill.`
+          text: direct ? 'Save a private skill.' : `/${command} Save a private skill.`
         },
         202
       );
@@ -509,12 +517,30 @@ it.each(['skill-creator', 'business-system'] as const)(
       ).rows;
       expect(raw).toHaveLength(1);
       const job = JSON.parse(String(raw[0]!.body));
-      expect(job.origin.inputId).toBeTruthy();
+      if (direct) expect(job.origin).toBeUndefined();
+      else expect(job.origin.inputId).toBeTruthy();
+      const owner = await host.owners.current();
+      expect(job.creation).toMatchObject({
+        creator: { kind: 'local-owner', id: owner!.ownerId },
+        deviceId: owner!.deviceId,
+        sessionId: turn.sessionId,
+        source: direct
+          ? {
+              kind: 'native-tool',
+              runId: run!.id,
+              capabilityId: `${prefix}_create`
+            }
+          : {
+              kind: 'session-input',
+              inputId: job.origin.inputId,
+              inputSeq: job.origin.inputSeq
+            }
+      });
       expect(job.modelOrigin).toMatchObject({
         runId: run!.id,
         sessionId: turn.sessionId,
         bindingDigest: run!.binding!.closureDigest,
-        principal: { subjectId: me.id }
+        principal: { subjectId: me.scope.userId }
       });
       expect(job.pins['skill.create'].code.artifacts.length).toBeGreaterThan(1);
       const codeOwner = (
@@ -522,7 +548,7 @@ it.each(['skill-creator', 'business-system'] as const)(
           'SELECT id FROM authoring_code_owner WHERE singleton=1'
         )
       ).rows[0]!.id;
-      expect(codeOwner).not.toBe(me.id);
+      expect(codeOwner).not.toBe(me.scope.userId);
       for (const pin of job.pins['skill.create'].code.artifacts) {
         const row = (
           await host.runtime.context.sqliteDatabase.query(
@@ -618,7 +644,7 @@ it.each(['skill-creator', 'business-system'] as const)(
             uiPort: uiPort!,
             port: (address as { port: number }).port,
             cookieName: config.identity.cookieName,
-            token: boot.login.token,
+            token: boot.token,
             sessionId: natural.sessionId,
             workflowId: workflows[0]!.id
           });
@@ -639,6 +665,18 @@ it.each(['skill-creator', 'business-system'] as const)(
         const recovered = await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`);
         expect(recovered.creations[0].id).toBe(job.id);
         expect(recovered.creations[0].artifacts[0].entityId).toBe(job.artifacts[0].draft.entityId);
+        expect(
+          JSON.parse(
+            String(
+              (
+                await host.runtime.context.sqliteDatabase.query(
+                  'SELECT body FROM session_creations WHERE id=?',
+                  [job.id]
+                )
+              ).rows[0]!.body
+            )
+          ).creation
+        ).toEqual(job.creation);
         expect(
           (await call('GET', `/api/v1/business-workflows/${workflows[0]!.id}`)).workflow.id
         ).toBe(workflows[0]!.id);
@@ -804,6 +842,18 @@ it.each(['skill-creator', 'business-system'] as const)(
       const recovered = (await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`))
         .creations;
       expect(recovered.map((j: { id: string }) => j.id)).toEqual([job.id]);
+      expect(
+        JSON.parse(
+          String(
+            (
+              await host.runtime.context.sqliteDatabase.query(
+                'SELECT body FROM session_creations WHERE id=?',
+                [job.id]
+              )
+            ).rows[0]!.body
+          )
+        ).creation
+      ).toEqual(job.creation);
       expect(recovered[0].artifacts[0].publication.revisionId).toBe(revisionId);
       const restoredOpt = (await call('GET', `/api/v1/sessions/${optTurn.sessionId}/optimizations`))
         .optimizations[0];

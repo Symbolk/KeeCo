@@ -1,3 +1,4 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@keeco/shared/auth';
 import { apiCommand } from '../../shared/api';
@@ -19,7 +20,7 @@ export function useRemoteSessionGroups(refresh = 0) {
   const query = useQuery({
     queryKey: [
       'peer-session-navigation',
-      user?.accountId ?? `${user?.tenantId}:${user?.id}`,
+      authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`,
       refresh
     ],
     queryFn: () =>

@@ -74,7 +74,7 @@ beforeEach(() => {
   state.invite = false;
   state.request.mockReset();
 });
-it('shows the local device card directly and carries the connected enterprise address without credentials', async () => {
+it('creates the local device card only after an explicit action and carries the connected enterprise address without credentials', async () => {
   state.request.mockImplementation(async (path: string) => {
     if (path === '/api/v1/account/connection')
       return {
@@ -95,6 +95,8 @@ it('shows the local device card directly and carries the connected enterprise ad
     return {};
   });
   mount();
+  if (state.mode === 'local')
+    fireEvent.click(await screen.findByRole('button', { name: '添加设备' }));
   const qr = await screen.findByTestId('qr');
   expect(readConnectionCode(qr.getAttribute('data-value')!)).toMatchObject({
     kind: 'device',
@@ -106,7 +108,7 @@ it('shows the local device card directly and carries the connected enterprise ad
   expect(state.request.mock.calls.some(([path]) => path.includes('/device-access'))).toBe(false);
   expect(screen.queryByRole('textbox')).toBeNull();
 });
-it('prepares the network automatically and provides device approval on the card itself', async () => {
+it('prepares the network on request and provides device approval on the card itself', async () => {
   let enabled = false,
     decision = false;
   state.request.mockImplementation(async (path: string) => {
@@ -123,7 +125,8 @@ it('prepares the network automatically and provides device approval on the card 
                 direction: 'incoming',
                 state: decision ? 'paired' : 'pending',
                 acknowledged: true,
-                fingerprint: 'fingerprint'
+                fingerprint: 'fingerprint',
+                verificationCode: '12345 67890'
               }
             ]
           : []
@@ -140,12 +143,14 @@ it('prepares the network automatically and provides device approval on the card 
     return {};
   });
   mount();
-  await screen.findByRole('button', { name: '允许连接' });
+  fireEvent.click(await screen.findByRole('button', { name: '添加设备' }));
+  await screen.findByText('12345 67890');
+  await screen.findByRole('button', { name: '一致，允许连接' });
   expect(state.request.mock.calls.some(([path]) => path.endsWith('/prepare'))).toBe(true);
   expect(state.request.mock.calls.some(([path]) => path.endsWith('/interfaces'))).toBe(false);
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.queryByRole('button', { name: '开启并继续' })).toBeNull();
-  fireEvent.click(await screen.findByRole('button', { name: '允许连接' }));
+  fireEvent.click(await screen.findByRole('button', { name: '一致，允许连接' }));
   await waitFor(() =>
     expect(state.request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/decide', {
       method: 'POST',
@@ -154,6 +159,7 @@ it('prepares the network automatically and provides device approval on the card 
   );
 });
 it('shows a non-secret service code on the cloud card and only exposes invitations to permitted actors', async () => {
+  state.mode = 'cloud';
   state.request.mockResolvedValue({ mode: 'cloud', connections: [] });
   const view = mount();
   const qr = await screen.findByTestId('qr');
@@ -174,23 +180,20 @@ it('shows a non-secret service code on the cloud card and only exposes invitatio
 
 it('shows account and enterprise information with the QR, and copies only the authoritative account ID', async () => {
   state.request.mockImplementation(async (path: string) => {
-    if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
-    if (path.endsWith('/status') || path.endsWith('/prepare')) return ready;
-    if (path.endsWith('/invite')) return { code: encoded, expiresAt: '2030-01-01T00:00:00Z' };
+    if (path === '/api/v1/account/connection') return { mode: 'cloud', connections: [] };
     return {};
   });
   const view = mount();
   await screen.findByTestId('qr');
   expect(screen.getByText('me@example.test')).toBeTruthy();
   expect(screen.getByText('账号与安全')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: '企业' })).toBeTruthy();
   fireEvent.click(screen.getByText('账号与安全'));
   fireEvent.click(screen.getByRole('button', { name: '复制账号 ID' }));
   expect(state.copy).toHaveBeenCalledWith(state.accountId);
   view.unmount();
   state.accountId = undefined;
   mount();
-  expect(screen.getByText('账号 ID 暂不可用')).toBeTruthy();
+  expect(await screen.findByText('账号 ID 暂不可用')).toBeTruthy();
   expect(screen.queryByText('member-not-account')).toBeNull();
   expect(screen.queryByRole('button', { name: '复制账号 ID' })).toBeNull();
 });
@@ -207,6 +210,7 @@ it('renews an expired card automatically without a generate or refresh step', as
     return {};
   });
   mount();
+  fireEvent.click(await screen.findByRole('button', { name: '添加设备' }));
   await screen.findByTestId('qr');
   expect(issued).toBe(2);
   expect(screen.queryByRole('button', { name: '显示新的二维码' })).toBeNull();
@@ -232,7 +236,47 @@ it('does not choose an enterprise for a device card when several services are co
     return {};
   });
   mount();
+  fireEvent.click(await screen.findByRole('button', { name: '添加设备' }));
   const qr = await screen.findByTestId('qr');
   expect(readConnectionCode(qr.getAttribute('data-value')!)).not.toHaveProperty('serviceOrigin');
   expect(screen.queryByRole('combobox')).toBeNull();
+});
+
+it('opening the local page neither starts pairing nor exposes a local account ID', async () => {
+  state.request.mockImplementation(async (path: string) =>
+    path === '/api/v1/account/connection' ? { mode: 'local', connections: [] } : ready
+  );
+  mount();
+  await screen.findByRole('button', { name: '添加设备' });
+  expect(screen.queryByText('账号 ID')).toBeNull();
+  expect(screen.queryByText('me@example.test')).toBeNull();
+  expect(screen.queryByText('登录方式')).toBeNull();
+  expect(state.request.mock.calls.some(([path]) => /\/(prepare|invite|decide)$/.test(path))).toBe(
+    false
+  );
+});
+
+it('does not permit blind approval when the host has no verification digits', async () => {
+  state.request.mockImplementation(async (path: string) =>
+    path === '/api/v1/account/connection'
+      ? { mode: 'local', connections: [] }
+      : {
+          ...ready,
+          pairs: [
+            {
+              id: 'pair',
+              direction: 'incoming',
+              state: 'pending',
+              label: '手机',
+              fingerprint: 'private fingerprint'
+            }
+          ]
+        }
+  );
+  mount();
+  const approve = await screen.findByRole('button', { name: '一致，允许连接' });
+  expect((approve as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByText('private fingerprint')).toBeNull();
+  fireEvent.click(approve);
+  expect(state.request.mock.calls.some(([path]) => path.endsWith('/decide'))).toBe(false);
 });

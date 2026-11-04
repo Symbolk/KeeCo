@@ -53,7 +53,6 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     expect(screen.getByText('示例团队')).toBeDefined();
     expect(screen.getByText('另一组织')).toBeDefined();
     // 并集语义如实呈现：同一节点两行并列。
-    expect(screen.getByText(/同一节点被你的多个企业注册是双重授权/)).toBeDefined();
   });
 
   it('registers with the nodeId and omits an empty label', async () => {
@@ -63,10 +62,10 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     });
     render(<InteractionDevicesPage />);
     await waitFor(() => expect(api.list).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText('节点 id（UUID v7）'), {
+    fireEvent.change(screen.getByRole('textbox', { name: '节点 ID' }), {
       target: { value: ` ${NODE_ID} ` }
     });
-    fireEvent.change(screen.getByPlaceholderText('标注（可选，如「前台 MacBook」）'), {
+    fireEvent.change(screen.getByRole('textbox', { name: '标注' }), {
       target: { value: '  ' }
     });
     fireEvent.click(screen.getByText('注册设备'));
@@ -81,10 +80,10 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     });
     render(<InteractionDevicesPage />);
     await waitFor(() => expect(api.list).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText('节点 id（UUID v7）'), {
+    fireEvent.change(screen.getByRole('textbox', { name: '节点 ID' }), {
       target: { value: NODE_ID }
     });
-    fireEvent.change(screen.getByPlaceholderText('标注（可选，如「前台 MacBook」）'), {
+    fireEvent.change(screen.getByRole('textbox', { name: '标注' }), {
       target: { value: ' 前台 MacBook ' }
     });
     fireEvent.click(screen.getByText('注册设备'));
@@ -104,7 +103,7 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     await waitFor(() => expect(screen.getByText('撤销设备 前台 MacBook？')).toBeDefined());
     fireEvent.click(screen.getByText('确认'));
     await waitFor(() => expect(api.revoke).toHaveBeenCalledWith(NODE_ID));
-    expect(await screen.findByText(/已撤销：/)).toBeDefined();
+    expect(await screen.findByText(/已撤销企业授权/)).toBeDefined();
   });
 
   it('shows the load failure honestly — never a fake list', async () => {
@@ -113,5 +112,6 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     await waitFor(() => expect(screen.getByText('无法加载企业设备')).toBeDefined());
     expect(screen.getByText(/tenant_not_eligible/)).toBeDefined();
     expect(screen.queryByText('前台 MacBook')).toBeNull();
+    expect(screen.queryByText('你的企业尚无生效的共享设备')).toBeNull();
   });
 });

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
+  SqliteSessionStore,
+  SqliteRunBindingPort,
   SessionSyncDomain,
   SyncEngine,
   SyncHorizonUnprovenError,
@@ -69,23 +71,12 @@ interface Fixture {
 async function openFixture(stamps: ReadonlyArray<readonly [string, number]>): Promise<Fixture> {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-sync-s16-'));
   const db = await SqliteDatabase.open(join(dir, 's16.db'));
+  await new SqliteSessionStore(db, new SqliteRunBindingPort(db)).initialize();
   await db.transaction([
-    {
-      sql: `CREATE TABLE sessions (
-        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
-        owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, lifecycle TEXT NOT NULL,
-        title TEXT NOT NULL, revision INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
-    },
-    // The Session projection LEFT JOINs memberships; direct ownership is the
-    // membership-free path, so the table exists but stays empty here.
-    {
-      sql: `CREATE TABLE session_memberships (
-        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
-        principal_type TEXT NOT NULL, principal_id TEXT NOT NULL, status TEXT NOT NULL)`
-    },
     ...stamps.map(([id, stamp]) => ({
-      sql: `INSERT INTO sessions VALUES
-        ('${id}','t1','w1','human','u1','open','${id}',1,${stamp})`
+      sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES
+        (?,'t1','w1','u1',?,?,?)`,
+      params: [id, id, stamp, stamp]
     }))
   ]);
   return {
@@ -242,7 +233,7 @@ describe('SessionSyncDomain S16 horizon', () => {
       // afterwards. The theorem guarantees 2500 > 2000, so the next pull finds
       // it after the advanced position instead of losing it.
       await fixture.query(
-        `INSERT INTO sessions VALUES ('s3','t1','w1','human','u1','open','s3',1,2500)`,
+        `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES ('s3','t1','w1','u1','s3',2500,2500)`,
         []
       );
       dbNow = 4000; // through = 3000

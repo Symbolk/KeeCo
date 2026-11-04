@@ -1,3 +1,10 @@
+import {
+  SkillAppStoreSource,
+  type AppStoreServices,
+  type AppStoreSkillHost
+} from '@keeco/plugins/composition';
+import { agentAuthoringPrincipal } from './agent-store-publication.js';
+import { registerSkillStorePublication } from './skill-store-publication.js';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import type { Composition } from '@keeco/plugins';
 import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
@@ -7,6 +14,7 @@ import type { ArtifactService } from '@keeco/artifacts';
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import {
   SkillService,
+  type SkillExternalPackageAccess,
   SqliteSkillStore,
   SqliteSkillPublicationStore,
   SkillPublicationService
@@ -25,11 +33,16 @@ import { registerSkillRoutes } from './skill.js';
 import { StandardSkillOwner } from './standard-skill-owner.js';
 import { SqliteStandardSkillOwnerStore } from './standard-skill-owner-store.js';
 
-export async function createLocalSkillService(db: SqliteDatabase, artifacts: ArtifactService) {
+export async function createLocalSkillService(
+  db: SqliteDatabase,
+  artifacts: ArtifactService,
+  externalPackages?: SkillExternalPackageAccess
+) {
   return new SkillService(
     await SqliteSkillStore.open(db),
     undefined,
-    artifactsSkillAccess(artifacts)
+    artifactsSkillAccess(artifacts),
+    externalPackages
   );
 }
 
@@ -37,9 +50,11 @@ export async function createLocalSkillService(db: SqliteDatabase, artifacts: Art
 export async function createLocalSkillServices(
   db: SqliteDatabase,
   artifacts: ArtifactService,
-  existingService?: SkillService
+  existingService?: SkillService,
+  externalPackages?: SkillExternalPackageAccess
 ) {
-  const service = existingService ?? (await createLocalSkillService(db, artifacts));
+  const service =
+    existingService ?? (await createLocalSkillService(db, artifacts, externalPackages));
   const publications = new SkillPublicationService(
     service,
     await SqliteSkillPublicationStore.open(db)
@@ -54,6 +69,8 @@ export async function createLocalSkillServices(
 }
 
 export async function openLocalSkills(options: {
+  appStore?: AppStoreServices;
+  appStoreCurrent?: () => AppStoreServices | undefined;
   app: FastifyInstance;
   composition: Composition;
   db: SqliteDatabase;
@@ -62,20 +79,62 @@ export async function openLocalSkills(options: {
   services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
   hubSources?: HubSourceConfig[];
   prepareMeetingSkills(tenantId: string): Promise<void>;
-  actor(): Promise<{ tenantId: string; userId: string } | null>;
+  prepareOfficeSkills?(tenantId: string): Promise<void>;
+  actor(): Promise<{ tenantId: string; userId: string; ownerId: string } | null>;
 }) {
+  let installedRuntime:
+    Pick<AppStoreSkillHost, 'resolveInstallation' | 'assertInstallation'> | undefined;
   const { service, publications, owner } =
     options.services ?? (await createLocalSkillServices(options.db, options.artifacts));
   const coding = await options.composition.mount({
     name: '@keeco/plugins/builtin/coding',
     plugin: createCodingPlugin(service)
   });
-  const automation = await options.composition.mount({ name: '@keeco/automation/skills', plugin: createAutomationSkillsPlugin(service) });
+  const automation = await options.composition.mount({
+    name: '@keeco/automation/skills',
+    plugin: createAutomationSkillsPlugin(service)
+  });
+  if (options.appStore) {
+    const source = new SkillAppStoreSource(options.appStore.catalog, service, publications, {
+      async authorize(principal, skill) {
+        const actor = await options.actor();
+        return (
+          principal.kind === 'local-owner' &&
+          !!actor &&
+          principal.ownerId === actor.ownerId &&
+          principal.scope.userId === actor.userId &&
+          principal.scope.tenantId === actor.tenantId &&
+          skill.tenantId === actor.tenantId
+        );
+      },
+      async owner(creation, skill) {
+        const actor = await options.actor();
+        return actor &&
+          creation.creator.kind === 'local-owner' &&
+          creation.creator.id === actor.ownerId &&
+          creation.scope.tenantId === actor.tenantId &&
+          creation.scope.userId === actor.userId &&
+          skill.createdBy === actor.userId
+          ? creation.creator
+          : null;
+      }
+    });
+    options.appStore.attachSkillSource(source);
+    registerSkillStorePublication(
+      options.app,
+      service,
+      source,
+      options.appStore,
+      options.appStoreCurrent ?? (() => options.appStore)
+    );
+  }
   registerSkillRoutes(options.app, {
+    authoringPrincipal: agentAuthoringPrincipal,
     prepareCatalog: async (tenantId) => {
       await coding.ctx.codingSkills.ensure(tenantId);
       await automation.ctx.automationSkills.ensure(tenantId);
       await options.prepareMeetingSkills(tenantId);
+      await options.prepareOfficeSkills?.(tenantId);
     },
     service,
     publications,
@@ -127,5 +186,27 @@ export async function openLocalSkills(options: {
       return current?.tenantId === actor.tenantId && current.userId === actor.userId;
     }
   });
-  return { service, publications, hub, hubClient, target, authority: skillAuthorityOf(service) };
+  return {
+    service,
+    publications,
+    hub,
+    hubClient,
+    target,
+    attachInstalledRuntime(host: NonNullable<typeof installedRuntime>) {
+      if (installedRuntime) throw new Error('skill_runtime_already_attached');
+      installedRuntime = host;
+    },
+    authority: skillAuthorityOf(service, {
+      async resolveInstallation(principal, id, skillId) {
+        const host = installedRuntime;
+        if (!host) throw new Error('skill_application_host_unavailable');
+        return host.resolveInstallation(principal, id, skillId);
+      },
+      async assertInstallation(principal, pin) {
+        const host = installedRuntime;
+        if (!host) throw new Error('skill_application_host_unavailable');
+        await host.assertInstallation(principal, pin);
+      }
+    })
+  };
 }

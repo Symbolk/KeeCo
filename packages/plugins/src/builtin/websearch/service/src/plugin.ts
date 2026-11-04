@@ -1,4 +1,5 @@
-import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { Service, type Context } from '@keeco/cordis';
+import type { PluginObject } from '@keeco/plugin-metadata';
 import { WebSearchService, type WebSearchOptions } from './service.js';
 declare module '@keeco/cordis' {
   interface Context {
@@ -12,7 +13,7 @@ export class WebSearchHost extends Service {
     this.service = new WebSearchService(options);
   }
 }
-export function createWebSearchPlugin(options: WebSearchOptions): Plugin.Object {
+export function createWebSearchPlugin(options: WebSearchOptions): PluginObject {
   return {
     name: 'keeco-websearch',
     session: {

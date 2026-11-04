@@ -1,7 +1,7 @@
 import { meetingModelReply, sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { buildBrowserClient } from './helpers/build-browser-client.js';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -104,13 +104,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   });
   const assets = await mkdtemp(join(tmpdir(), 'keeco-meeting-web-assets-'));
   cleanup.push(() => rm(assets, { recursive: true, force: true }));
-  // Other workspace builds may replace dist/client while acceptance runs.
-  // Build the same client sources into this test's own disposable asset directory.
-  execFileSync(
-    process.execPath,
-    [resolve('src/client/node_modules/vite/bin/vite.js'), 'build', '--outDir', assets],
-    { cwd: resolve('src/client'), maxBuffer: 10 << 20, stdio: 'pipe' }
-  );
+  buildBrowserClient(assets);
   const world = await accountWorld(
     cleanup,
     'meeting_online',
@@ -134,24 +128,6 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   const post = (url: string, payload: object) =>
     world.app.inject({ method: 'POST', url, headers, payload });
   const me = (await get('/api/v1/me')).json();
-  const capabilities = (await get('/api/v1/account/capability-authorizations')).json().capabilities;
-  await post('/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: capabilities
-      .filter((item: { id: string }) =>
-        [
-          'agent.capabilities',
-          'session.meeting.read',
-          'session.meeting.next',
-          'session.meeting.update'
-        ].includes(item.id)
-      )
-      .map((item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-        capability: item.id,
-        revision: item.settingsRevision,
-        definitionDigest: item.definitionDigest
-      }))
-  });
   const provider = await post('/api/v1/model-providers?scope=own', {
     providerKey: 'meeting-test',
     name: '会议测试',
@@ -164,7 +140,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     providerId: provider.json().data.id,
     modelId: 'meeting-notes',
     upstreamModelId: 'meeting-notes',
-    name: { zh: '会议模型' },
+    name: '会议模型',
     modelTypes: ['chat'],
     protocol: 'openai.chat',
     contextLength: 32768,
@@ -180,9 +156,14 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   });
   cleanup.push(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1487, height: 1058 } });
-  await context.addCookies([
-    { name: cookie.split('=')[0]!, value: cookie.slice(cookie.indexOf('=') + 1), url: origin }
-  ]);
+  const issued = registered.headers['set-cookie'];
+  await context.addCookies(
+    (Array.isArray(issued) ? issued : [issued!]).map((header) => {
+      const pair = header.split(';', 1)[0]!;
+      const separator = pair.indexOf('=');
+      return { name: pair.slice(0, separator), value: pair.slice(separator + 1), url: origin };
+    })
+  );
   const page = await context.newPage();
   inspectedPage = page;
   page.setDefaultTimeout(15000);
@@ -190,14 +171,15 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect(await page.evaluate(() => typeof (globalThis as { keecoHost?: unknown }).keecoHost)).toBe(
     'undefined'
   );
-  await page.getByRole('radio', { name: /流式识别/ }).click();
+  await page.getByRole('combobox', { name: '识别方式' }).click();
+  await page.getByText('流式识别', { exact: true }).click();
   await page.getByRole('form', { name: '个人语音服务' }).waitFor();
   await page.getByRole('combobox', { name: '服务提供方' }).click();
   await page.getByText('OpenAI 兼容接口', { exact: true }).click();
   await page
-    .getByLabel('WebSocket 地址', { exact: true })
+    .getByRole('textbox', { name: 'WebSocket 地址', exact: true })
     .fill(`ws://127.0.0.1:${(asr.address() as { port: number }).port}`);
-  await page.getByLabel('API Key', { exact: true }).fill('isolated-speech-test');
+  await page.locator('input[aria-label="API Key"]').fill('isolated-speech-test');
   await page.getByRole('button', { name: '保存语音服务' }).click();
   await page.getByText('个人语音服务已保存', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
@@ -207,7 +189,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await input.fill('保留原草稿');
   await page.getByRole('button', { name: '语音与会议', exact: true }).click();
   await page.getByRole('menuitem', { name: '会议模式', exact: true }).click();
-  await page.getByRole('button', { name: '开始会议录音', exact: true }).click();
+  await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
   const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
   const path = `/api/v1/sessions/${sessionId}/meeting`;
   const read = async () => {
@@ -220,9 +202,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   });
   expect(audioBytes).toBeGreaterThan(16000);
   expect(await input.inputValue()).toBe('保留原草稿');
-  expect(await page.getByRole('button', { name: '打开浏览器交互', exact: true }).isVisible()).toBe(
-    true
-  );
+  expect(await input.isEditable()).toBe(true);
   report.checks.push('account_login_shared_composer_microphone_transcript_and_draft');
   await page
     .locator('.sess-meeting-pane')
@@ -248,6 +228,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.getByRole('button', { name: '继续录音', exact: true }).click();
   await vi.waitFor(() => expect(audioBytes).toBeGreaterThan(beforeResume + 6400));
   await page.getByRole('button', { name: '结束会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '结束会议', exact: true }).click();
   await vi.waitFor(async () => expect((await read()).finalized).toBe(true), { timeout: 30000 });
   const saved = await read();
   expect(saved.sources.at(-1).text).toBe('最后一句需要保存。');

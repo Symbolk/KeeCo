@@ -8,8 +8,11 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
+import { findNativeSessionsApplication } from '@keeco/plugins/composition';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
+// Deterministic transport checks persistence, policy renewal and failure handling,
+// not model behavior or real-model product acceptance.
 it('continues without a page, recovers after restart and requires explicit policy renewal', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-companion-continuation-'));
   const seen: string[] = [];
@@ -97,11 +100,11 @@ it('continues without a page, recovers after restart and requires explicit polic
         }
       );
     host = await boot();
-    const login = await host.accounts.localDefault({ ip: null, userAgent: 'isolated' });
+    const login = await host.owners.bootstrap({ ip: null, userAgent: 'isolated' });
     let headers = {
       host: '127.0.0.1',
       origin: 'http://127.0.0.1',
-      cookie: `companion_continuation=${login.login.token}`
+      cookie: `companion_continuation=${login.token}`
     };
     const send = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
@@ -109,7 +112,7 @@ it('continues without a page, recovers after restart and requires explicit polic
     const providerId = newEntityId();
     await catalog.createProvider({
       id: providerId,
-      tenantId: login.tenantId,
+      tenantId: login.owner.tenantId,
       providerKey: 'isolated-companion',
       name: 'Protocol fixture',
       baseUrl: `http://127.0.0.1:${address.port}`,
@@ -124,7 +127,7 @@ it('continues without a page, recovers after restart and requires explicit polic
     for (const [index, id] of modelIds.entries()) {
       await catalog.createModel({
         id,
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         providerId,
         ownerUserId: null,
         modelId: `fixture-${index}`,
@@ -145,7 +148,7 @@ it('continues without a page, recovers after restart and requires explicit polic
         status: 'enabled'
       });
       await catalog.createManualRoute({
-        tenantId: login.tenantId,
+        tenantId: login.owner.tenantId,
         modelCatalogId: id,
         providerId,
         upstreamModelId: `fixture-${index}`,
@@ -157,19 +160,28 @@ it('continues without a page, recovers after restart and requires explicit polic
         status: 'enabled'
       });
     }
-    const capabilities = (
-      await host.app.inject({ url: '/api/v1/account/capability-authorizations', headers })
-    ).json().capabilities;
-    const plan = capabilities.find((item: { id: string }) => item.id === 'agent.plan');
-    const granted = await send('/api/v1/account/capability-settings/batch', {
+    const sessions = await findNativeSessionsApplication(host.runtime.context.appStore.catalog, {
+      kind: 'local-owner',
+      id: login.owner.ownerId
+    });
+    expect(sessions).toBeTruthy();
+    const permissionPath = `/api/v1/app-store/items/${sessions!.item.id}/permissions`;
+    const capabilities = (await host.app.inject({ url: permissionPath, headers })).json()
+      .capabilities as {
+      id: string;
+      settingsRevision: number;
+      definitionDigest: string;
+    }[];
+    const granted = await send(`${permissionPath}/batch`, {
       enabled: true,
-      items: [
-        {
-          capability: plan.id,
-          revision: plan.settingsRevision,
-          definitionDigest: plan.definitionDigest
-        }
-      ]
+      items: ['sessions.read', 'sessions.create', 'sessions.send'].map((id) => {
+        const permission = capabilities.find((item) => item.id === id)!;
+        return {
+          capability: permission.id,
+          revision: permission.settingsRevision,
+          definitionDigest: permission.definitionDigest
+        };
+      })
     });
     expect(granted.statusCode, granted.body).toBe(200);
     const ensured = await send('/api/v1/personal-companion', {});
@@ -232,9 +244,9 @@ it('continues without a page, recovers after restart and requires explicit polic
     host = undefined;
     const callsAtClose = seen.length;
     host = await boot();
-    const resumed = await host.accounts.localDefault({ ip: null, userAgent: 'isolated-restart' });
-    expect(resumed.tenantId).toBe(login.tenantId);
-    headers = { ...headers, cookie: `companion_continuation=${resumed.login.token}` };
+    const resumed = await host.owners.bootstrap({ ip: null, userAgent: 'isolated-restart' });
+    expect(resumed.owner.tenantId).toBe(login.owner.tenantId);
+    headers = { ...headers, cookie: `companion_continuation=${resumed.token}` };
     expect((await goal()).id).toBe(goalId);
     await expect
       .poll(() => seen.length, { timeout: 50000, interval: 250 })
@@ -285,13 +297,17 @@ it('continues without a page, recovers after restart and requires explicit polic
         async () => {
           const response = await host!.app.inject({ url: '/api/self/v1/notifications', headers });
           expect(response.statusCode, response.body).toBe(200);
-          return response
-            .json()
-            .data.some((item: { title: string }) => item.title === '考拉执行失败');
+          return response.json().data;
         },
         { timeout: 15000, interval: 250 }
       )
-      .toBe(true);
+      .toContainEqual(
+        expect.objectContaining({
+          title: 'KeeCo执行失败',
+          level: 'error',
+          actionRoute: `/session/${sessionId}?panel=goals`
+        })
+      );
     expect(failed).toMatchObject({ status: 'paused', nextWake: null });
     expect(failed.authorization.companionPolicy.revision).toBe(4);
     expect((await goals()).filter((item: { id: string }) => item.id === goalId)).toHaveLength(1);

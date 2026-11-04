@@ -45,6 +45,17 @@ export function wordFontFamily(format: TextFormat): string {
     : ['Songti SC', 'SimSun'];
   return [...latin, ...eastAsian].map((font) => JSON.stringify(font)).join(', ') + ', serif';
 }
+/** A stored zero is an explicit paragraph setting, not a request for UI defaults. */
+export function wordParagraphStyle(format: TextFormat): CSSProperties {
+  return {
+    textAlign: format.align,
+    lineHeight:
+      format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
+    textIndent: format.firstLineChars === undefined ? undefined : `${format.firstLineChars}em`,
+    marginTop: format.spaceBeforePt === undefined ? undefined : `${format.spaceBeforePt}pt`,
+    marginBottom: format.spaceAfterPt === undefined ? undefined : `${format.spaceAfterPt}pt`
+  };
+}
 export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {
   none: 'transparent',
   black: '#000000',

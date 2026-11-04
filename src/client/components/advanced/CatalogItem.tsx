@@ -2,7 +2,8 @@ import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { AssetIdentifier } from '../basic/AssetIdentifier';
-import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+import { ListRow } from './PageSkeletons';
 import './CatalogItem.css';
 import { useSettingsLayout } from './SettingsLayout';
 
@@ -81,19 +82,9 @@ export function CatalogItem({
   const surface = settings ? 'plain' : (explicitSurface ?? inherited.surface ?? 'outlined');
   const density = settings ? 'compact' : (explicitDensity ?? inherited.density ?? 'standard');
   const iconTone = explicitIconTone ?? inherited.iconTone ?? 'primary';
-  const openOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (
-      event.target !== event.currentTarget ||
-      !onOpen ||
-      (event.key !== 'Enter' && event.key !== ' ')
-    )
-      return;
-    event.preventDefault();
-    onOpen();
-  };
 
   return (
-    <div
+    <ListRow
       className={`catalog-item ${className}`.trim()}
       data-layout={layout}
       data-surface={surface}
@@ -105,8 +96,7 @@ export function CatalogItem({
       data-stacked-meta={stackedMeta || undefined}
       role={onOpen ? interactionRole : undefined}
       tabIndex={onOpen ? 0 : undefined}
-      onClick={onOpen}
-      onKeyDown={openOnKey}
+      onOpen={onOpen}
       aria-label={
         onOpen ? (ariaLabel ?? interfaceCopy('查看{{v0}}', { v0: item.title })) : undefined
       }
@@ -173,6 +163,6 @@ export function CatalogItem({
           {actions}
         </div>
       ) : null}
-    </div>
+    </ListRow>
   );
 }

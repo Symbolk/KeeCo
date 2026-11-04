@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { PgWorkflowInteractionStore } from './workflow-interactions-pg.js';
 import type {
   WorkflowInteractionStore,
+  WorkflowExecutionAttention,
   WorkflowWaitRecord,
   WorkflowWaitUpdate,
   WorkflowEffectResolution
@@ -372,6 +373,37 @@ export class StoredWorkflowInteractions {
       }
     };
   }
+  async attention(
+    tenantId: string,
+    userId: string,
+    executionIds: string[]
+  ): Promise<Map<string, WorkflowExecutionAttention>> {
+    const result = new Map(
+      executionIds.map((id) => [id, { approvals: 0, questions: 0, actionable: 0 }])
+    );
+    for (const wait of await this.store.pendingHumanWaits(
+      tenantId,
+      userId,
+      executionIds,
+      this.now()
+    )) {
+      const attention = result.get(wait.execution_id);
+      if (!attention) continue;
+      if (wait.node_kind === 'Question') {
+        attention.questions++;
+        attention.actionable++;
+      } else {
+        attention.approvals++;
+        if (
+          wait.configuration.approverUserIds?.includes(userId) &&
+          !wait.decisions.some((decision) => decision.userId === userId)
+        )
+          attention.actionable++;
+      }
+    }
+    return result;
+  }
+
   async observe(
     tenantId: string,
     executionId: string,

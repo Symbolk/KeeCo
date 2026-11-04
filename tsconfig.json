@@ -2,6 +2,9 @@
   "files": [],
   "references": [
     {
+      "path": "./packages/app-store"
+    },
+    {
       "path": "./packages/plugins/src/builtin/computer/cua"
     },
     {
@@ -213,6 +216,9 @@
     },
     {
       "path": "packages/plugins/src/builtin/connections/service"
+    },
+    {
+      "path": "./packages/plugin-metadata"
     }
   ]
 }

@@ -39,7 +39,7 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
           pinned: false
         }
       });
-      void message.success('授权已创建，可在协作中添加此智能体');
+      void message.success('授权已创建');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '授权失败，请重试');
     }
@@ -69,12 +69,6 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
 
   return (
     <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-      <Alert
-        type="info"
-        showIcon
-        title="设置谁可以使用这个智能体"
-        description="默认仅自己使用。授权后，可以在协作中选择该智能体；不会改变智能体的发布内容。"
-      />
       {error ? <Alert type="error" showIcon title={error} /> : null}
       <Form<GrantValues>
         form={form}

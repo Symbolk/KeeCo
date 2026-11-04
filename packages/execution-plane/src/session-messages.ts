@@ -1,7 +1,11 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
 import type { Pool } from 'pg';
-import { readNativeFinalization, type CallRecord, type SessionModelDelta } from '@keeco/agent-runtime';
+import {
+  readNativeFinalization,
+  type CallRecord,
+  type SessionModelDelta
+} from '@keeco/agent-runtime';
 import type { SessionPreviewFrame } from '@keeco/contracts';
 import { creatorModelReceipt } from '@keeco/plugins/builtin/authoring';
 

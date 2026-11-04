@@ -1,4 +1,5 @@
-import {sessionImportOriginSchema} from '@keeco/contracts';
+import { attentionSql, attentionSessionsSql } from './attention.js';
+import { sessionImportOriginSchema } from '@keeco/contracts';
 import { RECOVERY_ITEM_SQL } from './recovery/model.js';
 import { membershipEvent } from './membership-events.js';
 import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';
@@ -37,6 +38,7 @@ import {
   type DelegationSettlement,
   type SessionDelegationRecord,
   type SessionDelegationStore,
+  questionOffersOption,
   type SessionQuestionRecord
 } from './delegation.js';
 import {
@@ -351,7 +353,7 @@ interface QuestionRow extends QueryResultRow {
   source_key: string | null;
   response_mode: 'continue' | 'respond';
   question: string;
-  options: string[] | null;
+  options: SessionQuestionRecord['options'];
   blocking: string;
   asked_by_run: string | null;
   source_input_seq: string | number | null;
@@ -558,18 +560,36 @@ export class PgSessionStore
       management?: { commandKey: string; projectId?: string };
     }
   ): Promise<SessionRecord> {
-    const imported=input.importOrigin?sessionImportOriginSchema.parse(input.importOrigin):null;
-    if(imported && (imported.sourceSessionId===input.sessionId || input.ownerType!=='human')) throw new Error('session_import_identity_conflict');
+    const imported = input.importOrigin
+      ? sessionImportOriginSchema.parse(input.importOrigin)
+      : null;
+    if (imported && (imported.sourceSessionId === input.sessionId || input.ownerType !== 'human'))
+      throw new Error('session_import_identity_conflict');
     for (const alias of input.aliases ?? []) assertCurrentAliasKind(alias.sourceKind);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      if(imported) {
-        await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))',['session-import',input.sessionId]);
-        const existing=(await client.query<SessionRow>('SELECT * FROM sessions WHERE id=$1',[input.sessionId])).rows[0];
-        if(existing) {
-          if(existing.tenant_id!==input.tenantId || existing.owner_type!=='human' || existing.owner_id!==input.ownerId || existing.lifecycle==='tombstoned' || !existing.import_origin || JSON.stringify(sessionImportOriginSchema.parse(existing.import_origin))!==JSON.stringify(imported)) throw new Error('session_import_identity_conflict');
-          await client.query('COMMIT');return mapSession(existing);
+      if (imported) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [
+          'session-import',
+          input.sessionId
+        ]);
+        const existing = (
+          await client.query<SessionRow>('SELECT * FROM sessions WHERE id=$1', [input.sessionId])
+        ).rows[0];
+        if (existing) {
+          if (
+            existing.tenant_id !== input.tenantId ||
+            existing.owner_type !== 'human' ||
+            existing.owner_id !== input.ownerId ||
+            existing.lifecycle === 'tombstoned' ||
+            !existing.import_origin ||
+            JSON.stringify(sessionImportOriginSchema.parse(existing.import_origin)) !==
+              JSON.stringify(imported)
+          )
+            throw new Error('session_import_identity_conflict');
+          await client.query('COMMIT');
+          return mapSession(existing);
         }
       }
       let managementDigest: string | undefined;
@@ -619,10 +639,13 @@ export class PgSessionStore
           input.now
         ]
       );
-      if(imported) {
-        if(!inserted.rows[0]) throw new Error('session_import_identity_conflict');
-        await client.query('UPDATE sessions SET import_origin=$1 WHERE id=$2',[imported,input.sessionId]);
-        if(inserted.rows[0]) inserted.rows[0].import_origin=imported;
+      if (imported) {
+        if (!inserted.rows[0]) throw new Error('session_import_identity_conflict');
+        await client.query('UPDATE sessions SET import_origin=$1 WHERE id=$2', [
+          imported,
+          input.sessionId
+        ]);
+        if (inserted.rows[0]) inserted.rows[0].import_origin = imported;
       }
       if (input.aliases && input.aliases.length > 0) {
         for (const alias of input.aliases) {
@@ -836,6 +859,8 @@ export class PgSessionStore
     principalId: string,
     options?: {
       runningOnly?: boolean;
+      attentionOnly?: boolean;
+      sessionIds?: readonly string[];
       limit?: number;
       cursor?: string;
       subjects?: readonly { tenantId: string; userId: string }[];
@@ -851,6 +876,11 @@ export class PgSessionStore
       params.push(new Date(at), id);
       cursorFilter = ' AND (s.updated_at, s.id) < ($4, $5)';
     }
+    let attentionFilter = options?.attentionOnly ? ` AND ${attentionSessionsSql('pg')}` : '';
+    if (options?.sessionIds) {
+      params.push(options.sessionIds);
+      attentionFilter += ` AND s.id = ANY($${params.length}::text[])`;
+    }
     const result = await this.pool.query<SessionRow>(
       `SELECT s.* FROM sessions s
        WHERE s.workspace_id = $2 AND s.lifecycle <> 'tombstoned'
@@ -861,7 +891,7 @@ export class PgSessionStore
          AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
            AND i.input_seq=1 AND i.authority_ceiling#>>'{executionBinding,agentDebug,agentId}' IS NOT NULL)
          ${options?.runningOnly ? "AND s.lifecycle='open' AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.run_role IN ('root','continuation') AND r.parent_run_id IS NULL AND r.status='running')" : ''}
-         ${cursorFilter}
+         ${cursorFilter} ${attentionFilter}
        ORDER BY s.updated_at DESC, s.id DESC
        LIMIT $3`,
       params
@@ -1621,6 +1651,7 @@ export class PgSessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
     }
@@ -1641,6 +1672,7 @@ export class PgSessionStore
          AND (NOT $8::boolean OR payload->>'compacted'='true')
          AND (NOT $6::boolean OR (kind='question' AND payload->>'status'='open')
            OR (kind='call' AND payload->'approval'->>'status'='pending'))
+         ${options?.attentionOnly ? `AND ${attentionSql('pg', 'session_items')}` : ''}
        ORDER BY through_seq ${options?.beforeSeq === undefined ? 'ASC' : 'DESC'}
        LIMIT $4`,
       [
@@ -1861,8 +1893,19 @@ export class PgSessionStore
       ]);
       if (patch.sessionFence) {
         const f = patch.sessionFence;
-        const valid = await client.query("SELECT 1 FROM sessions WHERE id=$1 AND tenant_id=$2 AND lifecycle='open' AND NOT dispatch_paused AND policy_revision=$3 AND control_revision=$4 AND stop_epoch=$5 AND next_input_seq=$6", [sessionId, scope.tenantId, f.policyRevision, f.controlRevision, f.stopEpoch, f.nextInputSeq]);
-        if (!valid.rowCount) throw new SessionError('goal_revision_conflict', '目标完成依据已过期。');
+        const valid = await client.query(
+          "SELECT 1 FROM sessions WHERE id=$1 AND tenant_id=$2 AND lifecycle='open' AND NOT dispatch_paused AND policy_revision=$3 AND control_revision=$4 AND stop_epoch=$5 AND next_input_seq=$6",
+          [
+            sessionId,
+            scope.tenantId,
+            f.policyRevision,
+            f.controlRevision,
+            f.stopEpoch,
+            f.nextInputSeq
+          ]
+        );
+        if (!valid.rowCount)
+          throw new SessionError('goal_revision_conflict', '目标完成依据已过期。');
       }
       const updated = await client.query<GoalRow>(
         `UPDATE session_goals SET ${sets.join(', ')}
@@ -2336,7 +2379,7 @@ export class PgSessionStore
       sourceKey?: string;
       responseMode?: 'continue' | 'respond';
       question: string;
-      options: readonly string[] | null;
+      options: SessionQuestionRecord['options'];
       blocking: SessionQuestionRecord['blocking'];
       askedByRun: string | null;
       sourceInputSeq?: number | null;
@@ -2469,7 +2512,7 @@ export class PgSessionStore
           !member ||
           !roleAllows(member.role as SessionMemberRole, 'interaction.respond') ||
           (!roleAllows(member.role as SessionMemberRole, 'input.submit') &&
-            (typeof answer !== 'string' || !current.options?.includes(answer))) ||
+            !questionOffersOption(current.options, answer)) ||
           (member.role !== 'owner' &&
             !member.history_grant &&
             (current.source_input_seq == null ||

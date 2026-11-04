@@ -1,8 +1,10 @@
 import { expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import { createLocalSandboxReadiness } from '../packages/execution-plane/src/local-sandbox-readiness.js';
 import {
   CapabilityPermissions,
   NativeAgentTools,
+  permissionDigest,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
@@ -226,6 +228,34 @@ it('projects readiness independently of single-call approval, disable and revoca
       }
     }
   );
+  const preparation = {
+    kind: 'native-tool-preparation' as const,
+    runId: run.id,
+    runtimeSessionId: newEntityId(),
+    writerFence: 'isolated-writer',
+    callId: 'tool:once',
+    generation: 1,
+    bindingDigest: 'a'.repeat(64)
+  };
+  let declared: string | undefined;
+  // Isolate readiness from the declaration store while binding this one fixture receipt
+  // to the run, prepared call, arguments and offered scope.
+  permissions.attachApplications({
+    async declare(reference, current, definition, args, offer) {
+      if (
+        reference !== preparation ||
+        current.id !== run.id ||
+        definition.id !== 'project.process.run'
+      )
+        throw new Error('unexpected declaration');
+      declared = permissionDigest([current.id, reference.callId, definition.id, args, offer]);
+      return { id: newEntityId(), capability: definition.id, destination: 'Isolated project' };
+    },
+    async matches(current, capability, args, offer, callId) {
+      return declared === permissionDigest([current.id, callId, capability, args, offer]);
+    },
+    list: async () => []
+  });
   const native = new NativeAgentTools({ store: new InMemoryRunStore(), permissions });
   const discovery = capabilityDiscoveryTool(native);
   await expect(
@@ -250,6 +280,7 @@ it('projects readiness independently of single-call approval, disable and revoca
   );
   const input = {
     runId: run.id,
+    preparation,
     tenantId: run.tenantId,
     capabilityId: 'project.process.run',
     toolName: 'project.process.run',
@@ -284,6 +315,9 @@ it('projects readiness independently of single-call approval, disable and revoca
     'capability_permission_denied'
   );
   approved = true;
+  await expect(permissions.assertCall(run, 'project.process.run', {}, 'different')).rejects.toThrow(
+    'application_call_declaration_required'
+  );
   await expect(
     permissions.assertCall(run, 'project.process.run', {}, 'once')
   ).resolves.toMatchObject({ capability: 'project.process.run' });

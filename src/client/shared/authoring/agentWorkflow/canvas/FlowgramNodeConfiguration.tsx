@@ -1,4 +1,5 @@
 import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { viewportPopupPlacements } from '@keeco/components/basic';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -2703,8 +2704,9 @@ function PluginConfiguration({ nodeId }: { nodeId: string }) {
                 const operation = resource
                   ? workflowPluginOperationForResource(resource, value.operation)
                   : value.operation;
-                onChange({ ...value, pluginBindingId, operation });
-                resources.onSelectPlugin?.(nodeId, pluginBindingId, operation);
+                if (resources.onSelectPlugin)
+                  resources.onSelectPlugin(nodeId, pluginBindingId, operation);
+                else onChange({ ...value, pluginBindingId, operation });
               }}
               action={
                 !resources.pluginsLoading && options.length === 0 ? (
@@ -2926,8 +2928,9 @@ function EnterpriseActionConfiguration({
                   const operation = resource
                     ? workflowPluginOperationForResource(resource, value.operation)
                     : value.operation;
-                  onChange({ ...value, pluginBindingId, operation });
-                  resources.onSelectPlugin?.(nodeId, pluginBindingId, operation);
+                  if (resources.onSelectPlugin)
+                    resources.onSelectPlugin(nodeId, pluginBindingId, operation);
+                  else onChange({ ...value, pluginBindingId, operation });
                 }}
               />
             ) : null}
@@ -2991,8 +2994,9 @@ function KnowledgeConfiguration({ nodeId }: { nodeId: string }) {
           unavailableLabel="原知识插件已不可用"
           options={options}
           onChange={(pluginBindingId) => {
-            onChange({ ...value, pluginBindingId, operation: 'retrieve' });
-            resources.onSelectPlugin?.(nodeId, pluginBindingId, 'retrieve');
+            if (resources.onSelectPlugin)
+              resources.onSelectPlugin(nodeId, pluginBindingId, 'retrieve');
+            else onChange({ ...value, pluginBindingId, operation: 'retrieve' });
           }}
           action={
             !resources.pluginsLoading && options.length === 0 ? (
@@ -3769,6 +3773,7 @@ function ResourceSelectControl({
     >
       <Select
         showSearch={{ optionFilterProp: 'label' }}
+        builtinPlacements={viewportPopupPlacements}
         value={resolvedValue}
         placeholder={placeholder}
         aria-label={label}

@@ -1,0 +1,257 @@
+{
+  "date": "2026-11-03",
+  "scope": "Current workspace source inventory, not end-to-end capability acceptance.",
+  "coverage": {
+    "entry": ["apps/desktop", "apps/mobile", "apps/device-host", "src/client/app"],
+    "session": [
+      "packages/h2h",
+      "packages/plugins/src/builtin/sessions",
+      "packages/plugins/src/builtin/session-management",
+      "packages/plugins/src/builtin/session-commands",
+      "packages/plugins/src/builtin/interactions",
+      "packages/plugins/src/builtin/command-ask",
+      "packages/plugins/src/builtin/command-compact",
+      "packages/plugins/src/builtin/command-execute",
+      "packages/plugins/src/builtin/command-goal",
+      "packages/plugins/src/builtin/command-permission",
+      "packages/plugins/src/builtin/command-plan"
+    ],
+    "work": [
+      "packages/automation",
+      "packages/notifications",
+      "packages/plugins/src/builtin/meeting",
+      "packages/plugins/src/builtin/meeting-agenda",
+      "packages/plugins/src/builtin/personal-todos",
+      "packages/plugins/src/builtin/notifications",
+      "packages/plugins/src/builtin/automation"
+    ],
+    "projects": [
+      "packages/plugins/src/builtin/projects",
+      "packages/plugins/src/builtin/project-files",
+      "packages/plugins/src/builtin/work-management",
+      "packages/plugins/src/builtin/coding",
+      "packages/plugins/src/builtin/user-terminal"
+    ],
+    "content": [
+      "packages/document",
+      "packages/artifacts",
+      "packages/plugins/src/builtin/office",
+      "packages/plugins/src/builtin/files",
+      "packages/plugins/src/builtin/whiteboard"
+    ],
+    "data": [
+      "packages/highlights",
+      "packages/tags",
+      "packages/plugins/src/builtin/data",
+      "packages/plugins/src/builtin/knowledge",
+      "packages/plugins/src/builtin/research",
+      "packages/plugins/src/builtin/websearch"
+    ],
+    "memory": [
+      "packages/agent-context",
+      "packages/conversion",
+      "packages/plugins/src/builtin/memory"
+    ],
+    "creation": [
+      "packages/plugins/src/builtin/agents",
+      "packages/plugins/src/builtin/skills",
+      "packages/plugins/src/builtin/workflows",
+      "packages/plugins/src/builtin/authoring",
+      "packages/plugins/src/builtin/external-agents"
+    ],
+    "store": [
+      "packages/app-store",
+      "packages/plugin-platform",
+      "packages/plugin-metadata",
+      "packages/plugins",
+      "packages/cordis",
+      "packages/cordis-plugin-loader",
+      "packages/cordis-plugin-include",
+      "packages/imports"
+    ],
+    "external": [
+      "packages/channels",
+      "packages/plugins/src/builtin/connectors",
+      "packages/plugins/src/builtin/connections"
+    ],
+    "system": [
+      "packages/plugins/src/builtin/system-apps",
+      "packages/plugins/src/builtin/browser",
+      "packages/plugins/src/builtin/computer",
+      "native"
+    ],
+    "peers": [
+      "packages/interaction-node",
+      "packages/interaction-runtime",
+      "packages/interaction-contracts",
+      "packages/interaction-client",
+      "packages/interaction-view"
+    ],
+    "identity": ["packages/identity", "packages/plugins/src/builtin/directory"],
+    "permission": [
+      "packages/secrets",
+      "packages/plugins/src/builtin/permissions",
+      "packages/plugins/src/builtin/credentials"
+    ],
+    "model": [
+      "packages/model-gateway",
+      "packages/model-adapters",
+      "packages/asr",
+      "packages/usage",
+      "packages/quota",
+      "packages/plugins/src/builtin/model-routing",
+      "packages/plugins/src/builtin/speech"
+    ],
+    "runtime": [
+      "packages/harness",
+      "packages/agent-runtime",
+      "packages/execution-plane",
+      "packages/agent-protocol",
+      "packages/protocol-a2a",
+      "packages/protocol-acp",
+      "packages/protocol-mcp"
+    ],
+    "foundation": [
+      "apps/api",
+      "apps/cli",
+      "packages/storage",
+      "packages/config",
+      "packages/redis",
+      "packages/contracts",
+      "packages/ids",
+      "packages/cosmokit",
+      "packages/schemastery",
+      "packages/branding",
+      "packages/legacy-history",
+      "src/client/components",
+      "src/client/shared",
+      "migrations"
+    ],
+    "governance": ["packages/monitor", "packages/traces", "src/client/admin"],
+    "quality": [
+      "packages/evaluation",
+      "packages/experimentation",
+      "packages/bench-skillsbench",
+      "deploy",
+      "scripts",
+      "tests",
+      "src/documentation"
+    ]
+  },
+  "counts": {
+    "apps": 5,
+    "packages": 51,
+    "builtin_modules": 43
+  },
+  "unmapped": [],
+  "sources": [
+    {
+      "path": "AGENTS.md",
+      "sha256": "05684ea3b49f397ab848a42c21d4e685b1034d13357b169dbc7c25f80d444ac1"
+    },
+    {
+      "path": "docs/plans/README.md",
+      "sha256": "777aab0ddbc353d5b7f835ded6a72faf9273d592e31d30a2b0fb22880a86116a"
+    },
+    {
+      "path": "docs/plans/2026-10-30-design-tokens-and-page-skeletons.md",
+      "sha256": "7f0b135c39b6fc7e45800e698cc123e4df73c80e94d68d8765fd5700e680d2b0"
+    },
+    {
+      "path": "src/client/app/routes.tsx",
+      "sha256": "d8167d94c5f383070eee75f7289053ef68f4ccb02f8a17b68523593b33cb43b6"
+    },
+    {
+      "path": "src/client/admin/routes.tsx",
+      "sha256": "6871a90d04177d3bb98c87fa2d09377f6842d2e14876b8fa242a9318006f69cc"
+    },
+    {
+      "path": "src/client/shared/menu/registry.ts",
+      "sha256": "d4797d55c9bed9bf46cbb17abd22ce52571a50f9f407d0438f4d18893b6ed115"
+    },
+    {
+      "path": "src/client/shared/menu/restoredCapabilities.ts",
+      "sha256": "dbb5bce32cc984e0cb2846f53c599859d96d1c6b6922fe2eb376b110a666f4e5"
+    },
+    {
+      "path": "src/client/shared/applications/catalog.ts",
+      "sha256": "d937fca39b5648ad83912342cd55e638e69e01e97209ad6c143f7843864656d0"
+    },
+    {
+      "path": "packages/plugins/README.md",
+      "sha256": "d53a5bcd2759e7d47171387e31aea7c92b4cb6cfe86a8e18ad49755e27c80b34"
+    },
+    {
+      "path": "packages/plugins/src/builtin/catalog.ts",
+      "sha256": "69f47a71f5c4e8633eb75ac57fe1594f8393a450ad885cbd5b9211de4ed05b75"
+    },
+    {
+      "path": "packages/plugins/src/composition/app-store-native-definitions.ts",
+      "sha256": "a2b4361e7eb7309047ab0a07d41d51640202278cb86abcc48525fa6537169f10"
+    },
+    {
+      "path": "packages/plugins/src/composition/app-store-os-definitions.ts",
+      "sha256": "2fc690dc8a65c580c95c0f8b71341c2a7c65594e4b4a9c020ff574a1fa875320"
+    },
+    {
+      "path": "packages/plugins/src/composition/profiles/index.ts",
+      "sha256": "b6cc26031b6c6dc491a3cf6c8baf9c488b02b52627f028292e75ee51fe6d7984"
+    },
+    {
+      "path": "packages/plugins/src/builtin/external-agents/README.md",
+      "sha256": "66aa61e1c5ad5113280117b9d37203a425445e4920f548066d4a56b928fc0e53"
+    },
+    {
+      "path": "apps/mobile/README.md",
+      "sha256": "be83f37aff16ade0fee067d71ea9e2285246be2a8f1d9ae961c8de74971597bc"
+    },
+    {
+      "path": "apps/device-host/README.md",
+      "sha256": "1506249fc2e7e5115fc55b00ac433f7a629312a2d45938d4e80df0d62ba6eb73"
+    },
+    {
+      "path": "packages/automation/README.md",
+      "sha256": "37070fa294f8b1c0dbcfe1ab41bd5dd4c2dc6376382b8975cd9d93388fe69d93"
+    },
+    {
+      "path": "packages/plugins/src/builtin/whiteboard/README.md",
+      "sha256": "aa83dffb174ef9c8c888952b93100b0f22dd2c28c0f5984877e809e6ffb609b5"
+    },
+    {
+      "path": "packages/plugins/src/builtin/memory/engine/README.md",
+      "sha256": "dcb9a723613d5db173cb7b17272f486dba2e89cb051611180b84e647f3832c20"
+    },
+    {
+      "path": "packages/plugins/src/builtin/meeting/README.md",
+      "sha256": "10cc0c5f5be74392575bc36ce2a2e28d0463948d9f4515939cfb6ed6ad3a88dd"
+    },
+    {
+      "path": "packages/agent-context/README.md",
+      "sha256": "61fa4915d81ccce7bf06d087c2477f9bd7bda8bf5148bab30d003b418a8a09e8"
+    },
+    {
+      "path": "packages/model-gateway/README.md",
+      "sha256": "5d94aa3e76249c86ed695167740049452a4f9e44687551e703c84af5266842f2"
+    },
+    {
+      "path": "packages/plugins/src/builtin/data/analysis-contracts.ts",
+      "sha256": "5cce084c6381f16580d6e9791bffc80fd90931c407f5ce2f500c1bd846769430"
+    },
+    {
+      "path": "packages/plugins/src/builtin/data/methods.ts",
+      "sha256": "a1efc2e69967f5375d6c949a2c57110a98b9746822bbd64599ae47d497ecd787"
+    },
+    {
+      "path": "packages/plugins/src/builtin/work-management/specs.ts",
+      "sha256": "77bfba2d7acab095d24dc188632e00a6592230dfac94a4b0625c06816a8bd9ea"
+    },
+    {
+      "path": "packages/plugins/src/builtin/session-commands/index.ts",
+      "sha256": "a906dc1b7372e3de230490ef1c9f4d817c6d191a3a48540d49db6f29d203d7a6"
+    },
+    {
+      "path": "packages/evaluation/src/types.ts",
+      "sha256": "f8c817558ffcaed91b26d39a0a0359ae982c64c582cb5ad871371fe4d3b2d173"
+    }
+  ]
+}

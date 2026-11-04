@@ -1,9 +1,6 @@
 {
   "hierarchyCorrect": true,
-  "interactionForms": [
-    "atomui",
-    "agent-ui"
-  ],
+  "interactionForms": ["atomui", "agent-ui"],
   "textCount": 91,
   "overflows": [],
   "collisions": [],

@@ -78,7 +78,8 @@ export interface DocumentStore {
     documentId: string,
     key: string,
     digest: string,
-    fn: (tx: DocumentTransaction) => Promise<unknown>
+    fn: (tx: DocumentTransaction) => Promise<unknown>,
+    signal?: AbortSignal
   ): Promise<unknown>;
   readDocument(
     actor: DocumentActor,
@@ -125,3 +126,11 @@ export interface DocumentStore {
     request: DocumentCommitRequest
   ): Promise<DocumentCommitResult>;
 }
+
+/** Trusted composition seam: the caller supplies its original live domain proof, never tool metadata. */
+export type DocumentConsumerGuard = <T>(
+  actor: { tenantId: string; userId: string },
+  operation: 'read' | 'create' | 'edit' | 'export',
+  validate: () => Promise<void>,
+  action: () => Promise<T>
+) => Promise<T>;

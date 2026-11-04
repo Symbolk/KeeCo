@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { sessionLaunchContext } from './sessionLaunchContext';
 
 describe('shared session launch context', () => {
+  it('keeps an explicit installation selection ahead of a legacy URL Agent alias', () => {
+    const mentionAgent = {
+      id: '019f0000-0000-7000-8000-000000000001',
+      name: '报告智能体',
+      installationId: '019f0000-0000-7000-8000-000000000002'
+    };
+    expect(sessionLaunchContext('?id=older-agent', { mentionAgent }).mentionAgent).toEqual(
+      mentionAgent
+    );
+  });
   it.each(['conversion', 'automation'])('keeps %s intent as an editable draft', (purpose) => {
     expect(sessionLaunchContext(`?purpose=${purpose}`, null).launchPrompt).toBeTruthy();
   });

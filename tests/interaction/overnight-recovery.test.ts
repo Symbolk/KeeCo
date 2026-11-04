@@ -45,7 +45,7 @@ describe('WP13 overnight recovery (in-memory)', () => {
     const sessionId = newEntityId();
     const first = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -59,7 +59,7 @@ describe('WP13 overnight recovery (in-memory)', () => {
     await store.associateSessionResource({
       sessionId,
       resourceId: first.resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now: new Date()
     });
 
@@ -87,7 +87,7 @@ describe('WP13 overnight recovery (in-memory)', () => {
     expect(staleGrant).toEqual({ refused: 'resource-unavailable' });
     const second = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec(),
       exclusivityKey: null
     });
@@ -101,10 +101,10 @@ describe('WP13 overnight recovery (in-memory)', () => {
     await store.associateSessionResource({
       sessionId,
       resourceId: second.resource.id,
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       now: new Date()
     });
-    const linked = await store.listSessionResources({ ownerAccountId: ACCOUNT, sessionId });
+    const linked = await store.listSessionResources({ ownerSubjectId: ACCOUNT, sessionId });
     expect(linked.map((row) => row.id).sort()).toEqual(
       [first.resource.id, second.resource.id].sort()
     );
@@ -115,7 +115,7 @@ describe('WP13 overnight recovery (in-memory)', () => {
     const nodeId = newEntityId();
     const first = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId, kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });
@@ -141,7 +141,7 @@ describe('WP13 overnight recovery (in-memory)', () => {
     // run while the old instance was never confirmed quiet.
     const second = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId, kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });
@@ -173,7 +173,7 @@ describe('WP13 overnight recovery (in-memory)', () => {
     const nodeId = newEntityId();
     const first = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId, kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });
@@ -188,7 +188,7 @@ describe('WP13 overnight recovery (in-memory)', () => {
     // Old row closed ⇒ the surface is free for a fresh row's lease.
     const second = await resources.provision({
       scope: testScope(),
-      ownerAccountId: ACCOUNT,
+      ownerSubjectId: ACCOUNT,
       spec: makeSpec({ nodeId, kind: 'computer' }),
       exclusivityKey: desktopSurfaceKey(nodeId)
     });

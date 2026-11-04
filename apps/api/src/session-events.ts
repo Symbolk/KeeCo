@@ -1,5 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SessionPreviewPoll } from './session-preview-poll.js';
+import {
+  sessionApplicationFailureOf,
+  type SessionApplicationPermission
+} from './session-application-policy.js';
 import type { SessionEventsPage, SessionStreamEnvelope } from '@keeco/contracts';
 import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane';
 import {
@@ -9,6 +13,7 @@ import {
   SessionPreviewHub,
   readingPositionOf,
   type SessionEventAccess,
+  type SessionRecord,
   type SessionProjectionStore,
   type SessionStore,
   type SessionTenantScope
@@ -33,6 +38,17 @@ interface RouteFailure {
 }
 
 export interface SessionEventRouteOptions {
+  /** Same authenticated principal and interaction owner as the Run routes. */
+  connectionRequests?: {
+    principalOf: (
+      request: FastifyRequest,
+      actor: { tenantId: string; userId: string }
+    ) => import('@keeco/agent-runtime').ExecutionPrincipal | null;
+    interactions: Pick<
+      import('@keeco/plugins/builtin/interactions').GenuiConnectionInteractionsPort,
+      'listSession'
+    >;
+  };
   /** Read-only observation owned by a mounted adapter; never starts external work. */
   observeActivity?: (
     actor: { tenantId: string; userId: string },
@@ -54,11 +70,18 @@ export interface SessionEventRouteOptions {
     scope: SessionTenantScope,
     items: import('@keeco/contracts').SessionItemView[]
   ) => Promise<import('@keeco/contracts').SessionItemView[]>;
+  workspaceId?: string;
   store: SessionStore & SessionProjectionStore;
   reader: SessionEventReader;
   projection: SessionItemProjection;
   hub: SessionPreviewHub;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  /**
+   * Task8 §4/D14: current Sessions application authorization. Absent keeps
+   * the original event/timeline authority for compositions that have not
+   * integrated the App Store policy.
+   */
+  application?: import('./session-application-policy.js').SessionApplicationGuard;
   /** Concurrent SSE streams this process admits (default 200). */
   maxStreams?: number;
   /** Durable-tail poll cadence in ms (default 1000). */
@@ -77,12 +100,20 @@ export function registerSessionEventRoutes(
     reply.header('cache-control', 'private, no-store');
     const actor = resolveActor(request);
     if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
+    const denied = await applicationDenied(actor, ['sessions.read']);
+    if (denied) return failure(request, reply, denied);
     const service = options.memoryCalls?.();
     if (!service) return reply.code(503).send({ error: { code: 'memory_call_unavailable' } });
     const { sessionId, itemId } = request.params as { sessionId: string; itemId: string };
     try {
-      return await service.read(actor, sessionId, itemId);
+      return await (options.application
+        ? options.application.withPermissions(actor, ['sessions.read'], () =>
+            service.read(actor, sessionId, itemId)
+          )
+        : service.read(actor, sessionId, itemId));
     } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return failure(request, reply, application);
       if (!(error instanceof MemoryCallError)) throw error;
       return reply
         .code(
@@ -126,6 +157,26 @@ export function registerSessionEventRoutes(
   };
 
   /**
+   * Task8 §4: current-application check for the event/timeline surfaces. The
+   * principal is the already-resolved route identity; non-application errors
+   * keep their original propagation.
+   */
+  const applicationDenied = async (
+    principal: { tenantId: string; userId: string },
+    permissions: readonly SessionApplicationPermission[]
+  ): Promise<RouteFailure | undefined> => {
+    if (!options.application) return undefined;
+    try {
+      await options.application.withPermissions(principal, permissions, () => Promise.resolve());
+    } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return application;
+      throw error;
+    }
+    return undefined;
+  };
+
+  /**
    * Membership-derived reader access, via the ONE shared derivation (US08
    * policy.ts): routes, context assembly, summaries and exports all decide
    * visibility through `readingPositionOf`, so this stream can never disagree
@@ -135,7 +186,16 @@ export function registerSessionEventRoutes(
     scope: SessionTenantScope,
     userId: string,
     sessionId: string
-  ): Promise<{ ok: true; access: SessionEventAccess; policyRevision: number; head: number } | RouteFailure> => {
+  ): Promise<
+    | {
+        ok: true;
+        access: SessionEventAccess;
+        policyRevision: number;
+        head: number;
+        session: SessionRecord;
+      }
+    | RouteFailure
+  > => {
     const session = await store.getSession(scope, sessionId);
     if (!session || session.lifecycle === 'tombstoned') {
       return { status: 404, code: 'session_not_found', message: '会话不存在。' };
@@ -146,8 +206,151 @@ export function registerSessionEventRoutes(
       return { status: 403, code: 'permission_denied', message: '无权访问该会话。' };
     }
     // Event zero is a real event. An empty log must subscribe before it.
-    return { ok: true, access: position, policyRevision: session.policyRevision, head: session.nextEventSeq - 1 };
+    return {
+      ok: true,
+      access: position,
+      policyRevision: session.policyRevision,
+      head: session.nextEventSeq - 1,
+      session
+    };
   };
+
+  // A dashboard read must not reconcile and download every session's history.
+  // Select candidates in storage, then use the same audience/history gate as the timeline.
+  app.get('/api/v1/session-attention', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const principal = resolveActor(request);
+    if (!principal)
+      return failure(request, reply, {
+        status: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+        message: '需要登录后使用会话。'
+      });
+    const denied = await applicationDenied(principal, ['sessions.read']);
+    if (denied) return failure(request, reply, denied);
+    const query = request.query as Record<string, string | undefined>;
+    if (
+      (query['sessionIds'] !== undefined && typeof query['sessionIds'] !== 'string') ||
+      (query['cursor'] !== undefined && typeof query['cursor'] !== 'string')
+    )
+      return failure(request, reply, {
+        status: 400,
+        code: 'invalid_query',
+        message: '查询参数无效。'
+      });
+    const sessionIds =
+      query['sessionIds'] === undefined
+        ? undefined
+        : query['sessionIds'].split(',').filter(Boolean);
+    if (sessionIds && sessionIds.length > 200)
+      return failure(request, reply, {
+        status: 400,
+        code: 'invalid_session_filter',
+        message: '一次最多查询 200 个会话。'
+      });
+    const subjects = request.resourceActors ?? [principal];
+    const page = await store.listSessions(
+      { tenantId: principal.tenantId, workspaceId: options.workspaceId ?? 'default' },
+      principal.userId,
+      {
+        subjects,
+        attentionOnly: true,
+        limit: 20,
+        ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
+        ...(sessionIds ? { sessionIds } : {})
+      }
+    );
+    const sessions: import('@keeco/contracts').SessionAttentionPage['sessions'] = [];
+    let failed = 0;
+    for (let offset = 0; offset < page.sessions.length; offset += 4) {
+      await Promise.all(
+        page.sessions.slice(offset, offset + 4).map(async (session) => {
+          const subject = subjects.find((candidate) => candidate.tenantId === session.tenantId);
+          if (!subject) return;
+          const scope = { tenantId: session.tenantId };
+          try {
+            const access = await accessFor(scope, subject.userId, session.id);
+            if (!('ok' in access)) return;
+            // Viewers cannot answer questions or approve operations.
+            if (access.access.audience === 'members') return;
+            await options.refreshActivity?.(scope, session.id);
+            await projection.advance(scope, session.id);
+            let through = -1;
+            const items: import('@keeco/contracts').SessionItemView[] = [];
+            for (;;) {
+              const result = await reader.items(scope, session.id, access.access, store, {
+                afterSeq: through,
+                attentionOnly: true,
+                limit: 200
+              });
+              items.push(...result.items);
+              through = result.through;
+              if (!result.hasMore) break;
+            }
+            const connectionOwner = options.connectionRequests;
+            const executionPrincipal = connectionOwner?.principalOf(request, subject);
+            const connections =
+              connectionOwner &&
+              executionPrincipal &&
+              executionPrincipal.tenantId === session.tenantId &&
+              executionPrincipal.subject.kind === 'user' &&
+              executionPrincipal.subject.id === subject.userId
+                ? (
+                    (await connectionOwner.interactions.listSession({
+                      sessionId: session.id,
+                      principal: executionPrincipal
+                    })) ?? []
+                  ).filter(
+                    (row) =>
+                      ['pending', 'selected'].includes(row.status) &&
+                      Date.parse(row.expiresAt) > Date.now()
+                  )
+                : [];
+            if (!items.length && !connections.length) return;
+            const hydrated = options.hydrateItems
+              ? await options.hydrateItems(scope, items)
+              : items;
+            const current = await accessFor(scope, subject.userId, session.id);
+            if (!('ok' in current)) return;
+            if (
+              current.policyRevision !== access.policyRevision ||
+              current.access.audience !== access.access.audience ||
+              current.access.historyFromInputSeq !== access.access.historyFromInputSeq
+            ) {
+              failed++;
+              return;
+            }
+            if (current.session.lifecycle !== 'open') return;
+            sessions.push({
+              detail: {
+                session: {
+                  id: session.id,
+                  title: current.session.title,
+                  lifecycle: current.session.lifecycle,
+                  stopEpoch: current.session.stopEpoch
+                },
+                role: current.access.audience === 'owner' ? 'owner' : 'editor'
+              },
+              items: hydrated,
+              ...(connections.length ? { connections } : {})
+            });
+          } catch (error) {
+            request.log.warn(
+              { err: error, sessionId: session.id },
+              'Session attention read failed'
+            );
+            failed++;
+          }
+        })
+      );
+    }
+    const order = new Map(page.sessions.map((session, index) => [session.id, index]));
+    sessions.sort((a, b) => order.get(a.detail.session.id)! - order.get(b.detail.session.id)!);
+    // Complete-projection recheck: titles/items were hydrated across awaits.
+    const deniedAfter = await applicationDenied(principal, ['sessions.read']);
+    if (deniedAfter) return failure(request, reply, deniedAfter);
+    return { sessions, failed, nextCursor: page.nextCursor };
+  });
 
   // ---- Durable tail: JSON pages + SSE stream on one path -----------------------------
 
@@ -160,6 +363,9 @@ export function registerSessionEventRoutes(
         message: '需要登录后使用会话。'
       });
     }
+    // Covers both the JSON page and the SSE subscription start (D14).
+    const denied = await applicationDenied(principal, ['sessions.read']);
+    if (denied) return failure(request, reply, denied);
     const { sessionId } = request.params as { sessionId: string };
     const scope: SessionTenantScope = { tenantId: principal.tenantId };
     const probed = await accessFor(scope, principal.userId, sessionId);
@@ -167,7 +373,11 @@ export function registerSessionEventRoutes(
     const query = request.query as Record<string, string | undefined>;
     const previewSeq = query['previewSeq'] === undefined ? undefined : Number(query['previewSeq']);
     if (previewSeq !== undefined && (!Number.isSafeInteger(previewSeq) || previewSeq < 0))
-      return failure(request, reply, { status: 400, code: 'invalid_preview_cursor', message: '预览游标无效。' });
+      return failure(request, reply, {
+        status: 400,
+        code: 'invalid_preview_cursor',
+        message: '预览游标无效。'
+      });
     if (previewSeq !== undefined) previewPoll.capture(sessionId);
     const accept = String(request.headers.accept ?? '');
     if (query['stream'] === '1' || accept.includes('text/event-stream')) {
@@ -176,12 +386,7 @@ export function registerSessionEventRoutes(
       const startCursor =
         query['cursor'] ??
         (query['from'] === 'head'
-          ? await reader.cursorAt(
-              scope,
-              sessionId,
-              probed.access,
-              probed.head
-            )
+          ? await reader.cursorAt(scope, sessionId, probed.access, probed.head)
           : undefined);
       return streamTail(
         request,
@@ -194,19 +399,29 @@ export function registerSessionEventRoutes(
       );
     }
     const limit = Number(query['limit']);
-    const startCursor = query['cursor'] ?? (query['from'] === 'head'
-      ? await reader.cursorAt(scope, sessionId, probed.access, probed.head)
-      : undefined);
+    const startCursor =
+      query['cursor'] ??
+      (query['from'] === 'head'
+        ? await reader.cursorAt(scope, sessionId, probed.access, probed.head)
+        : undefined);
     const { page } = await reader.pageWithReason(scope, sessionId, probed.access, {
       ...(startCursor !== undefined ? { cursor: startCursor } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
-    const previews = previewSeq === undefined ? undefined : await previewPoll.read(
-      sessionId, query['from'] === 'head' ? previewPoll.capture(sessionId).seq : previewSeq, Math.max(0, 56 * 1024 - Buffer.byteLength(JSON.stringify(page))),
-      frame => options.previewVisible
-        ? deadline(options.previewVisible(scope, sessionId, frame, probed.access))
-        : Promise.resolve(probed.access.historyFromInputSeq === 0 && probed.access.audience === 'owner')
-    );
+    const previews =
+      previewSeq === undefined
+        ? undefined
+        : await previewPoll.read(
+            sessionId,
+            query['from'] === 'head' ? previewPoll.capture(sessionId).seq : previewSeq,
+            Math.max(0, 56 * 1024 - Buffer.byteLength(JSON.stringify(page))),
+            (frame) =>
+              options.previewVisible
+                ? deadline(options.previewVisible(scope, sessionId, frame, probed.access))
+                : Promise.resolve(
+                    probed.access.historyFromInputSeq === 0 && probed.access.audience === 'owner'
+                  )
+          );
     const current = await accessFor(scope, principal.userId, sessionId);
     if (!('ok' in current)) return failure(request, reply, current);
     if (
@@ -218,7 +433,11 @@ export function registerSessionEventRoutes(
         code: 'policy_changed',
         message: '会话权限已变化，请重新读取。'
       });
-    return reply.send(previews ? { ...page, ...previews } : page satisfies SessionEventsPage);
+    // D14: the page and previews were hydrated across awaits — recheck before
+    // the complete projection leaves the process.
+    const deniedAfter = await applicationDenied(principal, ['sessions.read']);
+    if (deniedAfter) return failure(request, reply, deniedAfter);
+    return reply.send(previews ? { ...page, ...previews } : (page satisfies SessionEventsPage));
   });
 
   // ---- Items: the semantic timeline (rebuildable projection) --------------------------
@@ -243,6 +462,8 @@ export function registerSessionEventRoutes(
           message: '需要登录后使用会话。'
         });
       }
+      const denied = await applicationDenied(principal, ['sessions.read']);
+      if (denied) return failure(request, reply, denied);
       const { sessionId } = request.params as { sessionId: string };
       const scope: SessionTenantScope = { tenantId: principal.tenantId };
       const probed = await measure('authorize', () =>
@@ -281,14 +502,25 @@ export function registerSessionEventRoutes(
           code: 'policy_changed',
           message: '会话权限已变化，请重新读取。'
         });
+      // D14: finish the complete projection and its metadata/cursor first, then
+      // check the current permission at the final disclosure seam.
+      const finalPolicyRevision = (await store.getSession(scope, sessionId))?.policyRevision;
+      const finalCursor = await reader.cursorAt(
+        scope,
+        sessionId,
+        probed.access,
+        projected.throughSeq
+      );
+      const deniedAfter = await applicationDenied(principal, ['sessions.read']);
+      if (deniedAfter) return failure(request, reply, deniedAfter);
       return reply.send({
         ...page,
         ...(Number.isSafeInteger(before) && before >= 0
           ? { through: Math.max(page.through, projected.throughSeq) }
           : {}),
         items: items.map(withSessionActivity),
-        policyRevision: (await store.getSession(scope, sessionId))?.policyRevision,
-        cursor: await reader.cursorAt(scope, sessionId, probed.access, projected.throughSeq)
+        policyRevision: finalPolicyRevision,
+        cursor: finalCursor
       });
     } finally {
       request.log.info(
@@ -339,6 +571,10 @@ export function registerSessionEventRoutes(
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined = undefined;
     let unsubscribe: () => void = () => {};
     let observing = false;
+    // D14: while the Sessions application permission is denied this stream
+    // carries only non-content control frames (heartbeat/resync); previews and
+    // durable event pages stop until the permission is granted again.
+    let applicationClosed = false;
     const pendingPreviews = new Map<
       string,
       { frame: import('@keeco/contracts').SessionPreviewFrame; bytes: number }
@@ -387,6 +623,39 @@ export function registerSessionEventRoutes(
       if (!('ok' in rederived)) {
         close();
         return;
+      }
+      // D14: the application permission is re-checked on every beat. A revoke
+      // surfaces through the existing resync contract and the stream keeps
+      // only non-content control frames; a later grant resumes from a fresh
+      // cursor so the client rebuilds through the guarded JSON reads.
+      const applicationFailure = await applicationDenied({ tenantId: scope.tenantId, userId }, [
+        'sessions.read'
+      ]);
+      if (applicationFailure) {
+        if (!applicationClosed) {
+          applicationClosed = true;
+          previewRuns.clear();
+          pendingPreviews.clear();
+          previewBytes = 0;
+          emit({
+            kind: 'resync_required',
+            reason: 'policy_changed',
+            policyRevision: rederived.policyRevision
+          });
+        }
+        return;
+      }
+      if (applicationClosed) {
+        applicationClosed = false;
+        cursor = undefined;
+        previewRuns.clear();
+        lastHead = undefined;
+        lastPolicyRevision = undefined;
+        emit({
+          kind: 'resync_required',
+          reason: 'policy_changed',
+          policyRevision: rederived.policyRevision
+        });
       }
       const accessChanged =
         rederived.access.audience !== access.audience ||
@@ -458,6 +727,35 @@ export function registerSessionEventRoutes(
           cursor = page.cursor;
           return;
         }
+        // D14 final disclosure seam: the page and the re-derived membership
+        // were awaited above, so the permission is checked again here — a
+        // revoke that landed after the poll-entry check must still fence this
+        // emit. Authoritative data is not erased: the cursor keeps advancing
+        // and only the disclosure stops, with one resync notice.
+        const seamDenied = await applicationDenied({ tenantId: scope.tenantId, userId }, [
+          'sessions.read'
+        ]);
+        if (seamDenied) {
+          if (!applicationClosed) {
+            applicationClosed = true;
+            previewRuns.clear();
+            emit({
+              kind: 'resync_required',
+              reason: 'policy_changed',
+              policyRevision: page.policyRevision
+            });
+          }
+          cursor = page.cursor;
+          return;
+        }
+        if (applicationClosed) {
+          applicationClosed = false;
+          emit({
+            kind: 'resync_required',
+            reason: 'policy_changed',
+            policyRevision: page.policyRevision
+          });
+        }
         if (page.events.length > 0) emit({ kind: 'events', page }, page.cursor);
         // The reader advances over hidden facts too; retain that progress even
         // when there is no visible envelope to send.
@@ -505,8 +803,16 @@ export function registerSessionEventRoutes(
             if (
               position.audience === access.audience &&
               position.historyFromInputSeq === access.historyFromInputSeq
-            )
-              emit({ kind: 'preview', frame: entry.frame });
+            ) {
+              // D14 final disclosure seam for previews: previewAllowed decided
+              // on member access across an await, so a frame already in flight
+              // when the permission was revoked is checked again here. The
+              // applicationClosed enqueue gate above is only an optimization.
+              const seamDenied = await applicationDenied({ tenantId: scope.tenantId, userId }, [
+                'sessions.read'
+              ]);
+              if (!seamDenied) emit({ kind: 'preview', frame: entry.frame });
+            }
           }
         }
       } catch {
@@ -516,7 +822,7 @@ export function registerSessionEventRoutes(
       }
     };
     unsubscribe = hub.subscribe(sessionId, (frame) => {
-      if (closed) return;
+      if (closed || applicationClosed) return;
       previewActiveUntil = Date.now() + 5_000;
       const key = JSON.stringify([
         frame.itemId,

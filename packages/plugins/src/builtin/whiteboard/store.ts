@@ -1,9 +1,15 @@
+import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import type { Whiteboard } from './model.js';
+import type { Whiteboard, WhiteboardListRow } from './model.js';
+import { serializeWhiteboard } from './store-body.js';
 
+export interface WhiteboardListOptions {
+  limit: number;
+  before?: { id: string; updatedAt: string };
+}
 export interface WhiteboardStore {
   read(id: string): Promise<Whiteboard | null>;
-  list(accountId: string): Promise<{ id: string; title: string; updatedAt: string }[]>;
+  list(ownerId: string, options?: WhiteboardListOptions): Promise<WhiteboardListRow[]>;
   save(board: Whiteboard, previousVersion: number | null): Promise<boolean>;
 }
 export async function createSqliteWhiteboardStore(db: SqliteDatabase): Promise<WhiteboardStore> {
@@ -15,16 +21,29 @@ export async function createSqliteWhiteboardStore(db: SqliteDatabase): Promise<W
     },
     { sql: 'CREATE INDEX whiteboards_owner ON whiteboards(account_id,updated_at)' }
   ]);
+  await migrateLocalOwnerTables(db, 'whiteboards', [
+    { table: 'whiteboards', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+  ]);
+  await db.migrate('whiteboard-owner-body', 1, [
+    {
+      sql: "UPDATE whiteboards SET body=json_set(json_remove(body,'$.accountId'),'$.ownerId',owner_id)"
+    }
+  ]);
   return {
     async read(id) {
       const row = (await db.query('SELECT body FROM whiteboards WHERE id=?', [id])).rows[0];
       return row ? (JSON.parse(String(row['body'])) as Whiteboard) : null;
     },
-    async list(accountId) {
+    async list(ownerId, options) {
+      const before = options?.before;
       return (
         await db.query(
-          'SELECT id,title,updated_at FROM whiteboards WHERE account_id=? ORDER BY updated_at DESC LIMIT 200',
-          [accountId]
+          `SELECT id,title,updated_at FROM whiteboards WHERE owner_id=?${before ? ' AND (updated_at,id)<(?,?)' : ''} ORDER BY updated_at DESC,id DESC${options ? ' LIMIT ?' : ''}`,
+          [
+            ownerId,
+            ...(before ? [before.updatedAt, before.id] : []),
+            ...(options ? [options.limit] : [])
+          ]
         )
       ).rows.map((row) => ({
         id: String(row['id']),
@@ -33,28 +52,16 @@ export async function createSqliteWhiteboardStore(db: SqliteDatabase): Promise<W
       }));
     },
     async save(board, previous) {
-      const body = JSON.stringify(board);
-      if (Buffer.byteLength(body) > 12_000_000)
-        throw Object.assign(new Error('白板容量已达上限，请先导出或拆分白板。'), {
-          statusCode: 413
-        });
+      const body = serializeWhiteboard(board);
       const result =
         previous === null
           ? await db.query(
-              'INSERT INTO whiteboards(id,account_id,title,version,updated_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING',
-              [board.id, board.accountId, board.title, board.version, board.updatedAt, body]
+              'INSERT INTO whiteboards(id,owner_id,title,version,updated_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING',
+              [board.id, board.ownerId, board.title, board.version, board.updatedAt, body]
             )
           : await db.query(
-              'UPDATE whiteboards SET title=?,version=?,updated_at=?,body=? WHERE id=? AND account_id=? AND version=?',
-              [
-                board.title,
-                board.version,
-                board.updatedAt,
-                body,
-                board.id,
-                board.accountId,
-                previous
-              ]
+              'UPDATE whiteboards SET title=?,version=?,updated_at=?,body=? WHERE id=? AND owner_id=? AND version=?',
+              [board.title, board.version, board.updatedAt, body, board.id, board.ownerId, previous]
             );
       return result.changes === 1;
     }

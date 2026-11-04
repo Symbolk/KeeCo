@@ -103,7 +103,7 @@ describePg('authorized model selection through production assemblies', () => {
             providerId: connection.json().data.id,
             modelId: `choice-${name}`,
             upstreamModelId: `upstream-${name}`,
-            name: { zh: `Choice ${name}` },
+            name: `Choice ${name}`,
             ...(name === 'b'
               ? { protocolCapabilities: { 'openai.chat': { parameterProfile: reasoningProfile } } }
               : {})

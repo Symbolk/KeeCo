@@ -139,7 +139,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
           <Space>
             <SkillProfileEditor skill={skill} />
             <Button
-              type="primary"
+              color="primary"
               disabled={skill.status !== 'active'}
               onClick={() => setEditorOpen(true)}
             >

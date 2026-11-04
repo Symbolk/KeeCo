@@ -170,23 +170,41 @@ describe('workflowApi', () => {
     const signal = new AbortController().signal;
     for (const payload of [
       { data: [{ id: 'first', name: 'First', version: 1 }], nextCursor: 'next-page' },
-      { data: [{ id: 'last', name: 'Last', version: 1, releaseStatus: 'revoked' }], nextCursor: null }
-    ]) fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 200 }));
-    expect((await workflowApi.listSelfWorkflows(signal)).map(item => item.id)).toEqual(['first', 'last']);
+      {
+        data: [{ id: 'last', name: 'Last', version: 1, releaseStatus: 'revoked' }],
+        nextCursor: null
+      }
+    ])
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 200 }));
+    expect((await workflowApi.listSelfWorkflows(signal)).map((item) => item.id)).toEqual([
+      'first',
+      'last'
+    ]);
     expect(logicalPath(fetchMock.mock.calls[1]![0])).toContain('cursor=next-page');
     expect(fetchMock.mock.calls[1]![1]).toMatchObject({ signal: expect.any(AbortSignal) });
   });
 
   it('rejects repeated pagination cursors instead of returning a partial catalog', async () => {
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ data: [], nextCursor: 'repeated' }), { status: 200 }));
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ data: [], nextCursor: 'repeated' }), { status: 200 })
+    );
     await expect(workflowApi.listSelfWorkflows()).rejects.toMatchObject({ status: 502 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('does not turn a later-page authorization failure into a completed partial list', async () => {
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: 'first', name: 'First', version: 1 }], nextCursor: 'next' }), { status: 200 }));
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'forbidden', message: 'Access revoked' } }), { status: 403 }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ data: [{ id: 'first', name: 'First', version: 1 }], nextCursor: 'next' }),
+        { status: 200 }
+      )
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'forbidden', message: 'Access revoked' } }), {
+        status: 403
+      })
+    );
     await expect(workflowApi.listSelfWorkflows()).rejects.toMatchObject({ status: 403 });
   });
-
 });

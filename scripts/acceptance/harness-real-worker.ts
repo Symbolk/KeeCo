@@ -4,8 +4,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgRunLedgerPort, PgRunToolApprovalPort, createPgSessionPersistencePlugin } from '@keeco/plugin-platform';
-import { HarnessBootstrap, AgentRunOrchestrator, createPgSessionApprovalPolicy, createRunToolApprovalPolicy } from '@keeco/execution-plane';
+import {
+  PgRunLedgerPort,
+  PgRunToolApprovalPort,
+  createPgSessionPersistencePlugin
+} from '@keeco/plugin-platform';
+import {
+  HarnessBootstrap,
+  AgentRunOrchestrator,
+  createPgSessionApprovalPolicy,
+  createRunToolApprovalPolicy
+} from '@keeco/execution-plane';
 import { OpenAIChatModelAdapter } from '@keeco/model-adapters';
 import { ModuleResolver } from '@keeco/harness';
 import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
@@ -24,7 +33,15 @@ export interface RealScenario {
   fault: string;
 }
 const s = JSON.parse(process.argv[2]!) as RealScenario;
-const converge = ['settlement-retry','release-retry','budget-limit','deadline-limit','approval-policy-unavailable'].includes(s.fault) || (s.resume && ['model-entry-exhausted','tool-intent-exhausted'].includes(s.fault));
+const converge =
+  [
+    'settlement-retry',
+    'release-retry',
+    'budget-limit',
+    'deadline-limit',
+    'approval-policy-unavailable'
+  ].includes(s.fault) ||
+  (s.resume && ['model-entry-exhausted', 'tool-intent-exhausted'].includes(s.fault));
 if (!/^harnessreal_[a-f0-9]+$/.test(s.schema)) throw new Error('isolated_schema_required');
 const baseUrl = process.env.HARNESS_REAL_BASE_URL;
 const apiKey = process.env.HARNESS_REAL_RELAY_KEY;
@@ -56,13 +73,20 @@ const bootstrap = new HarnessBootstrap({
   ownerId: newEntityId(),
   sessionPersistence: createPgSessionPersistencePlugin({ pool })
 });
-const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger,
+const orchestrator = new AgentRunOrchestrator({
+  bootstrap,
+  ledger,
   approvals: {
     port: new PgRunToolApprovalPort(pool),
     // Only the isolated run's own evidence table is a session-owned effect.
-    ...(s.fault === 'approval-policy-unavailable' ? {} : {
-      policy: createRunToolApprovalPolicy(runStore, createPgSessionApprovalPolicy(pool, () => ['record_check']))
-    })
+    ...(s.fault === 'approval-policy-unavailable'
+      ? {}
+      : {
+          policy: createRunToolApprovalPolicy(
+            runStore,
+            createPgSessionApprovalPolicy(pool, () => ['record_check'])
+          )
+        })
   }
 });
 const effect = async (kind: string, body: object = {}) => {
@@ -91,7 +115,10 @@ const receipt = ledger.recordReceipt.bind(ledger);
 ledger.recordReceipt = async (input, value) => {
   await receipt(input, value);
   if (s.fault === 'deadline-limit' && input.kind === 'model')
-    await pool.query("UPDATE agent_runs SET budget=jsonb_set(budget,'{runDeadlineMs}','1'::jsonb) WHERE id=$1", [s.runId]);
+    await pool.query(
+      "UPDATE agent_runs SET budget=jsonb_set(budget,'{runDeadlineMs}','1'::jsonb) WHERE id=$1",
+      [s.runId]
+    );
   await fault(input.kind + '-receipt');
   if (!s.resume && s.fault === 'cancel-tool-receipt' && input.kind === 'tool') {
     await runStore.cancelRun(s.runId, new Date());
@@ -231,9 +258,12 @@ try {
           const result = await ledger.settleBridgedRun(runId, {
             output: null,
             writerFence: context.writerFence,
-            ...(context.controlFailure ? { forceFailure: true, failureMessage: context.controlFailure } : {})
+            ...(context.controlFailure
+              ? { forceFailure: true, failureMessage: context.controlFailure }
+              : {})
           });
-          if (!result.settled && result.blocked !== 'run-not-running') throw new Error('settlement_blocked:' + result.blocked);
+          if (!result.settled && result.blocked !== 'run-not-running')
+            throw new Error('settlement_blocked:' + result.blocked);
           watchedSettlement = result;
         }
       : undefined
@@ -272,13 +302,15 @@ try {
   if (converge) {
     const deadline = Date.now() + 110000;
     while (!watchedSettlement && Date.now() < deadline) {
-      if ((await runStore.getRun(s.runId))?.status === 'failed') watchedSettlement = { settled: true, outcome: 'failed' };
+      if ((await runStore.getRun(s.runId))?.status === 'failed')
+        watchedSettlement = { settled: true, outcome: 'failed' };
       else await delay(100);
     }
     if (!watchedSettlement) throw new Error('settlement_retry_timeout');
     if (s.fault === 'release-retry') {
       const releasedBy = Date.now() + 10000;
-      while (orchestrator.bridgedRunIds().includes(s.runId) && Date.now() < releasedBy) await delay(100);
+      while (orchestrator.bridgedRunIds().includes(s.runId) && Date.now() < releasedBy)
+        await delay(100);
       if (orchestrator.bridgedRunIds().includes(s.runId)) throw new Error('release_retry_timeout');
       if (releaseAttempts !== 2) throw new Error('unexpected_release_attempts:' + releaseAttempts);
     }

@@ -85,7 +85,7 @@ async function setup() {
   const leases = new LeaseManager({ store });
   const provisioned = await resources.provision({
     scope: testScope(),
-    ownerAccountId: newEntityId(),
+    ownerSubjectId: newEntityId(),
     spec: makeSpec(),
     exclusivityKey: null
   });
@@ -111,19 +111,19 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     // Human takeover: agent lease revoked + fence bumped, human lease granted.
     const taken = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (taken.status !== 'granted') throw new Error(taken.reason);
     expect(taken.revokedLeaseId).toBe(agentLease.id);
     expect(taken.lease.mode).toBe('human');
-    expect(taken.lease.holder).toEqual({ kind: 'controller', accountId: ACCOUNT_A });
+    expect(taken.lease.holder).toEqual({ kind: 'controller', subjectId: ACCOUNT_A });
     expect(Number(taken.lease.fence)).toBeGreaterThan(Number(agentLease.fence));
 
     // Node-issued controller token, quoted at the CURRENT transform revision.
     const token = control.grantToken({
       leaseId: taken.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(taken.lease.fence)
     });
@@ -154,14 +154,14 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     const { leases, resource } = await setup();
     const first = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (first.status !== 'granted') throw new Error(first.reason);
     // A second direct takeover is refused — one controller at a time.
     const second = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_B,
+      subjectId: ACCOUNT_B,
       ttlMs: 60_000
     });
     expect(second).toEqual({ status: 'refused', reason: 'already-human-controlled' });
@@ -170,11 +170,11 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     expect(revoked?.status).toBe('revoked');
     const transferred = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_B,
+      subjectId: ACCOUNT_B,
       ttlMs: 60_000
     });
     if (transferred.status !== 'granted') throw new Error(transferred.reason);
-    expect(transferred.lease.holder).toEqual({ kind: 'controller', accountId: ACCOUNT_B });
+    expect(transferred.lease.holder).toEqual({ kind: 'controller', subjectId: ACCOUNT_B });
     expect(Number(transferred.lease.fence)).toBeGreaterThan(Number(first.lease.fence));
   });
 
@@ -184,7 +184,7 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     const control = new ControlChannel(store, executor, lookupOf(7));
     const first = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (first.status !== 'granted') throw new Error(first.reason);
@@ -194,7 +194,7 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     // path mutates a live lease's fence in place, and for mis-minted tokens.
     const misquoted = control.grantToken({
       leaseId: first.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(first.lease.fence) + 1
     });
@@ -207,14 +207,14 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     // before its input lands — the boundary rejects it against lease truth.
     const staleToken = control.grantToken({
       leaseId: first.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(first.lease.fence)
     });
     await leases.revoke({ leaseId: first.lease.id, reason: 'controller-transfer' });
     const second = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_B,
+      subjectId: ACCOUNT_B,
       ttlMs: 60_000
     });
     if (second.status !== 'granted') throw new Error(second.reason);
@@ -239,7 +239,7 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     // The new controller's input, quoted at the live fence, executes.
     const freshToken = control.grantToken({
       leaseId: second.lease.id,
-      accountId: ACCOUNT_B,
+      subjectId: ACCOUNT_B,
       resourceId: resource.id,
       fence: Number(second.lease.fence)
     });
@@ -254,13 +254,13 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     const control = new ControlChannel(store, executor, lookupOf(9));
     const taken = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (taken.status !== 'granted') throw new Error(taken.reason);
     const token = control.grantToken({
       leaseId: taken.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(taken.lease.fence)
     });
@@ -298,7 +298,7 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     const misLease = await store.acquireLease({
       leaseId: newEntityId(),
       resourceId: resource.id,
-      holder: { kind: 'controller', accountId: ACCOUNT_A },
+      holder: { kind: 'controller', subjectId: ACCOUNT_A },
       mode: 'agent',
       ttlMs: 60_000,
       now: new Date()
@@ -306,7 +306,7 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     if (misLease.outcome === 'refused') throw new Error(misLease.reason);
     const misToken = control.grantToken({
       leaseId: misLease.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(misLease.lease.fence)
     });
@@ -318,7 +318,7 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     // Resource mismatch: token names another resource.
     const mismatchToken = control.grantToken({
       leaseId: misLease.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: newEntityId(),
       fence: Number(misLease.lease.fence)
     });
@@ -342,7 +342,7 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     if ('refused' in agentLease) throw new Error(agentLease.refused);
     const agentToken = control.grantToken({
       leaseId: agentLease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(agentLease.fence)
     });
@@ -358,13 +358,13 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     await leases.release({ leaseId: agentLease.id, expectedFence: agentLease.fence });
     const human = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (human.status !== 'granted') throw new Error(human.reason);
     const token = control.grantToken({
       leaseId: human.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(human.lease.fence)
     });
@@ -387,13 +387,13 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     const control = new ControlChannel(store, executor, lookupOf(7));
     const taken = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (taken.status !== 'granted') throw new Error(taken.reason);
     const token = control.grantToken({
       leaseId: taken.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(taken.lease.fence)
     });
@@ -422,13 +422,13 @@ describe('WP06 control transfer and the fence CAS (A26/A27/A07)', () => {
     const control = new ControlChannel(store, executor, lookupOf(7));
     const taken = await leases.takeover({
       resourceId: resource.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       ttlMs: 60_000
     });
     if (taken.status !== 'granted') throw new Error(taken.reason);
     const token = control.grantToken({
       leaseId: taken.lease.id,
-      accountId: ACCOUNT_A,
+      subjectId: ACCOUNT_A,
       resourceId: resource.id,
       fence: Number(taken.lease.fence)
     });

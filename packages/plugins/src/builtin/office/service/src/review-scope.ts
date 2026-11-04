@@ -6,7 +6,7 @@ import {
   type DocumentGrant,
   type DocumentRevision,
   type PdfRegion
-} from '@keeco/document';
+} from '@keeco/document/portable';
 
 /**
  * Human review scopes (P14-5b), ported from runtime/review_scope.go. A scope
@@ -169,9 +169,8 @@ export function parsePdfInspectTarget(raw: unknown): PdfInspectTarget | null | u
     Object.keys(value).some(
       (key) => !['page', 'region', 'annotationId', 'startCharacter', 'endCharacter'].includes(key)
     ) ||
-    !Number.isInteger(value['page']) ||
-    (value['page'] as number) < 1 ||
-    (value['page'] as number) > 1_000
+    !Number.isSafeInteger(value['page']) ||
+    (value['page'] as number) < 1
   )
     return undefined;
   const annotationId = value['annotationId'];
@@ -228,7 +227,6 @@ export function resolvePdfReviewTarget(
     const scope = matching[0];
     if (!scope) return undefined;
     if (!scope.page) return null;
-    if (scope.page > 1_000) return undefined;
     return {
       page: scope.page,
       ...(scope.region && !isZeroPdfRegion(scope.region) ? { region: scope.region } : {}),
@@ -278,7 +276,19 @@ export function scopeAuthorizeCommand(
     case 'inspect':
     case 'render':
     case 'listproposals':
+    case 'listtemplates':
+    case 'listthemes':
+    case 'previewtemplate':
+    case 'savetemplate':
+    case 'confirmtemplate':
+    case 'revoketemplate':
+    case 'listbrands':
+    case 'savebrand':
+    case 'getdefaults':
+    case 'setdefaults':
       return true;
+    case 'applybrand':
+      return scope.format === 'pptx' && !(scope.slideId ?? '') && !(scope.elementId ?? '');
     case 'propose':
     case 'transact':
       break;
@@ -357,7 +367,11 @@ export function scopeAuthorizeCommand(
       command.type === 'setCellStyle'
     )
       return Boolean(command.cell && xlsxScopeContainsCell(scope, command.sheetId, command.cell));
-    if (!['setRangeValues', 'setRangeStyle'].includes(command.type) || !command.range) return false;
+    if (
+      !['setRangeValues', 'setRangeStyle', 'setTable', 'insertChart'].includes(command.type) ||
+      !command.range
+    )
+      return false;
     const target = xlsxRangeBounds(typeof command.range === 'string' ? command.range : '');
     const selected = xlsxRangeBounds(scope.range ?? scope.cell ?? '');
     return Boolean(
@@ -400,10 +414,39 @@ export function scopesAuthorize(
   slideId?: string
 ): boolean {
   const matching = scopes.filter((scope) => scope.documentId === documentId);
-  if (matching.length === 0) return operation === 'capabilities';
+  if (matching.length === 0)
+    return [
+      'capabilities',
+      'listtemplates',
+      'listthemes',
+      'savetemplate',
+      'confirmtemplate',
+      'revoketemplate',
+      'listbrands',
+      'savebrand',
+      'getdefaults',
+      'setdefaults'
+    ].includes(operation);
   switch (operation) {
     case 'capabilities':
       return true;
+    case 'export':
+      return matching.every(
+        (scope) =>
+          !(
+            scope.slideId ||
+            scope.elementId ||
+            scope.blockId ||
+            scope.sheetId ||
+            scope.cell ||
+            scope.range ||
+            scope.startCharacter ||
+            scope.endCharacter ||
+            scope.page ||
+            scope.region ||
+            scope.annotationId
+          )
+      );
     case 'inspect': {
       if (matching.some((scope) => scope.format === 'pdf'))
         return resolvePdfReviewTarget(matching, documentId, target) !== undefined;
@@ -441,14 +484,28 @@ export function scopesAuthorize(
           (scope.format === 'docx' && !scope.blockId)
       );
     case 'listproposals':
+    case 'listtemplates':
+    case 'listthemes':
+    case 'previewtemplate':
+    case 'savetemplate':
+    case 'confirmtemplate':
+    case 'revoketemplate':
+    case 'listbrands':
+    case 'savebrand':
+    case 'getdefaults':
+    case 'setdefaults':
       return true;
+    case 'applybrand':
+      return matching.some(
+        (scope) => scope.format === 'pptx' && !(scope.slideId ?? '') && !(scope.elementId ?? '')
+      );
     case 'propose':
     case 'transact':
       break;
     default:
       return false;
   }
-  if (commands.length === 0 || commands.length > 100) return false;
+  if (commands.length === 0) return false;
   if (matching.some(hasDocxTextRange)) return docxBatchCoverage(matching, commands) !== undefined;
   return commands.every((command) =>
     matching.some((scope) => scopeAuthorizeCommand(scope, operation, command))

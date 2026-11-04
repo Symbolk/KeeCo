@@ -280,7 +280,12 @@ describe('question continuation preserves the original capability ceiling', () =
 
   it('inherits the current permission override when continuing an answered question', async () => {
     const h = await fixture();
-    h.source().approvalPolicy = { mode: 'full_access', revision: 1, updatedAt: new Date().toISOString(), updatedBy: 'owner' };
+    h.source().approvalPolicy = {
+      mode: 'full_access',
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'owner'
+    };
     expect(await h.answer()).toMatchObject({ outcome: 'answered' });
     expect(h.resolved[0]?.submission).toMatchObject({ approvalMode: 'full_access' });
   });
@@ -298,7 +303,8 @@ describe('question continuation preserves the original capability ceiling', () =
     expect(h.resolved[0]?.submission).not.toHaveProperty('taskMode');
     const result = await h.realPort.preflight({
       actor: {
-        type: 'agent', id: 'owner',
+        type: 'agent',
+        id: 'owner',
         authorityCeiling: { ...scope, executionBinding: h.sealed }
       },
       sessionId: 'session',

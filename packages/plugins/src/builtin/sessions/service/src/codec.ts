@@ -16,8 +16,7 @@
  */
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 
-const BASE64URL_ALPHABET =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 export function encodeBase64UrlBytes(bytes: Uint8Array): string {
   let out = '';
@@ -60,7 +59,10 @@ export function decodeBase64UrlBytes(text: string): Uint8Array | null {
 }
 
 /** TextEncoder is universal on Node ≥ 11 and installed by the trusted bundle. */
-export const utf8Codec = (): { encode(text: string): Uint8Array; decode(bytes: Uint8Array): string } => {
+export const utf8Codec = (): {
+  encode(text: string): Uint8Array;
+  decode(bytes: Uint8Array): string;
+} => {
   const encoder = new TextEncoder();
   return {
     encode: (text) => encoder.encode(text),
